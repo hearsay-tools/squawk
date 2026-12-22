@@ -5,7 +5,7 @@ import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plu
 import { literal, unwrap } from './ast-syntax.ts';
 import { child, children, type AstRule, type EsNode } from './ast-rule.ts';
 import { classifyInFolder, folderCheck, productionSource, type FolderScope } from './folder-escape.ts';
-import { featureDir as dir, isScreenSource } from './screen-source.ts';
+import { featureDir as dir, featurePath, isScreenSource } from './screen-source.ts';
 
 const kit = '@hearsay-tools/squawk/cockpit-kit';
 const browser = new Set(['react', 'react/jsx-runtime', 'react-router', kit]);
@@ -13,10 +13,25 @@ const testOnly = new Set(['vitest', '@testing-library/react', `${kit}/test`]);
 const pureContracts = new Set(PURE_CONTRACT_MODULES
   .map(name => `${PLUGIN_CONTRACT}/${name}`));
 
-function idOf(file: string): string | undefined {
+function idOf(path: string): string | undefined {
+  const file = featurePath(path);
   if (!file.startsWith(dir)) return undefined;
   const end = file.indexOf('/', dir.length);
   return end > dir.length ? file.slice(dir.length, end) : undefined;
+}
+
+/** A feature in its own package: the package folder, and whether the file is one of its tests. */
+function pluginPackage(file: string): { root: string; test: boolean } | undefined {
+  const [, root, folder] = /^(plugins\/[^/]+\/)(src|test)\//.exec(file) ?? [];
+  return root === undefined ? undefined : { root, test: folder === 'test' };
+}
+
+/** A plugin's tests also run outside this repository, against the package its author installs. */
+function pluginTestPackage(file: string, name: string): boolean {
+  const own = pluginPackage(file);
+  if (!own?.test) return false;
+  const self = `@hearsay-tools/squawk-plugin-${idOf(file)}`;
+  return isScreenSource(file) ? name === `${self}/screen` : name === self || name === 'vitest' || name === '@hearsay-tools/squawk/plugin/test';
 }
 
 function applies(file: string): boolean {
@@ -40,41 +55,59 @@ function computedImport(node: EsNode, spec: string | undefined): boolean {
 }
 
 function screenScope(file: string, folder: string): FolderScope {
-  const test = /\.(?:test|testkit)\.tsx?$/.test(file);
+  const own = pluginPackage(file);
+  const test = own?.test ?? /\.(?:test|testkit)\.tsx?$/.test(file);
   return {
     folder,
     classify(node, spec, mode) {
       if (computedImport(node, spec)) return { kind: 'import', target: 'computed import' };
       if (spec?.startsWith('.') && !/^\.\.?\//.test(spec)) return { kind: 'import', target: spec };
-      return classifyInFolder(folder, name => browser.has(name) || pureContracts.has(name)
-        || (test && testOnly.has(name)) || (typeOnly(node) && CONTRACT_ENTRIES.has(name)), file, spec, mode);
+      const escape = classifyInFolder(own?.root ?? folder, name => browser.has(name) || pureContracts.has(name)
+        || (test && testOnly.has(name)) || pluginTestPackage(file, name) || (typeOnly(node) && CONTRACT_ENTRIES.has(name)), file, spec, mode);
+      if (escape || !own || !spec?.startsWith('.')) return escape;
+      const target = resolved(file, spec, mode);
+      const shared = target === `${own.root}src/constants.ts` || (typeOnly(node) && target === `${own.root}src/contract.ts`);
+      return shared || (target !== undefined && isScreenSource(target)) ? undefined : { kind: 'import', target: spec };
     },
   };
 }
 
-function importsScreen(file: string, spec: string, mode: 'esm' | 'cjs'): boolean {
-  if (!spec.startsWith('.')) return false;
-  if (mode === 'cjs') return isScreenSource(`${posix.join(posix.dirname(file), spec.replaceAll('\\', '/'))}/`);
+/** The real path a relative specifier names, or `undefined` for an invalid URL or percent escape. */
+function resolved(file: string, spec: string, mode: 'esm' | 'cjs'): string | undefined {
+  if (mode === 'cjs') return posix.join(posix.dirname(file), spec.replaceAll('\\', '/'));
   // ESM resolves URL dot segments before decoding file names. CommonJS uses literal names.
   try {
-    const path = new URL(spec, `file:///${file}`).pathname.slice(1);
-    return isScreenSource(`${decodeURIComponent(path)}/`);
+    return decodeURIComponent(new URL(spec, `file:///${file}`).pathname.slice(1));
   } catch {
-    return true; // An invalid URL or percent escape cannot prove a server-local target.
+    return undefined;
   }
 }
 
-/** Outside Reports, server tests and fixtures retain their exemptions except for the browser boundary. */
-function featureScope(file: string, folder: string, allowed: (name: string) => boolean): FolderScope {
-  if (isScreenSource(file)) return screenScope(file, `${folder}screen-src/`);
-  const full = productionSource(file, idOf(file) === 'reports');
+function importsScreen(file: string, spec: string, mode: 'esm' | 'cjs'): boolean {
+  if (!spec.startsWith('.')) return false;
+  const target = resolved(file, spec, mode);
+  return target === undefined || isScreenSource(`${target}/`); // An unknown target is not proved server-local.
+}
+
+/** A plugin's screen and server share `src/constants.ts`, so it may bring nothing into the browser bundle. */
+function constantsScope(folder: string): FolderScope {
+  return { folder, classify: (node, spec) => spec !== undefined || computedImport(node, spec) ? { kind: 'import', target: spec ?? 'computed import' } : undefined };
+}
+
+function featureScope(file: string, featureFolder: string, allowed: (name: string) => boolean): FolderScope {
+  const own = pluginPackage(file);
+  if (own && file === `${own.root}src/constants.ts`) return constantsScope(file);
+  if (isScreenSource(file)) return screenScope(file, own ? `${own.root}${own.test ? 'test/' : 'src/screen/'}` : `${featureFolder}screen-src/`);
+  const folder = own ? `${own.root}${own.test ? '' : 'src/'}` : featureFolder;
+  // Server tests and fixtures beside a bundled feature retain their exemptions except for the browser boundary.
+  const full = productionSource(file, own !== undefined);
   return {
     folder,
     importsOnly: !full,
     classify(_, spec, mode) {
       if (spec && importsScreen(file, spec, mode)) return { kind: 'import', target: spec };
       if (!full && !(spec && (browser.has(spec) || spec === `${kit}/test`))) return undefined;
-      return classifyInFolder(folder, allowed, file, spec, mode);
+      return classifyInFolder(folder, name => allowed(name) || pluginTestPackage(file, name), file, spec, mode);
     },
   };
 }
@@ -95,5 +128,5 @@ export const featureFolderEscape: AstRule = {
   name: 'feature-folder-escape',
   description: 'Keep features self-contained and separate server imports from browser screen imports.',
   applies,
-  create: (report, { file }) => featureFolders.visitors(report, file),
+  create: (report, { file, path = file }) => featureFolders.visitors(report, path),
 };

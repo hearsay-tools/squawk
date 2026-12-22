@@ -1,3 +1,4 @@
+import { featurePath } from './screen-source.ts';
 import { repoPath, type RuleContext } from './source-rule.ts';
 
 /**
@@ -28,15 +29,18 @@ export interface AstRule {
   /** Its id inside the `cez` plugin: `cez/<name>` in `.oxlintrc.json` and in each diagnostic. */
   name: string;
   description: string;
-  /** Whether the rule reads `file`, a path relative to the root oxlint runs in. */
-  applies(file: string): boolean;
+  /** Whether the rule reads `file`, the `featurePath` of `path`; `path` is relative to the root oxlint runs in. */
+  applies(file: string, path?: string): boolean;
   /** The visitors for one file. They call `report` for each violation. */
   create(report: Report, context: AstContext): Visitors;
 }
 
 /** Source metadata for node diagnostics, reason comments and per-file allowances. */
 export interface AstContext {
+  /** The path that chooses rules, exemptions and baselines. */
   file: string;
+  /** The file's real path, when it differs. Resolve relative imports against it. */
+  path?: string;
   sourceCode: {
     readonly text: string;
     getText(node: EsNode): string;
@@ -106,11 +110,12 @@ export function oxlintAstRule(rule: AstRule) {
   return {
     meta: { type: 'problem' as const, docs: { description: rule.description } },
     create(context: AstRuleContext): Visitors {
-      const file = fileOf(context.cwd, context.filename);
-      if (!rule.applies(file)) return {};
+      const path = fileOf(context.cwd, context.filename);
+      const file = featurePath(path);
+      if (!rule.applies(file, path)) return {};
       return rule.create((node, message, position) => context.report({ node, message,
         ...(position ? { loc: { start: position, end: position } } : {}),
-      }), { file, sourceCode: context.sourceCode });
+      }), { file, path, sourceCode: context.sourceCode });
     },
   };
 }

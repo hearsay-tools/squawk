@@ -24,12 +24,14 @@ export default defineConfig({
       { find: /^@hearsay-tools\/squawk\/plugin\/pi-rpc$/, replacement: fileURLToPath(new URL('./src/plugin/pi-rpc.ts', import.meta.url)) },
       { find: /^@hearsay-tools\/squawk\/plugin\/feature$/, replacement: fileURLToPath(new URL('./src/plugin/feature.ts', import.meta.url)) },
       { find: /^@hearsay-tools\/squawk\/plugin\/acp$/, replacement: fileURLToPath(new URL('./src/plugin/acp.ts', import.meta.url)) },
+      { find: /^@hearsay-tools\/squawk\/plugin\/test$/, replacement: fileURLToPath(new URL('./src/plugin/test-kit.ts', import.meta.url)) },
+      { find: /^@hearsay-tools\/squawk-plugin-([a-z0-9-]+)$/, replacement: fileURLToPath(new URL('../../plugins/$1/src/index.ts', import.meta.url)) },
     ],
   },
   test: {
     name: 'server',
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', '../../plugins/*/test/**/*.test.ts'],
     exclude: ['src/features/*/screen-src/**'],
     // Pins HSQ_HOME to a per-worker sandbox so no case can write the developer's
     // real ~/.cezar — see the file for the failure it prevents.

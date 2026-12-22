@@ -221,7 +221,8 @@
   "overrides": [
     {
       "files": [
-        "packages/cezar/src/features/*/screen-src/**"
+        "packages/cezar/src/features/*/screen-src/**",
+        "plugins/*/src/screen/**"
       ],
       "rules": {
         "no-restricted-imports": "off"

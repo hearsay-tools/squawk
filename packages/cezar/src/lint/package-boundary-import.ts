@@ -12,14 +12,13 @@ const API_CLIENT_MESSAGE =
   'The service package must not import @open-mercato/cezar-api-client outside tests. The client is for callers of the service; the server would depend on its own client (hearsay-tools/squawk#4917).';
 
 const API_CLIENT_PKG = '@open-mercato/cezar-api-client';
-const PACKAGE_SRC = /^packages\/([^/]+)\/src\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const PACKAGE_SRC = /^packages\/[^/]+\/src\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const TEST_FILE = /\.(?:test|testkit)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 function crossesPackageBoundary(file: string, specifier: string): boolean {
   if (!specifier.startsWith('.')) return false;
-  const match = PACKAGE_SRC.exec(file);
-  if (!match) return false;
-  const ownRoot = `packages/${match[1]}/`;
+  const ownRoot = /^(?:packages|plugins)\/[^/]+\//.exec(file)?.[0];
+  if (!ownRoot) return false;
   const resolved = posix.normalize(posix.join(posix.dirname(file), specifier));
   return resolved.startsWith('packages/') && !resolved.startsWith(ownRoot);
 }
@@ -37,7 +36,7 @@ export const packageBoundaryImport: AstRule = {
     const check = (source: EsNode | undefined, typeOnly: boolean) => {
       const specifier = stringOf(source);
       if (!source || !specifier) return;
-      if (crossesPackageBoundary(context.file, specifier)) {
+      if (crossesPackageBoundary(context.path ?? context.file, specifier)) {
         report(source, CROSS_PACKAGE_MESSAGE);
       } else if (isServiceProd && !typeOnly && isApiClientSpecifier(specifier)) {
         report(source, API_CLIENT_MESSAGE);

@@ -13,7 +13,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { repoRoot } from '../lint/source-rule.ts';
 import type { RunLifecycleHandlers } from '../runs/lifecycle.ts';
 import { registerRunLifecycleListener, sealRunLifecycleListeners } from '../runs/lifecycle-registry.ts';
-import reports from '../features/reports/index.ts';
+import reports from '../../../../plugins/reports/src/index.ts';
 import { createApp } from '../server/server.ts';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
@@ -389,7 +389,7 @@ describe('plugin test host cockpit parity', () => {
 
 describe('plugin test host screen scope', () => {
   it('lets a task tab target a screen that leaves out its scope, and shows the default scope in screens()', async () => {
-    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const entryPath = join(repoRoot, 'plugins/reports/src/screen/index.tsx');
     const kit = await host(api => {
       api.registerCockpitScreen({ id: 'scopeless', title: 'Scopeless', route: '/scopeless', entryPath });
       api.registerCockpitScreen({ id: 'wide', scope: 'workspace', title: 'Wide', route: '/wide', entryPath });
@@ -407,7 +407,7 @@ describe('plugin test host screen scope', () => {
 
 describe('plugin test host components', () => {
   it('shows the default export name of a component that leaves it out', async () => {
-    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const entryPath = join(repoRoot, 'plugins/reports/src/screen/index.tsx');
     const kit = await host(api => {
       api.registerCockpitComponent({ id: 'plain', place: 'settings-section', title: 'Plain', entryPath });
       api.registerCockpitComponent({ id: 'named', place: 'settings-section', title: 'Named', entryPath, exportName: 'Named' });

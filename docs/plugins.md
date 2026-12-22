@@ -178,7 +178,7 @@ ships. Use the kit's `Link` and `useNavigate` for project links. Use
 as `/notes` without the API prefix. The default scope is the current project;
 pass `workspace` for a workspace endpoint.
 
-- [Reports](../packages/cezar/src/features/reports/screen-src/reports-screen.tsx)
+- [Reports](../plugins/reports/src/screen/reports-screen.tsx)
   supplies pages and a metadata patch callback to `ListDetailScreen`. The kit
   handles search, paging, live updates and Back navigation. Reports sets `openTo`
   to open the task reader. Omit it to use the built-in full-screen reader.

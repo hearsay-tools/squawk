@@ -20,7 +20,7 @@ import '../built-in-run-slots.testkit.ts';
 /**
  * The core cases of the shared artifact index (ADR 0080): SQLite backfill, settlement and live
  * reconciliation, retry markers, content checks and version groups, read through `artifactIndex`
- * with no plugin loaded. `server/reports-api.test.ts` drives the same cases through Reports routes.
+ * with no plugin loaded. The Reports plugin's own tests cover what its routes and live topic add.
  */
 const HTML = ['.htm', '.html'];
 

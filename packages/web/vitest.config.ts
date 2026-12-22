@@ -22,6 +22,7 @@ export default mergeConfig(
         { find: /^@hearsay-tools\/squawk\/cockpit-kit\/test$/, replacement: fileURLToPath(new URL('./src/plugin-kit/test.tsx', import.meta.url)) },
         { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/index.ts', import.meta.url)) },
         { find: /^@hearsay-tools\/squawk\/plugin\/feature$/, replacement: fileURLToPath(new URL('../cezar/src/plugin/feature.ts', import.meta.url)) },
+        { find: /^@hearsay-tools\/squawk-plugin-([a-z0-9-]+)\/screen$/, replacement: fileURLToPath(new URL('../../plugins/$1/src/screen/index.tsx', import.meta.url)) },
         ...Array.from(CONTRACT_ENTRIES, ([specifier, name]) => ({
           find: new RegExp(`^${specifier}$`),
           replacement: fileURLToPath(new URL(`../contract/src/${name}.ts`, import.meta.url)),
@@ -35,7 +36,7 @@ export default mergeConfig(
       // (hearsay-tools/cezarion#2454). Node 24 accepts this flag too.
       execArgv: ['--no-experimental-webstorage'],
       setupFiles: ['./vitest.setup.ts'],
-      include: ['src/**/*.test.{ts,tsx}', '../cezar/src/features/*/screen-src/**/*.test.{ts,tsx}'],
+      include: ['src/**/*.test.{ts,tsx}', '../cezar/src/features/*/screen-src/**/*.test.{ts,tsx}', '../../plugins/*/test/**/*.test.tsx'],
     },
   }),
 )

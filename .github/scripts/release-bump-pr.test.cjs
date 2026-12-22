@@ -18,6 +18,7 @@ const MANIFEST = [
   'packages/contract/package.json',
   'packages/api-client/package.json',
   'packages/web/package.json',
+  'plugins/reports/package.json',
   ...(productIdentity().npmAliasDirectory === null ? [] : [`${productIdentity().npmAliasDirectory}/package.json`]),
   'pnpm-lock.yaml',
 ];
@@ -29,6 +30,7 @@ test('allowlist matches release-finalization staged paths only', () => {
   assert.equal(isReleaseBumpFile('.github/workflows/ci.yml'), false);
   assert.equal(isReleaseBumpFile('packages/cezar/package.json.bak'), false);
   assert.equal(isReleaseBumpFile('packages/nested/extra/package.json'), false);
+  for (const file of ['plugins/notes/package.json', 'plugins/reports/src/package.json', 'plugins/reports/build.mjs']) assert.equal(isReleaseBumpFile(file), false, file);
 });
 
 test('manifest-only requires a non-empty allowlisted file set', () => {
@@ -97,7 +99,7 @@ test('onlyVersionValueChanges allows release fields only and one shared old→ne
     ),
     false,
   );
-  // engines is not a release-stamp field
+  // engines.node is not a release-stamp field
   assert.equal(
     onlyVersionValueChanges(
       { name: 'x', version: '1.0.0', engines: { node: '20.0.0' } },
@@ -135,6 +137,37 @@ test('onlyVersionValueChanges allows release fields only and one shared old→ne
     ),
     false,
   );
+});
+
+test('the Reports manifest takes the version, dev dependency and engines.squawk stamps, and no other engines edit', () => {
+  const { filesAreVersionStampsOnly } = require('./release-bump-pr.cjs');
+  const before = require('../../plugins/reports/package.json');
+  const old = before.version;
+  const next = old.replace(/^\d+/, (major) => String(Number(major) + 1));
+  const stamped = {
+    ...before, version: next, engines: { ...before.engines, squawk: `^${next}` },
+    devDependencies: { ...before.devDependencies, '@hearsay-tools/squawk': `^${next}` },
+  };
+  const accepts = (after, base = before) => filesAreVersionStampsOnly({
+    repository: 'example/project', files: ['packages/cezar/package.json', 'plugins/reports/package.json'], baseRef: 'base', headRef: 'head',
+    readJsonFile: ({ path, ref }) => path === 'plugins/reports/package.json' ? (ref === 'base' ? base : after) : { version: ref === 'base' ? old : next },
+  });
+  assert.equal(accepts(stamped), true);
+  const engines = (value) => ({ ...stamped, engines: value });
+  for (const [name, after] of Object.entries({
+    'another version pair': engines({ ...stamped.engines, squawk: '^99.0.0' }),
+    'an exact range': engines({ ...stamped.engines, squawk: next }),
+    'an open range': engines({ ...stamped.engines, squawk: `>=${next}` }),
+    'any version': engines({ ...stamped.engines, squawk: '*' }),
+    'a new engines key': engines({ ...stamped.engines, node: '>=24' }),
+    'no engines': (({ engines: _, ...rest }) => rest)(stamped),
+    'a script': { ...stamped, scripts: { ...stamped.scripts, postinstall: 'evil' } },
+    'a public package': { ...stamped, private: false },
+  })) assert.equal(accepts(after), false, name);
+  const withNode = { ...before, engines: { ...before.engines, node: `^${old}` } };
+  assert.equal(accepts(engines({ ...stamped.engines, node: `^${old}` }), withNode), true);
+  assert.equal(accepts(engines({ ...stamped.engines, node: `^${next}` }), withNode), false, 'engines.node with the same pair');
+  assert.equal(onlyVersionValueChanges({ version: old, config: { squawk: `^${old}` } }, { version: next, config: { squawk: `^${next}` } }), false);
 });
 
 test('classifyFromEnv requires matching event/live head SHAs, file list, and version stamps', () => {

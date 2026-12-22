@@ -2,16 +2,16 @@
 
 // Shared shape for bot-authored release/v* version-bump PRs. Keep the path
 // allowlist identical to release-finalization.cjs staging (packages/*/package.json,
-// pnpm-lock.yaml). Callers must pass the live PR
+// plugins/reports/package.json, pnpm-lock.yaml). Callers must pass the live PR
 // file list — author + branch alone is not enough after a human push.
 
 const { execFileSync } = require('node:child_process');
 const { appendFileSync } = require('node:fs');
 
-const RELEASE_BUMP_FILE_RE = /^(packages\/[^/]+\/package\.json|pnpm-lock\.yaml)$/;
+const RELEASE_BUMP_FILE_RE = /^(packages\/[^/]+\/package\.json|plugins\/reports\/package\.json|pnpm-lock\.yaml)$/;
 
 function releaseBumpPaths() {
-  return ['packages/*/package.json', 'pnpm-lock.yaml'];
+  return ['packages/*/package.json', 'plugins/reports/package.json', 'pnpm-lock.yaml'];
 }
 
 function isReleaseBumpFile(file) {
@@ -38,7 +38,7 @@ function isBotReleaseBumpPr({ headRef, prAuthor, files, releaseAppBotLogin } = {
 }
 
 // Release-generated stamps only: same JSON shape; changes only at version /
-// dependency-map leaves; every changed leaf shares one old→new semver pair
+// dependency-map / engines.squawk leaves; every changed leaf shares one old→new semver pair
 // (optional caret). Blocks script/key adds and arbitrary field retargets.
 const VERSION_VALUE_RE = /^(\^?)(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)$/;
 const DEP_MAP_KEYS = new Set([
@@ -77,6 +77,7 @@ function onlyVersionValueChanges(before, after, sharedPair) {
       if (
         pathKind === 'root-version'
         || pathKind === 'dep-map'
+        || pathKind === 'engines-squawk'
         || pathKind === 'lock-pkg-version'
         || pathKind === 'lock-pkg-deps'
       ) {
@@ -99,6 +100,8 @@ function onlyVersionValueChanges(before, after, sharedPair) {
       if (pathKind === 'root' && key === 'version') nextKind = 'root-version';
       else if (pathKind === 'root' && key === 'packages') nextKind = 'lock-pkg-map';
       else if (pathKind === 'root' && DEP_MAP_KEYS.has(key)) nextKind = 'dep-map';
+      else if (pathKind === 'root' && key === 'engines') nextKind = 'engines';
+      else if (pathKind === 'engines' && key === 'squawk') nextKind = 'engines-squawk';
       else if (pathKind === 'lock-pkg-map') nextKind = 'lock-pkg';
       else if (pathKind === 'lock-pkg' && key === 'version') nextKind = 'lock-pkg-version';
       else if (pathKind === 'lock-pkg' && DEP_MAP_KEYS.has(key) && key !== 'packages') nextKind = 'lock-pkg-deps';

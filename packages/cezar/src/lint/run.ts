@@ -36,7 +36,7 @@ import { repoRoot } from './source-rule.ts';
  */
 
 /** The directories oxlint reads. Each rule narrows them to its own scope (`applies`). */
-export const LINT_PATHS = ['packages'];
+export const LINT_PATHS = ['packages', 'plugins'];
 
 // bound: a hang guard, not a wait. Oxlint reads every package source in a few seconds on an idle
 // host; this leaves room for one loaded many times over.

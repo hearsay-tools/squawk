@@ -4,9 +4,11 @@ import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createVitest } from 'vitest/node'
 
-const SCREEN_TEST_PATTERN = /^packages\/cezar\/src\/features\/[^/]+\/screen-src\/.*\.test\.tsx?$/
+const SCREEN_TEST_PATTERN = /^(?:packages\/cezar\/src\/features\/[^/]+\/screen-src\/.*\.test\.tsx?|plugins\/[^/]+\/test\/.*\.test\.tsx)$/
+const PLUGIN_SERVER_TEST_PATTERN = /^plugins\/[^/]+\/test\/.*\.test\.ts$/
 
-function screenTestsOnDisk(repoRoot: string): string[] {
+/** Feature screen tests, and every test of a plugin package. */
+function screenAndPluginTestsOnDisk(repoRoot: string): string[] {
   const featuresDir = join(repoRoot, 'packages/cezar/src/features')
   const found: string[] = []
   const walk = (dir: string) => {
@@ -27,6 +29,7 @@ function screenTestsOnDisk(repoRoot: string): string[] {
       // Feature has no screen-src folder.
     }
   }
+  for (const plugin of readdirSync(join(repoRoot, 'plugins'))) walk(join(repoRoot, 'plugins', plugin, 'test'))
   return found.sort()
 }
 
@@ -51,7 +54,7 @@ function assertScreenUnitDiscovery(
 
 describe('screen-src unit test discovery', () => {
   it('fails when the web runner discovers no screen-src test file or server double-runs one', () => {
-    const sample = ['packages/cezar/src/features/reports/screen-src/reports-screen.test.tsx']
+    const sample = ['plugins/reports/test/reports-screen.test.tsx']
     expect(() => assertScreenUnitDiscovery(sample, new Map([['web', ['packages/web/src/routes.test.tsx']]])))
       .toThrow(/discovered zero screen-src test files/)
     expect(() => assertScreenUnitDiscovery(
@@ -62,9 +65,11 @@ describe('screen-src unit test discovery', () => {
       .toThrow(/server project must exclude/)
   })
 
-  it('discovers every on-disk screen-src test file in the web Vitest project and excludes them from server', async () => {
+  it('discovers every on-disk screen test in the web Vitest project only, and every plugin server test in the server project only', async () => {
     const repoRoot = resolve(import.meta.dirname, '../../../..')
-    const onDisk = screenTestsOnDisk(repoRoot)
+    const tests = screenAndPluginTestsOnDisk(repoRoot)
+    const onDisk = tests.filter((file) => SCREEN_TEST_PATTERN.test(file))
+    const pluginServerTests = tests.filter((file) => PLUGIN_SERVER_TEST_PATTERN.test(file))
     const vitest = await createVitest('test', {
       root: repoRoot,
       project: ['server', 'web'],
@@ -81,6 +86,9 @@ describe('screen-src unit test discovery', () => {
       }
       assertScreenUnitDiscovery(onDisk, byProject)
       expect(onDisk.length).toBeGreaterThanOrEqual(2)
+      expect([...onDisk, ...pluginServerTests].sort()).toEqual(tests)
+      expect(byProject.get('server')?.filter((file) => file.startsWith('plugins/')).sort()).toEqual(pluginServerTests)
+      expect(byProject.get('web')?.filter((file) => PLUGIN_SERVER_TEST_PATTERN.test(file))).toEqual([])
     } finally {
       await vitest.close()
     }

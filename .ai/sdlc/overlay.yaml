@@ -134,6 +134,8 @@ auto_merge:
     - path: "packages/cezar/scripts/build-plugin-screens.mjs"
     - path: "packages/cezar/scripts/build-cockpit-kit-types.mjs"
     - path: "packages/cezar/scripts/build-cockpit-kit-runtime.mjs"
+    - path: "packages/cezar/scripts/bundle-reports.mjs"
+    - path: "plugins/reports/build.mjs"
     - path: "packages/cezar/scripts/check-pack.mjs"
     - path: "packages/cezar/scripts/copy-runner-assets.mjs"
     - path: "packages/cezar/scripts/inline-contract.mjs"

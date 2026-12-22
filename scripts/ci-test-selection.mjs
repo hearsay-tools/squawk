@@ -18,8 +18,8 @@ export function unitFiles(selection, run = execFileSync) {
     } catch (error) {
       return { reason: `Vitest inventory failed: ${firstLine(error)}` };
     }
-    const outside = graph.find(file => isAbsolute(file) || file.startsWith('..') || !file.startsWith('packages/'));
-    if (outside !== undefined) return { reason: `Vitest inventory listed a file outside packages/: ${outside}` };
+    const outside = graph.find(file => isAbsolute(file) || file.startsWith('..') || !/^(?:packages|plugins)\//.test(file));
+    if (outside !== undefined) return { reason: `Vitest inventory listed a file outside packages/ and plugins/: ${outside}` };
   }
   const files = [...new Set([...graph, ...selection.tests])];
   return files.length ? { files } : { reason: 'Vitest selection matched no test file' };

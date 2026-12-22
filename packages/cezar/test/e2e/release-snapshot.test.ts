@@ -59,6 +59,12 @@ async function makeFixture(): Promise<string> {
   );
   await writeFile(join(root, 'packages', 'cezar', 'index.js'), 'export {};\n');
 
+  await mkdir(join(root, 'plugins', 'reports'), { recursive: true });
+  await writeFile(
+    join(root, 'plugins', 'reports', 'package.json'),
+    JSON.stringify({ name: '@scope/fake-reports', version: '0.9.9', private: true, engines: { squawk: '^0.9.9' } }),
+  );
+
   await mkdir(join(root, 'packages', 'web'), { recursive: true });
   await writeFile(
     join(root, 'packages', 'web', 'package.json'),

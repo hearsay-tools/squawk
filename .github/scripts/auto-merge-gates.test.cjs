@@ -7,7 +7,7 @@
 // gate imports. The scan starts at workflow steps, npm scripts and tool configs, and
 // follows every file gate code loads, reads or runs, transitively.
 //
-// The scan stops at product source (packages/*/src outside lint), runner mocks and
+// The scan stops at product source (packages/*/src and plugins/*/src outside lint), runner mocks and
 // docs: it records them, does not follow them, and NOT_A_GATE names each with one
 // reason. Product files a lint rule reads as data (core/agent-runner.ts,
 // core/runner-facts.ts, contract/src/runner.ts) are product: changing them changes
@@ -58,7 +58,7 @@ const SKIPPED_KEYS = new Map([
 ]);
 // Product source is what the gates check. The scan records the product files a gate
 // loads or reads, and stops there.
-const PRODUCT = /^packages\/[^/]+\/src\/(?!lint\/)(?!.*\.testkit\.)/;
+const PRODUCT = /^(?:packages|plugins)\/[^/]+\/src\/(?!lint\/)(?!.*\.testkit\.)/;
 const MOCK = /^packages\/[^/]+\/scripts\/mock-/;
 const TEST_ONLY = /\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/;
 const CONFIG_FLAG = /(?:^|\s)--config[=\s]+([^\s'"]+)/g;

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderWithCockpitKit, seedCockpitTestState } from '@hearsay-tools/squawk/cockpit-kit/test'
-import ReportsScreen from './reports-screen'
+import ReportsScreen from '@hearsay-tools/squawk-plugin-reports/screen'
 
 function entry(id: string) {
   return { id, runId: 'source', title: `Report ${id}`, name: `${id}.html`, taskTitle: 'Source', createdAt: '2026-11-01T12:00:00Z' }
@@ -15,9 +15,8 @@ const list = () => document.querySelector<HTMLDivElement>('[data-slot="reports-l
 const loadMore = () => screen.getByRole('button', { name: 'Load more reports' })
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2026-11-01T12:05:00Z'), toFake: ['Date'] })
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers() })
 
 it.each(['row', 'preview', 'removed', 'failed'])('restores a page-two selection after cache removal: %s', async mode => {
   const state = { projectId: 'shop', capabilities: { reports: true } }

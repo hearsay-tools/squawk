@@ -222,7 +222,7 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     'packages/web/src/routes/demo.spec.ts',
     'packages/web/src/routes/demo.testkit.ts',
     'packages/web/src/test/fixture.ts',
-    'packages/cezar/src/features/reports/screen-src/reports-screen.tsx',
+    'packages/cezar/src/features/webhooks/screen-src/webhooks-section.tsx',
     'packages/cezar/src/features/automations/screen-src/index.tsx',
   ])('ignores test, testkit, and plugin screen-src file: %s', (file) => {
     const code = "import type { ReportsAppType } from '@open-mercato/cezar-api-client'; const x = run.automationId;";

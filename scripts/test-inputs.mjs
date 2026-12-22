@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, matchesGlob, posix } from 'node:path';
 
 // The four unit projects' include patterns (packages/*/vitest.config.ts).
-export const VITEST_TEST = 'packages/{api-client,cezar,contract,web}/src/**/*.test.{ts,tsx}';
+export const VITEST_TEST = '{packages/{api-client,cezar,contract,web}/src,plugins/*/test}/**/*.test.{ts,tsx}';
 
 // Paths that no Vitest test reads and no Vitest run loads. A Vitest test that
 // reads one is declared in squeal.config.json `inputs`, and
@@ -31,10 +31,11 @@ const CONFIGURATION_ROOTS = [
 ];
 
 // Ordinary TS/JS source that Vitest's import graph covers. Fixtures, snapshots,
-// test directories and vite/vitest/setup inputs are not graph members.
+// test directories and vite/vitest/setup inputs are not graph members. A plugin
+// package keeps its tests in `test/`, so that folder counts there.
 export function isSource(path) {
-  return /^packages\/(?:cezar|web|api-client)\/src\/.+\.(?:ts|tsx|js|jsx|mjs)$/.test(path)
-    && !/(?:^|\/)(?:__fixtures__|fixtures|__snapshots__|test)(?:\/|$)/.test(path)
+  return /^(?:packages\/(?:cezar|web|api-client)\/src|plugins\/[^/]+\/(?:src|test))\/.+\.(?:ts|tsx|js|jsx|mjs)$/.test(path)
+    && !/(?:^|\/)(?:__fixtures__|fixtures|__snapshots__|test)(?:\/|$)/.test(path.replace(/^plugins\/[^/]+\/test\//, ''))
     && !/(?:^|\/)(?:vitest|vite|setup)[^/]*\.[cm]?[jt]s$/.test(path);
 }
 
@@ -105,8 +106,9 @@ function classifyPath(path, { inputs, configuration, expand }) {
   return { full: 'Unmapped input' };
 }
 
-// Every TS/JS file under packages/*/src; Git's `*` crosses directories.
-export const SOURCE_PATHSPECS = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts'].map(extension => `packages/*/src/*.${extension}`);
+// Every TS/JS source and test file; Git's `*` crosses directories.
+export const SOURCE_PATHSPECS = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'mts', 'cts']
+  .flatMap(extension => ['packages/*/src', 'plugins/*/src', 'plugins/*/test'].map(folder => `${folder}/*.${extension}`));
 
 // Package files that name one of `paths` as `/<name>.`, `/<name>'` or `/<name>"`: an
 // import, re-export or vi.mock path. A text match, so a shared name over-selects.
@@ -359,7 +361,7 @@ function listedExpression(name, args) {
 // directory such as a build output, is no input.
 const isRepoDirectory = (dir, tracked, files) => dir === null || (!dir.startsWith('..') && !tracked.has(dir)
   && (dir === '' || files.some(path => path.startsWith(`${dir}/`))));
-const CODE = /^packages\/[^/]+\/(?:src|test|e2e)\/.+\.[cm]?[jt]sx?$/;
+const CODE = /^(?:packages|plugins)\/[^/]+\/(?:src|test|e2e)\/.+\.[cm]?[jt]sx?$/;
 const isTestCode = file => /\.(?:test|testkit)\.[cm]?[jt]sx?$/.test(file) || /(?:^|\/)(?:test|e2e|__fixtures__)\//.test(file);
 const shown = (dir, fallback) => dir === null ? fallback : dir || '.';
 

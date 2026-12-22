@@ -1,9 +1,10 @@
 import { posix } from 'node:path';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode, type Visitors } from './ast-rule.ts';
 import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
+import { featurePath } from './screen-source.ts';
 
 /**
- * A bundled feature folder, `packages/cezar/src/features/<id>/`, registers everything it adds
+ * A bundled feature folder, `packages/cezar/src/features/<id>/` or the package `plugins/<id>/`, registers everything it adds
  * through the plugin API, so nothing outside the folder may import a file inside it (spec
  * 2026-11-26-launch-slot-and-bundled-jobs § 4, hearsay-tools/squawk#4314). Then the product boots
  * and works with the folder absent.
@@ -22,10 +23,12 @@ import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
  */
 const SRC = 'packages/cezar/src/';
 const FEATURES = `${SRC}features/`;
+const PLUGIN_PACKAGE = /^@hearsay-tools\/squawk-plugin-([^/]+)(?:\/|$)/;
 const PACKAGE = /^(?:@hearsay-tools\/squawk|@wjarka\/cezarion)\/(?:(?:src|dist)\/)?(features\/.*)$/;
 
-/** The feature folder that holds `path`, such as `packages/cezar/src/features/jobs/`, or `undefined`. */
+/** The feature folder that holds `path`, such as `packages/cezar/src/features/jobs/` or `plugins/reports/`, or `undefined`. */
 export function featureFolder(path: string): string | undefined {
+  if (featurePath(path) !== path) return path.split('/', 2).join('/') + '/';
   if (!path.startsWith(FEATURES)) return undefined;
   const [id, ...rest] = path.slice(FEATURES.length).split('/');
   return id && rest.length > 0 ? `${FEATURES}${id}/` : undefined;
@@ -46,8 +49,10 @@ export const applies = (file: string): boolean =>
 export function featureTarget(file: string, specifier: string | undefined): string | undefined {
   if (!specifier) return undefined;
   const packaged = PACKAGE.exec(specifier)?.[1];
+  const plugin = PLUGIN_PACKAGE.exec(specifier)?.[1];
   let target: string;
-  if (packaged !== undefined) target = `${SRC}${packaged}`;
+  if (plugin !== undefined) target = `plugins/${plugin}/src/index.ts`;
+  else if (packaged !== undefined) target = `${SRC}${packaged}`;
   else if (specifier.startsWith('.')) target = posix.join(posix.dirname(file), specifier);
   else return undefined;
   const folder = featureFolder(target.endsWith('/') ? target : `${target}/`);
@@ -77,7 +82,7 @@ export function bundledFeatureImportVisitors(report: (node: EsNode, message: str
 
 export const bundledFeatureImport: AstRule = {
   name: 'bundled-feature-import',
-  description: 'Nothing outside packages/cezar/src/features/<id>/ (non-test sources or *.testkit.* files) imports a file inside it (hearsay-tools/squawk#4314, hearsay-tools/squawk#4501).',
+  description: 'Nothing outside packages/cezar/src/features/<id>/ or plugins/<id>/ (non-test sources or *.testkit.* files) imports a file inside it (hearsay-tools/squawk#4314, hearsay-tools/squawk#4501).',
   applies,
-  create: (report, { file }) => bundledFeatureImportVisitors(report, file),
+  create: (report, { file, path = file }) => bundledFeatureImportVisitors(report, path),
 };

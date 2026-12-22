@@ -5,13 +5,13 @@
   "compilerOptions": {
     "noEmit": true,
     "exactOptionalPropertyTypes": true,
-    "rootDir": ".",
+    "rootDir": "../..",
     "types": ["node"],
     // The api-client drift guards (api-types.test.ts, tool-display-mirror.test.ts) read that
     // package's SOURCE, so they name the real `.ts` files. Safe only here: this config never
     // emits, and nothing under `src/` that ships is allowed to import a `.ts` path.
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts", "../../plugins/*/src/**/*.ts", "../../plugins/*/test/**/*.ts", "../../plugins/*/vitest.config.ts"],
   "exclude": ["src/features/*/screen-src/**", "test/e2e/**"]
 }

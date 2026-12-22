@@ -456,7 +456,7 @@ it('loads the shipped reports feature as a bundled plugin with its routes, live 
   await boot.bootRuntime();
   const reports = (await import('./plugin/loader.ts')).pluginLoadReport().loaded.find(plugin => plugin.name === 'reports');
   expect(reports?.source).toBe('bundled');
-  expect(reports?.path).toBe(join(bundledFeaturesDir(), 'reports'));
+  expect(reports?.path).toBe(join(import.meta.dirname, '../../../plugins/reports/src'));
   expect(reports?.contributions).toMatchObject({
     httpRoutes: ['reports'],
     cockpitTaskTabs: ['reports'],

@@ -8,6 +8,7 @@ import {
   RELEASE_MANIFEST_DIRS,
   releaseRunCommand,
   stampManifestSet,
+  type ManifestLike,
   type ReleaseManifests,
 } from './manifests.ts';
 
@@ -28,6 +29,13 @@ const set = (): ReleaseManifests => ({
     private: true,
     dependencies: { '@scope/client': '^0.1.5', react: '^19.0.0' },
     devDependencies: { '@scope/impl': '^0.1.5' },
+  },
+  reports: {
+    name: '@scope/reports',
+    version: '0.1.5',
+    private: true,
+    engines: { squawk: '^0.1.5', node: '>=24' },
+    devDependencies: { '@hearsay-tools/squawk': '^0.1.5', react: '^19.0.0' },
   },
 });
 
@@ -53,6 +61,31 @@ describe('stampManifestSet', () => {
     expect(isPublishable(stamped.web)).toBe(false);
     expect(stamped.web.dependencies).toEqual({ '@scope/client': '^0.1.6', react: '^19.0.0' });
     expect(stamped.web.devDependencies).toEqual({ '@scope/impl': '^0.1.6' });
+  });
+
+  it('moves the bundled plugin with the published service: version, dev dependency and squawk range only', () => {
+    const { reports } = set();
+    expect(stampManifestSet(set(), '0.2.0', (v) => `^${v}`).reports).toEqual({
+      ...reports, version: '0.2.0',
+      engines: { squawk: '^0.2.0', node: '>=24' },
+      devDependencies: { '@hearsay-tools/squawk': '^0.2.0', react: '^19.0.0' },
+    });
+    expect(stampManifestSet(set(), '0.2.0-dev.7', (v) => v).reports?.engines).toEqual({ squawk: '0.2.0-dev.7', node: '>=24' });
+  });
+
+  it('stamps the three release fields of the real Reports manifest and leaves it unpublished', () => {
+    const real = JSON.parse(readFileSync(join(repoRoot, RELEASE_MANIFEST_DIRS.reports, 'package.json'), 'utf8')) as ManifestLike;
+    const service = JSON.parse(readFileSync(join(repoRoot, RELEASE_MANIFEST_DIRS.cezar, 'package.json'), 'utf8')) as ManifestLike;
+    const fields = ({ version, engines, devDependencies }: ManifestLike) => [version, engines?.squawk, devDependencies?.['@hearsay-tools/squawk']];
+    expect(fields(real)).toEqual([service.version, `^${service.version}`, `^${service.version}`]);
+    const stamped = stampManifestSet({ ...set(), reports: real }, '99.0.0', (v) => `^${v}`).reports!;
+    expect(fields(stamped)).toEqual(['99.0.0', '^99.0.0', '^99.0.0']);
+    expect(isPublishable(stamped)).toBe(false);
+  });
+
+  it('stamps an older checkout that has no Reports package', () => {
+    const { reports: _, ...older } = set();
+    expect(Object.keys(stampManifestSet(older, '0.1.6', (v) => `^${v}`))).toEqual(['contract', 'apiClient', 'cezar', 'web']);
   });
 
   it('stamps every key in RELEASE_MANIFEST_DIRS', () => {

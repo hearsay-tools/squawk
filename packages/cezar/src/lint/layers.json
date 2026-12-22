@@ -105,7 +105,6 @@
     "feature:pull-requests": ["features/pull-requests/"],
     "feature:release": ["release/"],
     "feature:remote-settings": ["remote-settings.ts", "remote-settings-cli.ts"],
-    "feature:reports": ["features/reports/"],
     "feature:runner-install": ["managed-install/", "server/runner-install-routes.ts"],
     "feature:server-install": ["server-install/"],
     "feature:skills": ["skills*"],

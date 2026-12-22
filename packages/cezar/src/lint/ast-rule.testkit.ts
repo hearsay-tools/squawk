@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { RuleTester } from 'oxlint/plugins-dev';
 import { describe, it } from 'vitest';
 import { oxlintAstRule, type AstRule } from './ast-rule.ts';
+import { featurePath } from './screen-source.ts';
 import { repoRoot } from './source-rule.ts';
 
 /**
@@ -31,7 +32,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 export function ruleCases(rule: AstRule, { file, valid, invalid }: RuleCases): void {
-  if (!rule.applies(file)) throw new Error(`${file} is outside cez/${rule.name}'s scope, so its cases would prove nothing`);
+  if (!rule.applies(featurePath(file), file)) throw new Error(`${file} is outside cez/${rule.name}'s scope, so its cases would prove nothing`);
   const filename = join(repoRoot, file);
   // EsNode is a loose view of oxlint's typed nodes, so the wrapper's context type is narrower than
   // RuleTester's. Oxlint runs the same object at lint time; plugin.test.ts covers that path.

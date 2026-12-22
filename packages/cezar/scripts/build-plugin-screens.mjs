@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { bundleReports } from './bundle-reports.mjs';
+
+export { bundleReports };
 
 const root = resolve(import.meta.dirname, '..');
 const web = resolve(root, '../web');
@@ -94,4 +97,5 @@ export async function buildScreen(entry, out) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const dist = resolve(process.argv[2] ?? join(root, 'dist'));
   for (const { id, entry } of discoverScreens()) await buildScreen(entry, join(dist, 'features', id));
+  await bundleReports(dist);
 }

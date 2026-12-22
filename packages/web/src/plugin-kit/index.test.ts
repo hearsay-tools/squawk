@@ -28,7 +28,8 @@ it('shares the source runtime, router, project context and cockpit components', 
   expect(pluginApiUrl('/demo', 'workspace', { q: 'a b', missing: undefined })).toBe('/api/v1/demo?q=a+b')
 })
 
-function firstPartyScreenKitImports(featuresRoot: string): Set<string> {
+function firstPartyScreenKitImports(repoRoot: string): Set<string> {
+  const featuresRoot = join(repoRoot, 'packages/cezar/src/features')
   const imported = new Set<string>()
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -62,6 +63,7 @@ function firstPartyScreenKitImports(featuresRoot: string): Set<string> {
       // Feature has no screen-src folder.
     }
   }
+  for (const plugin of readdirSync(join(repoRoot, 'plugins'))) walk(join(repoRoot, 'plugins', plugin, 'src/screen'))
   return imported
 }
 
@@ -81,7 +83,7 @@ function specKeptExports(specPath: string): string[] {
 it('exports only symbols imported by a first-party screen and matches the spec table', () => {
   const repoRoot = resolve(import.meta.dirname, '../../../..')
   const kitExports = Object.keys(kit).sort()
-  const imported = firstPartyScreenKitImports(join(repoRoot, 'packages/cezar/src/features'))
+  const imported = firstPartyScreenKitImports(repoRoot)
   const unused = kitExports.filter((name) => !imported.has(name))
   expect(unused).toEqual([])
   expect(specKeptExports(join(repoRoot, '.ai/specs/2026-12-15-plugin-screen-components.md'))).toEqual(kitExports)

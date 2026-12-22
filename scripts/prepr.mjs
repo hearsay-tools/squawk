@@ -155,7 +155,7 @@ const tail = (text, n = 15) => text.trim().split('\n').slice(-n).join('\n');
 const KILL_GRACE_MS = 10_000;
 /** The bound on the no-daemon focused tests: past it, prepr stops them and CI runs them. */
 export const FALLBACK_TEST_MS = 600_000;
-const LINTED = /^packages\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+const LINTED = /^(?:packages|plugins)\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const NO_SQUEAL = { daemon: true, state: 'pass', count: 0, failed: [], missing: [], lint: { failing: 0, unfinished: 0 } };
 
 /** Git readers for one checkout: `git` returns text, `gitBytes` a patch read's Buffer. */

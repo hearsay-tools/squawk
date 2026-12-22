@@ -333,8 +333,8 @@ describe('loadBundledFeatures default and explicit folders (regression)', () => 
   it('loadBundledFeatures() with no folder loads every shipped feature of this copy, as before', async () => {
     const { bundledFeatureFolders, bundledFeaturesDir } = await import('./bundled-features.ts');
     const loader = await import('./loader.ts');
-    const expected = bundledFeatureFolders(bundledFeaturesDir()).map(folder => folder.id);
-    expect(expected.length).toBeGreaterThan(0);
+    const expected = bundledFeatureFolders().map(folder => folder.id);
+    expect(expected).toEqual(expect.arrayContaining(['jobs', 'reports']));
     const report = await loader.loadBundledFeatures();
     expect(report.folders).toEqual([bundledFeaturesDir()]);
     expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual(expected.map(id => [id, 'bundled']));

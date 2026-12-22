@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, matchesGlob } from 'node:path';
+import { dirname, join, matchesGlob, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { NO_VITEST_READER, VITEST_TEST, classify, configurationClosure, existingTests, nodeTestReaders, readInputs, SOURCE_PATHSPECS, testsReaching, undeclaredListers } from './test-inputs.mjs';
@@ -160,6 +160,18 @@ test('each full-suite rule names its reason and the first path', t => {
   assert.deepEqual(classify(['tools/rules/a.yml', 'tools/a.sh', 'tools/b.sh'], cwd), { full: 'Unmapped input: tools/a.sh (+1 more)' });
 });
 
+test('a plugin package is source with its tests, and its other files need the full suite', t => {
+  const cwd = fixture(t, {
+    'vitest.config.ts': '', 'plugins/one/test/a.test.ts': "import { gone } from '../src/gone.ts'\n", 'plugins/one/test/b.test.tsx': '',
+  });
+  execFileSync('git', ['init', '-q'], { cwd });
+  assert.deepEqual(classify(['plugins/one/src/gone.ts', 'plugins/one/test/b.test.tsx'], cwd),
+    { sources: ['plugins/one/src/gone.ts', 'plugins/one/test/b.test.tsx'], tests: ['plugins/one/test/a.test.ts'] });
+  for (const path of ['plugins/one/package.json', 'plugins/one/build.mjs', 'plugins/one/src/screen/style.css']) {
+    assert.deepEqual(classify([path], cwd), { full: `Unmapped input: ${path}` });
+  }
+});
+
 test('a missing squeal.config.json declares no reader', t => {
   const cwd = fixture(t, { 'vitest.config.ts': '' });
   assert.deepEqual(readInputs(cwd), []);
@@ -177,7 +189,7 @@ test('VITEST_TEST matches the include pattern of every unit project', () => {
     const include = /include:\s*\[([^\]]+)\]/.exec(config)?.[1];
     assert.ok(include, name);
     for (const [, pattern] of include.matchAll(/'([^']+)'/g)) {
-      const example = `packages/${name}/${pattern.replace('**/', 'a/').replace('*', 'x').replace('{ts,tsx}', 'tsx')}`;
+      const example = posix.join('packages', name, pattern.replace('**/', 'a/').replace('*', 'x').replace('{ts,tsx}', 'tsx'));
       assert.ok(matchesGlob(example, VITEST_TEST), example);
     }
   }

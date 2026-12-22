@@ -86,6 +86,34 @@ test('cross-package clones fail even when already in the baseline', (t) => {
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
+// hearsay-tools/squawk#5697: a plugin package is product source.
+test('a new clone in a plugin package fails, inside the plugin and against another package', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-clone-'));
+  const git = (...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+  const write = (name, content) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), content); };
+  const scan = () => spawnSync(process.execPath, [script, '--base', 'HEAD~1'], { cwd: repo, encoding: 'utf8' });
+  const code = `export function calculate(values: number[]) {\n let total = 0;\n${Array.from({ length: 12 }, (_, i) => ` total += values[${i}] * ${i + 37};`).join('\n')}\n return total;\n}\n`;
+  try {
+    git('init', '--quiet');
+    write('plugins/demo/src/first.ts', code);
+    git('add', '.'); git('commit', '-qm', 'baseline');
+    write('plugins/demo/src/second.ts', code);
+    git('add', '.'); git('commit', '-qm', 'clone inside the plugin');
+    const inside = scan();
+    assert.equal(inside.status, 1, inside.stdout + inside.stderr);
+    assert.match(inside.stdout, /plugins\/demo\/src\/first\.ts:\d+/);
+    assert.match(inside.stdout, /plugins\/demo\/src\/second\.ts:\d+/);
+    git('mv', 'plugins/demo/src/second.ts', 'plugins/demo/test.ts');
+    write('packages/web/src/copied.ts', code);
+    git('add', '.'); git('commit', '-qm', 'clone between the plugin and a package');
+    const across = scan();
+    assert.equal(across.status, 1, across.stdout + across.stderr);
+    assert.match(across.stdout, /Cross-package clone/);
+    assert.match(across.stdout, /plugins\/demo\/src\/first\.ts:\d+/);
+    assert.match(across.stdout, /packages\/web\/src\/copied\.ts:\d+/);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
 // hearsay-tools/cezarion#2135: shrinking an inherited pair can change every fingerprint.
 test('recut cross-file clones pass within the inherited token ceiling', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'clone-recut-'));
