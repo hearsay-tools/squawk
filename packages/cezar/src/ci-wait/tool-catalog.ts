@@ -78,7 +78,7 @@ const ATTACHMENTS_TEXT = `Use attachments for evidence the user must see to deci
 const attachmentsInputSchema = {
   type: 'array' as const,
   maxItems: A.items,
-  description: `Evidence drawn under the card, in this order. The whole list is at most ${A.bytes / 1024} KiB of JSON.`,
+  description: `Evidence shown on the card before the answer controls, in this order. The whole list is at most ${A.bytes / 1024} KiB of JSON.`,
   items: {
     type: 'object' as const,
     properties: {
