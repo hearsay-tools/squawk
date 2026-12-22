@@ -34,8 +34,9 @@ records a violation; production logs a warning, and the test setup fails the tes
 undeclared transition in production is a later decision that needs the warnings as evidence.
 
 Each exit keeps today's durability. An enclosing commit, then a record rule (an exit to `done` with a completion option), can raise a debounced exit to committed; nothing lowers a committed one. A plain Finish stays on the debounced save so a locked
-database cannot stop cleanup; Done with a completion option, handoff records and the archive
-options commit at once. The record rules run as one ordered pipeline on both saves. A rule that
+database cannot stop cleanup; Done with a completion option and the archive
+options commit at once. (Amended 2026-12-22: handoff records also did, until
+[the handoff journal was retired](../../.ai/specs/2026-12-22-retire-the-handoff-journal.md).) The record rules run as one ordered pipeline on both saves. A rule that
 differs between them on purpose is a named difference in that pipeline, not a separate list.
 
 ADR 0005 (publish after commit), ADR 0006 (fence inside the write transaction), ADR 0007 (keep

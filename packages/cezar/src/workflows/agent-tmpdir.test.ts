@@ -322,7 +322,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
       expect(env.TMPDIR).toBeUndefined();
       // Nothing minted at either location the resolver may choose.
       expect(existsSync(resolveAgentTmpDir(dataDir, run.id))).toBe(false);
-      // The handoff contract is untouched by the opt-out.
+      // The rest of the run's environment is untouched by the opt-out.
       expect(env.HSQ_TASK_ID).toBe(run.id);
     });
 

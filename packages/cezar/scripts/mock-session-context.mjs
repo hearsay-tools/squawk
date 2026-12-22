@@ -1,5 +1,5 @@
 // hearsay-tools/cezarion#1584: an opening message starts with <cezar-context> blocks, and the
-// handoff block repeats the task's Goal. A mock picks its scenario from `mock:` tokens anywhere
+// brief repeats the task's text. A mock picks its scenario from `mock:` tokens anywhere
 // in the text, so without this a Continue would replay the first task's scenario. Mocks record
 // the raw native text, then match scenarios on the text without the blocks.
 const BLOCK = /^<cezar-context id="[^"]*"(?: source="[^"]*")?>\n[\s\S]*?\n<\/cezar-context>(?:\n\n)?/;

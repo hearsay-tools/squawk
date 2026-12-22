@@ -128,7 +128,7 @@ when unspecified>, at most <k> live workers, hot-file control <value>.
 Merge authority: <owner's explicit grant and source, or "The owner
 merges each PR">. Product decisions stay with the owner.
 Phase exceptions: <owner-approved exceptions and dates, or none>.
-Previous handoff/state: <paths, if present>.
+Previous brief/state: <task id and state.json path, if present>.
 
 Planner task: <id>. Report with hsq message progress when the phase is
 accepted: merged PRs, main SHA, exit evidence, metrics, scope changes,

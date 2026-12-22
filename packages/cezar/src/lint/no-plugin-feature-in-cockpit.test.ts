@@ -189,7 +189,6 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
   it('allows core HTML report code, prompt-templates drop, and generic UI states', () => {
     const allowed = [
       "const policy = card.notify; const { notify } = card; const { card: { notify: nested } } = wrapper; const draft = { notify: 'while-open' };",
-      "getRunHandoff('/runs/:id/handoff'); useRunHandoff('Notes / handoff');",
       'const github = "gh-handoff-action";',
       "import { reportTitle } from '@open-mercato/cezar-api-client/contract/report-title';",
       "import { reportTitle } from '@open-mercato/cezar-api-client';",

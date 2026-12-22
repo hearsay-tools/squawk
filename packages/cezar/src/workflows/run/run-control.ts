@@ -17,7 +17,7 @@ import { stepKind, type WorkflowDef } from '../types.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import { clearBlockingCardsOnStop } from './card-barrier.ts';
-import { REFUSAL_DISCARDED_NOTE, RESTART_CONTINUATION_PROMPT, WAITS_DISCARDED_NOTE } from './constants.ts';
+import { isRestartPrompt, REFUSAL_DISCARDED_NOTE, RESTART_CONTINUATION_PROMPT, WAITS_DISCARDED_NOTE } from './constants.ts';
 import type { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { withCutOff } from './cut-off-work.ts';
 import { clearAutosaveTimer, clearIdleTimer } from './input-timers.ts';
@@ -362,7 +362,7 @@ export class RunControl {
     if (!message) return run;
     const updated = this.context.store.updateRun(run.id, { continuationMessage: {
       ...message,
-      ...(message.origin === 'lifecycle' && message.text === RESTART_CONTINUATION_PROMPT ? { text: 'Continue.' } : {}),
+      ...(message.origin === 'lifecycle' && isRestartPrompt(message.text) ? { text: 'Continue.' } : {}),
       resumeContext: withCutOff(this.context.store, run.id, { ...message.resumeContext, restarted: true }),
     } }) ?? run;
     this.context.store.persistence.flush();

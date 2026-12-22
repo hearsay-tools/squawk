@@ -9,10 +9,10 @@ import { describe, expect, it } from 'vitest';
 import { agentHomePaths } from './paths.ts';
 
 // hearsay-tools/cezarion#953: a suite run inside a cezar task inherited that task's session.
-// The dry-run mocks appended to its real handoff file, and fixtures could reach its
+// Fixtures could write to its real files and reach its
 // delegation API and tool socket. Both test entry points drop these before any test runs.
 const TASK_KEYS = [
-  'HSQ_ARTIFACTS_DIR', 'HSQ_HANDOFF_FILE', 'HSQ_TASK_ID', 'HSQ_PROJECT_ROOT',
+  'HSQ_ARTIFACTS_DIR', 'HSQ_TASK_DIR', 'HSQ_TASK_ID', 'HSQ_PROJECT_ROOT',
   'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN',
 ];
 

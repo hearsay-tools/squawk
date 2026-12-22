@@ -33,7 +33,7 @@ export const NOT_REWRITTEN: readonly string[] = [
   'run_conflicts rows in runs.db: private recovery evidence, kept as each writer saw it',
   'runs.json and runs.json.pre-sqlite.bak: inert import backups of the run store',
   'run event logs, plain or compressed, and transcript facts: history of what happened where',
-  'prose: task text, titles, messages, notes, errors and the agent-written parts of handoffs',
+  'prose: task text, titles, messages, notes, errors and the retired handoff files',
   'the claim files cockpit.lock*: they stay in .ai/cezar with the fence holder',
   'agent temp fallback directories outside the project (hearsay-tools/cezarion#3146)',
   'paths of other projects and paths outside the moved items',
@@ -205,12 +205,11 @@ const WORKER_RESULT_FIELDS = (value: unknown): JsonField[] => [['result', 'works
   ...listFields(value, ['result', 'artifacts', 'items'], ['path'])];
 
 /** File-backed evidence under the moved `runs/` directory and its path fields. */
-function evidenceKind(relativeToRuns: string): { kind: Extract<PathRewrite, { field: string[] }>['kind']; fields: (value: unknown) => JsonField[] } | 'handoff' | undefined {
+function evidenceKind(relativeToRuns: string): { kind: Extract<PathRewrite, { field: string[] }>['kind']; fields: (value: unknown) => JsonField[] } | undefined {
   const parts = relativeToRuns.split(sep);
   const [first, second, third] = parts;
   if (parts.length === 1 && first!.endsWith('.execution.json')) return { kind: 'worker-execution', fields: () => [['scratchCleanup', 'path']] };
   if (parts.length === 1 && first!.endsWith('.autosave-cleanup.json')) return { kind: 'autosave-cleanup', fields: () => [['cwd']] };
-  if (parts.length === 1 && first!.endsWith('.handoff.md')) return 'handoff';
   if (parts.length === 2 && first!.endsWith('-worker-results') && second!.endsWith('.json')) return { kind: 'worker-result', fields: WORKER_RESULT_FIELDS };
   if (parts.length === 2 && first!.endsWith('-results') && second!.endsWith('.json')) return { kind: 'task-result', fields: WORKER_RESULT_FIELDS };
   if (parts.length === 3 && first!.endsWith('-artifacts') && third === 'metadata.json') return { kind: 'artifact-metadata', fields: () => [['sourcePath']] };
@@ -220,21 +219,16 @@ function evidenceKind(relativeToRuns: string): { kind: Extract<PathRewrite, { fi
 const HANDOFF_WORKTREE = '**Worktree:** ';
 
 /**
- * The index of the worktree line `seedHandoffFile` wrote: the header's title, a blank line,
- * `**Task id:**`, `**Workflow:**`, an optional `**Branch:**`, then `**Worktree:**`. Only that
- * position counts, with LF or CRLF endings; a line anywhere else is the agent's prose.
+ * The index of the worktree line that Squawk seeded in a handoff file, before it retired these
+ * files: the header's title, a blank line, `**Task id:**`, `**Workflow:**`, an optional
+ * `**Branch:**`, then `**Worktree:**`. Only that position counts, with LF or CRLF endings; a line
+ * anywhere else is the agent's prose.
  */
 function handoffWorktreeIndex(lines: readonly string[]): number {
   const bare = (index: number) => (lines[index] ?? '').replace(/\r$/, '');
   if (!bare(0).startsWith('# Handoff') || bare(1) !== '' || !bare(2).startsWith('**Task id:** ') || !bare(3).startsWith('**Workflow:** ')) return -1;
   const at = bare(4).startsWith('**Branch:** ') ? 5 : 4;
   return bare(at).startsWith(HANDOFF_WORKTREE) ? at : -1;
-}
-
-export function handoffWorktreeLine(text: string): string | undefined {
-  const lines = text.split('\n');
-  const index = handoffWorktreeIndex(lines);
-  return index < 0 ? undefined : lines[index]!.replace(/\r$/, '').slice(HANDOFF_WORKTREE.length);
 }
 
 /** `text` with its seeded worktree line naming `to`, when it still names `from`; else unchanged. */
@@ -520,12 +514,6 @@ class Planner {
 
   private evidenceFile(path: string, file: string, kind: NonNullable<ReturnType<typeof evidenceKind>>, map: (path: string) => string | undefined): void {
     const text = readFileSync(path, 'utf8');
-    if (kind === 'handoff') {
-      const from = handoffWorktreeLine(text);
-      const to = from === undefined ? undefined : map(from);
-      if (to) this.plan.rewrites.push({ kind: 'handoff', file, from: from!, to });
-      return;
-    }
     const value: unknown = JSON.parse(text);
     for (const field of kind.fields(value)) {
       const from = valueAt(value, field);

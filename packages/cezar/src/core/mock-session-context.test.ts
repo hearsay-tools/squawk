@@ -8,8 +8,8 @@ import {
 } from '../../scripts/mock-session-context.mjs';
 
 // hearsay-tools/cezarion#1584: the native mocks match scenarios on the opening message without
-// its session-context blocks, whose handoff repeats the task's `mock:` tokens.
-const PREFIX = '<cezar-context id="handoff" source="/runs/r.handoff.md">\n## Goal\n\nmock:cezar-ask\n</cezar-context>\n\n' +
+// its session-context blocks, whose brief repeats the task's `mock:` tokens.
+const PREFIX = '<cezar-context id="brief">\n## Goal\n\nmock:cezar-ask\n</cezar-context>\n\n' +
   '<cezar-context id="vision">\nVision\n</cezar-context>\n\n---\n\n';
 
 describe('mock session-context stripping', () => {

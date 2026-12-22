@@ -66,7 +66,7 @@ Review conflicting files instead of overwriting them. Run and commit the
 printed `git mv` commands for tracked workflows, skills and context. Squawk
 reads project state from `.ai/squawk/` only. It does not move an old project
 at startup. Do not rename or delete `.ai/cezar/` by hand: 0.19.0 can leave
-worktrees, handoffs and scratch files there for tasks you can still continue.
+worktrees, notes and scratch files there for tasks you can still continue.
 Keep those recorded paths intact.
 
 ## Custom homes and containers

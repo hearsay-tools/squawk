@@ -28,9 +28,9 @@ process.env.GIT_AUTHOR_EMAIL = 'tests@cezar.invalid'
 process.env.GIT_COMMITTER_NAME = 'Cezar Tests'
 process.env.GIT_COMMITTER_EMAIL = 'tests@cezar.invalid'
 
-// Nor may they inherit a Squawk task session's context: the dry-run mocks append to
-// HSQ_HANDOFF_FILE, and a CLI under test would reach the live task's delegation API and
+// Nor may they inherit a Squawk task session's context: a test must not write to the
+// live task's HSQ_TASK_DIR, and a CLI under test would reach the live task's delegation API and
 // tool socket (hearsay-tools/cezarion#953). packages/cezar/vitest.setup.ts clears the same keys.
 for (const key of Object.keys(process.env)) {
-  if (/^(?:CEZ|HSQ)_(?:ARTIFACTS_DIR|HANDOFF_FILE|TODOS_FILE|TASK_ID|PROJECT_ROOT|DELEGATION_URL|DELEGATION_TOKEN|TOOL_SOCKET|TOOL_TOKEN)$/i.test(key)) delete process.env[key]
+  if (/^(?:CEZ|HSQ)_(?:ARTIFACTS_DIR|TASK_DIR|TODOS_FILE|TASK_ID|PROJECT_ROOT|DELEGATION_URL|DELEGATION_TOKEN|TOOL_SOCKET|TOOL_TOKEN)$/i.test(key)) delete process.env[key]
 }

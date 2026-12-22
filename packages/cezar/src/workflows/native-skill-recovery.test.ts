@@ -129,7 +129,8 @@ it('keeps an unmarked queued message folded into the queued Continue opening', a
   expect(sessions[1]!.spec.userPrompt).toContain('Continue the amended task');
   expect(sessions[1]!.spec.userPrompt).toContain('legacy queued amendment');
   expect(sessions[1]!.spec.userPrompt).not.toContain('<cezar-context');
-  expect(sessions[1]!.spec.resumeFallbackContextPrefix).toContain('original task');
+  // Claude fails a resume of a missing session, so the launch reads no brief for a fallback.
+  expect(sessions[1]!.spec.resumeFallbackContextPrefix).toBeUndefined();
   expect(sessions[1]!.sent).toEqual([]);
   expect(store.getRun(id)?.queuedMessages).toEqual([legacy]);
 });

@@ -5,7 +5,7 @@ import { mainQueryKeys } from '@/api/hosts'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { FileTextIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { PencilIcon, PinIcon, Trash2Icon } from 'lucide-react'
 import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -72,13 +72,13 @@ function Harness({ desktop, groups, task = run() }: { desktop: boolean; groups: 
   )
 }
 
-const notes = vi.fn()
+const pin = vi.fn()
 const remove = vi.fn()
 const rename = vi.fn()
 const groups = (task: ApiRun): TaskMenuGroup[] => [
   [
     { key: 'rename-task', label: 'Rename', icon: PencilIcon, afterClose: rename },
-    { key: 'notes', label: 'Notes / handoff', icon: FileTextIcon, onSelect: notes },
+    { key: 'pin-run', label: 'Pin task', icon: PinIcon, onSelect: pin },
   ],
   [],
   [taskSettingsItem(task)],
@@ -112,7 +112,7 @@ describe('the task menu at desktop width', () => {
     servePatches()
     render(<Harness desktop groups={groups} />)
     const menu = openDesktop()
-    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Notes / handoff', 'Task settings…', 'Delete task…'])
+    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Pin task', 'Task settings…', 'Delete task…'])
     // Four groups, one of them empty: two dividers between the three that show.
     expect(menu.getAllByRole('separator')).toHaveLength(2)
     expect(document.querySelector('[data-slot="run-actions-sheet"]')).toBeNull()
@@ -197,8 +197,8 @@ describe('the task menu at desktop width', () => {
   it('runs an item', () => {
     servePatches()
     render(<Harness desktop groups={groups} />)
-    fireEvent.click(openDesktop().getByRole('menuitem', { name: 'Notes / handoff' }))
-    expect(notes).toHaveBeenCalledOnce()
+    fireEvent.click(openDesktop().getByRole('menuitem', { name: 'Pin task' }))
+    expect(pin).toHaveBeenCalledOnce()
   })
 })
 
@@ -210,7 +210,7 @@ describe('the task menu on a phone', () => {
     const sheet = document.querySelector('[data-slot="run-actions-sheet"]') as HTMLElement
     expect(sheet.getAttribute('role')).toBe('dialog')
     expect(sheet.querySelector('[data-slot="task-menu-task"]')?.textContent).toBe('Fix flaky e2e shard')
-    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Notes / handoff', 'Task settings', 'Delete task…'])
+    expect(labels('[data-slot="run-actions-menu"] [role="menuitem"]')).toEqual(['Rename', 'Pin task', 'Task settings', 'Delete task…'])
     expect(menu.getAllByRole('separator')).toHaveLength(2)
     expect(menu.queryAllByRole('switch')).toHaveLength(0)
   })
@@ -325,7 +325,7 @@ it.each([true, false])('places actions before settings and refreshes after a fix
   const menu = desktop ? openDesktop() : openPhone()
   const send = await menu.findByRole('menuitem', { name: 'Send' })
   expect(menu.getAllByRole('menuitem').map(item => item.dataset.action)).toEqual([
-    'rename-task', 'notes', 'edit', 'send', 'task-settings', 'delete-task',
+    'rename-task', 'pin-run', 'edit', 'send', 'task-settings', 'delete-task',
   ])
   expect(menu.getAllByRole('separator')).toHaveLength(3)
   fireEvent.click(send)

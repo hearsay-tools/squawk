@@ -87,7 +87,7 @@ describe('RunStore.move', () => {
     const { store, created, committed } = setup();
     const id = created();
     store.persistence.flush();
-    store.move(id, 'start', { autoMergePr: false, handoffRecords: { autosave: [] } });
+    store.move(id, 'start', { autoMergePr: false, report: { headline: 'Extra', updatedAt: new Date(0).toISOString(), fingerprint: { pullRequests: [], workers: [] } } });
     expect(committed(id)?.status).toBe(RUN_STATUS.queued);
     store.persistence.flush();
     expect(committed(id)?.status).toBe(RUN_STATUS.running);

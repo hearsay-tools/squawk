@@ -61,8 +61,6 @@ export interface RunActionFlags {
   continueRun: boolean
   /** Hand the session to a real terminal (open-in-cli). */
   terminal: boolean
-  /** The handoff-notes panel — always available; an unseeded file is an honest empty state. */
-  notes: boolean
   /** Archive when live, unarchive when archived — the record itself says which. */
   archive: boolean
   /** Pin to the top of this project's task list, or unpin (#935) — the record says which.
@@ -126,7 +124,6 @@ export function runActionFlags(run: ApiRun, workersLive = false): RunActionFlags
       // A task saved on a removed runner keeps no session; it continues on a live runner (hearsay-tools/squawk#3715).
       (hasSession || isStoppedBeforeStarting(run) || run.removedRunner !== undefined),
     terminal: terminalActionAllowed(run, active, hasSession),
-    notes: true,
     archive: !active,
     pin: !run.archived && !isOwnedWorker(run),
     markUnread: canBeUnread(run) && !isUnread(run),

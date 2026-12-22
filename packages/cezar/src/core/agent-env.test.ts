@@ -129,10 +129,15 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
     const env = buildChildEnv({
       backend: 'claude',
       source: { ...HOST, PATH: '/host' },
-      extraEnv: { HSQ_HANDOFF_FILE: '/runs/x.md', PATH: '/override' },
+      extraEnv: { HSQ_TASK_DIR: '/runs/x-notes', PATH: '/override' },
     });
-    expect(env.HSQ_HANDOFF_FILE).toBe('/runs/x.md');
+    expect(env.HSQ_TASK_DIR).toBe('/runs/x-notes');
     expect(env.PATH).toBe('/override');
+  });
+
+  it.each(['', '1'])('does not pass on the notes folder of the task that started this process (full env: %j)', full => {
+    const env = buildChildEnv({ backend: 'claude', source: { ...HOST, HSQ_AGENT_ENV_FULL: full, HSQ_TASK_DIR: '/runs/parent-notes' } });
+    expect(env.HSQ_TASK_DIR).toBeUndefined();
   });
 
   /**

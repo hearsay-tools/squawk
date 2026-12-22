@@ -65,7 +65,7 @@ export function stepKind(step: { kind?: 'agent' | 'check' | 'plugin' | undefined
 
 /**
  * Tell each chained agent step to complete its own goal before squawk_done. An earlier step’s done
- * report does not complete a later step’s work. Steps share the task and handoff journal.
+ * report does not complete a later step’s work. Steps share the task.
  */
 export function chainStepNote(steps: WorkflowStepDef[], index: number): string | undefined {
   const step = steps[index];
@@ -85,7 +85,7 @@ export function chainStepNote(steps: WorkflowStepDef[], index: number): string |
   if (position > 1) {
     sentences.push(
       `An earlier step in this same run may already have reported its own work done (in its ` +
-        `report, or in this run's handoff file); that does not mean step ${position}'s work is done.`,
+        `report); that does not mean step ${position}'s work is done.`,
     );
   }
   sentences.push(

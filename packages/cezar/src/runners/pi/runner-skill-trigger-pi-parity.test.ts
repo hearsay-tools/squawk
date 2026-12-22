@@ -29,7 +29,7 @@ it.each(['human', 'agent'] as const)('correlates a pi expanded mid-turn %s trigg
   try {
     const log = seamEventLog();
     const obs = await driveSeam('pi', 'steer-tool', log.drive({
-      spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_STDIN_FILE: stdin } },
+      spec: { env: { HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_STDIN_FILE: stdin } },
       sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
       onEvent: entry => {
         if ('v1' in entry && entry.v1.type === 'text' && entry.v1.text.includes('TRIGGER-FIXTURE')) {
@@ -65,17 +65,17 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
   const dir = mkdtempSync(join(tmpdir(), 'pi-fallback-ctx-'));
   const argsFile = join(dir, 'args.ndjson');
   const stdinFile = join(dir, 'stdin.ndjson');
-  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nPI-FALLBACK\n</cezar-context>\n\n---\n\n';
+  const contextPrefix = '<cezar-context id="team">\nTeam rule\n</cezar-context>\n\n<cezar-context id="vision">\nPI-FALLBACK\n</cezar-context>\n\n---\n\n';
   try {
     const first = await driveSeam('pi', 'baseline', {
-      spec: { cwd: dir, userPrompt: 'start task', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } },
+      spec: { cwd: dir, userPrompt: 'start task', env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } },
     });
     for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
     const resumed = await driveSeam('pi', 'baseline', {
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
@@ -88,12 +88,12 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: join(dir, 'empty-session.jsonl'),
         resumeFallbackContextPrefix: contextPrefix,
-        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);
     const fallbackPrompts = sessionWire('pi').prompts(nativeRecording(argsFile, stdinFile)).join('\n');
-    expect(fallbackPrompts).toContain('<cezar-context id="handoff">');
+    expect(fallbackPrompts).toContain('<cezar-context id="team">');
     expect(fallbackPrompts).toContain('PI-FALLBACK');
     expect(fallbackPrompts).toContain('keep going');
 
@@ -103,7 +103,7 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
       spec: {
         cwd: dir, userPrompt: 'continue opening', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
       whileOpen: async (session, { v1 }) => {
         expect(session.sendMessage([{ type: 'text', text: 'immediate human follow-up' }])).toBe(true);

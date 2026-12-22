@@ -133,9 +133,8 @@ test('workflow files preserve top-level delegation config alongside compact skil
   assert.equal(workflowFileSchema.safeParse({ name: 'too-deep', skills: ['campaign'], spawnGrant: fourHop }).success, false);
 });
 
-// #410: a chain of 2+ skills gave every step the SAME task text and shared
-// one run-level handoff journal — a later step's fresh session had nothing
-// telling it "an earlier step's own completion doesn't cover you", so it
+// #410: a chain of 2+ skills gave every step the SAME task text, and a
+// later step's fresh session had nothing telling it "an earlier step's own completion doesn't cover you", so it
 // could read the earlier step's "done" signal and self-terminate (`HSQ:DONE`)
 // on its first turn without doing its own step's work. `chainStepNote` is the
 // prompt-level guard against that; these pin its exact contract.

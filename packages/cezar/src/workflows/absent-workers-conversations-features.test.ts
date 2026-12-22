@@ -218,7 +218,7 @@ describe('boot, HTTP, session routes, CLI and task execution with workers/conver
         expect(current?.status).toBe('done');
       }, { timeout: 15_000 });
       const prompt = env.specs[0]?.systemPrompt ?? '';
-      expect(prompt).toContain('## Handoff (Squawk)');
+      expect(prompt).toContain('Lifecycle tools (Squawk): ');
       expect(prompt).toContain('## Task artifacts');
       expect(prompt).not.toContain('task_start');
       expect(prompt).not.toContain('Use Squawk workers for work');

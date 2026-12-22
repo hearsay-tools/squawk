@@ -102,15 +102,20 @@ describe('the session-context API', () => {
     expect((await put({ content: VALID, version: sha('version: 1\n# edited elsewhere\n') })).status).toBe(200);
   });
 
-  it.each([['handoff', 'handoff'], ['brief', 'task brief']])('refuses the reserved id %s and names the problem', async (id, block) => {
+  it('refuses the reserved id brief and names the problem', async () => {
     boot();
     writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), VALID);
-    const res = await put({ content: VALID.replace('id: vision', `id: ${id}`), version: sha(VALID) });
+    const res = await put({ content: VALID.replace('id: vision', 'id: brief'), version: sha(VALID) });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe(
-      `context.local.yaml has problems; fix them to save (line 3: id "${id}" is reserved for the built-in ${block} block)`,
+      'context.local.yaml has problems; fix them to save (line 3: id "brief" is reserved for the built-in task brief block)',
     );
     expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'utf8')).toBe(VALID);
+  });
+
+  it('accepts the id handoff, which no block of Squawk has', async () => {
+    boot();
+    expect((await put({ content: VALID.replace('id: vision', 'id: handoff'), version: null })).status).toBe(200);
   });
 
   it('never offers to overwrite a local file it cannot read as text', async () => {
@@ -162,7 +167,6 @@ describe('the session-context API', () => {
     const body = (await res.json()) as SessionContextPreview;
     expect(body.problems).toEqual([]);
     expect(body.blocks.map((b) => [b.id, b.source, b.status])).toEqual([
-      ['handoff', 'built-in', 'applied'],
       ['team', 'shared', 'applied'],
       ['vision', 'local', 'applied'],
     ]);

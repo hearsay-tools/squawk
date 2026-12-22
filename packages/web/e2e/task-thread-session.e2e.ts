@@ -19,7 +19,7 @@ import { artifactsDir, LONG_RUN, RUN, RUN_ID, seedThreadDataRoot } from './task-
 
 /**
  * The task thread's session actions in a real browser, against a real cezar: composer focus, the
- * Session activity rows, branch copy, routed tabs, the run actions menu, Notes, rename, pinning
+ * Session activity rows, branch copy, routed tabs, the run actions menu, rename, pinning
  * and the unknown-run state.
  *
  * The runs and their transcripts come from `task-thread-fixture.ts`. This spec owns its own
@@ -235,30 +235,6 @@ describe('task thread', () => {
     expect(hint).toContain('cd /tmp/cezar-fixture-hg7X')
     browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
     browser.click('[aria-label="Close worktree chooser"]')
-  })
-
-  it('opens the Notes panel — an unseeded handoff reads as the honest empty state', () => {
-    browser.click('[aria-label="Run actions"]')
-    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].some(el => el.textContent.trim() === 'Notes / handoff')`)
-    browser.evaluate(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].find(el => el.textContent.trim() === 'Notes / handoff').click()`)
-    browser.waitForFunction(`document.querySelector('[data-slot="notes-panel"]') !== null`)
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="notes-panel"]').textContent.includes('No notes yet')`,
-    )
-    // The 1.4 money shot: full header (title, meta, tabs+actions, rail, hint) + open notes.
-    // Full-page capture scroll-stitches the transcript and changes the live header state.
-    // Keep this interaction proof in its viewport, like the other scroll-sensitive shots.
-    browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
-    browser.screenshot(`${artifactsDir}/thread-header-desktop.png`, { viewport: true })
-    browser.click('[aria-label="Run actions"]')
-    browser.waitForFunction(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].some(el => el.textContent.trim() === 'Notes / handoff')`)
-    browser.evaluate(`[...document.querySelectorAll('[data-slot="run-actions-menu"] [role="menuitem"]')].find(el => el.textContent.trim() === 'Notes / handoff').click()`)
-    browser.waitForFunction(`document.querySelector('[data-slot="notes-panel"]') === null`)
-    // The menu's exit animation can finish after Notes closes. Radix then restores focus to
-    // its trigger; if rename starts first, that focus move blurs and unmounts the title input.
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="run-actions-menu"]') === null && document.activeElement?.getAttribute('aria-label') === 'Run actions'`,
-    )
   })
 
   it('renames the task inline and the PATCH persists server-side', async () => {

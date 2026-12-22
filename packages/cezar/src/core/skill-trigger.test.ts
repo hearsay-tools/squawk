@@ -33,7 +33,7 @@ describe('skill message boundaries', () => {
 });
 
 describe('openingInput and openingContent resumeFallbackContextPrefix', () => {
-  const prefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n---\n\n';
+  const prefix = '<cezar-context id="team">\nTeam rule\n</cezar-context>\n\n---\n\n';
   const baseSpec = {
     cwd: '/repo',
     toolGrant: UNSET_TOOL_GRANT,

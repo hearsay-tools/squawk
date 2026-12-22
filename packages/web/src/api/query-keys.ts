@@ -41,7 +41,6 @@ export const queryKeys = {
         ? ([scope, 'runs', 'result', id, includeDiff, maxChars ?? null] as const)
         : ([scope, 'runs', 'result', id, includeDiff, maxChars ?? null, version] as const),
     file: (id: string, path: string) => [queryScope(), 'runs', 'files', id, path] as const,
-    handoff: (id: string) => [queryScope(), 'runs', 'handoff', id] as const,
     commits: (id: string) => [queryScope(), 'runs', 'commits', id] as const,
     commit: (id: string, sha: string) => [queryScope(), 'runs', 'commit', id, sha] as const,
   },

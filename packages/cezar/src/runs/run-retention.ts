@@ -169,11 +169,12 @@ export class RunRetentionTopic implements RunRetention {
     this.removeHistoryFiles(id);
   }
 
-  /** The run's history, handoff and images, then the removal cleanups (`runs/removal-slots.ts`). */
+  /** The run's history, notes, retired handoff file and images, then the removal cleanups (`runs/removal-slots.ts`). */
   private removeHistoryFiles(id: string): void {
     this.state.transcriptFacts.index.forget(id);
     removeHistory(this.dataDir, id);
     rmSync(this.handoffPath(id), { force: true });
+    rmSync(this.notesDir(id), { recursive: true, force: true });
     rmSync(this.imagesDir(id), { recursive: true, force: true });
     runRemovalCleanups(id, this.dataDir);
   }
@@ -294,10 +295,14 @@ export class RunRetentionTopic implements RunRetention {
     rmSync(this.state.executionPath(id), { force: true });
   }
 
-  /** Same location `handoffPath()` in handoff.ts produces — inlined to keep
-   *  the store free of upward imports. */
+  /** The journal of a task from before the notes folder; no task gets a new one. */
   private handoffPath(runId: string): string {
     return join(this.state.sourceDataDir(runId), 'runs', `${runId}.handoff.md`);
+  }
+
+  /** The folder that `provisionTaskNotes` in task-notes.ts makes. */
+  private notesDir(runId: string): string {
+    return join(this.state.sourceDataDir(runId), 'runs', `${runId}-notes`);
   }
 
   /** Agent screenshots persisted by the run manager (see persistImage). */

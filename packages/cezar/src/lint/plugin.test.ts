@@ -80,8 +80,6 @@ const VIOLATIONS: Record<string, [string, string]> = {
   "detached-spawn-outside-helper": ["packages/cezar/src/detached-options.ts", "const options = { detached: true };"],
   "e2e-raw-run-seed": ["packages/web/e2e/raw-seed.e2e.ts", "writeFileSync('runs.json', '[]');"],
   "git-spawn-outside-helper": ["packages/cezar/src/raw-git.ts", "spawn('git', ['status']);"],
-  "handoff-write-outside-writers": ["packages/cezar/src/handoff.ts", "function other() { writeFileSync(file, text); }"],
-  "handoff-written-outside-handoff-module": ["packages/cezar/src/handoff-leak.ts", "writeFileSync(handoffFile, text);"],
   "json-valid-outside-guard": ["packages/cezar/src/raw-json-guard.ts", "const sql = 'json_valid(summary)';"],
   "liveness-timer-outside-owner": ["packages/cezar/src/workflows/run/raw-timer.ts", "setTimeout(expire, 1000);"],
   "nudge-fact-write-outside-owner": ["packages/cezar/src/nudge-leak.ts", "const event = { kind: 'nudge-fact' };"],

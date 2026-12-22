@@ -1,5 +1,5 @@
 # Task brief
-Status: active
+Status: done
 
 ## Goal
 

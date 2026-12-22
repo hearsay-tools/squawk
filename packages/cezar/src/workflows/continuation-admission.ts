@@ -8,6 +8,7 @@ import { type WorkerStepIdentity, WorkerIdentityError, removedRunnerStepAfter } 
 import type { QueuedMessage, RunRecord, StepState } from '../runs/store.ts';
 import type { RunWrites } from '../runs/ports.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
+import { isRestartPrompt } from './run/constants.ts';
 import type { PastedContent } from './run/types.ts';
 import { hasRegisteredRunProcess } from '../core/process-usage.ts';
 
@@ -172,8 +173,8 @@ export function nextStep(run: RunRecord, continuedStep: string | undefined) {
 /** Generated restart text becomes evidence; identical human text stays verbatim. */
 export function opening(message: QueuedMessage, recovered: RunRecord['continuationMessage'],
   defer: boolean, conversation: ContinuationConversation, opts: ContinueRunOptions,
-  restartPrompt: string, failure: ReturnType<typeof previousFailure>) {
-  const lifecycleRestart = message.text === restartPrompt
+  failure: ReturnType<typeof previousFailure>) {
+  const lifecycleRestart = isRestartPrompt(message.text)
     && (recovered ? recovered.origin === 'lifecycle' : defer && !conversation && !opts.answerInputId);
   const waitWake = recovered ? Boolean(recovered.waitWake) : Boolean(opts.waitWake);
   const prompt = lifecycleRestart ? 'Continue.' : waitWake ? message.text : message.text || 'Continue.';

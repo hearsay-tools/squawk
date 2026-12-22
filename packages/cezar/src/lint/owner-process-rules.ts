@@ -1,9 +1,7 @@
 import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
 import { OWNER_POLICIES } from './owner-policies.ts';
-import { callee, dotted, fragment, functionNamed, inside, key, member, objectProperty, ownerRule, walk } from './owner-rule.ts';
+import { callee, dotted, fragment, inside, key, member, objectProperty, ownerRule } from './owner-rule.ts';
 
-const writes = /^(writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|cp|renameSync|rename)$/;
-const removals = /^(rmSync|rm|unlinkSync|unlink)$/;
 const seedWrites = /^(writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream)$/;
 const fileLaunchers = /^(execFile|execFileSync|spawn|spawnSync)$/;
 const shellLaunchers = /^(exec|execSync)$/;
@@ -23,13 +21,6 @@ function hasRunPath(node: EsNode, known: Map<EsNode, boolean>): boolean {
     else found = children(node, key).some(item => hasRunPath(item, known));
   }
   known.set(node, found);
-  return found;
-}
-function hasHandoff(node: EsNode): boolean {
-  let found = false;
-  walk(node, part => {
-    if (/handoff/i.test(nameOf(part) ?? fragment(part) ?? '')) found = true;
-  });
   return found;
 }
 
@@ -107,17 +98,6 @@ export const gitSpawn = ownerRule(OWNER_POLICIES['git-spawn-outside-helper']!, r
   };
 });
 
-export const handoffWrite = ownerRule(OWNER_POLICIES['handoff-write-outside-writers']!, report => ({
-  CallExpression(node) {
-    const name = callee(node) ?? '';
-    if ((writes.test(name) || removals.test(name)) && !inside(node, at => functionNamed(at, /^(seedHandoffFile|writeHandoffRecords|deleteHandoff)$/))) report(node);
-  },
-}));
-export const handoffModule = ownerRule(OWNER_POLICIES['handoff-written-outside-handoff-module']!, report => ({
-  CallExpression(node) {
-    if (writes.test(callee(node) ?? '') && children(node, 'arguments').some(hasHandoff)) report(node);
-  },
-}));
 export const livenessTimer = ownerRule(OWNER_POLICIES['liveness-timer-outside-owner']!, report => ({
   CallExpression(node) { if (/^(setTimeout|setInterval)$/.test(callee(node) ?? '')) report(node); },
 }));
@@ -134,4 +114,4 @@ export const worktreeWrite = ownerRule(OWNER_POLICIES['worktree-write-outside-ma
   ImportExpression(node) { if (fsModule(child(node, 'source'))) report(node); },
 }));
 
-export const PROCESS_OWNER_RULES: AstRule[] = [agentSessionSend, detachedSpawn, e2eRawRunSeed, gitSpawn, handoffWrite, handoffModule, livenessTimer, worktreeWrite];
+export const PROCESS_OWNER_RULES: AstRule[] = [agentSessionSend, detachedSpawn, e2eRawRunSeed, gitSpawn, livenessTimer, worktreeWrite];

@@ -277,7 +277,6 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       ['POST', `/api/v1/runs/${child.id}/remove-worktree`],
       ['POST', `/api/v1/runs/${child.id}/worker-destroy`],
       ['GET', '/api/v1/run-summaries/archived'],
-      ['GET', `/api/v1/runs/${child.id}/handoff`],
       ['GET', `/api/v1/runs/${child.id}/images/a.png`],
       ['GET', `/api/v1/runs/${child.id}/commits`],
       ['GET', `/api/v1/runs/${child.id}/commit/abc1234`],

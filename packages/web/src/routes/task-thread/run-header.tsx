@@ -1,8 +1,8 @@
 import { SquawkCode } from '@/components/squawk-code'
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArchiveRestoreIcon, ExternalLinkIcon, FileTextIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
-import { ArchiveIcon, CopyIcon, PinIcon, Trash2Icon, XIcon } from '@/components/design-icons'
+import { ArchiveRestoreIcon, ExternalLinkIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
+import { ArchiveIcon, CopyIcon, PinIcon, Trash2Icon } from '@/components/design-icons'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
@@ -14,7 +14,6 @@ import {
   useMarkRunUnseen,
   usePatchRun,
   usePinRun,
-  useRunHandoff,
   useRuns,
 } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
@@ -64,8 +63,6 @@ import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
 import { cockpitIcon } from '@/components/nav-items'
 import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } from './task-menu'
-import { Markdown } from './markdown'
-import { TaskFileScope } from './task-file-scope'
 import { resumeHint, runActionFlags } from './run-actions'
 import { CompactParentTaskLink, ParentTaskLink, ProposedByLink, useProposedByMenuItems } from './parent-task-link'
 import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
@@ -521,7 +518,6 @@ export function RunHeader({
 }) {
   const attention = deriveAttention(run)
   const flags = runActionFlags(run)
-  const [notesOpen, setNotesOpen] = useState(false)
   const [openChooser, setOpenChooser] = useState(false)
   const actions = useRunActions(run, onMarkedUnread)
   // The phone renames from the run actions menu (hearsay-tools/squawk#4581): the menu starts the
@@ -567,7 +563,6 @@ export function RunHeader({
       onRename={phoneBar ? titleEditor.editor.begin : undefined}
       onOpenChooser={() => setOpenChooser(true)}
       proposedByInMenu={phoneBar}
-      onToggleNotes={() => setNotesOpen((open) => !open)}
     />
   )
 
@@ -651,7 +646,6 @@ export function RunHeader({
           sidePaneOn={sidePane?.on}
         />
 
-        {notesOpen ? <NotesPanel runId={run.id} onClose={() => setNotesOpen(false)} /> : null}
         {openChooser ? <OpenInMenuForRun run={run} canResume={runActionFlags(run).terminal} onResume={() => actions.terminal.mutate()} onClose={() => setOpenChooser(false)} /> : null}
       </div>
 
@@ -811,7 +805,6 @@ function ActionsKebab({
   actions,
   triggerRef,
   onRename,
-  onToggleNotes,
   onOpenChooser,
   proposedByInMenu,
 }: {
@@ -822,7 +815,6 @@ function ActionsKebab({
   triggerRef: RefObject<HTMLButtonElement | null>
   /** Phone only (hearsay-tools/squawk#4581): "Rename" in the menu starts the top bar's editor. */
   onRename?: (() => void) | undefined
-  onToggleNotes: () => void
   onOpenChooser: () => void
 }) {
   const flags = runActionFlags(run)
@@ -837,7 +829,6 @@ function ActionsKebab({
   const groups: TaskMenuGroup[] = [
     [
       ...item(onRename, { key: 'rename-task', label: 'Rename', icon: PencilIcon, afterClose: () => onRename?.() }),
-      { key: 'notes', label: 'Notes / handoff', icon: FileTextIcon, onSelect: onToggleNotes },
       ...item(flags.pin, {
         key: 'pin-run',
         label: run.pinned ? 'Unpin task' : 'Pin task',
@@ -912,32 +903,5 @@ function ConfirmDialog({ run, actions }: { run: ApiRun; actions: RunActions }) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  )
-}
-
-/** The handoff journal (spec 007) as rendered markdown — fetched only while open. */
-function NotesPanel({ runId, onClose }: { runId: string; onClose: () => void }) {
-  const handoff = useRunHandoff(runId)
-  return (
-    <div
-      data-slot="notes-panel"
-      className="my-5 flex max-h-[min(45dvh,420px)] flex-col overflow-hidden rounded-xl border border-border bg-card p-6"
-    >
-      <div className="mb-4 flex shrink-0 items-center justify-between gap-3"><h2 className="text-lg font-medium">Notes / handoff</h2><Button variant="ghost" size="icon" aria-label="Close notes" onClick={onClose}><XIcon /></Button></div>
-      <div data-slot="notes-panel-body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {handoff.isPending ? (
-          <p className="text-xs text-soft-foreground">Loading notes…</p>
-        ) : handoff.isError ? (
-          <p className="text-xs text-danger">{handoff.error.message}</p>
-        ) : handoff.data.trim().length > 0 ? (
-          <TaskFileScope runId={runId}><Markdown>{handoff.data}</Markdown></TaskFileScope>
-        ) : (
-          <p className="text-xs text-soft-foreground">
-            No notes yet — the handoff file is seeded when the task starts.
-          </p>
-        )}
-      </div>
-      <div className="mt-4 flex shrink-0 gap-3"><Button variant="outline" disabled={!handoff.data?.trim()} onClick={() => void copyToClipboard(handoff.data ?? '', 'Notes copied')}>Copy notes</Button><Button variant="outline" onClick={onClose}>Close</Button></div>
-    </div>
   )
 }

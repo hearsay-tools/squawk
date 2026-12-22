@@ -4,8 +4,6 @@ import { assertPromptResponseCompletion } from '../core/owned-input-delivery.tes
 import { waitPartDescribers, workerParent, turnEnds, blockedDone, blockingWorker, uncollectedRefusal, liveRefusal, prompted, workerWaits, silenceRefusals, idleClock, noReplyNotes, gated, nudgeNotes, humanOpen, parentOn, sessionOf, settled } from './waits-parity-fixture.testkit.ts';
 import { COMPLETION_NUDGE_NOTE, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES } from './run.ts';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { it as registerTest, vi, expect } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_SOURCE, WAIT_VIA, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -14,7 +12,6 @@ import type { Wait } from '@open-mercato/cezar-contract';
 import { exemptionFor, HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { store, until, root, waitOf, manager, collect, restart, timeline } from './worker-wait-core.testkit.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { handoffPath } from '../handoff.ts';
 import { gatedProviderFailure, toolCall, thenSay } from './waits-parity.testkit.ts';
 
 // The refusal part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
@@ -66,8 +63,6 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
         expect(atNudge!.delegation).not.toHaveProperty('completion');
         expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'note' && String(event.message).startsWith(COMPLETION_NUDGE_NOTE)))
           .toEqual([expect.objectContaining({ message: `${COMPLETION_NUDGE_NOTE} (${wakes + 1}/${MAX_AUTO_CONTINUES}): ${settledWorker ? 'workers_uncollected' : 'workers_outstanding'}` })]);
-        // The turn end writes nothing to the handoff file (hearsay-tools/cezarion#1809).
-        expect(readFileSync(handoffPath(join(root, '.ai/squawk'), p.id), 'utf8')).not.toMatch(/turn complete|status=/);
         // The nudge turn's own end follows the ordinary rule; the run still finishes nothing.
         await until(() => store.getRun(p.id)?.status === 'waiting');
         expect(waitOf(store.getRun(p.id))).toBeUndefined();

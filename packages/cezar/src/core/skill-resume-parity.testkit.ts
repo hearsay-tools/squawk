@@ -74,7 +74,6 @@ export const describeSkillResumeParity = skillResumeParity({
           env: {
             HSQ_MOCK_ARGS_FILE: `${freshName}.args.ndjson`,
             HSQ_MOCK_STDIN_FILE: `${freshName}.stdin.ndjson`,
-            HSQ_HANDOFF_FILE: '',
           },
         },
       });
@@ -89,7 +88,6 @@ export const describeSkillResumeParity = skillResumeParity({
           env: {
             HSQ_MOCK_ARGS_FILE: `${resumeName}.args.ndjson`,
             HSQ_MOCK_STDIN_FILE: `${resumeName}.stdin.ndjson`,
-            HSQ_HANDOFF_FILE: '',
           },
         },
       });

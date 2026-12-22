@@ -27,7 +27,7 @@ cd your-repo
 npx -p @hearsay-tools/squawk hsq   # opens the cockpit at http://localhost:4321
 ```
 
-That is the entire setup. Squawk discovers the agent CLIs you already use, reads GitHub through your `gh` login, and keeps project state in `.ai/squawk/` (embedded SQLite `runs.db`, append-only NDJSON event logs, and Markdown handoff journals).
+That is the entire setup. Squawk discovers the agent CLIs you already use, reads GitHub through your `gh` login, and keeps project state in `.ai/squawk/` (embedded SQLite `runs.db`, append-only NDJSON event logs, and a notes folder for each task).
 
 ---
 

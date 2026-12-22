@@ -367,7 +367,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerStep: (id, step) => launchContext.workerStep(context, id, step),
     isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
     isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions, RESTART_CONTINUATION_PROMPT);
+  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions);
 
   const runControl = new RunControl(context, host, {
     line,

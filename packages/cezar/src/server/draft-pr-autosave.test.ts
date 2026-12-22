@@ -39,7 +39,6 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
 
   const input = () => ({
     projectForge: openedForge(githubForge, repo, TEST_GITHUB_REMOTE),
-    handoffText: '# Goal\n\nship it\n',
     run: { worktreePath: repo, branch: 'cez/abc123', task: 'do the thing' } as RunRecord,
   });
 

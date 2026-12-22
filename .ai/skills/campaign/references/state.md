@@ -50,7 +50,7 @@ the superseded evidence as history.
 
 ## Resume
 
-1. Read the ledger and handoff. Inspect all owned workers, including remaining
+1. Read the ledger and the task brief (`hsq task brief`). Inspect all owned workers, including remaining
    resources; collect only their latest settled revisions.
 2. Fetch main. Query each active PR's head, state and merge result. Reconcile
    accepted spawn requests rather than creating duplicate workers.

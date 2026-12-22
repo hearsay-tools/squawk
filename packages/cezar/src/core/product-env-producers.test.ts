@@ -5,7 +5,7 @@ import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from './runner-registry.testkit.ts';
 import { scrubProbeSessionEnv } from '../../scripts/probe-session-env.ts';
 import { resolveCapabilities } from '../server/capabilities.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -32,18 +32,20 @@ afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync
 
 it('launch context and continuation env generate only HSQ names', async () => {
   const root = mkdtempSync(join(tmpdir(), 'env-launch-')); roots.push(root);
-  const context = {dataDir: root, repoRoot: root, home: Home.sandbox(join(root, 'home'))} as Parameters<typeof agentEnv>[0];
+  mkdirSync(join(root, 'runs'));
+  const runId = '11111111-1111-4111-8111-111111111111';
+  const context = {dataDir: root, repoRoot: root, home: Home.sandbox(join(root, 'home')), store: {getRun: () => undefined}} as unknown as Parameters<typeof agentEnv>[0];
   const cockpit = {origin: 'http://127.0.0.1:4321', projectId: 'project'};
-  const artifacts = await artifactsLaunchPart.contribute({...context, runId: 'run-id', cockpit, env: {}});
+  const artifacts = await artifactsLaunchPart.contribute({...context, runId, cockpit, env: {}});
   const headless = await artifactsLaunchPart.contribute({...context, runId: 'other', projectId: 'owner', cockpit: undefined, env: {}});
   expect(headless?.env?.HSQ_PROJECT_ID).toBe('owner');
   expect(headless?.env?.HSQ_COCKPIT_URL).toBeUndefined();
-  const generated = {...agentEnv(context, cockpit, 'run-id'), ...artifacts?.env};
-  for (const suffix of ['ARTIFACTS_DIR', 'HANDOFF_FILE', 'TASK_ID', 'COCKPIT_URL', 'PROJECT_ID']) {
+  const generated = {...agentEnv(context, cockpit, runId), ...artifacts?.env};
+  for (const suffix of ['ARTIFACTS_DIR', 'TASK_DIR', 'TASK_ID', 'COCKPIT_URL', 'PROJECT_ID']) {
     expect(generated[`CEZ_${suffix}`]).toBeUndefined();
     expect(generated[`HSQ_${suffix}`]).toBeDefined();
   }
-  expect(agentEnv(context, undefined, 'run-id').CEZ_COCKPIT_URL).toBeUndefined();
+  expect(agentEnv(context, undefined, runId).CEZ_COCKPIT_URL).toBeUndefined();
   for (const full of ['0', '1']) {
     const env = buildChildEnv({backend: 'codex', source: {CEZ_HOME: '/host', HSQ_HOME: '/host-new', HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'HSQ_PROJECT_ID,HSQ_TOOL_TOKEN', HSQ_PROJECT_ID: 'wrong', HSQ_TOOL_TOKEN: 'parent'}, extraEnv: generated});
     expect(env.CEZ_PROJECT_ID).toBeUndefined();

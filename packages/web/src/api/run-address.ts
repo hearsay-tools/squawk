@@ -17,9 +17,6 @@ export type ProjectAddress = Readonly<{ projectId: string; hostId?: string | und
  * It is also the only way that page can learn a run's steps: its own index ships a deliberately
  * slim entry (no `steps`, no `runner`), and whether a finished task can be reopened is a question
  * only the full record answers.
- *
- * Another project's handoff journal, for a row of All tasks (hearsay-tools/cezarion#1616): the
- * project is named explicitly, since `queryScope()` is unscoped there.
  */
 export type RunAddress = ProjectAddress & Readonly<{ runId: string }>
 

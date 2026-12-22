@@ -73,8 +73,10 @@ export async function runArtifactCommand(argv: string[], env: NodeJS.ProcessEnv)
     }
     assertProjectAdmitted(dataDir);
     // A task context from before a project migration names the old directory: refuse, write nothing.
-    // The handoff file is seeded at every task start, so it marks a moved task that never published.
-    const moved = [artifactsDir, join(dirname(artifactsDir), `${taskId}.handoff.md`)].find(movedProjectPath);
+    // Every launch makes the notes folder, and an older one seeded a handoff file: each marks a
+    // moved task that never published.
+    const runs = dirname(artifactsDir);
+    const moved = [artifactsDir, join(runs, `${taskId}-notes`), join(runs, `${taskId}.handoff.md`)].find(movedProjectPath);
     if (moved) {
       throw new Error(`The task context is out of date: a project migration moved ${moved} to ${movedProjectPath(moved)}. `
         + 'Nothing was published. Continue the task from the cockpit so it gets its new paths');

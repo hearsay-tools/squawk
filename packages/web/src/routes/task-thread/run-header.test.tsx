@@ -360,15 +360,15 @@ describe('action bar visibility per status (the legacy rules, rendered)', () => 
   // so it is offered whatever the run is doing — only archiving takes it away.
   // Finish belongs only to the composer; Archive stays outside this menu on every tab.
   const matrix: Array<{ status: RunStatus; visible: string[] }> = [
-    { status: RUN_STATUS.queued, visible: ['Notes / handoff', 'Pin task'] },
-    { status: RUN_STATUS.running, visible: ['Notes / handoff', 'Pin task'] },
-    { status: RUN_STATUS.waiting, visible: ['Notes / handoff', 'Pin task'] },
+    { status: RUN_STATUS.queued, visible: ['Pin task'] },
+    { status: RUN_STATUS.running, visible: ['Pin task'] },
+    { status: RUN_STATUS.waiting, visible: ['Pin task'] },
     // Terminal folded into the Open in… menu — it shows whenever the session can be resumed.
     // That chooser holds the resume command, so the menu does not repeat it (hearsay-tools/squawk#4962).
-    { status: RUN_STATUS.review, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
-    { status: RUN_STATUS.done, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
-    { status: RUN_STATUS.failed, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
-    { status: RUN_STATUS.cancelled, visible: ['Notes / handoff', 'Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.review, visible: ['Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.done, visible: ['Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.failed, visible: ['Pin task', 'Open in…', 'Delete task…'] },
+    { status: RUN_STATUS.cancelled, visible: ['Pin task', 'Open in…', 'Delete task…'] },
   ]
 
   it.each(matrix)('$status → $visible', ({ status, visible }) => {
@@ -386,7 +386,7 @@ describe('action bar visibility per status (the legacy rules, rendered)', () => 
     renderHeader(run('done'))
     actionBar()
     const menu = document.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
-    expect(menuGroups()).toEqual([['notes', 'pin-run'], ['open-in'], ['task-settings'], ['delete-task']])
+    expect(menuGroups()).toEqual([['pin-run'], ['open-in'], ['task-settings'], ['delete-task']])
     expect(menu.querySelectorAll('[role="menuitemcheckbox"], [role="switch"], p, [data-slot="dropdown-menu-label"]')).toHaveLength(0)
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(3)
     // Every row leads with its icon; only the action that deletes is red.
@@ -419,8 +419,8 @@ describe('Mark unread (#775)', () => {
     stubFetch()
     renderHeader(readDone())
     actionBar()
-    expect(menuRows()).toEqual(['Notes / handoff', 'Pin task', 'Mark unread', 'Open in…', 'Task settings…', 'Delete task…'])
-    expect(menuGroups()[0]).toEqual(['notes', 'pin-run', 'mark-unread'])
+    expect(menuRows()).toEqual(['Pin task', 'Mark unread', 'Open in…', 'Task settings…', 'Delete task…'])
+    expect(menuGroups()[0]).toEqual(['pin-run', 'mark-unread'])
   })
 
   it.each([
@@ -839,39 +839,6 @@ describe('Open in… menu per-target icons (#361)', () => {
   })
 })
 
-describe('notes panel', () => {
-  it('toggles open, fetches the handoff and renders it as markdown', async () => {
-    stubFetch({
-      '/api/v1/runs/r1/handoff': () =>
-        new Response('# Handoff notes\n\nStill **todo**: the composer.', {
-          status: 200,
-          headers: { 'content-type': 'text/markdown; charset=utf-8' },
-        }),
-    })
-    renderHeader(run('done'))
-
-    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Notes / handoff' }))
-    await waitFor(() => {
-      expect(document.querySelector('[data-slot="notes-panel"]')).not.toBeNull()
-    })
-    await screen.findByText('Handoff notes')
-    // Rendered markdown, not echoed source.
-    expect(document.querySelector('[data-slot="notes-panel"]')?.textContent).not.toContain('#')
-
-    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Notes / handoff' }))
-    expect(document.querySelector('[data-slot="notes-panel"]')).toBeNull()
-  })
-
-  it('an unseeded handoff file reads as an honest empty state', async () => {
-    stubFetch({
-      '/api/v1/runs/r1/handoff': () => new Response('', { status: 200 }),
-    })
-    renderHeader(run('running'))
-    fireEvent.click(actionBar().getByRole('menuitem', { name: 'Notes / handoff' }))
-    await screen.findByText('No notes yet — the handoff file is seeded when the task starts.')
-  })
-})
-
 describe('header layout, tabs, pill and resume hint', () => {
   it('tabs: Session is current; Changes and Files link to the routed surfaces', () => {
     stubFetch()
@@ -947,7 +914,7 @@ describe('Copy resume command in the task actions menu (hearsay-tools/squawk#496
     const copy = await actionBar().findByRole('menuitem', { name: 'Copy resume command' })
     expect(copy.getAttribute('data-action')).toBe('copy-resume-command')
     expect(actionBar().queryByRole('menuitem', { name: 'Open in…' })).toBeNull()
-    expect(menuGroups()).toEqual([['notes', 'pin-run'], ['copy-resume-command'], ['task-settings'], ['delete-task']])
+    expect(menuGroups()).toEqual([['pin-run'], ['copy-resume-command'], ['task-settings'], ['delete-task']])
     fireEvent.click(copy)
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('codex resume sess-1'))
   })

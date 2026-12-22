@@ -53,10 +53,10 @@ it('an empty preferred dry-run permits actual diff and checks queries over a leg
 it('an empty preferred dry-run publishes through git and gh over the legacy dry-run setting', async () => {
   vi.stubEnv('HSQ_DRY_RUN', ''); vi.stubEnv('CEZ_DRY_RUN', '1');
   tools.output.mockImplementation((bin, args) => bin === 'git' ? 'origin' : args[0] === 'pr' ? 'https://github.com/owner/repo/pull/71' : '');
-  expect(await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }, handoffText: '', projectForge: projectForge() } as DraftPrInput))
+  expect(await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }, projectForge: projectForge() } as DraftPrInput))
     .toEqual({ ok: true, url: 'https://github.com/owner/repo/pull/71', dryRun: false });
   expect(tools.output.mock.calls.map(([bin, args]) => [bin, ...args.slice(0, 2)])).toEqual([
-    ['git', 'remote', 'get-url'], ['git', 'push', '-u'], ['gh', 'pr', 'create'],
+    ['git', 'remote', 'get-url'], ['git', 'push', '-u'], ['git', 'log', '--format=%s'], ['gh', 'pr', 'create'],
   ]);
 });
 

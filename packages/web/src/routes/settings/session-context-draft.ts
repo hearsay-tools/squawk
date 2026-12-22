@@ -7,7 +7,7 @@ import { isMap, isScalar, isSeq, parseDocument } from 'yaml'
 
 /** The template variables a rule may name, in the order the docs list them. */
 export const SESSION_CONTEXT_TOKENS = [
-  'task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root', 'handoff.path', 'file:docs/example.md',
+  'task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root', 'file:docs/example.md',
 ] as const
 
 /** Shown for `file:` in the chip row; inserts `{{file:docs/example.md}}` with the path selected. */

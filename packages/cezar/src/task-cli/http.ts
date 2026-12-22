@@ -112,11 +112,6 @@ export function threadUrl(cockpit: Cockpit, runId: string): string {
   return `${cockpit.origin}/p/${encodeURIComponent(cockpit.projectId)}/tasks/${encodeURIComponent(runId)}`;
 }
 
-/** Reachable for every known run, including one without seeded handoff contents. */
-export function handoffUrl(cockpit: Cockpit, runId: string): string {
-  return `${cockpit.origin}/api/v1/p/${encodeURIComponent(cockpit.projectId)}/runs/${encodeURIComponent(runId)}/handoff`;
-}
-
 export interface HttpResult { status: number; data: unknown }
 
 export interface FetchJsonInit {

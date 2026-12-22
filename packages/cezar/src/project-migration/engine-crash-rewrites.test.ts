@@ -2,7 +2,7 @@ import './legacy-layout.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { reportsIndex } from '../../../../plugins/reports/src/reports-index.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
@@ -57,6 +57,30 @@ describe('crash recovery from the repair on', { timeout: TIMEOUT }, () => {
     const recovery = await fence(project);
     try { await resumeProjectMigration({ repoRoot: project.root, fence: recovery }); } finally { recovery.release(); }
     expect(projectSnapshot(project)).toEqual(reference);
+  });
+
+  // hearsay-tools/squawk#5693: a journal that an older build wrote names the worktree line of a handoff file.
+  it.each(['present', 'gone'])('resumes an older journal whose retired handoff file is %s', async state => {
+    project.restore();
+    const crashed = await fence(project);
+    await expect(migrateProject({ repoRoot: project.root, fence: crashed, fault: crashAt('run-store:after') })).rejects.toThrow(Crash);
+    crashed.release();
+    const file = join(project.newDir, 'runs', `${TASK}.handoff.md`);
+    const path = join(project.root, '.ai/squawk-migration.json');
+    const journal = JSON.parse(readFileSync(path, 'utf8'));
+    journal.rewrites.push({ kind: 'handoff', file, from: project.taskPath, to: moved(project, project.taskPath) });
+    writeFileSync(path, JSON.stringify(journal));
+    const before = readFileSync(file, 'utf8');
+    if (state === 'gone') rmSync(file);
+
+    const recovery = await fence(project);
+    try {
+      expect((await resumeProjectMigration({ repoRoot: project.root, fence: recovery }))?.resumed).toBe(true);
+    } finally { recovery.release(); }
+
+    expect(existsSync(path)).toBe(false);
+    if (state === 'gone') expect(existsSync(file)).toBe(false);
+    else expect(readFileSync(file, 'utf8')).toBe(before.replace(`**Worktree:** ${project.taskPath}\n`, `**Worktree:** ${moved(project, project.taskPath)}\n`));
   });
 
   it('keeps ordinary project reads out while a journal is unfinished, and a lazy build finishes it before reading', async () => {

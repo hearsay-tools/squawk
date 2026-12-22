@@ -75,7 +75,7 @@ If a call is refused, still make the next one. Then reply with one line naming e
 const HANG_GUARD_MS = 240_000; // bound: a turn that never ends still prints what it saw
 const END_GRACE_MS = 15_000; // bound: an ended session that never settles still exits
 const TEXT_LIMIT = 200;
-// The session's own wiring (HSQ_TOOL_SOCKET, HSQ_HANDOFF_FILE, CLAUDE_CODE_SESSION_ID, …) must not
+// The session's own wiring (HSQ_TOOL_SOCKET, HSQ_TASK_DIR, CLAUDE_CODE_SESSION_ID, …) must not
 // reach the run. These host settings stay, as Squawk would read them.
 
 // smol-toml is Squawk's dependency. It is installed under packages/cezar, which the resolution of a

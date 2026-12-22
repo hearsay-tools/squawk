@@ -120,9 +120,9 @@ it('keeps completion visible when transcript facts have not been loaded', () => 
 // hearsay-tools/cezarion#2324: the owner chose one clearing rule for every write path. Only a commit
 // creates an action, because creation and its archive must be durable.
 describe('completion action across write paths', () => {
-  const paths: Record<string, Pick<RunRecord, 'handoffRecords'>> = {
+  const paths: Record<string, Pick<RunRecord, 'report'>> = {
     debounced: {},
-    durable: { handoffRecords: { autosave: [] } },
+    durable: { report: { headline: 'Durable', updatedAt: new Date(0).toISOString(), fingerprint: { pullRequests: [], workers: [] } } },
   };
 
   it.each(Object.entries(paths))('clears an existing action when the %s path leaves Done', (_path, extra) => {
