@@ -31,6 +31,7 @@ import { MaintenanceClaims } from './maintenance-claims.ts';
 import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { WaitEngine } from './wait-engine.ts';
+import { submitAsShown } from './submit-card.testkit.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -275,7 +276,7 @@ describe('CardController, registry, and durability', () => {
     setRunStatus(store, parent.id, RUN_STATUS.done);
     setAlwaysCard(worker.id, UUID(620), 'Wake worker');
     continueMock.mockImplementation(() => store.getRun(parent.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${parent.id} is done; continue the parent before its worker.` });
-    await controller.submitCard(worker.id, UUID(620), {}, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, worker.id, UUID(620), {}, OPERATOR_ACTOR);
     expect(pendingOf(worker.id)).toBe('continue');
     setRunStatus(store, parent.id, RUN_STATUS.running);
     await new Promise<void>((r) => queueMicrotask(r));
@@ -287,7 +288,7 @@ describe('CardController, registry, and durability', () => {
     setRunStatus(store, child.id, RUN_STATUS.done);
     setAlwaysCard(child.id, UUID(621), 'Wake child');
     continueMock.mockImplementation(() => store.getRun(worker.id)?.status === 'running' ? { ok: true } : { ok: false, error: `Parent task ${worker.id} is done; continue the parent before its worker.` });
-    await controller.submitCard(child.id, UUID(621), {}, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, child.id, UUID(621), {}, OPERATOR_ACTOR);
     expect(pendingOf(child.id)).toBe('continue');
     setRunStatus(store, worker.id, RUN_STATUS.running);
     await new Promise<void>((r) => queueMicrotask(r));
@@ -295,7 +296,7 @@ describe('CardController, registry, and durability', () => {
     let held = true;
     setAlwaysCard(child.id, UUID(622), 'After W maint');
     continueMock.mockImplementation(() => held ? { ok: false, error: 'workspace is held for maintenance' } : { ok: true });
-    await controller.submitCard(child.id, UUID(622), {}, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, child.id, UUID(622), {}, OPERATOR_ACTOR);
     expect(pendingOf(child.id)).toBe('continue');
     held = false;
     controller.onMaintenanceReleased(worker.id);
@@ -323,10 +324,10 @@ describe('CardController, registry, and durability', () => {
     const sessionSecret = 'session_secret_token_9876543210';
     store.redaction.registerSessionSecret(sessionSecret);
 
-    await controller.submitCard(run.id, idNever, {}, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, run.id, idNever, {}, OPERATOR_ACTOR);
     expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toEqual([priorInput.id]);
 
-    await controller.submitCard(run.id, idWhileOpen, { note: `token=${sessionSecret}` }, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, run.id, idWhileOpen, { note: `token=${sessionSecret}` }, OPERATOR_ACTOR);
     const afterWhileOpen = store.getRun(run.id)!;
     expect(afterWhileOpen.agentInputs?.map((i) => i.id)).toEqual([priorInput.id, cardOutcomeNoticeId(run.id, idWhileOpen)]);
     expect(JSON.stringify(afterWhileOpen.cards?.find((c) => c.id === idWhileOpen))).not.toContain(sessionSecret);
@@ -336,13 +337,13 @@ describe('CardController, registry, and durability', () => {
     active.delete(run.id);
     setRunStatus(store, run.id, RUN_STATUS.done);
     expect(isLiveRecord(store.getRun(run.id)!)).toBe(false);
-    const resDone = await controller.submitCard(run.id, idAlwaysDone, { note: 'Shipped' }, OPERATOR_ACTOR);
+    const resDone = await submitAsShown(controller, store, run.id, idAlwaysDone, { note: 'Shipped' }, OPERATOR_ACTOR);
     expect(resDone).toMatchObject({ submitted: true, resumed: true });
     expect(continueMock).toHaveBeenCalledWith(run.id, { text: expect.stringContaining('Shipped') }, false);
 
     // No session / removed runner fallback clears deliveryPending
     continueMock.mockReturnValueOnce({ ok: false, error: 'The Legacy runner is no longer supported. Pick another runner to continue this task in a new session.' });
-    const resNoSession = await controller.submitCard(run.id, idAlwaysNoSession, {}, OPERATOR_ACTOR);
+    const resNoSession = await submitAsShown(controller, store, run.id, idAlwaysNoSession, {}, OPERATOR_ACTOR);
     expect(resNoSession).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'no_session' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === idAlwaysNoSession)?.deliveryPending).toBeUndefined();
 
@@ -351,7 +352,7 @@ describe('CardController, registry, and durability', () => {
       setRunStatus(store, run.id, RUN_STATUS.running);
       return { ok: false, error: 'cannot continue a running run' };
     });
-    const resRace = await controller.submitCard(run.id, idAlwaysRace, {}, OPERATOR_ACTOR);
+    const resRace = await submitAsShown(controller, store, run.id, idAlwaysRace, {}, OPERATOR_ACTOR);
     expect(resRace).toMatchObject({ submitted: true, resumed: false });
     expect(store.getRun(run.id)?.agentInputs?.map((i) => i.id)).toContain(cardOutcomeNoticeId(run.id, idAlwaysRace));
 
@@ -378,7 +379,7 @@ describe('CardController, registry, and durability', () => {
         ? { ok: false, error: 'its worktree or branch is being cleaned up — retry in a moment' }
         : { ok: true },
     );
-    const resTransient = await controller.submitCard(run.id, idTransient, {}, OPERATOR_ACTOR);
+    const resTransient = await submitAsShown(controller, store, run.id, idTransient, {}, OPERATOR_ACTOR);
     expect(resTransient).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'unavailable' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === idTransient)?.deliveryPending).toBe('continue');
     releaseMaintenance!();
@@ -393,7 +394,7 @@ describe('CardController, registry, and durability', () => {
     active.delete(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled);
     continueMock.mockClear();
-    const resCancelled = await controller.submitCard(run.id, idCancelled, {}, OPERATOR_ACTOR);
+    const resCancelled = await submitAsShown(controller, store, run.id, idCancelled, {}, OPERATOR_ACTOR);
     expect(resCancelled).toMatchObject({ submitted: true, resumed: false, resumeRefusal: 'cancelled' });
     expect(continueMock).not.toHaveBeenCalled();
     expect(gen2).toBe('gen-2');
@@ -411,7 +412,7 @@ describe('CardController, registry, and durability', () => {
     }));
     store.commitAgentInputs(run.id, fullInputs);
 
-    await controller.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR);
+    await submitAsShown(controller, store, run.id, created.card.id, {}, OPERATOR_ACTOR);
     expect(store.getRun(run.id)?.cards?.[0]?.deliveryPending).toBe('notify');
 
     // Drain one input -> run.updated triggers delivery reconciliation
@@ -435,7 +436,7 @@ describe('CardController, registry, and durability', () => {
     expect(store.queries.listCardReconcileIds()).toContain(settled.id);
 
     await controller.reconcileAll();
-    expect(store.getRun(settled.id)?.cards?.[0]).toMatchObject({ phase: CARD_OPEN });
+    expect(store.getRun(settled.id)?.cards?.[0]).toMatchObject({ phase: CARD_OPEN, updatedAt: staleCard.updatedAt });
     expect(store.getRun(settled.id)?.cards?.[0]?.submitToken).toBeUndefined();
 
     // Recovery after Continue accepted but before clearDeliveryPending clears deliveryPending idempotently without re-delivering
@@ -462,12 +463,12 @@ describe('CardController, registry, and durability', () => {
     const executeSpy = vi.spyOn(manual, 'execute')
       .mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = () => resolve({ outcomeSummary: 'First' }); }))
       .mockImplementationOnce(() => new Promise((resolve) => { releaseSecond = () => resolve({ outcomeSummary: 'Second' }); }));
-    const first = controller.submitCard(settled.id, UUID(801), {}, OPERATOR_ACTOR);
-    const second = controller.submitCard(settled.id, UUID(803), {}, OPERATOR_ACTOR);
+    const first = submitAsShown(controller, store, settled.id, UUID(801), {}, OPERATOR_ACTOR);
+    const second = submitAsShown(controller, store, settled.id, UUID(803), {}, OPERATOR_ACTOR);
     await Promise.resolve();
     expect(memory.read(settled.id, 'activeCardSubmits')?.has(UUID(801))).toBe(true);
     expect(pinSpy).toHaveBeenCalledWith(settled.id, 'card-submit');
-    await expect(controller.submitCard(settled.id, UUID(801), {}, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
+    await expect(submitAsShown(controller, store, settled.id, UUID(801), {}, OPERATOR_ACTOR)).rejects.toThrow(CardActionError);
     releaseFirst();
     await first;
     expect(unpinSpy).not.toHaveBeenCalledWith(settled.id, 'card-submit');
@@ -497,7 +498,7 @@ describe('CardController, registry, and durability', () => {
     await expect(controller.dismissCard(run.id, b1.id, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'blocking_card' });
 
     // Submitting Gate B first keeps barrier open and records submission order (B before A)
-    expect(await controller.submitCard(run.id, b2.id, { note: 'B ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(await submitAsShown(controller, store, run.id, b2.id, { note: 'B ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(openCardBarrierWait(store.getRun(run.id))?.cardIds).toEqual([b1.id]);
     expect(openCardBarrierWait(store.getRun(run.id))?.outcomes?.map((o) => o.cardId)).toEqual([b2.id]);
     expect(queueWaitWakeMock).not.toHaveBeenCalled();
@@ -505,12 +506,12 @@ describe('CardController, registry, and durability', () => {
     // 18 closed non-blocking cards never evict barrier-referenced submitted card b2
     for (let i = 0; i < 18; i++) {
       const c = await setCard({ title: `Filler ${i}`, notify: 'never' });
-      await controller.submitCard(run.id, c.id, {}, OPERATOR_ACTOR);
+      await submitAsShown(controller, store, run.id, c.id, {}, OPERATOR_ACTOR);
     }
     expect(store.getRun(run.id)?.cards?.some((c) => c.id === b2.id)).toBe(true);
 
     // Submitting final blocking card resolves the barrier wait once with outcomes in submission order
-    expect(await controller.submitCard(run.id, b1.id, { note: 'A ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(await submitAsShown(controller, store, run.id, b1.id, { note: 'A ok' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     expect(queueWaitWakeMock).toHaveBeenCalledWith(run.id);
     const resolvedBarrier = store.getRun(run.id)?.waits?.find((w) => w.id === b1.waitId);
     expect(resolvedBarrier).toMatchObject({ kind: WAIT_KIND.card, phase: WAIT_PHASE.resolved, cardIds: [] });
@@ -617,7 +618,7 @@ describe('CardController, registry, and durability', () => {
     for (let i = 1; i <= 5; i++) {
       const extra = await controller.handleAction(run.id, { action: 'set', kind: 'manual', title: `Extra ${i}`, blocking: true, notify: 'while-open' }, gen);
       if (!extra.ok) throw new Error(extra.message);
-      await controller.submitCard(run.id, extra.card.id, { note: `ok-${i}` }, OPERATOR_ACTOR);
+      await submitAsShown(controller, store, run.id, extra.card.id, { note: `ok-${i}` }, OPERATOR_ACTOR);
     }
     // D1: simulate crash right after final card commits submitted before barrier resolves
     const beforeFinal = store.getRun(run.id)!;

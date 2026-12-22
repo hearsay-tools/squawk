@@ -25,7 +25,7 @@ const base = '/api/v1/p/acme/runs/r'
 /** A brief with nothing for the operator to judge: the merge is one click. */
 const settled = { summary: 'Fixes the export.', verified: [{ how: 'Unit tests' }] }
 
-function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open' | 'standalone', refusal?: Response) {
+function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open' | 'standalone', refusal?: Response, readUpdatedAt?: string) {
   const onReview = vi.fn()
   const props = {
     projectId: 'acme', runId: 'r', cardId: mode === 'standalone' ? undefined : id,
@@ -56,7 +56,7 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
   })
   const client = createQueryClient()
   render(<MemoryRouter><QueryClientProvider client={client}>
-    {mode === 'quick' ? <CardQuickAction {...props} onReview={onReview} /> : <CardDecision {...props} />}
+    {mode === 'quick' ? <CardQuickAction {...props} readUpdatedAt={readUpdatedAt} onReview={onReview} /> : <CardDecision {...props} />}
   </QueryClientProvider></MemoryRouter>)
   const refresh = (next: SupervisorCard, descriptor: CardUiDescriptor) => act(async () => {
     run.cards = [next]
@@ -85,7 +85,7 @@ it.each(['manual', 'merge_pr'])('submits a closed %s through its project card en
   const row = mount({ ...manual, kind, payload: kind === 'manual' ? {} : { brief: settled }, authority: kind === 'manual' ? 'supervisor' : 'operator' }, { fields: [], submitLabel: label }, 'quick')
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(label) }))
   await waitFor(() => expect(row.onResolved).toHaveBeenCalledOnce())
-  expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, {})
+  expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts })
   expect(row.onStale).not.toHaveBeenCalled()
 })
 
@@ -132,7 +132,7 @@ it('accepts a required merge target only when prefilled for this PR', async () =
   const row = mount({ ...merge }, mergeUi(prUrl), 'quick')
   fireEvent.click(await screen.findByRole('button', { name: /Merge/ }))
   await waitFor(() => expect(row.onResolved).toHaveBeenCalledOnce())
-  expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { values: { prUrl } })
+  expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts, values: { prUrl } })
 })
 
 it('renders no quick action when a prefilled merge target points at another repository', async () => {
@@ -160,7 +160,7 @@ it('removes controls when another operator has already submitted the item', asyn
   expect(row.onResolved).not.toHaveBeenCalled()
 })
 
-it('hides the quick action if the merge defaults change while the row is mounted', async () => {
+it('offers Review if the merge defaults change while the row is mounted', async () => {
   const target = { ...merge, pr: undefined, payload: { prNumber: 12, brief: settled } }
   const descriptor = (number: number): CardUiDescriptor => ({
     fields: [{ type: 'text', id: 'prNumber', label: 'PR number', required: true, defaultValue: String(number) }],
@@ -169,8 +169,69 @@ it('hides the quick action if the merge defaults change while the row is mounted
   expect(await screen.findByRole('button', { name: /Merge/ })).toBeTruthy()
   await row.refresh({ ...target, payload: { prNumber: 13, brief: settled } }, descriptor(13))
   await waitFor(() => expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull())
-  expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Review/ }))
+  expect(row.onReview).toHaveBeenCalledOnce()
   expect(row.writes).not.toHaveBeenCalled()
+})
+
+const later = '2026-12-10T10:00:01.000Z'
+const changedCard = (card: SupervisorCard): SupervisorCard => ({ ...card, title: 'Verify rollout again', updatedAt: later })
+const cardChanged = () => jsonResponse({ code: 'card_changed', error: 'This card changed after you read it.' }, 409)
+
+it.each([
+  ['manual', 'the row is older', { ...manual, updatedAt: later }, ts, 'Done'],
+  ['manual', 'the full card is older', { ...manual }, later, 'Done'],
+  ['manual', 'the saved row has no version', { ...manual }, undefined, 'Done'],
+  ['merge_pr', 'the row is older', { ...merge, updatedAt: later }, ts, 'Merge'],
+])('a closed %s names the version the person read: %s', async (_kind, _name, card, row, label) => {
+  const { writes } = mount(card, { fields: [], submitLabel: label }, 'quick', undefined, row)
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(label) }))
+  await waitFor(() => expect(writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts }))
+})
+
+it.each([
+  ['merge_pr', merge, 'Merge', 'Review'],
+  ['manual', manual, 'Done', 'Done'],
+])('after a refused %s the closed row says that the card changed', async (_kind, card, label, next) => {
+  const row = mount({ ...card }, { fields: [], submitLabel: label }, 'quick', cardChanged())
+  const button = await screen.findByRole('button', { name: new RegExp(label) })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This card changed. Check it before you submit.'))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: new RegExp(next) })).toBe(button)
+  expect(row.onResolved).not.toHaveBeenCalled()
+  expect(row.onStale).not.toHaveBeenCalled()
+  expect(row.writes).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['merge_pr', merge, 'Merge', 'Review'],
+  ['manual', manual, 'Done', 'Done'],
+])('a %s that changes while its closed row is shown gets the notice', async (_kind, card, label, next) => {
+  const ui = { fields: [], submitLabel: label }
+  const row = mount({ ...card }, ui, 'quick')
+  await screen.findByRole('button', { name: new RegExp(label) })
+  await row.refresh({ ...card, phase: phase.submitting }, ui)
+  await row.refresh({ ...card }, ui)
+  expect(screen.getByRole('status').textContent).toBe('')
+  await row.refresh(changedCard(card), ui)
+  expect(screen.getByRole('status').textContent).toContain('This card changed')
+  expect(screen.getByRole('button', { name: `${next}: Verify rollout again` })).toBeTruthy()
+})
+
+it('shows the new quick answers with the notice after a refused answer', async () => {
+  const question = (labels: string[]): SupervisorCard => ({
+    ...manual, kind: 'question', payload: { questions: [{ header: 'Target', question: 'Deploy where?', options: labels.map((label) => ({ label })) }] },
+  })
+  const ui = { view: { id: 'question' }, fields: [], submitLabel: 'Answer' }
+  const row = mount(question(['East', 'West']), ui, 'open', cardChanged())
+  fireEvent.click(await screen.findByRole('button', { name: /East/ }))
+  await waitFor(() => expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts, values: { q_0: 'East' } }))
+  await row.refresh({ ...question(['North', 'South']), updatedAt: later }, ui)
+  expect(await screen.findByRole('button', { name: /North/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
+  expect(screen.getByText('This card changed. Check it before you submit.')).toBeTruthy()
 })
 
 it.each([

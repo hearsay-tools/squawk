@@ -57,7 +57,7 @@ export function CardFieldControl({
   disabled: boolean
   /** The project the card belongs to, when it is not the active one. */
   projectId?: string | undefined
-  /** Stable `${cardId}:${fieldId}` key used to preserve edited engine picks across panel remounts. */
+  /** Stable `${cardId}:${fieldId}:${label}` key used to preserve edited engine picks across panel remounts. */
   engineDraftKey?: string | undefined
   /** An `engine` field reports false until its form value is what its pills show. */
   onReadyChange?: ((ready: boolean) => void) | undefined

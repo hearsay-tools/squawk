@@ -72,7 +72,7 @@ it('settles every decision in order without leaving the project page', async () 
   }
   settle('permission', 'Allow once', `${ids.permission}/permissions`, { requestId: 'native-17', optionId: 'grant-17' })
   expectOpen('question')
-  settle('question', 'Dublin', `${ids.question}/cards/${ids.target}/submit`, { values: { q_0: 'Dublin' } })
+  settle('question', 'Dublin', `${ids.question}/cards/${ids.target}/submit`, { updatedAt: expect.any(String), values: { q_0: 'Dublin' } })
   expectOpen('reply')
   const text = 'Include the escalation contacts.'
   browser.fill(`${kind('reply')} textarea`, text)

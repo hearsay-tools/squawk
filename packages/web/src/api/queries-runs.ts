@@ -18,7 +18,7 @@ import type {
   RunRecord,
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
-import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { SubmitCardRequest, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { toast } from '@/components/ui/toaster'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { projectAddress, runAddress, type ProjectAddress, type RunAddress } from './run-address'
@@ -512,8 +512,8 @@ function useCardMutation<TResult, TVariables>(
 
 /** Submit an open Supervisor Card and refresh run detail, summaries, index, and Activity. */
 export function useSubmitRunCard(runId: string, projectId?: string, hostId?: string) {
-  return useCardMutation(runId, projectId, hostId, ({ cardId, values }: { cardId: string; values?: Record<string, unknown> | undefined }) =>
-    submitRunCard(projectId, runId, cardId, values, hostId), { answeredCard: (result) => result.card })
+  return useCardMutation(runId, projectId, hostId, ({ cardId, ...submission }: SubmitCardRequest & { cardId: string }) =>
+    submitRunCard(projectId, runId, cardId, submission, hostId), { answeredCard: (result) => result.card })
 }
 
 /** Dismiss an open non-blocking Supervisor Card and refresh run detail, summaries, index, and Activity. */

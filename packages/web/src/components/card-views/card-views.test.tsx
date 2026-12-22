@@ -29,6 +29,7 @@ const fetchMock = vi.fn<typeof fetch>()
 
 const CARD_OPEN: SupervisorCard['phase'] = 'open'
 const CARD_SUBMITTED: SupervisorCard['phase'] = 'submitted'
+const CARD_VERSION = '2026-12-09T10:00:00.000Z'
 
 const makeRun = (over: Partial<ApiRun> = {}): ApiRun => ({
   id: 'run-views-1', title: 'Rollout plan', task: 'Coordinate rollout', workflow: 'quick-task', runner: 'claude',
@@ -37,7 +38,7 @@ const makeRun = (over: Partial<ApiRun> = {}): ApiRun => ({
 
 const makeCard = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard => ({
   id, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'while-open', phase: CARD_OPEN,
-  title: 'Verify rollout', payload: {}, createdAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:00.000Z', createdByRunId: 'run-views-1', ...over,
+  title: 'Verify rollout', payload: {}, createdAt: '2026-12-09T10:00:00.000Z', updatedAt: CARD_VERSION, createdByRunId: 'run-views-1', ...over,
 })
 
 const singleAsk: ThreadAsk = {
@@ -254,7 +255,7 @@ describe('SupervisorCardStack card views and question view', () => {
     fireEvent.click(screen.getByRole('button', { name: /Prod/ }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`/cards/${qId}/submit`)
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ values: { q_0: 'Prod' } })
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Prod' } })
     expect(replyDelivery.send).not.toHaveBeenCalled()
     expect(onAllResolved).toHaveBeenCalledTimes(1)
   })
@@ -296,6 +297,7 @@ describe('SupervisorCardStack card views and question view', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      updatedAt: CARD_VERSION,
       values: { q_0: 'Staging', q_1: ['Unit', 'E2E'] },
     })
     expect(onAllResolved).not.toHaveBeenCalled()
@@ -355,7 +357,7 @@ describe('SupervisorCardStack card views and question view', () => {
     fireEvent.click(btn)
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(await screen.findByRole('status')).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('[data-slot="card-resume-notice"]')).not.toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Target · Suites' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes(`/cards/${qId}/dismiss`))).toBe(true))
   })
@@ -447,7 +449,7 @@ describe('SupervisorCardStack card views and question view', () => {
       fireEvent.click(screen.getByRole('button', { name: /Staging/ }))
       fireEvent.click(screen.getByRole('button', { name: 'Answer: Broken view card' }))
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ values: { q_0: 'Staging' } })
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Staging' } })
     } finally {
       ;(CARD_VIEWS.question as { Open: typeof originalOpen }).Open = originalOpen
       spyError.mockRestore()

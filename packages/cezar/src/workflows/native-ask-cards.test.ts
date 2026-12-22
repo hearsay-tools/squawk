@@ -23,6 +23,7 @@ import { createApp } from '../server/server.ts';
 import { stateOf } from './run-states.ts';
 import { isNativeQuestionCard, NATIVE_ASK_SUPERSEDED_NOTE, openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture, worker as spawnWorker } from './worker-wait-core.testkit.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -107,7 +108,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     expect(barrier(run.id)?.cardIds).toEqual([portableCard.id, nativeCard.id]);
 
     // Submitting the native card delivers immediately via respondQuestion and leaves squawk_ask open.
-    const submitted = await manager.submitCard(run.id, nativeCard.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, nativeCard.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-1', 'Mode: Fast');
     expect(questionCards(run.id).find((c) => c.id === nativeCard.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'operator' });
@@ -117,7 +118,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
 
     // Answering the remaining squawk_ask card reconciles cards and resolves the barrier with only the portable outcome.
     release();
-    const portableSubmit = await manager.submitCard(run.id, portableCard.id, { q_0: 'Yes' }, OPERATOR_ACTOR);
+    const portableSubmit = await submitAsShown(manager, store, run.id, portableCard.id, { q_0: 'Yes' }, OPERATOR_ACTOR);
     expect(portableSubmit).toMatchObject({ submitted: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.id === portable.wait_id && w.phase === WAIT_PHASE.delivered)));
     const delivered = store.getRun(run.id)?.lastWaits?.find((w): w is CardWaitEntry => w.id === portable.wait_id && w.kind === WAIT_KIND.card);
@@ -134,7 +135,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     const nativeCard = openQuestionCards(store.getRun(run.id)).find(isNativeQuestionCard)!;
 
     // Answer squawk_ask first: barrier stays open waiting on the native card.
-    const portableSubmit = await manager.submitCard(run.id, portable.card_id, { q_0: 'No' }, OPERATOR_ACTOR);
+    const portableSubmit = await submitAsShown(manager, store, run.id, portable.card_id, { q_0: 'No' }, OPERATOR_ACTOR);
     expect(portableSubmit).toMatchObject({ submitted: true, resumed: false });
     expect(barrier(run.id)?.cardIds).toEqual([nativeCard.id]);
     expect(barrier(run.id)?.outcomes).toHaveLength(1);
@@ -231,7 +232,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     await until(() => openQuestionCards(store.getRun(run.id)).some(isNativeQuestionCard));
     const seventh = openQuestionCards(store.getRun(run.id)).find(isNativeQuestionCard)!;
     expect(seventh.waitId).toBeUndefined();
-    expect(await manager.submitCard(run.id, seventh.id, { q_0: 'Fast' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(await submitAsShown(manager, store, run.id, seventh.id, { q_0: 'Fast' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     expect(respondSpies.get(run.id)).toHaveBeenCalledWith('native-seventh', 'Mode: Fast');
     writeFileSync(nextGate, 'release');
     release();
@@ -255,6 +256,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     const demoted = openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)!;
     expect(demoted).toBeDefined();
     expect(isNativeQuestionCard(demoted)).toBe(false);
+    expect(demoted.updatedAt).toBe(card.updatedAt);
     expect(barrier(run.id)?.cardIds).toEqual([card.id]);
     expect(manager.finish(run.id)).toBe(true);
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.done || store.getRun(run.id)?.status === RUN_STATUS.review);
@@ -275,9 +277,9 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     expect(isNativeQuestionCard(demoted)).toBe(false);
     expect(barrier(run.id)?.cardIds).toEqual([card.id]);
 
-    // Submitting the demoted card resolves the barrier instead of calling respondQuestion.
+    // Submitting the demoted card, as it was read before, resolves the barrier instead of calling respondQuestion.
     release();
-    const submitted = await manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
+    const submitted = await manager.submitCard(run.id, card.id, { updatedAt: card.updatedAt, values: { q_0: 'Fast' } }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.id === barrierId && w.phase === WAIT_PHASE.delivered)));
     expect(respondSpies.get(run.id)).not.toHaveBeenCalled();
@@ -340,14 +342,14 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
     sessions.get(run.id)!.end();
     await until(() => !manager.isActive(run.id));
     expect(isNativeQuestionCard(openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)!)).toBe(true);
-    await expect(manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR))
+    await expect(submitAsShown(manager, store, run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'incompatible_state' });
     expect(openQuestionCards(store.getRun(run.id)).find((c) => c.id === card.id)?.phase).toBe(CARD_OPEN);
 
     // Once one wait slot frees, submitting attaches the barrier and delivers the answer cleanly.
     store.commitOutcome(run.id, { kind: 'cancelled', waitIds: [timers[0]!.id] });
     release();
-    const submitted = await manager.submitCard(run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, card.id, { q_0: 'Fast' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
   });

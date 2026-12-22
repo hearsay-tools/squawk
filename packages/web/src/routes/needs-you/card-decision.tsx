@@ -7,6 +7,7 @@ import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError, getRunHistoryContext } from '@/api/client'
 import { useProjectRun } from '@/api/queries'
 import { cardViewFor, resolveCardFields, StandaloneAskView } from '@/components/card-views'
+import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
 import { SingleCardPanel, useCardControls } from '@/components/supervisor-card-stack'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,8 @@ export interface CardDecisionProps {
 }
 
 type QuickProps = {
+  /** `updatedAt` of the card as the list row shows it; a saved row from before that field has none. */
+  readUpdatedAt?: string | undefined
   /** Opens the row's card, for a card the operator must read before they act. */
   onReview: () => void
 }
@@ -35,9 +38,9 @@ export function CardDecision(props: CardDecisionProps) {
   return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} />
 }
 
-export function CardQuickAction({ onReview, ...props }: CardDecisionProps & QuickProps) {
+export function CardQuickAction({ onReview, readUpdatedAt, ...props }: CardDecisionProps & QuickProps) {
   if (props.cardId === undefined) return null
-  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} quick={{ onReview }} />
+  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} quick={{ onReview, readUpdatedAt }} />
 }
 
 function Stale({ onStale }: Pick<RowProps, 'onStale'>) {
@@ -118,39 +121,36 @@ function canQuickSubmit(card: SupervisorCard, fields: CardField[]) {
   })
 }
 
-/** A merge is one click only when the agent's brief says that nothing needs the operator's judgement. */
-function needsReview(card: SupervisorCard) {
-  return card.kind === 'merge_pr' && cardBriefDecisionCount(card) !== 0
-}
-
-function QuickAction({ onReview, ...props }: CardProps & QuickProps) {
-  const { card } = props
-  if (!needsReview(card)) return <QuickSubmit {...props} />
-  return (
-    <Button type="button" size="sm" variant="outline" data-action="card-review" aria-label={`Review: ${card.title}`} onClick={onReview}>Review</Button>
-  )
-}
-
-function QuickSubmit(props: CardProps) {
+/**
+ * The button of a closed row. A merge is one click only when the agent's brief says that nothing
+ * needs the operator's judgement and the card is still the one first shown here; else the button is
+ * Review. It stays one element, so a change of the card does not take the focus away.
+ */
+function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickProps) {
   const { card, run } = props
-  const { errors, inFlight, handleSubmit } = useRowControls(props)
+  const { errors, inFlight, changed, noteChanged, handleSubmit } = useRowControls(props)
+  useCardContentChange(card.updatedAt, () => noteChanged(card.id))
   const ui = run.cardUis?.[card.id]
   const fields = resolveCardFields(card, ui)
-  // A live refresh may change even a valid default. Require inspection instead of
-  // letting a click intended for the previous target submit the new one.
-  const target = card.kind === 'merge_pr'
-    ? JSON.stringify([toSupervisorCardSummary(card).pr, card.payload, initialCardValues(fields)])
-    : undefined
-  const [initialTarget] = useState(target)
-  if (!canQuickSubmit(card, fields) || initialTarget !== target) {
-    return null
-  }
+  const target = JSON.stringify([toSupervisorCardSummary(card).pr, card.payload, initialCardValues(fields)])
+  const [firstTarget] = useState(target)
+  const isChanged = changed[card.id] === true
+  const review = card.kind === 'merge_pr' && (isChanged || firstTarget !== target || cardBriefDecisionCount(card) !== 0)
+  const offered = review || canQuickSubmit(card, fields)
+  if (!offered && !isChanged) return null
   const busy = card.phase === 'submitting' || !!inFlight[card.id]
-  const label = busy ? submittingButtonLabel(card, run.status) : submitButtonLabel(card, run.status, ui)
+  const submitLabel = busy ? submittingButtonLabel(card, run.status) : submitButtonLabel(card, run.status, ui)
+  const label = review ? 'Review' : submitLabel
+  // The person read the row and the button. When one of them is older, the submit names the older one.
+  const read = readUpdatedAt !== undefined && readUpdatedAt < card.updatedAt ? readUpdatedAt : card.updatedAt
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
-      <Button type="button" size="sm" variant="primary" data-action="card-submit" aria-label={`${label}: ${card.title}`}
-        disabled={busy} onClick={() => void handleSubmit(card, fields)}>{label}</Button>
+      {offered ? (
+        <Button type="button" size="sm" variant={review ? 'outline' : 'primary'} data-action={review ? 'card-review' : 'card-submit'}
+          aria-label={`${label}: ${card.title}`} disabled={!review && busy}
+          onClick={review ? onReview : () => void handleSubmit(card, fields, undefined, read)}>{label}</Button>
+      ) : null}
+      <CardChangedNotice shown={isChanged} />
       {errors[card.id] ? <p role="alert" className="text-xs text-semantic-red">{errors[card.id]}</p> : null}
     </div>
   )

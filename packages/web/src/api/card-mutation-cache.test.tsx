@@ -97,7 +97,7 @@ function renderDock(cards: SupervisorCard[]) {
   }, { wrapper })
   /** Submit like the card stack does: the dock settles right after the answer. */
   const submit = (id: string) => act(async () => {
-    await hook.result.current.submit.mutateAsync({ cardId: id })
+    await hook.result.current.submit.mutateAsync({ cardId: id, updatedAt: hook.result.current.run.cards!.find((card) => card.id === id)!.updatedAt })
     hook.result.current.dock.settleCard(id)
   })
   const dismiss = (id: string) => act(async () => {

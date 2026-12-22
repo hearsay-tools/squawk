@@ -118,7 +118,7 @@ export function executeCardSubmit(
   project: Pick<SessionProject, 'root'> & { manager: Pick<SessionRunManager, 'submitCard'> },
   id: string,
   cardId: string,
-  values: SubmitCardRequest['values'],
+  submission: SubmitCardRequest,
   actor: TaskActor,
   deps?: CardExecutionDeps,
 ) {
@@ -132,7 +132,7 @@ export function executeCardSubmit(
   const opts = checkProviders || forge
     ? { ...(checkProviders ? { checkProviders } : {}), ...(forge ? { forge } : {}) }
     : undefined;
-  return project.manager.submitCard(id, cardId, values, actor, opts);
+  return project.manager.submitCard(id, cardId, submission, actor, opts);
 }
 
 export function executeCardDismiss(

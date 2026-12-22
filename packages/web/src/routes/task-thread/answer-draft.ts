@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
+import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 
 import { dropDraftsWhenAnswered } from './answered-draft-drop'
@@ -27,6 +28,8 @@ export interface AnswerDraft {
   commentOpen: boolean
   mode: AskMode
   stepIndex: number
+  /** The questions as they were drawn at the last edit. */
+  questions?: readonly UiAskQuestion[] | undefined
 }
 
 export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
@@ -38,6 +41,26 @@ export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
   commentOpen: false,
   mode: 'options',
   stepIndex: 0,
+}
+
+/**
+ * The draft as it still answers `questions`: an agent can replace an open question card. A chosen
+ * option stays only for a question that is the same; typed text stays while its question takes text.
+ */
+export function draftForQuestions(draft: AnswerDraft, questions: readonly UiAskQuestion[]): AnswerDraft {
+  const drawn = draft.questions
+  if (!drawn || JSON.stringify(drawn) === JSON.stringify(questions)) return draft
+  const keep = <T>(answers: Readonly<Record<number, T>>, kept: (index: number) => boolean) =>
+    Object.fromEntries(Object.entries(answers).filter(([index]) => kept(Number(index)))) as Record<number, T>
+  return {
+    ...draft,
+    selections: keep(draft.selections, (index) => questions[index] !== undefined && JSON.stringify(drawn[index]) === JSON.stringify(questions[index])),
+    otherAnswers: keep(draft.otherAnswers, (index) => {
+      const question = questions[index]
+      return question !== undefined && (!question.options || question.allowFreeText !== false)
+    }),
+    stepIndex: 0,
+  }
 }
 
 /** A reload would lose input: a chosen option, a typed other answer, a comment, or a reply draft. */

@@ -80,7 +80,7 @@ function RowActions({ item, active, onReview, cardProps }: {
           }}
         />
       ) : null}
-      {quickCard ? <CardQuickAction {...cardProps} cardId={quickCard.id} onReview={onReview} /> : null}
+      {quickCard ? <CardQuickAction {...cardProps} cardId={quickCard.id} readUpdatedAt={quickCard.updatedAt} onReview={onReview} /> : null}
     </div>
   )
 }

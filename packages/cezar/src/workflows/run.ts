@@ -54,7 +54,7 @@ import type { RunnerFactory } from '../core/agent-runner.ts';
 // Contract VALUES, like `workspaceUiStateSchema` in workspace/migrations.ts: the attachment
 // vocabulary the routes validate with is the same one the engine stores and re-reads by, so the
 // wire and the disk can never disagree about what counts as an image (#950).
-import type { DismissCardResponse, SquawkActionAnswer, SquawkActionRequest, SubmitCardResponse } from '@open-mercato/cezar-contract/cards';
+import type { DismissCardResponse, SquawkActionAnswer, SquawkActionRequest, SubmitCardRequest, SubmitCardResponse } from '@open-mercato/cezar-contract/cards';
 import type { TaskActor } from '../core/task-actor-policy.ts';
 import type { WorkerStopResult, WorkerWait, WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -642,8 +642,8 @@ export class RunManager {
   }
 
   /** Submit a Supervisor Card (`POST /runs/:id/cards/:cardId/submit`). */
-  submitCard(runId: string, cardId: string, values: Record<string, unknown> | undefined, actor: TaskActor, opts?: CardSubmitOptions): Promise<SubmitCardResponse> {
-    return this.#modules.cardController.submitCard(runId, cardId, values, actor, opts);
+  submitCard(runId: string, cardId: string, submission: SubmitCardRequest, actor: TaskActor, opts?: CardSubmitOptions): Promise<SubmitCardResponse> {
+    return this.#modules.cardController.submitCard(runId, cardId, submission, actor, opts);
   }
 
   /** Dismiss a non-blocking Supervisor Card (`POST /runs/:id/cards/:cardId/dismiss`). */
