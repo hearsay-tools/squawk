@@ -217,6 +217,8 @@ function lifecycleTools(): string {
   return `Lifecycle tools (Squawk): End every turn with a Squawk tool call that says what happens next. When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn. When a user decision or missing input is needed, call squawk_ask with the complete decision context and short questions. Put the full draft, findings, evidence and option meanings in context. Squawk shows context as Markdown above the card. Reasoning and rejected calls are hidden. Give a question 2–4 options to show them as choices, or leave its options out and the user types the answer. Once the call accepts the context and questions, end the turn and wait for the user. When the user must do something themselves outside this session, attach a card with squawk_action: ${guidance?.handoffCard ?? 'kind "manual". Attach a card only when the user can act.'} Such a card does not block, so keep your other waits open. A worker tells its parent instead: its cards reach the parent, not the user. When you are waiting on something else, call squawk_wait with ${guidance?.handoffWait ?? ''}kind "timer" to re-check later, then end your turn. A human message or any resolved wait wakes you. The user's reply answers your question; ${guidance ? 'PR waits and timers' : 'Timers'} stay open until they resolve or you cancel them with squawk_cancel_wait. Never call squawk_done while anything is unfinished or unverified.`;
 }
 
+const TASK_REPORT = 'Call `squawk_report` when the task reaches a milestone: plan settled, PR opened, blocker found or cleared, before finishing. Write for a person returning after hours: a one-line headline, where it stands, done, next, decisions with their reasons, risks. One line per item. Do not repeat what Squawk shows: checks, workers, cards and commits are added for you.';
+
 /** Agents read UTC from Squawk's tools and local time from \`date\`, and told users UTC times
  *  as if they were local. Every Squawk tool speaks UTC; this names the user's zone. */
 const timeZoneNote = (zone: string) => `Times: Squawk tools take and answer times in UTC, ending in Z, such as a wait's \`deadline\` or a scheduled task's \`due_at\`. The user's time zone is ${zone}. Before you tell the user a time, convert it to ${zone} and name the zone. \`date -u\` prints the current time in UTC, and \`TZ=${zone} date\` prints it in the user's zone.`;
@@ -230,8 +232,8 @@ Squawk tasks talk to each other only through \`hsq message\`, which needs task m
 User-attached screenshots and files (PDF, TXT, MD) are saved as real files; their absolute paths are listed in the message that carries them. Read a file from its path when you need its contents, and use the path when a task needs the file itself (saving, uploading, attaching to issues/PRs). An image also rides along inline, but that copy is for viewing only; a non-image attachment exists ONLY as the file at that path.`;
 
 /**
- * The handoff contract for one agent session: the journal, the lifecycle tools, then task
- * references and attachments. It names the user's time zone (the host's, as \`localTimeZone\` reads it,
+ * The handoff contract for one agent session: the journal, the lifecycle tools, the task report,
+ * then task references and attachments. It names the user's time zone (the host's, as \`localTimeZone\` reads it,
  * unless \`timeZone\` is given): the cockpit's zone, the one one-time schedules default to. With `nativeSubagents` (a runner that reports them,
  * hearsay-tools/cezarion#2431) it adds that Squawk waits for native subagents. With
  * `handoffInjected` the launch's opening message already carries the file
@@ -241,5 +243,5 @@ User-attached screenshots and files (PDF, TXT, MD) are saved as real files; thei
 export function handoffInstructions(opts: { handoffInjected?: boolean; nativeSubagents?: boolean; timeZone?: string } = {}): string {
   const subagents = opts.nativeSubagents ? `\n\n${NATIVE_SUBAGENTS_TOOLS}` : '';
   const times = timeZoneNote(opts.timeZone ?? localTimeZone());
-  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${lifecycleTools()}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
+  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${lifecycleTools()}\n\n${TASK_REPORT}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
 }

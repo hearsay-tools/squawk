@@ -293,6 +293,11 @@ describe('handoffInstructions', () => {
   // after a plain ask and once after the content lived only in rejected tool-call arguments.
   // hearsay-tools/cezarion#1458: on Claude, assistant text between tool calls may never arrive, so
   // the content goes in the call's context.
+  it('teaches squawk_report right after the lifecycle tools', () => {
+    const text = handoffInstructions();
+    expect(text).toContain('\n\nCall `squawk_report` when the task reaches a milestone: plan settled, PR opened, blocker found or cleared, before finishing. Write for a person returning after hours: a one-line headline, where it stands, done, next, decisions with their reasons, risks. One line per item. Do not repeat what Squawk shows: checks, workers, cards and commits are added for you.\n\n');
+    expect(text.indexOf('Lifecycle tools (Squawk)')).toBeLessThan(text.indexOf('Call `squawk_report`'));
+  });
   it('the tool variant teaches squawk_done, squawk_ask, squawk_wait and squawk_action', () => {
     const text = handoffInstructions();
     expect(text).toContain(`Lifecycle tools (Squawk): End every turn with a Squawk tool call that says what happens next. When the goal is fully achieved and verified and you have no question for the user, call squawk_done, then end your turn.`);

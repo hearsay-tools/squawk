@@ -1,10 +1,11 @@
 import { agentToolInstructions, agentToolMetadata, enabledAgentTools, type AgentToolResult } from './tool-registry.ts';
 import type { SquawkActionAnswer } from '@open-mercato/cezar-contract/cards';
+import type { SquawkReportAnswer } from '@open-mercato/cezar-contract/task-report';
 import type { SquawkAskAnswer, SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
-import { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition } from './tool-catalog.ts';
-export { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition } from './tool-catalog.ts';
+import { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition, reportToolDefinition } from './tool-catalog.ts';
+export { waitToolDefinition, askToolDefinition, cancelWaitToolDefinition, doneToolDefinition, actionToolDefinition, reportToolDefinition } from './tool-catalog.ts';
 export { squawkToolNames, squawkToolEnvNames } from './tool-names.ts';
-import { callSquawkAction, callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkWait } from './client.ts';
+import { callSquawkAction, callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkReport, callSquawkWait } from './client.ts';
 
 /**
  * The one list of Squawk tools (#781). The MCP adapter lists it, Pi's extension registers it, and
@@ -64,6 +65,7 @@ export async function invokeDoneTool(input: unknown) {
 }
 export function formatDoneTool(answer: Awaited<ReturnType<typeof callSquawkDone>>) {
   const hint = !answer.ok ? 'Not finished. Do what the message says, then call squawk_done again.'
+    : answer.reminder ? 'Accepted. Call squawk_report first, then end your turn; the finish stays accepted.'
     : answer.completes === 'step' ? `Accepted. End your turn; Squawk completes this step at its end and starts "${answer.next_step}".`
     : `Accepted. End your turn; Squawk finishes the task at its end.`;
   return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${hint}` }], isError: !answer.ok, details: answer };
@@ -79,12 +81,24 @@ export async function invokeActionTool(input: unknown) {
 export function formatActionTool(answer: SquawkActionAnswer) {
   return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${actionAnswerHint(answer)}` }], isError: !answer.ok, details: answer };
 }
+export function reportAnswerHint(answer: SquawkReportAnswer): string {
+  if (!answer.ok) return answer.code === 'invalid_report' ? 'Not stored. Fix each issue and call squawk_report again; the earlier report is kept.'
+    : 'Not stored. Retry once with the same fields, then continue your work; the earlier report is kept.';
+  return 'unchanged' in answer ? 'The stored report already says this. Continue your work.' : 'Report stored. Continue your work.';
+}
+export async function invokeReportTool(input: unknown) {
+  return formatReportTool(await callSquawkReport(input));
+}
+export function formatReportTool(answer: SquawkReportAnswer) {
+  return { content: [{ type: 'text' as const, text: `${JSON.stringify(answer)}\n${reportAnswerHint(answer)}` }], isError: !answer.ok, details: answer };
+}
 
 export const WAIT_TOOL: SquawkTool = { definition: waitToolDefinition, trigger: 'load when you are waiting on a background job you started, or want to re-check something later; end your turn after it answers.', label: 'Wait', invoke: invokeWaitTool };
 export const ASK_TOOL: SquawkTool = { definition: askToolDefinition, trigger: 'load for a user decision or missing input; provide the full draft or findings in its rendered context field.', label: 'Ask the user', invoke: invokeAskTool };
 export const CANCEL_WAIT_TOOL: SquawkTool = { definition: cancelWaitToolDefinition, trigger: 'load when a wait you registered is no longer needed.', label: 'Cancel wait', invoke: invokeCancelWaitTool };
 export const DONE_TOOL: SquawkTool = { definition: doneToolDefinition, trigger: 'load when the task is complete and verified.', label: 'Done', invoke: invokeDoneTool };
 export const ACTION_TOOL: SquawkTool = { definition: actionToolDefinition, trigger: 'load when the user must do something themselves, such as a manual step: attach a card for it, or clear one.', label: 'Supervisor card', invoke: invokeActionTool };
+export const REPORT_TOOL: SquawkTool = { definition: reportToolDefinition, trigger: 'load when the task reaches a milestone, to record where it stands for a person who returns later.', label: 'Task report', invoke: invokeReportTool };
 export function squawkTools(env: NodeJS.ProcessEnv = process.env): SquawkTool[] {
   return enabledAgentTools(env).map(tool => ({ definition: agentToolMetadata(tool), trigger: tool.trigger, label: tool.label, invoke: tool.invoke }));
 }

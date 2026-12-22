@@ -309,6 +309,12 @@ task finishes when that turn ends, without spending the automatic-wake budget. A
 new request from another task, a failed result, or a wait or question the agent opens withdraws the
 done, and the agent must call it again.
 
+At milestones the agent calls `squawk_report` with a short report: a headline, where the task
+stands, what is done, what is next, decisions with their reasons, risks and links. Squawk keeps the
+last report with the task. The call ends no turn and changes no wait, card or task state. When a
+root task that sent no report calls `squawk_done`, the answer is still an acceptance, and its
+`reminder` asks for the report before the turn ends.
+
 An autonomous task does not wait for you until its automatic-wake budget is spent. When the
 agent's harness neither acknowledges nor answers an autonomous nudge within 5 minutes, Squawk
 writes a note that names the nudge and closes the session. The task then waits for a Continue,

@@ -56,7 +56,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
    // hearsay-tools/cezarion#1236: the deprecated CI alias is gone.
    assert.ok(!(client.getInstructions() ?? '').includes('cezar_wait_for_ci'));
    const tools = await client.listTools();
-   const coreTools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'];
+   const coreTools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report'];
    const previewTools = ['squawk_preview_serve', 'squawk_preview_stop'];
    const automationTools = ['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
    // The bundled Preview feature lists after the core tools and before the automations tools.
