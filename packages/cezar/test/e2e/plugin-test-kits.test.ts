@@ -36,6 +36,12 @@ async function run(command: string, args: string[], cwd: string): Promise<string
   }
 }
 
+/** Wait for every started command, also after a failure, so that none still writes when the test removes its folder. */
+async function together(commands: Array<Promise<unknown>>): Promise<void> {
+  const failed = (await Promise.allSettled(commands)).find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 /** The tarball a release publishes: the built package under its public name. */
 async function packRelease(root: string): Promise<string> {
   const sources = await Promise.all(Object.entries(RELEASE_MANIFEST_DIRS).map(async ([key, dir]) => [key, await readManifest(join(repo, dir))] as const));
@@ -64,17 +70,21 @@ test('an external plugin typechecks and tests itself with the packed kits', { ti
     assertNoNodeModulesAncestor(root);
     const squawk = { [PACKAGE]: `file:${await packRelease(root)}` };
 
-    const user = join(root, 'user');
-    await install(user, squawk);
-    assert.deepEqual(KIT_LIBRARIES.filter(name => existsSync(join(user, 'node_modules', name))), []);
-    // npm refuses even an optional peer whose range the project does not match, so Squawk declares none.
-    await install(join(root, 'react-18'), { ...squawk, react: '^18.0.0', 'react-dom': '^18.0.0' });
-
     // The versions the cockpit is built with, and nothing else of this repository.
     const web = await readManifest(join(repo, RELEASE_MANIFEST_DIRS.web));
     const cockpit: Record<string, string> = { ...web.devDependencies, ...web.dependencies };
+    const tools = Object.fromEntries([...KIT_LIBRARIES, ...AUTHOR_TOOLS].map(name => [name, cockpit[name] ?? assert.fail(`packages/web does not use ${name}`)]));
+
+    const user = join(root, 'user');
     const author = join(root, 'author');
-    await install(author, { ...squawk, ...Object.fromEntries([...KIT_LIBRARIES, ...AUTHOR_TOOLS].map(name => [name, cockpit[name] ?? assert.fail(`packages/web does not use ${name}`)])) });
+    await together([
+      install(user, squawk),
+      // npm refuses even an optional peer whose range the project does not match, so Squawk declares none.
+      install(join(root, 'react-18'), { ...squawk, react: '^18.0.0', 'react-dom': '^18.0.0' }),
+      install(author, { ...squawk, ...tools }),
+    ]);
+    assert.deepEqual(KIT_LIBRARIES.filter(name => existsSync(join(user, 'node_modules', name))), []);
+
     for (const file of FIXTURES) await cp(join(here, 'plugin-consumer', file), join(author, file));
     await writeFile(join(author, 'tsconfig.json'), JSON.stringify({
       compilerOptions: {
@@ -84,9 +94,11 @@ test('an external plugin typechecks and tests itself with the packed kits', { ti
       include: ['*.ts', '*.tsx'],
     }));
     await run(process.execPath, [join(author, 'node_modules/typescript/bin/tsc'), '-p', '.'], author);
-    await run(process.execPath, ['--test', 'out/plugin.check.js'], author);
-    // React's scheduler and jsdom keep handles open after the last test.
-    await run(process.execPath, ['--import', './dom.mjs', '--test', '--test-force-exit', 'out/screen.check.js'], author);
+    await together([
+      run(process.execPath, ['--test', 'out/plugin.check.js'], author),
+      // React's scheduler and jsdom keep handles open after the last test.
+      run(process.execPath, ['--import', './dom.mjs', '--test', '--test-force-exit', 'out/screen.check.js'], author),
+    ]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
