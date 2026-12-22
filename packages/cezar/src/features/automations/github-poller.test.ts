@@ -80,16 +80,21 @@ describe('GithubPoller', () => {
     });
     const searchCalls = run.mock.calls.filter(([, args]) => args.includes('/search/issues'));
     expect(searchCalls).toHaveLength(2);
+    const openedQuery = searchCalls[0]?.[1].find((arg) => arg.startsWith('q=')) ?? '';
+    const labelQuery = searchCalls[1]?.[1].find((arg) => arg.startsWith('q=')) ?? '';
     expect(searchCalls[0]?.[1]).toEqual(expect.arrayContaining([
       'sort=created',
       'order=asc',
-      expect.stringContaining('created:>=2026-07-25T23:58:00.000Z'),
+      'q=repo:acme/demo is:pr created:2026-07-25T23:58:00.000Z..2026-07-27T00:00:00.000Z',
     ]));
+    expect(openedQuery.match(/\bcreated:/g)).toHaveLength(1);
     expect(searchCalls[1]?.[1]).toEqual(expect.arrayContaining([
       'sort=created',
       'order=asc',
-      expect.stringContaining('updated:>=2026-07-25T23:58:00.000Z'),
+      'q=repo:acme/demo is:issue updated:>=2026-07-25T23:58:00.000Z',
     ]));
+    expect(labelQuery).not.toContain('..');
+    expect(labelQuery).not.toContain('updated:<=');
   });
 
   it('builds activity-specific queries for opened and label-event drains', () => {
@@ -97,6 +102,18 @@ describe('GithubPoller', () => {
       .toContain('created:>=2026-07-25T00:00:00.000Z');
     expect(buildSearchQuery('acme', 'demo', definition, 'issues', 'updated', '2026-07-25T00:00:00.000Z'))
       .toContain('updated:>=2026-07-25T00:00:00.000Z');
+    const boundedCreated = buildSearchQuery(
+      'acme', 'demo', definition, 'prs', 'created', '2026-07-25T00:00:00.000Z', '2026-07-27T00:00:00.000Z',
+    );
+    expect(boundedCreated).toBe('repo:acme/demo is:pr created:2026-07-25T00:00:00.000Z..2026-07-27T00:00:00.000Z');
+    expect(boundedCreated.match(/\bcreated:/g)).toHaveLength(1);
+    const boundedUpdated = buildSearchQuery(
+      'acme', 'demo', definition, 'issues', 'updated', '2026-07-25T00:00:00.000Z', '2026-07-27T00:00:00.000Z',
+    );
+    expect(boundedUpdated).toBe('repo:acme/demo is:issue updated:2026-07-25T00:00:00.000Z..2026-07-27T00:00:00.000Z');
+    expect(boundedUpdated.match(/\bupdated:/g)).toHaveLength(1);
+    expect(buildSearchQuery('acme', 'demo', definition, 'prs', 'created', undefined, '2026-07-27T00:00:00.000Z'))
+      .toBe('repo:acme/demo is:pr created:2026-07-20..2026-07-27T00:00:00.000Z');
   });
 
   it.each(['created', 'updated'] as const)('keeps mutable qualifiers out of %s search membership', activity => {
@@ -147,8 +164,15 @@ describe('GithubPoller', () => {
     expect(events).toHaveLength(3);
     expect(new Set(events).size).toBe(3);
     expect(historyScan).toBeUndefined();
-    expect(run.mock.calls.filter(([, args]) => args.includes('/search/issues')).map(([, args]) => args.find((arg) => arg.startsWith('q=')))).toEqual(expect.arrayContaining([expect.stringContaining('created:<='), expect.stringContaining('updated:>=2026-07-20')]));
-    expect(run.mock.calls.filter(([, args]) => args.includes('/search/issues')).map(([, args]) => args.find((arg) => arg.startsWith('q='))).filter((query) => query?.includes('updated:')).every((query) => !query?.includes('updated:<='))).toBe(true);
+    const queries = run.mock.calls
+      .filter(([, args]) => args.includes('/search/issues'))
+      .map(([, args]) => args.find((arg) => arg.startsWith('q=')) ?? '');
+    expect(queries).toEqual(expect.arrayContaining([
+      expect.stringContaining('created:2026-07-25T00:00:00.000Z..2026-07-27T00:00:00.000Z'),
+      expect.stringContaining('updated:>=2026-07-20'),
+    ]));
+    expect(queries.filter((query) => query.includes('created:')).every((query) => query.match(/\bcreated:/g)?.length === 1)).toBe(true);
+    expect(queries.filter((query) => query.includes('updated:')).every((query) => !query.includes('updated:<=') && !/updated:[^ ]*\.\./.test(query))).toBe(true);
     } finally { vi.useRealTimers(); }
   });
 
@@ -466,7 +490,7 @@ it('keeps a resumed scan immutable and filters timestamps at both inclusive boun
   expect(historyScan).toEqual(snapshot);
   expect(run).toHaveBeenCalledExactlyOnceWith('gh', [
     'api', '--method', 'GET', '/search/issues', '-f',
-    `q=repo:acme/demo is:issue created:>=${since} created:<=${until}`,
+    `q=repo:acme/demo is:issue created:${since}..${until}`,
     '-f', 'per_page=100', '-f', 'page=2', '-f', 'sort=created', '-f', 'order=asc',
   ]);
 });
@@ -525,7 +549,7 @@ it('uses native gh arguments and reads provider output larger than the default b
   const directory = await mkdtemp(join(tmpdir(), 'cezar-poller-'));
   const since = item.created_at;
   const args = ['api', '--method', 'GET', '/search/issues', '-f',
-    `q=repo:acme/demo is:issue created:>=${since} created:<=${since}`,
+    `q=repo:acme/demo is:issue created:${since}..${since}`,
     '-f', 'per_page=100', '-f', 'page=1', '-f', 'sort=created', '-f', 'order=asc'];
   const script = `#!${process.execPath}
 const expected = ${JSON.stringify(args)};
@@ -555,7 +579,7 @@ it('searches both opened families together without restricting the item kind', a
   expect(result.candidates.map(row => row.event)).toEqual(['issue.opened', 'pull_request.opened']);
   expect(run).toHaveBeenCalledExactlyOnceWith('gh', [
     'api', '--method', 'GET', '/search/issues', '-f',
-    `q=repo:acme/demo created:>=${item.created_at} created:<=${item.created_at}`,
+    `q=repo:acme/demo created:${item.created_at}..${item.created_at}`,
     '-f', 'per_page=100', '-f', 'page=1', '-f', 'sort=created', '-f', 'order=asc',
   ]);
 });
@@ -589,6 +613,23 @@ it('reads label timelines with exact provider arguments and ignores non-object e
 
 it('starts an unrestricted query with the default family', () => {
   expect(buildSearchQuery('acme', 'demo', definition)).toMatch(/^repo:acme\/demo created:>=/);
+});
+
+it.each([
+  { event: 'pull_request.opened' as const, kind: 'is:pr' },
+  { event: 'issue.opened' as const, kind: 'is:issue' },
+])('emits a single created range qualifier for $event searches', async ({ event, kind }) => {
+  const since = '2026-07-26T00:00:00.000Z';
+  const until = '2026-07-26T06:00:00.000Z';
+  const run = vi.fn(async (_executable: string, _args: readonly string[]) => JSON.stringify({ items: [] }));
+  await new GithubPoller({ run }).poll('acme', 'demo', {
+    ...definition,
+    events: [event],
+    filters: { ...definition.filters, authors: ['alice'] },
+  }, { historyScan: { since, until, source: 0, page: 1, item: 0, event: 0 } });
+  const query = run.mock.calls[0]?.[1].find((arg) => arg.startsWith('q=')) ?? '';
+  expect(query).toBe(`q=repo:acme/demo ${kind} created:${since}..${until} author:alice`);
+  expect(query.match(/\bcreated:/g)).toHaveLength(1);
 });
 
 it('resumes a schema-valid timestamp-only cursor and adds the next identity', async () => {
