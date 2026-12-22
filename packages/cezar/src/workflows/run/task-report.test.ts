@@ -10,6 +10,7 @@ import type { CardForgeServices, CardProjectForge } from '../../core/card-kind-r
 import { seedWaits, setRunStatus } from '../../runs/run-store.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
+import { heldObservations, type HeldPullRequestReader } from './pull-request-facts.ts';
 import { TaskReporter } from './task-report.ts';
 
 const HEAD = 'c'.repeat(40);
@@ -18,26 +19,27 @@ const own: RunPullRequest = { number: 12, url: 'https://github.com/acme/repo/pul
 
 /** Services that answer from memory; `cached` is what the forge client already holds. */
 function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}, cachedAt?: string) {
-  const cachedRefStatuses = vi.fn((_numbers: Iterable<number>) => ({ prs: cached, issues: {} }));
+  const cachedRefStatuses = (_numbers: Iterable<number>) => ({ prs: cached, issues: {} });
   const cachedPullRequestTimes = (numbers: Iterable<number>) =>
     Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { status: Date.parse(cachedAt) }]));
   // An async function resolves to this object, so only its parts can refuse an unexpected read.
   const project: CardProjectForge = {
     forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' },
-    client: unused<CardProjectForge['client']>('forge client', { cachedRefStatuses, cachedPullRequestTimes }),
+    client: unused<CardProjectForge['client']>('live forge client', {}),
   };
   const services = unused<CardForgeServices>('forge', {
     getBranchHead: async () => HEAD,
     resolveProjectForge: async () => project,
     ...over,
   });
-  return { services, cachedRefStatuses };
+  const heldPullRequests = vi.fn<HeldPullRequestReader>(async numbers => heldObservations({ cachedRefStatuses, cachedPullRequestTimes }, numbers));
+  return { services, heldPullRequests };
 }
 
-function fixture(services: CardForgeServices | undefined = forge().services, factReadMs?: number) {
+function fixture(services: CardForgeServices | undefined = forge().services, heldPullRequests?: HeldPullRequestReader) {
   const f = boundaryInputFixture();
   f.state.liveSession.beginCiGeneration('generation');
-  const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services }, factReadMs);
+  const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services, heldPullRequests });
   const report = (request: Parameters<TaskReporter['accept']>[1], generation = 'generation', signal?: AbortSignal) => reporter.accept(f.run.id, request, generation, signal);
   return { ...f, report, stored: () => f.store.getRun(f.run.id)?.report };
 }
@@ -106,12 +108,12 @@ describe('TaskReporter.accept (hearsay-tools/squawk#5690)', () => {
 
 describe('report fingerprint', () => {
   async function facts(setup: { cached?: Record<number, ReferenceStatus>; cachedAt?: string; forge?: Partial<CardForgeServices>; prs?: RunPullRequest[]; waits?: PrWaitEntry[]; lastWaits?: PrWaitEntry[] }) {
-    const { services, cachedRefStatuses } = forge(setup.cached, setup.forge, setup.cachedAt);
-    const f = fixture(services);
+    const { services, heldPullRequests } = forge(setup.cached, setup.forge, setup.cachedAt);
+    const f = fixture(services, heldPullRequests);
     f.store.updateRun(f.run.id, { branch: 'cez/x', pullRequests: setup.prs ?? [own] });
     seedWaits(f.store, f.run.id, { waits: setup.waits ?? [], lastWaits: setup.lastWaits ?? [] });
     expect(await f.report({ headline: 'h' })).toMatchObject({ ok: true });
-    return { fingerprint: f.stored()!.fingerprint, cachedRefStatuses };
+    return { fingerprint: f.stored()!.fingerprint, heldPullRequests };
   }
 
   it('records the branch head and the cached state; a head that no wait observed is unknown', async () => {
@@ -177,9 +179,9 @@ describe('report fingerprint', () => {
 
   it('gives a pull request of another repository neither the cached state nor the wait of the same number', async () => {
     const foreign: RunPullRequest = { number: 12, url: 'https://github.com/other/repo/pull/12', source: 'declared' };
-    const { fingerprint, cachedRefStatuses } = await facts({ cached: { 12: STATUS.merged }, prs: [foreign], waits: [makePrWait()] });
+    const { fingerprint, heldPullRequests } = await facts({ cached: { 12: STATUS.merged }, prs: [foreign], waits: [makePrWait()] });
     expect(fingerprint.pullRequests).toEqual([{ number: 12, url: foreign.url, headSha: 'unknown', state: 'unknown' }]);
-    expect(cachedRefStatuses).toHaveBeenCalledWith([]);
+    expect(heldPullRequests).not.toHaveBeenCalled();
   });
 
   it.each<[string, CardForgeServices | undefined]>([
@@ -193,6 +195,19 @@ describe('report fingerprint', () => {
     const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services }, 5);
     expect(await reporter.accept(f.run.id, { headline: 'h' }, 'generation')).toMatchObject({ ok: true });
     expect(f.store.getRun(f.run.id)?.report?.fingerprint).toEqual({ branchHead: 'unknown', pullRequests: [{ number: 12, url: own.url, headSha: 'unknown', state: 'unknown' }], workers: [] });
+  });
+
+  it.each<[string, HeldPullRequestReader | undefined]>([
+    ['is missing', undefined],
+    ['throws', async () => { throw new Error('no cache'); }],
+    ['never answers', () => new Promise(() => {})],
+  ])('stores the report with an unknown state when the forge cache %s', async (_name, heldPullRequests) => {
+    const f = boundaryInputFixture();
+    f.state.liveSession.beginCiGeneration('generation');
+    f.store.updateRun(f.run.id, { pullRequests: [own] });
+    const reporter = new TaskReporter(f.context, { active: f.active, cardForge: forge().services, heldPullRequests }, 5);
+    expect(await reporter.accept(f.run.id, { headline: 'h' }, 'generation')).toMatchObject({ ok: true });
+    expect(f.store.getRun(f.run.id)?.report?.fingerprint.pullRequests).toEqual([{ number: 12, url: own.url, headSha: 'unknown', state: 'unknown' }]);
   });
 
   it('records the workers as unknown when the delegation record is unreadable', async () => {

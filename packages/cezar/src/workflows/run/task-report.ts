@@ -6,7 +6,7 @@ import {
 import { redactTaskReport } from '../../runs/record-write-rules.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import {
-  heldObservations, isProjectPullRequest, pullRequestFact, pullRequestWaits, waitObservations, type PullRequestFact,
+  isProjectPullRequest, pullRequestFact, pullRequestWaits, waitObservations, type PullRequestFact,
 } from './pull-request-facts.ts';
 import { claimRunFamily } from './run-guards.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
@@ -24,7 +24,7 @@ const FACT_READ_MS = 3_000;
 export class TaskReporter {
   constructor(
     private readonly context: RunModuleContext,
-    private readonly facade: Pick<FacadeHost, 'active' | 'cardForge'>,
+    private readonly facade: Pick<FacadeHost, 'active' | 'cardForge' | 'heldPullRequests'>,
     private readonly factReadMs = FACT_READ_MS,
   ) {}
 
@@ -72,19 +72,17 @@ export class TaskReporter {
     };
   }
 
-  /** What the run's waits saw and the project's forge client already holds; it starts no request. */
+  /** What the run's waits saw and the forge cache already holds; it starts no request. */
   private async pullRequestFacts(run: RunRecord): Promise<PullRequestFact[]> {
     const entries = run.pullRequests ?? [];
     if (!entries.length) return [];
-    const project = await readFact(async () => this.facade.cardForge?.resolveProjectForge(), this.factReadMs) ?? undefined;
-    const isOwn = (entry: RunPullRequest) => project !== undefined && isProjectPullRequest(entry, project.remote);
-    let held: ReturnType<typeof heldObservations> = new Map();
-    try {
-      if (project) held = heldObservations(project.client, entries.filter(isOwn).map(entry => entry.number));
-    } catch { /* The waits still answer. */ }
+    const project = (await readFact(async () => this.facade.cardForge?.resolveProjectForge(), this.factReadMs))?.remote;
+    const isOwn = (entry: RunPullRequest) => project !== undefined && isProjectPullRequest(entry, project);
+    const own = entries.filter(isOwn).map(entry => entry.number);
+    const held = own.length ? await readFact(async () => this.facade.heldPullRequests?.(own), this.factReadMs) : undefined;
     return entries.map(entry => {
-      const cached = isOwn(entry) ? held.get(entry.number) : undefined;
-      return pullRequestFact(entry, [...waitObservations(pullRequestWaits(run, entry, project?.remote)), ...(cached ? [cached] : [])]);
+      const cached = isOwn(entry) ? held?.get(entry.number) : undefined;
+      return pullRequestFact(entry, [...waitObservations(pullRequestWaits(run, entry, project)), ...(cached ? [cached] : [])]);
     });
   }
 }

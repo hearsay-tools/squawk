@@ -12,6 +12,8 @@ export type PullRequestState = Exclude<PullRequestFact['state'], typeof UNKNOWN>
 /** One source's view of a pull request. `at` is absent when the source keeps no time. */
 export interface PullRequestObservation { at?: number; headSha?: string; state?: PullRequestState }
 type Identity = NonNullable<ReturnType<typeof parsePullRequestUrl>>;
+/** The states a forge cache holds for the project's own pull requests, by number. It starts no request to the forge. */
+export type HeldPullRequestReader = (numbers: readonly number[]) => Promise<Map<number, PullRequestObservation>>;
 type HeldClient = Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestTimes'>;
 
 const OBSERVED_STATES = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as const;

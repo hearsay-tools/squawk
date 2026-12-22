@@ -75,7 +75,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
     ...deps,
     forgeCache: deps.forgeCache ?? deps.forgeCacheCoordinator,
   });
-  const { forgeCache, liveProjectForge: projectForge } = forgeResolvers;
+  const { forgeCache, liveProjectForge: projectForge, cachedProjectForge } = forgeResolvers;
   const closeForgeCache = () => {
     forgeResolvers.close();
     deps.forgeCacheCoordinator?.close();
@@ -99,7 +99,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
     if (cockpitOrigin) project.manager.setCockpitAddress?.({ origin: cockpitOrigin, projectId: project.id });
   };
-  const sharedContexts = createWorkspaceProjectContexts({ ...deps, projectForge }, {
+  const sharedContexts = createWorkspaceProjectContexts({ ...deps, projectForge, cachedProjectForge }, {
     ownership: deps.ownership,
     listProjects: registeredProjects,
     addressManager,

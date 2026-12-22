@@ -26,6 +26,7 @@ export { nativeTimerDelay, appendTurnText, classifyTurnEnd } from './run/turn-ma
 import { workerExecutionStopped } from './run/run-guards.ts';
 import { runOwnsDirectory } from './run/run-workspace.ts';
 export { AUTO_RESUME_GRACE_MS, MAX_AUTO_RESUMES, AUTO_RESUME_MISSED_WINDOW_MS } from './run/auto-resume.ts';
+import type { HeldPullRequestReader } from './run/pull-request-facts.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import type { RunModuleContext } from './run/types.ts';
 import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './run/input-delivery.ts';
@@ -174,7 +175,7 @@ export class RunManager {
   constructor(
     store: RunStore,
     repoRoot: string,
-    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined },
+    options: { skillCatalog?: RunnerSkillCatalog; home: Home; createRunner: RunnerFactory; timings?: Partial<import('../core/runner-runtime.ts').RunnerTimings>; work?: TrackedWork; semaphore?: WorkspaceSemaphore; unreadInputGraceMs?: number; noWaitNudgeReplyMs?: number; subagentGraceMs?: number; subagentDeadlineMs?: number; cockpit?: { origin: string; projectId: string } | undefined; sweepBranches?: ((keep: number) => void) | undefined; acquireCiResources: (workspace: object) => CiResources; memory?: RunMemory | undefined; cardForge?: CardForgeServices | undefined; heldPullRequests?: HeldPullRequestReader | undefined },
   ) {
     this.#store = store;
     this.#repoRoot = repoRoot;
@@ -186,6 +187,7 @@ export class RunManager {
     const facade = this;
     this.#modules = composeRunModules(this.#context, {
       cardForge: options.cardForge ?? createCoreCardForgeServices(repoRoot),
+      heldPullRequests: options.heldPullRequests,
       unreadInputGraceMs: () => unreadInputGraceMs,
       noWaitNudgeReplyMs: () => options.noWaitNudgeReplyMs,
       subagentWaitMs: () => ({ graceMs: options.subagentGraceMs, deadlineMs: options.subagentDeadlineMs }),
