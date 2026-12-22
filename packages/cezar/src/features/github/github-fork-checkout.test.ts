@@ -160,6 +160,15 @@ it('starts no gh command that would select a repository when the project has no 
   expect(calls).toEqual([]);
 });
 
+it('follows a changed origin with a client that is already open, also when git rewrote the first one', async () => {
+  const client = checkout('[url "https://github.com/me/"]\n\tinsteadOf = https://github.com/old/\n' + ORIGIN.replace('me/app', 'old/app'));
+  const before = client.cacheContextKey().key;
+  expect(await client.list()).toMatchObject({ repo: 'me/app' });
+  writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'new/app'));
+  expect(client.cacheContextKey().key).not.toBe(before);
+  expect(await client.list()).toMatchObject({ repo: 'new/app' });
+});
+
 it('keeps the merge states of two repositories apart when origin changes during a read', async () => {
   const before = checkout(ORIGIN);
   writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'them/app'));
