@@ -180,7 +180,7 @@ export const realIo = {
   ...gitIo(),
   nodeTests: paths => nodeTestReaders(paths, process.cwd()),
   directImporters: (testFiles, changed) => directImporters(process.cwd(), testFiles, changed),
-  nearConsumers: (testFiles, changed) => nearConsumers(process.cwd(), testFiles, changed),
+  nearConsumers: (testFiles, changed, options) => nearConsumers(process.cwd(), testFiles, changed, options),
   readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
   now: () => Date.now(),
@@ -253,12 +253,19 @@ async function waitDirectBatches(batches, deadline, ignore, io, checkLint = true
   return {};
 }
 
-function classifySelection(status, paths, ignore, io) {
+function baseReaderFor(base, io) {
+  if (!base || typeof io.git !== 'function') return undefined;
+  const mergeBase = io.git('merge-base', base, 'HEAD').trim();
+  if (!mergeBase) return undefined;
+  return file => io.git('show', `${mergeBase}:${file}`) ?? '';
+}
+
+function classifySelection(status, paths, ignore, io, consumerOptions) {
   const selected = (status.selection?.testFiles ?? []).filter(f => !ignore(f.path));
   const selectedPaths = selected.map(f => f.path);
   const direct = new Set(io.directImporters(selectedPaths, paths));
   const nonDirectPaths = selectedPaths.filter(p => !direct.has(p));
-  const consumers = new Set(io.nearConsumers ? io.nearConsumers(nonDirectPaths, paths) : []);
+  const consumers = new Set(io.nearConsumers ? io.nearConsumers(nonDirectPaths, paths, consumerOptions) : []);
   return { selected, direct, consumers };
 }
 
@@ -269,15 +276,17 @@ function classifySelection(status, paths, ignore, io) {
  * deleted: they go to Squeal too, so the tests that read them stay selected, but they are never
  * unmatched.
  */
-export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true } = {}) {
+export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true, base } = {}) {
   const lintExpected = checkLint && paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
   const deadline = io.now() + waitMs;
+  const readBase = baseReaderFor(base, io);
+  const consumerOptions = readBase ? { readBase } : undefined;
   // The first read does not wait, but under load it can be slow: it may use the whole wait.
   const first = await squealStatus(paths, 0, io, waitMs + KILL_GRACE_MS);
   if (first.stop) return first.stop;
   // A daemon that is starting or handing over still gets the wait: Squeal's wait holds through a handoff.
-  const early = classifySelection(first.status, paths, ignore, io);
+  const early = classifySelection(first.status, paths, ignore, io, consumerOptions);
   const changed = new Set(paths);
   const pending = early.selected.filter(f => f.state !== 'current');
   const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
@@ -294,7 +303,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct or near-consumer.
-  const { direct, consumers } = classifySelection(last.status, paths, ignore, io);
+  const { direct, consumers } = classifySelection(last.status, paths, ignore, io, consumerOptions);
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint, p => consumers.has(p));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
@@ -686,7 +695,7 @@ function staticDirectChecks(base, docsOnly, fullLint, packaged) {
 
 async function testEntries(base, files, deleted, waitMs, checkLint, io) {
   const emptySqueal = checkLint ? NO_SQUEAL : { ...NO_SQUEAL, lint: { failing: 0, unfinished: 0, ignored: true } };
-  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted, { checkLint }) : emptySqueal;
+  const squeal = files.length ? await squealChecks(files, waitMs, io, deleted, { checkLint, base }) : emptySqueal;
   if (!checkLint && !squeal.daemon) return [entry(false, 'No Squeal daemon: run `squeal start` and retry --tests-only.')];
   const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (checkLint && squeal.daemon && lintUnfinished(squeal.lint)) {

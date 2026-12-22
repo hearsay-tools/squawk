@@ -543,6 +543,22 @@ test('a near-consumer test discovered only after the first snapshot is still sur
   assert.deepEqual([r.state, r.pendingConsumers.map(p => p.path), r.pending.map(p => p.path)], ['pass', ['src/consumer.test.tsx'], ['src/far.test.ts']]);
 });
 
+test('squealChecks passes a merge-base reader to nearConsumers when base is provided', async () => {
+  let seenBaseText;
+  const io = fakeIo({
+    direct: () => [],
+    consumers: (files, _changed, options) => {
+      seenBaseText = options?.readBase?.('src/changed.ts');
+      return files;
+    },
+    responses: { squeal: { code: 3, out: live([cpuQueued('src/consumer.test.ts')], doneLint), err: '' } },
+  });
+  const baseGit = io.git;
+  io.git = (...a) => (a[0] === 'show' && a[1] === 'base000:src/changed.ts' ? 'export const removed = 1;\n' : baseGit(...a));
+  await squealChecks(['src/changed.ts'], 120_000, io, [], { checkLint: false, base: 'origin/main' });
+  assert.equal(seenBaseText, 'export const removed = 1;\n');
+});
+
 test('the no-daemon focused tests stop at a 10-minute bound and fail as incomplete', async () => {
   assert.equal(FALLBACK_TEST_MS, 600_000);
   const io = fakeIo({ responses: { node: args => (args.includes('--plan') ? ok('{"mode":"changed"}') : { code: 137, out: '', err: '', timedOut: true }) } });

@@ -133,11 +133,40 @@ test('nearConsumers matches symbol-matched barrel re-exports and skips unrelated
 
 test('nearConsumers matches star barrels pointing at deleted changed files conservatively', t => {
   const root = tree(t, {
-    'src/barrel.ts': "export * from './deleted';\n",
-    'src/uses.test.ts': "import { anything } from './barrel';\n",
+    'src/other.ts': 'export const kept = 1;\n',
+    'src/barrel.ts': "export * from './deleted';\nexport { kept } from './other';\n",
+    'src/uses.test.ts': "import { gone } from './barrel';\n",
+    'src/kept.test.ts': "import { kept } from './barrel';\n",
     'src/unmatched.test.ts': "import { x } from './other';\n",
   });
   assert.deepEqual(nearConsumers(root, ['src/uses.test.ts', 'src/unmatched.test.ts'], ['src/deleted.ts']), ['src/uses.test.ts']);
+  const base = { 'src/deleted.ts': 'export const gone = 1;\n' };
+  assert.deepEqual(
+    nearConsumers(root, ['src/uses.test.ts', 'src/kept.test.ts', 'src/unmatched.test.ts'], ['src/deleted.ts'], { readBase: f => base[f] ?? '' }),
+    ['src/uses.test.ts'],
+  );
+});
+
+test('nearConsumers matches removed exports from surviving changed files through 1-hop and 2-hop star barrels', t => {
+  const root = tree(t, {
+    'src/changed.ts': 'export const remaining = 1;\n',
+    'src/other.ts': 'export const unrelated = 2;\n',
+    'src/mid-barrel.ts': "export * from './changed';\nexport * from './other';\n",
+    'src/top-barrel.ts': "export * from './mid-barrel';\n",
+    'src/removed-1hop.test.ts': "import { alpha } from './mid-barrel';\n",
+    'src/removed-2hop.test.ts': "import { alpha } from './top-barrel';\n",
+    'src/unrelated.test.ts': "import { unrelated } from './mid-barrel';\n",
+  });
+  const candidates = ['src/removed-1hop.test.ts', 'src/removed-2hop.test.ts', 'src/unrelated.test.ts'];
+  const base = { 'src/changed.ts': 'export const alpha = 1;\nexport const remaining = 1;\n' };
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/changed.ts'], { readBase: f => base[f] ?? '' }),
+    ['src/removed-1hop.test.ts', 'src/removed-2hop.test.ts'],
+  );
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/changed.ts']),
+    ['src/removed-1hop.test.ts', 'src/removed-2hop.test.ts'],
+  );
 });
 
 test('nearConsumers matches 1-hop testkits and companion tests of consumer modules, excluding distant 2-hop tests', t => {

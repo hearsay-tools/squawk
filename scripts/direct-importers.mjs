@@ -83,13 +83,15 @@ function parseBindings(raw) {
   });
 }
 
-function createGraphContext(root, changed) {
+function createGraphContext(root, changed, readBase) {
   const changedSet = new Set(changed);
   const holds = dir => changed.some(path => path.startsWith(`${dir}/`));
   const codeCache = new Map();
+  const baseCache = new Map();
   const isFileCache = new Map();
   const exportCache = new Map();
   const barrelCache = new Map();
+  const unchangedCache = new Map();
   const consumesCache = new Map();
 
   const isFile = rel => {
@@ -107,6 +109,15 @@ function createGraphContext(root, changed) {
     return codeCache.get(rel);
   };
 
+  const readBaseCode = rel => {
+    if (!readBase || !CODE.test(rel)) return null;
+    if (!baseCache.has(rel)) {
+      const raw = readBase(rel);
+      baseCache.set(rel, typeof raw === 'string' && raw.length ? stripComments(raw) : null);
+    }
+    return baseCache.get(rel);
+  };
+
   const resolve = (from, literal) => {
     for (const candidate of literalCandidates(from, literal)) {
       const clean = candidate.replace(/\/+$/, '');
@@ -115,23 +126,29 @@ function createGraphContext(root, changed) {
     return null;
   };
 
-  return { changedSet, holds, isFile, readCode, resolve, exportCache, barrelCache, consumesCache };
+  return { changedSet, holds, isFile, readCode, readBaseCode, resolve, exportCache, barrelCache, unchangedCache, consumesCache };
 }
 
-function exportedSymbols(file, ctx) {
-  if (ctx.exportCache.has(file)) return ctx.exportCache.get(file);
-  const code = ctx.readCode(file);
-  if (code === null) {
-    const missing = { all: true, symbols: new Set() };
-    ctx.exportCache.set(file, missing);
-    return missing;
-  }
-  const symbols = new Set();
+function collectExportNames(code, symbols) {
   for (const m of code.matchAll(DECL_EXPORT)) symbols.add(m[1]);
   for (const m of code.matchAll(NAMED_EXPORT)) for (const b of parseBindings(m[1])) symbols.add(b.local);
   for (const m of code.matchAll(LOCAL_EXPORT)) for (const b of parseBindings(m[1])) symbols.add(b.local);
   for (const m of code.matchAll(NS_EXPORT)) symbols.add(m[1]);
   if (DEFAULT_EXPORT.test(code)) symbols.add('default');
+}
+
+function exportedSymbols(file, ctx) {
+  if (ctx.exportCache.has(file)) return ctx.exportCache.get(file);
+  const code = ctx.readCode(file);
+  const baseCode = ctx.changedSet.has(file) ? ctx.readBaseCode(file) : null;
+  if (code === null && baseCode === null) {
+    const missing = { all: true, symbols: new Set() };
+    ctx.exportCache.set(file, missing);
+    return missing;
+  }
+  const symbols = new Set();
+  if (code !== null) collectExportNames(code, symbols);
+  if (baseCode !== null) collectExportNames(baseCode, symbols);
   const result = { all: false, symbols };
   ctx.exportCache.set(file, result);
   return result;
@@ -157,11 +174,17 @@ function extractImports(file, code, resolve) {
 }
 
 function addTargetSymbols(target, ctx, depth, visited, out) {
-  const fromTarget = ctx.changedSet.has(target)
-    ? exportedSymbols(target, ctx)
-    : barrelChangedSymbols(target, ctx, depth + 1, visited);
-  if (fromTarget.all) out.all = true;
-  for (const sym of fromTarget.symbols) out.symbols.add(sym);
+  if (ctx.changedSet.has(target)) {
+    out.changedStar = true;
+    const fromTarget = exportedSymbols(target, ctx);
+    if (fromTarget.all) out.all = true;
+    for (const sym of fromTarget.symbols) out.symbols.add(sym);
+    return;
+  }
+  const nested = barrelChangedSymbols(target, ctx, depth + 1, visited);
+  if (nested.all) out.all = true;
+  if (nested.changedStar) out.changedStar = true;
+  for (const sym of nested.symbols) out.symbols.add(sym);
 }
 
 function collectStarExports(file, code, ctx, depth, visited, out) {
@@ -195,13 +218,13 @@ function collectNamedExports(file, code, ctx, depth, visited, out) {
 
 function barrelChangedSymbols(file, ctx, depth = 0, visited = new Set()) {
   if (depth === 0 && ctx.barrelCache.has(file)) return ctx.barrelCache.get(file);
-  const empty = { all: false, symbols: new Set() };
+  const empty = { all: false, changedStar: false, symbols: new Set() };
   if (depth >= MAX_BARREL_DEPTH || visited.has(file)) return empty;
   const code = ctx.readCode(file);
   if (!code) return empty;
   const nextVisited = new Set(visited);
   nextVisited.add(file);
-  const out = { all: false, symbols: new Set() };
+  const out = { all: false, changedStar: false, symbols: new Set() };
   collectStarExports(file, code, ctx, depth, nextVisited, out);
   collectNsExports(file, code, ctx, depth, nextVisited, out);
   collectNamedExports(file, code, ctx, depth, nextVisited, out);
@@ -209,8 +232,37 @@ function barrelChangedSymbols(file, ctx, depth = 0, visited = new Set()) {
   return out;
 }
 
-const hasBarrelHit = info => info.all || info.symbols.size > 0;
-const importMatchesBarrel = (imp, info) => hasBarrelHit(info) && (info.all || imp.star || imp.names.some(n => info.symbols.has(n)));
+function addUnchangedStarExports(file, code, ctx, depth, visited, symbols) {
+  for (const m of code.matchAll(STAR_EXPORT)) {
+    const target = ctx.resolve(file, m[1]);
+    if (!target || ctx.changedSet.has(target)) continue;
+    for (const sym of knownUnchangedExports(target, ctx, depth + 1, visited)) symbols.add(sym);
+  }
+}
+
+function knownUnchangedExports(file, ctx, depth = 0, visited = new Set()) {
+  if (depth === 0 && ctx.unchangedCache.has(file)) return ctx.unchangedCache.get(file);
+  const symbols = new Set();
+  if (depth > MAX_BARREL_DEPTH || visited.has(file)) return symbols;
+  const code = ctx.readCode(file);
+  if (!code) return symbols;
+  const nextVisited = new Set(visited);
+  nextVisited.add(file);
+  collectExportNames(code, symbols);
+  addUnchangedStarExports(file, code, ctx, depth, nextVisited, symbols);
+  if (depth === 0) ctx.unchangedCache.set(file, symbols);
+  return symbols;
+}
+
+const hasBarrelHit = info => info.all || info.changedStar || info.symbols.size > 0;
+
+function importMatchesBarrel(imp, info, ctx) {
+  if (!hasBarrelHit(info)) return false;
+  if (info.all || imp.star || imp.names.some(n => info.symbols.has(n))) return true;
+  if (!info.changedStar || !imp.names.length) return false;
+  const unchanged = knownUnchangedExports(imp.target, ctx);
+  return imp.names.some(n => !unchanged.has(n));
+}
 
 function fileConsumesChanged(file, ctx) {
   if (ctx.consumesCache.has(file)) return ctx.consumesCache.get(file);
@@ -218,7 +270,7 @@ function fileConsumesChanged(file, ctx) {
   let hit = false;
   if (code) {
     hit = referencesChanged(file, code, ctx.changedSet, ctx.holds)
-      || extractImports(file, code, ctx.resolve).some(imp => importMatchesBarrel(imp, barrelChangedSymbols(imp.target, ctx)));
+      || extractImports(file, code, ctx.resolve).some(imp => importMatchesBarrel(imp, barrelChangedSymbols(imp.target, ctx), ctx));
   }
   ctx.consumesCache.set(file, hit);
   return hit;
@@ -235,7 +287,7 @@ function isNearConsumerTest(testFile, ctx) {
   const code = ctx.readCode(testFile);
   if (!code) return false;
   const imports = extractImports(testFile, code, ctx.resolve);
-  if (imports.some(imp => importMatchesBarrel(imp, barrelChangedSymbols(imp.target, ctx)))) return true;
+  if (imports.some(imp => importMatchesBarrel(imp, barrelChangedSymbols(imp.target, ctx), ctx))) return true;
   const targets = new Set(imports.map(imp => imp.target));
   for (const lit of stringLiterals(code)) {
     if (!lit.includes('/') && !lit.includes('.') && !lit.startsWith('@')) continue;
@@ -254,10 +306,11 @@ function isNearConsumerTest(testFile, ctx) {
 /**
  * The paths in `candidateTestFiles` that are near consumers of a changed file via a symbol-matched
  * barrel re-export (up to 2 hops), a 1-hop `*.testkit.*` wrapper, or as the companion test of a
- * module that directly consumes a changed file (hearsay-tools/squawk#5711).
+ * module that directly consumes a changed file (hearsay-tools/squawk#5711). Pass `{ readBase }` to
+ * union merge-base exports of changed files so removed or renamed exports stay matched.
  */
-export function nearConsumers(root, candidateTestFiles, changed) {
+export function nearConsumers(root, candidateTestFiles, changed, { readBase } = {}) {
   if (!candidateTestFiles.length || !changed.length) return [];
-  const ctx = createGraphContext(root, changed);
+  const ctx = createGraphContext(root, changed, readBase);
   return candidateTestFiles.filter(file => isNearConsumerTest(file, ctx));
 }
