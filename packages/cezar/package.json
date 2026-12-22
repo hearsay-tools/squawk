@@ -78,6 +78,7 @@
     "./plugin/contract/repo-requests": { "types": "./dist/contract/repo-requests.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/report-title": { "types": "./dist/contract/report-title.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/reports": { "types": "./dist/contract/reports.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/review-threads": { "types": "./dist/contract/review-threads.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/run-git": { "types": "./dist/contract/run-git.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/run-labels": { "types": "./dist/contract/run-labels.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/run-limits": { "types": "./dist/contract/run-limits.d.ts", "default": "./dist/contract/index.js" },

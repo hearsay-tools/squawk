@@ -6,6 +6,7 @@ export * from './events.ts';
 export * from './ask.ts';
 export * from './card-attachments.ts';
 export * from './cards.ts';
+export * from './review-threads.ts';
 export * from './pending-ask.ts';
 export * from './delegation.ts';
 export * from './effort.ts';

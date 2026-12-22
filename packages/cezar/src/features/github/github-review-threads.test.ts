@@ -1,0 +1,101 @@
+// real-clock: fixed ISO fixture timestamps only.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pullRequestReviewThreadsSchema } from '@hearsay-tools/squawk/plugin/contract/review-threads';
+import { createGithubProjectClient } from './github.ts';
+import { readGithubReviewThreads } from './github-review-threads.ts';
+
+/** The threads of a review-threads card (spec 2026-12-22-decision-cards §3). */
+
+const PR = { id: 'PR_7', url: 'https://github.com/o/r/pull/7', state: 'OPEN', headRefOid: 'A'.repeat(40) };
+const comment = (id: string, patch: object = {}) => ({
+  id, url: `${PR.url}#discussion_r${id}`, createdAt: '2026-12-22T10:00:00Z', body: `text ${id}`, author: { login: 'ada' }, ...patch,
+});
+const thread = (id: string, patch: object = {}, comments = [comment(`${id}1`)]) => ({
+  __typename: 'PullRequestReviewThread', id, isResolved: false, isOutdated: false, path: 'src/a.ts', line: 12, originalLine: 10, pullRequest: { id: PR.id },
+  opening: { nodes: comments.slice(0, 1) }, comments: { totalCount: comments.length, nodes: comments.slice(-5) }, ...patch,
+});
+const notFound = (alias: string) => ({ type: 'NOT_FOUND', path: [alias], message: 'Could not resolve to a node' });
+
+function read(nodes: Record<string, unknown>, options: { errors?: unknown[]; pullRequest?: unknown } = {}) {
+  const run = vi.fn(async (_query: string, _variables: Record<string, unknown>) => JSON.stringify({
+    data: { repository: { pullRequest: options.pullRequest === undefined ? PR : options.pullRequest }, ...nodes }, ...(options.errors ? { errors: options.errors } : {}),
+  }));
+  const ids = Object.keys(nodes).map((alias) => alias.toUpperCase());
+  return { run, answer: readGithubReviewThreads(run, { owner: 'o', repo: 'r' }, 7, ids) };
+}
+
+describe('the GitHub review threads of one card', () => {
+  it('reads each thread by id, with the addresses that GitHub gives', async () => {
+    const { run, answer } = read({ t0: thread('A'), t1: thread('B', { isResolved: true }) });
+    const value = await answer;
+    expect(pullRequestReviewThreadsSchema.parse(value)).toEqual(value);
+    expect(value).toMatchObject({ url: PR.url, state: 'open', headSha: 'a'.repeat(40) });
+    expect(value.threads).toEqual([
+      { state: 'read', threadId: 'T0', isResolved: false, isOutdated: false, path: 'src/a.ts', line: 12, commentCount: 1,
+        comments: [{ id: 'A1', url: `${PR.url}#discussion_rA1`, author: 'ada', createdAt: '2026-12-22T10:00:00Z', text: 'text A1', cut: false }] },
+      expect.objectContaining({ threadId: 'T1', isResolved: true }),
+    ]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]![1]).toEqual({ owner: 'o', name: 'r', number: 7, t0: 'T0', t1: 'T1' });
+    expect(run.mock.calls[0]![0]).not.toContain('T0');
+  });
+
+  it('one deleted, foreign or failed thread leaves the others', async () => {
+    const { answer } = read({
+      t0: null, t1: thread('B', { pullRequest: { id: 'PR_8' } }), t2: { __typename: 'Issue' }, t3: null, t4: null, t5: thread('F'),
+    }, { errors: [notFound('t0'), { type: 'INTERNAL', path: ['t3'], message: 'Something went wrong' }, { type: 'NOT_FOUND', path: ['t4', 'comments'], message: 'x' }] });
+    expect((await answer).threads).toEqual([
+      { state: 'deleted', threadId: 'T0' },
+      { state: 'foreign', threadId: 'T1' },
+      { state: 'foreign', threadId: 'T2' },
+      { state: 'unread', threadId: 'T3', reason: 'Something went wrong' },
+      { state: 'unread', threadId: 'T4', reason: 'x' },
+      expect.objectContaining({ state: 'read', threadId: 'T5' }),
+    ]);
+  });
+
+  it('a thread without data and without an error is unread, not deleted', async () => {
+    expect((await read({ t0: null }).answer).threads[0]).toMatchObject({ state: 'unread' });
+  });
+
+  it('an outdated thread has the line that it was written on', async () => {
+    const { answer } = read({ t0: thread('A', { isOutdated: true, line: null }), t1: thread('B', { isOutdated: true, line: null, originalLine: null }) });
+    const { threads } = await answer;
+    expect(threads[0]).toMatchObject({ isOutdated: true, line: 10 });
+    expect(threads[1]).not.toHaveProperty('line');
+  });
+
+  it('gives the first and the last five comments, and the full count', async () => {
+    const comments = Array.from({ length: 9 }, (_, index) => comment(`c${index}`));
+    const [long] = (await read({ t0: thread('A', {}, comments) }).answer).threads;
+    expect(long).toMatchObject({ commentCount: 9, comments: ['c0', 'c4', 'c5', 'c6', 'c7', 'c8'].map((id) => ({ id })) });
+    const [short] = (await read({ t0: thread('A', {}, comments.slice(0, 5)) }).answer).threads;
+    expect(short).toMatchObject({ commentCount: 5, comments: ['c0', 'c1', 'c2', 'c3', 'c4'].map((id) => ({ id })) });
+  });
+
+  it('refuses a comment address on another host', async () => {
+    for (const url of ['https://github.com.evil.example/o/r/pull/7#x', 'http://github.com/o/r/pull/7#x', 'javascript:alert(1)']) {
+      expect((await read({ t0: thread('A', {}, [comment('A1', { url })]) }).answer).threads[0]).toMatchObject({ state: 'unread' });
+    }
+  });
+
+  it('names a deleted account ghost', async () => {
+    expect((await read({ t0: thread('A', {}, [comment('A1', { author: null })]) }).answer).threads[0]).toMatchObject({ comments: [{ author: 'ghost' }] });
+  });
+
+  it('fails when the pull request cannot be read', async () => {
+    await expect(read({ t0: thread('A') }, { pullRequest: null }).answer).rejects.toThrow('GitHub has no pull request o/r#7.');
+  });
+});
+
+describe('the GitHub project client', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('answers an example in a dry run and names a missing remote', async () => {
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    const value = await createGithubProjectClient({ repoRoot: '/r' }).prReviewThreads(7, ['A', 'B']);
+    expect(pullRequestReviewThreadsSchema.parse(value).threads).toHaveLength(2);
+    vi.stubEnv('HSQ_DRY_RUN', '0');
+    await expect(createGithubProjectClient({ repoRoot: '/r' }).prReviewThreads(7, ['A'])).rejects.toThrow('This project has no GitHub remote.');
+  });
+});

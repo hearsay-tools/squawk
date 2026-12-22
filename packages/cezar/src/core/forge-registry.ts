@@ -19,6 +19,7 @@ import type {
   GithubRefStatusData,
   GithubSearchData,
 } from '@open-mercato/cezar-contract/github';
+import type { PullRequestReviewThreads } from '@open-mercato/cezar-contract/review-threads';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract/runs';
 import { PR_WAIT_METHODS, type ForgePrWaitMethods } from './forge-pr-wait.ts';
 import type { RepoHandleDiscovery } from './repo-handle-discovery.ts';
@@ -290,6 +291,9 @@ export interface ForgeProjectClientOptional {
   prMergeState?(number: number, options?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
   /** Size, reviews and review threads for a person who decides on the PR. Starts one read for each. */
   prOverview?(number: number): ForgePrOverview;
+  /** The named review threads of the PR, read live: its state and head, and one entry for each id. Throws
+   *  when the PR cannot be read; a thread that cannot be read says so in its own entry. */
+  prReviewThreads?(number: number, threadIds: readonly string[]): Promise<PullRequestReviewThreads>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
   mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
   /** Enqueue the PR into its base branch's merge queue with expected head verification. */

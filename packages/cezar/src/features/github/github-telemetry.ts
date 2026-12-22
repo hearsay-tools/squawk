@@ -13,6 +13,7 @@ export type GithubTelemetrySurface =
   | 'prDiff'
   | 'prMergeState'
   | 'prOverview'
+  | 'prReviewThreads'
   | 'searchItems'
   | 'viewItem'
   | 'detect'

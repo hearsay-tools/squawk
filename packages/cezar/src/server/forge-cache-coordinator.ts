@@ -721,6 +721,7 @@ function invalidateContextForMutation(
 ): void {
   coordinator.evictPrefix(contextKey, forgeId, 'list');
   coordinator.evictPrefix(contextKey, forgeId, 'searchItems');
+  coordinator.evictPrefix(contextKey, forgeId, 'cardThreads');
 
   const prNumbers: number[] = [];
   if (mutation.kind === 'branchPushed') {

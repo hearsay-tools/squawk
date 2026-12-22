@@ -13,6 +13,7 @@ import type {
   ForgeReviewThreadFingerprint,
 } from '../../../core/forge-pr-wait.ts';
 import { stripTerminal } from '../../../ci-wait/text.ts';
+import { reviewAuthorSchema, reviewThreadShape } from '../github-review-thread-shape.ts';
 import { MERGE_PROGRESS_TIMELINE_FRAGMENT, mergeProgressSchema, mergeRequestObservation } from './merge-progress.ts';
 
 const MAX_THREAD_PAGES = 10;
@@ -45,19 +46,7 @@ export const lifecycleResponseSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: lifecyclePrSchema }) }),
 });
 
-function threadShape<T extends z.ZodTypeAny>(commentNode: T) {
-  return z.object({
-    id: z.string().min(1),
-    isResolved: z.boolean(),
-    isOutdated: z.boolean(),
-    comments: z.object({
-      totalCount: z.number().int().nonnegative(),
-      nodes: z.array(commentNode),
-    }),
-  });
-}
-
-const level1ThreadNodeSchema = threadShape(z.object({ id: z.string().min(1) }));
+const level1ThreadNodeSchema = reviewThreadShape(z.object({ id: z.string().min(1) }));
 
 const level1ThreadsConnectionSchema = z.object({
   totalCount: z.number().int().nonnegative(),
@@ -99,8 +88,6 @@ export const feedbackLevel1ResponseSchema = z.object({
   data: z.object({ repository: z.object({ pullRequest: level1FeedbackPrSchema }) }),
 });
 
-const deltaAuthorSchema = z.object({ login: z.string() }).nullish();
-
 const deltaNodeSchema = z.union([
   z.null(),
   z.object({
@@ -108,15 +95,15 @@ const deltaNodeSchema = z.union([
     id: z.string().min(1),
     state: z.string().min(1).transform(value => sanitizeText(value, 64)),
     submittedAt: z.iso.datetime({ offset: true }).nullish(),
-    author: deltaAuthorSchema,
+    author: reviewAuthorSchema,
   }),
-  threadShape(z.object({ id: z.string().min(1), author: deltaAuthorSchema })).extend({
+  reviewThreadShape(z.object({ id: z.string().min(1), author: reviewAuthorSchema })).extend({
     __typename: z.literal('PullRequestReviewThread'),
   }),
   z.object({
     __typename: z.literal('IssueComment'),
     id: z.string().min(1),
-    author: deltaAuthorSchema,
+    author: reviewAuthorSchema,
   }),
 ]);
 
