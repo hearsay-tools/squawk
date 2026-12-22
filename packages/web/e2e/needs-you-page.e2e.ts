@@ -94,12 +94,27 @@ it('settles every decision in order without leaving the project page', async () 
   expect(browser.count(row)).toBe(0)
 }, 90_000)
 
-it('opens the merge card from Review when its brief asks for a decision', async () => {
-  await open('decide')
+it.each([[1440, 1000], [360, 640]])('opens the merge card from Review when its brief asks for a decision (%i × %i)', async (width, height) => {
+  await open('decide', width, height)
+  browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-action="card-review"]') !== null`)
+  expect(browser.count(`${kind('merge_pr')} [data-action="card-submit"]`)).toBe(0)
   clickAction('merge_pr', 'Review')
   expectOpen('merge_pr')
   browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-slot="pr-brief-decide"]')?.innerText.includes('Old exports stay as they are.')`)
   expect(browser.evaluate('window.writes')).toEqual([])
+  const links = browser.evaluate(`[...document.querySelectorAll('${kind('merge_pr')} [data-slot="pr-brief"] a')].map(el => ({ text: el.textContent, height: el.getBoundingClientRect().height }))`) as { text: string; height: number }[]
+  expect(links.map((link) => link.text)).toEqual(['Unit tests for the CSV writer', 'example/billing#91'])
+  if (width === 360) expect(Math.min(...links.map((link) => link.height))).toBeGreaterThanOrEqual(44)
+})
+
+it('merges from the closed row in one click when the brief leaves nothing to decide', async () => {
+  await open('capture')
+  browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-action="card-submit"]') !== null`)
+  expect(browser.count(`${kind('merge_pr')} ${expanded}`)).toBe(0)
+  expect(browser.count(`${kind('merge_pr')} [data-action="card-review"]`)).toBe(0)
+  clickAction('merge_pr', 'Merge')
+  browser.waitForFunction(`document.querySelector('${kind('merge_pr')}') === null`)
+  expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.merge}/submit`, body: expect.any(Object) }])
 })
 
 it('peeks at a pending permission read-only and restores focus without answering', async () => {

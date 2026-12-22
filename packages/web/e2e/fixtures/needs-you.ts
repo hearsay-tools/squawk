@@ -44,7 +44,7 @@ const brief: PullRequestBrief = {
     { how: 'Unit tests for the CSV writer', href: 'https://example.com/ci/87' },
   ],
   risk: { level: 'low', why: 'Only the CSV writer changes.' },
-  followUps: ['The PDF export still shows one currency.'],
+  followUps: ['The PDF export still shows one currency: example/billing#91'],
 }
 const facts: GithubPrFacts = {
   number: pr.number,
@@ -71,7 +71,7 @@ function tasks(decide?: string[]) {
     createdByRunId: ids.question, blocking: true, context, waitId, payload: { questions, askSeq: 4, askRequestId: 'region' },
   })
   const merge = card(ids.merge, 'merge_pr', 'Merge the billing export fix', {
-    authority: 'operator', pr, payload: { prNumber: pr.number, expectedHeadSha: head, brief: mergeBrief },
+    authority: 'operator', pr, payload: { prNumber: pr.number, expectedHeadSha: head, requirePassingChecks: false, brief: mergeBrief },
     context: 'All checks passed. The export now preserves the invoice currency.',
   })
   const manual = card(ids.manual, 'manual', 'Check the first invoice export', {
@@ -88,8 +88,11 @@ function tasks(decide?: string[]) {
         [merge.id]: {
           view: { id: 'pull-request', props: { pr, expectedHeadSha: head, brief: mergeBrief } },
           fields: [
-            { id: 'requirePassingChecks', type: 'toggle', label: 'Require passing checks', defaultValue: true },
-            { id: 'prNumber', type: 'text', label: 'PR number', defaultValue: String(pr.number), advanced: true },
+            { id: 'method', type: 'single_select', label: 'Merge method', options: [{ value: 'default', label: 'Repository default' }, { value: 'squash', label: 'Squash' }], defaultValue: 'default' },
+            { id: 'requirePassingChecks', type: 'toggle', label: 'Require passing checks', description: 'The agent proposed off. Branch rules still apply.', defaultValue: false },
+            { id: 'markReady', type: 'toggle', label: 'Mark draft ready', description: 'Promote a draft before the merge', defaultValue: true },
+            { id: 'prUrl', type: 'text', label: 'PR URL', defaultValue: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`, required: true, advanced: true },
+            { id: 'expectedHeadSha', type: 'text', label: 'Expected head SHA', defaultValue: head, advanced: true },
           ],
           submitLabel: 'Merge', advancedLabel: 'Merge target',
         },
