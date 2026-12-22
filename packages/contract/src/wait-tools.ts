@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { askContextSchema, askRequestSchema } from './ask-schema.ts';
+import { cardAttachmentsInputSchema } from './card-attachments.ts';
 import { ciWaitRequestSchema } from './ci-wait.ts';
 import { workerIdsSchema } from './delegation.ts';
 import { workerWaitModeSchema } from './worker-outcome.ts';
@@ -123,7 +124,7 @@ export type SquawkWaitAnswer = z.infer<typeof squawkWaitAnswerSchema>;
  * without options is open, and the user types its answer. The wait it opens has no deadline.
  * `context` is required here (hearsay-tools/cezarion#1458), optional in every stored shape.
  */
-export const squawkAskRequestSchema = askRequestSchema.extend({ context: askContextSchema });
+export const squawkAskRequestSchema = askRequestSchema.extend({ context: askContextSchema, attachments: cardAttachmentsInputSchema.optional() });
 export type SquawkAskRequest = z.infer<typeof squawkAskRequestSchema>;
 
 

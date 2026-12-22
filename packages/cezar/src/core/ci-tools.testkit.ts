@@ -50,7 +50,7 @@ describe('wait tool definitions', () => {
   it('advertises squawk_ask with a required card, whose questions take options only when they offer choices', () => {
     const schema = askToolDefinition.inputSchema;
     expect(schema).toMatchObject({ type: 'object', required: ['context', 'questions'], additionalProperties: false });
-    expect(Object.keys(schema.properties ?? {})).toEqual(['context', 'questions']);
+    expect(Object.keys(schema.properties ?? {})).toEqual(['context', 'questions', 'attachments']);
     expect(schema.properties).toMatchObject({ context: { type: 'string', minLength: 1, maxLength: 20000 } });
     expect(schema.properties).toMatchObject({ questions: { type: 'array', minItems: 1, maxItems: 4, items: { required: ['header', 'question'], properties: { header: { maxLength: 12 }, options: { minItems: 2, maxItems: 4 } } } } });
     expect(JSON.stringify(schema)).not.toMatch(/"(?:oneOf|anyOf|allOf)"/);

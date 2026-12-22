@@ -44,6 +44,12 @@ export class AskCardRefusal extends Error {
   }
 }
 
+/** The open card of an exact repeat of `ask`: a repeat returns it, also when an artifact it shows is gone. */
+export function openAskCardOf(run: Pick<RunRecord, 'cards'> | undefined, ask: SquawkAskRequest): SupervisorCard | undefined {
+  const key = askCardKey(ask);
+  return run?.cards?.find((card) => isOpenCardPhase(card.phase) && card.key === key && card.kind === 'question');
+}
+
 /** Who answered a question card: the human (`user`), the direct parent, or Squawk's notice that the
  *  question could not reach a live parent (`cezar`). */
 export type QuestionAnswerActor = 'user' | 'parent' | 'cezar';
@@ -117,7 +123,7 @@ export class QuestionCards {
 
   /**
    * `squawk_ask` (spec R1): open one blocking `question` card on the run's card barrier. An open
-   * card with the same context and questions is returned as it is, so an exact repeat is retry-safe;
+   * card with the same context, questions and attachments is returned as it is, so an exact repeat is retry-safe;
    * any other ask opens another card, up to `CARD_OPEN_LIMIT`. Opening it records `ask.requested`,
    * whose `seq` the card keeps as `askSeq` (`--ask N`). The caller has passed the session gate.
    * Refusals throw `AskCardRefusal`.
@@ -128,7 +134,7 @@ export class QuestionCards {
     const waitEngine = this.host.waitEngine;
     if (!waitEngine) throw new AskCardRefusal('unavailable', 'Blocking card barrier wait is unavailable.');
     const key = askCardKey(ask);
-    const repeated = (run.cards ?? []).find((card) => isOpenCardPhase(card.phase) && card.key === key && card.kind === 'question');
+    const repeated = openAskCardOf(run, ask);
     if (repeated) return this.repeatAskCard(run, repeated, waitEngine, state);
     if (openCardCountOf(run) >= CARD_OPEN_LIMIT) {
       throw new AskCardRefusal('cards_full', `At most ${CARD_OPEN_LIMIT} open supervisor cards are allowed per task.`, openCardsOf(run));
@@ -237,10 +243,10 @@ export class QuestionCards {
     const requestId = randomUUID();
     const requested = this.context.store.eventLog.appendEvent(run.id, {
       type: 'ask.requested', requestId, cardId: ids.id, questions: ask.questions,
-      ...(ask.context !== undefined ? { context: ask.context } : {}), ...(stepId ? { stepId } : {}),
+      ...(ask.context !== undefined ? { context: ask.context } : {}), ...(ask.attachments?.length ? { attachments: ask.attachments } : {}), ...(stepId ? { stepId } : {}),
     });
     const card = buildQuestionCard({
-      ...ids, runId: run.id, questions: ask.questions, context: ask.context, askSeq: requested.seq, askRequestId: requestId, now: new Date().toISOString(),
+      ...ids, runId: run.id, questions: ask.questions, context: ask.context, attachments: ask.attachments, askSeq: requested.seq, askRequestId: requestId, now: new Date().toISOString(),
     });
     const latest = this.context.store.getRun(run.id) ?? run;
     const cards = pruneClosedCards([...(latest.cards ?? []), card], barrierReferencedCardIds(latest)).map((entry) => supervisorCardSchema.parse(entry));

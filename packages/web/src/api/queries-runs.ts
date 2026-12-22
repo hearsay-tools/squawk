@@ -282,8 +282,10 @@ export function useArtifact(id: string, artifactId: string | null) {
   return useQuery({ queryKey: [queryScope(), 'runs', 'artifact', id, artifactId], queryFn: ({ signal }) => getArtifact(id, artifactId!, { signal }), enabled: artifactId !== null, retry: false })
 }
 
-export function useArtifactMetadata(runId: string, artifactId: string | null) {
-  const projectId = useProjectScope().projectId ?? queryScope()
+/** `owner`: the artifact's project, for a view that shows a card or link of another project. */
+export function useArtifactMetadata(runId: string, artifactId: string | null, owner?: string) {
+  const scope = useProjectScope().projectId ?? queryScope()
+  const projectId = owner ?? scope
   return useQuery({ queryKey: [projectId, 'runs', 'artifact-metadata', runId, artifactId], queryFn: ({ signal }) => getArtifactMetadata(runId, artifactId!, { signal, projectId }), enabled: artifactId !== null, retry: false })
 }
 

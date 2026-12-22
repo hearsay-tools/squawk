@@ -276,14 +276,15 @@ describe('restart recovery converts a saved ask into a question card', () => {
   it('a question card whose ask was saved and whose card write was not is restored on its barrier, and its answer wakes the run', async () => {
     const record = await closedWaitingRun();
     const cardId = randomUUID();
-    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'unsaved-card-question', cardId, context, questions });
+    const attachments = [{ type: 'markdown', text: 'Note' }];
+    const ask = fixture.store.eventLog.appendEvent(record.id, { type: 'ask.requested', requestId: 'unsaved-card-question', cardId, context, questions, attachments });
     const saved = makeCardWait({ cardIds: [cardId] });
     seedWaits(fixture.store, record.id, { waits: [saved] });
     await restart();
     const [card] = questionCards(record.id);
     expect(questionCards(record.id)).toHaveLength(1);
     // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
-    expect(card).toMatchObject({ id: cardId, phase: 'open', blocking: true, context, waitId: saved.id, payload: { questions, askSeq: ask.seq, askRequestId: 'unsaved-card-question' } });
+    expect(card).toMatchObject({ id: cardId, phase: 'open', blocking: true, context, attachments, waitId: saved.id, payload: { questions, askSeq: ask.seq, askRequestId: 'unsaved-card-question' } });
     expect(barrier(record.id)).toMatchObject({ id: saved.id, cardIds: [cardId] });
     expect(asksQuestion(fixture.store.getRun(record.id)!)).toBe(true);
     const restored = fixture.store.getRun(record.id)!;

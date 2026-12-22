@@ -110,6 +110,7 @@ export function PendingAskHeader({
   showModeSwitch,
   stepLabel,
   contextHref,
+  attachmentCount = 0,
   onShowOrigin,
   compact,
   onFold,
@@ -122,6 +123,8 @@ export function PendingAskHeader({
   stepLabel: string
   /** Offer `Show context`, a link to this task's Needs you tab. */
   contextHref: string | undefined
+  /** The card's attachments, which the same tab shows: the link names their number. */
+  attachmentCount?: number | undefined
   onShowOrigin: (() => void) | undefined
   /** A phone (hearsay-tools/squawk#4584): one row of mode switch, Context or the origin icon, and
    *  the fold control when the card folds. */
@@ -132,7 +135,7 @@ export function PendingAskHeader({
   supervisorNotified?: boolean | undefined
 }) {
   const contextControl = contextHref !== undefined ? (
-    <ShowContextLink href={contextHref} compact={compact} className={compact ? 'ms-auto' : undefined} />
+    <ShowContextLink href={contextHref} attachmentCount={attachmentCount} compact={compact} className={compact ? 'ms-auto' : undefined} />
   ) : onShowOrigin && compact ? (
     // The long label does not fit the one-row phone header at 320 px: a short visible label
     // names it, since a phone has no hover tooltip (hearsay-tools/squawk#4912).
@@ -840,32 +843,39 @@ export function ShowOriginLink({
   )
 }
 
+/** `1 attachment`, `5 attachments`. */
+export const attachmentsText = (count: number) => `${count} ${count === 1 ? 'attachment' : 'attachments'}`
+
 /**
  * `Show context` on the pinned card (`Context` on a phone): a link to the task's Needs you tab,
- * where the context scrolls above the question and its answer controls (hearsay-tools/squawk#4711).
+ * where the context and the card's attachments scroll above the question and its answer controls
+ * (hearsay-tools/squawk#4711). It names the number of attachments.
  * The phone swaps the entry, as its tabs do.
  */
 export function ShowContextLink({
   href,
+  attachmentCount = 0,
   compact = false,
   className,
 }: {
   href: string
+  attachmentCount?: number | undefined
   compact?: boolean | undefined
   className?: string | undefined
 }) {
+  const attached = attachmentCount > 0 ? attachmentsText(attachmentCount) : ''
   return (
     <Button
       asChild
       variant="ghost"
       size="sm"
       data-slot="ask-show-context"
-      aria-label={compact ? 'Show context' : undefined}
+      aria-label={compact ? `Show context${attached && ` and ${attached}`}` : undefined}
       className={cn('px-2 text-xs font-medium text-link-foreground underline underline-offset-4', className)}
     >
       <Link to={href} replace={compact}>
         <FileTextIcon aria-hidden="true" className="size-3.5" />
-        {compact ? 'Context' : 'Show context'}
+        {compact ? `Context${attached && ` + ${attachmentCount}`}` : `Show context${attached && ` and ${attached}`}`}
       </Link>
     </Button>
   )

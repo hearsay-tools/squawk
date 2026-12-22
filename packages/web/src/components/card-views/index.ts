@@ -1,3 +1,4 @@
+export { CardAttachments } from './card-attachments'
 export { checklistView } from './checklist-view'
 export { CardViewErrorBoundary } from './error-boundary'
 export { CardDockReadyContext, CardFieldsGrid, fieldsView } from './fields-view'
