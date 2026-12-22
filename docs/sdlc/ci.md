@@ -1394,8 +1394,8 @@ replaced:
 
 ```bash
 # List failed jobs on the latest attempt (or use /attempts/<n>/jobs for an older attempt):
-gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/jobs --jq '.jobs[] | select(.conclusion == "failure") | {id, name, conclusion}'
-gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs --jq '.jobs[] | {id, name, conclusion}'
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/jobs --jq '.jobs[] | select(.conclusion == "failure") | {id, name, conclusion}'
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs --jq '.jobs[] | {id, name, conclusion}'
 
 # Read one completed job's raw log (gh 2.100.0+ requires --allow-escape-sequences; omit it on gh 2.96.0):
 gh api --allow-escape-sequences repos/hearsay-tools/squawk/actions/jobs/<job-id>/logs > job.log
@@ -1426,7 +1426,7 @@ gh api --allow-escape-sequences repos/hearsay-tools/squawk/actions/jobs/<job-id>
   | grep -E 'FAIL |failure bundle:'
 
 # List and download the shard's failure-bundle artifact outside the repository:
-gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/artifacts \
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/artifacts \
   --jq '.artifacts[] | select(.name | startswith("cockpit-failures")) | {name, expired}'
 gh run download <run-id> --repo hearsay-tools/squawk -n cockpit-failures-shard-<N> -D /tmp/e2e-failures
 ```
