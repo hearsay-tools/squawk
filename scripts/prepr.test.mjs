@@ -554,7 +554,7 @@ test('squealChecks passes a merge-base reader to nearConsumers when base is prov
     responses: { squeal: { code: 3, out: live([cpuQueued('src/consumer.test.ts')], doneLint), err: '' } },
   });
   const baseGit = io.git;
-  io.git = (...a) => (a[0] === 'show' && a[1] === 'base000:src/changed.ts' ? 'export const removed = 1;\n' : baseGit(...a));
+  io.git = (...a) => (a[0] === 'show' && a[1] === 'base123:src/changed.ts' ? 'export const removed = 1;\n' : baseGit(...a));
   await squealChecks(['src/changed.ts'], 120_000, io, [], { checkLint: false, base: 'origin/main' });
   assert.equal(seenBaseText, 'export const removed = 1;\n');
 });
