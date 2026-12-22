@@ -2,12 +2,14 @@ import { ChevronRight, ExternalLink } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useHealth, useProjects, useWorkspaceConfig } from '@/api/queries'
 import { runnerEntry, useRunners } from '@/api/runners'
+import type { FailedPluginHealthEntry } from '@open-mercato/cezar-api-client/contract/health'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 import { AddProjectDialog } from '@/components/add-project-dialog'
 import { CloneProjectDialog } from '@/components/clone-project-dialog'
 import { CreateProjectDialog } from '@/components/create-project-dialog'
 import { Path } from '@/components/data-primitives'
 import { FormPage, pageShellDensity } from '@/components/page-shell'
+import { renderPluginError, skippedPluginKey } from '@/components/skipped-plugins-banner'
 import { StatusDot } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
@@ -175,6 +177,49 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
   )
 }
 
+/** Plugins skipped at boot: shown only when `health.plugins.failed` is non-empty. */
+function SkippedPluginsSection({ failed }: { failed: readonly FailedPluginHealthEntry[] }) {
+  if (failed.length === 0) return null
+  return (
+    <section
+      data-slot="skipped-plugins-section"
+      className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4"
+      aria-labelledby="skipped-plugins-heading"
+    >
+      <div>
+        <h2 id="skipped-plugins-heading" className="text-base font-semibold text-foreground">Skipped plugins</h2>
+        <p className="mt-1 text-[13px] leading-[1.5] text-muted-foreground">
+          These plugins did not load at boot. Run{' '}
+          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">hsq plugins</code>{' '}
+          on the host for the full error.
+        </p>
+      </div>
+      <dl className="divide-y divide-border border-y border-border text-[13px] leading-[1.5] text-muted-foreground">
+        {failed.map((plugin, index) => (
+          <div
+            key={`${skippedPluginKey(plugin)}:${index}`}
+            data-slot="skipped-plugin-row"
+            data-plugin={plugin.name}
+            className="grid grid-cols-1 gap-x-4 gap-y-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-baseline"
+          >
+            <dt className="flex min-w-0 items-center gap-2.5">
+              <StatusDot tone="danger" className="shrink-0" />
+              <span className="truncate font-mono text-[13px] font-semibold text-foreground">{plugin.name}</span>
+            </dt>
+            <dd className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-muted-foreground">
+              <span className="shrink-0 capitalize">{plugin.source}</span>
+              {plugin.version ? <span className="font-mono text-xs">· v{plugin.version}</span> : null}
+            </dd>
+            <dd data-slot="skipped-plugin-error" className="min-w-0 [overflow-wrap:break-word] text-xs leading-relaxed text-foreground sm:col-start-2">
+              {renderPluginError(plugin.error)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
 /** The line a finished recheck leaves: when it finished and how many tools answered. */
 function recheckSummary(checks: ReadonlyArray<{ available: boolean }>, at: Date): string {
   const available = checks.filter((check) => check.available).length
@@ -202,7 +247,11 @@ export function WorkspaceToolsRoute() {
     if (!health.data || copying) return
     setCopying(true)
     try {
-      await navigator.clipboard.writeText(JSON.stringify({ version: health.data.version, checks: health.data.checks }, null, 2))
+      await navigator.clipboard.writeText(JSON.stringify({
+        version: health.data.version,
+        checks: health.data.checks,
+        ...(health.data.plugins ? { plugins: health.data.plugins } : {}),
+      }, null, 2))
       toast('Diagnostics copied')
     } catch {
       toast('Could not copy diagnostics. Please try again.', { tone: 'danger' })
@@ -223,6 +272,7 @@ export function WorkspaceToolsRoute() {
       }}
     >
       <ToolsDiagnosticsSection health={health} runners={runners} copying={copying} onCopy={copyDiagnostics} recheckStatus={recheckStatus} onRecheck={recheckTools} />
+      <SkippedPluginsSection failed={health.data?.plugins?.failed ?? []} />
       <ProjectsSection projectsDir={projectsDir} home={home} onAction={setProjectAction} />
       {projectAction === 'new' ? <CreateProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'local' ? <AddProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
