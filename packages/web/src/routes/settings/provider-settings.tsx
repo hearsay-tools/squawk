@@ -375,7 +375,7 @@ export function ProviderSettings() {
           const presentation = presentationFor(state, status.isPending)
           const isConnecting = connect.isPending && connect.variables === provider.id
           const incidents = affectedAccounts(provider, current, profiles.data?.profiles ?? [])
-          const recovering = incidents.length > 0
+          const recovering = incidents.some(({ account }) => account.isDefault)
 
           return (
             <Fragment key={provider.id}>
@@ -389,7 +389,7 @@ export function ProviderSettings() {
                     <h3 className="text-[13px] font-semibold text-foreground">{provider.displayName}</h3>
                     <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <StatusDot tone={presentation.tone} pulse={status.isPending} />
-                      {recovering && !current?.authFailureId ? <span>Default:</span> : null}
+                      {incidents.length > 0 && !recovering ? <span>Default:</span> : null}
                       <span>{presentation.label}</span>
                       {current?.enabled === false ? <span>Disabled</span> : null}
                     </div>

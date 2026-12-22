@@ -532,6 +532,20 @@ describe('ProviderSettings', () => {
     expect(actions.getByText('Disabled')).toBeTruthy()
   })
 
+  it('keeps default setup available during a named incident', async () => {
+    const login = { provider: 'claude', status: 'disconnected', enabled: true }
+    serve({ status: { providers: [login] }, profiles: [
+      { provider: 'claude', id: 'work', label: 'Work', isDefault: false, status: { ...login, authFailureId: 'incident' } },
+    ] })
+    renderSettings()
+    const actions = within(card('claude'))
+    const work = (await actions.findByText('Work')).parentElement!
+    expect(within(work).getByRole('button', { name: 'Recheck' })).toBeTruthy()
+    expect(actions.getAllByRole('button', { name: 'Recheck' })).toHaveLength(2)
+    fireEvent.click(actions.getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(requests.find(r => r.url === '/api/v1/providers/connect')?.body).toEqual({ provider: 'claude' }))
+  })
+
   it('offers sign-in only after confirming the named account is signed out', async () => {
     const status = { provider: 'claude', status: 'disconnected', authFailureId: 'open-1' }
     serve({ profiles: [{ provider: 'claude', id: 'work', label: 'Work', isDefault: false, status }], check: json({ status }) })
