@@ -113,7 +113,9 @@ describe('sidebar reference status (#677)', () => {
         hoverVisiblePoint(browser, `${row(status)} [data-slot="task-row-title"]`)
         sample(theme, 'hover', status)
         browser.click(`${row(status)} [data-slot="task-row-title"]`)
-        browser.waitForFunction(`document.querySelector('${row(status)}[data-active="true"]') !== null`)
+        // Opening an unread row marks it read, and the list then sorts it below the unread rows. The
+        // marker and the order come from one render: with the marker gone, the next row is in place.
+        browser.waitForFunction(`document.querySelector('${row(status)}[data-active="true"]:not(:has([data-slot="unread-marker"]))') !== null`)
         browser.moveTo(0, 0)
         sample(theme, 'selected', status)
       }
