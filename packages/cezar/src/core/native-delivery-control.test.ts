@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDeliveryControl, readDeliveryControl, type DeliveryControlOptions, type DeliveryKind } from '../../scripts/mock-delivery-control.mjs';
+import { createDeliveryControl, DELIVERY_PROBE, readDeliveryControl, type DeliveryControlOptions, type DeliveryKind } from '../../scripts/mock-delivery-control.mjs';
 import { readMockRecords } from '../mock-records.testkit.ts';
 import { sessionWire } from '../workflows/runner-session-wires.testkit.ts';
 import type { WireRow } from '../workflows/native-session-wire.testkit.ts';
@@ -39,6 +39,8 @@ describe('native delivery control module', () => {
     { kind: 'hold-ack', match: 'x', persistent: true },
     { kind: 'other', match: 'x' },
     { kind: 'reject', match: 'x', extra: 1 },
+    { kind: 'reject', match: 'x', probe: true },
+    { kind: 'hold-response', match: 'x', probe: 1 },
   ])('refuses an invalid control %j', options => {
     expect(() => createDeliveryControl(tempRoot(), options as unknown as DeliveryControlOptions)).toThrow();
   });
@@ -91,12 +93,12 @@ describe('native delivery control module', () => {
     delivery.ack('other', plain);
     expect(plain).toHaveBeenCalledTimes(1);
     const held = vi.fn();
-    delivery.ack('x delay-owned-ack', held);
+    const acknowledged = new Promise<void>(resolve => { delivery.ack('x delay-owned-ack', () => { held(); resolve(); }); });
     expect(held).not.toHaveBeenCalled();
     expect(control.held()).toBe(true);
     control.release();
-    // bound: the release is observed by a 5 ms poll; 10 s only guards a hang.
-    await vi.waitFor(() => expect(held).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    await acknowledged;
+    expect(held).toHaveBeenCalledTimes(1);
     // A release is permanent: a later match is acknowledged at once.
     const later = vi.fn();
     delivery.ack('delay-owned-ack again', later);
@@ -116,6 +118,35 @@ describe('native delivery control module', () => {
     control.release();
     await pending;
     expect(resolved).toBe(true);
+  });
+
+  it('probes once per hold, behind everything the current event-loop turn writes', async () => {
+    const control = createDeliveryControl(tempRoot(), { kind: 'hold-response', match: 'mock:hold', probe: true });
+    const delivery = reader(control);
+    const wire: string[] = [];
+    const probe = () => delivery.probe(marker => wire.push(marker));
+    probe();
+    const pending = delivery.holdResponse('mock:hold')!;
+    probe();
+    probe();
+    wire.push('same turn');
+    await Promise.resolve().then(() => wire.push('microtask'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(wire).toEqual(['same turn', 'microtask', DELIVERY_PROBE]);
+    control.release();
+    await pending;
+  });
+
+  it('holds a steer acknowledgement by its own kind', async () => {
+    const control = createDeliveryControl(tempRoot(), { kind: 'hold-steer-ack', match: 'm' });
+    const delivery = reader(control, ['hold-ack', 'hold-steer-ack']);
+    const prompt = vi.fn(), steer = vi.fn();
+    delivery.ack('m', prompt);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    const acknowledged = new Promise<void>(resolve => { delivery.steerAck('m', () => { steer(); resolve(); }); });
+    expect(steer).not.toHaveBeenCalled();
+    control.release();
+    await acknowledged;
   });
 
   it('applies only its own kind', async () => {
@@ -170,6 +201,14 @@ const send = (session: AgentSession, text: string) => {
   return { state, done };
 };
 const echoed = (wire: Wire, marker: string) => wire.v1.some(event => event.type === 'text' && event.text.includes(marker));
+/** Resolves once the runner has mapped the control's probe frame. The mock writes it behind every
+ * frame it let out for the held input, on the wire that carries them, so an assertion that follows
+ * sees what each of those frames did, settled promises included. */
+async function probed(wire: Wire, log: AgentEventLog): Promise<void> {
+  await log.until(() => JSON.stringify([wire.v1, wire.v2]).includes(DELIVERY_PROBE), 'the runner maps the probe frame');
+  // Runs every promise reaction that a frame before the probe queued.
+  await new Promise(resolve => setImmediate(resolve));
+}
 const turnEnds = (wire: Wire) => wire.v1.filter(event => event.type === 'turn-end').length;
 
 describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
@@ -264,10 +303,11 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
   }, 60_000);
 
   it('admits the input but sends no turn content until release', async () => {
-    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response' });
+    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response', probe: true });
     await seam(runner, holdResponse.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo hold-owned-response');
       await holdResponse.held.when();
+      await probed(wire, log);
       // ACP acknowledges an idle prompt at its turn's first agent work, which is held here.
       if (runnerDefinition(runner).mock.promptResponseEndsTurn) expect(input.state.settled).toBe(false);
       else {
@@ -275,8 +315,6 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
         await input.done;
         expect(input.state.rejected).toBe(false);
       }
-      // bound: proves an absence; unheld content would arrive within a few ms.
-      await new Promise(resolve => setTimeout(resolve, 100));
       expect(echoed(wire, 'hold-owned-response')).toBe(false);
       expect(turnEnds(wire)).toBe(1);
       holdResponse.release();
@@ -345,12 +383,11 @@ describe('controls reach every scenario branch', () => {
     ['omp', 'mock:ack-only delay-owned-ack'],
     ['omp', 'mock:deferred-turn-start delay-owned-ack'],
   ] as const)('%s holds the acknowledgement of %s', async (runner, text) => {
-    const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack' });
-    await seam(runner, holdAck.path, async session => {
+    const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack', probe: true });
+    await seam(runner, holdAck.path, async (session, wire, log) => {
       const input = send(session, text);
       await holdAck.held.when();
-      // bound: proves an absence; a settled acknowledgement would arrive within a few ms.
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await probed(wire, log);
       expect(input.state.settled).toBe(false);
       holdAck.release();
       await input.done;
@@ -359,13 +396,12 @@ describe('controls reach every scenario branch', () => {
   }, 60_000);
 
   it('pi holds the response of mock:autonomous', async () => {
-    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response' });
+    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response', probe: true });
     await seam('pi', holdResponse.path, async (session, wire, log) => {
       const input = send(session, 'mock:autonomous hold-owned-response');
       await holdResponse.held.when();
       await input.done;
-      // bound: proves an absence; unheld content would arrive within a few ms.
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await probed(wire, log);
       expect(turnEnds(wire)).toBe(1);
       holdResponse.release();
       await log.until(() => turnEnds(wire) === 2);

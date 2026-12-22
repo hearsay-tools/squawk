@@ -31,7 +31,7 @@ if (process.argv.includes('--print=/skills')) {
   process.exit(0);
 }
 let antigravity = false;
-const { failureControl, delivery } = await loadControls({ failure: ['provider', 'unread'], delivery: ['reject', 'hold-ack', 'hold-response'] });
+const { failureControl, delivery } = await loadControls({ failure: ['provider', 'unread'], delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
 const write = frame => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`);
 const reply = (id, result) => write({ id, result });
 let sessionId = 'mock-acp-session';
@@ -112,6 +112,7 @@ function encoder(turn) {
   };
 }
 const promptText = frame => withoutSessionContextParts(frame.params.prompt).filter(block => block.type === 'text').map(block => block.text).join('\n');
+const sendProbe = marker => update({ sessionUpdate: 'usage_update', used: Number(marker), size: 1048576 });
 function acknowledge(frame, result, text) {
   if (delivery) delivery.ack(text, () => reply(frame.id, result));
   else reply(frame.id, result);
@@ -148,7 +149,9 @@ async function playTurn(frame, text, turn) {
   };
   // An unread crash stops before the first yield can accept a concurrent steer.
   if (failureControl?.failure === 'unread' && failureControl.failureFor(text) === 'unread') process.exit(1);
-  await delivery?.holdResponse(text);
+  const held = delivery?.holdResponse(text);
+  delivery?.probe(sendProbe);
+  await held;
   const failure = await failureControl?.failureFor(text);
   if (failure) { content('agent_message_chunk', `\n⚠ agent executor error: ${PI_FAILURES[failure]}\n`); steers.length = 0; }
   else { await runPrompt(answerNudge(text), turn); echoSteers(turn); }
@@ -165,8 +168,12 @@ function steer(frame, text) {
     return;
   }
   steers.push(text);
-  if (!active.carrier) reply(active.frameId, { stopReason: 'end_turn' });
-  else acknowledge(active.carrier, { stopReason: 'end_turn' }, active.carrierText);
+  const { carrier, carrierText, frameId } = active;
+  const answer = () => {
+    if (!carrier) reply(frameId, { stopReason: 'end_turn' });
+    else acknowledge(carrier, { stopReason: 'end_turn' }, carrierText);
+  };
+  if (delivery) { delivery.steerAck(text, answer); delivery.probe(sendProbe); } else answer();
   active.carrier = frame; active.carrierText = text;
   active.onSteerAccepted?.(text);
 }

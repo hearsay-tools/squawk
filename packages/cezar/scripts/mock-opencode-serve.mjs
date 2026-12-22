@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import * as parityGateFs from 'node:fs';
 import { withoutSessionContextBody } from './mock-session-context.mjs';
 import { questionReplies } from './mock-opencode-questions.mjs';
-const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-response'] });
+const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
 let inputClosed = false;
 // Bundled dry-run mock of `opencode serve` — speaks just enough of the HTTP+SSE
 // API (§4 of agent-event-protocols.md) for the runner wiring test in
@@ -662,6 +662,10 @@ function deliveryPromptText(body, received) {
   if (delivery) try { deliveryText = received === body ? textOf(body) : `${textOf(received)}\n${textOf(body)}`; } catch { /* not a prompt body */ }
   return deliveryText;
 }
+/** The skill warning is unscoped and opens no turn. Its frame shape is `replyWithSkillWarning`'s. */
+const sendProbe = marker => send({ type: 'session.error', properties: {
+  error: { name: 'UnknownError', data: { message: `Failed to parse skill /${marker}/SKILL.md` } },
+} });
 async function acknowledgeSteer(body, res, deliveryText) {
   const text = JSON.parse(body).parts.map(part => part.text ?? '').join('\n');
   const userId = `msg_steer_user_${++steerSerial}`;
@@ -669,7 +673,10 @@ async function acknowledgeSteer(body, res, deliveryText) {
   const ack = () => { res.writeHead(204); res.end(); };
   const acknowledge = () => { if (ackDelay > 0) setTimeout(ack, ackDelay); else ack(); };
   // Hold busy-input ACKs too; native consumption still streams (hearsay-tools/cezarion#2127).
-  if (delivery) delivery.ack(deliveryText, acknowledge); else acknowledge();
+  if (delivery) {
+    delivery.ack(deliveryText, () => delivery.steerAck(deliveryText, acknowledge));
+    delivery.probe(sendProbe);
+  } else acknowledge();
   send({ type: 'message.updated', properties: { info: { id: userId, sessionID: SESSION_ID, role: 'user', time: { created: Date.now() } } } });
   send({ type: 'message.part.updated', properties: { part: { id: `prt_${userId}`, messageID: userId, sessionID: SESSION_ID, type: 'text', text } } });
   steers.push({ userId, text });
@@ -712,7 +719,11 @@ async function preparePromptTurn(res, url, body, received, prepared) {
   if (followOn) await followOn;
   turnActive = true;
   acknowledgePrompt(res, body, deliveryText);
-  if (delivery) await delivery.holdResponse(deliveryText);
+  if (delivery) {
+    const held = delivery.holdResponse(deliveryText);
+    delivery.probe(sendProbe);
+    await held;
+  }
   if (await playSlot(['ack-only'], url, body)) return true;
   if (scenarioAt(body, 'autonomous')?.variant) autonomousCap = true;
   const silent = scenarioAt(body, 'silent-tail');
