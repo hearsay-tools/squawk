@@ -314,9 +314,9 @@ hsq task result "$id" --diff
 
 External MCP clients and multi-host orchestrators can drive Squawk over stdio (`hsq mcp`) or over bearer-authenticated Streamable HTTP (`POST /api/v1/mcp` using tokens created with `hsq mcp token create`), exposing `project_list` and `task_*` tools.
 
-### Plugins (`<config>/plugins/`)
+### Plugins (`hsq plugins`)
 
-Extend Squawk on the host without forking core. Drop a plain-JS plugin folder into `<config>/plugins/` to register a custom runner, a git forge (such as self-hosted Forgejo or Gitea), an agent tool, a wait kind, a workflow step kind, or a CLI command. Run `hsq plugins` to inspect loaded plugins.
+Extend Squawk on the host without forking core. Install a plugin package from git, npm, a folder or a tarball with `hsq plugins install <source>`, or drop a plain-JS plugin folder into `<config>/plugins/`. A plugin can register a custom runner, a git forge (such as self-hosted Forgejo or Gitea), an agent tool, a wait kind, a workflow step kind, or a CLI command. Squawk asks you to trust a package before its code runs. Run `hsq plugins` to inspect loaded plugins.
 
 Read more: [Plugins](docs/plugins.md)
 

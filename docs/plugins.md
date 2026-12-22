@@ -2,10 +2,14 @@
 
 A plugin adds a runner, an agent tool, a wait kind, a workflow step kind, a CLI command, an HTTP
 route or Hono route bundle, a server lifecycle hook, a `/api/v1/health` capability, a launch part,
-a cockpit item, a run removal slot, a run-lifecycle listener or a git forge to Squawk. Squawk loads plugins from one folder on the
-host: `<config>/plugins/` (see the [platform roots](migration.md#home-directories); with
-`HSQ_HOME` set, `$HSQ_HOME/config/plugins/`). Nothing needs to be configured: a folder that is
-not there loads nothing.
+a cockpit item, a run removal slot, a run-lifecycle listener or a git forge to Squawk. Nothing needs
+to be configured. A plugin comes to a host in one of two ways:
+
+- **Installed package.** `hsq plugins install <source>` fetches a built package, asks you to trust it
+  and records it. See [Install, update and remove a plugin](#install-update-and-remove-a-plugin).
+- **Host folder.** You put a folder in `<config>/plugins/` (see the
+  [platform roots](migration.md#home-directories); with `HSQ_HOME` set,
+  `$HSQ_HOME/config/plugins/`). See [Write a plugin](#write-a-plugin).
 
 [ADR 0070](adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) records the loader and
 runner kit design; [ADR 0071](adr/0071-keep-runner-folders-self-contained.md) records the
@@ -26,31 +30,86 @@ plugins share the running contract; [ADR 0082](adr/0082-cockpit-items.md) record
 task-line data items; [ADR 0083](adr/0083-plugin-screen-components.md) records browser screen
 modules; and [ADR 0084](adr/0084-embedded-cockpit-places.md) records embedded cockpit data places
 and the remote-host rule. [ADR 0085](adr/0085-component-places.md) adds components,
-settings and task places.
+settings and task places. [ADR 0087](adr/0087-installable-plugins.md) records installable plugins,
+the trust step and the stable package entries.
 
 ## Trust: a plugin runs as Squawk
 
 > **Warning.** A plugin runs inside the Squawk process, with all of Squawk's permissions and
 > logins. It can read every file Squawk can read, start any process, and use every agent account
-> and token Squawk holds. Put only code you trust in `<config>/plugins/`, as you would when you
-> install Squawk itself.
+> and token Squawk holds. Install only plugins you trust, and put only code you trust in
+> `<config>/plugins/`, as you would when you install Squawk itself.
 
-- Squawk loads no plugin from a project or a repository, only from the host folder.
+- Squawk loads plugins that you installed with `hsq plugins install` and plugins in the host folder.
+  It loads no plugin from a project or a repository.
+- `install` and `update` run no plugin code and ask you before they trust a package. Your answer
+  covers the exact files: Squawk records their SHA-256 digest.
+- At each start, Squawk checks the trust record, the Squawk version and the digest of an installed
+  plugin before it runs any of its code. It skips a plugin that fails a check.
+- A host-folder plugin has no trust record and no check. Squawk runs the code that is in the folder.
 - The cockpit has no page and the API has no route to install, remove, enable or disable a
   plugin. This holds on a local cockpit and on a hosted one (`HSQ_REMOTE=1`). To add or remove
-  a plugin, change the folder on the host and restart `hsq`.
+  a plugin, use `hsq plugins` or change the folder on the host, then restart `hsq serve`.
 
-## The plugin API is unstable
+## Install, update and remove a plugin
 
-The plugin API and the runner and feature kits (`@hearsay-tools/squawk/plugin` and its subpaths) can change in
-any release. They become a stable promise when Squawk installs plugin packages from npm or git
-([ADR 0065](adr/0065-define-the-core-by-a-layer-map.md), rule 3). Check your plugins after each
-upgrade.
+```bash
+hsq plugins                              # list the plugins and their state
+hsq plugins install ./my-plugin          # show the package and ask for trust
+hsq plugins install ./my-plugin --yes    # trust it without a question
+hsq plugins update my-plugin             # fetch it again from its source
+hsq plugins remove my-plugin
+```
+
+Restart `hsq serve` after each change. Every command also takes `--json`.
+
+| Source | Example |
+| --- | --- |
+| Remote git repository | `git+https://host/org/repo.git#v1.2.0` |
+| Local folder | `./my-plugin` |
+| Local tarball | `./my-plugin-1.2.0.tgz` |
+| npm registry package | `@scope/my-plugin@^1.2.0` |
+
+- **Built packages only.** Squawk runs no build, no lifecycle script and no `npm install`. The package
+  must contain its built files. Runtime `dependencies` must ship in its `node_modules/`; Squawk
+  refuses a package that ships none or only some of them.
+- **Regular files only.** Squawk refuses a package that contains a symlink. If you ship
+  `node_modules/`, delete the links in `node_modules/.bin/`.
+- **Trust.** `install` shows the package, its source and its digest, then asks. Without a terminal it
+  needs `--yes`; without `--yes` it exits with code 2 and installs nothing. `update` asks again when
+  the files changed.
+- **Name.** The plugin ID is the package name without its scope. `--name <id>` sets another ID.
+  Squawk refuses an ID that a bundled or host-folder plugin already uses.
+- **Remove.** `remove` deletes the installed files, not the data that the plugin saved. A running
+  Squawk keeps the files it uses. The next `install`, `update` or `remove` after it exits deletes them.
+- **Recovery.** Squawk records installed plugins in `<config>/plugins.json`. When that file is damaged,
+  no installed plugin loads. Restore it with `hsq backup restore plugins.json`.
+
+## Stable and unstable entries
+
+A **stable** entry follows semver: a patch release never breaks it. Before Squawk 1.0, a minor release
+can break it; from 1.0, only a major release can. An **unstable** entry can change in any release.
+
+| Entry | Status |
+| --- | --- |
+| `@hearsay-tools/squawk/plugin` | Stable |
+| `@hearsay-tools/squawk/plugin/feature` | Stable |
+| `@hearsay-tools/squawk/plugin/test` | Stable |
+| `@hearsay-tools/squawk/cockpit-kit` | Stable |
+| `@hearsay-tools/squawk/cockpit-kit/test` | Stable |
+| `@hearsay-tools/squawk/plugin/contract/{zoned-time,project-limits,attention-constants}` | Stable |
+| `@hearsay-tools/squawk/plugin/contract` and every other `/plugin/contract/*` | Unstable |
+| `@hearsay-tools/squawk/plugin/{runtime,model-settings,managed-cli,pi-rpc,acp}` | Unstable |
+
+The first line of each entry's declaration file states its status. An installed plugin names the
+Squawk versions it works with in `engines.squawk`. Squawk refuses to install a plugin whose range does
+not include the running version, and skips an installed one after an upgrade. A host-folder plugin has
+no version check: check it after each upgrade.
 
 ## Write a plugin
 
-A plugin is one folder in `<config>/plugins/`. The folder name is the plugin name. Its entry is
-plain JavaScript: `index.mjs`, or `index.js` (Squawk tries them in that order). The entry
+The smallest plugin is one folder in `<config>/plugins/`. The folder name is the plugin name. Its
+entry is plain JavaScript: `index.mjs`, or `index.js` (Squawk tries them in that order). The entry
 default-exports a setup function that receives the API object:
 
 ```js
@@ -172,8 +231,7 @@ To type-check a screen against the kit, install `react@19`, `@types/react@19` an
 not require these packages from users who install it.
 
 The kit supplies types at build time and shares React, project context, routing
-and the query cache at runtime. Its API may change before package installation
-ships. Use the kit's `Link` and `useNavigate` for project links. Use
+and the query cache at runtime. Use the kit's `Link` and `useNavigate` for project links. Use
 `pluginApiRequest` for JSON requests. Pass a path such
 as `/notes` without the API prefix. The default scope is the current project;
 pass `workspace` for a workspace endpoint.
@@ -213,6 +271,53 @@ a nested page. Handle `{ url, method, body, signal }` in `onPluginApi` and retur
 JSON data or a `Response` for errors and 204s. Unmount before installing another
 handler. Import CSS with `?raw` and pass it to `cssRules`. The test helper is not
 a browser import-map entry. Product browser specs stay in `packages/web/e2e/`.
+
+### Make a plugin package
+
+A package that `hsq plugins install` accepts has a `package.json` beside its built files:
+
+```json
+{
+  "name": "@scope/my-plugin",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { ".": "./dist/index.js" },
+  "files": ["dist"],
+  "engines": { "squawk": "^0.19.0" },
+  "devDependencies": { "@hearsay-tools/squawk": "^0.19.0" }
+}
+```
+
+- `name`, `version` and `engines.squawk` are required.
+- The entry is `squawk.entry`, then `exports["."]`, then `main`, then `index.mjs` or `index.js`.
+- `@hearsay-tools/squawk` goes only in `devDependencies`. The running Squawk supplies it. Squawk refuses a
+  package that lists it as a runtime dependency or ships a copy.
+- Bundle other libraries into the entry, or ship them in `node_modules/`.
+
+[Reports](../plugins/reports/) is a complete example. A copy of that folder outside this repository
+installs its development dependencies, builds, checks its types and runs its tests.
+
+#### Test a plugin package
+
+`@hearsay-tools/squawk/plugin/test` tests the server part. `createPluginTestHost` runs the plugin's setup in
+an isolated temporary project and serves its routes, live topics, server hooks and cockpit items.
+[The Reports API test](../plugins/reports/test/reports-api.test.ts) shows its use.
+
+`@hearsay-tools/squawk/cockpit-kit/test` tests a screen in jsdom, as [Test a bundled screen](#test-a-bundled-screen)
+describes. Squawk does not install the libraries that a screen test needs. Install them yourself as
+development dependencies:
+
+```bash
+npm install --save-dev react react-dom react-router @tanstack/react-query @testing-library/react
+```
+
+Use the versions that the cockpit uses. They are in `packages/web/package.json` at the release tag of
+your Squawk version, for example
+[v0.19.0](https://github.com/hearsay-tools/squawk/blob/v0.19.0/packages/web/package.json).
+
+Use only the names that the entry's declarations contain. At run time,
+`@hearsay-tools/squawk/cockpit-kit/test` also exports `createCockpitTestClient`, `hasUnsentInput` and
+`trackTyping`. They have no declaration and are not part of the stable entry.
 
 ### Outside runners
 
@@ -472,31 +577,38 @@ export default function setup(api) {
 
 The index reconciles pending changes before returning snapshot metadata. The route works
 without reports. For the reverse example, use a host without bundled reports. Copy the entire
-built `dist/features/reports/` folder unchanged to `<config>/plugins/reports/`. Restart Squawk
-and check that `hsq plugins --json` lists `reports` once with source `host`. Normal installs
-already bundle reports. Do not load both copies. See [ADR 0080](adr/0080-share-the-artifact-index-through-the-feature-kit.md)
+built `dist/features/reports/` folder unchanged to `<config>/plugins/reports/`, or install a built
+copy of [`plugins/reports/`](../plugins/reports/) with `hsq plugins install`. Restart Squawk
+and check that `hsq plugins --json` lists `reports` once, with source `host` or `installed`. Normal
+installs already bundle reports. Do not load two copies. See [ADR 0080](adr/0080-share-the-artifact-index-through-the-feature-kit.md)
 for the index boundary and downgrade procedure.
 
 ## Load order and failures
 
 - The bundled runners load first, then bundled features in ASCII folder-name order, then
-  host plugins in `<config>/plugins/` in ASCII folder-name order. Missing bundled features are
-  valid; a present bundled feature that fails to import or register stops boot.
+  installed plugins in ASCII ID order, then host plugins in `<config>/plugins/` in ASCII
+  folder-name order. Missing bundled features are valid; a present bundled feature that fails to
+  import or register stops boot.
 - Squawk applies a plugin's registrations only when its setup finishes with no error and no
   registration conflicts with an earlier one. Otherwise it applies none of them and skips the
   plugin. The cockpit still starts.
 - For each skipped plugin, `hsq` writes one line to stderr:
   `[hsq] plugin "<name>" skipped: <error>`.
+- Squawk also skips an installed plugin that you did not trust, whose files changed after you
+  trusted it, or whose `engines.squawk` does not include the running version. Install or update it
+  again.
 - A runner's stored settings (default runner, models, accounts, disabled providers) stay on disk
   while its plugin does not load, and act again once it loads.
 
 ## See what loaded
 
 - `hsq plugins` lists each loaded plugin with what it registered, and each skipped plugin with
-  its full error. `hsq plugins --json` prints the same report as JSON.
+  its full error. Each plugin has a source: `bundled`, `installed` or `host`. An installed plugin
+  also shows its package source, version and trust state. `hsq plugins --json` prints the same
+  report as JSON.
 - `GET /api/v1/health` sends `plugins: { loaded, failed }`. A skipped plugin's `error` there is a
   short fixed text for the kind of failure; run `hsq plugins` on the host for the full error. A
   hosted cockpit sends no plugin paths.
-- `hsq --help` loads runtime and lists core, bundled feature and host plugin commands.
-  It skips host discovery quietly if home cannot be resolved, without preparing home.
+- `hsq --help` loads runtime and lists core, bundled feature, installed and host plugin commands.
+  It skips installed and host plugins quietly if home cannot be resolved, without preparing home.
   A plugin's command runs as `hsq <name>` like a built-in.
