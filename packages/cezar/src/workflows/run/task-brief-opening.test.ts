@@ -153,12 +153,13 @@ describe('prior work', () => {
   }
   const say = (id: string, event: Record<string, unknown> & { type: string }) => store.eventLog.appendEvent(id, event);
   const opening = (id: string) => readOpeningBrief(sources(), store.getRun(id)!);
+  const OVERLOADED = 'API Error: 529 overloaded';
   const REFUSED = 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error"}}';
 
   it.each<[string, (id: string) => void]>([
     ['nothing', () => {}],
     ['only what the operator wrote', id => { say(id, { type: 'user-message', text: 'go' }); say(id, { type: 'lifecycle', message: 'step started' }); }],
-    ['an error that a retry can pass', id => { say(id, { type: 'text', text: 'API Error: 529 overloaded' }); }],
+    ['a session error written as text and then reported', id => { say(id, { type: 'text', text: OVERLOADED }); say(id, { type: 'session.error', message: `claude failed: ${OVERLOADED}` }); }],
     ['an error written as text and then reported', id => { say(id, { type: 'text', text: `\n${REFUSED}\n` }); say(id, { type: 'error', message: REFUSED }); }],
     ['text of a native subagent alone', id => { say(id, { type: 'text', text: 'found it', parentItemId: 'agent-1' }); }],
   ])('is absent when the transcript holds %s', async (_name, write) => {
@@ -169,6 +170,8 @@ describe('prior work', () => {
 
   it.each<[string, (id: string) => void]>([
     ['assistant text', id => { say(id, { type: 'text', text: 'I read the spec.' }); }],
+    ['an answer about HTTP errors', id => { say(id, { type: 'text', text: 'The route gives 404, and 429 at the rate limit.' }); }],
+    ['an answer about HTTP errors before a provider error', id => { say(id, { type: 'text', text: 'The route gives 404.' }); say(id, { type: 'error', message: OVERLOADED }); }],
     ['a tool call without text', id => { say(id, { type: 'tool-call', name: 'Read' }); }],
     ['text before a provider error', id => { say(id, { type: 'text', text: 'I read the spec.' }); say(id, { type: 'error', message: REFUSED }); }],
     ['a report', id => { store.updateRun(id, { report: report() }); }],

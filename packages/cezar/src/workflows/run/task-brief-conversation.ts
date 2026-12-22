@@ -1,4 +1,3 @@
-import { classifyProviderError } from '../../core/provider-error.ts';
 import { linesFromEnd } from '../../runs/event-history.ts';
 import { openHistorySource } from '../../runs/history-file.ts';
 import type { RunEvent } from '../../runs/store.ts';
@@ -16,7 +15,7 @@ export interface BriefConversation {
 interface ReadLimits { operatorBytes: number; assistant: number }
 
 /** The lines this reader parses: the rest of a transcript, tool output above all, stays unparsed. */
-const RELEVANT = /"type":"(?:user-message|text|tool-call|error)"|"kind":"message"/;
+const RELEVANT = /"type":"(?:user-message|text|tool-call|(?:session\.)?error)"|"kind":"message"/;
 /** Both streams hold a message, so more entries are read than are returned. */
 const ASSISTANT_READ = 40;
 
@@ -31,7 +30,7 @@ function operatorText(event: RunEvent): string {
 
 /** Some runners write the provider's error as assistant text, and then report the same error. */
 function isProviderError(text: string, laterErrors: readonly string[]): boolean {
-  return classifyProviderError(text) !== null || laterErrors.some(message => message.includes(text.trim()));
+  return laterErrors.some(message => message.includes(text.trim()));
 }
 
 /** Each message once: the v1 stream repeats a v2 message whole or in parts. */
@@ -66,7 +65,7 @@ async function conversationIn(lines: AsyncIterable<string>, limits: ReadLimits, 
     if (!event) continue;
     const text = topLevelAssistantText(event);
     if (event.type === 'tool-call') worked = true;
-    else if (event.type === 'error') errors.push(String(event.message ?? ''));
+    else if (event.type === 'error' || event.type === 'session.error') errors.push(String(event.message ?? ''));
     else if (event.type === 'user-message') {
       const said = operatorText(event);
       if (!said || operatorBytes >= limits.operatorBytes || isSent(said)) continue;
