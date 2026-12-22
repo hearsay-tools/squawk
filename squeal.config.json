@@ -17,7 +17,7 @@
       "oxlint"
     ],
     "include": [
-      "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      "{packages,plugins}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
     ],
     "exclude": []
   },
@@ -255,10 +255,12 @@
     "packages/web/src/test/screen-unit-discovery.test.ts": [
       "vitest.config.ts",
       "packages/*/vitest.config.ts",
-      "packages/cezar/src/features/**"
+      "packages/cezar/src/features/**",
+      "plugins/*/test/**"
     ],
     "packages/web/src/plugin-kit/index.test.ts": [
       "packages/cezar/src/features/*/screen-src/**/*.{ts,tsx}",
+      "plugins/*/src/screen/**/*.{ts,tsx}",
       ".ai/specs/2026-12-15-plugin-screen-components.md"
     ],
     "packages/cezar/src/lint/probe-release-port.test.ts": [
@@ -347,10 +349,10 @@
       "!packages/web/e2e/*.e2e.ts",
       "packages/web/e2e/fixtures/**"
     ],
-    "packages/web/e2e/{activity-preview-absent,agents-settings-mobile,automations,cockpit-items,command-palette,completion-strip,component-places,create-project,embedded-cockpit-places,github-core,github-layout,github-paging,github-pr-review,github-states,home-recovery,index-workload,ios-sweep,issue-linked-tasks,mobile-projects,mobile-tab-bar,multi-question-cards,needs-you-page,no-boot-project,page-headings,page-shell,phone-ask-card,plugin-screens,project-order,project-rail,project-sidebar,question-tab,quick-list,remote-host-gateway-documents,remote-plugin-screens,repo-git,reports-host-plugin,reports-workload,run-header-ci-wait,selection-states,settings-agent-config,settings-agent-defaults,settings-appearance,settings-resources,settings-session-context,settings-sidebar,settings-skills,settings-task-archiving,sidebar-project-header,smoke,supervisor-cards,tab-coordination,task-actions,task-list-virtualization,task-list-workload,task-side-pane,thread-scroll,tools-menu,touch-targets,visible-transitions,workers-conversations-absent,workflows}.e2e.ts": ["packages/cezar/src/features/**"],
+    "packages/web/e2e/{activity-preview-absent,agents-settings-mobile,automations,cockpit-items,command-palette,completion-strip,component-places,create-project,embedded-cockpit-places,github-core,github-layout,github-paging,github-pr-review,github-states,home-recovery,index-workload,ios-sweep,issue-linked-tasks,mobile-projects,mobile-tab-bar,multi-question-cards,needs-you-page,no-boot-project,page-headings,page-shell,phone-ask-card,plugin-screens,project-order,project-rail,project-sidebar,question-tab,quick-list,remote-host-gateway-documents,remote-plugin-screens,repo-git,reports-host-plugin,reports-workload,run-header-ci-wait,selection-states,settings-agent-config,settings-agent-defaults,settings-appearance,settings-resources,settings-session-context,settings-sidebar,settings-skills,settings-task-archiving,sidebar-project-header,smoke,supervisor-cards,tab-coordination,task-actions,task-list-virtualization,task-list-workload,task-side-pane,thread-scroll,tools-menu,touch-targets,visible-transitions,workers-conversations-absent,workflows}.e2e.ts": ["packages/cezar/src/features/**","plugins/*/{build.mjs,src/**}"],
     "packages/web/e2e/activity.e2e.ts": ["packages/cezar/src/features/activity/**","packages/cezar/src/features/conversations/**","packages/cezar/src/features/github/**","packages/cezar/src/features/hosts/**","packages/cezar/src/features/workers/**"],
     "packages/web/e2e/{agents-dock,progressive-history,session-footer,sidebar-limits,task-thread-layout}.e2e.ts": ["packages/cezar/src/features/activity/**"],
-    "packages/web/e2e/{artifact-project-links,files-publication-link,html-report-cards,html-report-reader,phone-shell-gestures,reports}.e2e.ts": ["packages/cezar/src/features/reports/**"],
+    "packages/web/e2e/{artifact-project-links,files-publication-link,html-report-cards,html-report-reader,phone-shell-gestures,reports}.e2e.ts": ["plugins/reports/{build.mjs,src/**}"],
     "packages/web/e2e/automations-disabled.e2e.ts": ["packages/cezar/src/features/automations/**"],
     "packages/web/e2e/automations-github.e2e.ts": ["packages/cezar/src/features/automations/**","packages/cezar/src/features/github/**"],
     "packages/web/e2e/completion-controls.e2e.ts": ["packages/cezar/src/features/automations/**","packages/cezar/src/features/conversations/**","packages/cezar/src/features/github/**","packages/cezar/src/features/workers/**"],
@@ -360,7 +362,7 @@
     "packages/web/e2e/live-preview.e2e.ts": ["packages/cezar/src/features/preview/**","packages/cezar/src/features/webhooks/**"],
     "packages/web/e2e/{multi-host-all-tasks,multi-host-run-on,multi-host-search-signals,phone-task-list-swipe,remote-settings-admin}.e2e.ts": ["packages/cezar/src/features/hosts/**"],
     "packages/web/e2e/multi-host-cockpit.e2e.ts": ["packages/cezar/src/features/hosts/**","packages/cezar/src/features/preview/**"],
-    "packages/web/e2e/{new-task,sidebar-ellipsis-click}.e2e.ts": ["packages/cezar/src/features/github/**","packages/cezar/src/features/pull-requests/**","packages/cezar/src/features/reports/**"],
+    "packages/web/e2e/{new-task,sidebar-ellipsis-click}.e2e.ts": ["packages/cezar/src/features/github/**","packages/cezar/src/features/pull-requests/**","plugins/reports/{build.mjs,src/**}"],
     "packages/web/e2e/{peer-conversation,worker-conversation}.e2e.ts": ["packages/cezar/src/features/conversations/**","packages/cezar/src/features/workers/**"],
     "packages/web/e2e/pending-question.e2e.ts": ["packages/cezar/src/features/activity/**","packages/cezar/src/features/workers/**"],
     "packages/web/e2e/{preview-agent-cdp,preview-density,preview-graphics,preview-leak-detection}.e2e.ts": ["packages/cezar/src/features/preview/**"],
@@ -476,7 +478,8 @@
     "scripts/browser-plugins.test.mjs": [
       "squeal.config.json",
       "packages/web/e2e/*.e2e.ts",
-      "packages/cezar/src/features/*/index.ts"
+      "packages/cezar/src/features/*/index.ts",
+      "plugins/*/src/index.ts"
     ],
     "scripts/squeal-browser.test.mjs": [
       ".ai/scripts/browser-plugins.mjs",

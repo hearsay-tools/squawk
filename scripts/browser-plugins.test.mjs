@@ -51,7 +51,7 @@ test('Squeal inputs match the resolved installations; regenerate with node scrip
     'packages/contract/src/**', 'packages/web/e2e/**/*.{ts,mts,mjs}', '.ai/scripts/browser-plugins*.mjs']) {
     assert.ok(shared.includes(path), path);
   }
-  const features = readdirSync('packages/cezar/src/features');
+  const features = [...readdirSync('packages/cezar/src/features'), ...readdirSync('plugins')];
   for (const spec of specs) for (const id of resolvePlugins(spec) ?? []) assert.ok(features.includes(id), id);
 });
 

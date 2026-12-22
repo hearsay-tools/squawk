@@ -4,9 +4,11 @@ import { declarations, installation, resolvePlugins } from './browser-plugins.mj
 
 const server = resolve(import.meta.dirname, '../../packages/cezar');
 const src = join(server, 'src');
+const plugins = resolve(import.meta.dirname, '../../plugins');
 
-export function selectedFeatures(key, features = join(src, 'features')) {
-  const available = readdirSync(features).sort();
+/** An explicit folder is the only one read, as in `bundledFeatureFolders()`. */
+export function selectedFeatures(key, features) {
+  const available = [features ?? join(src, 'features'), ...(features ? [] : [plugins])].flatMap(dir => readdirSync(dir)).sort();
   if (key === 'default') return available;
   const ids = key === 'core' ? [] : key.split(',');
   for (const id of ids) {
@@ -27,8 +29,10 @@ function configure(out, ids) {
 export async function buildScreens(out, ids, build, features = join(src, 'features')) {
   const screens = join(out, 'screen-sources');
   mkdirSync(screens);
-  for (const id of ids) symlinkSync(join(features, id), join(screens, id), 'dir');
+  const packaged = ids.filter(id => !existsSync(join(features, id)));
+  for (const id of ids) if (!packaged.includes(id)) symlinkSync(join(features, id), join(screens, id), 'dir');
   for (const { id, entry } of build.discoverScreens(screens)) await build.buildScreen(entry, join(out, 'dist/features', id));
+  if (packaged.includes('reports')) await build.bundleReports(join(out, 'dist'));
 }
 
 // Hard links keep module URLs (including child CLI paths) inside the installation.

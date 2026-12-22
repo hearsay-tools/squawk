@@ -39,6 +39,7 @@ export function buildInputs(repo) {
       inputs.push(...readdirSync(join(repo, base)).filter(file => /(?:\.json|\.html|config\.[cm]?[jt]s)$/.test(file)).map(file => `${base}/${file}`));
     }
   }
+  inputs.push('plugins/reports/src', 'plugins/reports/build.mjs');
   return inputs.flatMap(path => treeFiles(join(repo, path)));
 }
 

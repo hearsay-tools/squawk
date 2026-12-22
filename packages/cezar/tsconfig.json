@@ -35,7 +35,10 @@
       "@hearsay-tools/squawk/plugin/managed-cli": ["./src/plugin/managed-cli.ts"],
       "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
       "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
-      "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"]
+      "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"],
+      // For the tests of a plugin package. `rootDir` refuses such an import in shipped code.
+      "@hearsay-tools/squawk/plugin/test": ["./src/plugin/test-kit.ts"],
+      "@hearsay-tools/squawk-plugin-*": ["../../plugins/*/src/index.ts"]
     }
   },
   // Build config: tests and their `*.testkit.ts` helpers are excluded so they never reach

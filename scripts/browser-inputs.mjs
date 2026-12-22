@@ -1,10 +1,17 @@
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { declarations, resolvePlugins } from '../.ai/scripts/browser-plugins.mjs';
 
 const prefix = 'packages/web/e2e/';
 const shared = `${prefix}*.e2e.ts`;
 const features = 'packages/cezar/src/features';
 const config = 'squeal.config.json';
+
+/** The build inputs of one feature, or of every feature for `*`. A plugin package's tests are not among them. */
+const plugin = id => `plugins/${id}/{build.mjs,src/**}`;
+const inputsOf = id => {
+  if (id === '*') return [`${features}/**`, plugin(id)];
+  return [existsSync(`plugins/${id}`) ? plugin(id) : `${features}/${id}/**`];
+};
 
 // Squeal unions matching rules. Only the shared rule subtracts feature code;
 // each installation adds its own folders back. Unclassified files stay broad.
@@ -20,7 +27,7 @@ export function browserInputs() {
   const rules = {};
   for (const [ids, names] of groups) {
     const pattern = names.length === 1 ? names[0] : `{${names.join(',')}}`;
-    rules[`${prefix}${pattern}.e2e.ts`] = ids === '*' ? [`${features}/**`] : ids.split(',').map(id => `${features}/${id}/**`);
+    rules[`${prefix}${pattern}.e2e.ts`] = ids.split(',').flatMap(inputsOf);
   }
   return rules;
 }

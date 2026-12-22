@@ -8,9 +8,9 @@ test('CI resolves the complete unit selection before any shard is applied', () =
   const calls = [];
   const result = unitFiles({ ...changed, tests: ['packages/cezar/src/lint/scanner.test.ts'] }, (command, args) => {
     calls.push([command, args]);
-    return JSON.stringify([{ file: '/repo/packages/web/src/a.test.ts', projectName: 'web' }]);
+    return JSON.stringify([{ file: '/repo/packages/web/src/a.test.ts', projectName: 'web' }, { file: '/repo/plugins/reports/test/a.test.ts', projectName: 'server' }]);
   });
-  assert.deepEqual(result, { files: ['packages/web/src/a.test.ts', 'packages/cezar/src/lint/scanner.test.ts'] });
+  assert.deepEqual(result, { files: ['packages/web/src/a.test.ts', 'plugins/reports/test/a.test.ts', 'packages/cezar/src/lint/scanner.test.ts'] });
   assert.ok(calls[0][1].includes('--changed=abc'));
   assert.ok(!calls[0][1].some(arg => arg.startsWith('--shard')));
 });
@@ -24,7 +24,7 @@ test('an empty, malformed or failed unit inventory names why the full suite runs
   const reasons = ['[]', '{}', 'broken', '[{}]', '[{"file":"/outside/test.ts"}]'].map(output => unitFiles(changed, () => output).reason);
   assert.equal(reasons[0], 'Vitest selection matched no test file');
   for (const reason of reasons.slice(1, 4)) assert.match(reason, /^Vitest inventory failed: /);
-  assert.equal(reasons[4], 'Vitest inventory listed a file outside packages/: ../outside/test.ts');
+  assert.equal(reasons[4], 'Vitest inventory listed a file outside packages/ and plugins/: ../outside/test.ts');
   const failed = Object.assign(new Error('Command failed'), { stderr: '\nError: no such project "web"\n    at x\n' });
   assert.deepEqual(unitFiles(changed, () => { throw failed; }), { reason: 'Vitest inventory failed: Error: no such project "web"' });
 });
