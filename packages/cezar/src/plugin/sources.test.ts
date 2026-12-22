@@ -253,6 +253,15 @@ describe('stagePluginSource: local folder', () => {
     await expect(stagePluginSource({ kind: 'folder', path: source }, newStage(), stageOptions)).rejects.toThrow(PluginManifestError);
   });
 
+  it('refuses a folder whose child, named with leading dots, contains the stage, and still accepts a sibling of the stage', async () => {
+    const source = folder();
+    const inside = join(source, '..store', 'stage');
+    mkdirSync(inside, { recursive: true });
+    await expect(stagePluginSource({ kind: 'folder', path: source }, inside, stageOptions)).rejects.toThrow(/contains the Squawk plugin store/);
+    rmSync(join(source, '..store'), { recursive: true });
+    await expect(stagePluginSource({ kind: 'folder', path: source }, newStage(), stageOptions)).resolves.toMatchObject({ source: { kind: 'folder' } });
+  });
+
   it('refuses a missing folder, a file, and a folder that contains the stage', async () => {
     await expect(stagePluginSource({ kind: 'folder', path: join(dir, 'missing') }, newStage(), stageOptions)).rejects.toThrow(/does not exist/);
     writeFileSync(join(dir, 'file'), '');
@@ -530,6 +539,6 @@ describe('assertBundledDependencies', () => {
   it('refuses a node_modules/ that ships some declared dependencies but not all, naming the missing ones', () => {
     ship('a');
     expect(() => assertBundledDependencies(root(), { name: 'demo', version: '1.0.0', dependencies: { a: '^1.0.0', b: '^1.0.0', '@s/c': '^1.0.0' } }))
-      .toThrow(new PluginManifestError('tree', 'node_modules/ ships some of its dependencies but not b, @s/c; ship all of them or none'));
+      .toThrow(new PluginManifestError('tree', 'node_modules/ ships some of its dependencies but not b, @s/c; ship every declared dependency'));
   });
 });

@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { relative } from 'node:path';
+import { isAbsolute, relative, sep } from 'node:path';
 
 /**
  * A smart-HTTP git server for tests: `git http-backend` behind a Node HTTP server on 127.0.0.1.
@@ -75,9 +75,9 @@ export async function startGitHttpServer(rootFolder: string): Promise<GitHttpSer
   const { port } = server.address() as AddressInfo;
   return {
     url: repo => {
-      const path = relative(root, realpathSync(repo)).split('\\').join('/');
-      if (path.startsWith('..')) throw new Error(`${repo} is outside the git server root ${root}`);
-      return `http://127.0.0.1:${port}/${path}`;
+      const inside = relative(root, realpathSync(repo));
+      if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw new Error(`${repo} is outside the git server root ${root}`);
+      return `http://127.0.0.1:${port}/${inside.split(sep).join('/')}`;
     },
     close: async () => {
       const closed = once(server, 'close');

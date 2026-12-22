@@ -419,7 +419,7 @@ describe('hsq plugins install: refusals', () => {
     expect(error).toBeInstanceOf(PluginCommandError);
     expect(error).toMatchObject({
       exitCode: 1,
-      message: `The plugin package was refused: ${refused}; plugin packages hold regular files only; delete node_modules/, reinstall the plugin's dependencies with "npm install --omit=dev --no-bin-links", then try again.`,
+      message: `The plugin package was refused: ${refused}; plugin packages hold regular files only; delete node_modules/, reinstall the plugin's dependencies with "npm install --omit=dev --no-bin-links --ignore-scripts", then try again.`,
     });
     expect(ctx.io.asked).toEqual([]);
     expect(existsSync(home.pluginsManifest)).toBe(false);
@@ -454,7 +454,7 @@ describe('hsq plugins install: refusals', () => {
     const ctx = context(home, { run: noNpm, io: terminal({ isTTY: true, answer: async () => true }) });
     const error = await installPlugin(packFolder(folder, join(work, 'greeter-1.0.0.tgz')), {}, ctx).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PluginCommandError);
-    expect(error).toMatchObject({ exitCode: 1, message: 'The plugin package was refused: node_modules/ ships some of its dependencies but not missing; ship all of them or none.' });
+    expect(error).toMatchObject({ exitCode: 1, message: 'The plugin package was refused: node_modules/ ships some of its dependencies but not missing; ship every declared dependency.' });
     expect(ctx.io.asked).toEqual([]);
     expect(existsSync(home.pluginsManifest)).toBe(false);
     expect(listing(home.installedPlugins)).toEqual([]);

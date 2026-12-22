@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { PluginManifestError, isPackageName, packageTreeFiles } from './manifest.ts';
 import type { InstalledPluginSource } from './trust-store.ts';
@@ -199,10 +199,11 @@ function copyRegularTree(from: string, to: string, relativePath: string): void {
 /**
  * How to fix a refused link under a `node_modules/.bin/` folder, or '' for any other path. npm
  * writes those links on Linux and macOS, and keeps old ones unless `node_modules/` is deleted first.
+ * The command keeps lifecycle scripts off, because the operator has not trusted this package.
  */
 function binLinkHint(path: string): string {
   return /(?:^|\/)node_modules\/\.bin(?:\/|$)/.test(path)
-    ? '; delete node_modules/, reinstall the plugin\'s dependencies with "npm install --omit=dev --no-bin-links", then try again'
+    ? '; delete node_modules/, reinstall the plugin\'s dependencies with "npm install --omit=dev --no-bin-links --ignore-scripts", then try again'
     : '';
 }
 
@@ -236,7 +237,8 @@ function stageFolder(path: string, root: string, stage: string): InstalledPlugin
   }
   if (!lstatSync(spec).isDirectory()) throw new PluginSourceError(`${path} is not a folder`);
   const inside = relative(spec, stage);
-  if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))) throw new PluginSourceError(`${path} contains the Squawk plugin store; choose the plugin folder itself`);
+  const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  if (!outside) throw new PluginSourceError(`${path} contains the Squawk plugin store; choose the plugin folder itself`);
   copyRegularTree(spec, root, '');
   if (declaresDependencies(root) && existsSync(join(spec, 'node_modules'))) copyRegularEntry(spec, root, 'node_modules', 'node_modules');
   return { kind: 'folder', spec };
@@ -358,7 +360,7 @@ export function assertBundledDependencies(root: string, packageJson: Record<stri
   }
   const missing = missingDependencies(root, dependencies);
   if (missing.length > 0) {
-    throw new PluginManifestError('tree', `node_modules/ ships some of its dependencies but not ${missing.join(', ')}; ship all of them or none`);
+    throw new PluginManifestError('tree', `node_modules/ ships some of its dependencies but not ${missing.join(', ')}; ship every declared dependency`);
   }
 }
 
