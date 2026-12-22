@@ -84,6 +84,14 @@ describe('the transcript read of a brief (hearsay-tools/squawk#5701)', () => {
     expect((await operatorTexts())?.[0]).toBe(long);
   });
 
+  it('joins the chunks of a long line once', async () => {
+    writeFileSync(paths.plain, operator('build it') + line({ type: 'tool-result', output: wide(32 * CHUNK) }) + WORK);
+    const concat = vi.spyOn(Buffer, 'concat');
+    expect(await operatorTexts()).toEqual(['build it']);
+    const joined = concat.mock.results.map(result => (result.value as Buffer).length);
+    expect(total(joined)).toBeLessThan(2 * statSync(paths.plain).size);
+  });
+
   it('gives the same from a compressed transcript', async () => {
     const text = operator('build it') + OUTPUT.repeat(2) + line({ type: 'text', text: 'I read the spec.' }) + operator(`go on ${wide(KB)}`) + WORK;
     writeFileSync(paths.plain, text);

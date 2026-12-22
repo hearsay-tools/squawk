@@ -105,34 +105,16 @@ interface ReverseLine {
   offset: number;
 }
 
-/**
- * Split a chunk read from right to left without decoding the unfinished record at its left edge.
- * NDJSON separators are single-byte ASCII, so complete records can be decoded safely after the
- * first LF while the raw prefix waits for the preceding byte chunk. Each complete line carries
- * its exact starting byte offset in the source.
- */
-function completeReverseLines(chunk: Buffer, suffix: Buffer, position: number): { prefix: Buffer; lines: ReverseLine[] } {
-  const combined = suffix.length === 0 ? chunk : Buffer.concat([chunk, suffix]);
-  const firstNewline = combined.indexOf(0x0a);
-  if (firstNewline === -1) return { prefix: Buffer.from(combined), lines: [] };
+/** The records of `bytes`, which starts at a record; `position` is its byte offset in the source. */
+function splitRecords(bytes: Buffer, position: number): ReverseLine[] {
   const lines: ReverseLine[] = [];
-  let lineStart = firstNewline + 1;
-  while (lineStart < combined.length) {
-    const nextNewline = combined.indexOf(0x0a, lineStart);
-    const lineEnd = nextNewline === -1 ? combined.length : nextNewline;
-    if (lineEnd > lineStart) {
-      lines.push({
-        text: combined.subarray(lineStart, lineEnd).toString('utf8'),
-        offset: position + lineStart,
-      });
-    }
-    if (nextNewline === -1) break;
-    lineStart = nextNewline + 1;
+  for (let start = 0; start < bytes.length;) {
+    const newline = bytes.indexOf(0x0a, start);
+    const end = newline === -1 ? bytes.length : newline;
+    if (end > start) lines.push({ text: bytes.subarray(start, end).toString('utf8'), offset: position + start });
+    start = end + 1;
   }
-  return {
-    prefix: Buffer.from(combined.subarray(0, firstNewline)),
-    lines,
-  };
+  return lines;
 }
 
 interface CanonicalItem {
@@ -381,18 +363,28 @@ function guaranteedCanonicalKey(event: RunEvent, standalone?: Standalone): strin
   return undefined;
 }
 
+/**
+ * Reads the source from right to left. NDJSON separators are single-byte ASCII, so a record is decoded
+ * only when the newline before it is read, and its parts are joined once, however many chunks it spans.
+ * `suffix` is the source's first record, which has no newline before it: empty until `position` is 0.
+ */
 async function* reverseLineChunks(source: HistorySource, startPosition = source.size) {
   let position = Math.min(startPosition, source.size);
-  let suffix: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  let parts: Buffer[] = [];
   let totalBytesRead = 0;
   while (position > 0) {
     const length = Math.min(READ_CHUNK_BYTES, position);
     position -= length;
     const buffer = await source.read(position, length);
     totalBytesRead += buffer.length;
-    const split = completeReverseLines(buffer, suffix, position);
-    suffix = split.prefix;
-    yield { lines: split.lines, position, suffix, totalBytesRead };
+    const newline = buffer.indexOf(0x0a);
+    let lines: ReverseLine[] = [];
+    if (newline !== -1) {
+      lines = splitRecords(Buffer.concat([buffer.subarray(newline + 1), ...parts]), position + newline + 1);
+      parts = [];
+    }
+    parts.unshift(newline === -1 ? buffer : buffer.subarray(0, newline));
+    yield { lines, position, suffix: position === 0 ? Buffer.concat(parts) : Buffer.alloc(0), totalBytesRead };
   }
 }
 
