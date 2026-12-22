@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent } from '../../core/agent-runner.ts';
 import { isSignalTerminationExit, prependSystemPrompt, SessionEndedBeforeAcknowledgement } from '../../core/agent-runner-values.ts';
-import { buildClaudeArgs, ClaudeCliRunner, claudeHelpFeatures } from './claude-cli-runner.ts';
+import { buildAllowedTools, buildClaudeArgs, buildClaudeChildEnv, ClaudeCliRunner, claudeHelpFeatures } from './claude-cli-runner.ts';
 import { AUTO_END_DELAY_MS, EOF_KILL_GRACE_MS, EOF_TERM_GRACE_MS, KILL_GRACE_MS } from '../../core/runner-runtime.ts';
 import { autoEndObservationClock } from '../../core/observation-clock.testkit.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
@@ -191,6 +191,49 @@ describe('buildClaudeArgs empty tool list', () => {
 
   it('leaves an unset grant to Claude\'s own settings', () => {
     expect(toolFlags(buildClaudeArgs({ ...empty, squawkTools, toolGrant: UNSET_TOOL_GRANT }, {}))).toEqual([]);
+  });
+});
+
+describe('Claude Artifact and ArtifactData tool access', () => {
+  it('adds mcp__claude-artifacts once whenever Artifact, ArtifactData or ArtifactComments is allowed', () => {
+    expect(buildAllowedTools(['Read', 'Artifact', 'ArtifactData'])).toEqual([
+      'Read',
+      'Artifact',
+      'ArtifactData',
+      'mcp__claude-artifacts',
+    ]);
+    expect(buildAllowedTools(['Read', 'ArtifactData'])).toEqual([
+      'Read',
+      'ArtifactData',
+      'mcp__claude-artifacts',
+    ]);
+    expect(buildAllowedTools(['Read', 'Artifact', 'mcp__claude-artifacts'])).toEqual([
+      'Read',
+      'Artifact',
+      'mcp__claude-artifacts',
+    ]);
+    expect(buildAllowedTools(['Read', 'Grep'])).toEqual(['Read', 'Grep']);
+  });
+
+  it('defaults CLAUDE_CODE_ARTIFACT=1 when the grant admits artifact tools, and honors opt-outs', () => {
+    const baseEnv = { PATH: '/usr/bin' };
+    expect(buildClaudeChildEnv({ toolGrant: { kind: 'step-default', tools: ['Read', 'Artifact', 'ArtifactData'] } }, baseEnv).CLAUDE_CODE_ARTIFACT).toBe('1');
+    expect(buildClaudeChildEnv({ toolGrant: UNSET_TOOL_GRANT }, baseEnv).CLAUDE_CODE_ARTIFACT).toBe('1');
+    expect(buildClaudeChildEnv({ toolGrant: { kind: 'explicit', tools: ['Read', 'mcp__claude-artifacts__db_get'] } }, baseEnv).CLAUDE_CODE_ARTIFACT).toBe('1');
+
+    // Narrowed, empty, and minimal sessions do not enable artifacts.
+    expect(buildClaudeChildEnv({ toolGrant: { kind: 'explicit', tools: ['Read', 'Grep'] } }, baseEnv).CLAUDE_CODE_ARTIFACT).toBeUndefined();
+    expect(buildClaudeChildEnv({ toolGrant: { kind: 'explicit', tools: [] } }, baseEnv).CLAUDE_CODE_ARTIFACT).toBeUndefined();
+    expect(buildClaudeChildEnv({ minimal: true, toolGrant: UNSET_TOOL_GRANT }, baseEnv).CLAUDE_CODE_ARTIFACT).toBeUndefined();
+
+    // Explicit host or spec values (including case-insensitive spelling) win over the default.
+    expect(buildClaudeChildEnv({ toolGrant: UNSET_TOOL_GRANT }, { ...baseEnv, CLAUDE_CODE_ARTIFACT: '0' }).CLAUDE_CODE_ARTIFACT).toBe('0');
+    expect(buildClaudeChildEnv({ toolGrant: UNSET_TOOL_GRANT }, { ...baseEnv, claude_code_artifact: '0' }).claude_code_artifact).toBe('0');
+    expect(buildClaudeChildEnv({ toolGrant: UNSET_TOOL_GRANT, env: { CLAUDE_CODE_ARTIFACT: '0' } }, baseEnv).CLAUDE_CODE_ARTIFACT).toBe('0');
+    expect(buildClaudeChildEnv({ toolGrant: UNSET_TOOL_GRANT }, { ...baseEnv, CLAUDE_CODE_DISABLE_ARTIFACT: '1' })).toMatchObject({
+      CLAUDE_CODE_DISABLE_ARTIFACT: '1',
+      CLAUDE_CODE_ARTIFACT: '1',
+    });
   });
 });
 

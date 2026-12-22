@@ -1050,8 +1050,8 @@ describe('pi RPC argv', () => {
 // built-ins through an extension; a narrowed list keeps the allowlist; a list that maps to
 // nothing fails closed instead of falling back to pi's own default.
 describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
-  // The Claude step default a worker inherits from a Claude parent, from the registered Claude definition.
-  const claudeStepDefault = [...DEFAULT_ALLOWED_TOOLS, ...claudeRunner.extraTools];
+  // The six base tools a worker inherits from a Claude parent after cross-runner extra-tool stripping.
+  const inheritedBaseTools = [...DEFAULT_ALLOWED_TOOLS];
   const ci = { name: 'squawk_test', command: 'node', args: ['/x.mjs'] };
   const base = { cwd: '/repo', userPrompt: 'task', toolGrant: UNSET_TOOL_GRANT };
   const stepDefault = allowedToolsForStep(undefined, 'pi');
@@ -1065,7 +1065,7 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
   });
 
   it('keeps the default path for the six base tools alone, the list a worker inherits from a Claude parent', () => {
-    expect(buildPiArgs({ ...base, toolGrant: { kind: 'inherited', tools: claudeStepDefault } })).toEqual([
+    expect(buildPiArgs({ ...base, toolGrant: { kind: 'inherited', tools: inheritedBaseTools } })).toEqual([
       '--mode', 'rpc', ...squawkExtensionArgs, ...defaultToolArgs('read,edit,write,grep,find,bash'),
     ]);
   });
@@ -1075,7 +1075,7 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
     expect(buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: [...stepDefault, 'ls', 'WebFetch'] } })).toEqual([
       '--mode', 'rpc', ...squawkExtensionArgs, '--tools', named,
     ]);
-    expect(buildPiArgs({ ...base, toolGrant: { kind: 'inherited', tools: [...claudeStepDefault, 'review_tool'] } })).toEqual([
+    expect(buildPiArgs({ ...base, toolGrant: { kind: 'inherited', tools: [...inheritedBaseTools, 'review_tool'] } })).toEqual([
       '--mode', 'rpc', ...squawkExtensionArgs, '--tools', 'read,edit,write,grep,find,bash,review_tool',
     ]);
   });

@@ -27,11 +27,20 @@ describe('allowedToolsForStep', () => {
     ]);
   });
 
-  it('leaves Claude/Codex/OpenCode on the default list only', () => {
-    for (const backend of ['claude', 'claude-cli', 'codex', 'opencode'] as const) {
+  it('unions Claude artifact extras onto the default list when the step does not set allowedTools', () => {
+    for (const backend of ['claude', 'claude-cli', undefined] as const) {
+      expect(allowedToolsForStep(undefined, backend)).toEqual([
+        ...DEFAULT_ALLOWED_TOOLS,
+        'Artifact',
+        'ArtifactData',
+      ]);
+    }
+  });
+
+  it('leaves Codex/OpenCode on the default list only', () => {
+    for (const backend of ['codex', 'opencode'] as const) {
       expect(allowedToolsForStep(undefined, backend)).toEqual(DEFAULT_ALLOWED_TOOLS);
     }
-    expect(allowedToolsForStep(undefined, undefined)).toEqual(DEFAULT_ALLOWED_TOOLS);
   });
 
   it('returns an explicit allowedTools list unchanged, including empty', () => {
@@ -53,17 +62,18 @@ describe('allowedToolsForStep', () => {
   it('has an extras row for every selectable runner', () => {
     expect(registeredRunners().filter(definition => Array.isArray(definition.extraTools)).map(definition => definition.id).sort()).toEqual([...BUILT_IN_RUNNER_IDS].sort());
     expect(runnerDefinition('pi').extraTools).toEqual(['Subagent', 'SubagentSupervisor', 'SubagentWait']);
-    expect(runnerDefinition('claude').extraTools).toEqual([]);
+    expect(runnerDefinition('claude').extraTools).toEqual(['Artifact', 'ArtifactData']);
   });
 });
 
 describe('stepToolGrant (hearsay-tools/cezarion#1810)', () => {
   const PI_DEFAULT = [...DEFAULT_ALLOWED_TOOLS, 'Subagent', 'SubagentSupervisor', 'SubagentWait'];
+  const CLAUDE_DEFAULT = [...DEFAULT_ALLOWED_TOOLS, 'Artifact', 'ArtifactData'];
 
   it("resolves a step without allowedTools to this runner's step default", () => {
     expect(stepToolGrant(undefined, undefined, 'pi')).toEqual({ kind: 'step-default', tools: PI_DEFAULT });
     expect(stepToolGrant(undefined, { bashAllowlist: ['git status'] }, 'claude'))
-      .toEqual({ kind: 'step-default', tools: DEFAULT_ALLOWED_TOOLS, bashAllowlist: ['git status'] });
+      .toEqual({ kind: 'step-default', tools: CLAUDE_DEFAULT, bashAllowlist: ['git status'] });
   });
 
   it('resolves a written list to explicit, an empty one and a copy of the default included', () => {

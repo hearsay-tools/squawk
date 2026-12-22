@@ -10,6 +10,7 @@ import { modelConflictsWithRunner } from '../../core/model-presets.ts';
 import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
+import { runnerDefinition, resolveRunnerId } from '../../core/runner-registry.ts';
 import { atDelegation } from './launch-read-resolver.ts';
 
 type ExecutionSelection = { backend?: string | undefined; model?: string | undefined; effort?: string | undefined; agentProfile?: string };
@@ -65,11 +66,22 @@ async function bindAccount(repoRoot: string, parent: DelegationExecutionSettings
   return { accountBinding, env };
 }
 
+function stripForeignExtraTools(allowedTools: readonly string[], parentRunner: string, childRunner: string): string[] {
+  const parentExtras = runnerDefinition(resolveRunnerId(parentRunner)).extraTools;
+  if (parentExtras.length === 0) return [...allowedTools];
+  const childExtras = runnerDefinition(resolveRunnerId(childRunner)).extraTools;
+  const foreignOnly = parentExtras.filter(tool => !childExtras.includes(tool));
+  return foreignOnly.length === 0 ? [...allowedTools] : allowedTools.filter(tool => !foreignOnly.includes(tool));
+}
+
 async function chooseModel(repoRoot: string, parent: DelegationExecutionSettings, selection: ExecutionSelection, runner: string, sameBackend: boolean, effortPin: string | undefined, locked: boolean, accountBinding: WorkerAccountBinding, env: NodeJS.ProcessEnv, validateModel: ((settings: DelegationExecutionSettings) => Promise<void>) | undefined, readModelSettings: ReadModelSettings): Promise<DelegationExecutionSettings> {
   const native = await readModelSettings(runner, repoRoot, env);
   const chosen = selection.model ?? (sameBackend ? parent.model : locked ? undefined : native.model);
   const normalized = atDelegation.normalizeModel(runner, chosen, { configuredProvider: native.provider });
-  const settings = { ...parent, runner, model: normalized?.backendModel, modelIdentity: normalized ? formatModelIdentity(normalized.identity) : undefined, effort: effortPin ?? (sameBackend ? parent.effort : undefined),
+  const allowedTools = sameBackend || parent.allowedTools === undefined
+    ? parent.allowedTools
+    : stripForeignExtraTools(parent.allowedTools, parent.runner, runner);
+  const settings = { ...parent, ...(allowedTools === undefined ? {} : { allowedTools }), runner, model: normalized?.backendModel, modelIdentity: normalized ? formatModelIdentity(normalized.identity) : undefined, effort: effortPin ?? (sameBackend ? parent.effort : undefined),
     agentProfile: accountBinding.profileId, accountBinding };
   // A populated catalog gives a useful choice list before the legacy preset fallback rejects.
   await validateModel?.(settings);
