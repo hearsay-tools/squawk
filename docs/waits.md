@@ -321,6 +321,8 @@ last report with the task. The call ends no turn and changes no wait, card or ta
 root task that sent no report calls `squawk_done`, the answer is still an acceptance, and its
 `reminder` asks for the report before the turn ends.
 
+Read the report in the task's [brief](workers.md#read-a-tasks-brief).
+
 An autonomous task does not wait for you until its automatic-wake budget is spent. When the
 agent's harness neither acknowledges nor answers an autonomous nudge within 5 minutes, Squawk
 writes a note that names the nudge and closes the session. The task then waits for a Continue,

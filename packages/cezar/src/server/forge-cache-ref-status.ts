@@ -2,11 +2,13 @@
  * Per-number `refStatus` and boot-warm `cachedRefStatuses` engine over `ForgeCacheStore`
  * (spec `.ai/specs/2026-12-18-forge-local-cache.md` Decision 4).
  */
-import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
+import { githubPrMergeStateSchema, type GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import {
   ForgeRateLimitedError,
   type ForgeCacheContextKey,
   type ForgeProjectClient,
+  type ForgePrMergeState,
+  type ForgePullRequestReads,
   type ForgeRefStatuses,
 } from '../core/forge-registry.ts';
 import {
@@ -79,6 +81,34 @@ export function readCachedRefStatusesFromStore(
   const result = { prs, issues, ...(conflicts && { conflicts }) };
   if (!raw.cachedRefStatuses || env.coordinator.isContextEvicted(ctx.key)) return result;
   return supplementFromMemory(result, raw.cachedRefStatuses([...unique]), unique);
+}
+
+/** The pull request state in a stored `prMergeState` answer; undefined when the row does not read. */
+function storedMergeState(payloadJson: string): ForgePrMergeState['state'] | undefined {
+  try {
+    const answer = JSON.parse(payloadJson) as { mergeState?: { state?: unknown } } | null;
+    return githubPrMergeStateSchema.shape.state.safeParse(answer?.mergeState?.state).data;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the stored rows say of each pull request; the driver's own memory keeps no times. */
+export function readCachedPullRequestReads(
+  env: Pick<RefStatusReaderEnv, 'coordinator' | 'projectForge' | 'repoRoot'>,
+  numbers: Iterable<number>,
+): Record<number, ForgePullRequestReads> {
+  const ctx = resolveForgeCacheContext(env.projectForge, env.repoRoot);
+  const row = (method: string, number: number) => env.coordinator.isClosed() ? undefined : env.coordinator.store.get(
+    { contextKey: ctx.key, forgeId: env.projectForge.forge.id, method, argsKey: String(number) },
+    { persistOnDisk: ctx.persistOnDisk },
+  );
+  return Object.fromEntries([...new Set(numbers)].map((number) => {
+    const status = row('refStatus', number);
+    const merge = row('prMergeState', number);
+    const state = merge && storedMergeState(merge.payloadJson);
+    return [number, { ...(status ? { statusAt: status.syncedAt } : {}), ...(merge && state ? { merge: { at: merge.syncedAt, state } } : {}) }];
+  }));
 }
 
 /** A stored row wins over driver memory, including an explicit conflict clear. */

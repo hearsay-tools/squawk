@@ -1,7 +1,7 @@
 import { projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
-import { projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { heldPullRequestReader, projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -91,6 +91,8 @@ export type RunManagerFactory = (
 export interface ProjectContextDeps {
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
+  /** The forge behind the cache, for facts that may be old; absent = no held facts. */
+  cachedProjectForge?: ProjectForgeResolver | undefined;
   /** CLI process ownership, acquired before opening any secondary store. */
   ownership?: CockpitOwnership | undefined;
   /** Install controller session capabilities before recovery starts any backend. */
@@ -482,6 +484,7 @@ export class ProjectContexts {
       createRunner: this.deps.createRunner,
       semaphore: this.semaphore,
       cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
+      heldPullRequests: this.deps.cachedProjectForge && heldPullRequestReader(project.root, this.deps.cachedProjectForge),
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
     });
     this.buildingManagers.set(projectId, manager);

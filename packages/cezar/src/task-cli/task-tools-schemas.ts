@@ -109,12 +109,14 @@ export const operatorTaskStatusInputSchema = z.object({
   id: nonEmptyString,
   full: z.boolean().optional(),
   includeHandoff: z.boolean().optional(),
+  includeBrief: z.boolean().optional(),
   maxChars: z.number().int().min(1).max(MAX_BOUNDED_CHARS).optional(),
 }).strict();
 
 export const sessionTaskStatusInputSchema = z.object({
   id: nonEmptyString,
   full: z.boolean().optional(),
+  includeBrief: z.boolean().optional(),
 }).strict();
 
 const sharedLogFields = {
@@ -362,6 +364,7 @@ export async function runList(
 
 export const PROJECT_PROP = { type: 'string', minLength: 1, description: 'Registered project ID from project_list (required; no default project).' } as const;
 export const TASK_ID_PROP = { type: 'string', minLength: 1, description: 'Task run UUID or Squawk code (0814, @0814, 3529.2.1).' } as const;
+export const INCLUDE_BRIEF_PROP = { type: 'boolean', description: 'Include the task brief as Markdown: its report, what changed since, and what Squawk knows about it.' } as const;
 
 export const SHARED_START_PROPS = {
   task: { type: 'string', minLength: 1, maxLength: TASK_TEXT_MAX_CHARS, description: 'Task prompt text (1–100,000 characters).' },

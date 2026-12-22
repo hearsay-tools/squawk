@@ -19,6 +19,7 @@ import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
 import type { MaintenanceClaims } from './maintenance-claims.ts';
+import type { HeldPullRequestReader } from './pull-request-facts.ts';
 import type { QuestionAnswerSource } from './worker-questions.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 
@@ -267,6 +268,8 @@ export type HumanAnswerBudget = { spent: number };
 /** RunManager's facade surface for composed run modules. Each module narrows it with `Pick<FacadeHost, ...>`. */
 export interface FacadeHost {
   cardForge?: CardForgeServices | undefined;
+  /** Absent on a host without a forge cache. */
+  heldPullRequests?: HeldPullRequestReader | undefined;
   unreadInputGraceMs(): number;
   noWaitNudgeReplyMs(): number | undefined;
   /** Test seams for the subagent wait's grace and deadline (hearsay-tools/cezarion#2431). */

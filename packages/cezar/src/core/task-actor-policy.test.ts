@@ -1255,7 +1255,114 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(isTaskActorRouteAllowed('GET', '/api/v1/discover')).toBe(false);
   });
 
-  it('enforces exact 21-route bidirectional parity between TASK_ACTOR_ALLOWED_ROUTES, createTaskActorRoutes, and createRunsRoutes', () => {
+  describe('GET /runs/:id/brief (hearsay-tools/squawk#5700)', () => {
+    const read = async (id: string, token = harness.token) => {
+      const res = await harness.request('GET', `/api/v1/runs/${id}/brief`, { token });
+      return { status: res.status, type: res.headers.get('content-type'), text: await res.text() };
+    };
+    const DENIED = { status: 403, text: JSON.stringify({ code: 'denied_scope', error: 'Worker scope denied' }) };
+    const UNREADABLE = { status: 409, text: expect.stringContaining('"code":"unavailable"') };
+    const tokenOf = (id: string) => harness.controller.credentials.issue('project', id, randomUUID());
+    /** The store of a project where one record does not decode. */
+    const unreadable = (id: string) => {
+      const getRun = harness.store.getRun.bind(harness.store);
+      vi.spyOn(harness.store, 'getRun').mockImplementation(one => one === id ? undefined : getRun(one));
+      vi.spyOn(harness.store, 'isUnreadable').mockImplementation(one => one === id);
+    };
+
+    it.each([RUN_STATUS.running, RUN_STATUS.waiting])('gives a %s task its own brief, by id and by code', async (status) => {
+      setRunStatus(harness.store, harness.parent.id, status);
+      expect(await read(harness.parent.id)).toMatchObject({ status: 200, type: 'text/markdown; charset=utf-8', text: expect.stringContaining('> parent task') });
+      const code = harness.store.getRun(harness.parent.id)!.squawkCode!;
+      expect(await read(encodeURIComponent(`@${code}`))).toMatchObject({ status: 200, text: expect.stringContaining('> parent task') });
+    });
+
+    it('gives a worker its own brief without any grant, and refuses its parent\'s and its sibling\'s', async () => {
+      const [child, sibling] = [await harness.spawnChild(), await harness.spawnChild()];
+      const delegation = harness.store.getRun(child.id)!.delegation;
+      if (delegation?.role !== 'worker') throw new Error('expected worker delegation');
+      setRunStatus(harness.store, child.id, RUN_STATUS.running, { delegation: { ...delegation, permissions: [] } });
+      const token = tokenOf(child.id);
+      expect(await read(child.id, token)).toMatchObject({ status: 200, text: expect.stringContaining('> child work') });
+      expect(await read(harness.parent.id, token)).toMatchObject(DENIED);
+      expect(await read(sibling.id, token)).toMatchObject(DENIED);
+      // The other reads of its own record stay refused.
+      expect((await harness.request('GET', `/api/v1/runs/${child.id}`, { token })).status).toBe(403);
+    });
+
+    it('gives the direct parent the brief of its worker in every state, and refuses a peer and an unknown task alike', async () => {
+      const child = await harness.spawnChild();
+      for (const status of [RUN_STATUS.queued, RUN_STATUS.running, RUN_STATUS.waiting, RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled]) {
+        setRunStatus(harness.store, child.id, status);
+        expect(await read(child.id), status).toMatchObject({ status: 200, text: expect.stringContaining('> child work') });
+      }
+      const peer = harness.store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', steps: [] });
+      expect(await read(peer.id)).toMatchObject(DENIED);
+      expect(await read(randomUUID())).toMatchObject(DENIED);
+      harness.store.updateRun(peer.id, { delegation: { role: 'root', permissions: ['inspect'], receipts: [] } });
+      expect(await read(peer.id)).toMatchObject(DENIED);
+    });
+
+    it('needs the inspect grant for a worker, and no messaging or worker switch', async () => {
+      const child = await harness.spawnChild();
+      harness.store.updateRun(harness.parent.id, { allowMessaging: false, allowWorkers: false });
+      expect((await read(child.id)).status).toBe(200);
+      expect((await read(harness.parent.id)).status).toBe(200);
+      const current = harness.store.getRun(harness.parent.id)!.delegation;
+      if (current?.role !== 'root') throw new Error('expected root delegation');
+      harness.store.commitDelegation([{ id: harness.parent.id, delegation: { ...current, permissions: ['spawn'] } }]);
+      harness.store.updateRun(child.id, { supervisorRunId: harness.parent.id });
+      expect(await read(child.id)).toMatchObject(DENIED);
+      expect((await read(harness.parent.id)).status).toBe(200);
+    });
+
+    it('refuses an actor that is not active, for itself and for its worker', async () => {
+      const child = await harness.spawnChild();
+      const refused = { status: 409, text: expect.stringContaining('incompatible_state') };
+      harness.patchParentDelegation({ historyDeletion: 'pending' });
+      expect(await read(harness.parent.id)).toMatchObject(refused);
+      expect(await read(child.id)).toMatchObject(refused);
+      harness.patchParentDelegation({ historyDeletion: undefined });
+      for (const status of [RUN_STATUS.queued, RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled]) {
+        setRunStatus(harness.store, harness.parent.id, status);
+        expect(await read(harness.parent.id), status).toMatchObject(refused);
+        expect(await read(child.id), status).toMatchObject(refused);
+      }
+    });
+
+    it('answers 404 for its own deleted worker, and 403 to a task that never held its receipt', async () => {
+      const child = await harness.spawnChild();
+      const other = harness.store.createRun({ title: 'other', task: 'other', workflow: 'quick-task', steps: [] });
+      setRunStatus(harness.store, other.id, RUN_STATUS.running, { delegation: { role: 'root', permissions: ['inspect'], receipts: [] } });
+      const current = harness.store.getRun(harness.parent.id)!.delegation;
+      if (current?.role !== 'root') throw new Error('expected root delegation');
+      const deletion = { phase: 'pending' as const, revision: 0, resourceId: randomUUID(), generation: randomUUID() };
+      harness.store.commitDelegation([{ id: harness.parent.id, delegation: { ...current, receipts: current.receipts.map(receipt => ({ ...receipt, deletion })) } }]);
+      expect(await read(child.id)).toMatchObject({ status: 404, text: '{"error":"not found"}' });
+      const getRun = harness.store.getRun.bind(harness.store);
+      vi.spyOn(harness.store, 'getRun').mockImplementation(id => id === child.id ? undefined : getRun(id));
+      expect(await read(child.id)).toMatchObject({ status: 404, text: '{"error":"not found"}' });
+      expect(await read(child.id, tokenOf(other.id))).toMatchObject(DENIED);
+    });
+
+    it('answers unavailable for a worker record that does not decode, and refuses it to other tasks', async () => {
+      const child = await harness.spawnChild();
+      const sibling = await harness.spawnChild();
+      setRunStatus(harness.store, sibling.id, RUN_STATUS.running);
+      unreadable(child.id);
+      expect(await read(child.id)).toMatchObject(UNREADABLE);
+      expect(await read(child.id, tokenOf(sibling.id))).toMatchObject(DENIED);
+    });
+
+    it('answers unavailable to an actor whose own record does not decode', async () => {
+      const child = await harness.spawnChild();
+      unreadable(harness.parent.id);
+      expect(await read(harness.parent.id)).toMatchObject(UNREADABLE);
+      expect(await read(child.id)).toMatchObject(UNREADABLE);
+    });
+  });
+
+  it('enforces exact 22-route bidirectional parity between TASK_ACTOR_ALLOWED_ROUTES, createTaskActorRoutes, and createRunsRoutes', () => {
     const taskRouter = createTaskActorRoutes({
       home: harness.home,
       modelCatalog: emptyDiscovery.modelCatalog,
@@ -1265,12 +1372,12 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     // 1. No ALL or wildcard (*) routes on the task-actor router.
     expect(taskRouter.routes.some(route => route.method === 'ALL' || route.path.includes('*'))).toBe(false);
 
-    // 2. Deduplicated normalized (method, path) set of mounted routes equals TASK_ACTOR_ALLOWED_ROUTES (21 entries, no duplicates).
+    // 2. Deduplicated normalized (method, path) set of mounted routes equals TASK_ACTOR_ALLOWED_ROUTES (22 entries, no duplicates).
     const normalizePath = (path: string) => (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path);
     const allowlistKeys = TASK_ACTOR_ALLOWED_ROUTES.map(route => `${route.method} ${normalizePath(route.path)}`);
     const allowlistSet = new Set(allowlistKeys);
-    expect(TASK_ACTOR_ALLOWED_ROUTES).toHaveLength(21);
-    expect(allowlistSet.size).toBe(21);
+    expect(TASK_ACTOR_ALLOWED_ROUTES).toHaveLength(22);
+    expect(allowlistSet.size).toBe(22);
 
     const mountedSet = new Set(taskRouter.routes.map(route => `${route.method} ${normalizePath(route.path)}`));
     expect([...mountedSet].sort()).toEqual([...allowlistSet].sort());

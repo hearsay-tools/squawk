@@ -78,6 +78,9 @@ export type ForgeMergeMethod = 'merge' | 'squash' | 'rebase';
 
 export type ForgePrMergeState = GithubPrMergeState;
 
+/** What a client holds of one pull request; a part it never read is absent. */
+export interface ForgePullRequestReads { statusAt?: number; merge?: { at: number; state: ForgePrMergeState['state'] } }
+
 export type ForgePrMergeStateResult =
   | { available: true; mergeState: ForgePrMergeState }
   | { available: false; reason: string };
@@ -267,6 +270,9 @@ export interface ForgeProjectClientOptional {
   refStatus?(input: { prs?: number[]; issues?: number[] }, options?: { refresh?: boolean }): Promise<GithubRefStatusData>;
   /** Statuses the client already holds; never starts a request. */
   cachedRefStatuses?(numbers: Iterable<number>): ForgeRefStatuses;
+  /** When the client read what it holds for each pull request (ms since the epoch); never starts a
+   *  request. `statusAt` dates `cachedRefStatuses`, `merge` is the held `prMergeState` answer. */
+  cachedPullRequestReads?(numbers: Iterable<number>): Record<number, ForgePullRequestReads>;
   /** Forget cached state of the task's own PRs after Squawk pushed their branch. */
   branchPushed?(numbers: readonly number[]): void;
   /** Every PR whose head is one of `heads` (branch classification). */

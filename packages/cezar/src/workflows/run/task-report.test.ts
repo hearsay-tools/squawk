@@ -1,5 +1,6 @@
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import '../../features/pull-requests/boot.testkit.ts';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { referenceStatusSchema, type ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
@@ -10,6 +11,7 @@ import type { CardForgeServices, CardProjectForge } from '../../core/card-kind-r
 import { seedWaits, setRunStatus } from '../../runs/run-store.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
+import { heldObservations, type HeldPullRequestReader } from './pull-request-facts.ts';
 import { TaskReporter } from './task-report.ts';
 
 const HEAD = 'c'.repeat(40);
@@ -17,25 +19,28 @@ const STATUS = referenceStatusSchema.enum;
 const own: RunPullRequest = { number: 12, url: 'https://github.com/acme/repo/pull/12', source: 'created' };
 
 /** Services that answer from memory; `cached` is what the forge client already holds. */
-function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}) {
-  const cachedRefStatuses = vi.fn((_numbers: Iterable<number>) => ({ prs: cached, issues: {} }));
+function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}, cachedAt?: string) {
+  const cachedRefStatuses = (_numbers: Iterable<number>) => ({ prs: cached, issues: {} });
+  const cachedPullRequestReads = (numbers: Iterable<number>) =>
+    Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { statusAt: Date.parse(cachedAt) }]));
   // An async function resolves to this object, so only its parts can refuse an unexpected read.
   const project: CardProjectForge = {
     forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' },
-    client: unused<CardProjectForge['client']>('forge client', { cachedRefStatuses }),
+    client: unused<CardProjectForge['client']>('live forge client', {}),
   };
   const services = unused<CardForgeServices>('forge', {
     getBranchHead: async () => HEAD,
     resolveProjectForge: async () => project,
     ...over,
   });
-  return { services, cachedRefStatuses };
+  const heldPullRequests = vi.fn<HeldPullRequestReader>(async (_repository, numbers) => heldObservations({ cachedRefStatuses, cachedPullRequestReads }, numbers));
+  return { services, heldPullRequests };
 }
 
-function fixture(services: CardForgeServices | undefined = forge().services, factReadMs?: number) {
+function fixture(services: CardForgeServices | undefined = forge().services, heldPullRequests?: HeldPullRequestReader) {
   const f = boundaryInputFixture();
   f.state.liveSession.beginCiGeneration('generation');
-  const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services }, factReadMs);
+  const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services, heldPullRequests });
   const report = (request: Parameters<TaskReporter['accept']>[1], generation = 'generation', signal?: AbortSignal) => reporter.accept(f.run.id, request, generation, signal);
   return { ...f, report, stored: () => f.store.getRun(f.run.id)?.report };
 }
@@ -103,13 +108,13 @@ describe('TaskReporter.accept (hearsay-tools/squawk#5690)', () => {
 });
 
 describe('report fingerprint', () => {
-  async function facts(setup: { cached?: Record<number, ReferenceStatus>; prs?: RunPullRequest[]; waits?: PrWaitEntry[]; lastWaits?: PrWaitEntry[] }) {
-    const { services, cachedRefStatuses } = forge(setup.cached);
-    const f = fixture(services);
+  async function facts(setup: { cached?: Record<number, ReferenceStatus>; cachedAt?: string; forge?: Partial<CardForgeServices>; prs?: RunPullRequest[]; waits?: PrWaitEntry[]; lastWaits?: PrWaitEntry[] }) {
+    const { services, heldPullRequests } = forge(setup.cached, setup.forge, setup.cachedAt);
+    const f = fixture(services, heldPullRequests);
     f.store.updateRun(f.run.id, { branch: 'cez/x', pullRequests: setup.prs ?? [own] });
     seedWaits(f.store, f.run.id, { waits: setup.waits ?? [], lastWaits: setup.lastWaits ?? [] });
     expect(await f.report({ headline: 'h' })).toMatchObject({ ok: true });
-    return { fingerprint: f.stored()!.fingerprint, cachedRefStatuses };
+    return { fingerprint: f.stored()!.fingerprint, heldPullRequests };
   }
 
   it('records the branch head and the cached state; a head that no wait observed is unknown', async () => {
@@ -129,11 +134,58 @@ describe('report fingerprint', () => {
     expect((await facts(setup)).fingerprint.pullRequests).toEqual([{ number: 12, url: own.url, ...expected }]);
   });
 
+  const settled = (over: Partial<NonNullable<PrWaitEntry['result']>>): Partial<PrWaitEntry> => ({
+    phase: WAIT_PHASE.delivered,
+    result: { outcome: 'passed', headSha: 'a'.repeat(40), observedAt: '2099-01-01T00:00:00.000Z', checks: [], totalChecks: 0, truncated: false, ...over },
+  });
+
+  it.each<[string, Parameters<typeof facts>[0], string]>([
+    ['the close over an older cached open state', { cachedAt: '2098-12-31T00:00:00.000Z' }, 'closed'],
+    ['a newer cached open state over the close, for a reopened pull request', { cachedAt: '2099-01-02T00:00:00.000Z' }, 'open'],
+    ['the close over a cached open state of unknown time', {}, 'closed'],
+  ])('takes %s', async (_name, setup, state) => {
+    const { fingerprint } = await facts({ cached: { 12: STATUS.ready }, lastWaits: [makePrWait(settled({ outcome: 'closed' }))], ...setup });
+    expect(fingerprint.pullRequests[0]?.state).toBe(state);
+  });
+
+  describe('a pull request declared only by number', () => {
+    const declared: RunPullRequest = { number: 12, source: 'declared' };
+    const elsewhere = makePrWait({ ...settled({ outcome: 'merged' }), prUrl: 'https://github.com/other/repo/pull/12', repository: 'other/repo' });
+    it.each<[string, Parameters<typeof facts>[0], { headSha: string; state: string }]>([
+      ['takes nothing from a wait on another repository', { lastWaits: [elsewhere] }, { headSha: 'unknown', state: 'unknown' }],
+      ['takes the wait on the project repository', { lastWaits: [makePrWait(settled({ outcome: 'merged' })), elsewhere] }, { headSha: 'a'.repeat(40), state: 'merged' }],
+      ['takes no wait while the project repository is unknown', { lastWaits: [makePrWait(settled({ outcome: 'merged' }))], forge: { resolveProjectForge: async () => null } }, { headSha: 'unknown', state: 'unknown' }],
+    ])('%s', async (_name, setup, expected) => {
+      expect((await facts({ prs: [declared], ...setup })).fingerprint.pullRequests).toEqual([{ number: 12, ...expected }]);
+    });
+  });
+
+  describe('a head the caller pushed and GitHub has not shown', () => {
+    const pushed = 'a'.repeat(40);
+    const checks = { total: 1, passed: 1, failed: 0, pending: 0, skipped: 0, cancelled: 0 };
+    it.each<[string, Partial<PrWaitEntry>, string]>([
+      ['is not taken from the registration', {}, 'unknown'],
+      ['is not taken from a summary without checks', { lastObservationSummary: summary({ headSha: pushed }) }, 'unknown'],
+      ['is not taken from a cancelled wait', settled({ outcome: 'cancelled' }), 'unknown'],
+      ['is not taken from a close', settled({ outcome: 'closed' }), 'unknown'],
+      ['is taken once a summary has checks for it', { lastObservationSummary: summary({ headSha: pushed, checks }) }, pushed],
+      ['is taken from the merge that a merge wait saw', { until: 'merge', ...settled({ outcome: 'merged' }) }, pushed],
+      ['is not taken from the merge that a standing watch saw', { until: 'merge', watchId: randomUUID(), ...settled({ outcome: 'merged' }) }, 'unknown'],
+      ['gives way to the other head a merge wait saw', { until: 'merge', ...settled({ outcome: 'closed', observedHeadSha: 'e'.repeat(40) }) }, 'e'.repeat(40)],
+      ['is taken once a result has checks for it', settled({ checks: [{ name: 'ci', state: 'SUCCESS', link: '' }], totalChecks: 1 }), pushed],
+      ['gives way to the head GitHub showed instead', settled({ outcome: 'head_changed', observedHeadSha: 'e'.repeat(40) }), 'e'.repeat(40)],
+      ['gives way to the other head of a summary', { lastObservationSummary: summary() }, 'b'.repeat(40)],
+    ])('%s', async (_name, over, headSha) => {
+      const { fingerprint } = await facts({ waits: [], lastWaits: [makePrWait({ callerHead: true, headSha: pushed, ...over })] });
+      expect(fingerprint.pullRequests[0]?.headSha).toBe(headSha);
+    });
+  });
+
   it('gives a pull request of another repository neither the cached state nor the wait of the same number', async () => {
     const foreign: RunPullRequest = { number: 12, url: 'https://github.com/other/repo/pull/12', source: 'declared' };
-    const { fingerprint, cachedRefStatuses } = await facts({ cached: { 12: STATUS.merged }, prs: [foreign], waits: [makePrWait()] });
+    const { fingerprint, heldPullRequests } = await facts({ cached: { 12: STATUS.merged }, prs: [foreign], waits: [makePrWait()] });
     expect(fingerprint.pullRequests).toEqual([{ number: 12, url: foreign.url, headSha: 'unknown', state: 'unknown' }]);
-    expect(cachedRefStatuses).toHaveBeenCalledWith([]);
+    expect(heldPullRequests).not.toHaveBeenCalled();
   });
 
   it.each<[string, CardForgeServices | undefined]>([
@@ -147,6 +199,19 @@ describe('report fingerprint', () => {
     const reporter = new TaskReporter(f.context, { active: f.active, cardForge: services }, 5);
     expect(await reporter.accept(f.run.id, { headline: 'h' }, 'generation')).toMatchObject({ ok: true });
     expect(f.store.getRun(f.run.id)?.report?.fingerprint).toEqual({ branchHead: 'unknown', pullRequests: [{ number: 12, url: own.url, headSha: 'unknown', state: 'unknown' }], workers: [] });
+  });
+
+  it.each<[string, HeldPullRequestReader | undefined]>([
+    ['is missing', undefined],
+    ['throws', async () => { throw new Error('no cache'); }],
+    ['never answers', () => new Promise(() => {})],
+  ])('stores the report with an unknown state when the forge cache %s', async (_name, heldPullRequests) => {
+    const f = boundaryInputFixture();
+    f.state.liveSession.beginCiGeneration('generation');
+    f.store.updateRun(f.run.id, { pullRequests: [own] });
+    const reporter = new TaskReporter(f.context, { active: f.active, cardForge: forge().services, heldPullRequests }, 5);
+    expect(await reporter.accept(f.run.id, { headline: 'h' }, 'generation')).toMatchObject({ ok: true });
+    expect(f.store.getRun(f.run.id)?.report?.fingerprint.pullRequests).toEqual([{ number: 12, url: own.url, headSha: 'unknown', state: 'unknown' }]);
   });
 
   it('records the workers as unknown when the delegation record is unreadable', async () => {

@@ -161,6 +161,12 @@ describe('serveCommand', () => {
     );
   });
 
+  it('gives the boot manager the reader of held pull request states', async () => {
+    const f = fixture();
+    await f.run();
+    expect(f.effects.RunManager.mock.calls[0]![2].heldPullRequests).toBeTypeOf('function');
+  });
+
   it('uses the default project identity when workspace registration is unavailable', async () => {
     const f = fixture();
     f.effects.initWorkspace.mockResolvedValue(undefined);

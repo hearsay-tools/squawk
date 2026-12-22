@@ -521,6 +521,18 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const status = await callSession('task_status', { id: `@${childCode}` });
     expect(status.isError).toBe(false);
     expect(status.json.id).toBe(childId);
+    expect(status.json).not.toHaveProperty('brief');
+
+    // includeBrief adds the brief of a supervised task; a task gets only the brief of itself.
+    const withBrief = await callSession('task_status', { id: `@${childCode}`, includeBrief: true });
+    expect(withBrief.json).toMatchObject({ id: childId, status: expect.any(String), brief: expect.stringContaining('> child work') });
+    const own = await callSession('task_status', { id: h.parentId, includeBrief: true });
+    expect(own.isError, own.text).toBe(false);
+    expect(own.json).toEqual({ id: h.parentId, brief: expect.stringContaining('No report yet') });
+    expect(await callSession('task_status', { id: h.parentId })).toMatchObject({ isError: true, json: { code: 'denied_scope' } });
+    expect(await callSession('task_status', { id: opRunId, includeBrief: true })).toMatchObject({ isError: true, json: { code: 'denied_scope' } });
+    const operatorBrief = await callOperator('task_status', { project: h.projectId, id: opRunId, includeBrief: true });
+    expect(operatorBrief.json).toMatchObject({ id: opRunId, brief: expect.stringContaining('> operator work') });
 
     const log = await callSession('task_log', { id: childId });
     expect(log.isError, log.text).toBe(false);

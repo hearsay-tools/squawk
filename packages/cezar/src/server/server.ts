@@ -310,7 +310,7 @@ export function createApp(deps: ServerDeps): AppType {
   const bootContext = createOptionalBootContext(deps);
   // Non-boot projects build lazily on first scoped request; their managers
   // count against the same workspace semaphore as the boot manager (step 2.5).
-  const contexts = createWorkspaceProjectContexts({ ...deps, projectForge: liveProjectForge }, {
+  const contexts = createWorkspaceProjectContexts({ ...deps, projectForge: liveProjectForge, cachedProjectForge }, {
     listProjects: () => workspaceProjects.listProjects(),
   });
   // Workspace-level SSE bus (step 2.8) — the registry mutators and the
@@ -822,6 +822,7 @@ export function createApp(deps: ServerDeps): AppType {
     servesCockpitLink: path => servesCockpitLink(path),
     home: deps.home,
     projectForge: liveProjectForge,
+    cachedProjectForge,
     sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     capabilities,

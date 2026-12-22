@@ -17,12 +17,16 @@ import type { CoreSessionController, SessionProject, SessionRunManager } from '.
 import type { TaskActor } from '../core/task-actor-policy.ts';
 import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
+import { historyDeletionPending } from '../runs/task-rights.ts';
 import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision } from '../runs/task-result-builder.ts';
 import { summaryPage } from '../runs/task-summary.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
+import { renderTaskBrief } from '../workflows/run/task-brief-text.ts';
+import { readTaskBrief } from '../workflows/run/task-brief.ts';
 import type { TaskCleanupFactory, TaskCleanupPort, TaskCleanupProject } from '../workspaces/task-cleanup.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import type { ProviderStatusBundle } from './server-types.ts';
+import { UNREADABLE_RUN_ERROR } from './task-projections.ts';
 
 export interface CardExecutionDeps {
   providerActionError?: ProviderStatusBundle['providerActionError'] | undefined;
@@ -61,6 +65,26 @@ export async function readTaskResultForRun(
     ...(includeDiff ? { maxChars } : {}),
   });
   return taskResultSchema.parse(result);
+}
+
+export const MARKDOWN = { 'content-type': 'text/markdown; charset=utf-8' };
+
+export type TaskBriefAnswer =
+  | { status: 200; markdown: string }
+  | { status: 404; body: { error: string } }
+  | { status: 409; body: { code: 'unavailable'; error: string } };
+export const UNREADABLE_BRIEF: TaskBriefAnswer = { status: 409, body: { code: 'unavailable', error: UNREADABLE_RUN_ERROR } };
+
+/** The brief as Markdown. `projectForge` should answer from the forge cache. */
+export async function readTaskBriefById(
+  { id: projectId, root, store }: Pick<SessionProject, 'id' | 'root' | 'store'>,
+  id: string,
+  projectForge: ProjectForgeResolver,
+): Promise<TaskBriefAnswer> {
+  const run = store.getRun(id);
+  if (!run && store.isUnreadable(id)) return UNREADABLE_BRIEF;
+  if (!run || historyDeletionPending(run, runId => store.getRun(runId))) return { status: 404, body: { error: 'not found' } };
+  return { status: 200, markdown: renderTaskBrief(await readTaskBrief({ store, projectId, repoRoot: root, resolveForge: () => projectForge(root) }, run)) };
 }
 
 export function readTaskHistoryForRun(

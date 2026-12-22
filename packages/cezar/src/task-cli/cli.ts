@@ -26,6 +26,7 @@ import {
   archiveTask,
   finishTask,
   getRun,
+  getTaskBrief,
   getTaskDiff,
   getTaskResult,
   getTaskStatus,
@@ -134,6 +135,12 @@ export const OPERATIONS: Record<string, Operation> = {
     description: 'Show one task, including handoffUrl (the handoff endpoint) and the full error when set.',
     positionals: [1, 1],
     flags: { full: { type: 'boolean', help: '               Print the contract ApiRun.' } },
+  },
+  brief: {
+    args: '<id>',
+    description: "Print a task's brief as Markdown: its report, what changed since, and what Squawk knows about it. Inside a task: its own or a supervised task's.",
+    positionals: [1, 1],
+    flags: {},
   },
   log: {
     args: '<id>',
@@ -298,7 +305,7 @@ export function taskHelp(operation?: string): string {
       '  See the safe task input / quoting note in hsq task start --help; the same shell rules apply.',
       '',
     ] : []),
-    'Commands find the running cockpit that serves this checkout (ports 4321-4370) and print JSON.',
+    'Commands find the running cockpit that serves this checkout (ports 4321-4370) and print JSON; brief prints Markdown.',
     `notify: start notifies the task webhook set in ${controlLocation('general')} only with --notify;`,
     'the webhook gets task.status, task.question and task.subscribed POSTs.',
     'Exit codes: 0 ok (wait/start --wait: done, review, or stopped for attention) · 1 task failed/cancelled',
@@ -583,6 +590,7 @@ function startToggles(values: Values) {
     ...(values['no-messaging'] ? { allowMessaging: false } : values.messaging ? { allowMessaging: true } : {}),
   };
 }
+/** Text is printed as it is, anything else as JSON. */
 type Printer = (value: unknown) => void;
 
 function parkedFields(waited: Awaited<ReturnType<typeof waitForTasks>>) {
@@ -691,6 +699,11 @@ async function status(cockpit: Cockpit, id: string, values: Values, print: Print
   return EXIT.ok;
 }
 
+async function brief(cockpit: Cockpit, id: string, print: Printer): Promise<number> {
+  print((await getTaskBrief(cockpit, id)).trimEnd());
+  return EXIT.ok;
+}
+
 async function list(cockpit: Cockpit, values: Values, print: Printer): Promise<number> {
   print(await listTasks(cockpit, {
     statuses: statuses(values.status),
@@ -771,6 +784,8 @@ async function execute(
       return log(cockpit, id, io, values);
     case 'status':
       return status(cockpit, id, values, print);
+    case 'brief':
+      return brief(cockpit, id, print);
     case 'list':
       return list(cockpit, values, print);
     case 'stop':
@@ -805,7 +820,7 @@ function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {
   const token = productEnv('DELEGATION_TOKEN', env);
   return (value) => {
-    let line = JSON.stringify(value);
+    let line = typeof value === 'string' ? value : JSON.stringify(value);
     if (token) line = line.replaceAll(token, '[REDACTED]');
     stdout(line);
   };

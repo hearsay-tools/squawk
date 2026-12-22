@@ -25,9 +25,9 @@ import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
-import { ForgeCacheCoordinator, createWriteThroughLiveProjectForgeResolver } from './server/forge-cache-client.ts';
+import { ForgeCacheCoordinator, createCachedProjectForgeResolver, createWriteThroughLiveProjectForgeResolver } from './server/forge-cache-client.ts';
 import { ForgeCacheStore } from './server/forge-cache-store.ts';
-import { resolveLiveProjectForge } from './server/project-forge.ts';
+import { heldPullRequestReader, resolveLiveProjectForge, type ProjectForgeResolver } from './server/project-forge.ts';
 import { prepareProject } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
@@ -136,8 +136,9 @@ function openBootProject(input: {
   skillCatalog: RunnerSkillCatalog;
   deps: ServeDeps;
   stop: ServeStop;
+  cachedProjectForge: ProjectForgeResolver;
 }): Pick<BootProjectState, 'store' | 'manager'> {
-  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop } = input;
+  const { home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop, cachedProjectForge } = input;
   // keepLive + recover() (#367): runs that were queued/running/waiting when
   // the previous process exited are re-queued or resumed instead of failed.
   const store = deps.openBootStore(repoRoot);
@@ -159,6 +160,7 @@ function openBootProject(input: {
     : undefined;
   const manager: RunManager = new deps.RunManager(store, repoRoot, {
     skillCatalog, home, createRunner: deps.createRunner, semaphore, cockpit, acquireCiResources,
+    heldPullRequests: heldPullRequestReader(repoRoot, cachedProjectForge),
     sweepBranches: (keep) => void deps.sweepMergedBranches({ root: repoRoot, store, manager, home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
   });
   return { store, manager };
@@ -241,19 +243,20 @@ async function bootServe(
   // The handle is the stop's before any hook boots, so a failed boot's rollback is awaited.
   const serveHooks = deps.bootServeHooks({ home, env: process.env, cockpitPort: () => boundPort ?? listenerPort }, { onHandle: (hooks) => { parts.serveHooks = hooks; } });
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
-  const bootProject = repoRoot === undefined
-    ? undefined
-    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop });
-  const providerAuth = new deps.ProviderAuthService();
-  const discovery = deps.createHostDiscovery(providerAuth, home);
   const forgeCacheCoordinator = new ForgeCacheCoordinator(() => new ForgeCacheStore({ home }));
   parts.forgeCacheCoordinator = forgeCacheCoordinator;
+  const cachedProjectForge = createCachedProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
+  const bootProject = repoRoot === undefined
+    ? undefined
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop, cachedProjectForge });
+  const providerAuth = new deps.ProviderAuthService();
+  const discovery = deps.createHostDiscovery(providerAuth, home);
   const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
     discovery,
     withAdmission: (dataDir, operation, onRefused) => withProjectAdmission(dataDir, operation, onRefused),
-    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge)),
+    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge, cachedProjectForge)),
   });
   parts.sessionController = sessionController;
   if (repoRoot !== undefined && bootProject) {

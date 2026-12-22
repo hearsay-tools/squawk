@@ -68,15 +68,20 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
   `src/server/task-projections.ts`). Core launch part `core:session-credential` (`order: 1`)
   issues and revokes session tokens.
 - **Default-deny allowlist and 1:1 router parity:** `src/core/task-actor-policy.ts` exports the
-  canonical 21-route `TASK_ACTOR_ALLOWED_ROUTES` table (10 `GET`: `/runs`, `/run-summaries`,
+  canonical 22-route `TASK_ACTOR_ALLOWED_ROUTES` table (11 `GET`: `/runs`, `/run-summaries`,
   `/runs/:id`, `/runs/:id/resolve`, `/runs/:id/history`, `/runs/:id/history-context`,
-  `/runs/:id/result`, `/runs/:id/summary`, `/runs/:id/diff`, `/runs/:id/changes`; 10 `POST`:
+  `/runs/:id/result`, `/runs/:id/summary`, `/runs/:id/diff`, `/runs/:id/changes`,
+  `/runs/:id/brief`; 10 `POST`:
   `/runs`, `/runs/wait`, `/runs/cancel-wait`, `/runs/:id/cancel`, `/runs/:id/messages`,
   `/runs/:id/continue`, `/runs/:id/result/acknowledge`, `/runs/:id/cards/:cardId/submit`,
   `/runs/:id/cards/:cardId/dismiss`, `/discover`; 1 `DELETE`: `/runs/:id`) enforced as
   defense-in-depth by `CoreSessionController` and locked 1:1 to `createTaskActorRoutes` by a
   bidirectional parity test (`src/core/task-actor-policy.test.ts`). Every other route and every
   absent, wrong-project, unreadable, or unrelated target returns uniform `403 denied_scope`.
+- **Own brief:** `GET /runs/:id/brief` is the one read a task may make of itself. It needs an active
+  actor and no grant. For any other target it follows `inspect`, so a worker cannot read its parent's
+  brief. A target whose receipt the actor holds answers `404` when it is deleted and
+  `409 unavailable` when its record does not decode.
 - **Server-derived supervision on start:** task-actor `POST /runs` requires a registered
   task-spawn gate (`hasTaskSpawnGate()`; absent returns `403 denied_scope`), rejects client-supplied
   `supervisorRunId`/`parentRunId`/`delegation` with `400 invalid_input`, always sets

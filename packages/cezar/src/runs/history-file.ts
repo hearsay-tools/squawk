@@ -231,6 +231,11 @@ export function historyStat(dataDir: string, id: string): { plainSize?: number; 
   }
 }
 
+/** When the plain transcript was last written; undefined when there is none. An archive keeps no such time. */
+export function historyWrittenAt(dataDir: string, id: string): Date | undefined {
+  return statSync(historyPaths(dataDir, id).plain, { throwIfNoEntry: false })?.mtime;
+}
+
 /** Bytes `[from, to)` of the plain transcript; short only if it ends before `to`. */
 export function readPlainHistoryRange(dataDir: string, id: string, from: number, to: number): Buffer {
   const fd = openSync(historyPaths(dataDir, id).plain, 'r');

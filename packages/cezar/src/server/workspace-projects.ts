@@ -16,6 +16,7 @@ import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type Proje
 type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'projectForge' | 'home' | 'serverHooks'> & {
   /** Every project's manager builds runners the way the boot manager does, when a boot manager exists. */
   manager?: Pick<NonNullable<ServerDeps['manager']>, 'createRunner'> | undefined;
+  cachedProjectForge?: ProjectContextDeps['cachedProjectForge'];
   sessionController?: Pick<NonNullable<ServerDeps['sessionController']>, 'attachProject' | 'armDestroyRetries'> | undefined;
 };
 
@@ -32,6 +33,7 @@ export function createWorkspaceProjectContexts(
     createRunner: deps.createRunner ?? deps.manager?.createRunner ?? defaultCreateRunner,
     createManager: deps.createManager,
     projectForge: deps.projectForge,
+    cachedProjectForge: deps.cachedProjectForge,
     ...options,
     semaphore: deps.semaphore,
     prepareManager: (project) => {

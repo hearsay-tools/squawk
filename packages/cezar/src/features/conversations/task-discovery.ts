@@ -21,9 +21,11 @@ export function discoverTasks(store: RunStore, callerId: string, request: Extrac
     const open = messagingAllowed(current);
     const accepts = open && ['queued', 'running', 'waiting'].includes(current.status) && !current.stopping && !finishing(current);
     const state = current.stopping ? 'stopping' : finishing(current) ? 'finishing' : current.status;
+    const report = open ? current.report : undefined;
     return [{ id: run.id, squawkCode: current.squawkCode, title: run.titleSummary ?? run.title, ...(run.runner === undefined ? {} : { runner: run.runner }),
       status: run.status, attention: attention.bucket, attentionLabel: attention.label, accepts,
-      ...(accepts ? {} : { reason: open ? `${state}: only its human can continue it` : 'task messaging is off: it does not accept task messages' }) }];
+      ...(accepts ? {} : { reason: open ? `${state}: only its human can continue it` : 'task messaging is off: it does not accept task messages' }),
+      ...(report ? { headline: report.headline, ...(report.state === undefined ? {} : { state: report.state }), reportUpdatedAt: report.updatedAt } : {}) }];
   });
   // Only a root task discovers peers, so its own ledger is its family ledger, read as last committed:
   // discovery writes nothing, and the next send's commit moves settled history out (hearsay-tools/squawk#4192).

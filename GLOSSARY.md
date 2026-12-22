@@ -25,7 +25,7 @@ A task started and supervised by another task through the core `/runs*` task API
 _Avoid_: Worker entity, delegated run, sub-task
 
 **Task Actor**:
-A running task calling the loopback session `/runs*` router (`task-actor-routes.ts`) with a WeakSet-branded bearer credential (`TaskSessionActor = { kind: 'task'; projectId; runId; generation }`), scoped strictly to its granted operations and 21-route allowlist (ADR 0078).
+A running task calling the loopback session `/runs*` router (`task-actor-routes.ts`) with a WeakSet-branded bearer credential (`TaskSessionActor = { kind: 'task'; projectId; runId; generation }`), scoped strictly to its granted operations and 22-route allowlist (ADR 0078).
 _Avoid_: Session caller, worker actor, agent client
 
 **Task Execution**:

@@ -42,6 +42,7 @@ import {
   type ForgeSyncStatus,
 } from './forge-cache-coordinator.ts';
 import {
+  readCachedPullRequestReads,
   readCachedRefStatusesFromStore,
   readRefStatusThroughCache,
   type RefStatusReaderEnv,
@@ -123,6 +124,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   readonly viewItem?: NonNullable<ForgeProjectClient['viewItem']>;
   readonly refStatus?: NonNullable<ForgeProjectClient['refStatus']>;
   readonly cachedRefStatuses?: NonNullable<ForgeProjectClient['cachedRefStatuses']>;
+  readonly cachedPullRequestReads?: NonNullable<ForgeProjectClient['cachedPullRequestReads']>;
   readonly branchPushed?: NonNullable<ForgeProjectClient['branchPushed']>;
   readonly branchPullRequests?: NonNullable<ForgeProjectClient['branchPullRequests']>;
   readonly commitPullRequests?: NonNullable<ForgeProjectClient['commitPullRequests']>;
@@ -241,6 +243,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       searchItems?: ForgeProjectClient['searchItems'];
       refStatus?: ForgeProjectClient['refStatus'];
       cachedRefStatuses?: ForgeProjectClient['cachedRefStatuses'];
+      cachedPullRequestReads?: ForgeProjectClient['cachedPullRequestReads'];
       prDiff?: ForgeProjectClient['prDiff'];
       prMergeState?: ForgeProjectClient['prMergeState'];
     };
@@ -358,6 +361,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.cachedRefStatuses || raw.refStatus) {
       target.cachedRefStatuses = (numbers) => readCachedRefStatusesFromStore(this.refStatusEnv(), raw, numbers);
     }
+    target.cachedPullRequestReads = (numbers) => readCachedPullRequestReads(this.refStatusEnv(), numbers);
 
     if (raw.prDiff) {
       target.prDiff = (number, opts) =>

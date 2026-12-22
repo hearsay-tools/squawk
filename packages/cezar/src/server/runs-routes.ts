@@ -83,6 +83,8 @@ import { jsonZodValidator, paramZodValidator, queryZodValidator } from './valida
 import { addressedRunId, addressedWait, createSquawkCodeRoutes } from './squawk-codes.ts';
 import {
   createCleanupResolver,
+  MARKDOWN,
+  readTaskBriefById,
   readTaskHistoryContextForRun,
   readTaskHistoryForRun,
   readTaskResultForRun,
@@ -117,6 +119,8 @@ export interface RunsRouteDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. */
   projectForge?: ProjectForgeResolver | undefined;
+  /** Answers a brief from the forge cache; without it a brief asks `projectForge`. */
+  cachedProjectForge?: ProjectForgeResolver | undefined;
   sessionController?: CoreSessionController | undefined;
   workerCleanup?: TaskCleanupFactory | undefined;
   capabilities: ServerCapabilitiesFn;
@@ -137,6 +141,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
   const {
     home,
     projectForge = resolveProjectForge,
+    cachedProjectForge = projectForge,
     capabilities,
     providerActionError,
     resolveWorkspaceProfile,
@@ -510,9 +515,13 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { store } = c.get('project');
       const run = store.getRun(c.req.param('id'));
       if (!run) return c.json({ error: 'not found' }, 404);
-      return c.text(renderHandoffRecords(readHandoff(store.claims.sourceDataDir(run.id), run.id), run.handoffRecords), 200, {
-        'content-type': 'text/markdown; charset=utf-8',
-      });
+      return c.text(renderHandoffRecords(readHandoff(store.claims.sourceDataDir(run.id), run.id), run.handoffRecords), 200, MARKDOWN);
+    })
+
+    .get('/runs/:id/brief', async (c) => {
+      const project = c.get('project');
+      const brief = await readTaskBriefById(project, addressedRunId(project, c.req.param('id')), cachedProjectForge);
+      return brief.status === 200 ? c.text(brief.markdown, 200, MARKDOWN) : c.json(brief.body, brief.status);
     })
 
     .get('/runs/:id/images/:file', paramZodValidator(attachmentFileParamSchema), async (c) => {
