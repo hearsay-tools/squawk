@@ -283,10 +283,13 @@ A package that `hsq plugins install` accepts has a `package.json` beside its bui
   "type": "module",
   "exports": { ".": "./dist/index.js" },
   "files": ["dist"],
-  "engines": { "squawk": "^0.19.0" },
-  "devDependencies": { "@hearsay-tools/squawk": "^0.19.0" }
+  "engines": { "squawk": "^<squawk-version>" },
+  "devDependencies": { "@hearsay-tools/squawk": "^<squawk-version>" }
 }
 ```
+
+`<squawk-version>` is the Squawk version that you run and test the plugin with. It must be later than
+0.19.0, which has no `hsq plugins install` and no test entries.
 
 - `name`, `version` and `engines.squawk` are required.
 - The entry is `squawk.entry`, then `exports["."]`, then `main`, then `index.mjs` or `index.js`.
@@ -294,8 +297,9 @@ A package that `hsq plugins install` accepts has a `package.json` beside its bui
   package that lists it as a runtime dependency or ships a copy.
 - Bundle other libraries into the entry, or ship them in `node_modules/`.
 
-[Reports](../plugins/reports/) is a complete example. A copy of that folder outside this repository
-installs its development dependencies, builds, checks its types and runs its tests.
+[Reports](../plugins/reports/) is a complete example. To use a copy of that folder outside this
+repository, set both versions in its `package.json` to your `<squawk-version>`. Then it installs its
+development dependencies, builds, checks its types and runs its tests.
 
 #### Test a plugin package
 
@@ -312,8 +316,7 @@ npm install --save-dev react react-dom react-router @tanstack/react-query @testi
 ```
 
 Use the versions that the cockpit uses. They are in `packages/web/package.json` at the release tag of
-your Squawk version, for example
-[v0.19.0](https://github.com/hearsay-tools/squawk/blob/v0.19.0/packages/web/package.json).
+your Squawk version: `https://github.com/hearsay-tools/squawk/blob/v<squawk-version>/packages/web/package.json`.
 
 Use only the names that the entry's declarations contain. At run time,
 `@hearsay-tools/squawk/cockpit-kit/test` also exports `createCockpitTestClient`, `hasUnsentInput` and

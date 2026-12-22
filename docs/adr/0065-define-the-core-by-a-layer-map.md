@@ -54,6 +54,9 @@ Three rules bind the later steps:
    [plugin loader spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md);
    [ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md) records the loader.
    The rule first started the promise when a loader ran outside code.)
+   (Amended 2026-12-22 by [ADR 0087](0087-installable-plugins.md): Squawk installs plugin packages from npm
+   and git, so the promise has started. It covers the entries that ADR 0087 names as stable. The other
+   entries, the runner kit's subpaths included, stay unstable.)
 
 ## Consequences
 
