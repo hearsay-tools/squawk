@@ -77,7 +77,8 @@ calls `api.registerRunner(...)` and which imports only `node:*`, files inside it
 `@hearsay-tools/squawk/plugin` (plus its subpaths, including `z` and `nativeMockPath`). Scripts
 loaded by an agent CLI live inside the plugin folder and import Squawk's tool client from
 `HSQ_TOOL_CLIENT` (`CEZ_TOOL_CLIENT` fallback). It runs in-process with all of Squawk's permissions
-and logins, and the kit is unstable until Squawk installs plugins from npm or git
+and logins, and the runner kit's subpaths are unstable
+([stable and unstable entries](docs/plugins.md#stable-and-unstable-entries))
 ([ADR 0070](docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md),
 [ADR 0071](docs/adr/0071-keep-runner-folders-self-contained.md),
 [Plugins](docs/plugins.md)); `plugin/__fixtures__/external-runner/` is the example. `runners/fixture/` is the smallest example: its
