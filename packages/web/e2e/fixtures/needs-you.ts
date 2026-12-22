@@ -1,6 +1,7 @@
 // real-clock: relative timestamps for screenshots only. No assertion depends on the clock.
 import { randomUUID } from 'node:crypto'
-import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { PullRequestBrief, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import type { GithubPrFacts } from '@open-mercato/cezar-api-client/contract/github'
 import { toRunSummary, type ApiRun } from '@open-mercato/cezar-api-client/contract/runs'
 import { makeRunRecord, RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeCardWait, makeHumanWait, makeSubagentWait, makeWorkerWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
@@ -34,13 +35,43 @@ function card(id: string, kind: string, title: string, extra: Partial<Supervisor
     payload: {}, createdByRunId: ids.release, createdAt: ago(5), updatedAt: ago(5), ...extra }
 }
 
-function tasks() {
+const pr = { owner: 'example', repo: 'billing', number: 87 }
+const head = '4f2a9c71d3b8e6050a1c7d92e8b3f4615c0d7a28'
+const brief: PullRequestBrief = {
+  summary: 'Invoice exports keep the currency of each invoice.',
+  verified: [
+    { how: 'Exported 40 invoices in 3 currencies and compared the totals' },
+    { how: 'Unit tests for the CSV writer', href: 'https://example.com/ci/87' },
+  ],
+  risk: { level: 'low', why: 'Only the CSV writer changes.' },
+  followUps: ['The PDF export still shows one currency: example/billing#91'],
+}
+const facts: GithubPrFacts = {
+  number: pr.number,
+  head: { available: true, sha: head },
+  checks: {
+    available: true,
+    required: { passing: 11, failing: 0, pending: 0, skipped: 0 },
+    optional: { passing: 3, failing: 1, pending: 0, skipped: 2 },
+    failing: [{ name: 'visual-diff', required: false, url: 'https://example.com/ci/visual' }],
+  },
+  size: {
+    available: true, files: 14, additions: 386, deletions: 52,
+    areas: [{ path: 'packages/export', lines: 301 }, { path: 'packages/web', lines: 96 }, { path: 'docs', lines: 41 }],
+  },
+  reviews: { available: true, approvedBy: ['reviewer-one'], changesRequestedBy: [] },
+  threads: { available: true, total: 6, read: 6, unresolved: 0 },
+}
+
+/** With `decide`, the merge card's brief asks the owner for a judgement. */
+function tasks(decide?: string[]) {
+  const mergeBrief = decide ? { ...brief, decide } : brief
   const waitId = randomUUID()
   const target = card(ids.target, 'question', 'Choose the first rollout region', {
     createdByRunId: ids.question, blocking: true, context, waitId, payload: { questions, askSeq: 4, askRequestId: 'region' },
   })
   const merge = card(ids.merge, 'merge_pr', 'Merge the billing export fix', {
-    authority: 'operator', pr: { owner: 'example', repo: 'billing', number: 87 }, payload: { prNumber: 87 },
+    authority: 'operator', pr, payload: { prNumber: pr.number, expectedHeadSha: head, requirePassingChecks: false, brief: mergeBrief },
     context: 'All checks passed. The export now preserves the invoice currency.',
   })
   const manual = card(ids.manual, 'manual', 'Check the first invoice export', {
@@ -54,7 +85,17 @@ function tasks() {
     }),
     task(ids.release, 'Release billing exports', 35, {
       status: RUN_STATUS.running, cards: [merge, manual], cardUis: {
-        [merge.id]: { fields: [{ id: 'pr', type: 'display', label: 'Pull request', value: 'example/billing#87' }], submitLabel: 'Merge' },
+        [merge.id]: {
+          view: { id: 'pull-request', props: { pr, expectedHeadSha: head, brief: mergeBrief } },
+          fields: [
+            { id: 'method', type: 'single_select', label: 'Merge method', options: [{ value: 'default', label: 'Repository default' }, { value: 'squash', label: 'Squash' }], defaultValue: 'default' },
+            { id: 'requirePassingChecks', type: 'toggle', label: 'Require passing checks', description: 'The agent proposed off. Branch rules still apply.', defaultValue: false },
+            { id: 'markReady', type: 'toggle', label: 'Mark draft ready', description: 'Promote a draft before the merge', defaultValue: true },
+            { id: 'prUrl', type: 'text', label: 'PR URL', defaultValue: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`, required: true, advanced: true },
+            { id: 'expectedHeadSha', type: 'text', label: 'Expected head SHA', defaultValue: head, advanced: true },
+          ],
+          submitLabel: 'Merge', advancedLabel: 'Merge target',
+        },
         [manual.id]: { fields: [], view: { id: 'checklist' }, submitLabel: 'Done' },
       },
     }),
@@ -93,8 +134,9 @@ function bootProjectPath(bootProject: string) {
 }
 
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
-export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial') {
-  const records = tasks().slice(0, { capture: 3, partial: 0, settle: 5 }[mode])
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide') {
+  const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
+  const records = tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3 }[mode])
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
@@ -110,6 +152,7 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
         unread: ${JSON.stringify(mode === 'partial' ? [bootProject] : [])}, referenceStatuses: {},
         generation: 'fixture', eventSeq: 0, perProjectLimit: 20, truncated: [],
       });
+      if (local === '/github/prs/${pr.number}/facts') return Response.json({ available: true, facts: ${JSON.stringify(facts)} });
       if (!local?.startsWith('/runs/')) return nativeFetch(input, init);
       const [id, ...parts] = local.slice('/runs/'.length).split('/');
       const row = rows.find(row => row.run.id === id);

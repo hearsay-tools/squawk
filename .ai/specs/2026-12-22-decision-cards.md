@@ -87,19 +87,31 @@ brief: z.object({
   (`contract/src/cards.ts:250`). Breaking (`!`): a call valid today is refused.
 - Guidance text gains: "Fill `brief` so the owner can decide in a minute: one-sentence summary, what
   they must judge (or nothing), how you verified it, the risk, open findings. Squawk adds checks,
-  size, areas and reviews; do not repeat them. Put longer reasoning in `context`; it is folded."
+  size, areas and reviews; do not repeat them. Name a finding or a follow-up with
+  its link or `owner/repo#N`. Put longer reasoning in `context`; it is folded."
+- In the brief lines, a web address and `owner/repo#N` are links to the card's forge, behind the
+  cockpit's confirm step. On a phone each is a 44 px touch target. HTML stays text and no image loads.
 
 Live facts, read when the card draws through the forge cache, never sent by the agent:
 
 | Fact | Read | When unavailable |
 | --- | --- | --- |
 | Required and optional checks, failing ones named | The forge checks read that `squawk_wait` kind `pr` uses, for the head | "Checks unavailable" |
-| Size: files, +/−, top 5 areas by changed lines (top-level folder) | PR files API, up to 3 pages of 100 | "Size unavailable"; more files: totals from the PR, areas "from the first 300 files" |
-| Reviews: approvals and changes requested by reviewer | PR reviews API, latest per reviewer | "Reviews unavailable" |
+| Size: files, +/−, top 5 areas by changed lines (first two folder levels, such as `packages/web`) | PR files API, up to 3 pages of 100 | "Size unavailable"; more files: totals from the PR, areas "from the first 300 files" |
+| Reviews: approvals and changes requested by reviewer | GraphQL `latestOpinionatedReviews`, first 100: the latest approval or change request per reviewer | "Reviews unavailable" |
 | Unresolved review threads: count | Review threads GraphQL, up to 3 pages of 100 | "Threads unavailable"; more: "300+ threads, N unresolved in the first 300" |
-| Head SHA and whether it equals `expectedHeadSha` | PR head | — |
+| Head SHA and whether it equals `expectedHeadSha` | PR head | "Head unavailable"; checks too, because they are read for the head |
 
 A forge without these reads shows the brief and the checks only.
+
+- `GET /github/prs/:number/facts` answers all facts. Each fact is read alone, has its own time limit
+  of 20 seconds and says itself when it is not available. Size, reviews and threads come from one
+  optional forge client member, `prOverview`, which starts one read for each; checks from
+  `readChecks`; the head from `readPullRequest`.
+- **Needs you row:** a `merge_pr` row has **Review**, which opens the card, when the brief has a
+  `decide` line or the card has no brief. It has **Merge**, one click, when the brief has no
+  `decide` line and the card still names its original pull request. The row says "Nothing to decide"
+  or "1 decision for you".
 
 ## 2. Attachments
 

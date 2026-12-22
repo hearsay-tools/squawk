@@ -429,8 +429,10 @@ describe('the Needs you tab', () => {
     expect(browser.count(`${header} [data-slot="pill"]`)).toBe(0)
     expect(browser.text(`${header} [data-slot="pr-chip"]`)).toContain('#42')
     expect(browser.count(`${pill(MERGE)} time[data-slot="relative-time"]`)).toBe(1)
-    expect(browser.text(`${VIEW} article[data-role="agent"] [data-slot="ask-context"]`)).toContain('The staging checks passed on the release branch.')
-    expect(browser.count(`${VIEW} [data-slot="card-context"]`)).toBe(0)
+    // Saved before briefs were required: no brief, and the context stands once, folded.
+    expect(browser.count(`${VIEW} [data-slot="pr-brief"]`)).toBe(0)
+    expect(browser.count(`${VIEW} [data-slot="ask-context"]`)).toBe(0)
+    expect(browser.count(`${VIEW} [data-slot="card-context"]:not([open])`)).toBe(1)
     const card = `${VIEW} [data-slot="action-view-card"]`
     expect(browser.text(`${card} [data-slot="card-options"] > summary`)).toContain('Merge target')
     expect(browser.evaluate(`document.querySelector('${card} [data-slot="card-options"]').open`)).toBe(false)

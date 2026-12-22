@@ -484,3 +484,54 @@ export const githubPrChangesDataSchema = z.discriminatedUnion('available', [
   z.object({ sync, available: z.literal(false), reason: z.string() }),
 ]);
 export type GithubPrChangesData = z.infer<typeof githubPrChangesDataSchema>;
+
+const unreadFactSchema = z.object({ available: z.literal(false), reason: z.string() });
+const prCheckCountsSchema = z.object({ passing: z.number(), failing: z.number(), pending: z.number(), skipped: z.number() });
+
+export const githubPrSizeSchema = z.object({
+  files: z.number(),
+  additions: z.number(),
+  deletions: z.number(),
+  /** The areas with the most changed lines, largest first. An area is the first two folder levels. */
+  areas: z.array(z.object({ path: z.string(), lines: z.number() })),
+  /** Set when `areas` counts only the first files of the pull request: how many. */
+  areasFromFirst: z.number().optional(),
+});
+export type GithubPrSize = z.infer<typeof githubPrSizeSchema>;
+
+/** The latest approval or change request of each reviewer. A comment-only review is neither. */
+export const githubPrReviewsSchema = z.object({ approvedBy: z.array(z.string()), changesRequestedBy: z.array(z.string()) });
+export type GithubPrReviews = z.infer<typeof githubPrReviewsSchema>;
+
+/** `unresolved` counts the first `read` of `total` review threads. */
+export const githubPrThreadsSchema = z.object({ total: z.number(), read: z.number(), unresolved: z.number() });
+export type GithubPrThreads = z.infer<typeof githubPrThreadsSchema>;
+
+/**
+ * What Squawk reads about a pull request for a person who decides on it. Each fact is read alone,
+ * so one failed read leaves the others. A fact that the forge cannot read at all is absent.
+ */
+export const githubPrFactsSchema = z.object({
+  number: z.number(),
+  head: z.discriminatedUnion('available', [z.object({ available: z.literal(true), sha: z.string() }), unreadFactSchema]),
+  checks: z.discriminatedUnion('available', [
+    z.object({
+      available: z.literal(true),
+      required: prCheckCountsSchema,
+      optional: prCheckCountsSchema,
+      failing: z.array(z.object({ name: z.string(), required: z.boolean(), url: z.string().optional() })),
+    }),
+    unreadFactSchema,
+  ]).optional(),
+  size: z.discriminatedUnion('available', [githubPrSizeSchema.extend({ available: z.literal(true) }), unreadFactSchema]).optional(),
+  reviews: z.discriminatedUnion('available', [githubPrReviewsSchema.extend({ available: z.literal(true) }), unreadFactSchema]).optional(),
+  threads: z.discriminatedUnion('available', [githubPrThreadsSchema.extend({ available: z.literal(true) }), unreadFactSchema]).optional(),
+});
+export type GithubPrFacts = z.infer<typeof githubPrFactsSchema>;
+
+/** `GET /api/v1/github/prs/:number/facts`. */
+export const githubPrFactsResponseSchema = z.discriminatedUnion('available', [
+  z.object({ sync, available: z.literal(true), facts: githubPrFactsSchema }),
+  z.object({ sync, available: z.literal(false), reason: z.string() }),
+]);
+export type GithubPrFactsResponse = z.infer<typeof githubPrFactsResponseSchema>;

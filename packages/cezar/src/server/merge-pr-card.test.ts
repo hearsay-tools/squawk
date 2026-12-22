@@ -11,7 +11,7 @@ import type { TaskActorRouteEnv } from '../core/session-controller.ts';
 import { CredentialRegistry } from '../core/session-credentials.ts';
 import { OPERATOR_ACTOR, taskActorFromCaller } from '../core/task-actor-policy.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { PullRequestBrief, SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { toSupervisorCardSummary } from '@open-mercato/cezar-contract/cards';
 import type { CardForgeServices, CardProjectForge } from '../core/card-kind-registry.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
@@ -20,7 +20,7 @@ import { CardActionError, CardController } from '../workflows/run/card-controlle
 import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { normalizeMergeState } from '../features/github/github-merge-state.ts';
-import { mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
+import { mergePrCardInputSchema, mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
 import { createTaskActorCardRoutes } from './task-actor-routes.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -29,6 +29,9 @@ const REMOTE = { host: 'github.com', owner: 'hearsay-tools', repo: 'squawk' } as
 const PR_URL = (n: number) => `https://github.com/hearsay-tools/squawk/pull/${n}`;
 const SHA_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const BRIEF: PullRequestBrief = { summary: 'Fixes the widget on small screens.', verified: [{ how: 'Checked in a browser at 360 px' }] };
+/** What every new card needs besides its target. */
+const briefed = (payload: Record<string, unknown>) => ({ brief: BRIEF, expectedHeadSha: SHA_A, ...payload });
 
 function makeMergeState(overrides: Partial<ForgePrMergeState> = {}): ForgePrMergeState {
   return {
@@ -152,18 +155,18 @@ describe('merge_pr operator card kind', () => {
 
     // No forge -> unsupported_forge on create
     currentForge = null;
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'unsupported_forge' });
     expect(store.getRun(run.id)?.cards).toBeUndefined();
 
     // Forge without mergePR -> unsupported_forge on create
     currentForge = makeForge({ mergePR: undefined });
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prUrl: PR_URL(42) } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen))
       .toMatchObject({ ok: false, code: 'unsupported_forge' });
 
     // Supported forge -> creation succeeds and populates card.pr + summary.pr from prNumber; manual PR URL also populates card.pr
     currentForge = makeForge();
-    const created = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen);
+    const created = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen);
     if (!created.ok) throw new Error(created.message);
     expect(created.card.pr).toEqual({ owner: 'hearsay-tools', repo: 'squawk', number: 42 });
     expect(toSupervisorCardSummary(created.card).pr).toEqual({ owner: 'hearsay-tools', repo: 'squawk', number: 42 });
@@ -230,6 +233,47 @@ describe('merge_pr operator card kind', () => {
     }
   });
 
+  it('refuses a new card without a brief or a head, and names a malformed brief field', async () => {
+    const run = store.createRun({ title: 'brief', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    const prMergeState = vi.fn(async () => ({ available: true as const, mergeState: makeMergeState() }));
+    currentForge = makeForge({ prMergeState });
+    const set = (payload: Record<string, unknown>) =>
+      controller.handleAction(run.id, { action: 'set' as const, kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, ...payload } }, gen);
+
+    expect(await set({ expectedHeadSha: SHA_A })).toMatchObject({ ok: false, code: 'brief_required', message: expect.stringContaining('`brief`') });
+    expect(await set({ brief: BRIEF })).toMatchObject({ ok: false, code: 'brief_required', message: expect.stringContaining('`expectedHeadSha`') });
+    expect(await set({ expectedHeadSha: SHA_A, brief: { verified: BRIEF.verified } }))
+      .toMatchObject({ ok: false, code: 'invalid_request', message: expect.stringContaining('brief.summary') });
+    expect(await set({ expectedHeadSha: SHA_A, brief: { ...BRIEF, verified: [] } }))
+      .toMatchObject({ ok: false, code: 'invalid_request', message: expect.stringContaining('brief.verified') });
+    expect(prMergeState).not.toHaveBeenCalled();
+    expect(store.getRun(run.id)?.cards).toBeUndefined();
+
+    const created = await set({ expectedHeadSha: SHA_A, brief: BRIEF });
+    if (!created.ok) throw new Error(created.message);
+    const { view } = mergePrCardKind.describeUi(mergePrCardInputSchema.parse(created.card.payload), { run: { id: run.id, status: RUN_STATUS.running, archived: false }, card: created.card });
+    expect(view).toEqual({
+      id: 'pull-request',
+      props: { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, expectedHeadSha: SHA_A, brief: BRIEF },
+    });
+  });
+
+  it('opens, checks and merges a saved card that has no brief', async () => {
+    const run = store.createRun({ title: 'saved', workflow: 'quick-task', task: 't', steps: [] });
+    const saved: SupervisorCard = {
+      id: UUID(910), kind: 'merge_pr', authority: 'operator', blocking: false, notify: 'while-open', phase: CARD_OPEN,
+      title: 'Merge #42', payload: { prNumber: 42 }, pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 },
+      createdAt: '2026-12-07T10:00:00.000Z', updatedAt: '2026-12-07T10:00:00.000Z', createdByRunId: run.id,
+    };
+    store.updateRun(run.id, { cards: [saved] });
+    const forge: CardForgeServices = { resolveProjectForge: async () => currentForge, getBranchHead: async () => SHA_A, lookupMergedPullRequests: async () => [] };
+    expect(await mergePrCardKind.checkOpen!(saved, { forge })).toEqual({ state: 'ok' });
+    expect(mergePrCardKind.describeUi({ prNumber: 42 }, { run: { id: run.id, status: RUN_STATUS.running, archived: false }, card: saved }).view)
+      .toEqual({ id: 'pull-request', props: { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 } } });
+    expect((await controller.submitCard(run.id, saved.id, {}, OPERATOR_ACTOR)).card.phase).toBe('submitted');
+  });
+
   it('refuses a card for a PR that cannot merge now and names the blocker', async () => {
     const run = store.createRun({ title: 'create-check', workflow: 'quick-task', task: 't', steps: [] });
     store.updateRun(run.id, { branch: 'cez/abc12345' });
@@ -248,18 +292,18 @@ describe('merge_pr operator card kind', () => {
     for (const [, overrides, reason] of cases) {
       currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState(overrides) })) });
       const answer = await controller.handleAction(run.id, {
-        action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_A },
+        action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42, expectedHeadSha: SHA_A }),
       }, gen);
       expect(answer).toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining(reason) });
     }
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ state: 'merged' }) })) });
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'pr_not_mergeable', message: 'PR #42 is already merged.' });
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: false as const, reason: 'GitHub is unreachable' })) });
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('GitHub is unreachable') });
     currentForge = makeForge({ prMergeState: vi.fn(async () => { throw new Error('socket hang up'); }) });
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('socket hang up') });
     expect(store.getRun(run.id)?.cards).toBeUndefined();
   });
@@ -270,7 +314,7 @@ describe('merge_pr operator card kind', () => {
     const gen = activateRun(run);
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState(DRAFT) })) });
     const set = (payload: Record<string, unknown>) => controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_A, ...payload },
+      action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42, ...payload }),
     }, gen);
 
     expect(await set({ markReady: false })).toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining('draft') });
@@ -291,7 +335,7 @@ describe('merge_pr operator card kind', () => {
       prMergeState: vi.fn(async (number: number) => ({ available: true as const, mergeState: makeMergeState({ number, url: PR_URL(number), headRef: 'feature/other', headSha: SHA_B }) })),
       mergePR,
     });
-    const created = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen);
+    const created = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42, expectedHeadSha: SHA_B }) }, gen);
     if (!created.ok) throw new Error(created.message);
     const ui = mergePrCardKind.describeUi({ prNumber: 42 }, { run: { id: run.id, status: RUN_STATUS.running, archived: false, branch: 'cez/abc12345' }, card: created.card });
     expect(ui.fields.find((field) => field.id === 'expectedHeadRef')).toMatchObject({ defaultValue: '', placeholder: 'PR branch' });
@@ -302,7 +346,7 @@ describe('merge_pr operator card kind', () => {
     // The branch read at submit fails, the live read then shows the task's branch with a head the
     // local branch does not have: Merge refuses instead of merging without the local-head pin.
     currentForge = makeForge();
-    const own = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #43', payload: { prNumber: 43 } }, gen);
+    const own = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #43', payload: briefed({ prNumber: 43 }) }, gen);
     if (!own.ok) throw new Error(own.message);
     const ownMerge = vi.fn();
     currentForge = makeForge({
@@ -355,7 +399,7 @@ describe('merge_pr operator card kind', () => {
     const run = store.createRun({ title: 'unconfirmed', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
     currentForge = await forge.resolveProjectForge();
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42 } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('still computing mergeability') });
   });
 
@@ -365,14 +409,14 @@ describe('merge_pr operator card kind', () => {
     const gen = activateRun(run);
     const created = await controller.handleAction(run.id, {
       action: 'set', kind: 'merge_pr', title: 'Merge PR #42',
-      payload: { prUrl: PR_URL(42), branch: 'cez/abc12345', expectedHeadSha: SHA_A, method: 'squash' },
+      payload: briefed({ prUrl: PR_URL(42), branch: 'cez/abc12345', expectedHeadSha: SHA_A, method: 'squash' }),
     }, gen);
     if (!created.ok) throw new Error(created.message);
 
     // 1. Foreign repository refused at create, and at submit when the operator edits the URL to it
     const foreign = await controller.handleAction(run.id, {
       action: 'set', kind: 'merge_pr', title: 'Foreign PR',
-      payload: { prUrl: 'https://github.com/other/repo/pull/7' },
+      payload: briefed({ prUrl: 'https://github.com/other/repo/pull/7' }),
     }, gen);
     expect(foreign).toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining("does not belong to this project's repository") });
     await expect(controller.submitCard(run.id, created.card.id, { prUrl: 'https://github.com/other/repo/pull/7' }, OPERATOR_ACTOR))
@@ -381,11 +425,11 @@ describe('merge_pr operator card kind', () => {
 
     // 2. Branch/head SHA mismatch refused; abbreviated SHA and conflicting selectors rejected; blank SHA defaults to local branch head; uppercase full SHA normalized
     const shortSha = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Short SHA', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.slice(0, 7) },
+      action: 'set', kind: 'merge_pr', title: 'Short SHA', payload: briefed({ prUrl: PR_URL(42), expectedHeadSha: SHA_A.slice(0, 7) }),
     }, gen);
     expect(shortSha).toMatchObject({ ok: false, code: 'invalid_request' });
     const conflict = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Conflict', payload: { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, prUrl: PR_URL(43) },
+      action: 'set', kind: 'merge_pr', title: 'Conflict', payload: briefed({ pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, prUrl: PR_URL(43) }),
     }, gen);
     expect(conflict).toMatchObject({ ok: false, code: 'invalid_request' });
     await expect(controller.submitCard(run.id, created.card.id, { expectedHeadSha: SHA_A.slice(0, 7) }, OPERATOR_ACTOR))
@@ -394,9 +438,13 @@ describe('merge_pr operator card kind', () => {
     await expect(controller.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
     const defaultShaCard = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Local head check', payload: { prUrl: PR_URL(42) },
+      action: 'set', kind: 'merge_pr', title: 'Local head check', payload: briefed({ prUrl: PR_URL(42) }),
     }, gen);
     if (!defaultShaCard.ok) throw new Error(defaultShaCard.message);
+    // A card saved before the head was required names none.
+    store.updateRun(run.id, {
+      cards: store.getRun(run.id)!.cards!.map((card) => (card.id === defaultShaCard.card.id ? { ...card, payload: { prUrl: PR_URL(42) } } : card)),
+    });
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ headSha: SHA_B }) })) });
     await expect(controller.submitCard(run.id, defaultShaCard.card.id, { expectedHeadSha: '' }, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 409, code: 'ownership_mismatch' });
@@ -436,7 +484,7 @@ describe('merge_pr operator card kind', () => {
       .rejects.toMatchObject({ status: 409, code: 'merge_blocked', message: 'A required review is missing.' });
     currentForge = makeForge();
     const optCard = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Allow optional fail', payload: { prUrl: PR_URL(42), expectedHeadSha: SHA_A.toUpperCase() },
+      action: 'set', kind: 'merge_pr', title: 'Allow optional fail', payload: briefed({ prUrl: PR_URL(42), expectedHeadSha: SHA_A.toUpperCase() }),
     }, gen);
     if (!optCard.ok) throw new Error(optCard.message);
     const optMergePR = vi.fn(async (number: number, input: { method: 'squash' | 'merge' | 'rebase' }) => ({
@@ -477,7 +525,7 @@ describe('merge_pr operator card kind', () => {
 
     // 5. A PR merged after the card opened succeeds cleanly without calling mergePR
     currentForge = makeForge();
-    const cAlready = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #43', payload: { prNumber: 43 } }, gen);
+    const cAlready = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #43', payload: briefed({ prNumber: 43 }) }, gen);
     if (!cAlready.ok) throw new Error(cAlready.message);
     const alreadyMergePR = vi.fn();
     currentForge = makeForge({
@@ -566,7 +614,7 @@ describe('merge_pr operator card kind', () => {
     const numGen = activateRun(numRun);
     currentForge = makeForge();
     const createdNum = await controller.handleAction(numRun.id, {
-      action: 'set', kind: 'merge_pr', title: 'Merge numeric', payload: { prNumber: 42 },
+      action: 'set', kind: 'merge_pr', title: 'Merge numeric', payload: briefed({ prNumber: 42 }),
     }, numGen);
     if (!createdNum.ok) throw new Error(createdNum.message);
     let midSubmitCard: SupervisorCard | undefined;
@@ -599,7 +647,7 @@ describe('merge_pr operator card kind', () => {
     const run = store.createRun({ title: 'ambiguous-merge', workflow: 'quick-task', task: 't', steps: [] });
     const gen = activateRun(run);
     const created = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prUrl: PR_URL(42), branch: 'cez/abc12345' },
+      action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prUrl: PR_URL(42), branch: 'cez/abc12345' }),
     }, gen);
     if (!created.ok) throw new Error(created.message);
 
@@ -617,7 +665,7 @@ describe('merge_pr operator card kind', () => {
     // If mergePR fails and reconcile sees open -> throws CardActionError and reverts to open
     currentForge = makeForge();
     const c2 = await controller.handleAction(run.id, {
-      action: 'set', kind: 'merge_pr', title: 'Merge #44', payload: { prUrl: PR_URL(44) },
+      action: 'set', kind: 'merge_pr', title: 'Merge #44', payload: briefed({ prUrl: PR_URL(44) }),
     }, gen);
     if (!c2.ok) throw new Error(c2.message);
     currentForge = makeForge({
@@ -663,14 +711,14 @@ describe('merge_pr operator card kind', () => {
     const raceRun = store.createRun({ title: 'concurrent-set', workflow: 'quick-task', task: 't', steps: [] });
     const raceGen = activateRun(raceRun);
     const [dupA, dupB] = await Promise.all([
-      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge A', payload: { prUrl: PR_URL(42) } }, raceGen),
-      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge B', payload: { prUrl: PR_URL(42) } }, raceGen),
+      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge A', payload: briefed({ prUrl: PR_URL(42) }) }, raceGen),
+      controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', key: 'same', title: 'Merge B', payload: briefed({ prUrl: PR_URL(42) }) }, raceGen),
     ]);
     expect(dupA.ok && dupB.ok).toBe(true);
     expect((store.getRun(raceRun.id)?.cards ?? []).filter((c) => c.phase === CARD_OPEN)).toHaveLength(1);
     const burst = await Promise.all(
       [1, 2, 3, 4, 5, 6].map((i) =>
-        controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', title: `Burst ${i}`, payload: { prUrl: PR_URL(40 + i) } }, raceGen)),
+        controller.handleAction(raceRun.id, { action: 'set', kind: 'merge_pr', title: `Burst ${i}`, payload: briefed({ prUrl: PR_URL(40 + i) }) }, raceGen)),
     );
     expect(burst.filter((r) => r.ok)).toHaveLength(4);
     expect(burst.filter((r) => !r.ok).map((r) => r.code)).toEqual(['cards_full', 'cards_full']);
@@ -681,7 +729,7 @@ describe('merge_pr operator card kind', () => {
     const updateRun = store.createRun({ title: 'update-race', workflow: 'quick-task', task: 't', steps: [] });
     const updateGen = activateRun(updateRun);
     const initCard = await controller.handleAction(updateRun.id, {
-      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 42', payload: { prNumber: 42 },
+      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 42', payload: briefed({ prNumber: 42 }),
     }, updateGen);
     if (!initCard.ok) throw new Error(initCard.message);
     let releaseForge!: () => void;
@@ -701,7 +749,7 @@ describe('merge_pr operator card kind', () => {
     });
     await forgeRead;
     const updated = await controller.handleAction(updateRun.id, {
-      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 99', payload: { prUrl: PR_URL(99) },
+      action: 'set', kind: 'merge_pr', key: 'pr-card', title: 'Merge 99', payload: briefed({ prUrl: PR_URL(99) }),
     }, updateGen);
     expect(updated.ok).toBe(true);
     releaseForge();
@@ -727,7 +775,7 @@ describe('merge_pr operator card kind', () => {
       prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })),
       mergePR, enqueuePR, enableAutoMerge,
     });
-    const c1 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: { prUrl: PR_URL(42) } }, gen);
+    const c1 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen);
     if (!c1.ok) throw new Error(c1.message);
     const r1 = await controller.submitCard(run.id, c1.card.id, {}, OPERATOR_ACTOR);
     expect(enqueuePR).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadSha: SHA_A, expectedHeadRef: 'cez/abc12345', requirePassingChecks: true }));
@@ -743,7 +791,7 @@ describe('merge_pr operator card kind', () => {
       })),
       mergePR, enqueuePR, enableAutoMerge,
     });
-    const c2 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Arm #42', payload: { prUrl: PR_URL(42), requirePassingChecks: false } }, gen);
+    const c2 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Arm #42', payload: briefed({ prUrl: PR_URL(42), requirePassingChecks: false }) }, gen);
     if (!c2.ok) throw new Error(c2.message);
     const r2 = await controller.submitCard(run.id, c2.card.id, { requirePassingChecks: false }, OPERATOR_ACTOR);
     expect(enableAutoMerge).toHaveBeenCalledWith(42, expect.objectContaining({ expectedHeadSha: SHA_A, requirePassingChecks: false }));
@@ -751,10 +799,10 @@ describe('merge_pr operator card kind', () => {
 
     // 3. Forge omitting both enqueuePR and enableAutoMerge on merge-queue repo -> create refused; a card opened earlier gets 409 unsupported_forge and stays open
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })), mergePR });
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Unsupported #42', payload: { prUrl: PR_URL(42) } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Unsupported #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen))
       .toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining('cannot enqueue or enable auto-merge') });
     currentForge = makeForge();
-    const c3 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Unsupported #42', payload: { prUrl: PR_URL(42) } }, gen);
+    const c3 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Unsupported #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen);
     if (!c3.ok) throw new Error(c3.message);
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })), mergePR });
     await expect(controller.submitCard(run.id, c3.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'unsupported_forge' });
@@ -777,7 +825,7 @@ describe('merge_pr operator card kind', () => {
       onQueueStarted();
     }));
     currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true }) })), enqueuePR: slowEnqueue });
-    const c4 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Race #42', payload: { prUrl: PR_URL(42) } }, gen);
+    const c4 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Race #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen);
     if (!c4.ok) throw new Error(c4.message);
     const first = controller.submitCard(run.id, c4.card.id, {}, OPERATOR_ACTOR);
     await queueStarted;
@@ -792,7 +840,7 @@ describe('merge_pr operator card kind', () => {
       prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, canMerge: false, canEnqueue: true, eligibility: 'unknown', blockers: [{ code: 'unknown', message: 'Branch is behind.' }] }) })),
       enqueuePR: behindEnqueue,
     });
-    const c5 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind #42', payload: { prUrl: PR_URL(42) } }, gen);
+    const c5 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen);
     if (!c5.ok) throw new Error(c5.message);
     expect((await controller.submitCard(run.id, c5.card.id, {}, OPERATOR_ACTOR)).card).toMatchObject({ phase: 'submitted', outcomeData: { number: 42, queued: true, queueEntryId: 'MQE_BEHIND' } });
     const failingForge = makeForge({
@@ -800,10 +848,10 @@ describe('merge_pr operator card kind', () => {
       enqueuePR: behindEnqueue,
     });
     currentForge = failingForge;
-    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: { prUrl: PR_URL(42) } }, gen))
+    expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen))
       .toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining('One or more checks are failing.') });
     currentForge = makeForge({ enqueuePR: behindEnqueue });
-    const c6 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: { prUrl: PR_URL(42) } }, gen);
+    const c6 = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Behind fail #42', payload: briefed({ prUrl: PR_URL(42) }) }, gen);
     if (!c6.ok) throw new Error(c6.message);
     currentForge = failingForge;
     await expect(controller.submitCard(run.id, c6.card.id, {}, OPERATOR_ACTOR)).rejects.toMatchObject({ status: 409, code: 'merge_blocked' });
@@ -842,7 +890,7 @@ describe('merge_pr operator card kind', () => {
       .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_A }) })
       .mockResolvedValueOnce({ available: true as const, mergeState: makeMergeState({ requiresMergeQueue: true, headSha: SHA_A, isInMergeQueue: true }) });
     currentForge = makeForge();
-    const c = await controller.handleAction(run2.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: { prUrl: PR_URL(42), branch: 'cez/abc12345', expectedHeadSha: SHA_A } }, gen2);
+    const c = await controller.handleAction(run2.id, { action: 'set', kind: 'merge_pr', title: 'Queue #42', payload: briefed({ prUrl: PR_URL(42), branch: 'cez/abc12345', expectedHeadSha: SHA_A }) }, gen2);
     if (!c.ok) throw new Error(c.message);
     currentForge = makeForge({
       prMergeState,

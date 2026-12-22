@@ -18,6 +18,7 @@ import {
   readyPullRequest,
 } from './github-mutations.ts';
 import { fetchGithubPrDiff } from './github-pr-diff.ts';
+import { fetchGithubPrOverview } from './github-pr-overview.ts';
 import { fetchGithubRefStatus, forgetRefStatus } from './github-ref-status.ts';
 import {
   canonicalRepoRef,
@@ -173,6 +174,7 @@ type GithubProjectClientImplemented =
   | 'openPullRequests'
   | 'prDiff'
   | 'prMergeState'
+  | 'prOverview'
   | 'readyPR'
   | 'mergePR'
   | 'enqueuePR'
@@ -238,6 +240,7 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
       );
       return fetchPrMergeState(repoRoot, ref, number, opts?.refresh);
     },
+    prOverview: (number) => fetchGithubPrOverview(repoRoot, repoRef, number),
     readyPR: (number, input) => readyPullRequest(repoRoot, repoRef, number, input),
 
     mergePR: async (number, input) => {

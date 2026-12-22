@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
@@ -578,6 +578,48 @@ function hasContentBelowTitle({ card, fields }: Pick<CardViewProps<unknown>, 'ca
   return fields.length > 0 || Boolean(card.attachments?.length)
 }
 
+/** The title line and the context above a view. The action view draws both itself, except for a checklist item's. */
+function CardShellHead({ view, cardViewProps, variant, busy, link, actions, drawContext }: {
+  view: CardViewDefinition<unknown>
+  cardViewProps: Omit<CardViewProps<unknown>, 'viewProps'>
+  variant: CardShellVariant
+  busy: boolean
+  link: { href: string; label: string } | undefined
+  /** The buttons, when they stand beside the title. */
+  actions: ReactNode
+  drawContext: boolean
+}) {
+  const { card, values, host } = cardViewProps
+  const context = drawContext ? card.context : undefined
+  if (inActionView(host)) {
+    return (
+      <>
+        {variant === 'checklist' ? <ActionHeader card={card} /> : null}
+        {context ? <div data-slot="card-context"><Markdown breaks sentAt={card.createdAt}>{context}</Markdown></div> : null}
+      </>
+    )
+  }
+  const { pr } = toSupervisorCardSummary(card)
+  return (
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+      <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
+        <CardLeadingGlyph variant={variant} busy={busy} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <CardVariantBadge variant={variant} blocking={card.blocking} />
+            <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
+              {view.cardName?.(card, values) ?? card.title}
+            </h3>
+            {pr ? <CardPullRequestChip title={card.title} pr={pr} /> : <CardLinkPill link={link} />}
+          </div>
+          {context ? <CardContext context={context} sentAt={card.createdAt} /> : null}
+        </div>
+      </div>
+      {actions}
+    </div>
+  )
+}
+
 function DockCardShell({
   view,
   viewProps,
@@ -586,6 +628,7 @@ function DockCardShell({
   variant,
   inFlight,
   link,
+  replacesContentView = false,
 }: {
   view: CardViewDefinition<unknown>
   viewProps: unknown
@@ -594,13 +637,14 @@ function DockCardShell({
   variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   link: { href: string; label: string } | undefined
+  /** This view stands in for a failed one that draws the context itself, so the action view did not draw it. */
+  replacesContentView?: boolean
 }) {
   const [viewReady, setViewReady] = useState(
     () => !cardViewProps.fields.some((field) => field.type === 'engine'),
   )
   const { run, card, fields, values, busy, error, submit, submitLabel, dismiss } = cardViewProps
   const actionView = inActionView(cardViewProps.host)
-  const { pr } = toSupervisorCardSummary(card)
   const serverSubmitting = card.phase === 'submitting'
   const submitting = inFlight === 'submit' || serverSubmitting
   const dismissing = inFlight === 'dismiss'
@@ -609,7 +653,7 @@ function DockCardShell({
   const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
   const ViewOpen = view.Open
-  const actionsBelow = actionView || hasContentBelowTitle(cardViewProps)
+  const actionsBelow = actionView || view.drawsContent || hasContentBelowTitle(cardViewProps)
   const actions = (
     <CardActionButtons
       cardTitle={card.title}
@@ -625,7 +669,6 @@ function DockCardShell({
     />
   )
 
-  const contextSentAt = card.createdAt
   return (
     <CardDockReadyContext.Provider value={setViewReady}>
       <TaskFileScope runId={run.id} projectId={cardViewProps.projectId}>
@@ -633,31 +676,10 @@ function DockCardShell({
         {...cardArticleAttrs(card, view.id, busy)}
         className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
       >
-        {actionView ? variant === 'checklist' && (
-          <>
-            <ActionHeader card={card} />
-            {card.context ? <div data-slot="card-context"><Markdown breaks sentAt={contextSentAt}>{card.context}</Markdown></div> : null}
-          </>
-        ) : (
-          <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-            <div className="flex min-w-[min(12rem,100%)] flex-1 items-start gap-2">
-              <CardLeadingGlyph variant={variant} busy={submitting} />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <CardVariantBadge variant={variant} blocking={card.blocking} />
-                  <h3 className="min-w-0 text-[13px] leading-snug font-medium break-words text-foreground">
-                    {view.cardName?.(card, values) ?? card.title}
-                  </h3>
-                  {pr ? <CardPullRequestChip title={card.title} pr={pr} /> : <CardLinkPill link={link} />}
-                </div>
-                {card.context ? <CardContext context={card.context} sentAt={contextSentAt} /> : null}
-              </div>
-            </div>
-            {actionsBelow ? null : actions}
-          </div>
-        )}
+        <CardShellHead view={view} cardViewProps={cardViewProps} variant={variant} busy={submitting} link={link}
+          actions={actionsBelow ? null : actions} drawContext={!view.drawsContent && (!actionView || replacesContentView || variant === 'checklist')} />
 
-        <CardAttachments attachments={card.attachments} runId={run.id} projectId={cardViewProps.projectId} />
+        {view.drawsContent ? null : <CardAttachments attachments={card.attachments} runId={run.id} projectId={cardViewProps.projectId} />}
         <ViewOpen {...cardViewProps} viewProps={viewProps} />
 
         {actionsBelow ? (
@@ -737,6 +759,7 @@ function SupervisorCardItem({
       variant={variant}
       inFlight={inFlight}
       link={link}
+      replacesContentView={view.drawsContent === true}
     />
   )
 

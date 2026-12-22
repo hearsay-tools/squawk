@@ -10,10 +10,14 @@ import {
   cardFieldSchema,
   cardUiDescriptorSchema,
   cardViewSchema,
+  cardBriefDecisionCount,
   hasCardArchiveBlocker,
   hasOpenCard,
   hasPendingCardDelivery,
   pruneClosedCards,
+  PULL_REQUEST_BRIEF_LIMITS,
+  pullRequestBriefSchema,
+  pullRequestCardViewPropsSchema,
   supervisorCardSummarySchema,
   toSupervisorCardSummary,
   validateCardPolicy,
@@ -146,6 +150,62 @@ describe('Supervisor Cards contract', () => {
     const summary = toRunSummary(makeRunRecord({ cards: [card] }));
     const entry = runIndexEntrySchema.parse({ projectId: 'p1', ...summary });
     expect(entry.openCards?.[0]?.createdAt).toBe(card.createdAt);
+  });
+
+  describe('pull request brief', () => {
+    const brief = { summary: 'Adds a filter.', verified: [{ how: 'Unit tests' }] };
+    const ok = (patch: Record<string, unknown>) => pullRequestBriefSchema.safeParse({ ...brief, ...patch }).success;
+    const lines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index}`);
+
+    it('needs a summary and one check, and keeps every limit', () => {
+      const { summary, line, how, decide, verified, findings, followUps } = PULL_REQUEST_BRIEF_LIMITS;
+      expect(ok({})).toBe(true);
+      expect(ok({ summary: '  ' })).toBe(false);
+      expect(ok({ summary: 'x'.repeat(summary) })).toBe(true);
+      expect(ok({ summary: 'x'.repeat(summary + 1) })).toBe(false);
+      expect(ok({ verified: [] })).toBe(false);
+      expect(ok({ verified: Array.from({ length: verified + 1 }, () => ({ how: 'x' })) })).toBe(false);
+      expect(ok({ verified: [{ how: 'x'.repeat(how + 1) }] })).toBe(false);
+      for (const [field, max] of [['decide', decide], ['findings', findings], ['followUps', followUps]] as const) {
+        expect(ok({ [field]: lines(max) })).toBe(true);
+        expect(ok({ [field]: lines(max + 1) })).toBe(false);
+        expect(ok({ [field]: ['x'.repeat(line + 1)] })).toBe(false);
+      }
+      expect(ok({ breaking: 'x'.repeat(line + 1) })).toBe(false);
+      expect(ok({ risk: { level: 'low', why: 'Small.' } })).toBe(true);
+      expect(ok({ risk: { level: 'none', why: 'Small.' } })).toBe(false);
+      expect(ok({ other: 1 })).toBe(false);
+    });
+
+    it('takes only web links', () => {
+      const href = (value: string) => ok({ verified: [{ how: 'x', href: value }] });
+      expect(href('https://ci.example.com/1')).toBe(true);
+      for (const value of ['javascript:alert(1)', 'data:text/html,x', '/runs/1', 'not a url']) expect(href(value)).toBe(false);
+    });
+
+    it('draws one line per text', () => {
+      expect(pullRequestBriefSchema.parse({ ...brief, summary: ' two\n\n lines ' }).summary).toBe('two lines');
+    });
+
+    it('is optional in the view props, which take a full head only', () => {
+      const pr = { owner: 'o', repo: 'r', number: 1 };
+      expect(pullRequestCardViewPropsSchema.safeParse({ pr }).success).toBe(true);
+      expect(pullRequestCardViewPropsSchema.safeParse({ pr, brief, expectedHeadSha: 'a'.repeat(40) }).success).toBe(true);
+      expect(pullRequestCardViewPropsSchema.safeParse({ pr, expectedHeadSha: 'abc' }).success).toBe(false);
+    });
+
+    it.each([
+      [{ brief }, 0, 'Nothing to decide'],
+      [{ brief: { ...brief, decide: [] } }, 0, 'Nothing to decide'],
+      [{ brief: { ...brief, decide: lines(1) } }, 1, '1 decision for you'],
+      [{ brief: { ...brief, decide: lines(3) } }, 3, '3 decisions for you'],
+      [{}, undefined, 'Ready to merge.'],
+      [{ brief: { summary: 'no checks' } }, undefined, 'Ready to merge.'],
+    ])('counts the decisions of %j', (payload, count, preview) => {
+      const card = makeCard(1, { kind: 'merge_pr', payload, context: 'Ready to merge.' });
+      expect(cardBriefDecisionCount(card)).toBe(count);
+      expect(toSupervisorCardSummary(card).preview).toBe(preview);
+    });
   });
 
   it('reads saved index entries whose card summaries predate createdAt and preview', () => {

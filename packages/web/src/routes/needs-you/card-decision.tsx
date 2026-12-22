@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { ApiRun, CardField, RunEvent, SupervisorCard, UiAskQuestion } from '@open-mercato/cezar-api-client'
-import { cardPullRequestFromRecord, isOpenCardPhase, toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
+import { cardBriefDecisionCount, cardPullRequestFromRecord, isOpenCardPhase, toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { askCardOf, pendingAskOf } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { questionWaits } from '@open-mercato/cezar-api-client/contract/waits'
 import { ApiError, getRunHistoryContext } from '@/api/client'
@@ -25,15 +25,19 @@ export interface CardDecisionProps {
   onStale: () => void
 }
 
-type RowProps = CardDecisionProps & { quick?: boolean | undefined }
+type QuickProps = {
+  /** Opens the row's card, for a card the operator must read before they act. */
+  onReview: () => void
+}
+type RowProps = CardDecisionProps & { quick?: QuickProps | undefined }
 
 export function CardDecision(props: CardDecisionProps) {
   return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} />
 }
 
-export function CardQuickAction(props: CardDecisionProps) {
+export function CardQuickAction({ onReview, ...props }: CardDecisionProps & QuickProps) {
   if (props.cardId === undefined) return null
-  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} quick />
+  return <DecisionRow key={JSON.stringify([props.projectId, props.runId, props.cardId])} {...props} quick={{ onReview }} />
 }
 
 function Stale({ onStale }: Pick<RowProps, 'onStale'>) {
@@ -74,7 +78,7 @@ function DecisionRow(props: RowProps) {
   const card = run.cards?.find(item => item.id === cardId && isOpenCardPhase(item.phase))
   if (!card) return <Stale onStale={onStale} />
   const item = { ...props, run, card, onResolved: settle, onStale: stale }
-  return props.quick ? <QuickSubmit {...item} /> : <OpenCard {...item} />
+  return props.quick ? <QuickAction {...item} {...props.quick} /> : <OpenCard {...item} />
 }
 
 type CardProps = CardDecisionProps & { run: ApiRun; card: SupervisorCard }
@@ -112,6 +116,19 @@ function canQuickSubmit(card: SupervisorCard, fields: CardField[]) {
     if (card.kind === 'merge_pr' && ['prUrl', 'prNumber', 'url', 'number'].includes(field.id)) return unchangedTarget(card, field)
     return !('required' in field && field.required)
   })
+}
+
+/** A merge is one click only when the agent's brief says that nothing needs the operator's judgement. */
+function needsReview(card: SupervisorCard) {
+  return card.kind === 'merge_pr' && cardBriefDecisionCount(card) !== 0
+}
+
+function QuickAction({ onReview, ...props }: CardProps & QuickProps) {
+  const { card } = props
+  if (!needsReview(card)) return <QuickSubmit {...props} />
+  return (
+    <Button type="button" size="sm" variant="outline" data-action="card-review" aria-label={`Review: ${card.title}`} onClick={onReview}>Review</Button>
+  )
 }
 
 function QuickSubmit(props: CardProps) {

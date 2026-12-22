@@ -31,6 +31,7 @@ import {
   getGithubComments,
   getGithubItem,
   getGithubPrChanges,
+  getGithubPrFacts,
   getGithubRefStatus,
   getGithubSearch,
 } from './client'
@@ -334,6 +335,18 @@ export function useGithubPrChanges(number: number | undefined) {
   return useQuery({
     queryKey: queryKeys.githubPrChanges(number ?? 0),
     queryFn: ({ signal }) => getGithubPrChanges(number as number, {}, { signal }),
+    enabled: number !== undefined,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
+    retry: false,
+  })
+}
+
+/** The live facts of a merge card. A read after an invalidation bypasses the server's cache. */
+export function useGithubPrFacts(number: number | undefined, projectId?: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.githubPrFacts(number ?? 0, projectId),
+    queryFn: ({ signal, client, queryKey }) => getGithubPrFacts(number!, { projectId, refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
     enabled: number !== undefined,
     staleTime: 20_000,
     refetchInterval: githubPoll,

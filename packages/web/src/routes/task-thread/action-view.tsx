@@ -101,7 +101,7 @@ function ActionIntro({ tab, ask, hideHeader }: {
   if (tab.kind === 'todo') return null
   if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} hideHeader={hideHeader} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
-  const context = live?.context ?? tab.card.context
+  const context = tab.view.drawsContent ? undefined : live?.context ?? tab.card.context
   return (
     <>
       {hideHeader ? <ActionLinksOnly card={tab.card} /> : <ActionHeader card={tab.card} />}
@@ -110,7 +110,7 @@ function ActionIntro({ tab, ask, hideHeader }: {
   )
 }
 
-/** Scope focus to the form, not the context's copy button, an attachment's control or the jump row. */
+/** Scope focus to the form, not a control of the context, an attachment, the live facts or the jump row. */
 export function firstActionControl(root: Element): HTMLElement | null {
   const container = root.querySelector<HTMLElement>('[data-slot="action-view-card"]') ?? root
   const panel = linkedItem(container) ?? container
@@ -123,7 +123,7 @@ export function firstActionControl(root: Element): HTMLElement | null {
   }
   const controls = panel.querySelectorAll<HTMLElement>('button, input:not([type="hidden"]), textarea, select, summary, [contenteditable="true"]')
   for (const control of controls) {
-    if (!control.matches(':disabled') && !control.closest('[hidden], [inert], [data-slot="card-context"], [data-slot="card-attachments"], [data-slot="action-header"]')) {
+    if (!control.matches(':disabled') && !control.closest('[hidden], [inert], [data-slot="card-context"], [data-slot="card-attachments"], [data-slot="pr-brief"], [data-slot="pr-facts"], [data-slot="action-header"]')) {
       return control
     }
   }

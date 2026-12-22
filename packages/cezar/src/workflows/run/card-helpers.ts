@@ -47,6 +47,13 @@ export class CardActionError extends Error {
   }
 }
 
+/** The first problem of a refused value, with the name of its field. */
+export function firstIssueText(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (!issue) return 'validation failed';
+  return issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message;
+}
+
 const uuidSchema = z.uuid();
 
 export function noticeParentRunId(run: RunRecord): string {

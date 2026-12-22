@@ -150,6 +150,15 @@ describe('forge dispatch through a fake forge', () => {
     expect(await merge.json()).toEqual({ error: 'Forge `fake` cannot merge pull requests.' });
   });
 
+  it('answers the facts of a PR with its head alone when the forge has no other read', async () => {
+    forge.pulls.set(7, { number: 7, state: 'open', headSha: 'a'.repeat(40), headRef: 'cez/a', baseRef: 'main' });
+    const res = await apiRequest(app, '/api/v1/github/prs/7/facts');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ available: true, facts: { number: 7, head: { available: true, sha: 'a'.repeat(40) } } });
+    expect(await (await apiRequest(app, '/api/v1/github/prs/7/facts')).json()).not.toHaveProperty('facts.size');
+    expect((await apiRequest(app, '/api/v1/github/prs/x/facts')).status).toBe(400);
+  });
+
   it('shows task PR state through GET /github/ref-status from readPullRequest, issues unknown', async () => {
     forge.pulls.set(7, { number: 7, state: 'merged', headSha: 'a'.repeat(40), headRef: 'cez/a', baseRef: 'main', mergedAt: '2026-11-28T00:00:00.000Z' });
     forge.pulls.set(8, { number: 8, state: 'open', headSha: 'b'.repeat(40), headRef: 'cez/b', baseRef: 'main' });

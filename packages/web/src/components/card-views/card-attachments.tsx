@@ -14,8 +14,8 @@ import { TaskLink } from '@/routes/task-thread/task-link'
 import { CardViewErrorBoundary } from './error-boundary'
 
 /**
- * A card's typed attachments (`.ai/specs/2026-12-22-decision-cards.md` §2). The dock draws this one
- * component under every card view, so no view draws attachments itself. Text from the agent stays
+ * A card's typed attachments (`.ai/specs/2026-12-22-decision-cards.md` §2). Every surface draws them
+ * with this one component: the dock, or a view that places them itself (`drawsContent`, `own`). Text from the agent stays
  * text: table and checklist cells are plain, Markdown shows HTML tags as typed and loads no image,
  * and an `image` comes only from the cockpit's own artifact route.
  */

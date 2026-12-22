@@ -19,7 +19,7 @@ It extends [Supervisor Card Views](2026-12-09-supervisor-card-views.md), where t
 - **Working and Finished pages.** The owner's direction is three pages that match the sidebar groups (Needs you, Working, Finished) in place of Tasks and Activity. Only the first page is in this spec. The other two need their own design round after this work is in use.
 - **Which rows the sidebar shows.** The preferred rule is recorded in D8. The sidebar task list does not change in this spec.
 - **Settled cards.** The run keeps the last 16 closed cards with their outcome (`CARD_CLOSED_RETENTION_LIMIT`). No view shows them, and this spec adds none.
-- **New card kinds or views.** A `merge_pr` card keeps the generic field grid.
+- **New card kinds or views.** The `pull-request` view of a `merge_pr` card belongs to [Decision Cards](2026-12-22-decision-cards.md) §1.
 - **Machine names.** The `needs-you` webhook state, `hsq task wait --for attention` and the attention rungs keep their names and rules.
 - **Settling several decisions in one step.** No multi-select and no bulk merge.
 
@@ -64,7 +64,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 
 - **One scroller.** The context comes first and the card follows it, in one scroll area. No part is pinned. This is the phone rule of today, used at every width.
 - **Header line:** the card's full title, a `ReferenceChip` when the card has a pull request, a `RelativeTime` for its age, and the words "does not block the task" for a non-blocking card. The `Required` chip marks a blocking card. The selected tab names the kind, so the line carries no kind `Pill`.
-- **Context:** the context of every card, of every kind, is drawn with `AskContext`, the agent response frame with its time and copy actions. The view draws no bare Markdown for a context.
+- **Context:** the context of every card, except in the `pull-request` view, which folds it under **Details**, is drawn with `AskContext`, the agent response frame with its time and copy actions. The view draws no bare Markdown for a context.
 - **Body:** the card's own view from the card view registry (`question`, `task-launch`, `checklist`, the field grid). The view gets the props it gets in the dock.
 - **Arrival:** when the context and the card do not fit, the view opens at the top of the context and shows one row at the bottom edge, "Go to the answer", that scrolls to the card. The row goes away while the card's first control is in view. This is the folded row of `AskCard` today, used for every kind.
 - **A pending question without a card** (a run saved before `hearsay-tools/squawk#5114`, or a run whose card slots were full) is drawn in the same view from the ask, as the dock does today.
@@ -89,7 +89,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
   - one for the task's state when the state itself asks for the user: a permission, a review, a failure, or a reply to an agent that stopped. This row shows beside the card rows of the task. It is left out only when a card is that decision (see "Rows of one task").
 - **Order:** groups by today's five tiers (`task-groups.ts:67`), then oldest first. Rows in a group in dock order.
 - **One open row.** A click opens the row in place: the action view for a card, `ReviewPanel` for review, the failure body for a failed task, the reply body for a stopped agent, and `PermissionCard` for a permission. The first row is open on arrival at 768 px and wider; none is open on a phone.
-- **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has its submit button on the closed row. A row whose card has required fields has **Open** instead.
+- **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has **Merge** on the closed row when its brief leaves nothing to decide, else **Review**, which opens the card. A row whose card has required fields has **Open** instead.
 - **After a settle** the next row in page order opens, wrapping to the first remaining row. A row that closes another way does not move the open row.
 - **Staying on the page:** no control in the settle path changes the route. The page keeps its scroll position while rows close.
 - **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. Required includes blocking cards, questions, permissions, reviews and replies, not optional cards or failures. The filter is in the URL (`?kind=`).

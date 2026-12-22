@@ -10,6 +10,7 @@ import type {
   githubDataSchema,
   githubMergeResponseSchema,
   githubPrChangesDataSchema,
+  githubPrFactsResponseSchema,
   githubPrMergeStateResponseSchema,
   githubRefStatusDataSchema,
 } from '@open-mercato/cezar-contract';
@@ -75,6 +76,10 @@ describe('src/contract github + repo schemas match the routes exactly', () => {
     (typeof client.api.v1.github.prs)[':number']['merge-state']['$get'],
     200
   >;
+  type GithubPrFacts200 = InferResponseType<
+    (typeof client.api.v1.github.prs)[':number']['facts']['$get'],
+    200
+  >;
   type GithubMerge200 = InferResponseType<
     (typeof client.api.v1.github.prs)[':number']['merge']['$post'],
     200
@@ -137,6 +142,7 @@ describe('src/contract github + repo schemas match the routes exactly', () => {
     Assert<Exact<z.infer<typeof githubSearchDataSchema>, GithubSearch200>>,
     Assert<Exact<z.infer<typeof githubRefStatusDataSchema>, GithubRefStatus200>>,
     Assert<Exact<z.infer<typeof githubPrMergeStateResponseSchema>, GithubMergeState200>>,
+    Assert<Exact<z.infer<typeof githubPrFactsResponseSchema>, GithubPrFacts200>>,
     Assert<Exact<z.infer<typeof githubMergeResponseSchema>, GithubMerge200>>,
     Assert<Exact<z.infer<typeof githubPrChangesDataSchema>, GithubPrChanges200>>,
     Assert<Exact<z.infer<typeof repoResponseSchema>, Repo200>>,

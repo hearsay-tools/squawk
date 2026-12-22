@@ -9,6 +9,7 @@ import {
   githubDataSchema,
   githubItemResponseSchema,
   githubPrChangesDataSchema,
+  githubPrFactsResponseSchema,
   githubPrMergeStateResponseSchema,
   githubRefStatusDataSchema,
   githubSearchDataSchema,
@@ -42,6 +43,7 @@ describe('forge read contracts', () => {
     ['references', githubRefStatusDataSchema, { available: true, prs: {}, issues: {}, recheckAfterMs: null }],
     ['preview', githubPrMergeStateResponseSchema, unavailable],
     ['changes', githubPrChangesDataSchema, unavailable],
+    ['facts', githubPrFactsResponseSchema, unavailable],
   ] as const)('%s accepts legacy payloads and keeps sync fields', (_, schema, data) => {
     expect(schema.parse(data)).toEqual(data)
     for (const sync of [
