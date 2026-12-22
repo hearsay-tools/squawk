@@ -1,4 +1,11 @@
-/** The browser API. Keep UI implementation dependencies private. The source kit must satisfy this surface. */
+/**
+ * The browser API. Keep UI implementation dependencies private. The source kit must satisfy this surface.
+ *
+ * In the cockpit, the page supplies every library. To typecheck and test a plugin, its author installs
+ * `react`, `react-dom`, `react-router`, `@tanstack/react-query` and, for the test kit,
+ * `@testing-library/react`, in the versions the cockpit is built with. Squawk declares none of them,
+ * so npm does not check the versions.
+ */
 import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react'
 import type { LinkProps, NavigateFunction } from 'react-router'
 import type { ConfigResponse, RunnerModelCatalogResponse } from '@hearsay-tools/squawk/plugin/contract/workspace'
