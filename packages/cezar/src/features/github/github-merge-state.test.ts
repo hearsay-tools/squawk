@@ -325,4 +325,20 @@ describe('normalizeMergeState', () => {
     const unknownQueue = normalizeMergeState(readyPr, allMethodsPolicy, { ...queueRules, queueStateUnknown: true });
     expect(unknownQueue).toMatchObject({ requiresMergeQueue: true, queueStateUnknown: true });
   });
+
+  it.each([
+    ['nothing else blocks', {}, { eligibility: 'ready', blockers: [], canMerge: true }],
+    ['GitHub reports DRAFT', { mergeStateStatus: 'DRAFT' }, { eligibility: 'ready', blockers: [], canMerge: true }],
+    ['a check fails', { statusCheckRollup: [failingCheck] }, { eligibility: 'blocked', blockers: [{ code: 'checks-failing', message: 'Failing checks: test.' }], canMerge: false }],
+    ['it conflicts', { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, { eligibility: 'blocked', blockers: [{ code: 'conflicts', message: 'Conflicts must be resolved before merging.' }], canMerge: false }],
+    ['a review is missing', { reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' }, { eligibility: 'blocked', blockers: [{ code: 'reviews', message: 'A required review is missing.' }], canMerge: false }],
+  ])('a draft stays blocked and tells what is left once ready: %s', (_name, overrides, whenReady) => {
+    const state = normalizeMergeState({ ...readyPr, isDraft: true, ...overrides }, allMethodsPolicy, readableRules);
+    expect(state).toMatchObject({ canMerge: false, blockers: [{ code: 'draft' }], whenReady });
+  });
+
+  it('reports whenReady for an open draft only', () => {
+    expect(normalizeMergeState(readyPr, allMethodsPolicy, readableRules)).not.toHaveProperty('whenReady');
+    expect(normalizeMergeState({ ...readyPr, isDraft: true, state: 'CLOSED' }, allMethodsPolicy, readableRules)).not.toHaveProperty('whenReady');
+  });
 });

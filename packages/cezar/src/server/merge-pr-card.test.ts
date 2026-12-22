@@ -56,6 +56,15 @@ function makeMergeState(overrides: Partial<ForgePrMergeState> = {}): ForgePrMerg
   };
 }
 
+/** A draft that only its draft state blocks. */
+const DRAFT = {
+  isDraft: true,
+  canMerge: false,
+  eligibility: 'blocked',
+  blockers: [{ code: 'draft', message: 'Mark the pull request ready for review before merging.' }],
+  whenReady: { canMerge: true, eligibility: 'ready', blockers: [] },
+} satisfies Partial<ForgePrMergeState>;
+
 type ForgeClientOverrides = {
   prMergeState?: ForgeProjectClient['prMergeState'] | undefined;
   readyPR?: ForgeProjectClient['readyPR'] | undefined;
@@ -273,7 +282,9 @@ describe('merge_pr operator card kind', () => {
       ['pending check', { checks: [{ name: 'ci', state: 'pending', required: true }] }, 'Waiting for all CI checks'],
       ['failing check', { checks: [{ name: 'ci', state: 'failing', required: true }] }, 'Waiting for all CI checks'],
       ['conflict', { mergeable: 'conflicting', canMerge: false, eligibility: 'blocked', blockers: [{ code: 'conflicts', message: 'The PR has merge conflicts.' }] }, 'merge conflicts'],
-      ['draft', { isDraft: true }, 'draft'],
+      ['draft without a ready verdict', { isDraft: true }, 'draft'],
+      ['draft with a conflict', { ...DRAFT, whenReady: { canMerge: false, eligibility: 'blocked', blockers: [{ code: 'conflicts', message: 'The PR has merge conflicts.' }] } }, 'merge conflicts'],
+      ['draft with a pending check', { ...DRAFT, checks: [{ name: 'ci', state: 'pending', required: true }] }, 'Waiting for all CI checks'],
       ['other head', { headSha: SHA_B }, 'differs from'],
       ['closed', { state: 'closed' }, 'is closed'],
       ['already queued', { isInMergeQueue: true }, 'merge queue'],
@@ -295,6 +306,22 @@ describe('merge_pr operator card kind', () => {
     expect(await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42 }) }, gen))
       .toMatchObject({ ok: false, code: 'unavailable', message: expect.stringContaining('socket hang up') });
     expect(store.getRun(run.id)?.cards).toBeUndefined();
+  });
+
+  it('opens a card for a draft that is otherwise ready, keeps it on re-check, and refuses it with markReady off', async () => {
+    const run = store.createRun({ title: 'draft-card', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(run.id, { branch: 'cez/abc12345' });
+    const gen = activateRun(run);
+    currentForge = makeForge({ prMergeState: vi.fn(async () => ({ available: true as const, mergeState: makeMergeState(DRAFT) })) });
+    const set = (payload: Record<string, unknown>) => controller.handleAction(run.id, {
+      action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: briefed({ prNumber: 42, ...payload }),
+    }, gen);
+
+    expect(await set({ markReady: false })).toMatchObject({ ok: false, code: 'pr_not_mergeable', message: expect.stringContaining('draft') });
+    expect(await set({})).toMatchObject({ ok: true });
+    const card = store.getRun(run.id)!.cards![0]!;
+    const forge: CardForgeServices = { resolveProjectForge: async () => currentForge, getBranchHead: async () => SHA_A, lookupMergedPullRequests: async () => [] };
+    expect(await mergePrCardKind.checkOpen!(card, { forge })).toEqual({ state: 'ok' });
   });
 
   it('opens a card without branch for a PR on another branch and merges with the PR branch', async () => {

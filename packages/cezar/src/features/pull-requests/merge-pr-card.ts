@@ -790,6 +790,12 @@ type MergeReadiness =
   | { readonly state: 'merged' }
   | { readonly state: 'unknown'; readonly reason: string };
 
+/** The state Merge acts on: with "Mark draft ready" on, a draft counts as the ready PR it becomes. */
+function stateAtMerge(state: ForgePrMergeState, input: MergePrCardInput): ForgePrMergeState {
+  if (!state.isDraft || !state.whenReady || input.markReady === false) return state;
+  return { ...state, isDraft: false, ...state.whenReady };
+}
+
 function blockedOnLiveState(state: ForgePrMergeState, input: MergePrCardInput, resolved: ResolvedMergeDriver): string | undefined {
   if (state.state !== 'open') return `PR #${state.number} is closed.`;
   if (isMergeInFlight(state)) return mergeInFlightMessage(state);
@@ -814,7 +820,7 @@ async function readMergeReadiness(
     return { state: 'unknown', reason: error instanceof Error ? error.message : String(error) };
   }
   if (!read.available) return { state: 'unknown', reason: read.reason };
-  const state = read.mergeState;
+  const state = stateAtMerge(read.mergeState, input);
   const expected = { expectedHeadRef: payloadHeadRef(input), expectedHeadSha: optionalSha(input.expectedHeadSha) };
   if (!prMatchesExpectedTarget(state, pr, resolved.repository, expected)) {
     return { state: 'blocked', reason: 'The PR repository, branch, or head SHA differs from the card\'s expected target.' };

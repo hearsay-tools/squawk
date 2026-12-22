@@ -384,8 +384,25 @@ export const githubPrCheckSchema = z.object({
 });
 export type GithubPrCheck = z.infer<typeof githubPrCheckSchema>;
 
+const mergeBlockersSchema = z.array(z.object({ code: z.string(), message: z.string() }));
+
+/** The part of the merge state that says whether the PR can merge. */
+const mergeVerdictSchema = z.object({
+  eligibility: z.enum(['ready', 'blocked', 'pending', 'unauthorized', 'terminal', 'unknown']),
+  blockers: mergeBlockersSchema,
+  /** What still blocks the merge when optional checks are ignored; set only while that pass is not ready. */
+  blockersWithoutOptionalChecks: mergeBlockersSchema.optional(),
+  canMerge: z.boolean(),
+  /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */
+  canMergeWithoutOptionalChecks: z.boolean().optional(),
+  /** True when the pull request is eligible to enter the merge queue (allows BEHIND and BLOCKED on queue-protected branches). */
+  canEnqueue: z.boolean().optional(),
+  /** True when only non-required checks block `canEnqueue` on a queue-protected branch. */
+  canEnqueueWithoutOptionalChecks: z.boolean().optional(),
+});
+
 /** Everything the merge panel needs about one PR. */
-export const githubPrMergeStateSchema = z.object({
+export const githubPrMergeStateSchema = mergeVerdictSchema.extend({
   number: z.number(),
   title: z.string(),
   url: z.string(),
@@ -399,18 +416,9 @@ export const githubPrMergeStateSchema = z.object({
   checks: z.array(githubPrCheckSchema),
   methods: z.array(githubMergeMethodSchema),
   defaultMethod: githubMergeMethodSchema.nullable(),
-  eligibility: z.enum(['ready', 'blocked', 'pending', 'unauthorized', 'terminal', 'unknown']),
-  blockers: z.array(z.object({ code: z.string(), message: z.string() })),
-  /** What still blocks the merge when optional checks are ignored; set only while that pass is not ready. */
-  blockersWithoutOptionalChecks: z.array(z.object({ code: z.string(), message: z.string() })).optional(),
-  canMerge: z.boolean(),
   canOverride: z.boolean(),
-  /** True when only non-required checks block `canMerge` (every required check and branch rule passes). */
-  canMergeWithoutOptionalChecks: z.boolean().optional(),
-  /** True when the pull request is eligible to enter the merge queue (allows BEHIND and BLOCKED on queue-protected branches). */
-  canEnqueue: z.boolean().optional(),
-  /** True when only non-required checks block `canEnqueue` on a queue-protected branch. */
-  canEnqueueWithoutOptionalChecks: z.boolean().optional(),
+  /** An open draft only: the verdict once the draft is marked ready. */
+  whenReady: mergeVerdictSchema.optional(),
   /** True when the base branch rules require landing through a merge queue. */
   requiresMergeQueue: z.boolean().optional(),
   /** True when the pull request is currently queued in the merge queue. */

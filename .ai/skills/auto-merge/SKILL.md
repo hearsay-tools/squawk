@@ -73,8 +73,7 @@ when the owner can merge.
 
 The card checks the PR itself. `squawk_action` refuses it with
 `pr_not_mergeable` and the reason while a check on the head is pending or
-failing (optional checks included), while the PR is a draft, or while it has a
-conflict. A cancelled run counts as failing unless a newer run of the same
+failing (optional checks included), or while it has a conflict. A cancelled run counts as failing unless a newer run of the same
 workflow replaced it. When the only checks that do not pass are optional and
 you read each one and it does not matter, add `"requirePassingChecks": false`
 to the payload and name those checks in `brief.findings`: the card then follows the
@@ -139,8 +138,8 @@ again when both items above hold for the new head.
 
 The same card applies wherever this skill or
 [`references/follow.md`](references/follow.md) hands a ready PR to the owner: a
-PR without the label and a PR that left auto-merge. A draft that the owner must
-promote gets a `manual` card instead: the owner cannot merge it yet.
+PR without the label and a PR that left auto-merge. A draft that is otherwise ready gets
+it too: Merge marks the draft ready first.
 
 ## Arm it only after the review
 
