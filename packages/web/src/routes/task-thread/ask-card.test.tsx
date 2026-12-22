@@ -11,7 +11,7 @@ import { openHumanWait, openQuestionWait } from '@/test/run-summary-fixture'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard, AskContext } from './ask-card'
 import type { ThreadAsk } from './thread-state'
-import type { ApiRun, ProviderStatusResponse, StepState } from '@open-mercato/cezar-api-client'
+import type { ApiRun, ProviderStatusResponse, StepState, SupervisorCard } from '@open-mercato/cezar-api-client'
 
 const mutateAsync = vi.fn().mockResolvedValue({})
 const continueAsync = vi.fn().mockResolvedValue({})
@@ -1016,6 +1016,8 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
 })
 
 // hearsay-tools/squawk#4713: a supervised task's transcript inside its supervisor's Activity tab.
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
+
 describe('AskCard — read only', () => {
   const parentId = '11111111-2222-4333-8444-555555555555'
   const readOnly = (ask: ThreadAsk, extra: { surface?: 'transcript' | 'question' } = {}) => render(withRunners(
@@ -1057,6 +1059,16 @@ describe('AskCard — read only', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0)
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('names the attachments that the task\'s own page shows', () => {
+    const run = { ...activeRun, cards: [{
+      id: 'card-1', kind: 'question', authority: 'supervisor', blocking: true, notify: 'while-open', phase: CARD_OPEN, title: 'Library',
+      payload: { askRequestId: singleAsk.id }, attachments: [{ type: 'markdown', text: 'Note' }],
+      createdAt: activeRun.createdAt, updatedAt: activeRun.createdAt, createdByRunId: 'r1',
+    }] } satisfies ApiRun
+    render(withRunners(<MemoryRouter><AskCard ask={singleAsk} run={run} readOnly /></MemoryRouter>))
+    expect(document.querySelector('[data-slot="ask-read-only-hint"]')?.textContent).toBe('See its 1 attachment and answer it on the task\'s own page.')
   })
 
   it('an open question with no options says it is answered in words', () => {

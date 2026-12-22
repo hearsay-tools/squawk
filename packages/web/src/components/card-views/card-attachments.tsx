@@ -121,11 +121,11 @@ function ArtifactAttachment({ artifact, label, projectId }: { artifact: CardArti
 }
 
 function TableAttachment({ columns, rows }: { columns: readonly string[]; rows: readonly (readonly string[])[] }) {
-  const cell = 'min-w-24 max-w-72 px-2.5 py-1.5 text-start align-top wrap-break-word whitespace-pre-wrap'
+  const cell = 'min-w-24 max-w-72 max-md:max-w-48 px-2.5 py-1.5 text-start align-top wrap-break-word whitespace-pre-wrap'
   return (
     // Focusable: a wide table scrolls sideways inside the card, also from the keyboard.
     <div role="region" aria-label="Table" tabIndex={0} className="max-w-full overflow-x-auto rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-link-foreground">
-      <table className="w-full border-collapse text-xs">
+      <table className="min-w-full border-collapse text-xs max-md:w-max">
         <thead className="bg-muted">
           <tr>{columns.map((column, index) => <th key={index} scope="col" className={cn(cell, 'font-semibold')}>{column}</th>)}</tr>
         </thead>

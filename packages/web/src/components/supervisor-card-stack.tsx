@@ -651,8 +651,8 @@ function DockCardShell({
           </div>
         )}
 
-        <ViewOpen {...cardViewProps} viewProps={viewProps} />
         <CardAttachments attachments={card.attachments} runId={run.id} projectId={cardViewProps.projectId} />
+        <ViewOpen {...cardViewProps} viewProps={viewProps} />
 
         {actionView || fields.length > 0 ? (
           <div
@@ -743,17 +743,6 @@ function SupervisorCardItem({
       className={cn('min-w-0', surface === 'drawer' && 'flex min-h-0 flex-1 flex-col')}
     >
       <ViewOpen {...baseViewProps} viewProps={viewProps} />
-      <CardAttachments
-        attachments={card.attachments}
-        runId={run.id}
-        projectId={projectId}
-        className={cn(
-          'mt-3',
-          // Session and the drawer pin this card: its attachments scroll in their own box, so they
-          // never push the answer or the transcript off the screen.
-          !inActionView(host) && 'mt-1.5 max-h-[min(30dvh,18rem)] shrink-0 overflow-y-auto rounded-xl border border-border bg-card px-3 py-2.5',
-        )}
-      />
     </article>
   ) : (
     <DockCardShell

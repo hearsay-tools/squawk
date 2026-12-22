@@ -53,6 +53,8 @@ export interface CardViewDefinition<P = unknown> {
   id: string
   propsSchema: CardViewPropsSchema<P>
   group?: 'todo'
+  /** `dock`: the dock draws the card's context and attachments above the view. `own`: the view draws
+   *  its attachments, or links to them. Every view shows them before its controls. */
   frame: 'dock' | 'own'
   /** Return false when required host data is missing so `cardViewFor` falls back to `fields`. */
   canRender?: ((card: SupervisorCard, host: CardViewHost | undefined) => boolean) | undefined

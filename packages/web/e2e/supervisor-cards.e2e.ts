@@ -86,13 +86,13 @@ const ASK_VIEW_QUESTIONS = [
 ]
 const ASK_VIEW_CONTEXT = 'Staging soak passed with zero regressions. Pick the release target and verification suites.'
 
-function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: string): number {
+function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: string, ask: { context: string; questions: unknown[] } = { context: ASK_VIEW_CONTEXT, questions: ASK_VIEW_QUESTIONS }): number {
   const baseMs = Date.now() - 120_000
   const events: Array<Record<string, unknown>> = [
     { type: 'step-start', stepId: 'task', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
     { type: 'session.started', sessionId: `sess-${runId}`, backend: 'claude', stepId: 'task' },
     { type: 'turn.started', turnId: 'turn_1', stepId: 'task' },
-    { type: 'ask.requested', stepId: 'task', requestId, context: ASK_VIEW_CONTEXT, questions: ASK_VIEW_QUESTIONS },
+    { type: 'ask.requested', stepId: 'task', requestId, ...ask },
   ]
   const ndjson = events
     .map((event, index) => JSON.stringify({ ...event, seq: index + 1, ts: new Date(baseMs + index * 100).toISOString(), runId }))
@@ -298,14 +298,20 @@ function attachedRun(dataRoot: string): Partial<RunRecord> & { id: string } {
     { type: 'markdown', text: 'The split keeps **every link** except one.\n\n- `/overview` opens the first part\n- <b>HTML</b> stays text, ![chart](https://images.example.com/chart.png) does not load' },
     { type: 'artifact', artifact: publish('report.html', '<!doctype html><title>Load times</title><h1>Load times</h1>'), label: 'Load time report' },
   ]
+  const askRequestId = `ask-${attached.run}`
+  const ask = {
+    context: 'The overview page loads slowly. The table compares both options.',
+    questions: [{ header: 'Split', question: 'Split the overview page in two?', options: [{ label: 'Split it', description: 'Faster page' }, { label: 'Keep it', description: 'No change' }] }],
+  }
+  const askSeq = seedAskQuestionTranscript(dataRoot, attached.run, askRequestId, ask)
   return mkRun(attached.run, 'Split the overview page', {
     archived: true,
     status: RUN_STATUS.waiting,
     finishedAt: undefined,
     cards: [
       mkCard(attached.question, attached.run, {
-        kind: 'question', blocking: true, title: 'Split', context: 'The overview page loads slowly. The table compares both options.', attachments,
-        payload: { questions: [{ header: 'Split', question: 'Split the overview page in two?', options: [{ label: 'Split it', description: 'Faster page' }, { label: 'Keep it', description: 'No change' }] }] },
+        kind: 'question', blocking: true, title: 'Split', context: ask.context, attachments,
+        payload: { questions: ask.questions, askSeq, askRequestId },
       }),
       mkCard(attached.manual, attached.run, { title: 'Look at the new overview page', context: 'Check the page before it ships.', attachments }),
       mkCard(attached.gone, attached.run, {
@@ -937,7 +943,28 @@ describe('Supervisor Cards S1b', () => {
       const tab = `[data-slot="card-dock-tab"][data-tab-id="${name === 'question' ? id : '__todo__'}"]`
       settleVisual(browser, tab, { idle: true })
       if (browser.evaluate(`document.querySelector('${tab}').getAttribute('aria-selected')`) !== 'true') browser.click(tab)
-      const card = `[data-card-id="${id}"]`
+      const card = `[data-card-id="${id}"]${name === 'question' ? '[data-card-view="question"]' : ''}`
+      if (name === 'question') {
+        // Session's dock is short: its link names the attachments and opens them in Needs you.
+        const link = `${card} [data-slot="ask-show-context"]`
+        settleVisual(browser, link)
+        expect(browser.text(link)).toBe(size === 'mobile' ? 'Context + 5' : 'Show context and 5 attachments')
+        expect(browser.count(`${card} [data-slot="card-attachments"]`)).toBe(0)
+        // Both named options are whole and on top. A phone scrolls to "Other", with or without attachments.
+        expect(waitForSettledSample(browser, `[...document.querySelectorAll('${card} [data-slot="ask-options"] button')].slice(0, 2).map(option => {
+          const box = option.getBoundingClientRect();
+          return [box.top + 2, box.bottom - 2].every(y => option.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+        })`)).toEqual([true, true])
+        for (const theme of ['dark', 'light'] as const) snap(`attachments-question-session-${size}-${theme}`, card, theme)
+        browser.click(link)
+        settleVisual(browser, `[data-route="task-needs-you"] ${card} [data-slot="card-attachments"]`, { idle: true })
+        for (const theme of ['dark', 'light'] as const) snap(`attachments-question-${size}-top-${theme}`, card, theme)
+        // The attachments push the answer down; the bar brings it back and focuses it.
+        browser.click('[data-slot="action-view-jump"]')
+        browser.waitForFunction(`document.activeElement?.closest('${card} [data-slot="ask-question"]') !== null && document.querySelector('[data-slot="action-view-jump"]').inert`)
+        expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Split it')
+      }
+      browser.evaluate(`document.querySelector('${card} [data-type="image"]').scrollIntoView({ block: 'start' })`)
       browser.waitForFunction(`document.querySelector('${card} [data-type="image"] img')?.naturalWidth === 640`)
       const drawn = waitForSettledSample(browser, `(() => {
         const card = document.querySelector('${card}');

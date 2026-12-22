@@ -13,6 +13,7 @@ import { firstActionControl } from '@/routes/task-thread/action-view'
 import { installApiRoutes, jsonResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { seedRunners } from '@/test/runners.testkit'
 import { registeredCardViewIds } from './registry'
+import type { CardViewHost } from './types'
 
 const RUN = '00000000-0000-4000-8000-0000000000a1'
 const WORKER = '00000000-0000-4000-8000-0000000000a2'
@@ -48,14 +49,18 @@ let api: InstalledApiRoutes
 /** What the artifact metadata route answers: found, deleted, or a server that fails. */
 let artifactStatus = 200
 
-function draw(subject: SupervisorCard, ui: CardUiDescriptor, surface: 'thread' | 'drawer' = 'thread') {
+/** `session` is the dock above the composer, `needs-you` the task's tab, `page` one decision on the
+ *  project or workspace Needs you page. */
+function draw(subject: SupervisorCard, ui: CardUiDescriptor, place: 'session' | 'needs-you' | 'page' | 'drawer' = 'session') {
+  const host: CardViewHost = place === 'needs-you' ? { needsYou: { key: 'k', cardId: subject.id, clear: () => {} } }
+    : place === 'page' ? { inlineDecision: true } : {}
   const run: ApiRun = {
     id: RUN, title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting,
     createdAt: '2026-12-22T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [], cards: [subject], cardUis: { [subject.id]: ui },
   }
   return render(
     <QueryClientProvider client={seedRunners(createQueryClient())}>
-      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" surface={surface} /></MemoryRouter>
+      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" surface={place === 'drawer' ? 'drawer' : 'thread'} host={host} /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -80,16 +85,18 @@ afterEach(() => {
   resetCardDockMemoryForTests()
   vi.restoreAllMocks()
   api.restore()
+  vi.unstubAllGlobals()
 })
 
 describe('card attachments', () => {
   it.each([
-    ['a manual card', card({ attachments: every }), manualUi, 'thread'],
-    ['a manual card in the drawer', card({ attachments: every }), manualUi, 'drawer'],
-    ['a question card', question({ attachments: every }), questionUi, 'thread'],
+    ['a manual card in Session', card({ attachments: every }), manualUi, 'session'],
+    ['a manual card in Needs you', card({ attachments: every }), manualUi, 'needs-you'],
+    ['a question card in Needs you', question({ attachments: every }), questionUi, 'needs-you'],
+    ['a question card on the Needs you page', question({ attachments: every }), questionUi, 'page'],
     ['a question card in the drawer', question({ attachments: every }), questionUi, 'drawer'],
-  ] as const)('draws the five types on %s', async (_name, subject, ui, surface) => {
-    const { container } = draw(subject, ui, surface)
+  ] as const)('draws the five types on %s', async (_name, subject, ui, place) => {
+    const { container } = draw(subject, ui, place)
     expect(items(container)).toEqual(['image', 'table', 'checklist', 'markdown', 'artifact'])
     const shot = await screen.findByRole('img', { name: 'Before the change' })
     expect(shot.getAttribute('src')).toBe(`/api/v1/p/acme/runs/${RUN}/artifacts/${SHOT}/image`)
@@ -103,13 +110,42 @@ describe('card attachments', () => {
     expect(report.getAttribute('href')).toBe(`/p/acme/tasks/${WORKER}/report?artifact=${REPORT}`)
   })
 
-  it.each(registeredCardViewIds())('draws them under the %s view', (id) => {
+  it.each([[1, 'Show context and 1 attachment'], [5, 'Show context and 5 attachments']])('links Session\'s question card to its attachments in Needs you: %i', (count, name) => {
+    const { container } = draw(question({ context: 'Compare both.', attachments: every.slice(0, count) }), questionUi)
+    expect(items(container)).toEqual([])
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(`/tasks/${RUN}/needs-you?card=${CARD}`)
+  })
+
+  it('names the attachments in full on a phone, where the link is short', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+    const { container } = draw(question({ context: 'Compare both.', attachments: every }), questionUi)
+    fireEvent.click(container.querySelector('[data-slot="card-dock-tab"]')!)
+    expect(screen.getByRole('link', { name: 'Show context and 5 attachments' }).textContent).toBe('Context + 5')
+  })
+
+  it('puts the attachments of a drawer question between its context and its answer', () => {
+    const { container } = draw(question({ context: 'Compare both.', attachments: every }), questionUi, 'drawer')
+    const [context, drawn, answer] = ['[data-slot="ask-context"]', '[data-slot="card-attachments"]', '[data-slot="ask-options"]'].map((slot) => container.querySelector(slot)!)
+    expect(context!.compareDocumentPosition(drawn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(drawn!.compareDocumentPosition(answer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps the plain context link on a question card without attachments', () => {
+    draw(question({ context: 'Compare both.' }), questionUi)
+    expect(screen.getByRole('link', { name: 'Show context' })).toBeTruthy()
+  })
+
+  it.each(registeredCardViewIds())('draws them above the controls of the %s view', (id) => {
     const isQuestion = id === 'question'
     const { container } = draw(
       isQuestion ? question({ attachments: every }) : card({ kind: 'start_task', attachments: every, payload: { task: 'Do it' } }),
-      isQuestion ? questionUi : { ...manualUi, view: { id } },
+      isQuestion ? questionUi : { ...questionUi, view: { id } },
+      'needs-you',
     )
-    expect(container.querySelectorAll('[data-slot="card-attachments"]')).toHaveLength(1)
+    const drawn = container.querySelectorAll('[data-slot="card-attachments"]')
+    expect(drawn).toHaveLength(1)
+    const controls = container.querySelector('[data-slot="ask-options"], [data-slot="card-fields"], [data-action="card-submit"]')!
+    expect(drawn[0]!.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('shows a deleted artifact as no longer available, and the card still submits', async () => {
@@ -125,7 +161,7 @@ describe('card attachments', () => {
 
   it('answers a question card whose artifact is gone', async () => {
     artifactStatus = 404
-    draw(question({ attachments: [image] }), questionUi)
+    draw(question({ attachments: [image] }), questionUi, 'needs-you')
     await screen.findByText('Attachment no longer available')
     fireEvent.click(screen.getByRole('button', { name: /Prod/ }))
     await waitFor(() => expect(submits()).toHaveLength(1))
@@ -168,12 +204,13 @@ describe('card attachments', () => {
     }
   })
 
-  it('never gives the first focus of the action view to an attachment control', async () => {
+  it.each([
+    ['a manual card', card({ blocking: true, attachments: [link] }), manualUi, /Done/],
+    ['a question card', question({ attachments: [link] }), questionUi, /Staging/],
+  ] as const)('gives the first focus of the action view to the answer of %s, not to an attachment control', async (_name, subject, ui, answer) => {
     artifactStatus = 503
-    const { container } = draw(card({ attachments: [link] }), manualUi)
-    const retry = await screen.findByRole('button', { name: 'Retry: Full report' })
-    const target = firstActionControl(container.querySelector('[data-slot="supervisor-card"]')!)
-    expect(target).not.toBeNull()
-    expect(target).not.toBe(retry)
+    const { container } = draw(subject, ui, 'needs-you')
+    await screen.findByRole('button', { name: 'Retry: Full report' })
+    expect(firstActionControl(container.querySelector('[data-slot="supervisor-card-stack"]')!)).toBe(screen.getByRole('button', { name: answer }))
   })
 })
