@@ -15,7 +15,9 @@
       "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
       "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
       "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"],
+      "@hearsay-tools/squawk/plugin/test": ["./src/plugin/test-kit.ts"],
       "@hearsay-tools/squawk/cockpit-kit": ["./dist/cockpit-kit.d.ts"],
+      "@hearsay-tools/squawk/cockpit-kit/test": ["./dist/cockpit-kit-test.d.ts"],
       "react": ["../web/node_modules/@types/react/index.d.ts"],
       "react/jsx-runtime": ["../web/node_modules/@types/react/jsx-runtime.d.ts"],
       "react-router": ["../web/node_modules/react-router/dist/development/index.d.ts"]
