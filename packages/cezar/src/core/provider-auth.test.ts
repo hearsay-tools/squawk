@@ -840,7 +840,7 @@ describe('ProviderAuthService', () => {
         await expect(service.verifyRuntimeAuthFailure('claude')).resolves.toBeNull();
         await expect(service.status()).resolves.toMatchObject({
           providers: expect.arrayContaining([
-            expect.objectContaining({ provider: 'claude', authFailureId: 'incident-1' }),
+            expect.objectContaining({ provider: 'claude', status: kind === 'not-installed' ? kind : 'disconnected', authFailureId: 'incident-1' }),
           ]),
         });
       },
@@ -924,111 +924,107 @@ describe('ProviderAuthService', () => {
       });
     });
 
-    it('stands a deferred re-check down when a newer failure changed the incident', async () => {
-      // The queued retry answers the incident it was scheduled against. A later failure (possibly
-      // a DIFFERENT account — the non-transition line the latch-edge watcher skips) must not be
-      // cleared by the queued aim's answer, or the stale retry re-creates the wrong-clear the
-      // generation fence removed from the direct path.
-      let now = 1_000;
-      const retries: Array<() => void> = [];
-      let claudeCalls = 0;
-      const runCommand: RunProviderCommand = vi.fn(async (_executable, _args, _timeout, env) => {
-        if (env?.CLAUDE_CONFIG_DIR === '/a') return connectedResults.claude!;
-        claudeCalls += 1;
-        // Call 1: the default self-check, confirming the logout. The rest: ordinary probes.
-        return claudeCalls === 1 ? loggedOutClaude : connectedResults.claude!;
-      });
+    it('keeps cooldown retries independent and drops a superseded generation', async () => {
+      let now = 0;
+      const retries = new Set<() => void>();
+      const runCommand = runner(() => now < 60_000 ? loggedOutClaude : connectedResults.claude!);
       const service = new ProviderAuthService({
         runCommand,
         now: () => now,
         scheduleRuntimeRetry: (fn) => {
-          retries.push(fn);
-          return () => {};
+          retries.add(fn);
+          return () => retries.delete(fn);
         },
-        createAuthFailureId: () => 'incident-1',
       });
+      for (const id of ['a', 'b']) {
+        const profile = { id, configDir: `/${id}` };
+        service.reportRuntimeAuthFailure('claude', id);
+        await service.verifyRuntimeAuthFailure('claude', profile);
+        for (let i = 0; i < 2; i++) {
+          service.reportRuntimeAuthFailure('claude', id);
+          await service.verifyRuntimeAuthFailure('claude', profile);
+        }
+      }
+      expect(runCommand).toHaveBeenCalledTimes(2);
+      expect(retries.size).toBe(2);
+      const newer = service.reportRuntimeAuthFailure('claude', 'a');
+      now = 60_000;
+      for (const retry of retries) retry();
+      // bound: wait for B's deferred probe to publish its answer.
+      await vi.waitFor(() => expect(service.peekProfileStatus('claude', 'b')?.status).toBe('connected'));
+      expect(runCommand).toHaveBeenCalledTimes(3);
+      expect(service.peekProfileStatus('claude', 'a')).toEqual(newer?.status);
+    });
 
-      // Incident-1 stands and its default-aim check is declined by the CLI…
-      service.reportRuntimeAuthFailure('claude');
+    it('shows a cold named failure only on the rejected account', async () => {
+      const service = new ProviderAuthService({ runCommand: runner() });
+      const report = service.reportRuntimeAuthFailure('claude', 'work')!;
+      expect(service.peekProfileStatus('claude', 'work')).toMatchObject({
+        profileId: 'work', status: 'disconnected', authFailureId: report.status.authFailureId,
+      });
+      await expect(service.profileStatus('claude', { id: 'work', configDir: '/work' })).resolves.toEqual(report.status);
+      expect(service.peekProfileStatus('codex', 'work')).toBeUndefined();
+      await expect(statuses(service)).resolves.toMatchObject({ claude: { status: 'connected' } });
+      expect(service.clearRuntimeAuthFailure('claude', report.status.authFailureId)).toBe(false);
+      expect(service.clearRuntimeAuthFailure('claude', report.status.authFailureId, 'work')).toBe(true);
+    });
+
+    it('overlays a rejection arriving during a named probe without touching the default', async () => {
+      const service = new ProviderAuthService({ runCommand: runner() });
+      const profile = { id: 'work', configDir: '/work' };
+      const pending = service.profileStatus('claude', profile);
+      const report = service.reportRuntimeAuthFailure('claude', 'work')!;
+      await expect(pending).resolves.toEqual(report.status);
+      await expect(service.profileStatus('claude', profile)).resolves.toEqual(report.status);
+      expect(service.runtimeFailureId('claude')).toBeUndefined();
       await expect(service.verifyRuntimeAuthFailure('claude')).resolves.toBeNull();
-      expect(runCommand).toHaveBeenCalledTimes(1);
-      now += 1_000;
-      service.reportRuntimeAuthFailure('claude');
-      // …so the account-A request queues the retry, bound to THAT incident.
-      await expect(service.verifyRuntimeAuthFailure('claude', { id: 'a', configDir: '/a' }))
-        .resolves.toBeNull();
-      expect(retries).toHaveLength(1);
-      // A newer failure arrives while the retry is queued; the window then closes.
-      service.reportRuntimeAuthFailure('claude');
-      now += 59_500;
+      expect(service.peekProfileStatus('claude', 'work')).toEqual(report.status);
+    });
 
-      // Firing must stand down: A's answer must not clear the newer incident, so nothing probes.
-      retries[0]!();
-      await expect(service.status()).resolves.toMatchObject({
-        providers: expect.arrayContaining([
-          expect.objectContaining({ provider: 'claude', status: 'disconnected', authFailureId: 'incident-1' }),
-        ]),
+    it('rechecks through cooldown, keeping unknown distinct from logout', async () => {
+      const profile = { id: 'work', configDir: '/work' };
+      const runCommand = vi.fn<RunProviderCommand>()
+        .mockResolvedValueOnce(loggedOutClaude)
+        .mockRejectedValueOnce(new Error('probe failed'))
+        .mockResolvedValueOnce(connectedResults.claude!);
+      const service = new ProviderAuthService({ runCommand });
+      const report = service.reportRuntimeAuthFailure('claude', profile.id)!;
+      await service.verifyRuntimeAuthFailure('claude', profile);
+      await expect(service.recheckAccount('claude', profile)).resolves.toMatchObject({
+        profileId: 'work', status: 'unknown', authFailureId: report.status.authFailureId,
       });
-      // The queued aim never reached the CLI (the only extra spawns are status' own cold probe).
-      expect(runCommand).not.toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
-        CLAUDE_CONFIG_DIR: '/a',
+      expect(service.runtimeFailureId('claude', profile.id)).toBe(report.status.authFailureId);
+      await expect(service.recheckAccount('claude', profile)).resolves.toMatchObject({ status: 'connected' });
+      expect(service.runtimeFailureId('claude', profile.id)).toBeUndefined();
+      expect(runCommand).toHaveBeenLastCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
+        CLAUDE_CONFIG_DIR: '/work',
       });
     });
 
-    it('rebinds the queued re-check when a newer declined request changes the aim', async () => {
-      // The guard twin of the stand-down: a newer DECLINED request re-arms the retry with the new
-      // aim and generation, and that rebinding keeps the newer incident on the path to an answer.
-      let now = 1_000;
-      const retries: Array<() => void> = [];
-      let cancelled = 0;
-      let claudeCalls = 0;
-      const runCommand: RunProviderCommand = vi.fn(async (_executable, _args, _timeout, env) => {
-        if (env?.CLAUDE_CONFIG_DIR === '/b') return connectedResults.claude!;
-        claudeCalls += 1;
-        return claudeCalls === 1 ? loggedOutClaude : connectedResults.claude!;
-      });
-      const service = new ProviderAuthService({
-        runCommand,
-        now: () => now,
-        scheduleRuntimeRetry: (fn) => {
-          retries.push(fn);
-          return () => {
-            cancelled += 1;
-            const index = retries.indexOf(fn);
-            if (index >= 0) retries.splice(index, 1);
-          };
-        },
-        createAuthFailureId: () => 'incident-1',
-      });
+    it('keeps a repeated default rejection during recheck without changing its id', async () => {
+      const service = new ProviderAuthService({ runCommand: runner() });
+      const first = service.reportRuntimeAuthFailure('claude', 'default')!;
+      const checking = service.recheckAccount('claude');
+      const newer = service.reportRuntimeAuthFailure('claude')!;
+      expect(newer.transitioned).toBe(false);
+      expect(service.runtimeFailureGeneration('claude', 'default')).toBeGreaterThan(first.generation);
+      expect(service.runtimeFailureId('claude')).toBe(first.status.authFailureId);
+      await expect(checking).resolves.toEqual(newer.status);
+    });
 
-      service.reportRuntimeAuthFailure('claude');
-      await expect(service.verifyRuntimeAuthFailure('claude')).resolves.toBeNull();
-      now += 1_000;
-      service.reportRuntimeAuthFailure('claude');
-      await expect(service.verifyRuntimeAuthFailure('claude', { id: 'a', configDir: '/a' }))
-        .resolves.toBeNull();
-      expect(retries).toHaveLength(1);
-      // Account B fails and its own request re-arms the queue with the new aim.
-      now += 500;
-      service.reportRuntimeAuthFailure('claude');
-      await expect(service.verifyRuntimeAuthFailure('claude', { id: 'b', configDir: '/b' }))
-        .resolves.toBeNull();
-      expect(retries).toHaveLength(1);
-      expect(cancelled).toBe(1);
-
-      // The rebinding retry answers B's incident with B's own connected answer.
-      now += 59_500;
-      retries[0]!();
-      // bound: the provider command callback must publish this step before the next action.
-      await vi.waitFor(() => expect(runCommand).toHaveBeenCalledTimes(2), { timeout: 10_000 });
-      expect(runCommand).toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
-        CLAUDE_CONFIG_DIR: '/b',
-      });
-      await expect(service.status()).resolves.toMatchObject({
-        providers: expect.arrayContaining([
-          expect.objectContaining({ provider: 'claude', status: 'connected' }),
-        ]),
-      });
+    it('does not cache or clear from a stale successful recheck', async () => {
+      const profile = { id: 'work', configDir: '/work' };
+      let release!: (result: ProviderCommandResult) => void;
+      const older = new Promise<ProviderCommandResult>((resolve) => { release = resolve; });
+      const runCommand = vi.fn<RunProviderCommand>().mockReturnValueOnce(older).mockResolvedValueOnce(loggedOutClaude);
+      const service = new ProviderAuthService({ runCommand });
+      const report = service.reportRuntimeAuthFailure('claude', 'work')!;
+      const checking = service.recheckAccount('claude', profile);
+      await expect(service.recheckAccount('claude', profile)).resolves.toEqual(report.status);
+      release(connectedResults.claude!);
+      await expect(checking).resolves.toEqual(report.status);
+      service.clearRuntimeAuthFailure('claude', report.status.authFailureId, 'work');
+      expect(service.peekProfileStatus('claude', 'work')?.status).toBe('disconnected');
     });
 
     it('answers only the generation a check was asked about', async () => {
@@ -1042,9 +1038,9 @@ describe('ProviderAuthService', () => {
         createAuthFailureId: () => 'incident-1',
       });
 
-      service.reportRuntimeAuthFailure('claude');
+      service.reportRuntimeAuthFailure('claude', 'a');
       // A newer failure arrives while the watcher is still resolving the account.
-      service.reportRuntimeAuthFailure('claude');
+      service.reportRuntimeAuthFailure('claude', 'a');
 
       await expect(service.verifyRuntimeAuthFailure(
         'claude',
@@ -1105,7 +1101,7 @@ describe('ProviderAuthService', () => {
       const verifying = service.verifyRuntimeAuthFailure('claude');
       // bound: the provider command callback must publish this step before the next action.
       await vi.waitFor(() => expect(runCommand).toHaveBeenCalledTimes(1), { timeout: 10_000 });
-      // A second run — possibly on a DIFFERENT account of the same provider — fails while the
+      // A second run on the same account fails while the
       // self-check is in flight. The latch does not transition (same incident id), so the watcher
       // will never re-check what this answer would wrongly clear; the answer must not clear it.
       service.reportRuntimeAuthFailure('claude');
@@ -1172,7 +1168,7 @@ describe('ProviderAuthService', () => {
     it('verifies the named account the failing step ran under, not the default login', async () => {
       const runCommand = runner();
       const service = new ProviderAuthService({ runCommand, createAuthFailureId: () => 'incident-1' });
-      service.reportRuntimeAuthFailure('claude');
+      service.reportRuntimeAuthFailure('claude', 'work');
 
       const row = await service.verifyRuntimeAuthFailure('claude', { id: 'work', configDir: '/work' });
 
@@ -1193,7 +1189,7 @@ describe('ProviderAuthService', () => {
         env?.CLAUDE_CONFIG_DIR === '/work' ? loggedOutClaude : resultFor('claude')
       ));
       const service = new ProviderAuthService({ runCommand, createAuthFailureId: () => 'incident-1' });
-      service.reportRuntimeAuthFailure('claude');
+      service.reportRuntimeAuthFailure('claude', 'work');
 
       await expect(service.verifyRuntimeAuthFailure('claude', { id: 'work', configDir: '/work' }))
         .resolves.toBeNull();
@@ -1202,7 +1198,7 @@ describe('ProviderAuthService', () => {
       expect(service.peekProfileStatus('claude', 'work')).toMatchObject({ provider: 'claude', status: 'disconnected', profileId: 'work' });
       await expect(service.status()).resolves.toMatchObject({
         providers: expect.arrayContaining([
-          expect.objectContaining({ provider: 'claude', status: 'disconnected', authFailureId: 'incident-1' }),
+          expect.objectContaining({ provider: 'claude', status: 'connected' }),
         ]),
       });
     });
@@ -1313,7 +1309,7 @@ describe('ProviderAuthService', () => {
       const profileProbe = service.profileStatus('claude', { id: 'work', configDir: '/work' });
       // bound: the provider command callback must publish this step before the next action.
       await vi.waitFor(() => expect(claudeCalls).toBe(1), { timeout: 10_000 });
-      service.reportRuntimeAuthFailure('claude');
+      service.reportRuntimeAuthFailure('claude', 'work');
       const verifying = service.verifyRuntimeAuthFailure('claude', { id: 'work', configDir: '/work' });
       // bound: the provider command callback must publish this step before the next action.
       await vi.waitFor(() => expect(claudeCalls).toBe(2), { timeout: 10_000 });
