@@ -269,6 +269,29 @@ describe('a source that fails', () => {
     expect(await unavailable({}, id)).toEqual(['Workers']);
   });
 
+  it('says that a worker is unavailable when its saved record cannot be decoded', async () => {
+    const id = task();
+    const [readable, broken] = [await worker(id), await worker(id)];
+    const markdown = async () => sectionOf(await text(id), 'Workers').split('\n');
+    expect(await markdown()).toHaveLength(2);
+    const getRun = store.getRun.bind(store);
+    vi.spyOn(store, 'getRun').mockImplementation(one => one === broken!.id ? undefined : getRun(one));
+    vi.spyOn(store, 'isUnreadable').mockImplementation(one => one === broken!.id);
+    expect(await markdown()).toEqual([expect.stringContaining(workerLabel(readable!)), '- 1 worker unavailable']);
+    vi.spyOn(store, 'getRun').mockImplementation(one => one === broken!.id || one === readable!.id ? undefined : getRun(one));
+    vi.spyOn(store, 'isUnreadable').mockImplementation(one => one !== id);
+    expect(await markdown()).toEqual(['- 2 workers unavailable']);
+  });
+
+  it('shows the workers of a worker as unavailable while the record of its root cannot be read', async () => {
+    const id = task();
+    const child = await worker(id);
+    expect(sectionOf(await text(child.id), 'Workers')).toBe('None');
+    const getRun = store.getRun.bind(store);
+    vi.spyOn(store, 'getRun').mockImplementation(one => one === id ? undefined : getRun(one));
+    expect(sectionOf(await text(child.id), 'Workers')).toBe('Unavailable');
+  });
+
   it('shows only the open waits as unavailable', async () => {
     const id = task();
     const run = new Proxy(store.getRun(id)!, { get: (target, key) => { if (key === 'waits') throw new Error('bad waits'); return Reflect.get(target, key) as unknown; } });

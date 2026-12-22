@@ -21,6 +21,7 @@ import { waitKindsSealed } from './wait-kind-registry.ts';
 
 /** `.ai/specs/2026-12-22-task-brief.md` §3, the Bound column. */
 export const BRIEF_LIMITS = { goalBytes: 4 * 1024, pullRequests: 5, workers: 10, commits: 20, artifacts: 10, notes: 20 } as const;
+const STEP_NAME_BYTES = 200;
 /** How long one source may hold a brief. */
 const SOURCE_MS = 3_000;
 
@@ -28,9 +29,11 @@ export interface Listed<T> { shown: T[]; more: number }
 /** `unreadable` artifacts are there but could not be read. */
 export interface BriefArtifacts extends Listed<PublishedArtifact> { unreadable: number }
 /** `seen` is every worker as it was read, for the comparison with the report. */
-interface ReadWorkers extends Listed<BriefWorker> { seen: Array<{ id: string; label: string; status: RunRecord['status'] | typeof UNKNOWN }> }
+interface ReadWorkers extends BriefWorkers { seen: Array<{ id: string; label: string; status: RunRecord['status'] | typeof UNKNOWN }> }
 export interface BriefNote { name: string; size: number; modifiedAt: string }
 export interface BriefWorker { code: string; title: string; status: RunRecord['status']; headline?: string }
+/** `unreadable` workers were started, but their saved records cannot be decoded. */
+export interface BriefWorkers extends Listed<BriefWorker> { unreadable: number }
 
 /** A task's report and what Squawk knows about the task, read at one moment. Nothing here is stored. */
 export interface TaskBrief {
@@ -45,7 +48,7 @@ export interface TaskBrief {
   finalNote?: string;
   goal: { text: string; cut: boolean; step?: string };
   pullRequests: Fact<Listed<BriefPullRequest>>;
-  workers: Fact<Listed<BriefWorker>>;
+  workers: Fact<BriefWorkers>;
   cards: Fact<SupervisorCard[]>;
   waits: Fact<{ rows: WaitDisplayRow[]; more: number; error?: string }>;
   branch: BriefBranch;
@@ -84,7 +87,7 @@ function goalOf(run: RunRecord): TaskBrief['goal'] {
   const task = briefTask(run);
   const text = clipBytes(task, BRIEF_LIMITS.goalBytes);
   const step = run.steps.find(one => one.id === run.currentStepId)?.name;
-  return { text, cut: text !== task, ...(step === undefined ? {} : { step }) };
+  return { text, cut: text !== task, ...(step === undefined ? {} : { step: clipBytes(step, STEP_NAME_BYTES) }) };
 }
 
 export function workerLabel(worker: Pick<RunRecord, 'id' | 'squawkCode'>): string {
@@ -97,7 +100,8 @@ function readWorkers(store: RunStore, run: RunRecord): ReadWorkers | undefined {
   const seen = facts.map(({ id, status }) => ({ id, status, label: workerLabel(store.getRun(id) ?? { id }) }));
   const newestFirst = facts.flatMap(({ id }) => store.getRun(id) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const { shown, more } = listed(newestFirst, BRIEF_LIMITS.workers);
-  return { seen, more, shown: shown.map(worker => ({
+  const unreadable = facts.filter(({ id }) => store.isUnreadable(id)).length;
+  return { seen, more, unreadable, shown: shown.map(worker => ({
     code: workerLabel(worker), title: displayRunTitle(worker), status: worker.status,
     ...(worker.report ? { headline: worker.report.headline } : {}),
   })) };
@@ -216,7 +220,7 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
       ...(workers === UNAVAILABLE ? [] : workerChanges(report, workers)),
     ] : [],
     pullRequests: pullRequests === UNAVAILABLE ? UNAVAILABLE : { shown: pullRequests.shown, more: pullRequests.more },
-    workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more },
+    workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more, unreadable: workers.unreadable },
     cards, waits, branch, artifacts, notes,
     time: { ...time, lastActivityAt },
   };
