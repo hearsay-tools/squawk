@@ -623,7 +623,7 @@ describe('responsive session composer', () => {
     browser.screenshot(`${artifactsDir}/responsive-session-${width}-${theme}.png`, { viewport: true })
     browser.evaluate(`document.querySelector('[aria-label="Run actions"]').scrollIntoView({block:'center'})`)
     browser.click('[aria-label="Run actions"]')
-    const menu = browser.waitForValue<string>(`document.querySelector('[data-slot="run-actions-menu"]')?.textContent?.includes('Notes') ? document.querySelector('[data-slot="run-actions-menu"]').textContent : null`)
+    const menu = browser.waitForValue<string>(`document.querySelector('[data-slot="run-actions-menu"]')?.textContent?.includes('Pin task') ? document.querySelector('[data-slot="run-actions-menu"]').textContent : null`)
     // Exactly one Archive per screen: the phone kebab carries it, the desktop header slot does otherwise.
     if (width >= 768) expect(menu).not.toContain('Archive task')
     else expect(menu).toContain('Archive task')
