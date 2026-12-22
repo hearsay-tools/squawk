@@ -32,7 +32,7 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { resolveCapabilities } from '../server/capabilities.ts';
 import { serverAppLifecycle } from '../server/plugin-server-hooks.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
-import { createApp } from '../server/server.ts';
+import { appServesCockpitLink, createApp } from '../server/server.ts';
 import { artifactDirectory, publishArtifact as publishTaskArtifact } from '../task-files/artifact-kind.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { validatePluginSetup, type SquawkPlugin } from './api.ts';
@@ -101,6 +101,10 @@ export interface PluginTestHost {
   /** Subscribes to `<id>:project:<project id or default>` or `<id>:workspace`. Subscriptions to one name share one publisher. */
   subscribeLiveTopic(topic: string): Promise<PluginTestLiveTopic>;
   taskTabs(runId: string): Promise<CockpitTaskTabGroup[]>;
+  /**
+   * The plugin's visible navigation. Before `createProject()`, a link to a route is checked against
+   * an app of its own, which builds the plugin's route bundles and runs no server hook.
+   */
   navigation(): CockpitNavigationItem[];
   /** The plugin's capabilities as the cockpit server evaluates them from `process.env`. */
   capabilities(): Record<string, boolean>;
@@ -227,6 +231,8 @@ class TestHost implements PluginTestHost {
   readonly #shared = new Map<string, Promise<SharedTopic>>();
   #project: OpenProject | undefined;
   #served: Served | undefined;
+  /** Answers `navigation()` before the project exists. Never served, so `createProject()` stays available. */
+  #linkApp: Served['app'] | undefined;
   #closed = false;
 
   constructor(staged: StagedPlugin, options: PluginTestHostOptions) {
@@ -309,11 +315,13 @@ class TestHost implements PluginTestHost {
     const pages = this.#staged.cockpitScreens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
     const paths = new Set(this.#staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
     const entries = this.#staged.cockpitTaskTabs.map(definition => taskTabEntry(definition, paths, pages));
-    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
+    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, path => this.#servesCockpitLink(path), COCKPIT_TASK_TAB_TIMEOUT_MS);
   }
 
   navigation(): CockpitNavigationItem[] {
+    this.#assertOpen();
     return this.#staged.cockpitNavigation
+      .filter(item => item.target.kind !== 'route' || this.#servesCockpitLink(item.target.path))
       .filter(item => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, process.env))
       .map(({ enabled: _enabled, ...item }) => structuredClone(item))
       .sort(byOrderAndId);
@@ -347,8 +355,9 @@ class TestHost implements PluginTestHost {
     };
     try {
       for (const topic of this.#topics) attempt(() => topic.close());
-      const served = this.#served;
-      if (served) attempt(() => serverAppLifecycle(served.app)?.onServerStop());
+      for (const app of [this.#served?.app, this.#linkApp]) {
+        if (app) attempt(() => serverAppLifecycle(app)?.onServerStop());
+      }
       const project = this.#project;
       if (project) attempt(() => project.store.close());
     } finally {
@@ -386,6 +395,20 @@ class TestHost implements PluginTestHost {
     const boot = this.#bootHandle();
     if (projectId !== 'default' && projectId !== boot.id) throw new Error(`Live topic '${topic}' names a project this host does not serve.`);
     return boot;
+  }
+
+  #servesCockpitLink(path: string): boolean {
+    const app = this.#served?.app ?? (this.#linkApp ??= createApp({
+      home: this.#home,
+      version: this.#version,
+      httpRoutes: this.#staged.httpRoutes,
+      liveTopics: [],
+      serverHooks: [],
+      capabilities: this.#staged.capabilities,
+    }));
+    const servesCockpitLink = appServesCockpitLink(app);
+    if (!servesCockpitLink) throw new Error('The cockpit app has no link checker.');
+    return servesCockpitLink(path);
   }
 
   #serve(): Served {

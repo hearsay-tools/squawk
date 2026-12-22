@@ -37,7 +37,7 @@ import type { HealthResponse } from '@open-mercato/cezar-contract/health';
 import { createHealthCache, HEALTH_TTL_MS, healthCors } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
-import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
+import { createCockpitPlaces, type CockpitLinkChecker } from '../core/cockpit-places/index.ts';
 import { createTaskTabDemandTracker } from './cockpit-task-tab-watch.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
@@ -253,6 +253,10 @@ export type { ProjectsResponse, RegisterProjectResponse, RemoveProjectResponse, 
 // images at ~7 MB base64 each); the ui-state PUT gets a much tighter cap since
 // it only ever carries small GUI prefs.
 const GLOBAL_BODY_LIMIT = 32 * 1024 * 1024; // 32 MiB
+const cockpitLinkCheckers = new WeakMap<Hono, CockpitLinkChecker>();
+/** The link checker an app from `createApp` gives its cockpit places, or undefined for another app. */
+export function appServesCockpitLink(app: Hono): CockpitLinkChecker | undefined { return cockpitLinkCheckers.get(app); }
+
 // Explicit `AppType` keeps `server.d.ts` compact (TS7056) while preserving every chained route.
 export function createApp(deps: ServerDeps): AppType {
   const { version, update, bindHost, bootProjectId } = deps;
@@ -954,6 +958,7 @@ export function createApp(deps: ServerDeps): AppType {
     onManagedBodyLimitMounted: pluginGates.onManagedBodyLimitMounted,
     onSkipCompressionMounted: pluginGates.onSkipCompressionMounted,
   });
+  cockpitLinkCheckers.set(routed, servesCockpitLink);
 
   // ---- SPA catch-all -------------------------------------------------------
   // Last, so every route above still wins. Any other GET gets the cockpit shell:

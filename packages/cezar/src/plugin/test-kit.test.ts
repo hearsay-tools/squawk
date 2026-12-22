@@ -11,7 +11,7 @@ import { registeredLiveTopics, sealLiveTopics } from '../core/live-topic-registr
 import { registeredServerHooks, sealServerHooks } from '../core/server-hook-registry.ts';
 import { repoRoot } from '../lint/source-rule.ts';
 import reports from '../features/reports/index.ts';
-import type { SquawkPluginApi } from './api.ts';
+import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
 
 // The real server seals every process-wide registry at boot. The kit must work beside it and add nothing to it.
@@ -281,6 +281,44 @@ describe('plugin test host server parity', () => {
     expect(calls).toEqual(['stop']);
     expect(existsSync(project.root)).toBe(false);
     await expect(kit.close()).resolves.toBeUndefined();
+  });
+});
+
+describe('plugin test host cockpit parity', () => {
+  /** The same links the product omits in server/cockpit-items.test.ts and server/cockpit-task-tabs.test.ts. */
+  const linked = (created: string[] = []): SquawkPlugin => api => {
+    const paths = { own: '/api/v1/kit-notes', health: '/api/v1/health', run: '/api/v1/runs/notes' };
+    api.registerServerHook({ id: 'linked', onAppCreated() { created.push('app'); }, onProjectContextBuilt() { created.push('project'); } });
+    for (const [id, path] of Object.entries(paths)) {
+      api.registerHttpRoute({ id, method: 'GET', path, handle: () => new Response(id) });
+      api.registerCockpitNavigation({ id, scope: 'workspace', label: id, icon: 'Bell', order: 1, target: { kind: 'route', path } });
+    }
+    api.registerCockpitTaskTab({
+      id: 'linked', order: 1,
+      tabs: () => Object.entries(paths).map(([id, path]) => ({ id, title: id, target: { kind: 'route', path } })),
+    });
+  };
+
+  it('hides a task tab and a navigation link to a GET path core serves', async () => {
+    const kit = await host(linked());
+    await kit.createProject();
+    const run = await kit.seedRun();
+    expect((await kit.taskTabs(run.id)).map(group => group.tabs.map(tab => tab.id))).toEqual([['own']]);
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    expect(await (await kit.request('/api/v1/kit-notes')).text()).toBe('own');
+    expect(await (await kit.request('/api/v1/health')).text()).not.toBe('health');
+  });
+
+  it('hides the link before createProject() too, runs no server hook for it and leaves createProject() available', async () => {
+    const created: string[] = [];
+    const kit = await host(linked(created));
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    expect(created).toEqual([]);
+    await kit.createProject();
+    expect(created).toEqual(['app', 'project']);
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    await kit.close();
+    expect(() => kit.navigation()).toThrow('closed');
   });
 });
 
