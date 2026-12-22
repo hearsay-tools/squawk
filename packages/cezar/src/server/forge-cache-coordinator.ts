@@ -739,6 +739,7 @@ function invalidateContextForMutation(
     coordinator.deleteKey({ contextKey, forgeId, method: 'item', argsKey: `pr:${number}` });
     coordinator.deleteKey({ contextKey, forgeId, method: 'prMergeState', argsKey: id });
     coordinator.deleteKey({ contextKey, forgeId, method: 'prDiff', argsKey: id });
+    coordinator.deleteKey({ contextKey, forgeId, method: 'prFacts', argsKey: id });
     coordinator.deleteKey({ contextKey, forgeId, method: 'pullRequestComments', argsKey: id });
   }
 }

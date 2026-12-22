@@ -12,6 +12,7 @@ import type {
   GithubData,
   GithubItem,
   GithubItemResponse,
+  GithubPrFacts,
   GithubPrMergeState,
   GithubRefStatusData,
   GithubSearchData,
@@ -285,6 +286,8 @@ export interface ForgeProjectClientOptional {
   openPullRequests?(): Promise<ForgeOpenPullRequests>;
   prDiff?(number: number, options?: { refresh?: boolean }): Promise<ForgePrDiffResult>;
   prMergeState?(number: number, options?: { refresh?: boolean }): Promise<ForgePrMergeStateResult>;
+  /** Size, reviews and review threads for a person who decides on the PR. One failed read leaves the others. */
+  prOverview?(number: number): Promise<ForgePrOverview>;
   readyPR?(number: number, input: { expectedHeadSha: string; expectedHeadRef: string; canProceed?: () => boolean }): Promise<ForgePrMergeStateResult>;
   mergePR?(number: number, input: ForgeMergeInput): Promise<ForgeMergeResult>;
   /** Enqueue the PR into its base branch's merge queue with expected head verification. */
@@ -308,6 +311,9 @@ export class ForgeRateLimitedError extends Error {
 
 /** A project client's `prDiff` names a pull request the forge does not have. The route answers 404. */
 export class ForgePrNotFoundError extends Error {}
+
+/** Each part says itself when it could not be read. A rate limit is thrown instead. */
+export type ForgePrOverview = { [Fact in 'size' | 'reviews' | 'threads']: NonNullable<GithubPrFacts[Fact]> };
 
 /** The forge operations for one project's repository. `ForgeDefinition.open` returns it. */
 export interface ForgeProjectClient extends ForgeProjectClientOptional {

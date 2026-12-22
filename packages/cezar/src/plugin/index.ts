@@ -25,6 +25,7 @@ export type {
   ForgePrDiffResult,
   ForgePrMergeState,
   ForgePrMergeStateResult,
+  ForgePrOverview,
   ForgeProjectClient,
   ForgeProjectClientOptional,
   ForgePullRequest,

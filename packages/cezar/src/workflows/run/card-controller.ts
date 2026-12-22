@@ -67,6 +67,7 @@ import {
   LIVE_STATUSES,
   cardOutcomeNoticeId,
   deliveryIntentFor,
+  firstIssueText,
   isPlainRecord,
   stripDeliveryPending,
   stripSubmitScratch,
@@ -212,7 +213,7 @@ export class CardController {
     if (!kindDef) return fail('unknown_card_kind', `Unknown card kind "${request.kind}".`);
     const parsedPayload = kindDef.inputSchema.safeParse(request.payload ?? {});
     if (!parsedPayload.success) {
-      return fail('invalid_request', `Invalid card payload: ${parsedPayload.error.issues[0]?.message ?? 'validation failed'}`);
+      return fail('invalid_request', `Invalid card payload: ${firstIssueText(parsedPayload.error)}`);
     }
     if (!isPlainRecord(parsedPayload.data)) {
       return fail('invalid_request', 'Invalid card payload: schema output must be an object.');

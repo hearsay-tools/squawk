@@ -16,7 +16,6 @@ It extends [Supervisor Cards](2026-12-06-supervisor-cards.md) §5. The card reco
 ## Out of scope
 
 - **Views from outside the cockpit bundle.** A plugin kind picks a shipped view by id or gets the generic field grid. A sandboxed frame view stays deferred, as in Supervisor Cards "Out of scope" (`VISION.md`: no untrusted UI code in the cockpit page).
-- **A `merge_pr` view.** `merge_pr` keeps the generic field grid. A `pull-request` view can follow on this seam.
 - **New submit values.** The `task-launch` view submits the values `start_task` accepts today. A skill pick, **Plan first**, attachments and completion controls are not added to the card.
 - **The Needs you tab and side pane.** [Needs you §2–3](2026-12-15-needs-you-page.md#3-the-task-tab) defines the action view, tab and pane.
 - **Sidebar, Tasks and Activity rows.** Card badges and Needs you ordering do not change.
@@ -66,7 +65,7 @@ export const cardUiDescriptorSchema = z.object({
 
 - `fields` stays required. It is the submit contract and the fallback view.
 - A view may export `cardName(card, values)`. When it does, the dock link and the card heading show that name instead of `tabLabel` and the card title; the stack passes the live form values.
-- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }` and `tabLabel: 'Start task'`, and from slice 3 `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'`, `advancedLabel: 'Merge target'` and no view.
+- Built-in kinds: `question` returns `tabLabel: 'Question'`, and `view: { id: 'question' }` only for a card linked to an ask (`askRequestId` is set); `start_task` returns `view: { id: 'task-launch' }` and `tabLabel: 'Start task'`, and from slice 3 `submitLabel: 'Start task'`; `manual` returns `view: { id: 'checklist' }`; `merge_pr` returns `tabLabel: 'Merge PR'`, `advancedLabel: 'Merge target'` and `view: { id: 'pull-request' }` with the pull request, the expected head and the brief as props.
 - A plugin kind may name any view id the cockpit ships and must fill that view's `props`. `CardKindDefinition` does not change: `describeUi` already returns the descriptor.
 - The server does not check that a view id exists. The cockpit owns the views.
 
@@ -98,6 +97,7 @@ export interface CardViewDefinition<P = unknown> {
   propsSchema: z.ZodType<P>
   group?: 'todo'              // cards of a grouped view share one link and one list
   frame: 'dock' | 'own'       // 'own': the view draws its own header and footer
+  drawsContent?: boolean      // a 'dock' view that places the context and the attachments itself
   Open: ComponentType<CardViewProps<P>>
 }
 ```
@@ -115,7 +115,8 @@ Views:
 
 | View | Kind | Drawn with | Notes |
 | --- | --- | --- | --- |
-| `fields` | fallback, `merge_pr`, plugin kinds | `CardFieldsGrid`, `CardFieldControl`, `CardOptions`, `OptionSelect` | The card's fields in descriptor order. A plain `single_select` is the shared select. Fields marked `advanced` fold behind one disclosure after the others ([Supervisor Cards](2026-12-06-supervisor-cards.md) §5). |
+| `pull-request` | `merge_pr` | The `fields` view, `CardAttachments`, `DisclosureSummary` | `frame: 'dock'` with `drawsContent: true`: the decision brief, the live facts, the attachments, the `context` folded under **Details**, then the fields ([Decision Cards](2026-12-22-decision-cards.md) §1). |
+| `fields` | fallback, plugin kinds | `CardFieldsGrid`, `CardFieldControl`, `CardOptions`, `OptionSelect` | The card's fields in descriptor order. A plain `single_select` is the shared select. Fields marked `advanced` fold behind one disclosure after the others ([Supervisor Cards](2026-12-06-supervisor-cards.md) §5). |
 | `question` | `question` linked to an ask | `AskCard` | `frame: 'own'`. Keeps the answer draft (`useAnswerDraft`). `AskCard` gains two optional props: `optionsDelivery`, which replaces `delivery.send` for an **Options** answer, and `sendLabel`, which replaces `Send answer`. `optionsDelivery(answers)` receives the structured answers of the current action, including a one-tap option that the draft does not hold (`ask-card.tsx:390-394`). The view maps them to card values and calls `submit(values)`; it sets `sendLabel` to `submitLabel`. So an **Options** answer goes through the card route, and the barrier rule of Supervisor Cards §2 holds (a live native ask is answered at once, as today). **Write a reply** uses `host.replyDelivery`, the ask seam, as before `hearsay-tools/squawk#5114`. In the thread: `surface="decision-zone"`. The Needs you tab and page show the context before the card and offer **Write a reply**. |
 | `task-launch` | `start_task` | `Composer`, `EnginePills`, `DisclosureSummary`, `SwitchRow`, `Button` | `Composer` edits `task`; it gains a prop that refuses attachments: no button, and paste and drop stage no file. `EnginePills` edits `engine`. One **Execution settings** disclosure holds text inputs for `title` and `workflow` and `SwitchRow`s for `worktree` and `autonomous`; it is a new small component, not `ExecutionSettings`, which carries base-branch, webhook, completion and access controls the card cannot submit. The pickers are the one pill row of New Task (`engine-row.css`, one shared rule): Runner, Model and Effort on one line when the box is 550px or wider and the viewport is over 767px; otherwise one full-width pill per line in that order, each with its icon and its field label (`hearsay-tools/squawk#4839`). DOM order is Runner, Model, Effort at every width. The disclosure holds `title` and `workflow` side by side from `sm` up and stacked below it, and the two `SwitchRow`s (dense) side by side from `sm` up and stacked below it. The view names the card: the heading and the dock link show the `title` field's live value when it holds text, else the card title without a leading `Start: `, once each. **Dismiss** and the submit button. Dictation and **Template** stay. No skill pick or **Plan first**. On a phone it keeps the layout of `hearsay-tools/squawk#5197`: the preview row, the pickers and the submit button, with the editor in the bottom sheet. |
 | `checklist` | `manual` | Today's checklist row | `group: 'todo'`. |
@@ -159,7 +160,7 @@ Paragraphs of [Supervisor Cards](2026-12-06-supervisor-cards.md) §5 that the sl
 | "Every card renders inside one shared cockpit card shell (header, optional Markdown `context`, body `fields`, controller-derived footer buttons)…" | Moved to this spec §2: the `fields` view keeps that shell; a view with `frame: 'own'` draws its own. Slice 1. |
 | "**`question`:** Agent dynamically supplies 1–4 questions…" | Kept, and gains a pointer to the `question` view. Slice 1. |
 | "**Grouped card stack:** One task renders all open cards in one ordered stack… (showing a barrier counter…)" | Moved to this spec §3: the card dock. The barrier counter text moves to the strip. Slice 2. |
-| "**Phone context:** For every card kind except `question`, a `context` longer than three lines shows three lines on a phone…" | Kept for the `fields` and `checklist` views, and for `task-launch` from slice 3; the kind exception becomes "a view with `frame: 'own'`". Slice 2. |
+| "**Phone context:** For every card kind except `question`, a `context` longer than three lines shows three lines on a phone…" | Kept for the `fields` and `checklist` views (the `pull-request` view folds the context at every size), and for `task-launch` from slice 3; the kind exception becomes "a view with `frame: 'own'`". Slice 2. |
 | "**`start_task` / `merge_pr` / plugins:** The kind owns the fixed `fields` list (`start_task`: `task`, `title`, `workflow` as detail text fields…)" | Kept; loses "as detail text fields" if `detail` is dropped. Slice 3. |
 | "**`detail` on `text`:** On a phone a detail field is not drawn inline…" | Dropped in slice 3 if no kind uses `detail` after `start_task` moves to the `task-launch` view; else kept. |
 | "**Button copy safety:** …explicit resume label (`Done & continue`, `Start & continue`, …)" | Kept. Enforced by `submitLabel` in `CardViewProps` (§2). `Start & continue` becomes `Start task & continue` in slice 3. |

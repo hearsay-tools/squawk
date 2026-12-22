@@ -45,6 +45,7 @@ describe('forge routes degrade ForgeRateLimitedError quietly instead of returnin
         refStatus: rateLimited,
         prMergeState: rateLimited,
         prDiff: rateLimited,
+        prOverview: rateLimited,
       }),
     };
     app = createApp({
@@ -75,6 +76,7 @@ describe('forge routes degrade ForgeRateLimitedError quietly instead of returnin
     ['/api/v1/github/ref-status?prs=42', { available: false, recheckAfterMs: 90_000 }],
     ['/api/v1/github/prs/42/merge-state', { available: false }],
     ['/api/v1/github/prs/42/changes', { available: false }],
+    ['/api/v1/github/prs/42/facts', { available: false }],
   ])('returns 200 quiet-degrade envelope for %s when rate-limited', async (path, expected) => {
     const res = await apiRequest(app, path);
     expect(res.status).toBe(200);

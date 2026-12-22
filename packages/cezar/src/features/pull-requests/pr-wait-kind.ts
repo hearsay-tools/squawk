@@ -41,7 +41,7 @@ const PR_UNTIL_TEXT = {
 };
 
 /** Added once per head when the wake shows a pull request that can merge and nobody merging it (hearsay-tools/squawk#5288). */
-const MERGE_HINT = 'This pull request can merge now and nobody is merging it. If a human must merge it, attach a merge_pr card with squawk_action. If you merge it, do that now.';
+const MERGE_HINT = 'This pull request can merge now and nobody is merging it. If a human must merge it, attach a merge_pr card with squawk_action, with a decision brief for this head. If you merge it, do that now.';
 
 function standingResultText(wait: PrWaitEntry): string {
   const trigger = wait.result?.watchTrigger ?? wait.result?.outcome ?? 'deadline';

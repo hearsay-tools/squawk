@@ -182,6 +182,11 @@ export function refStatusGraphql(
   };
 }
 
+/** HSQ_DRY_RUN=1: a GitHub read answers its fixed example and starts no process. */
+export function isGithubDryRun(): boolean {
+  return productEnv('DRY_RUN') === '1';
+}
+
 /** HSQ_DRY_RUN=1 — a small fixed catalog so the GitHub tab is demoable offline. */
 export function mockGithub(): GithubData {
   const mk = (over: Partial<GithubItem> & Pick<GithubItem, 'kind' | 'number' | 'title' | 'body'>): GithubItem => ({

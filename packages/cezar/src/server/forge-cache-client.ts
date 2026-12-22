@@ -47,6 +47,7 @@ import {
   readRefStatusThroughCache,
   type RefStatusReaderEnv,
 } from './forge-cache-ref-status.ts';
+import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { ForgeCacheStore, type ForgeCacheEntry, type ForgeCacheKey } from './forge-cache-store.ts';
 import { resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 
@@ -131,6 +132,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   readonly openPullRequests?: NonNullable<ForgeProjectClient['openPullRequests']>;
   readonly prDiff?: NonNullable<ForgeProjectClient['prDiff']>;
   readonly prMergeState?: NonNullable<ForgeProjectClient['prMergeState']>;
+  readonly prOverview?: NonNullable<ForgeProjectClient['prOverview']>;
   readonly readyPR?: NonNullable<ForgeProjectClient['readyPR']>;
   readonly mergePR?: NonNullable<ForgeProjectClient['mergePR']>;
   readonly enqueuePR?: NonNullable<ForgeProjectClient['enqueuePR']>;
@@ -189,6 +191,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       branchPullRequests?: ForgeProjectClient['branchPullRequests'];
       commitPullRequests?: ForgeProjectClient['commitPullRequests'];
       openPullRequests?: ForgeProjectClient['openPullRequests'];
+      prOverview?: ForgeProjectClient['prOverview'];
     };
     if (mutations.branchPushed) target.branchPushed = mutations.branchPushed;
     if (mutations.readyPR) target.readyPR = mutations.readyPR;
@@ -205,6 +208,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.branchPullRequests) target.branchPullRequests = (heads) => raw.branchPullRequests!(heads);
     if (raw.commitPullRequests) target.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
     if (raw.openPullRequests) target.openPullRequests = () => raw.openPullRequests!();
+    if (raw.prOverview) target.prOverview = (number) => raw.prOverview!(number);
   }
 
   private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
@@ -218,6 +222,21 @@ export class CachedForgeClient implements ForgeProjectClient {
       fetchLive: () => raw[method]!(number, { refresh: true }),
       isPersistable: (value) => value.available === true,
       unavailableReason: (value) => (value.available ? undefined : value.reason),
+    });
+  }
+
+  /** What the cockpit shows about a PR for a decision. Kept only when its head could be read. */
+  prFacts(number: number, options?: { refresh?: boolean }): Promise<ForgePrFactsRead> {
+    return this.readCached<ForgePrFactsRead>({
+      method: 'prFacts',
+      argsKey: String(number),
+      scope: 'item',
+      forceRefresh: options?.refresh === true,
+      freshTtlMs: DEFAULT_FRESH_TTL_MS,
+      unavailable: (reason) => ({ available: false, reason }),
+      fetchLive: async () => ({ available: true, facts: await readForgePrFacts(this.projectForge, number) }),
+      isPersistable: (value) => value.available && value.facts.head.available,
+      unavailableReason: (value) => (value.available ? (value.facts.head.available ? undefined : value.facts.head.reason) : value.reason),
     });
   }
 
@@ -711,6 +730,14 @@ export function createCachedProjectForgeResolver(
   };
 }
 
+function forwardPullRequestReads(raw: ForgeProjectClient, client: ForgeProjectClient): void {
+  if (raw.branchPullRequests) client.branchPullRequests = (heads) => raw.branchPullRequests!(heads);
+  if (raw.commitPullRequests) client.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
+  if (raw.openPullRequests) client.openPullRequests = () => raw.openPullRequests!();
+  if (raw.prDiff) client.prDiff = (number, opts) => raw.prDiff!(number, opts);
+  if (raw.prOverview) client.prOverview = (number) => raw.prOverview!(number);
+}
+
 function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {
   const client: ForgeProjectClient = {
     detect: () => raw.detect(),
@@ -733,10 +760,7 @@ function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {
   if (raw.viewItem) client.viewItem = (itemType, number) => raw.viewItem!(itemType, number);
   if (raw.refStatus) client.refStatus = (input, opts) => raw.refStatus!(input, opts);
   if (raw.cachedRefStatuses) client.cachedRefStatuses = (numbers) => raw.cachedRefStatuses!(numbers);
-  if (raw.branchPullRequests) client.branchPullRequests = (heads) => raw.branchPullRequests!(heads);
-  if (raw.commitPullRequests) client.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
-  if (raw.openPullRequests) client.openPullRequests = () => raw.openPullRequests!();
-  if (raw.prDiff) client.prDiff = (number, opts) => raw.prDiff!(number, opts);
+  forwardPullRequestReads(raw, client);
   return client;
 }
 

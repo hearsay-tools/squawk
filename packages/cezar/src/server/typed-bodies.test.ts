@@ -145,6 +145,7 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/worktrees/:runId/reclaim', '$post', 'param'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/merge', '$post', 'param'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/merge-state', '$get', 'param'>>,
+    Assert<HasTypedInput<'/api/v1/github/prs/:number/facts', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/models', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/providers/status', '$get', 'query'>>,
     // The reads the cockpit's typed client needs a `query` argument for. `hc` offers one only
@@ -158,6 +159,7 @@ describe('every mutating route carries a typed body into AppType', () => {
     Assert<HasTypedInput<'/api/v1/github/search', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/comments/:kind/:number', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/merge-state', '$get', 'query'>>,
+    Assert<HasTypedInput<'/api/v1/github/prs/:number/facts', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'query'>>,
     Assert<HasTypedInput<'/api/v1/github/prs/:number/changes', '$get', 'param'>>,
     Assert<HasTypedInput<'/api/v1/repo/commit/:sha', '$get', 'query'>>,

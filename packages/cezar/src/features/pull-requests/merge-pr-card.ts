@@ -3,9 +3,11 @@ import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   cardPullRequestFromRecord,
   cardPullRequestIdentitySchema,
+  pullRequestBriefSchema,
   type CardField,
   type CardPullRequestIdentity,
   type CardUiDescriptor,
+  type PullRequestCardViewProps,
   type SupervisorCard,
 } from '@hearsay-tools/squawk/plugin/contract/cards';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
@@ -128,6 +130,8 @@ export const mergePrCardInputSchema = z.object({
   method: z.enum(['squash', 'merge', 'rebase']).optional(),
   requirePassingChecks: z.boolean().optional(),
   markReady: z.boolean().optional(),
+  /** Optional here so that a saved card without one still opens and merges; `checkCreate` requires it. */
+  brief: pullRequestBriefSchema.optional(),
 }).strict().superRefine((input, ctx) => {
   const rawUrl = input.prUrl ?? input.url;
   const rawNumber = input.prNumber ?? input.number;
@@ -843,6 +847,23 @@ async function checkOpenMergeCard(card: SupervisorCard, forge: CardForgeServices
   }
 }
 
+/** Why a new card needs more from the agent (`.ai/specs/2026-12-22-decision-cards.md` §1). */
+function missingBrief(input: MergePrCardInput): string | undefined {
+  const missing = [
+    ...(input.brief ? [] : ['`brief`, at least `{ "summary": "<one sentence>", "verified": [{ "how": "<how you checked it>" }] }`']),
+    ...(input.expectedHeadSha ? [] : ['`expectedHeadSha`, the full commit SHA of the PR head that the brief describes']),
+  ];
+  return missing.length > 0 ? `A merge_pr card needs ${missing.join(' and ')}.` : undefined;
+}
+
+function pullRequestView(input: MergePrCardInput, pr: CardPullRequestIdentity): NonNullable<CardUiDescriptor['view']> {
+  const props: PullRequestCardViewProps = {
+    pr,
+    ...defined({ expectedHeadSha: optionalSha(input.expectedHeadSha), brief: input.brief }),
+  };
+  return { id: 'pull-request', props };
+}
+
 export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSubmit> = {
   kind: 'merge_pr',
   sweep: prCardSweep,
@@ -856,6 +877,8 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
   submitSchema: mergePrCardSubmitSchema,
 
   async checkCreate(input: MergePrCardInput, ctx: CardCreateContext) {
+    const missing = missingBrief(input);
+    if (missing) return { ok: false, code: 'brief_required', message: missing };
     const projectForge = await ctx.services?.forge?.resolveProjectForge() ?? null;
     const resolved = resolveMergeDriverFromForge(projectForge);
     if (!resolved.ok) {
@@ -887,7 +910,9 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
 
   describeUi(input: MergePrCardInput, ctx: CardUiContext): CardUiDescriptor {
     const willContinue = ctx.card.notify === 'always' && SETTLED_CONTINUABLE_STATUSES.has(ctx.run.status);
+    const pr = ctx.card.pr ?? cardPullRequestFromRecord(input);
     return {
+      ...(pr ? { view: pullRequestView(input, pr) } : {}),
       fields: buildMergePrFields(input, ctx),
       tabLabel: 'Merge PR',
       advancedLabel: 'Merge target',

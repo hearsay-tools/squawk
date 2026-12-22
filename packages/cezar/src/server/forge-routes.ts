@@ -19,9 +19,10 @@ import {
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
 import { ForgePrNotFoundError, ForgeRateLimitedError } from '../core/forge-registry.ts';
-import { observeForgeSync } from './forge-cache-client.ts';
+import { CachedForgeClient, observeForgeSync } from './forge-cache-client.ts';
+import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
-import { missingForgeAbility, NO_FORGE_REASON, resolveLiveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { missingForgeAbility, NO_FORGE_REASON, resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
@@ -52,6 +53,11 @@ export interface ForgeRouteDeps {
 async function readWithSync<T extends object>(run: () => Promise<T>): Promise<T & { sync?: ForgeSyncState | undefined }> {
   const { value, sync } = await observeForgeSync(run);
   return sync ? { ...value, sync } : value;
+}
+
+async function pullRequestFacts(forge: ProjectForge, number: number, refresh: boolean): Promise<ForgePrFactsRead> {
+  if (forge.client instanceof CachedForgeClient) return forge.client.prFacts(number, { refresh });
+  return { available: true, facts: await readForgePrFacts(forge, number) };
 }
 
 function refStatusRetryMs(err: ForgeRateLimitedError): number {
@@ -208,6 +214,20 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.prMergeState!(number, { refresh: c.req.valid('query').refresh === '1' }),
           (err) => ({ available: false as const, reason: err.message }),
+        )));
+      },
+    )
+    .get(
+      '/github/prs/:number/facts',
+      paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
+      queryZodValidator(refreshQuery),
+      async (c) => {
+        const { number } = c.req.valid('param');
+        const forge = await projectForge(c.get('project').root);
+        if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON });
+        return c.json(await readWithSync(() => degradeRateLimit(
+          () => pullRequestFacts(forge, number, c.req.valid('query').refresh === '1'),
+          (err): ForgePrFactsRead => ({ available: false, reason: err.message }),
         )));
       },
     )

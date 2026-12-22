@@ -132,6 +132,46 @@ export type CardView = z.infer<typeof cardViewSchema>;
 export const emptyCardViewPropsSchema = z.object({}).strict();
 export type EmptyCardViewProps = z.infer<typeof emptyCardViewPropsSchema>;
 
+export const PULL_REQUEST_BRIEF_LIMITS = {
+  summary: 280, line: 200, how: 160, href: 2_048, decide: 3, verified: 5, findings: 5, followUps: 3,
+} as const;
+
+/** One drawn line of agent text: any run of whitespace, a line break included, is one space. */
+const briefLine = (max: number) =>
+  z.string().transform((value) => value.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1).max(max));
+const briefHref = z.url({ protocol: /^https?$/ }).max(PULL_REQUEST_BRIEF_LIMITS.href);
+
+/**
+ * What the agent writes for the person who decides on a pull request
+ * (`.ai/specs/2026-12-22-decision-cards.md` §1). It is written for one head: the card's
+ * `expectedHeadSha`. An absent or empty `decide` means that nothing needs a judgement.
+ */
+export const pullRequestBriefSchema = z.object({
+  summary: briefLine(PULL_REQUEST_BRIEF_LIMITS.summary),
+  decide: z.array(briefLine(PULL_REQUEST_BRIEF_LIMITS.line)).max(PULL_REQUEST_BRIEF_LIMITS.decide).optional(),
+  verified: z.array(z.object({ how: briefLine(PULL_REQUEST_BRIEF_LIMITS.how), href: briefHref.optional() }).strict())
+    .min(1).max(PULL_REQUEST_BRIEF_LIMITS.verified),
+  risk: z.object({ level: z.enum(['low', 'medium', 'high']), why: briefLine(PULL_REQUEST_BRIEF_LIMITS.line) }).strict().optional(),
+  breaking: briefLine(PULL_REQUEST_BRIEF_LIMITS.line).optional(),
+  findings: z.array(briefLine(PULL_REQUEST_BRIEF_LIMITS.line)).max(PULL_REQUEST_BRIEF_LIMITS.findings).optional(),
+  followUps: z.array(briefLine(PULL_REQUEST_BRIEF_LIMITS.line)).max(PULL_REQUEST_BRIEF_LIMITS.followUps).optional(),
+}).strict();
+export type PullRequestBrief = z.infer<typeof pullRequestBriefSchema>;
+
+/** Props of the cockpit's `pull-request` view. `expectedHeadSha` is the head the brief was written for. */
+export const pullRequestCardViewPropsSchema = z.object({
+  pr: cardPullRequestIdentitySchema,
+  expectedHeadSha: z.string().regex(/^[0-9a-f]{40}$/i).optional(),
+  brief: pullRequestBriefSchema.optional(),
+}).strict();
+export type PullRequestCardViewProps = z.infer<typeof pullRequestCardViewPropsSchema>;
+
+/** How many decisions a card's brief asks for; undefined when the card holds no readable brief. */
+export function cardBriefDecisionCount(card: Pick<SupervisorCard, 'payload'>): number | undefined {
+  const brief = pullRequestBriefSchema.safeParse(card.payload.brief);
+  return brief.success ? brief.data.decide?.length ?? 0 : undefined;
+}
+
 /**
  * What a kind returns from `describeUi`. `advancedLabel` names the disclosure that holds the fields
  * marked `advanced`; without it the cockpit says "More options".
@@ -260,6 +300,7 @@ export const squawkActionErrorCodeSchema = z.enum([
   'blocking_unsupported',
   'unsupported_forge',
   'pr_not_mergeable',
+  'brief_required',
   'attachment_not_found',
   'unavailable',
 ]);
@@ -417,6 +458,10 @@ function cardPreview(card: SupervisorCard): string | undefined {
   let preview: string | undefined;
   if (card.kind === 'question') {
     preview = questionPreview(card.payload);
+  }
+  if (card.kind === 'merge_pr') {
+    const decisions = cardBriefDecisionCount(card);
+    if (decisions !== undefined) preview = decisions === 0 ? 'Nothing to decide' : `${decisions} ${decisions === 1 ? 'decision' : 'decisions'} for you`;
   }
   if (!preview && typeof card.context === 'string') {
     const snippet = plainTextSnippet(card.context);

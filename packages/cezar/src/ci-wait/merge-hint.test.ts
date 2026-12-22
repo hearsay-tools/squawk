@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-12-09T10:00:00.000Z');
 const AT = new Date(NOW).toISOString();
 const HEAD_1 = 'a'.repeat(40);
 const HEAD_2 = 'b'.repeat(40);
-const HINT = 'This pull request can merge now and nobody is merging it. If a human must merge it, attach a merge_pr card with squawk_action. If you merge it, do that now.';
+const HINT = 'This pull request can merge now and nobody is merging it. If a human must merge it, attach a merge_pr card with squawk_action, with a decision brief for this head. If you merge it, do that now.';
 const resultText = PR_WAIT_ROW.resultText as (wait: PrWaitEntry) => string;
 
 function snapshot(patch: Partial<PrWatchSnapshot> = {}): PrWatchSnapshot {

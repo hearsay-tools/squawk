@@ -94,12 +94,20 @@ Live facts, read when the card draws through the forge cache, never sent by the 
 | Fact | Read | When unavailable |
 | --- | --- | --- |
 | Required and optional checks, failing ones named | The forge checks read that `squawk_wait` kind `pr` uses, for the head | "Checks unavailable" |
-| Size: files, +/−, top 5 areas by changed lines (top-level folder) | PR files API, up to 3 pages of 100 | "Size unavailable"; more files: totals from the PR, areas "from the first 300 files" |
-| Reviews: approvals and changes requested by reviewer | PR reviews API, latest per reviewer | "Reviews unavailable" |
+| Size: files, +/−, top 5 areas by changed lines (first two folder levels, such as `packages/web`) | PR files API, up to 3 pages of 100 | "Size unavailable"; more files: totals from the PR, areas "from the first 300 files" |
+| Reviews: approvals and changes requested by reviewer | GraphQL `latestOpinionatedReviews`, first 100: the latest approval or change request per reviewer | "Reviews unavailable" |
 | Unresolved review threads: count | Review threads GraphQL, up to 3 pages of 100 | "Threads unavailable"; more: "300+ threads, N unresolved in the first 300" |
-| Head SHA and whether it equals `expectedHeadSha` | PR head | — |
+| Head SHA and whether it equals `expectedHeadSha` | PR head | "Head unavailable"; checks too, because they are read for the head |
 
 A forge without these reads shows the brief and the checks only.
+
+- `GET /github/prs/:number/facts` answers all facts. Each fact is read alone and says itself when it
+  is not available. Size, reviews and threads come from one optional forge client member,
+  `prOverview`; checks from `readChecks`; the head from `readPullRequest`.
+- **Needs you row:** a `merge_pr` row has **Review**, which opens the card, when the brief has a
+  `decide` line or the card has no brief. It has **Merge**, one click, when the brief has no
+  `decide` line and the card still names its original pull request. The row says "Nothing to decide"
+  or "1 decision for you".
 
 ## 2. Attachments
 

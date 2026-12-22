@@ -115,7 +115,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     );
 
     // Attaching merge_pr card must call live prMergeState and refuse stale cached canMerge:true.
-    const outcome = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_LIVE } }, 'gen-1');
+    const outcome = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_LIVE, brief: { summary: 'Fix', verified: [{ how: 'Tests' }] } } }, 'gen-1');
     expect(outcome.ok).toBe(false);
     expect(prMergeState).toHaveBeenCalledWith(42, { refresh: true });
 

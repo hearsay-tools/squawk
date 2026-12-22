@@ -125,7 +125,7 @@ async function submitMergeCard() {
     forge: createCoreCardForgeServices(repo), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
   });
   const created = await cards.handleAction(run.id, {
-    action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: PR.number, branch: BRANCH },
+    action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: PR.number, branch: BRANCH, expectedHeadSha: forge.pullRequests()[0]!.headSha, brief: { summary: 'Fix', verified: [{ how: 'Tests' }] } },
   }, 'gen');
   if (!created.ok) throw new Error(created.message);
   expect(created.card.pr).toEqual(PR);
