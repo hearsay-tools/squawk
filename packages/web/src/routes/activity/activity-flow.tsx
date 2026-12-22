@@ -309,7 +309,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
         {badge ? <ProjectBadge name={badge} /> : null}
         {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
       </span>
-      <TaskReportHeadline headline={task.reportHeadline} className="col-start-2 md:col-span-3 md:row-start-2" />
+      <TaskReportHeadline headline={task.reportHeadline} className="col-start-2 md:col-span-3 md:col-start-2 md:row-start-2" />
       <span data-slot="activity-now-line" className="col-start-2 flex min-w-0 items-baseline gap-1.5 text-[12.5px] text-muted-foreground md:col-start-3">
         <b data-slot="activity-verb" className={cn('shrink-0 font-semibold', TONE_INK[box.tone])}>{box.verb}</b>
         <span

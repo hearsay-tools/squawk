@@ -81,6 +81,8 @@ const parked = (target: Pick<WorkerWait, 'workerIds'> & Partial<Pick<WorkerWait,
 const record = (id: string, title: string, extra: Partial<RunRecord>) =>
   ({ id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting, createdAt: minuteAgo, tokensUsed: 0, steps: [], ...extra } satisfies Partial<RunRecord>)
 
+const reportFacts = { updatedAt: minuteAgo, fingerprint: { pullRequests: [], workers: [] } }
+
 let root: string
 let controlRoot: string
 let server: ChildProcess
@@ -127,6 +129,7 @@ beforeAll(async () => {
     // Waits for its worker, which asks it a question: "Waiting for workers" and "Asks parent".
     record(parentId, titles.parent, {
       startedAt: hoursAgo,
+      report: { headline: 'The grammar split is in progress', ...reportFacts },
       delegation: {
         role: 'root', permissions: [], receipts: [{ workerId, requestId: randomUUID(), requestHash: 'c'.repeat(64) }],
         conversation: { messages: [familyRequest], outcomes: [] }, wait: parked({ workerIds: [workerId] }),
@@ -141,6 +144,7 @@ beforeAll(async () => {
     }),
     // Three Waiting outside rows with varied detail and age widths (timer + two command waits).
     record(timerOutsideId, 'Coordinate Spec 018 Fifth Slice (D35-D43)', {
+      report: { headline: 'The candidate waits for CI', ...reportFacts },
       waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: fiveMinutesAgo, phase: WAIT_PHASE.open, turnId: 'turn-1',
         deadline: fifteenMinutesAhead, seconds: 900, note: 'Candidate CI 49032088953 (cand/018-actions-r2 2e12a569)' }],
     }),
@@ -323,6 +327,31 @@ describe('activity view', () => {
     browser.screenshotElement('[data-slot="activity-outside"]', join(artifacts, 'outside-1440-light.png'))
     browser.evaluate(`document.documentElement.classList.remove('light')`)
     waitForVisibleTransitions(browser)
+  })
+
+  it('starts a report headline under the title, clear of the status shape and the connector', () => {
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/${project}/working`)
+    const rows = waitForSettledSample<Array<{ titleLeft: number; headlineLeft: number; below: boolean }> | null>(
+      browser,
+      `(() => {
+        const rows = ${JSON.stringify([parentId, timerOutsideId])}.map((id) => {
+          const row = document.querySelector('[data-activity-row="' + id + '"]');
+          const title = row?.querySelector('h3')?.getBoundingClientRect();
+          const headline = row?.querySelector('[data-slot="task-report-headline"]')?.getBoundingClientRect();
+          return title && headline
+            ? { titleLeft: Math.round(title.left), headlineLeft: Math.round(headline.left), below: headline.top >= title.bottom - 1 }
+            : null;
+        });
+        return rows.includes(null) || document.fonts.status !== 'loaded' ? null : rows;
+      })()`,
+      (value) => value !== null,
+      '[data-slot="activity-outside"]',
+    )
+    for (const row of rows!) {
+      expect(row.headlineLeft).toBe(row.titleLeft)
+      expect(row.below).toBe(true)
+    }
   })
 
   it('shows the working rows in the global view with project grouping and scope switching', () => {
