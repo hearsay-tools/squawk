@@ -24,7 +24,7 @@ function adapterModule(id: string): string {
   return adapter;
 }
 const ADAPTERS: Record<string, string> = Object.fromEntries(BUILT_IN_RUNNER_IDS.map(id => [id, adapterModule(id)]));
-const PER_RUNNER = new RegExp(`^(?:harness|waits|runner-skill-trigger|automation-tools)-(${BUILT_IN_RUNNER_IDS.join('|')})(?:-.*)?-parity\\.test\\.ts$`);
+const PER_RUNNER = new RegExp(`^(?:harness|waits|runner-skill-trigger|automation-tools|session-brief)-(${BUILT_IN_RUNNER_IDS.join('|')})(?:-.*)?-parity\\.test\\.ts$`);
 
 function perRunnerFiles(): Array<{ file: string; runner: string }> {
   return ['core', 'workflows', 'runners'].flatMap(dir => readdirSync(join(src, dir), { recursive: true, encoding: 'utf8' }).flatMap(name => {

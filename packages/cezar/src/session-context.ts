@@ -9,8 +9,8 @@ import { z } from 'zod';
  * Session-start context injection (hearsay-tools/cezarion#1584, docs/context-injection.md).
  *
  * Every cezar-managed launch — a fresh step, a check retry, Continue, recovery, an owned
- * worker — opens with a prefix of labeled blocks before the task: the run's whole handoff
- * first, then the project's optional `.ai/squawk/context.yaml` rules in file order. Inputs are
+ * worker — opens with a prefix of labeled blocks before the task: the task's brief when the run
+ * has earlier work, the run's whole handoff, then the project's optional `.ai/squawk/context.yaml` rules in file order. Inputs are
  * read again for each launch; the rendered prefix is fixed for that launch. Nothing here
  * throws: every failure skips the block it affects and says why in the reports.
  */
@@ -23,6 +23,14 @@ export const SESSION_CONTEXT_FILE = '.ai/squawk/context.yaml';
 export const SESSION_CONTEXT_LOCAL_FILE = '.ai/squawk/context.local.yaml';
 /** The built-in handoff block's id; a custom rule cannot take it. */
 export const HANDOFF_CONTEXT_ID = 'handoff';
+/** The block that holds the task's brief (`.ai/specs/2026-12-22-task-brief.md` §5). */
+export const BRIEF_CONTEXT_ID = 'brief';
+/** The whole brief block, its tags included, in UTF-8 bytes. */
+export const BRIEF_BLOCK_LIMIT_BYTES = 24 * 1024;
+/** What the text of the brief block can take. */
+export const BRIEF_BODY_LIMIT_BYTES = BRIEF_BLOCK_LIMIT_BYTES - Buffer.byteLength(renderBlock(BRIEF_CONTEXT_ID, ''), 'utf8');
+/** The ids a rule cannot take, and the built-in block each one names. */
+const RESERVED_IDS: ReadonlyMap<string, string> = new Map([[HANDOFF_CONTEXT_ID, 'handoff'], [BRIEF_CONTEXT_ID, 'task brief']]);
 /** Divides the prefix from the opening message. */
 export const SESSION_CONTEXT_SEPARATOR = '\n\n---\n\n';
 
@@ -61,6 +69,8 @@ export interface SessionContextReport {
 export interface SessionContext {
   /** The prefix to put in front of the opening message, separator included; `''` for none. */
   prefix: string;
+  /** The bytes of the brief block, when the prefix has one. */
+  briefBytes?: number;
   /** Whether the handoff block made it in — when not, the agent keeps the read instruction. */
   handoffInjected: boolean;
   reports: SessionContextReport[];
@@ -274,7 +284,8 @@ function ruleProblems(rules: unknown[], nodes: Array<YamlNode | undefined>, line
     const lineOf = (key: string) => keyLine(node, key, lineAt) ?? ruleLine;
     const add = (line: number | null, message: string) => problems.push({ line, rule: index + 1, message });
     const id = ids[index];
-    if (id === HANDOFF_CONTEXT_ID) add(lineOf('id'), `id "${HANDOFF_CONTEXT_ID}" is reserved for the built-in handoff block`);
+    const reserved = id === undefined ? undefined : RESERVED_IDS.get(id);
+    if (reserved) add(lineOf('id'), `id "${id}" is reserved for the built-in ${reserved} block`);
     if (id !== undefined && (counts.get(id) ?? 0) > 1) add(lineOf('id'), `duplicate id "${id}"`);
     const result = parseRule(raw);
     if (result.success) return;
@@ -314,8 +325,9 @@ function validateRules(rules: unknown[], source: SessionContextRuleSource): { ru
       reports.push(skip(label, `invalid rule: ${oneLine(result.error.issues.map((issue) => `${issue.path.join('.') || 'rule'}: ${issue.message}`).join('; '))}`));
       return undefined;
     }
-    if (result.data.id === HANDOFF_CONTEXT_ID) {
-      reports.push(skip(label, `id "${HANDOFF_CONTEXT_ID}" is reserved for the built-in handoff`));
+    const reserved = RESERVED_IDS.get(result.data.id);
+    if (reserved) {
+      reports.push(skip(label, `id "${result.data.id}" is reserved for the built-in ${reserved}`));
       return undefined;
     }
     return { id: result.data.id, target: result.data.target, template: result.data.template ?? '', enabled: result.data.enabled, source };
@@ -338,6 +350,8 @@ export interface SessionContextInput {
   cwd: string;
   role: SessionContextRole;
   handoffPath: string;
+  /** The text of the brief block, at most `BRIEF_BODY_LIMIT_BYTES`. Absent when the session gets no brief. */
+  brief?: string | undefined;
   variables: Partial<Record<SessionContextVariable, string>>;
 }
 
@@ -355,7 +369,9 @@ function assemble(
   onApplied?: RenderedBlock,
 ): SessionContext {
   const reports: SessionContextReport[] = [];
-  const blocks: string[] = [];
+  // The brief comes first and is counted first. Its launch reports it once the runner has sent it.
+  const blocks: string[] = input.brief === undefined ? [] : [renderBlock(BRIEF_CONTEXT_ID, input.brief)];
+  const briefBytes = blocks[0] === undefined ? undefined : Buffer.byteLength(blocks[0], 'utf8');
   let handoffInjected = false;
   const fits = (block: string) =>
     Buffer.byteLength([...blocks, block].join('\n\n') + SESSION_CONTEXT_SEPARATOR, 'utf8') <= SESSION_CONTEXT_LIMIT_BYTES;
@@ -403,7 +419,7 @@ function assemble(
     });
     onApplied?.(rule.id, rendered.text);
   }
-  return { prefix: blocks.length ? blocks.join('\n\n') + SESSION_CONTEXT_SEPARATOR : '', handoffInjected, reports };
+  return { prefix: blocks.length ? blocks.join('\n\n') + SESSION_CONTEXT_SEPARATOR : '', ...(briefBytes === undefined ? {} : { briefBytes }), handoffInjected, reports };
 }
 
 /** The preview keeps this many characters of each block's text; its byte count stays whole. */

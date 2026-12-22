@@ -15,7 +15,7 @@ import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { clearIdleTimer, clearHeldHumanInputTimer, clearUnreadInputTimer } from './input-timers.ts';
 import { isRunnerActivity } from './turn-markers.ts';
 import { recordReportedCost, recordUsageUiEvent } from './usage-accounting.ts';
-import type { ExecutionEmit, FacadeHost, LaunchCiTools, LaunchOpening, RunModuleContext, SessionTurn, StepProfile } from './types.ts';
+import type { BriefDelivery, ExecutionEmit, FacadeHost, LaunchCiTools, LaunchOpening, RunModuleContext, SessionTurn, StepProfile } from './types.ts';
 import type { RunLine } from './run-line.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { InputDelivery } from './input-delivery.ts';
@@ -28,7 +28,10 @@ import type { TurnBookkeeper } from './turn-bookkeeping.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import * as launchContext from './launch-context.ts';
 import * as squawkTools from './squawk-tools.ts';
-import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
+import type { AgentEvent, AgentRunner, AgentRunSpec, AgentSession } from '../../core/agent-runner.ts';
+import { openedInPlaceOfResume } from '../../core/skill-trigger.ts';
+import type { SessionContext } from '../../session-context.ts';
+import { readOpeningBrief } from './task-brief-opening.ts';
 import { topLevelModelWork } from '../../core/managed-session.ts';
 import { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -42,7 +45,7 @@ export interface SessionEventDeps {
 }
 
 export interface LaunchPreambleDeps {
-  readonly facade: Pick<FacadeHost, 'active' | 'ciResources' | 'squawkToolHandlers'>;
+  readonly facade: Pick<FacadeHost, 'active' | 'briefForge' | 'ciResources' | 'squawkToolHandlers'>;
   readonly launchSettings: Pick<launchContext.LaunchSettings, 'cockpit' | 'launchSession'>;
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
 }
@@ -101,15 +104,17 @@ export async function launchPreamble(
   state: ActiveRun,
   profileEnv: Readonly<Record<string, string>>,
   runner?: string,
-): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string }> {
+): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string; brief?: string | undefined }> {
   state.liveSession.revokeLaunch?.();
   state.liveSession.clearLaunchRevoker();
   const cleanup = createLaunchCleanup();
   state.liveSession.installLaunchRevoker(cleanup.revokeAll);
   let launchParts: ResolvedLaunchParts;
+  let brief: string | undefined;
   try {
     // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
     launchParts = await launchContext.launchParts(context, deps.launchSettings, runId, profileEnv, runner, cleanup);
+    brief = await launchBrief(context, deps, runId);
   } catch (error) {
     cleanup.revokeAll();
     if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
@@ -131,10 +136,25 @@ export async function launchPreamble(
     toolsError = error.message;
   }
   const stale = launchStale(context, deps, runId, state, launchParts, ciTools);
-  if (stale || toolsError === undefined) return { launchParts, ciTools, stale };
+  if (stale || toolsError === undefined) return { launchParts, ciTools, stale, brief };
   launchParts.revokeAll();
   if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
   return { launchParts, ciTools: undefined, stale: false, toolsError };
+}
+
+/** The brief this launch can open with. A launch never fails because its brief could not be read. */
+async function launchBrief(context: RunModuleContext, deps: LaunchPreambleDeps, runId: string): Promise<string | undefined> {
+  try {
+    const run = context.store.getRun(runId);
+    if (!run) return undefined;
+    return await readOpeningBrief({
+      store: context.store, repoRoot: context.repoRoot, projectId: deps.launchSettings.cockpit?.projectId ?? '',
+      resolveForge: async () => await deps.facade.briefForge?.() ?? null,
+    }, run);
+  } catch (error) {
+    console.warn(`[hsq] the brief of task ${runId} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
 }
 
 export interface SessionHelperHost {
@@ -240,20 +260,60 @@ export function launchOpening(
   runId: string,
   state: ActiveRun,
   stepId: string,
-  launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage']; resume?: boolean; fallbackForSkill?: boolean },
+  launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage']; resume?: boolean; fallbackForSkill?: boolean; brief?: string | undefined },
 ): LaunchOpening {
   const footer = runOpenWaitsFooter(context.store.getRun(runId));
   const prompt = withResumeContext(footer ? `${launch.body}\n\n${footer}` : launch.body, launch.checkpoint);
   if (launch.resume) {
-    const fallback = launchContext.sessionContextFor(context, runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false });
+    const fallback = launchContext.sessionContextFor(context, runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false, brief: launch.brief });
     return {
       userPrompt: prompt,
       handoffInjected: false,
       ...(fallback.prefix ? { resumeFallbackContextPrefix: fallback.prefix } : {}),
+      brief: briefDelivery(launch.brief, fallback),
     };
   }
-  const sessionContext = launchContext.sessionContextFor(context, runId, state, stepId, prompt);
-  return { userPrompt: sessionContext.prefix + prompt, handoffInjected: sessionContext.handoffInjected };
+  const sessionContext = launchContext.sessionContextFor(context, runId, state, stepId, prompt, { brief: launch.brief });
+  return { userPrompt: sessionContext.prefix + prompt, handoffInjected: sessionContext.handoffInjected, brief: briefDelivery(launch.brief, sessionContext) };
+}
+
+/** The context has no block only when a slash command keeps the start of the message. */
+export function briefDelivery(brief: string | undefined, context: SessionContext): BriefDelivery | undefined {
+  if (brief === undefined) return undefined;
+  return context.briefBytes === undefined ? { form: 'pointer' } : { form: 'block', bytes: context.briefBytes };
+}
+
+const briefPointer = (runId: string) => `This task did work before this session. Run \`hsq task brief ${runId}\` before you act.`;
+
+/** The system prompts of a launch whose opening message has no room for the brief block. A session
+ *  that resumes needs the pointer only when the runner replaces it: a runner that takes a fallback
+ *  prompt gets it there, and one that sends the system prompt again on each launch gets a conditional line. */
+export function withBriefPointer(
+  runId: string, systemPrompt: string, delivery: BriefDelivery | undefined, resume: boolean,
+  runner: Pick<AgentRunner, 'specSupport' | 'systemPromptOnResume'>,
+): { systemPrompt: string; resumeFallbackSystemPrompt?: string } {
+  if (delivery?.form !== 'pointer') return { systemPrompt };
+  const pointer = briefPointer(runId);
+  if (!resume) return { systemPrompt: composeSystemPrompt(systemPrompt, pointer) };
+  if (runner.specSupport.resumeFallbackSystemPrompt.honored) return { systemPrompt, resumeFallbackSystemPrompt: composeSystemPrompt(systemPrompt, pointer) };
+  if (runner.systemPromptOnResume !== 'resent') return { systemPrompt };
+  return { systemPrompt: composeSystemPrompt(systemPrompt, `If this conversation has no earlier messages: ${pointer}`) };
+}
+
+/** Records the brief once the runner has sent an opening that carries it. The prompt of a session
+ *  that resumed carries none, and a session that never accepts its opening records none. */
+export function reportBriefDelivery(
+  context: Pick<RunModuleContext, 'store' | 'disposed'>, runId: string, stepId: string, session: AgentSession, spec: AgentRunSpec, delivery: BriefDelivery | undefined,
+): void {
+  if (!delivery) return;
+  const sent = async () => {
+    await session.openingReady;
+    if (context.disposed() || (spec.resume && !openedInPlaceOfResume(spec))) return;
+    const how = delivery.form === 'block' ? `applied (${delivery.bytes} B)` : 'pointer (slash command)';
+    context.store.eventLog.appendEvent(runId, { type: 'lifecycle', stepId, message: `session context: brief ${how}` });
+  };
+  // A failed opening rejects here and settles the run through the session's own result.
+  void sent().catch(() => undefined);
 }
 
 /**

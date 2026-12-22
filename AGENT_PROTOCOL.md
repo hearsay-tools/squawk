@@ -61,7 +61,7 @@ What a new runner's folder holds:
 - `__fixtures__/golden.json`, the runner's own expected values for tests outside its code (the
   keys are in `core/runner-golden.testkit.ts`), and the golden wire fixtures;
 - the per-runner parity files (`harness-<id>-*`, `waits-<id>-*`, `automation-tools-<id>-*`,
-  `runner-skill-trigger-<id>-*`).
+  `runner-skill-trigger-<id>-*`, `session-brief-<id>-*`).
 
 The guard tests read these from the folder and fail with a message that names a missing piece.
 The parity test kits branch on a runner's declared facts and data in the cells that

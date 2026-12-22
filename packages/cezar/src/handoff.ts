@@ -219,6 +219,8 @@ function lifecycleTools(): string {
 
 const TASK_REPORT = 'Call `squawk_report` when the task reaches a milestone: plan settled, PR opened, blocker found or cleared, before finishing. Write for a person returning after hours: a one-line headline, where it stands, done, next, decisions with their reasons, risks. One line per item. Do not repeat what Squawk shows: checks, workers, cards and commits are added for you.';
 
+const BRIEF_BLOCK = 'When your opening message has a `brief` block, it is how this task stood when this session started.';
+
 /** Agents read UTC from Squawk's tools and local time from \`date\`, and told users UTC times
  *  as if they were local. Every Squawk tool speaks UTC; this names the user's zone. */
 const timeZoneNote = (zone: string) => `Times: Squawk tools take and answer times in UTC, ending in Z, such as a wait's \`deadline\` or a scheduled task's \`due_at\`. The user's time zone is ${zone}. Before you tell the user a time, convert it to ${zone} and name the zone. \`date -u\` prints the current time in UTC, and \`TZ=${zone} date\` prints it in the user's zone.`;
@@ -243,5 +245,5 @@ User-attached screenshots and files (PDF, TXT, MD) are saved as real files; thei
 export function handoffInstructions(opts: { handoffInjected?: boolean; nativeSubagents?: boolean; timeZone?: string } = {}): string {
   const subagents = opts.nativeSubagents ? `\n\n${NATIVE_SUBAGENTS_TOOLS}` : '';
   const times = timeZoneNote(opts.timeZone ?? localTimeZone());
-  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${lifecycleTools()}\n\n${TASK_REPORT}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
+  return `${handoffJournal(opts.handoffInjected ?? false)}\n\n${lifecycleTools()}\n\n${TASK_REPORT}\n\n${BRIEF_BLOCK}${subagents}\n\n${times}\n\n${REFERENCES_AND_ATTACHMENTS}`;
 }
