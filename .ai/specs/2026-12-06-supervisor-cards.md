@@ -9,7 +9,7 @@ Today Squawk only models one-shot blocking waits (`squawk_ask`, `squawk_wait`) a
 
 Supervisor Cards solve both with one controller and a pluggable kind registry:
 - The **controller** owns storage, `blocking`, `notify`, **Needs you** surfacing, lifecycle notice delivery, and the operator security gate.
-- Each registered **kind** (`question`, `manual`, `start_task`, `merge_pr`, or a plugin kind) owns its declarative field schema, `authority` (`supervisor` vs `operator`), and submit handler.
+- Each registered **kind** (`question`, `manual`, `start_task`, `merge_pr`, `review_threads`, or a plugin kind) owns its declarative field schema, `authority` (`supervisor` vs `operator`), and submit handler.
 - Agents only **propose**; the supervisor or human operator **acts**. No task gains operator privileges.
 
 ## Out of scope
@@ -69,6 +69,7 @@ Per-kind bounds:
 - `question`: `authority: 'supervisor'`, `notify: 'never'` disallowed. Default: `blocking: true, notify: 'while-open'`.
 - `manual`: `authority: 'supervisor'`, all 4 valid `(blocking, notify)` pairs allowed. Default: `blocking: false, notify: 'while-open'`.
 - `start_task`, `merge_pr`: `authority: 'operator'`, all 4 valid `(blocking, notify)` pairs allowed. Default: `blocking: false, notify: 'while-open'`.
+- `review_threads`: `authority: 'operator'`, only `blocking: false, notify: 'always'`.
 
 ### 2. Blocking barrier and dedicated `card` wait kind (Slice 2)
 
@@ -162,6 +163,7 @@ Built-in kinds by layer (`packages/cezar/src/lint/layers.json`):
 - `manual` — registered in `core/` (no external dependencies; `execute` records completion).
 - `start_task` — registered in `shell` (`server/`; `execute` invokes operator `createRun` with `proposedByRunId`, using a fresh UUID `clientRequestId = submitToken`, and returns `{ taskId }`).
 - `merge_pr` — registered in `shell` (`server/`, over the core forge seam `ForgeProjectClient.mergePR`, reusing `CompletionActionCoordinator`'s ownership check, `mergeBlocker`, draft-ready promotion, `expectedHeadSha`/`expectedHeadRef`/`requirePassingChecks`, and already-merged handling at `server/completion-actions.ts:145-206`). Because `ForgeProjectClient.mergePR` is optional (`core/forge-registry.ts:181,210`), `merge_pr` card creation refuses with `brief_required` without a `brief` and an `expectedHeadSha` ([Decision Cards](2026-12-22-decision-cards.md) §1), and with `unsupported_forge` when the project's forge cannot merge PRs (and Submit re-checks capability cleanly).
+- `review_threads` — registered by the pull requests feature, over the optional read `ForgeProjectClient.prReviewThreads` ([Decision Cards](2026-12-22-decision-cards.md) §3).
 - `question` — registered in `core/` in Slice 4 (converging `squawk_ask`).
 
 ### 5. Declarative UI schema and grouped card stack

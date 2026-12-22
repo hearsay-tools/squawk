@@ -1,5 +1,5 @@
 # Decision cards
-Status: active
+Status: done
 
 ## Goal
 
@@ -148,35 +148,71 @@ forge write methods.
 
 - Kind `review_threads`, authority operator, non-blocking, notify `always`.
 - Key: `review-threads:` plus the first 16 hex characters of the SHA-256 of `pullRequestKey(pr)`;
-  unique per run, like every card key (`card-controller.ts:224–228`, max 128 characters).
+  unique per run, like every card key (max 128 characters). The kind gives the key (`cardKey`), so a
+  task has one open card for each pull request. When the agent sends another key, the answer to the
+  `set` says which key Squawk uses.
 - The agent sends `pr`, `expectedHeadSha` and up to 10 `threads`:
   `{ threadId, recommendation: 'resolve' | 'return', proposedReply?: (≤600), fixCommit?: SHA }`.
 - `checkCreate` reads each thread from GitHub (read-only) and refuses with `invalid_request` when a
-  thread is not in that PR or is already resolved, or when the PR is closed. It stores nothing it read.
+  thread is not in that PR or is already resolved, or when the PR is closed. The refusal names each
+  thread id. A thread that GitHub did not answer about refuses the `set` with `unavailable`. The card
+  stores nothing that was read.
+- `follows` names the card that a second card comes from. Squawk sets it; an agent that sends it is
+  refused with `invalid_request`.
 - A forge without the thread read refuses `set` with `unsupported_forge`.
 - The agent attaches it only for threads that need a person: a disagreement with the reviewer, a
   scope question, or a fix it is unsure about. It fixes and resolves the others itself.
 
 ### Draw
 
-- The view reads every listed thread live through a read-only route
-  (`GET /runs/:id/cards/:cardId/threads`, forge cache): path, line, author, the comments, resolved
-  state, and the PR head. What the agent wrote (recommendation, proposed reply, fix commit) is
-  labelled as the agent's.
-- A thread resolved elsewhere, a PR that is closed, or a head that is not `expectedHeadSha` is marked
-  in the view. **Resolve** is disabled for a resolved thread.
+- The view (`review-threads`) reads every listed thread through a read-only route
+  (`GET /runs/:id/cards/:cardId/threads`, forge cache; `?refresh=1` reads GitHub now): path, line,
+  the comments with their authors, resolved state, and the PR head. An outdated thread shows the line
+  it was written on. It reads when it opens and on **Read again** or **Retry**; it does not poll a
+  fresh answer.
+- It reads the first comment and the last 5, each up to 4,000 characters, and says how many comments
+  it does not show. HTML tags, hidden HTML comments and images are taken out; a comment without other
+  text says so. Comment text is untrusted: no HTML, no image, and a link asks first.
+- Each thread and each shown comment has its own visible link to its address on GitHub. The address
+  comes from GitHub's answer, not from the agent. The link of a thread is the address of its first
+  comment. The pull request and the fix commit are links too. Every link is at least 44 px high on a
+  phone.
+- What the agent wrote (recommendation, proposed reply, fix commit) stands in one block that names the
+  agent. The note belongs to the operator and says "Your note".
+- The recommendation is preselected. A second card preselects nothing.
+- The view marks a PR that is not open, a head that is not `expectedHeadSha`, a resolved thread and a
+  thread that the PR no longer has. **Resolve** is disabled for a resolved thread. A resolved thread
+  and a deleted one need no click: the view sends `leave` for them.
+- When a thread on the screen changes, the view says what changed, takes the choice back and keeps the
+  note and the other choices.
+- A view that Squawk cannot draw falls back to the `fields` view. Its required `seen` fields are
+  empty there, so nothing can be sent by accident.
 
 ### Submit
 
-- One submit carries a choice for every thread: `resolve`, `return` or `leave`, each with an optional
-  note, and the id of the latest comment the view showed for that thread.
-- `execute` reads each thread again (read-only). A thread whose latest comment differs from the one
-  shown, or that is now resolved, gets outcome `changed` instead of the operator's choice, and the
-  submit answer asks the operator to look at it. The other choices are recorded. `execute` makes no
-  GitHub write.
-- The outcome reaches the agent through the existing card delivery (`card-delivery.ts:74–102`). The
-  agent then, per thread: posts the proposed reply (or one that follows the note) and resolves it;
-  or reworks it; or leaves it. The guidance text says so.
+- One submit carries for each thread `choice:<id>` (`resolve`, `return` or `leave`), an optional
+  `note:<id>` and `seen:<id>`. A thread that the operator saw as deleted needs no choice.
+- `seen` is what the view showed: open or resolved, the id of the latest comment, and the time of the
+  latest edit of a shown comment. An edit or a deletion of a comment that is not shown (between the
+  first one and the last 5) is not noticed.
+- `execute` reads each thread again, past the cache. It compares `seen` first. A thread that differs
+  gets the outcome `changed` with the reason (`new_comment`, `edited`, `resolved`, `reopened` or
+  `deleted`) instead of the choice and the note. A thread that the operator saw as deleted gets the
+  outcome `deleted`. The other choices are recorded. `execute` makes no GitHub write.
+- **Second card.** Changed threads that still need a decision go to a new card, "Look again: …", with
+  the same key and `follows`. The controller writes it together with the outcome of the first card.
+  There is no second card when the PR is closed or when each changed thread is resolved or deleted.
+  The cockpit tells the operator after the submit which case it is.
+- When GitHub does not answer about the PR or about one thread, the submit is refused with
+  `threads_unavailable`, names the thread and the reason, and records nothing.
+- A missing `seen` or choice, and **Resolve** on a thread that the operator saw as resolved, are
+  refused with `invalid_request`.
+- The outcome reaches the agent through the existing card delivery (`card-delivery.ts`). It names each
+  thread with its address and its outcome, gives the operator's note as `operatorNote`, and gives the
+  agent's own reply back as `agentReply` for `resolve`. It carries no comment text. The agent then,
+  per thread: posts the reply (or one that follows the note) and resolves it, where the repository
+  lets it; or reworks it; or leaves it. The guidance text says so.
+- The outcome stays on the submitted card, and the transcript shows the message to the agent.
 
 ### Stale display (every card kind)
 
@@ -227,13 +263,13 @@ generic grid, the question card and the new views all send it.
 ## Crash consistency
 
 The card uses the existing submit machinery unchanged: `submitting` with a `submitToken`, then
-`execute`, then `submitted`, then delivery (`card-controller.ts:497–537`). `execute` only reads GitHub
-and writes nothing outside the card, so no new partial state exists.
+`execute`, then `submitted`, then delivery (`card-controller.ts`). `execute` only reads GitHub.
+The second card is a part of write 2, so there is no state with the outcome and without that card.
 
 | Transition | Persisted writes in order | Interruption | State left | Recovery |
 | --- | --- | --- | --- | --- |
-| Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, `deliveryPending` 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
-| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcile` (`core/card-kind-registry.ts:145–147`), which for this kind re-runs the read-only `execute` and returns `submitted`; a thread that changed in between gets `changed`. A thrown `execute` takes the existing failed-execution path (`card-controller.ts:528, 558`). |
+| Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, `deliveryPending`, and the second card 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
+| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcileSubmitting`, which re-runs the read-only `execute` with the saved values and returns `submitted`; a thread that changed in between gets `changed`. When GitHub cannot be read, the card opens again with a note, and the operator submits again. |
 | | | After 2, before 3 | `submitted`, `deliveryPending` set | The existing delivery retry on `run.updated` and at recovery. |
 | Repeated recovery | Same | During recovery | As above | Idempotent: notice ids are derived from run and card ids (`cardOutcomeNoticeId`, `card-delivery.ts:184`). |
 | No live session | Same | Any | As above | Delivery continues the task (notify `always`) or reports `no_session` (row below). |
@@ -253,13 +289,15 @@ Card on task T, submitted by the operator. Delivery follows `deliverCardOutcome`
 | done | Allowed | T is continued with the outcome. |
 | failed | Allowed | T is continued; a refusal (`no_session`, `unavailable`) is shown to the operator with the submit answer. |
 | cancelled | Allowed | Not continued; the submit answer carries `resumeRefusal: 'cancelled'`, and the cockpit says so. |
-| Archived | Allowed | Delivery cleared (`card-delivery.ts:85–87`); the outcome stays on the card. |
+| Archived | Refused, `incompatible_state` | None. An archive closes the open cards of T. |
 | A worker whose parent is live | Allowed for the operator only (authority operator) | As above for the worker's state. |
 | A worker whose parent is settled | Allowed | Continue is refused ("continue the parent before its worker", `continuation-admission.ts:66–67`); the answer says so and the outcome stays on the card. |
 | Worker destroyed, deleted, history deletion pending | Refused, `card_not_found` | None. |
 | Restart | As the Crash consistency table | As the Crash consistency table. |
 | Other process owns T | Refused by the run-family fence | None. |
 | Unreadable record | Refused, `unavailable` | None. |
+
+A submit that GitHub does not answer is refused in every state above with `threads_unavailable`.
 
 ## Transitions out
 
