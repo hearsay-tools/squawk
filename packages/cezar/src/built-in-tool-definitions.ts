@@ -1,12 +1,13 @@
 import { prLifecycle } from './workflows/run/wait-kind-registry.ts';
-import { askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, waitInvalidInput } from './ci-wait/errors.ts';
+import { askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, reportInvalidInput, reportOversized, waitInvalidInput } from './ci-wait/errors.ts';
 
 import { squawkActionAnswerSchema, squawkActionRequestSchema } from '@open-mercato/cezar-contract/cards';
+import { squawkReportAnswerSchema, taskReportSchema } from '@open-mercato/cezar-contract/task-report';
 import { squawkAskAnswerSchema, squawkAskRequestSchema, squawkCancelWaitAnswerSchema, squawkCancelWaitRequestSchema, squawkDoneAnswerSchema, squawkDoneRequestSchema, squawkWaitAnswerSchema, squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ciWaitErrorCodeSchema } from '@open-mercato/cezar-contract/ci-wait';
 
 import { CORE_AGENT_TOOL_ORDER, type AgentToolDefinition } from './ci-wait/tool-registry.ts';
-import { WAIT_TOOL, ASK_TOOL, CANCEL_WAIT_TOOL, DONE_TOOL, ACTION_TOOL, formatWaitTool, formatAskTool, formatCancelWaitTool, formatDoneTool, formatActionTool } from './ci-wait/tools.ts';
+import { WAIT_TOOL, ASK_TOOL, CANCEL_WAIT_TOOL, DONE_TOOL, ACTION_TOOL, REPORT_TOOL, formatWaitTool, formatAskTool, formatCancelWaitTool, formatDoneTool, formatActionTool, formatReportTool } from './ci-wait/tools.ts';
 
 import { bind, metadata } from './ci-wait/tool-definition.ts';
 const invalid = (message: string) => ({ ok: false, code: 'invalid_request', message });
@@ -42,5 +43,10 @@ export const coreAgentTools: AgentToolDefinition[] = [
     invalid: error => invalid(error.issues[0]?.message ?? 'Invalid squawk_action arguments.'),
     oversized: () => invalid('The arguments exceed 256 KiB.'),
     unavailable: () => unavailable('Action tool unavailable in this session.') },
+  { ...metadata(REPORT_TOOL, squawkReportAnswerSchema, formatReportTool),
+    ...bind(taskReportSchema, async (h, input, signal) => squawkReportAnswerSchema.parse(
+      h.report ? await h.report(input, signal) : { ok: false, code: 'unavailable' },
+    )),
+    maxBodyBytes: 16_384, invalid: reportInvalidInput, oversized: reportOversized, unavailable: () => ({ ok: false, code: 'unavailable' }) },
 ];
 for (const tool of coreAgentTools) tool.order = CORE_AGENT_TOOL_ORDER;

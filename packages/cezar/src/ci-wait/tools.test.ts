@@ -6,15 +6,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { scheduleTaskRequestSchema, scheduledTaskSchema, type ScheduleTaskAnswer } from '@open-mercato/cezar-contract/scheduled-tasks';
 import { squawkDoneRequestSchema, squawkWaitRequestSchema, type SquawkDoneAnswer, type SquawkWaitAnswer } from '@open-mercato/cezar-contract/wait-tools';
-import { callSquawkDone, callSquawkWait } from './client.ts';
+import type { SquawkReportAnswer } from '@open-mercato/cezar-contract/task-report';
+import { callSquawkDone, callSquawkReport, callSquawkWait } from './client.ts';
 import { callScheduleTask } from '../features/automations/tool-client.ts';
 import { squawkToolDefinitions } from './tool-catalog.ts';
 import { squawkToolNames } from './tool-names.ts';
-import { invokeDoneTool, invokeWaitTool } from './tools.ts';
+import { invokeDoneTool, invokeReportTool, invokeWaitTool } from './tools.ts';
 import { invokeScheduleTaskTool } from '../features/automations/tools.ts';
 
 vi.mock('./client.ts', () => ({
-  callSquawkAsk: vi.fn(), callSquawkCancelWait: vi.fn(), callSquawkDone: vi.fn(), callSquawkWait: vi.fn(),
+  callSquawkAsk: vi.fn(), callSquawkCancelWait: vi.fn(), callSquawkDone: vi.fn(), callSquawkReport: vi.fn(), callSquawkWait: vi.fn(),
 }));
 
 vi.mock('../features/automations/tool-client.ts', () => ({ callScheduleTask: vi.fn(), callScheduledTasks: vi.fn(), callAutomation: vi.fn() }));
@@ -37,9 +38,22 @@ describe('Squawk tool answers', () => {
     ['a refused finish', { ok: false, code: 'workers_outstanding', message: 'One worker still runs.' }, 'Not finished. Do what the message says'],
     ['an accepted step', { ...accepted, completes: 'step', next_step: 'review' }, `Squawk completes this step at its end and starts "review".`],
     ['an accepted task', { ...accepted, completes: 'task' }, `Squawk finishes the task at its end.`],
+    ['an accepted task with no report', { ...accepted, completes: 'task', reminder: 'Call squawk_report.' }, 'Accepted. Call squawk_report first, then end your turn'],
   ])('squawk_done answers %s with the hint for it', async (_name, answer, hint) => {
     vi.mocked(callSquawkDone).mockResolvedValue(answer);
     expect(shown(await invokeDoneTool(done))).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
+  });
+
+  it.each<[string, SquawkReportAnswer, string]>([
+    ['a stored report', { ok: true, updatedAt: new Date(0).toISOString() }, 'Report stored.'],
+    ['a repeat', { ok: true, unchanged: true }, 'already says this'],
+    ['an invalid report', { ok: false, code: 'invalid_report', issues: [{ path: 'headline', message: 'Too long' }] }, 'Fix each issue'],
+    ['a failed write', { ok: false, code: 'unavailable' }, 'Retry once with the same fields'],
+  ])('squawk_report answers %s with a hint that does not end the turn', async (_name, answer, hint) => {
+    vi.mocked(callSquawkReport).mockResolvedValue(answer);
+    const result = shown(await invokeReportTool({ headline: 'h' }));
+    expect(result).toEqual({ parts: 1, type: 'text', answer, hint: expect.stringContaining(hint), isError: !answer.ok, details: answer });
+    expect(result.hint).not.toMatch(/end your turn/i);
   });
 
   it.each<[string, SquawkWaitAnswer, string]>([

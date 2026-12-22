@@ -16,7 +16,7 @@ import { request } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { CiToolController, runningToolClientUrl, type SquawkToolHandlers, type WaitRegistration } from './controller.ts';
-import { callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkWait, registerRemoteSquawkTools } from './client.ts';
+import { callSquawkAsk, callSquawkCancelWait, callSquawkDone, callSquawkReport, callSquawkWait, registerRemoteSquawkTools } from './client.ts';
 
 const OBSOLETE_HUMAN_WAIT_KIND = 'human';
 
@@ -88,6 +88,36 @@ describe('private CI controller', () => {
     }
     expect(register).not.toHaveBeenCalled();
   });
+  it('answers squawk_report from the session, and a report that does not validate with its issues', async () => {
+    const stored = { ok: true as const, updatedAt: new Date(0).toISOString() };
+    const report = vi.fn(async () => stored);
+    const session = (await controller()).provision(handlers({ report }));
+    expect(await callSquawkReport({ headline: ' The plan is settled ' }, session.env)).toEqual(stored);
+    expect(report).toHaveBeenCalledExactlyOnceWith({ headline: 'The plan is settled' }, expect.any(AbortSignal));
+
+    expect(await callSquawkReport({ headline: 'a\nb', next: ['x'.repeat(201)] }, session.env)).toEqual({ ok: false, code: 'invalid_report', issues: [
+      { path: 'headline', message: 'Must be one line, with no line break' }, { path: 'next.0', message: expect.stringContaining('200') },
+    ] });
+    const oversized = await raw(session.env, JSON.stringify({ headline: 'h', state: 'x'.repeat(16_385) }), undefined, 'squawk_report');
+    expect(JSON.parse(oversized.body)).toEqual({ ok: false, code: 'invalid_report', issues: [{ path: '', message: expect.stringContaining('12288 bytes') }] });
+    expect(await callSquawkReport('text', session.env)).toMatchObject({ ok: false, code: 'invalid_report' });
+    expect(report).toHaveBeenCalledOnce();
+  });
+  it('bounds the issues of an invalid report and never echoes a value', async () => {
+    const session = (await controller()).provision(handlers({ report: async () => ({ ok: true, unchanged: true }) }));
+    const broken = Array(20).fill('secret-value\nsecond line');
+    const answer = await callSquawkReport({ headline: 'h', done: broken, next: broken }, session.env);
+    expect(answer).toMatchObject({ ok: false, code: 'invalid_report' });
+    expect(!answer.ok && answer.code === 'invalid_report' && answer.issues).toHaveLength(32);
+    expect(JSON.stringify(answer)).not.toContain('secret-value');
+  });
+  it('answers squawk_report as unavailable without a handler, when it throws and with no session', async () => {
+    const unavailable = { ok: false, code: 'unavailable' };
+    const owner = await controller();
+    expect(await callSquawkReport({ headline: 'h' }, owner.provision(handlers()).env)).toEqual(unavailable);
+    expect(await callSquawkReport({ headline: 'h' }, owner.provision(handlers({ report: coded('persistence') })).env)).toEqual(unavailable);
+    expect(await callSquawkReport({ headline: 'h' }, {})).toEqual(unavailable);
+  });
   it('revokes pending registration authority and rejects late receipt', async () => {
     let complete!: () => void; let signal!: AbortSignal;
     const session = (await controller()).provision(handlers({ registerWait: async (_request, _via, active) => { signal = active; await new Promise<void>(resolve => complete = resolve); active.throwIfAborted(); return registered; } }));
@@ -140,7 +170,7 @@ describe('private CI controller', () => {
     const client = new Client({ name: 'owner-death-test', version: '1' });
     try {
       await client.connect(new StdioClientTransport({ ...session.descriptor, env: session.env, stderr: 'pipe' }));
-      expect((await client.listTools()).tools).toHaveLength(8);
+      expect((await client.listTools()).tools).toHaveLength(9);
       const closed = new Promise<void>(resolve => { client.onclose = resolve; });
       child.kill('SIGKILL');
       await closed;
@@ -157,7 +187,7 @@ describe('private CI controller', () => {
     try {
       await client.connect(transport);
       const listed = await client.listTools();
-      expect(listed.tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+      expect(listed.tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
       for (const tool of listed.tools) expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(register).not.toHaveBeenCalled();
       const invalid = await client.callTool({ name: 'squawk_wait', arguments: { kind: WAIT_KIND.pr, pr: wait.prUrl, runId: 'evil' } });

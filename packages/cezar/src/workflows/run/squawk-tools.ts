@@ -7,6 +7,7 @@ import type { ActiveRun } from '../active-run.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import type { SquawkActionAnswer, SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
+import type { SquawkReportAnswer, TaskReport } from '@open-mercato/cezar-contract/task-report';
 import { askErrorCodeSchema, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitRequestInput, type SquawkAskRequest, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
@@ -67,6 +68,7 @@ export type ToolHost = {
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
   handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer>;
+  acceptReport(runId: string, request: TaskReport, generation: string, signal?: AbortSignal): Promise<SquawkReportAnswer>;
   awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;
 };
 export function squawkToolHandlers(runId: string, generation: string, host: ToolHost): SquawkToolHandlers {
@@ -110,6 +112,7 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
     },
     finishTurn: async (request, signal) => host.acceptDone(runId, generation, request, signal),
     action: async (request, signal) => host.handleCardAction(runId, request, generation, signal),
+    report: async (request, signal) => host.acceptReport(runId, request, generation, signal),
     ...featureHandlers,
   };
 }

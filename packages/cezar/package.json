@@ -92,6 +92,7 @@
     "./plugin/contract/skills": { "types": "./dist/contract/skills.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/spawn-grant": { "types": "./dist/contract/spawn-grant.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-options": { "types": "./dist/contract/task-options.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/task-report": { "types": "./dist/contract/task-report.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-result": { "types": "./dist/contract/task-result.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-wait": { "types": "./dist/contract/task-wait.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/task-workspace": { "types": "./dist/contract/task-workspace.d.ts", "default": "./dist/contract/index.js" },

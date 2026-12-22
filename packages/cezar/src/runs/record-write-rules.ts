@@ -25,6 +25,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
+import { TASK_REPORT_LIMITS, type TaskReport } from '@open-mercato/cezar-contract/task-report';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { AgentInput, ConversationState, DelegationState, RunPullRequest } from '@open-mercato/cezar-contract';
@@ -358,6 +359,23 @@ function redactCardValue(value: unknown, redact: (text: string) => string): unkn
   return value;
 }
 
+/** The report's text without its secrets, each field cut to its limit: a mask can be longer than
+ *  the secret it replaces. Trimmed as the schema trims, so a stored report reads back unchanged. */
+export function redactTaskReport<T extends TaskReport>(report: T, redact: (text: string) => string): T {
+  const cut = (max: number) => (text: string) => redact(text).slice(0, max).trim();
+  const line = cut(TASK_REPORT_LIMITS.line);
+  return {
+    ...report,
+    headline: cut(TASK_REPORT_LIMITS.headline)(report.headline),
+    ...(report.state !== undefined ? { state: cut(TASK_REPORT_LIMITS.state)(report.state) } : {}),
+    ...(report.done ? { done: report.done.map(line) } : {}),
+    ...(report.next ? { next: report.next.map(line) } : {}),
+    ...(report.decisions ? { decisions: report.decisions.map(({ what, why }) => ({ what: line(what), why: line(why) })) } : {}),
+    ...(report.risks ? { risks: report.risks.map(line) } : {}),
+    ...(report.evidence ? { evidence: report.evidence.map(({ label, href }) => ({ label: line(label), href: cut(TASK_REPORT_LIMITS.href)(href) })) } : {}),
+  };
+}
+
 /**
  * Scrub the free-text fields of a record patch (open-mercato/cezar#427 review). Redacting only
  * events left a hole: `titleSummary` is derived from the RAW first agent turn
@@ -379,6 +397,7 @@ export function redactPatch(
   }
   // A patched input queue persists as written, so its text is scrubbed like a delivered input.
   if (out.agentInputs) out.agentInputs = out.agentInputs.map(input => ({ ...input, text: redact(input.text) }));
+  if (out.report) out.report = redactTaskReport(out.report, redact);
   if (out.cards) {
     out.cards = out.cards.map(card => ({
       ...card,
