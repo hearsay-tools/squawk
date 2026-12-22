@@ -136,7 +136,7 @@ async function decide(
 ): Promise<CardExecutionResult> {
   const input = reviewThreadsCardInputSchema.parse(card.payload);
   const read = await readThreads(services, input);
-  const unavailable = (message: string) => new CardSubmitRefusalError('threads_unavailable', `${message} Nothing was sent. Try again.`);
+  const unavailable = (message: string) => new CardSubmitRefusalError('threads_unavailable', `${message.replace(/[.\s]+$/, '')}. Nothing was sent. Try again.`);
   if (!read.ok) throw unavailable(read.message);
   const { pull } = read;
   const outcomes = input.threads.map((proposal, index) => {

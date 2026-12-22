@@ -1,5 +1,6 @@
 // real-clock: fixed ISO fixture timestamps only.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ForgeRateLimitedError } from '@hearsay-tools/squawk/plugin';
 import { pullRequestReviewThreadsSchema } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 import { createGithubProjectClient } from './github.ts';
 import { readGithubReviewThreads } from './github-review-threads.ts';
@@ -88,6 +89,13 @@ describe('the GitHub review threads of one card', () => {
 
   it('names a deleted account ghost', async () => {
     expect((await read({ t0: thread('A', {}, [comment('A1', { author: null })]) }).answer).threads[0]).toMatchObject({ comments: [{ author: 'ghost' }] });
+  });
+
+  it('a failed read says what GitHub said, not the query', async () => {
+    const failed = Object.assign(new Error('Command failed: gh api graphql -f query=query($owner:String!)'), { stderr: 'gh: Bad credentials (HTTP 401)\n' });
+    await expect(readGithubReviewThreads(vi.fn().mockRejectedValue(failed), { owner: 'o', repo: 'r' }, 7, ['A'])).rejects.toThrow(/^gh: Bad credentials \(HTTP 401\)$/);
+    const limited = new ForgeRateLimitedError('later');
+    await expect(readGithubReviewThreads(vi.fn().mockRejectedValue(limited), { owner: 'o', repo: 'r' }, 7, ['A'])).rejects.toBe(limited);
   });
 
   it('fails when the pull request cannot be read', async () => {

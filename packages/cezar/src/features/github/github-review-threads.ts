@@ -1,4 +1,4 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   REVIEW_THREAD_LIMITS,
   type PullRequestReviewThreads,
@@ -8,7 +8,7 @@ import {
 import { githubContext } from './github-cli.ts';
 import { readableCommentText } from './github-comment-text.ts';
 import { reviewAuthorSchema, reviewThreadShape } from './github-review-thread-shape.ts';
-import { isGithubDryRun, refStatusGraphql, type GraphqlRunner } from './github-shared.ts';
+import { ghFailureReason, isGithubDryRun, refStatusGraphql, type GraphqlRunner } from './github-shared.ts';
 
 type Repository = { owner: string; repo: string };
 
@@ -94,7 +94,10 @@ export async function readGithubReviewThreads(
   threadIds: readonly string[],
 ): Promise<PullRequestReviewThreads> {
   const ids = Object.fromEntries(threadIds.map((id, index) => [`t${index}`, id]));
-  const out = await run(threadsQuery(threadIds.length), { owner, name: repo, number, ...ids });
+  const out = await run(threadsQuery(threadIds.length), { owner, name: repo, number, ...ids }).catch((error: unknown) => {
+    if (error instanceof ForgeRateLimitedError) throw error;
+    throw new Error(ghFailureReason(error), { cause: error });
+  });
   const answer = answerSchema.safeParse(JSON.parse(out));
   if (!answer.success) throw new Error(UNKNOWN_FORM);
   const { pullRequest } = answer.data.data.repository;

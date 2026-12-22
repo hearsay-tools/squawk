@@ -212,7 +212,7 @@ describe('the review_threads card', () => {
       const { id, updatedAt } = await attach();
       const submitted = values({ A: 'resolve', B: 'return', C: 'leave' });
       threads.B = unread('B');
-      await expect(submit(id, submitted)).rejects.toMatchObject({ status: 409, code: 'threads_unavailable', message: 'GitHub did not answer about thread 2: HTTP 502 Nothing was sent. Try again.' });
+      await expect(submit(id, submitted)).rejects.toMatchObject({ status: 409, code: 'threads_unavailable', message: 'GitHub did not answer about thread 2: HTTP 502. Nothing was sent. Try again.' });
       prReviewThreads.mockRejectedValueOnce(new Error('GitHub rate limit'));
       await expect(submit(id, submitted)).rejects.toMatchObject({ code: 'threads_unavailable', message: expect.stringContaining('GitHub rate limit') });
       expect(card(id)).toMatchObject({ phase: PHASE.open, updatedAt });
