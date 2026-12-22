@@ -109,6 +109,7 @@ const askMessages: Record<AskErrorCode, string> = {
   worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then ask again if you still need the user.',
   worker_execution_stopped: 'Worker execution has stopped. Ask the parent to resume the worker before asking.',
   root_finish_pending: 'The parent is finishing. End your turn; the parent completes that transition.',
+  attachment_not_found: 'An attachment names no published artifact of this task or of a worker it owns.',
 };
 
 export function askErrorMessage(code: AskErrorCode): string {
@@ -141,13 +142,26 @@ function askFieldRule(path: readonly PropertyKey[]): string | undefined {
   return typeof last === 'string' ? ASK_FIELD_RULES[last] : undefined;
 }
 
+/** One schema issue with its field first. Zod's texts name limits and keys, never the value sent. */
+function namedIssue(issue: z.core.$ZodIssue): string {
+  const field = issue.path.join('.');
+  const message = issue.message.slice(0, 400);
+  return field ? `\`${field}\`: ${message}` : message;
+}
+
+/** `squawk_action`: every failing field, by name. */
+export function actionInvalidInput(error: z.ZodError): string {
+  return error.issues.slice(0, REPORT_ISSUES_MAX).map(namedIssue).join('; ') || 'Invalid squawk_action arguments.';
+}
+
 /** Names every failing field with its limit, never the value the agent sent. */
 export function askInvalidInput(error?: z.ZodError): string {
   const tail = `${ASK_CONTEXT} ${ASK_FIELDS}.`;
   const issue = error?.issues[0];
-  if (issue?.code === 'unrecognized_keys') return `Unknown field ${issue.keys.map(key => JSON.stringify(key.slice(0, 64))).join(', ')}. ${tail}`;
+  if (issue?.code === 'unrecognized_keys' && issue.path[0] !== 'attachments') return `Unknown field ${issue.keys.map(key => JSON.stringify(key.slice(0, 64))).join(', ')}. ${tail}`;
   const failures = new Map<string, string>();
   for (const entry of error?.issues ?? []) {
+    if (entry.path[0] === 'attachments') { failures.set(entry.path.join('.'), namedIssue(entry)); continue; }
     const rule = entry.path[0] === 'questions' ? askFieldRule(entry.path) : entry.path[0] === 'context' ? ASK_FIELD_RULES.context : undefined;
     const name = entry.path.filter(part => typeof part === 'string' || typeof part === 'number').join('.');
     if (rule && !failures.has(name)) failures.set(name, `\`${name}\` ${rule}`);

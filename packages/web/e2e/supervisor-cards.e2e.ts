@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
+import type { CardAttachment } from '@open-mercato/cezar-api-client/contract/card-attachments'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
@@ -245,6 +247,75 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
   ]
 }
 
+// One archived run holds the cards with attachments: an archived run keeps its dock and stays out
+// of the sidebar's Needs you rows, which the tier test counts.
+const attached = { run: randomUUID(), question: randomUUID(), manual: randomUUID(), gone: randomUUID() }
+
+/** A 640×360 PNG: a page with a header bar and three panels, so a picture on a card reads as one. */
+function pagePng(): Buffer {
+  const [width, height] = [640, 360]
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const panel = y > 90 && y < 320 && x % 210 > 20
+      const color = y < 50 ? [79, 70, 229] : panel ? [199, 210, 254] : [248, 250, 252]
+      rows.set(color, y * (width * 3 + 1) + 1 + x * 3)
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const [size, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
+    size.writeUInt32BE(data.length)
+    sum.writeUInt32BE(crc32(body))
+    return Buffer.concat([size, body, sum])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
+}
+
+/** Publishes both files through the CLI, as an agent does, and seeds the run that shows them. */
+function attachedRun(dataRoot: string): Partial<RunRecord> & { id: string } {
+  const publish = (name: string, content: string | Buffer) => {
+    const source = join(dataRoot, name)
+    writeFileSync(source, content)
+    const published = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
+      cwd: dataRoot, encoding: 'utf8',
+      env: { ...fixtureServeEnv(dataRoot), HSQ_TASK_ID: attached.run, HSQ_ARTIFACTS_DIR: join(dataRoot, '.ai/squawk/runs', `${attached.run}-artifacts`) },
+    })) as { id: string }
+    rmSync(source)
+    return { runId: attached.run, artifactId: published.id }
+  }
+  const attachments: CardAttachment[] = [
+    { type: 'image', artifact: publish('overview.png', pagePng()), alt: 'The new overview page at desktop width' },
+    { type: 'table', columns: ['Option', 'Time to load', 'Files changed', 'Risk', 'Rollback'], rows: [
+      ['Keep the current page', '2.4 s', '0', 'None', 'Not needed'],
+      ['Split the page in two', '1.1 s', '14', 'Old bookmarks open the first part only', 'Revert one commit'],
+    ] },
+    { type: 'checklist', items: [{ text: 'Unit and browser tests pass', checked: true }, { text: 'Checked on a phone', checked: true }, { text: 'Help page updated', checked: false }] },
+    { type: 'markdown', text: 'The split keeps **every link** except one.\n\n- `/overview` opens the first part\n- <b>HTML</b> stays text, ![chart](https://images.example.com/chart.png) does not load' },
+    { type: 'artifact', artifact: publish('report.html', '<!doctype html><title>Load times</title><h1>Load times</h1>'), label: 'Load time report' },
+  ]
+  return mkRun(attached.run, 'Split the overview page', {
+    archived: true,
+    status: RUN_STATUS.waiting,
+    finishedAt: undefined,
+    cards: [
+      mkCard(attached.question, attached.run, {
+        kind: 'question', blocking: true, title: 'Split', context: 'The overview page loads slowly. The table compares both options.', attachments,
+        payload: { questions: [{ header: 'Split', question: 'Split the overview page in two?', options: [{ label: 'Split it', description: 'Faster page' }, { label: 'Keep it', description: 'No change' }] }] },
+      }),
+      mkCard(attached.manual, attached.run, { title: 'Look at the new overview page', context: 'Check the page before it ships.', attachments }),
+      mkCard(attached.gone, attached.run, {
+        title: 'Read the first draft',
+        attachments: [{ type: 'image', artifact: { runId: attached.run, artifactId: randomUUID() }, alt: 'The first draft' }, { type: 'markdown', text: 'The draft was replaced.' }],
+      }),
+    ],
+  })
+}
+
 let root: string
 let server: ChildProcess
 let base: string
@@ -285,7 +356,7 @@ beforeAll(async () => {
           waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ts(-100 - LIVE_AGE_SEC), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: ts(3600) }],
         }
       : run)
-  seedRuns(root, [...shownRuns, ...liveRuns])
+  seedRuns(root, [...shownRuns, ...liveRuns, attachedRun(root)])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
     { env: fixtureServeEnv(root), stdio: 'ignore' }, { deadline })
@@ -854,5 +925,50 @@ describe('Supervisor Cards S1b', () => {
     browser.waitForFunction(`document.querySelector('[data-card-id="${shown.card.askStart}"]') !== null`)
     browser.click(`[data-slot="card-dock-tab"][data-tab-id="${shown.card.askStart}"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="card-dock-panel"]') === null`)
+  })
+
+  it.each([
+    ['desktop', 1280, 800],
+    ['mobile', 360, 640],
+  ] as const)('draws the five attachment types on a question card and a manual card at %s size, light and dark', (size, width, height) => {
+    browser.setViewport(width, height)
+    for (const [name, id] of [['question', attached.question], ['manual', attached.manual]] as const) {
+      browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${attached.run}`)
+      const tab = `[data-slot="card-dock-tab"][data-tab-id="${name === 'question' ? id : '__todo__'}"]`
+      settleVisual(browser, tab, { idle: true })
+      if (browser.evaluate(`document.querySelector('${tab}').getAttribute('aria-selected')`) !== 'true') browser.click(tab)
+      const card = `[data-card-id="${id}"]`
+      browser.waitForFunction(`document.querySelector('${card} [data-type="image"] img')?.naturalWidth === 640`)
+      const drawn = waitForSettledSample(browser, `(() => {
+        const card = document.querySelector('${card}');
+        const table = card.querySelector('[data-type="table"] [role="region"]');
+        return {
+          types: [...card.querySelectorAll('[data-slot="card-attachment"]')].map(node => node.dataset.type),
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          tableInside: table.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1,
+          note: card.querySelector('[data-type="markdown"]').textContent,
+          external: performance.getEntriesByType('resource').filter(entry => entry.name.includes('images.example.com')).length,
+          report: card.querySelector('[data-type="artifact"] a')?.getAttribute('href') ?? null,
+        };
+      })()`) as { types: string[]; overflow: boolean; tableInside: boolean; note: string; external: number; report: string | null }
+      expect(drawn).toMatchObject({ types: ['image', 'table', 'checklist', 'markdown', 'artifact'], overflow: false, tableInside: true, external: 0 })
+      expect(drawn.note).toContain('<b>HTML</b> stays text')
+      expect(drawn.report).toMatch(new RegExp(`/tasks/${attached.run}/report\\?artifact=`))
+      for (const theme of ['dark', 'light'] as const) {
+        browser.evaluate(`document.querySelector('${card} [data-type="image"]').scrollIntoView({ block: 'start' })`)
+        snap(`attachments-${name}-${size}-${theme}`, card, theme)
+        browser.evaluate(`document.querySelector('${card} [data-type="artifact"]').scrollIntoView({ block: 'end' })`)
+        snap(`attachments-${name}-${size}-end-${theme}`, card, theme)
+      }
+    }
+    // A deleted artifact leaves its card usable.
+    const gone = `[data-card-id="${attached.gone}"]`
+    browser.waitForFunction(`document.querySelector('${gone} [data-slot="card-attachment-notice"]')?.textContent.includes('Attachment no longer available')`)
+    expect(browser.evaluate(`document.querySelector('${gone} [data-action="card-submit"]').disabled`)).toBe(false)
+    for (const theme of ['dark', 'light'] as const) {
+      browser.evaluate(`document.querySelector('${gone}').scrollIntoView({ block: 'end' })`)
+      snap(`attachments-missing-${size}-${theme}`, gone, theme)
+    }
+    browser.setViewport(1280, 800)
   })
 })

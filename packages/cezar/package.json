@@ -35,6 +35,7 @@
     "./plugin/contract/automation-storage": { "types": "./dist/contract/automation-storage.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/automation-tool": { "types": "./dist/contract/automation-tool.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/automations": { "types": "./dist/contract/automations.d.ts", "default": "./dist/contract/index.js" },
+    "./plugin/contract/card-attachments": { "types": "./dist/contract/card-attachments.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/cards": { "types": "./dist/contract/cards.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/ci-wait": { "types": "./dist/contract/ci-wait.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/cockpit-items": { "types": "./dist/contract/cockpit-items.d.ts", "default": "./dist/contract/index.js" },

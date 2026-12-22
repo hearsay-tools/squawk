@@ -15,6 +15,8 @@ import { type AskErrorCode, type WaitErrorCode, type WaitVia, type PrWaitEntry, 
 import { squawkAskRequestSchema, squawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
+import { AskAttachmentRefusal, cardAttachmentRefusal } from './card-attachments.ts';
+import { openAskCardOf } from './question-card-actions.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
 import { identicalWait, timerWaitEntry, processWaitEntry } from '../waits.ts';
 import { isSessionLeader } from '../../core/session-process.ts';
@@ -139,7 +141,7 @@ export class WaitRegistry {
    *  and no root finish blocks it. Refusals throw `{ code }`. */
   private registrationGate(runId: string, generation: string, capabilitySignal?: AbortSignal) {
     const state = this.host.active(runId);
-    const refuse = (code: WaitErrorCode | Exclude<AskErrorCode, 'cards_full'>): never => {
+    const refuse = (code: WaitErrorCode | Exclude<AskErrorCode, 'cards_full' | 'attachment_not_found'>): never => {
       // Fixed codes only: no tool arguments, credentials or provider diagnostics.
       warnRegistrationRefused(code);
       throw Object.assign(new Error(code === 'autonomous_run' ? askErrorMessage(code) : waitErrorMessage(code)), { code });
@@ -166,6 +168,12 @@ export class WaitRegistry {
     const { state: active } = assertCanRegister();
     active.waitIdentity.ensureCiTurn();
     if (active.boundary.autonomous && this.host.countAutomaticWakes(runId) < this.maxAutoContinues) refuse('autonomous_run');
+    if (ask.attachments?.length && !openAskCardOf(this.context.store.getRun(runId), ask)) {
+      const refused = await cardAttachmentRefusal(this.context.store, runId, ask.attachments);
+      if (refused) throw new AskAttachmentRefusal(refused);
+      // The session can end while the artifacts are read.
+      return this.host.openAskCard(runId, ask, assertCanRegister().state);
+    }
     return this.host.openAskCard(runId, ask, active);
   }
 

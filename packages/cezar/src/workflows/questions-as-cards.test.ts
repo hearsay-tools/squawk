@@ -2,15 +2,17 @@ import '../server/start-task-card.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import { CARD_OPEN_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
 import { LIVE_SESSION_PICK_REFUSAL } from './run/pending-question-answer.ts';
@@ -44,7 +46,7 @@ const openQuestions = (runId: string) => questionCards(runId).filter((card) => c
 const barrier = (runId: string) => store.getRun(runId)?.waits?.find((wait): wait is CardWaitEntry => wait.kind === WAIT_KIND.card && wait.phase === WAIT_PHASE.open);
 const humanOpen = (runId: string) => store.getRun(runId)?.waits?.filter((wait) => wait.kind === WAIT_KIND.human && wait.phase === WAIT_PHASE.open) ?? [];
 
-async function opened(runId: string, request: ReturnType<typeof ask>): Promise<{ waitId: string; cardId: string }> {
+async function opened(runId: string, request: ReturnType<typeof ask> & { attachments?: CardAttachment[] }): Promise<{ waitId: string; cardId: string }> {
   const answer = await tools(runId).ask(request, signal());
   if (!answer.ok) throw new Error(`squawk_ask refused: ${answer.code}`);
   return { waitId: answer.wait_id, cardId: answer.card_id };
@@ -369,6 +371,41 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(openQuestions(run.id).map((card) => card.id)).toEqual([first.cardId, second.cardId]);
     expect(barrier(run.id)).toMatchObject({ id: first.waitId, cardIds: [first.cardId, second.cardId] });
     expect(humanOpen(run.id)).toEqual([]);
+  });
+
+  it('attachments reach the question card and its event, and an exact repeat returns the card after its artifact is gone', async () => {
+    const { run, release } = await heldParent();
+    const source = join(root, `shot-${randomUUID()}.png`);
+    writeFileSync(source, 'content');
+    const directory = artifactDirectory(store.claims.sourceDataDir(run.id), run.id);
+    const { id } = await publishArtifact(directory, run.id, source);
+    const attachments: CardAttachment[] = [{ type: 'image', artifact: { runId: run.id, artifactId: id }, alt: 'Before' }, { type: 'markdown', text: 'Note' }];
+    const request = { ...ask('Env', 'Ship to staging?'), attachments };
+    const first = await opened(run.id, request);
+    expect(questionCards(run.id)[0]?.attachments).toEqual(attachments);
+    expect(store.eventLog.readEvents(run.id).find((event) => event.type === 'ask.requested')?.attachments).toEqual(attachments);
+
+    rmSync(directory, { recursive: true, force: true });
+    expect(await opened(run.id, request)).toEqual(first);
+    // The same question with other attachments is another card.
+    expect((await opened(run.id, { ...request, attachments: [attachments[1]!] })).cardId).not.toBe(first.cardId);
+    expect((await opened(run.id, ask('Env', 'Ship to staging?'))).cardId).not.toBe(first.cardId);
+    release();
+  });
+
+  it('refuses a question whose attachment names a missing artifact or one of another task, and opens no card', async () => {
+    const { run, release } = await heldParent();
+    const other = store.createRun({ title: 'other', workflow: 'quick-task', task: 't', steps: [] });
+    const source = join(root, `other-${randomUUID()}.png`);
+    writeFileSync(source, 'content');
+    const { id } = await publishArtifact(artifactDirectory(store.claims.sourceDataDir(other.id), other.id), other.id, source);
+    for (const artifact of [{ runId: other.id, artifactId: id }, { runId: run.id, artifactId: randomUUID() }]) {
+      const refused = await tools(run.id).ask({ ...ask('Env', 'Ship to staging?'), attachments: [{ type: 'artifact', artifact, label: 'Report' }] }, signal());
+      expect(refused).toMatchObject({ ok: false, code: 'attachment_not_found', message: expect.stringContaining('`attachments.0.artifact`') });
+    }
+    expect(questionCards(run.id)).toEqual([]);
+    expect(store.eventLog.readEvents(run.id).filter((event) => event.type === 'ask.requested')).toEqual([]);
+    release();
   });
 
   it(`R1: a sixth open card is refused cards_full with the open cards listed`, async () => {

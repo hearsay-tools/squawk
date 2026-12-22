@@ -1,5 +1,5 @@
 # Decision cards
-Status: draft
+Status: active
 
 ## Goal
 

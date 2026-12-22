@@ -2,6 +2,7 @@ import { agentToolMetadata, enabledAgentTools } from './tool-registry.ts';
 import { TASK_REPORT_LIMITS, taskReportSchema } from '@open-mercato/cezar-contract/task-report';
 import { squawkAskRequestSchema, squawkCancelWaitRequestSchema, squawkDoneRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
+import { CARD_ATTACHMENT_LIMITS, CARD_ATTACHMENT_TYPES } from '@open-mercato/cezar-contract/card-attachments';
 import { CARD_CONTEXT_MAX, CARD_KEY_MAX, CARD_KIND_MAX, CARD_OPEN_LIMIT, CARD_TITLE_MAX } from '@open-mercato/cezar-contract/cards';
 import { prLifecycle, hasRegisteredWaitKind, registeredWaitKinds } from '../workflows/run/wait-kind-registry.ts';
 import { cliCommandAdvertised } from '../core/cli-registry.ts';
@@ -69,6 +70,44 @@ export const waitToolDefinition = {
   get description() { return waitIntro() + (cliCommandAdvertised('job') ? JOB_PROCESS_TEXT : GENERIC_PROCESS_TEXT) + WAIT_OUTRO; },
   get inputSchema() { return flatWaitInputSchema(); },
 };
+const A = CARD_ATTACHMENT_LIMITS;
+const ATTACHMENTS_TEXT = `Use attachments for evidence the user must see to decide (at most ${A.items}, ${A.bytes / 1024} KiB in total): a screenshot, a comparison table, a checklist, a short Markdown note or a link to a published file. Publish an image or file first with \`hsq artifact publish\` and pass the runId and id it prints; it must belong to this task or to a worker you own. A parent task that answers a worker's question sees the context only.`;
+
+/** One flat object for every attachment type, for clients that refuse a nested `oneOf`: each field
+ *  names its type, and `cardAttachmentsInputSchema` validates on the server. */
+const attachmentsInputSchema = {
+  type: 'array' as const,
+  maxItems: A.items,
+  description: `Evidence drawn under the card, in this order. The whole list is at most ${A.bytes / 1024} KiB of JSON.`,
+  items: {
+    type: 'object' as const,
+    properties: {
+      type: { type: 'string', enum: [...CARD_ATTACHMENT_TYPES], description: 'image takes artifact and alt; table takes columns and rows; checklist takes items; markdown takes text; artifact takes artifact and label. No other fields.' },
+      artifact: {
+        type: 'object', description: 'image, artifact: a published artifact. An image must be PNG, JPEG, WebP or GIF.',
+        properties: { runId: { type: 'string', description: 'The runId that hsq artifact publish printed.' }, artifactId: { type: 'string', description: 'The id that hsq artifact publish printed.' } },
+        required: ['runId', 'artifactId'], additionalProperties: false,
+      },
+      alt: { type: 'string', maxLength: A.label, description: 'image: what the picture shows.' },
+      label: { type: 'string', maxLength: A.label, description: 'artifact: the link text.' },
+      columns: { type: 'array', maxItems: A.columns, items: { type: 'string', maxLength: A.cell }, description: 'table: the column headings.' },
+      rows: { type: 'array', maxItems: A.rows, items: { type: 'array', maxItems: A.columns, items: { type: 'string', maxLength: A.cell } }, description: 'table: plain text cells, one for each column.' },
+      items: {
+        type: 'array', maxItems: A.checklistItems, description: 'checklist: what is done and what is not. The user cannot change it.',
+        items: { type: 'object', properties: { text: { type: 'string', maxLength: A.checklistText }, checked: { type: 'boolean' } }, required: ['text', 'checked'], additionalProperties: false },
+      },
+      text: { type: 'string', maxLength: A.markdownBytes, description: `markdown: Markdown of at most ${A.markdownBytes / 1024} KiB. HTML shows as text and images do not load.` },
+    },
+    required: ['type'],
+    additionalProperties: false,
+  },
+};
+
+function askInputSchema() {
+  const schema = z.toJSONSchema(squawkAskRequestSchema, { io: 'input' });
+  return { ...schema, type: 'object' as const, properties: { ...schema.properties, attachments: attachmentsInputSchema } };
+}
+
 /**
  * hearsay-tools/cezarion#1234: the user's answer gets its own tool, so its card is required and
  * `squawk_wait` never has to explain a field only one kind takes. hearsay-tools/cezarion#1458: the
@@ -77,8 +116,8 @@ export const waitToolDefinition = {
  */
 export const askToolDefinition = {
   name: 'squawk_ask',
-  description: `Ask the user for a decision or missing input. Put the full draft, findings, evidence and option meanings needed for the decision in context. Squawk renders context as Markdown above the question card. The user cannot see your reasoning or rejected tool calls. The question is a short choice, not the place for supporting detail. Each question takes a header of at most ${ASK_LIMITS.header} characters, a short question of at most ${ASK_LIMITS.question} characters, and ${ASK_LIMITS.minOptions}–${ASK_LIMITS.maxOptions} options shown as choices; leave the options out to let the user type the answer. The user can always type a reply of their own. The question opens a blocking question card at once; the answer gives its card_id and the barrier wait_id. Asking the same thing again returns the same card. Several questions may be open at once, up to the open card limit; you wake once, when every open question is answered or cleared, with all answers together. To withdraw a question, clear its card with squawk_action clear or pass its card_id to squawk_cancel_wait. Other open waits keep running while you wait. Then end your turn; the answers wake you.`,
-  inputSchema: { ...z.toJSONSchema(squawkAskRequestSchema, { io: 'input' }), type: 'object' as const },
+  description: `Ask the user for a decision or missing input. Put the full draft, findings, evidence and option meanings needed for the decision in context. Squawk renders context as Markdown above the question card. ${ATTACHMENTS_TEXT} The user cannot see your reasoning or rejected tool calls. The question is a short choice, not the place for supporting detail. Each question takes a header of at most ${ASK_LIMITS.header} characters, a short question of at most ${ASK_LIMITS.question} characters, and ${ASK_LIMITS.minOptions}–${ASK_LIMITS.maxOptions} options shown as choices; leave the options out to let the user type the answer. The user can always type a reply of their own. The question opens a blocking question card at once; the answer gives its card_id and the barrier wait_id. Asking the same thing again returns the same card. Several questions may be open at once, up to the open card limit; you wake once, when every open question is answered or cleared, with all answers together. To withdraw a question, clear its card with squawk_action clear or pass its card_id to squawk_cancel_wait. Other open waits keep running while you wait. Then end your turn; the answers wake you.`,
+  inputSchema: askInputSchema(),
 };
 
 export const cancelWaitToolDefinition = {
@@ -108,7 +147,7 @@ export const actionToolDefinition = {
   name: 'squawk_action',
   get description() {
     const guidance = prLifecycle()?.guidance;
-    return `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. ${cardExamples()}), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. ${guidance?.action ?? 'For a manual step '}use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed.`;
+    return `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. ${cardExamples()}), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. ${guidance?.action ?? 'For a manual step '}use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed. ${ATTACHMENTS_TEXT}`;
   },
   inputSchema: {
     type: 'object' as const,
@@ -118,6 +157,7 @@ export const actionToolDefinition = {
       title: { type: 'string', minLength: 1, maxLength: CARD_TITLE_MAX, description: 'Short card title. Required for action "set".' },
       key: { type: 'string', minLength: 1, maxLength: CARD_KEY_MAX, description: 'Optional per-run deduplication key for "set", or target key for "clear".' },
       context: { type: 'string', maxLength: CARD_CONTEXT_MAX, description: 'Optional Markdown context shown with the card.' },
+      attachments: attachmentsInputSchema,
       payload: { type: 'object', description: 'Optional kind-specific payload object.' },
       blocking: { type: 'boolean', description: 'Whether the card blocks task progress (defaults to kind default).' },
       notify: { type: 'string', enum: ['never', 'while-open', 'always'], description: 'How card submission notifies this task (defaults to kind default).' },
