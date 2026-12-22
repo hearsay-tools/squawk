@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import type { Home } from '../home/home.ts';
 import type { PluginContributions } from './api.ts';
 import { pluginLoadReport, type FailedPlugin, type LoadedPlugin, type PluginLoadReport } from './loader.ts';
-import { hasTrustRecord, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
+import { hasTrustRecord, installedReleasePath, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
 import type { PluginCommandContext, PluginCommandIo, UpdateResult } from './installer.ts';
 
 const USAGE = `usage: hsq plugins [--json]
@@ -116,11 +116,18 @@ function detailsFor(entry: InstalledPluginEntry, failure?: FailedPlugin): Instal
   };
 }
 
-/** Add each installed plugin's plugins.json details. Reads plugins.json only: no lock, no write. */
-export function listPlugins(report: PluginLoadReport, home: Pick<Home, 'pluginsManifest'> | undefined): PluginListReport {
+/**
+ * Add each installed plugin's plugins.json details, only when the entry still names the release
+ * that loaded. Reads plugins.json only: no lock, no write.
+ */
+export function listPlugins(report: PluginLoadReport, home: Pick<Home, 'pluginsManifest' | 'installedPlugins'> | undefined): PluginListReport {
   const read = home === undefined ? undefined : readPluginsManifest(home);
   const entries = read?.kind === 'ok' ? read.manifest.plugins : {};
-  const entryOf = (plugin: LoadedPlugin | FailedPlugin) => plugin.source === 'installed' && Object.hasOwn(entries, plugin.name) ? entries[plugin.name] : undefined;
+  const entryOf = (plugin: LoadedPlugin | FailedPlugin) => {
+    if (home === undefined || plugin.source !== 'installed' || !Object.hasOwn(entries, plugin.name)) return undefined;
+    const entry = entries[plugin.name]!;
+    return installedReleasePath(home, entry) === plugin.path ? entry : undefined;
+  };
   return {
     ...report,
     loaded: report.loaded.map(plugin => { const entry = entryOf(plugin); return entry ? { ...plugin, installed: detailsFor(entry) } : plugin; }),

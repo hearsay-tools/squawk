@@ -18,7 +18,7 @@ import {
   type PluginCommandIo,
 } from './installer.ts';
 import { pluginLeasesDir, pluginTreeDigest, readPluginsManifest, type InstalledPluginEntry } from './trust-store.ts';
-import type { CommandRunner } from './sources.ts';
+import { npmInvocation, type CommandRunner } from './sources.ts';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = '2026-12-22T10:00:00.000Z';
@@ -173,7 +173,8 @@ describe('hsq plugins install: every source form', () => {
     {
       label: 'an npm spec', source: () => { packFolder(writePlugin(join(work, 'greeter')), join(work, 'fixture-greeter-1.0.0.tgz')); return '@fixture/greeter@^1.0.0'; },
       run: async (command, args) => {
-        if (command !== 'npm' || args[0] !== 'pack' || !args.includes('--ignore-scripts')) throw new Error(`unexpected ${command} ${args.join(' ')}`);
+        const npm = npmInvocation(['pack']);
+        if (command !== npm.command || args[npm.args.length - 1] !== 'pack' || !args.includes('--ignore-scripts')) throw new Error(`unexpected ${command} ${args.join(' ')}`);
         const destination = args[args.indexOf('--pack-destination') + 1]!;
         writeFileSync(join(destination, 'fixture-greeter-1.0.0.tgz'), readFileSync(join(work, 'fixture-greeter-1.0.0.tgz')));
         return { stdout: JSON.stringify([{ filename: 'fixture-greeter-1.0.0.tgz', name: '@fixture/greeter' }]) };
@@ -430,6 +431,17 @@ describe('hsq plugins update', () => {
     expect(ctx.io.asked).toEqual([]);
     expect(readFileSync(home.pluginsManifest).equals(before.manifest)).toBe(true);
     expect(listing(home.installedPlugins)).toEqual(before.files);
+  });
+
+  it('asks to trust an unchanged plugin whose entry holds no complete trust record, then records it, instead of reporting it unchanged', async () => {
+    const home = Home.sandbox(storeRoot());
+    const { entry } = await installed(home);
+    const { trustedAt: _trustedAt, ...untrusted } = entry;
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: { greeter: untrusted } });
+    const ctx = context(home, { io: terminal({ isTTY: true, answer: async () => true }) });
+    expect(await updatePlugins('greeter', {}, ctx)).toMatchObject([{ id: 'greeter', outcome: 'updated', to: { digest: entry.digest, releaseDir: entry.releaseDir } }]);
+    expect(ctx.io.asked).toEqual(['Trust and update plugin "greeter"? [y/N] ']);
+    expect(manifestOf(home).greeter).toMatchObject({ digest: entry.digest, releaseDir: entry.releaseDir, installedAt: entry.installedAt, trustedAt: expect.any(String) });
   });
 
   interface FailedUpdate { label: string; io?: () => Terminal; change?: (folder: string) => void; exitCode: 1 | 2; message: RegExp }

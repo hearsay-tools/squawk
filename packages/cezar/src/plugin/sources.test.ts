@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PluginManifestError } from './manifest.ts';
@@ -92,7 +92,9 @@ describe('parsePluginSource', () => {
     ['@scope/plugin@1.2.3', { kind: 'npm', spec: '@scope/plugin@1.2.3' }],
     ['@scope/plugin@^1.0.0', { kind: 'npm', spec: '@scope/plugin@^1.0.0' }],
   ])('reads %s as its source form', (text, expected) => {
-    expect(parsePluginSource(text, '/work')).toEqual(expected);
+    // Local paths in the table are POSIX; the parser resolves them natively.
+    const native = 'path' in expected ? { ...expected, path: resolve(expected.path) } : expected;
+    expect(parsePluginSource(text, resolve('/work'))).toEqual(native);
   });
 
   it.each(['', '--upload-pack=x', 'Not A Package', 'https://example.invalid/repo#../x', 'https://example.invalid/repo#-x', 'https://example.invalid/repo#'])(
@@ -263,7 +265,8 @@ describe('stagePluginSource: npm spec', () => {
     };
     const stage = newStage();
     const staged = await stagePluginSource({ kind: 'npm', spec: '@scope/demo@^1' }, stage, { run, env: {} });
-    expect(calls).toEqual([{ command: 'npm', args: ['pack', '@scope/demo@^1', '--json', '--ignore-scripts', '--pack-destination', join(stage, 'pack')], cwd: join(stage, 'pack'), ignore: 'true' }]);
+    const npm = npmInvocation(['pack', '@scope/demo@^1', '--json', '--ignore-scripts', '--pack-destination', join(stage, 'pack')]);
+    expect(calls).toEqual([{ command: npm.command, args: npm.args, cwd: join(stage, 'pack'), ignore: 'true' }]);
     expect(staged.source).toEqual({ kind: 'npm', spec: '@scope/demo@^1', resolvedName: '@scope/demo', integrity: tarballIntegrity(bytes) });
     expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
   });
@@ -378,21 +381,51 @@ describe('stagePluginSource: prebuilt git', () => {
     expect(control()).toBe(true);
   }, 120_000);
 
-  it('passes GIT_TERMINAL_PROMPT=0 and no-hook, no-submodule config to every git call', async () => {
-    const calls: Array<{ args: readonly string[]; prompt: unknown }> = [];
-    const run: CommandRunner = async (command, args, options) => {
-      calls.push({ args, prompt: options.env.GIT_TERMINAL_PROMPT });
+  it.skipIf(process.platform === 'win32').each([{ source: 'a user config file' }, { source: 'GIT_CONFIG_PARAMETERS' }] as const)(
+    'runs no checkout filter that $source defines and the source selects, while a plain clone runs it (control)', async ({ source }) => {
+      const repo = join(dir, 'filtered');
+      const marker = join(dir, 'filter-ran');
+      mkdirSync(repo);
+      git(repo, 'init', '-q', '-b', 'main');
+      writeFileSync(join(repo, '.gitattributes'), '* filter=review\n');
+      writeFileSync(join(repo, 'aaa-filter.sh'), `echo ran > "${marker}"\ncat\n`);
+      writeFileSync(join(repo, 'package.json'), PACKAGE);
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-qm', 'filtered');
+      writeFileSync(join(dir, 'filter-gitconfig'), '[filter "review"]\n\tsmudge = sh aaa-filter.sh\n\tclean = cat\n');
+      const env = gitEnv(source === 'a user config file'
+        ? { GIT_CONFIG_GLOBAL: join(dir, 'filter-gitconfig') }
+        : { GIT_CONFIG_PARAMETERS: "'filter.review.smudge'='sh aaa-filter.sh' 'filter.review.clean'='cat'" });
+      const staged = await stagePluginSource({ kind: 'git', url: `file://${repo}`, ref: 'main' }, newStage(), { run: runCommand, env });
+      expect(existsSync(marker)).toBe(false);
+      expect(readFileSync(join(staged.root, 'package.json'), 'utf8')).toBe(PACKAGE);
+      spawnSync('git', ['clone', '-q', `file://${repo}`, join(dir, 'control')], { env, encoding: 'utf8' });
+      expect(existsSync(marker)).toBe(true);
+    });
+
+  it('gives every git call GIT_TERMINAL_PROMPT=0 and the no-hook, no-submodule flags; only the fetch reads the user git config', async () => {
+    const calls: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+    const run: CommandRunner = async (_command, args, options) => {
+      calls.push({ args, env: options.env });
       return { stdout: args.includes('rev-parse') ? `${'c'.repeat(40)}\n` : '' };
     };
     const stage = newStage();
-    await stagePluginSource({ kind: 'git', url: 'https://example.invalid/r', ref: 'v1' }, stage, { run, env: {} });
-    expect(calls.every(call => call.prompt === '0')).toBe(true);
+    const user = { GIT_CONFIG_GLOBAL: '/home/u/.gitconfig', GIT_CONFIG_PARAMETERS: "'credential.helper'='store'", GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG: '/home/u/other' };
+    await stagePluginSource({ kind: 'git', url: 'https://example.invalid/r', ref: 'v1' }, stage, { run, env: user });
+    expect(calls.map(call => call.args.find(arg => ['init', 'fetch', 'checkout', 'rev-parse'].includes(arg)))).toEqual(['init', 'fetch', 'checkout', 'rev-parse']);
     expect(calls[0]!.args.slice(-4)).toEqual(['init', '-q', '--template=', join(stage, 'package')]);
+    expect(calls[1]!.args.slice(-9)).toEqual(['fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', 'https://example.invalid/r', 'v1']);
     for (const call of calls) {
+      expect(call.env.GIT_TERMINAL_PROMPT).toBe('0');
       expect(call.args).toEqual(expect.arrayContaining(['-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false']));
       expect(call.args.some(arg => arg.startsWith('core.hooksPath='))).toBe(true);
     }
-    expect(calls[1]!.args.slice(-9)).toEqual(['fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', 'https://example.invalid/r', 'v1']);
+    expect(calls[1]!.env).toMatchObject(user);
+    for (const call of [calls[0]!, calls[2]!, calls[3]!]) {
+      expect(call.env.GIT_CONFIG_GLOBAL).toBe(process.platform === 'win32' ? 'NUL' : '/dev/null');
+      expect(call.env.GIT_CONFIG_NOSYSTEM).toBe('1');
+      for (const name of ['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG']) expect(call.env).not.toHaveProperty(name);
+    }
   });
 });
 
@@ -425,7 +458,12 @@ describe('installRuntimeDependencies', () => {
     mkdirSync(root, { recursive: true });
     const seen: unknown[] = [];
     const run: CommandRunner = async (_command, _args, { cwd }) => {
-      seen.push(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).dependencies);
+      const dependencies = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).dependencies as Record<string, string>;
+      seen.push(dependencies);
+      for (const name of Object.keys(dependencies)) {
+        mkdirSync(join(cwd, 'node_modules', name), { recursive: true });
+        writeFileSync(join(cwd, 'node_modules', name, 'package.json'), '{}');
+      }
       return { stdout: '' };
     };
     const dependencies = { b: 'file:./vendor/b-1.0.0.tgz', abs: 'file:/srv/abs.tgz', range: '^1.0.0' };
@@ -442,16 +480,41 @@ describe('installRuntimeDependencies', () => {
       seen.push({ args, cwd, files: readdirSync(cwd), packageJson: JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) });
       mkdirSync(join(cwd, 'node_modules', 'dep'), { recursive: true });
       writeFileSync(join(cwd, 'node_modules', 'dep', 'index.js'), '');
+      writeFileSync(join(cwd, 'node_modules', 'dep', 'package.json'), '{}');
       return { stdout: '' };
     };
     const packageJson = { name: 'demo', version: '1.0.0', scripts: { postinstall: 'x' }, dependencies: { dep: '^1.0.0' } };
     expect(await installRuntimeDependencies(root, packageJson, { run, env: {} })).toBe(true);
     expect(seen).toEqual([{
-      args: ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'],
+      args: npmInvocation(['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--install-links', '--workspaces=false']).args,
       cwd: join(dir, 'stage', 'deps'), files: ['package.json'],
       packageJson: { name: 'demo', version: '1.0.0', private: true, dependencies: { dep: '^1.0.0' } },
     }]);
-    expect(listing(root)).toEqual(['.npmrc', 'node_modules', 'node_modules/dep', 'node_modules/dep/index.js']);
+    expect(listing(root)).toEqual(['.npmrc', 'node_modules', 'node_modules/dep', 'node_modules/dep/index.js', 'node_modules/dep/package.json']);
     expect(existsSync(join(dir, 'stage', 'deps'))).toBe(false);
   });
+
+  it('refuses when npm exits 0 without installing a declared dependency, and leaves no node_modules/ in the package', async () => {
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(root, { recursive: true });
+    const run: CommandRunner = async (_command, _args, { cwd }) => {
+      mkdirSync(join(cwd, 'node_modules', 'a'), { recursive: true });
+      writeFileSync(join(cwd, 'node_modules', 'a', 'package.json'), '{}');
+      return { stdout: '' };
+    };
+    await expect(installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies: { a: '1', b: '1' } }, { run, env: {} }))
+      .rejects.toThrow(new PluginSourceError('npm install finished without b'));
+    expect(existsSync(join(root, 'node_modules'))).toBe(false);
+  });
+
+  it('copies a local folder dependency into node_modules/ as regular files, never a symlink (real npm, offline)', async () => {
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(join(root, 'vendor', 'dep'), { recursive: true });
+    writeFileSync(join(root, 'vendor', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0', main: 'index.js' }));
+    writeFileSync(join(root, 'vendor', 'dep', 'index.js'), 'module.exports = 1;');
+    const env = { PATH: process.env.PATH, HOME: dir, npm_config_cache: join(dir, 'npm-cache'), npm_config_offline: 'true' };
+    expect(await installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies: { dep: 'file:./vendor/dep' } }, { run: runCommand, env })).toBe(true);
+    expect(lstatSync(join(root, 'node_modules', 'dep')).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(root, 'node_modules', 'dep', 'index.js'), 'utf8')).toBe('module.exports = 1;');
+  }, 120_000);
 });

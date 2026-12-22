@@ -140,6 +140,16 @@ const installedReport = (home: Home): PluginLoadReport => ({
 });
 
 describe('hsq plugins: installed plugins', () => {
+  it('attaches plugins.json details only to the release that loaded, not to a newer release an update committed later', async () => {
+    const home = installedHome();
+    const { listPlugins } = await import('./cli.ts');
+    const base = installedReport(home);
+    const older = { ...base.loaded[2]!, path: `${home.installedPlugins}/gitty/releases/0101010101010101`, version: '1.0.0' };
+    const listed = listPlugins({ ...base, loaded: [older, base.loaded[3]!], failed: [] }, home);
+    expect(listed.loaded[0]).toEqual(older);
+    expect(listed.loaded[1]!.installed?.packageName).toBe('@fixture/npmmy');
+  });
+
   it('shows the source kind, version, ref and commit or package name, and trust state of each installed plugin', async () => {
     const home = installedHome();
     const { formatPluginReport, listPlugins } = await import('./cli.ts');

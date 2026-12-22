@@ -27,6 +27,7 @@ import {
 } from './sources.ts';
 import {
   EMPTY_PLUGINS_MANIFEST,
+  hasTrustRecord,
   installedReleasePath,
   livePluginReleases,
   pluginTreeDigest,
@@ -588,7 +589,7 @@ async function updateCandidate(context: PluginCommandContext, previous: Installe
   if (candidate.manifest.name !== previous.packageName) {
     throw new PluginCommandError(`The source of plugin "${id}" now holds package ${candidate.manifest.name}, not ${previous.packageName}; nothing changed.`);
   }
-  if (candidate.digest === previous.digest) return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
+  if (candidate.digest === previous.digest && hasTrustRecord(previous)) return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
   await decideTrust(context, yes, id, candidate, previous);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
     const now = installedEntry(current, id);

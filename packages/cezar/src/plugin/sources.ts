@@ -150,16 +150,30 @@ function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /**
+ * No system or user config and no inherited config variable, for the git steps that run locally
+ * and write the tree: a user's filter driver, hook or line-ending setting never applies there.
+ */
+function isolatedGitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const isolated: NodeJS.ProcessEnv = { ...gitEnv(env), GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  for (const name of Object.keys(isolated)) {
+    if (name === 'GIT_CONFIG' || name === 'GIT_CONFIG_PARAMETERS' || name === 'GIT_CONFIG_COUNT' || /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name)) delete isolated[name];
+  }
+  return isolated;
+}
+
+/**
  * A shallow fetch of one ref (a branch, a tag, a commit, or HEAD) into a fresh repository with
- * no template, then a detached checkout. Records the resolved commit and removes `.git/`.
+ * no template, then a detached checkout. Records the resolved commit and removes `.git/`. Only the
+ * fetch reads the user's git config, for credentials, proxies and URL rewrites; the steps that
+ * write the tree read none.
  */
 async function stageGit(url: string, ref: string | undefined, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
-  const options = { cwd: dirname(root), env: gitEnv(env) };
-  const git = (...args: string[]) => run('git', [...safeGitConfig(), ...args], options);
-  await git('init', '-q', '--template=', root);
-  await git('-C', root, 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD');
-  await git('-C', root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
-  const commit = (await git('-C', root, 'rev-parse', 'HEAD')).stdout.trim();
+  const cwd = dirname(root);
+  const local = (...args: string[]) => run('git', [...safeGitConfig(), ...args], { cwd, env: isolatedGitEnv(env) });
+  await local('init', '-q', '--template=', root);
+  await run('git', [...safeGitConfig(), '-C', root, 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD'], { cwd, env: gitEnv(env) });
+  await local('-C', root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+  const commit = (await local('-C', root, 'rev-parse', 'HEAD')).stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new PluginSourceError(`git resolved ${url} to "${commit}", which is not a commit`);
   rmSync(join(root, '.git'), { recursive: true, force: true });
   return ref === undefined ? { kind: 'git', url, commit } : { kind: 'git', url, ref, commit };
@@ -291,8 +305,9 @@ function refusePartialBundle(missing: readonly string[]): never {
  * - a shipped `node_modules/` that misses some: refused;
  * - no shipped `node_modules/`: npm installs every dependency in a sibling folder that holds only
  *   the package name, version and dependencies (relative `file:` specs made absolute against the
- *   package root), so no file of the plugin (its scripts or its `.npmrc`) reaches npm, and the
- *   resulting `node_modules/` moves into the package whole.
+ *   package root, and a local folder copied, never linked), so no file of the plugin (its scripts
+ *   or its `.npmrc`) reaches npm; every declared dependency must arrive, and the resulting
+ *   `node_modules/` moves into the package whole.
  * Returns whether npm ran.
  */
 export async function installRuntimeDependencies(root: string, packageJson: Record<string, unknown>, { run, env }: StageOptions): Promise<boolean> {
@@ -308,8 +323,10 @@ export async function installRuntimeDependencies(root: string, packageJson: Reco
   mkdirSync(work, { recursive: true });
   const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
-  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'], work, env);
-  if (existsSync(join(work, 'node_modules'))) renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
+  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--install-links', '--workspaces=false'], work, env);
+  const notInstalled = missingDependencies(work, dependencies);
+  if (notInstalled.length > 0) throw new PluginSourceError(`npm install finished without ${notInstalled.join(', ')}`);
+  renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
   rmSync(work, { recursive: true, force: true });
   return true;
 }
