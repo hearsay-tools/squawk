@@ -1312,6 +1312,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       if (current?.role !== 'root') throw new Error('expected root delegation');
       harness.store.commitDelegation([{ id: harness.parent.id, delegation: { ...current, permissions: ['spawn'] } }]);
       harness.store.updateRun(child.id, { supervisorRunId: harness.parent.id });
+      expect(await read(child.id)).toMatchObject(DENIED);
       expect((await read(harness.parent.id)).status).toBe(200);
     });
 

@@ -13,7 +13,7 @@ import { briefTask } from './launch-read-resolver.ts';
 import { pullRequestFact } from './pull-request-facts.ts';
 import { readBriefBranch, type BriefBranch } from './task-brief-branch.ts';
 import { readBriefPullRequests, type BriefPullRequest, type BriefPullRequests } from './task-brief-pull-requests.ts';
-import { readFact, startedWorkerIds, UNAVAILABLE, workerFacts, type Fact } from './task-facts.ts';
+import { readFact, UNAVAILABLE, workerFacts, type Fact } from './task-facts.ts';
 import { displayRunTitle, projectWaitDisplay } from './wait-display.ts';
 import { waitKindsSealed } from './wait-kind-registry.ts';
 
@@ -23,6 +23,10 @@ export const BRIEF_LIMITS = { goalBytes: 4 * 1024, pullRequests: 5, workers: 10,
 const SOURCE_MS = 3_000;
 
 export interface Listed<T> { shown: T[]; more: number }
+/** `unreadable` artifacts are there but could not be read. */
+export interface BriefArtifacts extends Listed<PublishedArtifact> { unreadable: number }
+/** `seen` is every worker as it was read, for the comparison with the report. */
+interface ReadWorkers extends Listed<BriefWorker> { seen: Array<{ id: string; label: string; status: RunRecord['status'] | typeof UNKNOWN }> }
 export interface BriefNote { name: string; size: number; modifiedAt: string }
 export interface BriefWorker { code: string; title: string; status: RunRecord['status']; headline?: string }
 
@@ -42,7 +46,7 @@ export interface TaskBrief {
   cards: Fact<SupervisorCard[]>;
   waits: Fact<{ rows: WaitDisplayRow[]; more: number; error?: string }>;
   branch: BriefBranch;
-  artifacts: Fact<Listed<PublishedArtifact>>;
+  artifacts: Fact<BriefArtifacts>;
   notes: Fact<Listed<BriefNote>>;
   time: { startedAt?: string; lastActivityAt: Fact<string>; tokens: number; costUsd?: number };
 }
@@ -83,12 +87,13 @@ export function workerLabel(worker: Pick<RunRecord, 'id' | 'squawkCode'>): strin
   return worker.squawkCode === undefined ? worker.id : `@${worker.squawkCode}`;
 }
 
-function readWorkers(store: RunStore, run: RunRecord): Listed<BriefWorker> | undefined {
-  const workers = startedWorkerIds(store, run)?.flatMap(id => store.getRun(id) ?? []);
-  if (!workers) return undefined;
-  const newestFirst = workers.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+function readWorkers(store: RunStore, run: RunRecord): ReadWorkers | undefined {
+  const facts = workerFacts(store, run);
+  if (facts === UNKNOWN) return undefined;
+  const seen = facts.map(({ id, status }) => ({ id, status, label: workerLabel(store.getRun(id) ?? { id }) }));
+  const newestFirst = facts.flatMap(({ id }) => store.getRun(id) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const { shown, more } = listed(newestFirst, BRIEF_LIMITS.workers);
-  return { more, shown: shown.map(worker => ({
+  return { seen, more, shown: shown.map(worker => ({
     code: workerLabel(worker), title: displayRunTitle(worker), status: worker.status,
     ...(worker.report ? { headline: worker.report.headline } : {}),
   })) };
@@ -100,10 +105,11 @@ function readWaits(store: RunStore, run: RunRecord): Exclude<TaskBrief['waits'],
   return { rows: display?.open ?? [], more: display?.openTruncated ?? 0, ...(display?.error === undefined ? {} : { error: display.error }) };
 }
 
-async function readArtifacts(dataDir: string, id: string): Promise<Listed<PublishedArtifact>> {
+async function readArtifacts(dataDir: string, id: string): Promise<BriefArtifacts> {
   const scan = await scanArtifactsForIndex(artifactDirectory(dataDir, id), id);
   if (scan.state === 'indeterminate') throw scan.error;
-  return listed(scan.state === 'missing' ? [] : groupArtifacts(scan.value.artifacts).map(group => group.latest), BRIEF_LIMITS.artifacts);
+  const { artifacts, indeterminate } = scan.state === 'missing' ? { artifacts: [], indeterminate: [] } : scan.value;
+  return { ...listed(groupArtifacts(artifacts).map(group => group.latest), BRIEF_LIMITS.artifacts), unreadable: indeterminate.length };
 }
 
 /** The files of the task's notes folder, newest first. */
@@ -149,16 +155,14 @@ function pullRequestChanges(report: StoredTaskReport, { seen: entries }: BriefPu
   });
 }
 
-function workerChanges(report: StoredTaskReport, store: RunStore, run: RunRecord): string[] {
+function workerChanges(report: StoredTaskReport, { seen }: ReadWorkers): string[] {
   const before = report.fingerprint.workers;
-  const now = workerFacts(store, run);
-  if (before === UNKNOWN || now === UNKNOWN) return [];
+  if (before === UNKNOWN) return [];
   const statuses = new Map(before.map(one => [one.id, one.status]));
-  return now.flatMap(({ id, status }) => {
-    const label = `Worker ${workerLabel(store.getRun(id) ?? { id })}`;
+  return seen.flatMap(({ id, label, status }) => {
     const was = statuses.get(id);
-    if (was === undefined) return [`${label} was started`];
-    return was === UNKNOWN || status === UNKNOWN || was === status ? [] : [`${label} went from ${was} to ${status}`];
+    if (was === undefined) return [`Worker ${label} was started`];
+    return was === UNKNOWN || status === UNKNOWN || was === status ? [] : [`Worker ${label} went from ${was} to ${status}`];
   });
 }
 
@@ -168,6 +172,17 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
   const dataDir = store.claims.sourceDataDir(run.id);
   const fact = async <T>(read: () => Promise<T | undefined> | T | undefined, ms = sourceMs): Promise<Fact<T>> =>
     await readFact(async () => read(), ms) ?? UNAVAILABLE;
+  // The record can change while a slow source is read, so its own fields are taken first.
+  const { report } = run;
+  const finalNote = run.status === 'done' ? run.doneAccepted?.summary : undefined;
+  const own = {
+    id: run.id, ...(run.squawkCode === undefined ? {} : { code: run.squawkCode }), title: displayRunTitle(run), status: run.status,
+    ...(report ? { report } : {}), ...(finalNote === undefined ? {} : { finalNote }), goal: goalOf(run),
+  };
+  const time = {
+    ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }),
+    tokens: run.tokensUsed, ...(run.costUsd === undefined ? {} : { costUsd: run.costUsd }),
+  };
   const [branch, pullRequests, workers, cards, waits, artifacts, notes, lastActivityAt] = await Promise.all([
     readBriefBranch(repoRoot, run, { subjects: BRIEF_LIMITS.commits, ms: sourceMs }),
     // Three reads in a row, each with its own limit.
@@ -179,23 +194,16 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
     fact(() => readNotes(dataDir, run.id)),
     fact(() => readLastActivity(dataDir, run)),
   ]);
-  const { report } = run;
-  const finalNote = run.status === 'done' ? run.doneAccepted?.summary : undefined;
   return {
-    id: run.id, ...(run.squawkCode === undefined ? {} : { code: run.squawkCode }), title: displayRunTitle(run), status: run.status,
-    ...(report ? { report } : {}),
+    ...own,
     changes: report ? [
       ...branchChanges(report.fingerprint.branchHead, branch),
       ...(pullRequests === UNAVAILABLE ? [] : pullRequestChanges(report, pullRequests)),
-      ...(workers === UNAVAILABLE ? [] : workerChanges(report, store, run)),
+      ...(workers === UNAVAILABLE ? [] : workerChanges(report, workers)),
     ] : [],
-    ...(finalNote === undefined ? {} : { finalNote }),
-    goal: goalOf(run),
     pullRequests: pullRequests === UNAVAILABLE ? UNAVAILABLE : { shown: pullRequests.shown, more: pullRequests.more },
-    workers, cards, waits, branch, artifacts, notes,
-    time: {
-      ...(run.startedAt === undefined ? {} : { startedAt: run.startedAt }), lastActivityAt,
-      tokens: run.tokensUsed, ...(run.costUsd === undefined ? {} : { costUsd: run.costUsd }),
-    },
+    workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more },
+    cards, waits, branch, artifacts, notes,
+    time: { ...time, lastActivityAt },
   };
 }

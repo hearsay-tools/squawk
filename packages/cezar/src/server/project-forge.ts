@@ -6,6 +6,7 @@
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeRemote } from '../core/forge-registry.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
+import { sameRepository } from '../runs/pull-requests.ts';
 import type { RepoHandle } from '../runs/store.ts';
 import { heldObservations, type HeldPullRequestReader } from '../workflows/run/pull-request-facts.ts';
 
@@ -49,9 +50,10 @@ export const resolveProjectForge: ProjectForgeResolver = resolveLiveProjectForge
 
 /** Reads what `resolve`'s client holds for a project's own pull requests; `resolve` is the cached resolver. */
 export function heldPullRequestReader(repoRoot: string, resolve: ProjectForgeResolver): HeldPullRequestReader {
-  return async (numbers) => {
+  return async (repository, numbers) => {
     const projectForge = await resolve(repoRoot);
-    return projectForge ? heldObservations(projectForge.client, numbers) : new Map();
+    const same = projectForge && sameRepository({ ...projectForge.remote, number: 0 }, { ...repository, number: 0 });
+    return same ? heldObservations(projectForge.client, numbers) : new Map();
   };
 }
 

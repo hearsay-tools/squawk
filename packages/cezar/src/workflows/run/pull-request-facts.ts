@@ -12,8 +12,9 @@ export type PullRequestState = Exclude<PullRequestFact['state'], typeof UNKNOWN>
 /** One source's view of a pull request. `at` is absent when the source keeps no time. */
 export interface PullRequestObservation { at?: number; headSha?: string; state?: PullRequestState }
 type Identity = NonNullable<ReturnType<typeof parsePullRequestUrl>>;
-/** The states a forge cache holds for the project's own pull requests, by number. It starts no request to the forge. */
-export type HeldPullRequestReader = (numbers: readonly number[]) => Promise<Map<number, PullRequestObservation[]>>;
+/** The states a forge cache holds for pull requests of `repository`, by number: none when the project now has another
+ *  repository. It starts no request to the forge. */
+export type HeldPullRequestReader = (repository: ForgeRemote, numbers: readonly number[]) => Promise<Map<number, PullRequestObservation[]>>;
 type HeldClient = Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestReads'>;
 
 const OBSERVED_STATES = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as const;
@@ -33,16 +34,18 @@ export function isProjectPullRequest(entry: RunPullRequest, project: ForgeRemote
 /** Registration read the head, a standing watch keeps its last summary, and a result names the head
  *  it settled on. Of the results only a merge and a close say the state; an error and a deadline
  *  repeat the registered head. The head of a `callerHead` wait counts once checks were read for it:
- *  until then GitHub may never have shown it. */
+ *  until then GitHub may never have shown it. A merge wait ends on a read of the pull request and names
+ *  another head it saw, so its merge or close also shows the head; a standing watch does not name one. */
 function observationsOf(wait: PrWaitEntry): PullRequestObservation[] {
   const { lastObservationSummary: summary, result } = wait;
   const settled = result && !['error', 'deadline'].includes(result.outcome) ? result : undefined;
+  const shown = wait.until === 'merge' && wait.watchId === undefined && (settled?.outcome === 'merged' || settled?.outcome === 'closed');
   const head = (headSha: string, checked: boolean) => !wait.callerHead || checked || headSha !== wait.headSha ? { headSha } : {};
   return [
     { at: Date.parse(wait.registeredAt), ...head(wait.headSha, false) },
     ...(summary ? [{ at: Date.parse(summary.observedAt), ...head(summary.headSha, summary.checks !== undefined), state: OBSERVED_STATES[summary.state] }] : []),
     ...(settled ? [{
-      at: Date.parse(settled.observedAt), ...head(settled.observedHeadSha ?? settled.headSha, settled.totalChecks > 0),
+      at: Date.parse(settled.observedAt), ...head(settled.observedHeadSha ?? settled.headSha, shown || settled.totalChecks > 0),
       ...(settled.outcome === 'merged' || settled.outcome === 'closed' ? { state: settled.outcome } : {}),
     }] : []),
   ];

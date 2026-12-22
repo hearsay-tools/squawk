@@ -297,6 +297,16 @@ describe('a source that fails', () => {
     expect(await unavailable({}, id)).toEqual(['Artifacts']);
   });
 
+  it('names an artifact that cannot be read beside the ones that can', async () => {
+    const id = task();
+    const directory = artifactDirectory(dataDir(), id);
+    const source = join(root, 'log.txt');
+    writeFileSync(source, 'log');
+    await publishArtifact(directory, id, source, { key: 'good' });
+    writeFileSync(join(directory, randomUUID()), 'not an artifact folder');
+    expect(sectionOf(await text(id), 'Artifacts').split('\n')).toEqual([expect.stringContaining('log.txt'), '- 1 artifact unavailable']);
+  });
+
   it('shows only the notes as unavailable', async () => {
     const id = task();
     mkdirSync(join(dataDir(), 'runs'), { recursive: true });
@@ -454,6 +464,23 @@ describe('what changed since the report', () => {
     store.updateRun(id, fingerprint({ workers: [{ id: one.id, status: RUN_STATUS.running }] }));
     setRunStatus(store, one.id, RUN_STATUS.done);
     expect(await changes(id)).toEqual([`Worker ${workerLabel(one)} went from running to done`]);
+  });
+
+  it('compares with the report and the workers as they were before a slow source answered', async () => {
+    const id = task();
+    const { baselineSha, head } = ownBranch(id);
+    const one = await worker(id);
+    store.updateRun(id, { ...fingerprint({ branchHead: baselineSha, workers: [{ id: one.id, status: RUN_STATUS.running }], pullRequests: [{ number: 12, url: ownPr().url!, headSha: 'unknown', state: 'unknown' }] }), pullRequests: [ownPr()] });
+    setRunStatus(store, one.id, RUN_STATUS.running);
+    const resolveForge = async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      setRunStatus(store, one.id, RUN_STATUS.done);
+      store.updateRun(id, fingerprint({ branchHead: NEWER, workers: [] }));
+      return null;
+    };
+    const read = await brief(id, { resolveForge });
+    expect(read.workers).toMatchObject({ shown: [{ status: RUN_STATUS.running }] });
+    expect(read.changes).toEqual([`The branch head moved from ${baselineSha.slice(0, 9)} to ${head.slice(0, 9)}`]);
   });
 
   it('never shows an unknown value as a change, on either side', async () => {

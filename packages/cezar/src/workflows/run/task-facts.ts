@@ -20,7 +20,7 @@ export async function readFact<T>(read: () => Promise<T>, limitMs: number): Prom
 }
 
 /** The workers this run started, those already deleted included; undefined when its record cannot say. */
-export function startedWorkerIds(store: RunStore, run: RunRecord): string[] | undefined {
+function startedWorkerIds(store: RunStore, run: RunRecord): string[] | undefined {
   if (run.delegation?.role === 'invalid') return undefined;
   const receipts = supervisedReceipts(familyRecordOf(run, id => store.getRun(id)), run.id).map(receipt => receipt.workerId);
   return [...new Set([...receipts, ...supervisedRunsOf(store, run.id).map(worker => worker.id)])];

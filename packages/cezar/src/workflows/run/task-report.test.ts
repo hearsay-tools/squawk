@@ -1,5 +1,6 @@
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import '../../features/pull-requests/boot.testkit.ts';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { referenceStatusSchema, type ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
@@ -32,7 +33,7 @@ function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardF
     resolveProjectForge: async () => project,
     ...over,
   });
-  const heldPullRequests = vi.fn<HeldPullRequestReader>(async numbers => heldObservations({ cachedRefStatuses, cachedPullRequestReads }, numbers));
+  const heldPullRequests = vi.fn<HeldPullRequestReader>(async (_repository, numbers) => heldObservations({ cachedRefStatuses, cachedPullRequestReads }, numbers));
   return { services, heldPullRequests };
 }
 
@@ -168,6 +169,9 @@ describe('report fingerprint', () => {
       ['is not taken from a cancelled wait', settled({ outcome: 'cancelled' }), 'unknown'],
       ['is not taken from a close', settled({ outcome: 'closed' }), 'unknown'],
       ['is taken once a summary has checks for it', { lastObservationSummary: summary({ headSha: pushed, checks }) }, pushed],
+      ['is taken from the merge that a merge wait saw', { until: 'merge', ...settled({ outcome: 'merged' }) }, pushed],
+      ['is not taken from the merge that a standing watch saw', { until: 'merge', watchId: randomUUID(), ...settled({ outcome: 'merged' }) }, 'unknown'],
+      ['gives way to the other head a merge wait saw', { until: 'merge', ...settled({ outcome: 'closed', observedHeadSha: 'e'.repeat(40) }) }, 'e'.repeat(40)],
       ['is taken once a result has checks for it', settled({ checks: [{ name: 'ci', state: 'SUCCESS', link: '' }], totalChecks: 1 }), pushed],
       ['gives way to the head GitHub showed instead', settled({ outcome: 'head_changed', observedHeadSha: 'e'.repeat(40) }), 'e'.repeat(40)],
       ['gives way to the other head of a summary', { lastObservationSummary: summary() }, 'b'.repeat(40)],

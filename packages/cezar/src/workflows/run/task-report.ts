@@ -79,7 +79,7 @@ export class TaskReporter {
     const project = (await readFact(async () => this.facade.cardForge?.resolveProjectForge(), this.factReadMs))?.remote;
     const isOwn = (entry: RunPullRequest) => project !== undefined && isProjectPullRequest(entry, project);
     const own = entries.filter(isOwn).map(entry => entry.number);
-    const held = own.length ? await readFact(async () => this.facade.heldPullRequests?.(own), this.factReadMs) : undefined;
+    const held = project && own.length ? await readFact(async () => this.facade.heldPullRequests?.(project, own), this.factReadMs) : undefined;
     return entries.map(entry => {
       const cached = isOwn(entry) ? held?.get(entry.number) ?? [] : [];
       return pullRequestFact(entry, [...waitObservations(pullRequestWaits(run, entry, project)), ...cached]);

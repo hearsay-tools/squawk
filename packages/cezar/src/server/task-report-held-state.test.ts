@@ -14,6 +14,7 @@ import { RunManager } from '../workflows/run.ts';
 import { QUICK_TASK_WORKFLOW } from '../workflows/types.ts';
 import { until } from '../workflows/worker-wait-timeline.testkit.ts';
 import { createRunManager } from './engine-run-manager.testkit.ts';
+import { heldPullRequestReader } from './project-forge.ts';
 import { createServerForgeResolvers, type ServerForgeResolvers } from './forge-cache-client.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { createWorkspaceProjectContexts } from './workspace-projects.ts';
@@ -83,4 +84,11 @@ it.each([
     contexts.disposeAll();
     resolvers.close();
   }
+});
+
+it('gives no held state when the project now has another repository', async () => {
+  const cachedRefStatuses = () => ({ prs: { 42: 'closed' as const }, issues: {} });
+  const read = heldPullRequestReader(root, projectForgeOf(fakeForge({ client: { cachedRefStatuses } }), FAKE_FORGE_REMOTE));
+  expect((await read(FAKE_FORGE_REMOTE, [42])).get(42)).toEqual([{ state: PR_STATE.closed }]);
+  expect((await read({ ...FAKE_FORGE_REMOTE, repo: 'renamed' }, [42])).size).toBe(0);
 });
