@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Route, Routes, useNavigate } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderWithCockpitKit, seedCockpitTestState } from '@hearsay-tools/squawk/cockpit-kit/test'
-import ReportsScreen from './reports-screen'
+import ReportsScreen from '../src/screen/reports-screen'
 
 function entry(id: string) {
   return { id, runId: 'source', title: `Report ${id}`, name: `${id}.html`, taskTitle: 'Source', createdAt: '2026-11-01T12:00:00Z' }

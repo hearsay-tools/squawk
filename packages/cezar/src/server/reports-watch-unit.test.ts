@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ReportsWatch, reportMetadataKey } from '../features/reports/reports-watch.ts';
+import { ReportsWatch, reportMetadataKey } from '../../../../plugins/reports/src/reports-watch.ts';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 afterEach(() => vi.useRealTimers());

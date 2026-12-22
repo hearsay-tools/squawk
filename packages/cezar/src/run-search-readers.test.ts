@@ -18,7 +18,7 @@ const SUBPATHS = ['@open-mercato/cezar-contract/run-search', '@open-mercato/ceza
 
 /** Each reader, and what it must call. The prefilter belongs to the two that read SQL rows. */
 const READERS: Record<string, readonly string[]> = {
-  'packages/cezar/src/features/reports/reports-index.ts': ['matchesRunSearch'],
+  'plugins/reports/src/reports-index.ts': ['matchesRunSearch'],
   'packages/cezar/src/runs/run-queries.ts': ['matchesRunSearch', 'sqlPrefilterTokens'],
   'packages/cezar/src/runs/run-index.ts': ['matchesRunSearch', 'sqlPrefilterTokens'],
   'packages/web/src/lib/tasks-table.ts': ['matchesRunSearch'],
@@ -32,7 +32,7 @@ describe('run search readers', () => {
     it(`${file} calls ${calls.join(' and ')} from the contract module`, () => {
       const source = read(file);
       const imports = runtimeImports(source, file);
-      if (file.includes('features/reports/')) {
+      if (file.startsWith('plugins/')) {
         expect(imports).toContain('@hearsay-tools/squawk/plugin/feature');
         const entry = 'packages/cezar/src/plugin/feature.ts';
         expect(runtimeImports(read(entry), entry)).toContain(SUBPATHS[0]);
@@ -42,7 +42,7 @@ describe('run search readers', () => {
   }
 
   it('the Reports shelf uses stored source-task search', () => {
-    expect(read('packages/cezar/src/features/reports/reports-index.ts')).toContain("matchesRunSearch(summary, q, { scope: 'stored' })");
+    expect(read('plugins/reports/src/reports-index.ts')).toContain("matchesRunSearch(summary, q, { scope: 'stored' })");
   });
 
   it('the contract module imports only types, so the cold reader that loads it stays cheap', () => {

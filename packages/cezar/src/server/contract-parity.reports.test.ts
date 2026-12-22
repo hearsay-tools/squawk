@@ -6,7 +6,7 @@ import type { z } from 'zod';
 import type { ReportsAppType } from '@open-mercato/cezar-api-client';
 import type { reportsResponseSchema, reportsStateSchema } from '@open-mercato/cezar-contract/reports';
 import type { AppType } from './app-type.ts';
-import type { createReportsRoutes } from '../features/reports/routes.ts';
+import type { createReportsRoutes } from '../../../../plugins/reports/src/routes.ts';
 
 /**
  * Reports routes live outside `AppType` RPC inference (`hearsay-tools/squawk#4568`), and the

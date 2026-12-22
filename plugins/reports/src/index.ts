@@ -26,7 +26,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerServerHook(reportsServerHook);
   api.registerCapability(reportsCapability);
   const source = import.meta.url.endsWith('.ts');
-  const entryPath = fileURLToPath(new URL(source ? './screen-src/index.tsx' : './screen.mjs', import.meta.url));
+  const entryPath = fileURLToPath(new URL(source ? './screen/index.tsx' : './screen.mjs', import.meta.url));
   const stylePath = fileURLToPath(new URL('./style.css', import.meta.url));
   api.registerCockpitScreen({
     id: 'reports', scope: 'project', route: '/reports', title: 'Reports', entryPath,

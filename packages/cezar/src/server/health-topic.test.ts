@@ -15,7 +15,7 @@ import { disableRemoteSettings, enableRemoteSettings } from '../remote-settings.
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { activityProjectTopic, activityWorkspaceTopic } from '../features/activity/topic.ts';
-import { reportsLiveTopic } from '../features/reports/live-topic.ts';
+import { reportsLiveTopic } from '../../../../plugins/reports/src/live-topic.ts';
 
 registerLiveTopic(reportsLiveTopic);
 sealLiveTopics();

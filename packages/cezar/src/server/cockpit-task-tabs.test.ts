@@ -70,7 +70,7 @@ async function fixture(absent = false, plugin?: string) {
 
 it('serves Reports task tabGroups (0, 1, 2+, versioned matchIds, finite markRead) and omits them when Reports is absent', async () => {
   const { store, repoRoot, run, readItems } = await fixture(false);
-  const { reportsIndex } = await import('../features/reports/reports-index.ts');
+  const { reportsIndex } = await import('../../../../plugins/reports/src/reports-index.ts');
   try {
     // 0 reports: still emits the empty Reports artifact group and renews finite demand lease.
     const empty = await readItems();

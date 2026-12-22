@@ -22,7 +22,7 @@ import { createFakeRunManager } from './fake-run-manager.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 import { registerHttpRoute, sealHttpRoutes } from '../core/http-route-registry.ts';
-import { reportsHttpRoute } from '../features/reports/routes.ts';
+import { reportsHttpRoute } from '../../../../plugins/reports/src/routes.ts';
 import '../features/webhooks/register-http-routes.testkit.ts';
 import '../features/automations/server-hook.testkit.ts';
 import { automationChecksHttpRoute, automationsHttpRoute } from '../features/automations/server-plugin.ts';

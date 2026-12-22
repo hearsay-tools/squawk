@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
 import { renderWithCockpitKit } from '@hearsay-tools/squawk/cockpit-kit/test'
 import { REPORTS_QUERY_MAX } from '@hearsay-tools/squawk/plugin/contract/reports-constants'
-import ReportsScreen from './reports-screen'
+import ReportsScreen from '../src/screen/reports-screen'
 
 const SAMPLE_CREATED_AT = '2026-11-01T12:00:00Z'
 const audit = { id: 'r1', runId: 'source', title: 'Audit', name: 'audit.html', taskTitle: 'Audit task', createdAt: SAMPLE_CREATED_AT }

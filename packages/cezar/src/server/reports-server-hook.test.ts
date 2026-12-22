@@ -20,8 +20,8 @@ import { ProjectContexts } from './project-context.ts';
 import { createApp } from './server.ts';
 import { startServer } from './start-server.ts';
 import { WS_PATH } from './ws.ts';
-import { reportsIndex } from '../features/reports/reports-index.ts';
-import { reportsServerHook } from '../features/reports/server-hook.ts';
+import { reportsIndex } from '../../../../plugins/reports/src/reports-index.ts';
+import { reportsServerHook } from '../../../../plugins/reports/src/server-hook.ts';
 import '../built-in-run-slots.testkit.ts';
 
 sealTestRunners(claudeRunner);

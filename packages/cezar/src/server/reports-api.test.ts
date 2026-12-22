@@ -17,13 +17,13 @@ import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { artifactDirectory, publishArtifact, readArtifact } from '../task-files/artifact-kind.ts';
 import { ARTIFACTS_BACKFILL_KEY } from '../runs/artifact-rows.ts';
-import { reportsIndex } from '../features/reports/reports-index.ts';
+import { reportsIndex } from '../../../../plugins/reports/src/reports-index.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 // Its runs are deleted, reclaimed or archived, or start worker executions: the shipped removal slots.
 import '../built-in-run-slots.testkit.ts';
 import { registerHttpRoute, sealHttpRoutes } from '../core/http-route-registry.ts';
-import { reportsHttpRoute } from '../features/reports/routes.ts';
+import { reportsHttpRoute } from '../../../../plugins/reports/src/routes.ts';
 
 registerHttpRoute(reportsHttpRoute);
 sealHttpRoutes();

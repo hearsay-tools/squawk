@@ -84,7 +84,7 @@ it('requires local screen ownership at setup for navigation and at render for ta
 
 it('rejects .ts and .tsx entries in a built package even for bundled features', async () => {
   const { prepareCockpitPlaces, sealCockpitPlaces, createCockpitPlaces } = await fresh();
-  const tsxEntry = join(import.meta.dirname, '../features/reports/screen-src/index.tsx');
+  const tsxEntry = join(import.meta.dirname, '../../../../plugins/reports/src/screen/index.tsx');
   const tsEntry = import.meta.filename;
   for (const entryPath of [tsxEntry, tsEntry]) {
     expect(() => prepareCockpitPlaces({ cockpitScreens: [{ ...screen, entryPath }] }, { bundledFeature: 'reports' }, { sourceCheckout: false }))
