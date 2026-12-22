@@ -87,7 +87,8 @@ const taskBadgeSchema = z.strictObject({
 export type CockpitTaskActionDefinition = z.infer<typeof taskActionSchema>;
 export type CockpitTaskBadgeDefinition = z.infer<typeof taskBadgeSchema>;
 
-type TaskTabEntry = {
+/** One task tab provider as the cockpit evaluates it: its parsed definition and the GET paths and project pages its plugin owns. */
+export type TaskTabEntry = {
   definition: CockpitTaskTabDefinition;
   paths: ReadonlySet<string>;
   pages: readonly string[];
@@ -123,6 +124,18 @@ export const cockpitTaskBadgesRegistry = createKeyedRegistry<string, TaskBadgeEn
   bootHint: COCKPIT_PLACES_BOOT_HINT,
 });
 
+/** Parse one provider definition into the entry the cockpit evaluates. Throws on an invalid definition. */
+export function taskTabEntry(
+  definition: CockpitTaskTabDefinition,
+  paths: ReadonlySet<string>,
+  pages: readonly string[],
+  pluginName?: string,
+): TaskTabEntry {
+  const result = taskTabSchema.safeParse(definition);
+  if (!result.success) throw new Error(`Cockpit task tab: ${result.error.message}`);
+  return { definition: result.data, paths, pages, pluginName };
+}
+
 export function prepareTaskDetail(
   tabDefs: readonly CockpitTaskTabDefinition[],
   actionDefs: readonly CockpitTaskActionDefinition[],
@@ -134,12 +147,11 @@ export function prepareTaskDetail(
 ): () => void {
   const pendingTabs = new Map<string, TaskTabEntry>();
   for (const definition of tabDefs) {
-    const result = taskTabSchema.safeParse(definition);
-    if (!result.success) throw new Error(`Cockpit task tab: ${result.error.message}`);
-    const entry: TaskTabEntry = { definition: result.data, paths, pages, pluginName };
-    cockpitTaskTabsRegistry.check(result.data.id, entry);
-    if (pendingTabs.has(result.data.id)) throw new Error(`Cockpit task tabs: the plugin registers '${result.data.id}' twice.`);
-    pendingTabs.set(result.data.id, entry);
+    const entry = taskTabEntry(definition, paths, pages, pluginName);
+    const { id } = entry.definition;
+    cockpitTaskTabsRegistry.check(id, entry);
+    if (pendingTabs.has(id)) throw new Error(`Cockpit task tabs: the plugin registers '${id}' twice.`);
+    pendingTabs.set(id, entry);
   }
 
   const pendingActions = new Map<string, TaskActionEntry>();
@@ -165,8 +177,8 @@ export function prepareTaskDetail(
   };
 }
 
-function sortedTabEntries(): TaskTabEntry[] {
-  return cockpitTaskTabsRegistry.values().sort((a, b) => byOrderAndId(a.definition, b.definition));
+function sortedTabEntries(entries: readonly TaskTabEntry[]): TaskTabEntry[] {
+  return [...entries].sort((a, b) => byOrderAndId(a.definition, b.definition));
 }
 
 function buildTabGroup(
@@ -260,17 +272,27 @@ function checkTabEnabled(entry: TaskTabEntry, env: NodeJS.ProcessEnv): 'enabled'
 
 const TABS_FAILED = Symbol('tabs-failed');
 
-export async function evaluateTaskTabs(
+/** What one task tab evaluation reads besides the entries. */
+type TaskTabEvaluation = [
   project: ServerProjectHandle,
   summary: Readonly<CockpitTaskSummary>,
   env: NodeJS.ProcessEnv,
   servesCockpitLink: ((path: string, method?: string) => boolean) | undefined,
   timeoutMs: number,
-): Promise<CockpitTaskTabGroup[]> {
+];
+
+export async function evaluateTaskTabs(...evaluation: TaskTabEvaluation): Promise<CockpitTaskTabGroup[]> {
   if (!cockpitTaskTabsRegistry.isSealed()) return [];
-  const entries = sortedTabEntries();
+  return evaluateTaskTabEntries(cockpitTaskTabsRegistry.values(), ...evaluation);
+}
+
+/** The tab groups of `entries` for one task, in provider order. The plugin test kit passes one plugin's entries. */
+export async function evaluateTaskTabEntries(
+  entries: readonly TaskTabEntry[],
+  ...[project, summary, env, servesCockpitLink, timeoutMs]: TaskTabEvaluation
+): Promise<CockpitTaskTabGroup[]> {
   if (entries.length === 0) return [];
-  const outcomes = await Promise.allSettled(entries.map(async (entry) => {
+  const outcomes = await Promise.allSettled(sortedTabEntries(entries).map(async (entry) => {
     const state = checkTabEnabled(entry, env);
     if (state === 'disabled') return null;
     if (state === 'failed') return incompleteTabGroup(entry.definition);
@@ -430,7 +452,7 @@ export function startTaskTabWatches(
 ): () => void {
   if (!cockpitTaskTabsRegistry.isSealed()) return () => undefined;
   const disposers: Array<{ id: string; pluginName?: string | undefined; stop: () => void }> = [];
-  for (const entry of sortedTabEntries()) {
+  for (const entry of sortedTabEntries(cockpitTaskTabsRegistry.values())) {
     const { id, watch } = entry.definition;
     if (!watch || checkTabEnabled(entry, env) !== 'enabled') continue;
     runPluginSeam('Cockpit task tab watch', id, () => {

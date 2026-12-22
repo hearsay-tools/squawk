@@ -14,6 +14,7 @@ import { matchedRoutes } from 'hono/route';
 // A contract VALUE, like `workspaceUiStateSchema` in workspace/migrations.ts — the request
 // schema this route validates with is the same one the client compiles against.
 import type { RunnerFactory } from '../core/agent-runner.ts';
+import type { CapabilityDefinition } from '../core/capability-registry.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
@@ -184,6 +185,8 @@ export interface ServerDeps {
   liveTopics?: readonly LiveTopicDefinition[] | undefined;
   /** Server lifecycle hook overrides for isolated tests; defaults to sealed `registeredServerHooks()`. */
   serverHooks?: readonly ServerHookDefinition[] | undefined;
+  /** Plugin capability overrides for isolated tests; defaults to sealed `registeredCapabilities()`. */
+  capabilities?: readonly CapabilityDefinition[] | undefined;
   /** What the serve entry started through `onServeBoot` before its boot project recovered. A
    *  direct `startServer` caller omits it and the server boots its own. */
   serveHooks?: import('./plugin-server-hooks.ts').ServeHooks | undefined;
@@ -293,7 +296,7 @@ export function createApp(deps: ServerDeps): AppType {
   };
   // Hosted-mode gate (spec §"Deployment modes") — read per request so
   // HSQ_REMOTE flips take effect live (and tests can toggle it).
-  const capabilities = () => resolveCapabilities(process.env, bindHost, deps.squawkPort?.(), deps.home);
+  const capabilities = () => resolveCapabilities(process.env, bindHost, deps.squawkPort?.(), deps.home, deps.capabilities);
   // Inbox live updates (spec 007). Opt-in (#471): no capability, no watcher —
   // and since step 2.3 the per-dataDir watch is created lazily by the first
   // SSE subscription (and torn down with the last), nothing to start here.
