@@ -46,8 +46,9 @@ const mergeInflight = new Set<string>();
 const PR_NODE_ID_CACHE_MAX = 500;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
-function mergeKey(context: GithubContext, number: number): string {
-  return `${context.key}\0${number}`;
+/** Names the repository that is read: `origin` can change after a client was made for the old one. */
+function mergeKey(context: GithubContext, repoRef: GithubRepoRef, number: number): string {
+  return `${context.key}\0${`${repoRef.owner}/${repoRef.repo}`.toLowerCase()}#${number}`;
 }
 
 function storePrNodeId(key: string, id: string): void {
@@ -126,7 +127,7 @@ export async function fetchPrMergeState(
   }
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
   const context = githubContext(repoRoot);
-  const key = mergeKey(context, number);
+  const key = mergeKey(context, repoRef, number);
   return mergeStateFlights.run(key, refresh, async (isCurrent) => {
     try {
       assertInteractiveGithubGateReady();
@@ -382,7 +383,7 @@ async function resolvePullRequestNodeId(
   number: number,
   canProceed?: () => boolean,
 ): Promise<string | null> {
-  const key = mergeKey(githubContext(repoRoot), number);
+  const key = mergeKey(githubContext(repoRoot), repoRef, number);
   const cached = prNodeIdCache.get(key);
   if (cached) return cached;
   const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);

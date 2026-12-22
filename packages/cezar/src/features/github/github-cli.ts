@@ -153,7 +153,8 @@ function stripGitConfigValue(raw: string): string {
   return (commentIndex >= 0 ? trimmed.slice(0, commentIndex) : trimmed).trim();
 }
 
-function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?: string } {
+function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?: string; includes: boolean } {
+  let includes = false;
   let activeRemote: string | undefined;
   let origin: string | undefined;
   let first: string | undefined;
@@ -162,6 +163,7 @@ function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?
     if (section) {
       const remoteMatch = /^remote\s+"([^"]+)"$/i.exec(section[1]!.trim());
       activeRemote = remoteMatch?.[1];
+      includes ||= /^include(?:if\s.*)?$/i.test(section[1]!.trim());
       continue;
     }
     if (!activeRemote) continue;
@@ -172,11 +174,12 @@ function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?
     if (first === undefined) first = url;
     if (activeRemote === 'origin' && origin === undefined) origin = url;
   }
-  return { ...(origin ? { origin } : {}), ...(first ? { first } : {}) };
+  return { ...(origin ? { origin } : {}), ...(first ? { first } : {}), includes };
 }
 
 /** The parsed `origin` that the repository's own config files hold, or their first remote without one. */
-function readConfigRemotes(repoRoot: string): { origin: ForgeRemote | null; first: ForgeRemote | null } {
+function readConfigRemotes(repoRoot: string): { origin: ForgeRemote | null; first: ForgeRemote | null; includes: boolean } {
+  let includes = false;
   let origin: string | undefined;
   let first: string | undefined;
   for (const configPath of resolveGitConfigPaths(repoRoot)) {
@@ -184,11 +187,12 @@ function readConfigRemotes(repoRoot: string): { origin: ForgeRemote | null; firs
       const extracted = extractRemoteUrlsFromConfig(readFileSync(configPath, 'utf8'));
       if (extracted.origin) origin = extracted.origin;
       first ??= extracted.first;
+      includes ||= extracted.includes;
     } catch {
       // missing or unreadable config file
     }
   }
-  return { origin: origin ? parseRemote(origin) : null, first: first && !origin ? parseRemote(first) : null };
+  return { origin: origin ? parseRemote(origin) : null, first: first && !origin ? parseRemote(first) : null, includes };
 }
 
 /**
@@ -210,9 +214,11 @@ export function githubContext(
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
   const local = readConfigRemotes(repoRoot);
-  // `git` resolved the project's remote, so it can be an `origin` from an included file. It goes
-  // before another remote that `.git/config` itself holds.
-  const remote = local.origin ?? options?.remote ?? projectRemote(repoRoot) ?? local.first;
+  // `git` resolved the project's remote, so it can be an `origin` from an included file, which this
+  // reader does not open. It goes before another remote that `.git/config` itself holds, and before
+  // its `origin` too when the config includes files, because git takes the first `origin` it reads.
+  const resolved = options?.remote ?? projectRemote(repoRoot);
+  const remote = (local.includes ? resolved ?? local.origin : local.origin ?? resolved) ?? local.first;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);

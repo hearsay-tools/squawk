@@ -7,8 +7,8 @@ import { literal, propertyName, unwrap } from './ast-syntax.ts';
  *
  * Static scope: production files under `features/github/`. The rule reads argument lists written as
  * an array: `[…, '<verb>', …]` after `pr`, `issue`, `repo` or a computed command word, and
- * `['search', …]`. Each must hold `--repo` or `-R`, or take a value whose name ends in `url`. `repo`
- * also takes the repository itself. The rule reports the `{owner}` and `{repo}` placeholders of
+ * `['search', …]`. Each must hold `--repo` or `-R`. A verb that acts on one item also takes, as its
+ * first argument, a value whose name ends in `url`. `repo` takes the repository itself there. The rule reports the `{owner}` and `{repo}` placeholders of
  * `gh api` too. It does not check the variables of a GraphQL query, or a list built in steps.
  */
 
@@ -16,6 +16,8 @@ const SCOPE = 'packages/cezar/src/features/github/';
 const TEST_FILE = /\.(?:test|testkit)\.ts$/;
 const COMMANDS = new Set(['pr', 'issue', 'repo', 'run', 'workflow', 'release', 'label']);
 const VERBS = new Set(['view', 'list', 'create', 'ready', 'merge', 'checks', 'edit', 'close', 'reopen', 'comment', 'review', 'diff', 'status', 'update-branch', 'rerun', 'cancel', 'watch', 'run', 'delete']);
+/** Verbs whose first argument is no pull request or issue, so a URL there names no repository. */
+const VERBS_WITHOUT_ITEM = new Set(['create', 'list', 'status']);
 const PLACEHOLDER = /\{(?:owner|repo)\}/;
 
 export const GH_COMMAND_REPOSITORY_MESSAGE =
@@ -41,10 +43,12 @@ function namesUrl(node: EsNode): boolean {
 
 function namesRepository(items: readonly EsNode[], start: number): boolean {
   const rest = items.slice(start);
-  if (rest.some((item) => ['--repo', '-R'].includes(literal(item) ?? '') || namesUrl(item))) return true;
+  if (rest.some((item) => ['--repo', '-R'].includes(literal(item) ?? ''))) return true;
   const target = rest[0];
-  return literal(items[start - 2]) === 'repo' && target !== undefined
-    && target.type !== 'SpreadElement' && !literal(target)?.startsWith('-');
+  if (target === undefined || target.type === 'SpreadElement') return false;
+  if (literal(items[start - 2]) === 'repo') return !literal(target)?.startsWith('-');
+  const verb = literal(items[start - 1]) ?? '';
+  return verb !== 'search' && !VERBS_WITHOUT_ITEM.has(verb) && namesUrl(target);
 }
 
 export const ghCommandRepository: AstRule = {
