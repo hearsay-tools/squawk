@@ -18,7 +18,7 @@ import { promptFor } from './harness-parity-core.testkit.ts';
 import { workflowFollowup } from './workflow-followup-rows.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
-import type { RunManager } from '../workflows/run.ts';
+import { NO_WAIT_NUDGE_NOTE, type RunManager } from '../workflows/run.ts';
 import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { waitForCell } from './workflow-cell-waits.testkit.ts';
 import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
@@ -26,8 +26,8 @@ import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 const KEEP = 'followup-486-keep';
 // hearsay-tools/cezarion#1112: scripts/mock-deferred-turn-start.mjs (kept in step with it).
 const DEFERRED_TURN_START_TOKEN = 'mock:deferred-turn-start';
-const DEFERRED_TURN_START_MS = 800;
 const FOLLOW_UP = 'followup-486-beside-question';
+const FENCE = 'followup-3641-fence';
 const COALESCE_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/mock-codex-coalesce-steer.mjs');
 const REVERSE_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../scripts/mock-codex-reverse-steer.mjs');
 
@@ -98,6 +98,31 @@ function assertCloseAfterLastTurn(events: readonly { type: string; message?: unk
     String(e.text).includes(KEEP) || String(e.text).includes('parity done') || String(e.text).includes('parity hold-done')));
   expect(followUpText).toBeGreaterThanOrEqual(0);
   expect(followUpText).toBeLessThan(closed);
+}
+
+const turnsStarted = (events: readonly { type: string }[]) => events.filter(e => e.type === 'turn.started').length;
+const noWaitNudges = (events: readonly { type: string; message?: unknown }[]) =>
+  events.filter(e => e.type === 'note' && String(e.message).startsWith(NO_WAIT_NUDGE_NOTE)).length;
+
+/**
+ * Call at a run's first park: the follow-up's turn started before the park, and none starts after it.
+ * Every turn so far is the opening one, the follow-up's unless the opening turn echoed it, or a
+ * nudge's. Then one more message is the ordered end of the wait: the wire and the runner handle it
+ * after anything the park left behind, so its own turn and nudge are the only turns after the park.
+ */
+async function expectNoTurnLeftAtPark(
+  { store, manager, runId }: { store: RunStore; manager: RunManager; runId: string },
+  { dir, files }: Pick<MockLogs, 'dir' | 'files'>, startSeq = 0,
+): Promise<void> {
+  const parked = store.eventLog.readEvents(runId).slice(startSeq);
+  const openingEnd = parked.findIndex(e => e.type === 'turn.completed');
+  const readInTurn = parked.slice(0, openingEnd).some(e => e.type === 'text' && String(e.text).includes(KEEP));
+  expect(turnsStarted(parked), 'turns started before the park').toBe((readInTurn ? 1 : 2) + noWaitNudges(parked));
+  const sinceFence = () => store.eventLog.readEvents(runId).slice(startSeq + parked.length);
+  expect(manager.sendMessage(runId, [{ type: 'text', text: FENCE }])).toBe(true);
+  await waitForCell(manager, store, () => store.getRun(runId)?.status === 'waiting'
+    && mockLog(files).includes(FENCE) && sinceFence().some(e => e.type === 'turn.completed'), { dirs: [dir] });
+  expect(turnsStarted(sinceFence()), 'turns started after the park').toBe(1 + noWaitNudges(sinceFence()));
 }
 
 /** The native mock's logs, in a directory of their own: each write there is a signal to watch. */
@@ -185,8 +210,9 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
     await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-gated', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 20_000,
-        async ({ store, runId }) => {
-          expect(store.getRun(runId)?.status).toBe('waiting');
+        async (context) => {
+          expect(context.store.getRun(context.runId)?.status).toBe('waiting');
+          await expectNoTurnLeftAtPark(context, { dir, files });
           expect(turnStartsCarryingKeep(files)).toBe(0);
           expect(mockLog(files)).toContain(KEEP);
         }, {
@@ -200,11 +226,6 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
             await waitForHumanSteer(manager, store, dir, files);
             release();
-            await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting'
-              || ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''));
-            const until = Date.now() + 1_500;
-            // bound: observe the real reverse-steer Codex child's reordered result boundary for 1,500 ms, past the 250 ms runner settle timer.
-            while (Date.now() < until) await new Promise(r => setTimeout(r, 20));
           },
         });
     });
@@ -212,15 +233,13 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
 
   it('codex reverse-order unread hold does not run a turn while waiting (#486)', async () => {
     await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
-      let turnsWhileWaiting = 0;
-      let waitingBeforeKeepTurn = false;
       const observed = await driveRun('codex', 'hold-gated', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 20_000,
-        async ({ store, runId }) => {
+        async (context) => {
+          expect(context.store.getRun(context.runId)?.status).toBe('waiting');
           expect(turnStartsCarryingKeep(files)).toBe(1);
-          expect(waitingBeforeKeepTurn).toBe(false);
-          expect(turnsWhileWaiting).toBe(0);
-          expect(store.getRun(runId)?.status).toBe('waiting');
+          await expectNoTurnLeftAtPark(context, { dir, files });
+          expect(turnStartsCarryingKeep(files)).toBe(1);
         }, {
           mockBin: REVERSE_BIN,
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
@@ -229,36 +248,6 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
             await waitForHumanSteer(manager, store, dir, files);
             release();
-            // Sample from send time: a park-then-restart can start the follow-up
-            // turn before waitFor(waiting) resolves, which hid the H3 violation.
-            let turnsAtFirstWaiting: number | undefined;
-            const until = Date.now() + 10_000;
-            // bound: each released native follow-up gets its own 10 s deadline while sampling park ordering.
-            while (Date.now() < until) {
-              const status = store.getRun(runId)?.status ?? '';
-              const turns = store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length;
-              const keepStarted = turnStartsCarryingKeep(files);
-              if (status === 'waiting') {
-                if (!keepStarted) waitingBeforeKeepTurn = true;
-                turnsAtFirstWaiting ??= turns;
-                if (turns > turnsAtFirstWaiting) turnsWhileWaiting = turns - turnsAtFirstWaiting;
-              }
-              if ((status === 'waiting' && keepStarted) || ['done', 'review', 'failed'].includes(status)) {
-                const rest = Date.now() + 400;
-                // bound: observe past the real Codex runner's 250 ms settle timer for a late turn while parked (400 ms).
-                while (Date.now() < rest) {
-                  if (store.getRun(runId)?.status === 'waiting') {
-                    const later = store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length;
-                    if (turnsAtFirstWaiting !== undefined && later > turnsAtFirstWaiting) {
-                      turnsWhileWaiting = later - turnsAtFirstWaiting;
-                    }
-                  }
-                  await new Promise(r => setTimeout(r, 10));
-                }
-                break;
-              }
-              await new Promise(r => setTimeout(r, 10));
-            }
           },
         });
       const parked = observed.statuses.filter(s => s === 'waiting');
@@ -300,15 +289,13 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
 
   it('codex reverse-order delayed turn/started unread hold does not wait before the follow-up turn (#486)', async () => {
     await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
-      let turnsWhileWaiting = 0;
-      let waitingBeforeKeepTurn = false;
       const observed = await driveRun('codex', 'hold-gated', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 20_000,
-        async ({ store, runId }) => {
+        async (context) => {
+          expect(context.store.getRun(context.runId)?.status).toBe('waiting');
           expect(turnStartsCarryingKeep(files)).toBe(1);
-          expect(waitingBeforeKeepTurn).toBe(false);
-          expect(turnsWhileWaiting).toBe(0);
-          expect(store.getRun(runId)?.status).toBe('waiting');
+          await expectNoTurnLeftAtPark(context, { dir, files });
+          expect(turnStartsCarryingKeep(files)).toBe(1);
         }, {
           mockBin: REVERSE_BIN,
           env: {
@@ -320,35 +307,6 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
             await waitForHumanSteer(manager, store, dir, files);
             release();
-            let turnsAtFirstWaiting: number | undefined;
-            const until = Date.now() + 10_000;
-            // bound: each released native follow-up gets its own 10 s deadline while sampling park ordering.
-            while (Date.now() < until) {
-              const status = store.getRun(runId)?.status ?? '';
-              const events = store.eventLog.readEvents(runId);
-              const turns = events.filter(e => e.type === 'turn.started').length;
-              const followUpStarted = followUpTurnStartedIndex(events) >= 0;
-              if (status === 'waiting') {
-                if (!followUpStarted) waitingBeforeKeepTurn = true;
-                turnsAtFirstWaiting ??= turns;
-                if (turns > turnsAtFirstWaiting) turnsWhileWaiting = turns - turnsAtFirstWaiting;
-              }
-              if (followUpStarted || ['done', 'review', 'failed'].includes(status)) {
-                const rest = Date.now() + 400;
-                // bound: observe past the real Codex runner's 250 ms settle timer for a late turn while parked (400 ms).
-                while (Date.now() < rest) {
-                  if (store.getRun(runId)?.status === 'waiting') {
-                    const later = store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length;
-                    if (turnsAtFirstWaiting !== undefined && later > turnsAtFirstWaiting) {
-                      turnsWhileWaiting = later - turnsAtFirstWaiting;
-                    }
-                  }
-                  await new Promise(r => setTimeout(r, 10));
-                }
-                break;
-              }
-              await new Promise(r => setTimeout(r, 10));
-            }
           },
         });
       const parked = observed.statuses.filter(s => s === 'waiting');
@@ -480,21 +438,15 @@ export const describeWorkflowFollowup = workflowFollowup({
         // `mock:steer-late` ordering: pi reads it as its next prompt, OMP before settling.
         const followUp = row.id === 'H5' ? `${KEEP} ${DEFERRED_TURN_START_TOKEN}:late-ack`
           : row.id === 'H4' ? `${KEEP} ${DEFERRED_TURN_START_TOKEN}` : KEEP;
-        const noNudge = async (store: RunStore, runId: string, startSeq = 0) => {
+        const noNudge = async (context: { store: RunStore; manager: RunManager; runId: string }, startSeq = 0) => {
+          const { store, runId } = context;
           const events = store.eventLog.readEvents(runId).slice(startSeq);
           // A park while the follow-up's native turn is still open is the
           // hearsay-tools/cezarion#1112 shape: the cockpit shows Needs you mid-turn.
           const turnEdges = events.filter(e => e.type === 'turn.started' || e.type === 'turn.completed');
           if (store.getRun(runId)?.status === 'waiting') expect(turnEdges.at(-1)?.type).toBe('turn.completed');
-          if (lateStart) {
-            // Settled is the first `waiting`; a spurious park precedes the late native turn
-            // start, so wait out that start before asserting no turn followed the park.
-            // hearsay-tools/cezarion#1112: cursor parked after turn-end, then ran the follow-up as `waiting`.
-            const parkedAt = store.eventLog.readEvents(runId).length;
-            // bound: observe past the real mock's 800 ms deferred native turn-start timer plus its 250 ms settle drain (1,500 ms total).
-            await new Promise(resolve => setTimeout(resolve, DEFERRED_TURN_START_MS + 700));
-            expect(store.eventLog.readEvents(runId).slice(parkedAt).filter(e => e.type === 'turn.started')).toEqual([]);
-          }
+          // hearsay-tools/cezarion#1112: cursor parked after turn-end, then ran the follow-up as `waiting`.
+          if (lateStart) await expectNoTurnLeftAtPark(context, { dir, files }, startSeq);
           expect(mockLog(files)).toContain(KEEP);
           expect(events.some(e => e.type === 'note' && String(e.message).includes('continuing without pausing'))).toBe(false);
         };
@@ -526,7 +478,7 @@ export const describeWorkflowFollowup = workflowFollowup({
               });
               const status = store.getRun(runId)?.status;
               if (status && statuses.at(-1) !== status) statuses.push(status);
-              await noNudge(store, runId, startSeq);
+              await noNudge({ store, manager, runId }, startSeq);
               noParkBetween(statuses);
             }, {
               env,
@@ -536,7 +488,7 @@ export const describeWorkflowFollowup = workflowFollowup({
         }
         const observed = await driveRun(backend, 'hold-gated', run =>
           run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 30_000,
-          async ({ store, runId }) => { await noNudge(store, runId); }, {
+          noNudge, {
             env,
             during: async ({ manager, runId, store }) => {
               await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));

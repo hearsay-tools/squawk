@@ -33,14 +33,22 @@ export function capturedTimers(capture: (delay: number | undefined, stack: strin
   };
 }
 
+interface CellWait {
+  dirs?: readonly string[];
+  on?: readonly OnSignal[];
+  progress?: () => unknown;
+  what?: () => string;
+}
+
 /**
  * `waitForProduct` for a condition that also reads what a native mock writes to a file or what a
  * cell signal reports. Checked now, after each record write and run event of `store`, each engine
  * call of `manager` that settles, each entry change in `dirs`, and each `on` signal. Time only
- * bounds a missing signal.
+ * bounds a missing signal: `ms` restarts whenever `progress` changes value, and `what` names the
+ * missing condition in the failure.
  */
 export function waitForCell(manager: RunManager, store: RunStore, ready: () => boolean,
-  { dirs = [], on = [] }: { dirs?: readonly string[]; on?: readonly OnSignal[] } = {}, ms = 15_000): Promise<void> {
+  { dirs = [], on = [], progress = () => undefined, what = () => `condition not met in time: ${ready}` }: CellWait = {}, ms = 15_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const stops: Array<() => void> = [];
     let queued = false;
@@ -55,7 +63,14 @@ export function waitForCell(manager: RunManager, store: RunStore, ready: () => b
     const check = () => {
       queued = false;
       if (done) return;
-      try { if (ready()) end(); } catch (error) { end(error); }
+      try {
+        if (ready()) { end(); return; }
+        const now = progress();
+        if (now === last) return;
+        last = now;
+        clearTimeout(guard);
+        guard = startGuard();
+      } catch (error) { end(error); }
     };
     const wake = () => {
       if (queued || done) return;
@@ -63,7 +78,9 @@ export function waitForCell(manager: RunManager, store: RunStore, ready: () => b
       queueMicrotask(check);
     };
     // bound: a hang guard only, the caller's per-transition bound; every signal below checks the condition.
-    const guard = setTimeout(() => end(new Error(`condition not met in time: ${ready}`)), ms);
+    const startGuard = () => setTimeout(() => end(new Error(what())), ms);
+    let last = progress();
+    let guard = startGuard();
     stops.push(onRunWrite(store.lifecycle, wake), store.lifecycle.subscribe({ 'run.event': wake }), fixtureWork(manager).onSettle(wake));
     // Watch before the first check: a write between the check and the watch would go unseen.
     for (const dir of dirs) {

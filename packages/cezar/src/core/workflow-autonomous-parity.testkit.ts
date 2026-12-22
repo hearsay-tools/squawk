@@ -2,6 +2,7 @@ import '../built-in-run-slots.testkit.ts';
 import { runnerDefinition } from './runner-registry.ts';
 import { workflowAutonomousParity } from './workflow-autonomous-rows.testkit.ts';
 import { fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { waitForCell } from './workflow-cell-waits.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RunRecord } from '../runs/store.ts';
@@ -36,19 +37,6 @@ const ROW_SETTLE_MS = 25_000;
 // on 24 cores). Every remaining runner keeps one process across turns.
 const CAP_TURN_BUDGET_MS = 2_000;
 const CAP_ROW_TIMEOUT_MS = 30_000 + (MAX_AUTO_CONTINUES + 1) * CAP_TURN_BUDGET_MS;
-
-/** waitFor whose deadline restarts whenever `progress` changes value. */
-async function waitForProgressing(cond: () => boolean, progress: () => unknown, stallMs: number): Promise<void> {
-  let last = progress();
-  let since = Date.now();
-  // bound: the deadline restarts whenever progress changes, so the loop ends once nothing has changed for stallMs.
-  while (!cond()) {
-    const now = progress();
-    if (now !== last) { last = now; since = Date.now(); }
-    else if (Date.now() - since > stallMs) throw new Error(`waitFor timed out: no progress for ${stallMs} ms (last: ${String(last)})`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
-}
 
 const nudges = (events: readonly Record<string, unknown>[]) => events.filter(e => e.type === 'note' && String(e.message).includes('continuing without pausing'));
 
@@ -122,13 +110,12 @@ export const describeWorkflowAutonomousParity = workflowAutonomousParity({
       // Done rows reach their terminal outcome before we check publication history.
       // Other rows settle at their park. Nudge progress resets the stall bound.
       const expectsDone = ['A1', 'A2', 'A3', 'A4', 'A8'].includes(row.id);
-      await waitForProgressing(
-        () => {
-          return (!expectsDone && store.getRun(runId)?.status === 'waiting') || ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? '');
-        },
-        () => store.getRun(runId)?.automaticWakes,
-        ROW_SETTLE_MS,
-      );
+      const settled = () => (!expectsDone && store.getRun(runId)?.status === 'waiting') || ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? '');
+      const wakes = () => store.getRun(runId)?.automaticWakes;
+      await waitForCell(manager, store, settled, {
+        progress: wakes,
+        what: () => `no progress for ${ROW_SETTLE_MS} ms (automatic wakes: ${wakes() ?? 0}, status: ${store.getRun(runId)?.status}) before ${settled}`,
+      }, ROW_SETTLE_MS);
       const events = store.eventLog.readEvents(runId).slice(startSeq);
       const notes = nudges(events);
       function assertCapOutcome(): void {

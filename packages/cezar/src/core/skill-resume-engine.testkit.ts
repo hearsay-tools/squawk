@@ -31,6 +31,7 @@ import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct
 import { RunManager } from '../workflows/run.ts';
 import { plannedWorkflow, skillTaskSteps } from '../workflows/types.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { waitForCell } from './workflow-cell-waits.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
 
@@ -140,6 +141,8 @@ async function idleClose(manager: RunManager, runId: string): Promise<void> {
 /** What a run-aware wait reads; the fixture's getters follow a restart to the new store and manager. */
 interface RunWatch {
   readonly backend: string;
+  /** The mock writes its wire logs here. */
+  readonly repoRoot: string;
   readonly manager: RunManager;
   readonly store: RunStore;
   readonly runId: string;
@@ -174,30 +177,32 @@ function describeRun(fixture: RunWatch, statuses: readonly string[], marked: Wir
 
 /**
  * Wait until `cond` holds for the fixture's run. A run that settles, or that sits `waiting` after its
- * live session ended, fails the wait at once: nothing in these cells starts it again. The bound stays
- * a hang guard. Either failure carries the run's state, its events and the wire since `marked`.
+ * live session ended, fails the wait at once: nothing in these cells starts it again. Store writes,
+ * run events, settled engine calls and the mock's wire logs are the signals; the bound stays a hang
+ * guard. Either failure carries the run's state, its events and the wire since `marked`.
  */
 async function untilRun(fixture: RunWatch, cond: () => boolean, marked?: WireMark, ms = 10_000): Promise<void> {
   const statuses: string[] = [];
   const stopWrites = onRunWrite(fixture.store.lifecycle, run => {
     if (run.id === fixture.runId && statuses.at(-1) !== run.status) statuses.push(run.status);
   });
-  const start = Date.now();
   let wasActive = false;
+  const ready = () => {
+    if (cond()) return true;
+    const status = fixture.store.getRun(fixture.runId)?.status ?? 'missing';
+    const active = fixture.manager.isActive(fixture.runId);
+    const ended = SETTLED_RUN.has(status) || status === 'missing'
+      ? `the run is ${status}`
+      : wasActive && !active && status === 'waiting' ? 'the run\'s session ended while it waited' : undefined;
+    if (ended) throw new Error(`${ended} before ${cond.toString()}\n${describeRun(fixture, statuses, marked)}`);
+    wasActive ||= active;
+    return false;
+  };
   try {
-    // bound: `ms` is a hang guard only; the run settling or its session ending is the earlier signal.
-    while (!cond()) {
-      const status = fixture.store.getRun(fixture.runId)?.status ?? 'missing';
-      const active = fixture.manager.isActive(fixture.runId);
-      const ended = SETTLED_RUN.has(status) || status === 'missing'
-        ? `the run is ${status}`
-        : wasActive && !active && status === 'waiting' ? 'the run\'s session ended while it waited' : undefined;
-      if (ended) throw new Error(`${ended} before ${cond.toString()}\n${describeRun(fixture, statuses, marked)}`);
-      wasActive ||= active;
-      const elapsed = Date.now() - start;
-      if (elapsed > ms) throw new Error(`waitFor timed out after ${elapsed}ms: ${cond.toString()}\n${describeRun(fixture, statuses, marked)}`);
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    await waitForCell(fixture.manager, fixture.store, ready, {
+      dirs: [fixture.repoRoot],
+      what: () => `no signal in ${ms}ms met ${cond.toString()}\n${describeRun(fixture, statuses, marked)}`,
+    }, ms);
   } finally {
     stopWrites();
   }
@@ -283,7 +288,7 @@ async function withSkillResumeRun(
     });
     const since = (marked: WireMark) => wireSince(argsFile, stdinFile, marked);
     const textSince = (marked: WireMark) => wireTextSince(argsFile, stdinFile, marked);
-    const launch: RunWatch = { backend, store, manager, runId: started.id, wireSince: since, wireTextSince: textSince };
+    const launch: RunWatch = { backend, repoRoot, store, manager, runId: started.id, wireSince: since, wireTextSince: textSince };
     await untilRun(launch, () => launch.store.getRun(launch.runId)?.status === 'waiting', undefined, 30_000);
     const snapshotWire = () => nativeRecording(argsFile, stdinFile);
     const mark = () => markWire(argsFile, stdinFile);
