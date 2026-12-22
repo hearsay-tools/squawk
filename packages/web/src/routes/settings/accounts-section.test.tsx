@@ -61,6 +61,7 @@ function statusAnswer(url: string, options: { status?: unknown; statusFor?: (url
 function serve(
   response: Omit<AgentProfilesResponse, 'projectSelections'> & Partial<Pick<AgentProfilesResponse, 'projectSelections'>>,
   options: {
+    providerStatus?: unknown
     deleteStatus?: number
     deleteError?: string
     createStatus?: number
@@ -75,6 +76,7 @@ function serve(
   let state: AgentProfilesResponse = { projectSelections: {}, ...response }
   const api = installApiRoutes(
     [
+      { method: 'GET', path: '/api/v1/providers/status', respond: req => options.providerStatus ? jsonResponse(options.providerStatus) : pendingResponse(req) },
       { method: 'GET', path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse(state) },
       {
         method: 'DELETE',
@@ -293,6 +295,41 @@ describe('the global Agents section', () => {
    * and never asked how anyone logs in — while three separate strings told them to press Connect.
    */
   describe('signing an account in', () => {
+    it.each([true, false])('checks the affected login before sign-in (default: %s)', async (isDefault) => {
+      const status = { provider: 'claude', status: 'disconnected', authFailureId: 'incident' } as const
+      const id = isDefault ? 'default' : 'work'
+      serve({ editable: true, profileCapableProviders: ['claude'], selections: {}, profiles: [
+        profile({ id, isDefault, label: 'Personal', ...(isDefault ? {} : { status }) }),
+      ] }, { status, providerStatus: { providers: [{ ...(isDefault ? status : { provider: 'claude', status: 'connected' }), enabled: true }] } })
+      renderAccounts()
+      const row = within(await waitForRow(id) as HTMLElement)
+      await row.findByText(/Authentication failed/)
+      expect(row.queryByRole('button', { name: /Connect|Sign in/ })).toBeNull()
+      fireEvent.click(row.getByRole('button', { name: 'Recheck' }))
+      fireEvent.click(await row.findByRole('button', { name: 'Sign in' }))
+      expect(statusReads.map(decodeURIComponent)).toContain(`/api/v1/workspace/agent-profiles/${isDefault ? 'default:claude' : id}/status?refresh=1`)
+      await waitFor(() => expect(requests.find(r => r.url === '/api/v1/providers/connect')?.body)
+        .toEqual({ provider: 'claude', ...(isDefault ? {} : { profileId: id }) }))
+    })
+
+    it.each([true, false])('keeps browser recovery scoped to the named login and host grant (admin: %s)', async (admin) => {
+      const status = { provider: 'antigravity', status: 'disconnected', authFailureId: 'incident' } as const
+      serve({ editable: admin, profileCapableProviders: ['antigravity'], selections: {}, profiles: [
+        profile({ id: 'work', provider: 'antigravity', status }),
+      ] }, { status })
+      renderAccounts({ runners: [{ ...RUNNERS_RESPONSE.runners[1]!, id: 'antigravity', terminalLogin: false, browserLogin: true }] }, admin, false)
+      const row = within(await waitForRow('work') as HTMLElement)
+      fireEvent.click(row.getByRole('button', { name: 'Recheck' }))
+      await row.findByText('Signed out.')
+      if (!admin) {
+        expect(row.queryByRole('button', { name: 'Sign in' })).toBeNull()
+        return
+      }
+      fireEvent.click(row.getByRole('button', { name: 'Sign in' }))
+      await waitFor(() => expect(requests.find(r => r.url === '/api/v1/providers/sign-in/start')?.body)
+        .toEqual({ provider: 'antigravity', profileId: 'work' }))
+    })
+
     it('offers Connect on an account that is not signed in, aimed at THAT account', async () => {
       serve({
         editable: true,

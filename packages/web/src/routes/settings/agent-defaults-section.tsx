@@ -2,7 +2,7 @@ import { OptionSelect } from '@/components/option-select'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link as GlobalLink } from 'react-router'
 
 import { putConfig } from '@/api/client'
@@ -98,6 +98,17 @@ export function AgentDefaultsSection() {
   return <AgentsForm config={config.data} catalogs={catalogs} providerStatus={providerStatus} runners={runners.data} />
 }
 
+function useProviderDisclosure(providerStatus: ReturnType<typeof useProviderStatus>) {
+  const connections = useRef<HTMLDetailsElement>(null)
+  const profiles = useAgentProfiles()
+  const hasFailure = providerStatus.data?.providers.some(row => row.authFailureId)
+    || profiles.data?.profiles.some(account => account.status?.authFailureId)
+  useEffect(() => {
+    if (hasFailure && connections.current) connections.current.open = true
+  }, [hasFailure])
+  return connections
+}
+
 function AgentsForm({
   config,
   catalogs,
@@ -109,6 +120,7 @@ function AgentsForm({
   providerStatus: ReturnType<typeof useProviderStatus>
   runners: ReturnType<typeof useRunners>['data']
 }) {
+  const connections = useProviderDisclosure(providerStatus)
   const repo = useRepo()
   const queryClient = useQueryClient()
 
@@ -338,7 +350,7 @@ function AgentsForm({
           )}
         </OptionRow>
       </section>
-      <details className="settings-disclosure">
+      <details ref={connections} className="settings-disclosure">
         <DisclosureSummary>Provider connections</DisclosureSummary>
         <ProviderSettings />
       </details>

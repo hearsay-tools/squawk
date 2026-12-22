@@ -44,8 +44,9 @@ function serve({
   connect = { opened: true, command: 'codex login' },
   connectCode = 200,
   enabledResponses = [],
-  retry = status,
-  retryCode = 200,
+  check,
+  profiles = [],
+  editable = true,
 }: {
   status?: unknown | undefined
   refreshStatus?: unknown
@@ -54,8 +55,9 @@ function serve({
   connect?: unknown
   connectCode?: number
   enabledResponses?: Array<Response | Promise<Response>>
-  retry?: unknown
-  retryCode?: number
+  check?: Response | Promise<Response>
+  profiles?: unknown[]
+  editable?: boolean
 } = {}) {
   requests = []
   vi.stubGlobal(
@@ -78,9 +80,8 @@ function serve({
       if (/^\/api\/v1\/providers\/(claude|codex|opencode|pi)\/enabled$/.test(url) && method === 'PUT') {
         return enabledResponses.shift() ?? json(status)
       }
-      if (/^\/api\/v1\/providers\/(claude|codex|opencode|pi)\/retry$/.test(url) && method === 'POST') {
-        return json(retry, retryCode)
-      }
+      if (url === '/api/v1/workspace/agent-profiles') return json({ profiles, editable })
+      if (url.endsWith('/status?refresh=1') && check) return check
       return new Promise<never>(() => {})
     }),
   )
@@ -172,12 +173,10 @@ describe('ProviderSettings', () => {
     expect(within(card('codex')).getByText('Disabled')).toBeTruthy()
     expect(screen.getByRole('switch', { name: 'Use Codex' })).toBeTruthy()
 
-    expect(within(card('opencode')).getByRole('button', { name: 'Connect' })).toBeTruthy()
-    expect(within(card('opencode')).getByRole('button', { name: 'Try again' })).toBeTruthy()
-    expect(within(card('opencode')).getByText(new RegExp(`Squawk cannot validate.*task`, "i"))).toBeTruthy()
-    fireEvent.click(within(card('opencode')).getByRole('button', { name: 'Recheck' }))
-    await within(card('opencode')).findByText('Not connected')
-    expect(within(card('opencode')).getByRole('button', { name: 'Try again' })).toBeTruthy()
+    const actions = within(card('opencode'))
+    expect(actions.getByText('Default')).toBeTruthy()
+    expect(actions.getByRole('button', { name: 'Recheck' })).toBeTruthy()
+    expect(actions.queryByRole('button', { name: /Connect|Try again|Sign in/ })).toBeNull()
   })
 
   it('describes unknown as a verification failure and never as disconnected', async () => {
@@ -453,7 +452,7 @@ describe('ProviderSettings', () => {
     await within(card('codex')).findByText('Disabled')
   })
 
-  it('preserves a successful retry when a pending enablement write fails', async () => {
+  it('preserves a successful recheck when a pending enablement write fails', async () => {
     const failure = deferredResponse()
     const incidentStatus = {
       providers: [
@@ -471,20 +470,14 @@ describe('ProviderSettings', () => {
     serve({
       status: incidentStatus,
       enabledResponses: [failure.promise],
-      retry: {
-        providers: [
-          { provider: 'claude', status: 'connected', enabled: true },
-          { provider: 'codex', status: 'disconnected', enabled: true },
-          { provider: 'opencode', status: 'not-installed', enabled: true },
-        ],
-      },
+      check: json({ status: { provider: 'claude', status: 'connected' } }),
     })
     renderSettings()
 
     const toggle = await screen.findByRole('switch', { name: 'Use Claude Code' })
     fireEvent.click(toggle)
     await within(card('claude')).findByText('Disabled')
-    fireEvent.click(within(card('claude')).getByRole('button', { name: 'Try again' }))
+    fireEvent.click(within(card('claude')).getByRole('button', { name: 'Recheck' }))
     await within(card('claude')).findByText('Connected')
 
     await act(() => failure.resolve(json({ error: 'Provider preference could not be saved.' }, 500)))
@@ -512,11 +505,11 @@ describe('ProviderSettings', () => {
         }),
       )
     })
-    await within(card('claude')).findByRole('button', { name: 'Try again' })
+    await within(card('claude')).findByRole('button', { name: 'Recheck' })
 
     await act(() => failure.resolve(json({ error: 'Provider preference could not be saved.' }, 500)))
     await within(card('claude')).findByText('Not connected')
-    expect(within(card('claude')).getByText(/Reconnect, then try again/)).toBeTruthy()
+    expect(within(card('claude')).getByText('Default')).toBeTruthy()
     expect(within(card('claude')).queryByText('Disabled')).toBeNull()
     expect(client.getQueryData<ProviderStatusResponse>(workspaceQueryKeys.providerStatus)?.providers[0]).toMatchObject({
       enabled: true,
@@ -524,52 +517,68 @@ describe('ProviderSettings', () => {
     })
   })
 
-  it('retries only the visible runtime incident and replaces the cached status', async () => {
-    const incidentStatus = {
-      providers: [
-        { provider: 'claude', status: 'connected', enabled: true },
-        { provider: 'codex', status: 'disconnected', enabled: true },
-        { provider: 'opencode', status: 'disconnected', enabled: false, authFailureId: 'open-1' },
-      ],
-    }
-    serve({
-      status: incidentStatus,
-      retry: {
-        providers: [
-          { provider: 'claude', status: 'connected', enabled: true },
-          { provider: 'codex', status: 'disconnected', enabled: true },
-          { provider: 'opencode', status: 'connected', enabled: false },
-        ],
-      },
-    })
+  it('rechecks only the default account and preserves disabled state', async () => {
+    const check = deferredResponse()
+    serve({ status: { providers: [
+      { provider: 'opencode', status: 'disconnected', enabled: false, authFailureId: 'open-1' },
+    ] }, check: check.promise })
     renderSettings()
-
-    fireEvent.click(await within(card('opencode')).findByRole('button', { name: 'Try again' }))
-    await waitFor(() =>
-      expect(requests).toContainEqual({
-        method: 'POST',
-        url: '/api/v1/providers/opencode/retry',
-        body: { authFailureId: 'open-1' },
-      }),
-    )
-    expect(await within(card('opencode')).findByText('Connected')).toBeTruthy()
-    expect(within(card('opencode')).getByText('Disabled')).toBeTruthy()
+    const actions = within(card('opencode'))
+    fireEvent.click(await actions.findByRole('button', { name: 'Recheck' }))
+    expect((await actions.findByRole('button', { name: 'Checking…' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(requests.map(r => decodeURIComponent(r.url))).toContain('/api/v1/workspace/agent-profiles/default:opencode/status?refresh=1')
+    check.resolve(json({ status: { provider: 'opencode', status: 'connected' } }))
+    expect(await actions.findByText('Connected')).toBeTruthy()
+    expect(actions.getByText('Disabled')).toBeTruthy()
   })
 
-  it('keeps a stale retry incident visible and reports the server error', async () => {
-    const incidentStatus = {
-      providers: [
-        { provider: 'claude', status: 'connected', enabled: true },
-        { provider: 'codex', status: 'disconnected', enabled: true, authFailureId: 'newer-incident' },
-        { provider: 'opencode', status: 'not-installed', enabled: true },
-      ],
-    }
-    serve({ status: incidentStatus, retry: { error: 'That incident is no longer current.' }, retryCode: 409 })
+  it('offers sign-in only after confirming the named account is signed out', async () => {
+    const status = { provider: 'claude', status: 'disconnected', authFailureId: 'open-1' }
+    serve({ profiles: [{ provider: 'claude', id: 'work', label: 'Work', isDefault: false, status }], check: json({ status }) })
     renderSettings()
+    const actions = within(card('claude'))
+    await actions.findByText('Work')
+    expect(actions.queryByRole('button', { name: /Sign in|Connect/ })).toBeNull()
+    fireEvent.click(actions.getByRole('button', { name: 'Recheck' }))
+    fireEvent.click(await actions.findByRole('button', { name: 'Sign in' }))
+    expect(requests.map(r => r.url)).toContain('/api/v1/workspace/agent-profiles/work/status?refresh=1')
+    await waitFor(() => expect(requests.find(r => r.url === '/api/v1/providers/connect')?.body).toEqual({ provider: 'claude', profileId: 'work' }))
+  })
 
-    fireEvent.click(await within(card('codex')).findByRole('button', { name: 'Try again' }))
-    expect(await within(card('codex')).findByText('Not connected')).toBeTruthy()
-    expect(within(card('codex')).getByRole('button', { name: 'Try again' })).toBeTruthy()
+  it('reports a successful named check without clearing an unrelated default incident', async () => {
+    const failure = { provider: 'claude', status: 'disconnected', authFailureId: 'default-failure', enabled: true }
+    serve({ status: { providers: [failure] }, profiles: [
+      { provider: 'claude', id: 'work', label: 'Work', isDefault: false, status: { ...failure, authFailureId: 'work-failure' } },
+    ], check: json({ status: { provider: 'claude', profileId: 'work', status: 'connected' } }) })
+    const client = renderSettings()
+    const actions = within(card('claude'))
+    const work = (await actions.findByText('Work')).parentElement!
+    fireEvent.click(within(work).getByRole('button', { name: 'Recheck' }))
+    await screen.findByText('Work: Connected')
+    expect(actions.queryByText('Could not verify sign-in.')).toBeNull()
+    expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toEqual({ providers: [failure] })
+  })
+
+  it('does not interpret an inconclusive recheck as signed out', async () => {
+    const incident = { provider: 'codex', authFailureId: 'incident' }
+    serve({ status: { providers: [{ ...incident, status: 'disconnected', enabled: true }] },
+      check: json({ status: { ...incident, status: 'unknown' } }) })
+    renderSettings()
+    const actions = within(card('codex'))
+    fireEvent.click(await actions.findByRole('button', { name: 'Recheck' }))
+    expect(await actions.findByText('Could not verify sign-in.')).toBeTruthy()
+    expect(actions.getByRole('button', { name: 'Recheck' })).toBeTruthy()
+    expect(actions.queryByRole('button', { name: /Sign in|Connect/ })).toBeNull()
+  })
+
+  it('keeps recovery available when a check fails', async () => {
+    serve({ status: { providers: [
+      { provider: 'codex', status: 'disconnected', enabled: true, authFailureId: 'newer-incident' },
+    ] }, check: json({ error: 'That incident is no longer current.' }, 409) })
+    renderSettings()
+    const actions = within(card('codex'))
+    fireEvent.click(await actions.findByRole('button', { name: 'Recheck' }))
     expect(await screen.findByText('That incident is no longer current.')).toBeTruthy()
+    expect(actions.getByRole('button', { name: 'Recheck' })).toBeTruthy()
   })
 })
