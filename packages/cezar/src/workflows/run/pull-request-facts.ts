@@ -13,8 +13,8 @@ export type PullRequestState = Exclude<PullRequestFact['state'], typeof UNKNOWN>
 export interface PullRequestObservation { at?: number; headSha?: string; state?: PullRequestState }
 type Identity = NonNullable<ReturnType<typeof parsePullRequestUrl>>;
 /** The states a forge cache holds for the project's own pull requests, by number. It starts no request to the forge. */
-export type HeldPullRequestReader = (numbers: readonly number[]) => Promise<Map<number, PullRequestObservation>>;
-type HeldClient = Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestTimes'>;
+export type HeldPullRequestReader = (numbers: readonly number[]) => Promise<Map<number, PullRequestObservation[]>>;
+type HeldClient = Pick<ForgeProjectClient, 'cachedRefStatuses' | 'cachedPullRequestReads'>;
 
 const OBSERVED_STATES = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as const;
 
@@ -62,15 +62,17 @@ export function waitObservations(waits: readonly PrWaitEntry[]): PullRequestObse
   return waits.flatMap(observationsOf);
 }
 
-/** The state `client` already holds for each of `numbers`, which are the project's own. */
-export function heldObservations(client: HeldClient, numbers: readonly number[]): Map<number, PullRequestObservation> {
+/** The states `client` already holds for each of `numbers`, which are the project's own. */
+export function heldObservations(client: HeldClient, numbers: readonly number[]): Map<number, PullRequestObservation[]> {
   const prs = client.cachedRefStatuses?.(numbers).prs ?? {};
-  const times = client.cachedPullRequestTimes?.(numbers) ?? {};
-  return new Map(numbers.flatMap(number => {
+  const reads = client.cachedPullRequestReads?.(numbers) ?? {};
+  return new Map(numbers.map(number => {
     const status = prs[number];
-    if (status === undefined) return [];
-    const at = times[number]?.status;
-    return [[number, { ...(at === undefined ? {} : { at }), state: status === 'merged' || status === 'closed' ? status : 'open' }]];
+    const { statusAt: at, merge } = reads[number] ?? {};
+    return [number, [
+      ...(status === undefined ? [] : [{ ...(at === undefined ? {} : { at }), state: status === 'merged' || status === 'closed' ? status : 'open' } as const]),
+      ...(merge ? [merge] : []),
+    ]];
   }));
 }
 

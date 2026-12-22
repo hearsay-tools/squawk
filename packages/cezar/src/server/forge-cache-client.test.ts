@@ -1017,14 +1017,20 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
       const readAt = clock.now();
       clock.advance(5_000);
-      expect(coldCached.cachedPullRequestTimes!([42, 43])).toEqual({ 42: { status: readAt }, 43: {} });
+      expect(coldCached.cachedPullRequestReads!([42, 43])).toEqual({ 42: { statusAt: readAt }, 43: {} });
       expect(coldRefSpy).not.toHaveBeenCalled();
 
       // branchPushed invalidates the SQLite row and forwards to raw.branchPushed.
       coldCached.branchPushed!([42]);
       expect(branchPushed).toHaveBeenCalledWith([42]);
       expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: {}, issues: { 7: 'open' } });
-      expect(coldCached.cachedPullRequestTimes!([42])).toEqual({ 42: {} });
+      expect(coldCached.cachedPullRequestReads!([42])).toEqual({ 42: {} });
+
+      const row = { contextKey: resolveForgeCacheContext(coldPf, repoRoot).key, forgeId: coldPf.forge.id, method: 'prMergeState' };
+      coldStore.set({ ...row, argsKey: '42' }, { payloadJson: JSON.stringify({ available: true, mergeState: { state: 'closed' } }) });
+      coldStore.set({ ...row, argsKey: '43' }, { payloadJson: '{"mergeState":{"state":"gone"}}' });
+      coldStore.set({ ...row, argsKey: '44' }, { payloadJson: 'not json' });
+      expect(coldCached.cachedPullRequestReads!([42, 43, 44])).toEqual({ 42: { merge: { at: clock.now(), state: 'closed' } }, 43: {}, 44: {} });
     });
   });
 });

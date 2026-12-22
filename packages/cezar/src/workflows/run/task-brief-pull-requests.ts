@@ -86,7 +86,7 @@ function mergeDetails(sources: readonly DetailSource[], head: string): Details {
 
 /** The merge state, with the time the client read it: a cache can answer with an old one. */
 async function readMergeState(client: ForgeProjectClient, number: number, ms: number) {
-  const heldAt = client.cachedPullRequestTimes?.([number])[number]?.mergeState;
+  const heldAt = client.cachedPullRequestReads?.([number])[number]?.merge?.at;
   const answer = await readFact(async () => client.prMergeState?.(number), ms);
   return answer?.available ? { at: heldAt ?? Date.now(), state: answer.mergeState } : undefined;
 }
@@ -108,10 +108,10 @@ export async function readBriefPullRequests(
 
   const read = async (entry: RunPullRequest, detailed: boolean) => {
     const waits = pullRequestWaits(run, entry, project?.remote);
-    const cached = isOwn(entry) ? held?.get(entry.number) : undefined;
+    const cached = isOwn(entry) ? held?.get(entry.number) ?? [] : [];
     const live = detailed && project && isOwn(entry) ? await readMergeState(project.client, entry.number, limits.ms) : undefined;
     const seen: PullRequestObservation[] = [
-      ...waitObservations(waits), ...(cached ? [cached] : []),
+      ...waitObservations(waits), ...cached,
       ...(live ? [{ at: live.at, headSha: live.state.headSha, state: live.state.state }] : []),
     ];
     const fact = pullRequestFact(entry, seen);

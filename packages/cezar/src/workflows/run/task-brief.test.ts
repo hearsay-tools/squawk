@@ -67,14 +67,14 @@ function mergeState(over: Partial<GithubPrMergeState> = {}): GithubPrMergeState 
 const ownPr = (number = 12): RunPullRequest => ({ number, url: `https://github.com/acme/repo/pull/${number}`, source: 'created' });
 const project = (client: Partial<ForgeProjectClient>): Pick<TaskBriefSources, 'resolveForge'> => {
   const held = unused<ForgeProjectClient>('forge client', {
-    cachedRefStatuses: () => ({ prs: {}, issues: {} }), cachedPullRequestTimes: () => ({}), prMergeState: async () => ({ available: false, reason: 'cold' }), ...client,
+    cachedRefStatuses: () => ({ prs: {}, issues: {} }), cachedPullRequestReads: () => ({}), prMergeState: async () => ({ available: false, reason: 'cold' }), ...client,
   });
   return { resolveForge: async () => ({ remote: { host: 'github.com', owner: 'acme', repo: 'repo' }, client: held }) };
 };
 const answers = (state: GithubPrMergeState): Partial<ForgeProjectClient> => ({ prMergeState: async () => ({ available: true, mergeState: state }) });
 const holds = (prs: Record<number, ReferenceStatus>, at?: string): Partial<ForgeProjectClient> => ({
   cachedRefStatuses: () => ({ prs, issues: {} }),
-  cachedPullRequestTimes: numbers => Object.fromEntries(at === undefined ? [] : [...numbers].map(number => [number, { status: Date.parse(at) }])),
+  cachedPullRequestReads: numbers => Object.fromEntries(at === undefined ? [] : [...numbers].map(number => [number, { statusAt: Date.parse(at) }])),
 });
 
 function card(over: Partial<SupervisorCard> = {}): SupervisorCard {
@@ -336,6 +336,11 @@ describe('pull request facts', () => {
     ].join('\n'));
   });
 
+  it('takes the state of a pull request from a held merge state that is newer than the held status', async () => {
+    const held = { ...holds({ 12: STATUS.ready }), cachedPullRequestReads: () => ({ 12: { statusAt: Date.parse(REPORTED), merge: { at: Date.parse(LATER), state: PR_STATE.closed } } }) };
+    expect(await prs(held)).toContain('/pull/12: closed');
+  });
+
   it('takes the thread count from the summary of a wait, and no checks of an older head', async () => {
     const waits = [makePrWait({ lastObservationSummary: {
       state: 'OPEN', isDraft: false, headSha: NEWER, baseRefName: 'main', reviewDecision: 'CHANGES_REQUESTED', unresolvedThreads: 2, outdatedThreads: 0, answeredThreads: 0,
@@ -431,13 +436,13 @@ describe('what changed since the report', () => {
     expect(await changes(id, project({ ...holds({ 12: STATUS.closed }, LATER) }))).toEqual(['Pull request #12 went from open to closed']);
     const merged = project(answers(mergeState({ state: PR_STATE.merged, headSha: NEWER })));
     expect(await changes(id, merged)).toContain('Pull request #12 went from open to merged');
-    const moved = project({ ...answers(mergeState({ headSha: NEWER })), cachedPullRequestTimes: () => ({ 12: { mergeState: Date.parse(LATER) } }) });
+    const moved = project({ ...answers(mergeState({ headSha: NEWER })), cachedPullRequestReads: () => ({ 12: { merge: { at: Date.parse(LATER), state: PR_STATE.open } } }) });
     expect(await changes(id, moved)).toEqual([`Pull request #12 has a new head, ${NEWER.slice(0, 9)}`]);
   });
 
   it('names no change from a value observed before the report', async () => {
     const id = task({ ...before('open', HEAD), pullRequests: [ownPr()] });
-    const older = project({ ...answers(mergeState({ headSha: NEWER, state: PR_STATE.closed })), cachedPullRequestTimes: () => ({ 12: { mergeState: Date.parse('2097-01-01T00:00:00.000Z') } }) });
+    const older = project({ ...answers(mergeState({ headSha: NEWER, state: PR_STATE.closed })), cachedPullRequestReads: () => ({ 12: { merge: { at: Date.parse('2097-01-01T00:00:00.000Z'), state: PR_STATE.closed } } }) });
     expect(await changes(id, older)).toEqual([]);
   });
 

@@ -20,8 +20,8 @@ const own: RunPullRequest = { number: 12, url: 'https://github.com/acme/repo/pul
 /** Services that answer from memory; `cached` is what the forge client already holds. */
 function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}, cachedAt?: string) {
   const cachedRefStatuses = (_numbers: Iterable<number>) => ({ prs: cached, issues: {} });
-  const cachedPullRequestTimes = (numbers: Iterable<number>) =>
-    Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { status: Date.parse(cachedAt) }]));
+  const cachedPullRequestReads = (numbers: Iterable<number>) =>
+    Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { statusAt: Date.parse(cachedAt) }]));
   // An async function resolves to this object, so only its parts can refuse an unexpected read.
   const project: CardProjectForge = {
     forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' },
@@ -32,7 +32,7 @@ function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardF
     resolveProjectForge: async () => project,
     ...over,
   });
-  const heldPullRequests = vi.fn<HeldPullRequestReader>(async numbers => heldObservations({ cachedRefStatuses, cachedPullRequestTimes }, numbers));
+  const heldPullRequests = vi.fn<HeldPullRequestReader>(async numbers => heldObservations({ cachedRefStatuses, cachedPullRequestReads }, numbers));
   return { services, heldPullRequests };
 }
 

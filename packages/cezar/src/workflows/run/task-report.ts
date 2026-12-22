@@ -81,8 +81,8 @@ export class TaskReporter {
     const own = entries.filter(isOwn).map(entry => entry.number);
     const held = own.length ? await readFact(async () => this.facade.heldPullRequests?.(own), this.factReadMs) : undefined;
     return entries.map(entry => {
-      const cached = isOwn(entry) ? held?.get(entry.number) : undefined;
-      return pullRequestFact(entry, [...waitObservations(pullRequestWaits(run, entry, project)), ...(cached ? [cached] : [])]);
+      const cached = isOwn(entry) ? held?.get(entry.number) ?? [] : [];
+      return pullRequestFact(entry, [...waitObservations(pullRequestWaits(run, entry, project)), ...cached]);
     });
   }
 }
