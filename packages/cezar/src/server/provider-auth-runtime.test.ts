@@ -15,6 +15,7 @@ import {
   type ProviderId,
   type RunProviderCommand,
 } from '../core/provider-auth.ts';
+import { waitForRunActivity } from '../runs/lifecycle-listeners.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
 import type { RuntimeAuthProfileResolver } from './provider-auth-runtime.ts';
@@ -141,7 +142,7 @@ describe('watchProviderRuntimeAuthFailures', () => {
     ]));
   });
 
-  it('falls back to the run backend when the event has no matching step', () => {
+  it('keeps failures for an unknown step on the task', () => {
     const onInvalidated = watch();
     const run = store.createRun({
       title: 'fallback',
@@ -157,10 +158,10 @@ describe('watchProviderRuntimeAuthFailures', () => {
       message: 'unauthorized credential returned HTTP 401',
     });
 
-    expect(onInvalidated).toHaveBeenCalledWith(expect.objectContaining({
-      provider: 'opencode',
-      status: 'disconnected',
-    }));
+    expect(onInvalidated).not.toHaveBeenCalled();
+    const required = store.eventLog.readEvents(run.id).find(({ type }) => type === 'provider-auth-required');
+    expect(required).toMatchObject({ provider: 'opencode', stepId: 'missing' });
+    expect(required).not.toHaveProperty('profileId');
   });
 
   it('treats a legacy run with no backend as Claude', () => {
@@ -259,6 +260,7 @@ describe('watchProviderRuntimeAuthFailures', () => {
     expect(safe).toEqual({
       type: 'provider-auth-required',
       provider: 'claude',
+      profileId: 'default',
       authFailureId: 'auth-incident-1',
     });
   });
@@ -396,6 +398,15 @@ describe('watchProviderRuntimeAuthFailures', () => {
       profileId === 'work' ? { kind: 'profile' as const, id: 'work', configDir: '/work' } : null
     ));
 
+    const expectNamedRecovery = (publish: ReturnType<typeof watch>) => {
+      expect(publish.mock.calls.map(([status]) => status)).toEqual([
+        expect.objectContaining({
+          provider: 'claude', profileId: 'work', status: 'disconnected', authFailureId: 'auth-incident-1',
+        }),
+        { provider: 'claude', profileId: 'work', status: 'connected' },
+      ]);
+    };
+
     it('self-checks the account the failing step recorded', async () => {
       const runCommand = accountAwareRunCommand({ stdout: '{"loggedIn":true}', exitCode: 0 });
       const onProviderStatus = watch(workAccountResolver);
@@ -420,14 +431,9 @@ describe('watchProviderRuntimeAuthFailures', () => {
       expect(runCommand).toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
         CLAUDE_CONFIG_DIR: '/work',
       });
-      // The account's answer is filed under the account; the workspace channel carries DEFAULT
-      // rows only, and with no cached default answer there is nothing to reconcile on it.
-      expect(onProviderStatus).toHaveBeenCalledTimes(1);
-      expect(onProviderStatus).toHaveBeenCalledWith(expect.objectContaining({
-        provider: 'claude',
-        status: 'disconnected',
-        authFailureId: 'auth-incident-1',
-      }));
+      expectNamedRecovery(onProviderStatus);
+      expect(store.eventLog.readEvents(run.id).filter(({ type }) => type === 'provider-auth-required'))
+        .toEqual([expect.objectContaining({ provider: 'claude', profileId: 'work', authFailureId: 'auth-incident-1' })]);
       expect(providerAuth.peekProfileStatus('claude', 'work'))
         .toEqual({ provider: 'claude', status: 'connected', profileId: 'work' });
     });
@@ -457,12 +463,13 @@ describe('watchProviderRuntimeAuthFailures', () => {
       expect(onProviderStatus).toHaveBeenCalledTimes(1);
       expect(onProviderStatus).toHaveBeenCalledWith(expect.objectContaining({
         provider: 'claude',
+        profileId: 'work',
         status: 'disconnected',
         authFailureId: 'auth-incident-1',
       }));
       await expect(providerAuth.status()).resolves.toMatchObject({
         providers: expect.arrayContaining([
-          expect.objectContaining({ provider: 'claude', status: 'disconnected' }),
+          expect.objectContaining({ provider: 'claude', status: 'connected' }),
         ]),
       });
     });
@@ -516,8 +523,9 @@ describe('watchProviderRuntimeAuthFailures', () => {
       ]);
     });
 
-    it('keeps the latch when the recorded account cannot be checked at all', async () => {
+    it('keeps an unresolved account failure on the task only', async () => {
       const runCommand = accountAwareRunCommand({ stdout: '{"loggedIn":true}', exitCode: 0 });
+      const report = vi.spyOn(providerAuth, 'reportRuntimeAuthFailure');
       const onProviderStatus = watch(workAccountResolver);
       const verifying = vi.spyOn(providerAuth, 'verifyRuntimeAuthFailure');
 
@@ -534,21 +542,42 @@ describe('watchProviderRuntimeAuthFailures', () => {
         stepId: 'implement',
         message: 'Failed to authenticate. API Error: 401 OAuth access token has been revoked.',
       });
-      // The watcher resolves the account (and gets nothing) before deciding to skip the probe.
-      await vi.waitFor(() => expect(workAccountResolver).toHaveBeenCalled(), { timeout: HANG_GUARD_MS });
-      await workAccountResolver.mock.results[0]!.value;
-
-      // No resolvable account, no probe, no recovery: the incident stands for Try again to clear.
+      await waitForRunActivity(store.lifecycle, () => {
+        const events = store.eventLog.readEvents(run.id).filter(({ type }) => type === 'provider-auth-required');
+        expect(events).toEqual([expect.objectContaining({ provider: 'claude', authFailureId: expect.any(String) })]);
+        expect(events[0]).not.toHaveProperty('profileId');
+      });
+      expect(report).not.toHaveBeenCalled();
       expect(verifying).not.toHaveBeenCalled();
       expect(runCommand).not.toHaveBeenCalled();
-      expect(onProviderStatus).toHaveBeenCalledTimes(1);
-      expect(onProviderStatus).toHaveBeenCalledWith(expect.objectContaining({
-        provider: 'claude',
-        status: 'disconnected',
-      }));
+      expect(onProviderStatus).not.toHaveBeenCalled();
     });
 
-    it('falls back to the run account for an error with no matching step', async () => {
+    it('deduplicates named and explicit default failures independently in a mixed run', async () => {
+      const publish = watch(async (_provider, id) => id === 'work'
+        ? { kind: 'profile', id, configDir: '/work' }
+        : { kind: 'default' });
+      const run = store.createRun({
+        title: 'two logins', workflow: 'mixed', task: 'work', runner: 'codex', agentProfile: 'other',
+        steps: ['work', 'default'].map((id) => ({ id, name: id, kind: STEP_KIND.agent })),
+      });
+      for (const stepId of ['work', 'default']) {
+        store.updateStep(run.id, stepId, { backend: 'claude', profileId: stepId });
+        for (const type of ['error', 'session.error']) {
+          store.eventLog.appendEvent(run.id, { type, stepId, message: 'unauthorized: 401 token expired' });
+        }
+      }
+      await waitForRunActivity(store.lifecycle, () => {
+        const events = store.eventLog.readEvents(run.id).filter(({ type }) => type === 'provider-auth-required');
+        expect(events).toHaveLength(2);
+        for (const profileId of ['work', 'default']) {
+          expect(events).toContainEqual(expect.objectContaining({ provider: 'claude', profileId, stepId: profileId }));
+        }
+      });
+      expect(publish).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses the run account for a run-level error', async () => {
       const runCommand = accountAwareRunCommand({ stdout: '{"loggedIn":true}', exitCode: 0 });
       const onProviderStatus = watch(workAccountResolver);
       const verifying = vi.spyOn(providerAuth, 'verifyRuntimeAuthFailure');
@@ -570,15 +599,10 @@ describe('watchProviderRuntimeAuthFailures', () => {
       expect(runCommand).toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
         CLAUDE_CONFIG_DIR: '/work',
       });
-      // The account's answer is filed under the account, never broadcast as the default's.
-      expect(onProviderStatus).toHaveBeenCalledTimes(1);
-      expect(onProviderStatus).toHaveBeenCalledWith(expect.objectContaining({
-        provider: 'claude',
-        status: 'disconnected',
-      }));
+      expectNamedRecovery(onProviderStatus);
     });
 
-    it('publishes the default row, not the account row, when a named account recovers', async () => {
+    it('uses the current step for an untagged error even when the default is cached', async () => {
       accountAwareRunCommand({ stdout: '{"loggedIn":true}', exitCode: 0 });
       // The workspace holds a complete default answer, as it does after any page load.
       await providerAuth.status();
@@ -593,27 +617,17 @@ describe('watchProviderRuntimeAuthFailures', () => {
         steps: [{ id: 'implement', name: 'Implement', kind: STEP_KIND.agent }],
       });
       store.updateStep(run.id, 'implement', { profileId: 'work' });
+      store.updateRun(run.id, { currentStepId: 'implement' });
       store.eventLog.appendEvent(run.id, {
         type: 'error',
-        stepId: 'implement',
         message: 'Failed to authenticate. API Error: 401 OAuth access token has been revoked.',
       });
       await verified(verifying);
 
-      expect(onProviderStatus.mock.calls.map(([status]) => status)).toEqual([
-        expect.objectContaining({
-          provider: 'claude',
-          status: 'disconnected',
-          authFailureId: 'auth-incident-1',
-        }),
-        // The named account's answer stays under the account; the workspace channel carries the
-        // provider's DEFAULT row, so a disconnected default is never shown connected. A row with
-        // `profileId` here would be dropped by the cockpit's parser and misread as the default.
-        { provider: 'claude', status: 'connected' },
-      ]);
+      expectNamedRecovery(onProviderStatus);
     });
 
-    it('carries the reported incident through the account-resolution wait', async () => {
+    it('fences the first check against another failure during account resolution', async () => {
       // A's check is triggered, but its account resolution stalls; while it stalls, another auth
       // failure advances the incident (a non-transition line the watcher skips). The stalled
       // check must answer the incident it was triggered by — or stand down entirely — never
@@ -641,7 +655,7 @@ describe('watchProviderRuntimeAuthFailures', () => {
         message: 'Failed to authenticate. API Error: 401 OAuth access token has been revoked.',
       });
       await vi.waitFor(() => expect(gatingResolver).toHaveBeenCalled(), { timeout: HANG_GUARD_MS });
-      // The newer failure advances the incident while A's resolution is still pending.
+      // Both failures wait for the same lookup. Only the first can start verification.
       store.eventLog.appendEvent(run.id, {
         type: 'error',
         stepId: 'implement',
@@ -651,18 +665,14 @@ describe('watchProviderRuntimeAuthFailures', () => {
       await vi.waitFor(() => expect(verifying).toHaveBeenCalled(), { timeout: HANG_GUARD_MS });
       await verifying.mock.results[0]!.value;
 
+      expect(gatingResolver).toHaveBeenCalledTimes(1);
+      expect(verifying).toHaveBeenCalledTimes(1);
       // The stalled check stood down: A's CLI was never asked, and the incident stands.
       expect(runCommand).not.toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
         CLAUDE_CONFIG_DIR: '/work',
       });
-      await expect(providerAuth.status()).resolves.toMatchObject({
-        providers: expect.arrayContaining([
-          expect.objectContaining({
-            provider: 'claude',
-            status: 'disconnected',
-            authFailureId: 'auth-incident-1',
-          }),
-        ]),
+      expect(providerAuth.peekProfileStatus('claude', 'work')).toMatchObject({
+        provider: 'claude', profileId: 'work', status: 'disconnected', authFailureId: 'auth-incident-1',
       });
     });
 
@@ -708,12 +718,7 @@ describe('watchProviderRuntimeAuthFailures', () => {
       expect(runCommand).toHaveBeenCalledWith('claude', ['auth', 'status', '--json'], 10_000, {
         CLAUDE_CONFIG_DIR: '/work-from-store',
       });
-      // Filed under the account, never broadcast as the default's answer.
-      expect(onProviderStatus).toHaveBeenCalledTimes(1);
-      expect(onProviderStatus).toHaveBeenCalledWith(expect.objectContaining({
-        provider: 'claude',
-        status: 'disconnected',
-      }));
+      expectNamedRecovery(onProviderStatus);
       expect(providerAuth.peekProfileStatus('claude', 'work'))
         .toEqual({ provider: 'claude', status: 'connected', profileId: 'work' });
 
