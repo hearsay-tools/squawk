@@ -5,17 +5,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { npmInstall, npmPack } from './npm.ts';
 
 const execFile = promisify(execFileCallback);
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-
-// bound: npm pack + npm install of the release tarball must terminate.
-const PACK_TIMEOUT_MS = 120_000;
 
 export interface PluginsJson {
   folders: string[];
-  loaded: Array<{ name: string; source: string; path: string; contributions: { runners: string[]; cliCommands: string[] } }>;
+  loaded: Array<{ name: string; source: string; path: string; version?: string; contributions: { runners: string[]; cliCommands: string[] } }>;
   failed: Array<{ name: string; source: string; path: string; reason: string; error: string }>;
 }
 
@@ -45,22 +42,12 @@ export function cleanChildEnv(homeDir: string, extra: Record<string, string> = {
 export async function installTarball(root: string): Promise<string> {
   const packDir = join(root, 'pack');
   await mkdir(packDir);
-  const packed = await execFile(
-    npm,
-    ['pack', '--json', '--ignore-scripts', '--pack-destination', packDir],
-    { cwd: packageDir, timeout: PACK_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
-  );
-  const record = (JSON.parse(packed.stdout) as Array<{ filename: string }>)[0];
-  assert.ok(record, 'npm pack should describe the generated tarball');
+  const record = npmPack(packageDir, packDir);
 
   const consumerDir = join(root, 'consumer');
   await mkdir(consumerDir);
   await writeFile(join(consumerDir, 'package.json'), '{"private":true}\n', 'utf8');
-  await execFile(
-    npm,
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(packDir, record.filename)],
-    { cwd: consumerDir, timeout: PACK_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 },
-  );
+  await npmInstall(consumerDir, [join(packDir, record.filename)]);
   return join(consumerDir, 'node_modules', '@wjarka', 'cezarion');
 }
 

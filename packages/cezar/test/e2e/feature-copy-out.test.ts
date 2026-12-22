@@ -1,21 +1,15 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { reportsResponseSchema } from '@open-mercato/cezar-contract/reports';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import '../../src/core-registries.testkit.ts';
 import { Home } from '../../src/home/home.ts';
-import { projectPaths } from '../../src/project-paths.ts';
-import { setRunStatus } from '../../src/runs/run-store.testkit.ts';
-import { RunStore } from '../../src/runs/store.ts';
-import { artifactDirectory, publishArtifact } from '../../src/task-files/artifact-kind.ts';
-import { assertNoNodeModulesAncestor, cleanChildEnv, initFixtureRepo, installTarball, type PluginsJson } from './copy-out.ts';
+import { assertNoNodeModulesAncestor, cleanChildEnv, installTarball, type PluginsJson } from './copy-out.ts';
+import { get, publishFiles, withServer, type Host } from './installed-host.ts';
 
 const textPlugin = `import { artifactIndex, createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';
 import { publishedArtifactSchema } from '@hearsay-tools/squawk/plugin/contract/artifacts';
@@ -32,32 +26,6 @@ export default function setup(api) {
 }
 `;
 
-async function publishFiles(repo: string) {
-  await initFixtureRepo(repo, []);
-  const data = projectPaths(repo).write;
-  const store = RunStore.open(data);
-  try {
-    const { id } = store.createRun({ title: 'Release test', workflow: 'quick-task', task: 'Publish files', steps: [] });
-    const publish = async (name: string, content: string) => {
-      const source = join(repo, name);
-      await writeFile(source, content);
-      return publishArtifact(artifactDirectory(data, id), id, source, { key: 'release' });
-    };
-    const html = await publish('release.html', '<title>Release notes</title>');
-    const text = await publish('changes.txt', 'New features');
-    setRunStatus(store, id, RUN_STATUS.done);
-    return { html, text, runId: id };
-  } finally {
-    store.close();
-  }
-}
-
-interface Host {
-  cli: string;
-  cwd: string;
-  home: string;
-}
-
 async function checkPlugins({ cli, cwd, home }: Host, expected: string[]) {
   const { stdout } = await promisify(execFile)(process.execPath, [cli, 'plugins', '--json'], {
     cwd, env: cleanChildEnv(home), timeout: 60_000,
@@ -66,37 +34,6 @@ async function checkPlugins({ cli, cwd, home }: Host, expected: string[]) {
   assert.deepEqual(failed, []);
   assert.deepEqual(loaded.filter(p => p.source === 'host').map(p => p.name).sort(), expected);
   assert.ok(!loaded.some(p => p.source === 'bundled' && p.name === 'reports'));
-}
-
-async function withServer<T>({ cli, cwd, home }: Host, check: (project: string) => Promise<T>) {
-  const child = spawn(process.execPath, [cli, 'serve', '--port', '0', '--no-open'], {
-    cwd, env: cleanChildEnv(home, { HSQ_DRY_RUN: '1', HSQ_REMOTE: '0' }),
-    stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000, killSignal: 'SIGKILL',
-  });
-  const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
-  let diagnostics = '';
-  child.on('error', error => { diagnostics += String(error); });
-  child.stderr.on('data', chunk => { diagnostics += String(chunk); });
-  const lines = createInterface({ input: child.stdout });
-  try {
-    for await (const line of lines) {
-      const url = /cockpit → (http:\/\/\S+)/.exec(line)?.[1];
-      if (url) return await check(`${url}/api/v1/p/default`);
-      diagnostics += `${line}\n`;
-    }
-    assert.fail(`Installed cockpit did not start: ${diagnostics}`);
-  } finally {
-    lines.close();
-    child.kill('SIGKILL');
-    await closed;
-  }
-}
-
-async function get(project: string, path: string, status = 200) {
-  const response = await fetch(`${project}/${path}`, { signal: AbortSignal.timeout(10_000) });
-  const body = await response.text();
-  assert.equal(response.status, status, `${path}: ${body}`);
-  return status === 200 ? JSON.parse(body) as unknown : undefined;
 }
 
 test('installed features share the artifact index without bundled reports', { timeout: 360_000 }, async () => {
