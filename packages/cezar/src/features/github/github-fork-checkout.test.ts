@@ -106,11 +106,12 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// An included config file can hold `origin`. Then only the project's own remote names the one git reads.
+// Git also reads included files and rewrites URLs. Then only the project's own remote names the one git uses.
 describe.each([
   ['the checkout', ORIGIN + UPSTREAM],
   ['the project, with a config that names no remote', '[core]\n\tbare = false\n'],
   ['the project, with a config that names only upstream', UPSTREAM],
+  ['the project, with a rewritten origin URL', '[url "https://github.com/me/"]\n\tinsteadOf = https://github.com/them/\n[remote "origin"]\n\turl = https://github.com/them/app.git\n'],
   ['the project, with an included origin before the one in the config', '[include]\n\tpath = shared.inc\n[remote "origin"]\n\turl = https://github.com/them/app.git\n'],
 ])('a fork with an upstream, its remote read from %s', (_source, config) => {
   it('lists and finds the issues and pull requests of origin', async () => {
