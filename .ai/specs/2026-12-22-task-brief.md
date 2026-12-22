@@ -156,14 +156,15 @@ the paths.
 | Later workflow step (`session-runtime.ts:314` starts a new session) | Any | Yes | Yes. |
 | Continue on another runner or account, or after the step's runner was removed (`continuation-admission.ts:370–383`) | Any | Yes | Yes. |
 | A parent resumes a worker that has no session (`continuation-admission.ts:370–383`) | Any | When the worker ran before | Yes when it did. |
-| Native resume falls back to a fresh session | antigravity (`antigravity-session.ts:274–288`), opencode (`opencode-server-runner.ts:741–772`), pi and omp (`pi-rpc-turn.ts:413–425`) | Yes | Yes, in `resumeFallbackContextPrefix`. |
+| Native resume falls back to a fresh session | antigravity (`antigravity-session.ts:274–288`), opencode (`opencode-server-runner.ts:741–772`), pi and omp (`pi-rpc-turn.ts:413–425`) | Yes | Yes, in `resumeFallbackContextPrefix`. The brief is read before each resume on these runners (`missingSessionOnResume: 'replaced'`), so each forge read there is limited to 300 ms instead of 3 s; a late one says "unavailable". |
 | Native resume of a missing session | Claude (`claude-cli-runner.ts:267`), Codex (`codex-app-server-runner.ts:630–656`) | Yes | No fallback: the resume fails as today. |
 | Root Continue without a session | — | — | Refused today (`continuation-admission.ts:112`). |
 | Opening that starts with a native `/command` (`launch-context.ts:194–198`) | Any | Yes | The block is not prepended, so the command stays at character zero. The system prompt gets one line instead: "This task did work before this session. Run `hsq task brief` before you act." The event says `brief pointer (slash command)`. |
 
 - Budget: 24 KiB for the whole block, framing included. Reserved first: the goal (first 4 KB of
-  `run.task` and the step name) and the latest operator message (first 4 KB). Then the report (at
-  most 12 KiB), then the facts rendered within 6 KiB (lists cut from the oldest, with "+N more"),
+  `run.task` and the step name) and the latest operator message before this session (first 4 KB).
+  The message that the launch itself sends follows the block, so the block leaves it out. Then the
+  report (at most 12 KiB), then the facts rendered within 6 KiB (lists cut from the oldest, with "+N more"),
   then the conversation tail: older operator messages, the latest 3 assistant texts and the latest
   answered card, newest first, each cut at 4 KB, until the budget is used. What does not fit is cut
   in that reverse order: tail first, then facts, then report; the reserved parts are never cut.

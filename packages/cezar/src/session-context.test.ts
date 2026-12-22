@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BRIEF_BLOCK_LIMIT_BYTES,
+  BRIEF_BODY_LIMIT_BYTES,
   SESSION_CONTEXT_LIMIT_BYTES,
   SESSION_CONTEXT_SEPARATOR,
   buildSessionContext,
@@ -91,6 +93,31 @@ describe('session context: handoff', () => {
   it('skips a handoff that is not valid UTF-8', () => {
     writeFileSync(handoff, Buffer.from([0xff, 0xfe, 0x00]));
     expect(byId(buildSessionContext(input()), 'handoff')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'not valid UTF-8' });
+  });
+});
+
+describe('session context: the task brief (hearsay-tools/squawk#5701)', () => {
+  it('comes before the handoff and the rules, which keep their order', () => {
+    rules(`version: 1\nrules:\n${rule('one', 'One')}${rule('two', 'Two')}`);
+    const without = buildSessionContext(input());
+    const block = '<cezar-context id="brief">\nWhere it stands\n</cezar-context>';
+    const context = buildSessionContext(input({ brief: 'Where it stands' }));
+    expect(context.prefix).toBe(`${block}\n\n${without.prefix}`);
+    expect(context.briefBytes).toBe(Buffer.byteLength(block));
+    expect(without.briefBytes).toBeUndefined();
+    // The brief has its own event, once the runner sent it.
+    expect(context.reports).toEqual(without.reports);
+  });
+
+  it('is counted before the rules, so a rule that no longer fits is skipped', () => {
+    writeFileSync(join(worktree, 'big.txt'), 'x'.repeat(SESSION_CONTEXT_LIMIT_BYTES - 10_000));
+    rules(`version: 1\nrules:\n${rule('big', '{{file:big.txt}}')}${rule('small', 'Small rule')}`);
+    expect(byId(buildSessionContext(input()), 'big')?.status).toBe('applied');
+    const context = buildSessionContext(input({ brief: 'b'.repeat(BRIEF_BODY_LIMIT_BYTES) }));
+    expect(context.briefBytes).toBe(BRIEF_BLOCK_LIMIT_BYTES);
+    expect(byId(context, 'big')?.status).toBe(REPORT_STATUS.skipped);
+    expect(byId(context, 'small')?.status).toBe('applied');
+    expect(Buffer.byteLength(context.prefix)).toBeLessThanOrEqual(SESSION_CONTEXT_LIMIT_BYTES);
   });
 });
 
@@ -204,12 +231,15 @@ describe('session context: configuration', () => {
       '    on: session_start',
       '    target: nobody',
       '    template: x',
+      rule('brief', 'my own brief'),
       rule('kept', 'Kept rule'),
     ].join('\n'));
     const context = buildSessionContext(input());
     expect(byId(context, 'no-template')).toMatchObject({ status: REPORT_STATUS.skipped, reason: expect.stringContaining('template') });
     expect(byId(context, 'first-edit')).toMatchObject({ status: REPORT_STATUS.skipped, reason: expect.stringContaining('on must be session_start') });
     expect(context.reports.filter((report) => report.id === 'handoff').map((report) => report.status)).toEqual(['applied', 'skipped']);
+    expect(byId(context, 'brief')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'id "brief" is reserved for the built-in task brief' });
+    expect(context.prefix).not.toContain('my own brief');
     expect(context.reports.filter((report) => report.id === 'twice')).toHaveLength(2);
     expect(context.reports.filter((report) => report.id === 'twice').every((report) => report.reason === 'duplicate id')).toBe(true);
     expect(byId(context, 'rules[5]')).toMatchObject({ status: REPORT_STATUS.skipped });

@@ -18,7 +18,8 @@ export const OPENCODE_FACTS = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'response', humanInputAtTurnEnd: 'always-held',
     via: 'prompt_async while busy; assistant message.updated parentID at consumption',
   },
-  systemPromptOnResume: 'in-thread',
+  // missingSessionOnResume: a 404 on GET /session/{id} leads to POST /session (opencode-server-runner.ts).
+  systemPromptOnResume: 'in-thread', missingSessionOnResume: 'replaced',
   nativeAsk: 'answerable', nativeSubagents: 'turn-held', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'native',
   claudeModelAliases: false,
   // A human prompt_async POST goes out after the ready promise, emitting a synthetic turn.started

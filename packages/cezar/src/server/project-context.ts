@@ -485,6 +485,7 @@ export class ProjectContexts {
       semaphore: this.semaphore,
       cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
       heldPullRequests: this.deps.cachedProjectForge && heldPullRequestReader(project.root, this.deps.cachedProjectForge),
+      briefForge: async () => await this.deps.cachedProjectForge?.(project.root) ?? null,
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
     });
     this.buildingManagers.set(projectId, manager);

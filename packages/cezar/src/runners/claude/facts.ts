@@ -18,7 +18,8 @@ export const CLAUDE_FACTS = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'write', humanInputAtTurnEnd: 'held-when-late',
     via: 'stream-json stdin line with uuid; --replay-user-messages echo at consumption',
   },
-  systemPromptOnResume: 'resent',
+  // missingSessionOnResume: claude --resume exits when it has no such conversation (claude-cli-runner.ts).
+  systemPromptOnResume: 'resent', missingSessionOnResume: 'fails',
   nativeAsk: 'none', nativeSubagents: 'reported', nativeTimerTool: 'ScheduleWakeup', costReport: 'cumulative', sessionIdSource: 'launch',
   claudeModelAliases: true,
   // A stdin user line to an idle session emits claudeTurnStarted in the same write.

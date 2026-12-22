@@ -1,6 +1,8 @@
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +60,8 @@ const contextLines = (id: string) => store.eventLog.readEvents(id)
   .filter((event) => event.type === 'lifecycle' && String(event.message).startsWith('session context: '))
   .map((event) => String(event.message));
 
+const isBrief = (line: string) => line.startsWith('session context: brief applied (');
+
 /** The prefix of one native message: the blocks before the opening message's separator. */
 function prefixOf(message: string): string {
   const start = message.indexOf('<cezar-context id="handoff"');
@@ -82,6 +86,7 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         const prefix = prefixOf(first);
         // One prefix, the handoff first, the parent rules in file order, the task after the separator.
         expect(count(first, '<cezar-context id="handoff"')).toBe(1);
+        expect(first).not.toContain('<cezar-context id="brief"');
         expect(prefix.startsWith(handoffBlock(run.id))).toBe(true);
         expect(prefix).toContain('## Goal');
         expect(prefix.indexOf('id="vision"')).toBeLessThan(prefix.indexOf('id="recipient"'));
@@ -124,7 +129,10 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         expect(refreshed).toContain('### Autosave\n\n- 2026-10-25T10:00:00.000Z — turn end: R120 record\n');
         expect(third.endsWith('Fresh continue.')).toBe(true);
         await until(() => store.getRun(run.id)?.status === 'waiting');
-        expect(contextLines(run.id)).toHaveLength(2);
+        // The run has earlier work, so this fresh session has the brief as well (hearsay-tools/squawk#5701).
+        expect(count(third, '<cezar-context id="brief">')).toBe(1);
+        expect(contextLines(run.id)).toHaveLength(3);
+        expect(contextLines(run.id).filter(isBrief)).toHaveLength(1);
   },
   R121: (runner) => async () => {
         const messages = native(runner);
@@ -152,7 +160,9 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         expect(opening).toHaveLength(2);
         expect(opening[1]).toContain('A verification command failed after the previous attempt.');
         expect(prefixOf(opening[1]!)).toContain('STEP=implement');
-        expect(contextLines(run.id)).toHaveLength(2);
+        expect(opening.map(message => count(message, '<cezar-context id="brief">'))).toEqual([0, 1]);
+        expect(contextLines(run.id)).toHaveLength(3);
+        expect(contextLines(run.id).filter(isBrief)).toHaveLength(1);
   },
   R123: (runner) => async () => {
         const messages = native(runner);
@@ -171,6 +181,7 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         // Resumed restart recovery keeps resumeNotice without re-injecting <cezar-context>.
         expect(recovered).not.toContain('<cezar-context');
         expect(recovered).toContain('process restarted while you were working');
+        expect(contextLines(run.id).filter(isBrief)).toEqual([]);
         await until(() => store.getRun(run.id)?.status === 'waiting');
         manager.cancel(run.id);
         await until(() => !manager.isActive(run.id));
@@ -189,6 +200,7 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         const sessionlessRecovered = messages()[beforeSessionless]!;
         expect(count(sessionlessRecovered, '<cezar-context id="handoff"')).toBe(1);
         expect(prefixOf(sessionlessRecovered)).toContain(handoffBlock(freshRun.id));
+        expect(count(sessionlessRecovered, '<cezar-context id="brief">')).toBe(1);
         expect(sessionlessRecovered).toContain('process restarted while you were working');
   },
   R124: (runner) => async () => {
@@ -210,6 +222,23 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
         expect(prefix).not.toContain(`RUN=${parent.id}`);
         // The worker's inherited system prompt carries none of the parent's rendered context.
         expect(store.getRun(child.id)?.systemPrompt ?? '').not.toContain('<cezar-context');
+        expect(opening).not.toContain('<cezar-context id="brief"');
+
+        // The parent resumes the worker after its session is gone: the fresh session has the brief.
+        await finished(child.id);
+        for (const step of store.getRun(child.id)!.steps) store.updateStep(child.id, step.id, { sessionId: undefined });
+        const text = `${HARNESS_ADAPTERS[runner]!.scenarios['cezar-done']!} Resume the worker.`;
+        const createdAt = new Date().toISOString();
+        // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+        const request = { id: randomUUID(), senderRunId: parent.id, recipientRunId: child.id, kind: 'progress' as const, text, createdAt, requestHash: 'a'.repeat(64), state: 'accepted' as const };
+        const input = { id: request.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: parent.id, text, createdAt,
+          conversation: { senderRunId: parent.id, recipientRunId: child.id, kind: 'progress' as const } };
+        expect(manager.continueRun(child.id, { text }, true, { rootId: parent.id, state: { messages: [request], outcomes: [] }, input })).toEqual({ ok: true });
+        await until(() => messages().some(message => message.includes('Resume the worker.')));
+        const resumed = messages().find(message => message.includes('Resume the worker.'))!;
+        expect(count(resumed, '<cezar-context id="brief">')).toBe(1);
+        await finished(child.id);
+        expect(contextLines(child.id).filter(isBrief)).toHaveLength(1);
   },
 };
 

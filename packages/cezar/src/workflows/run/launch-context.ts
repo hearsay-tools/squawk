@@ -185,7 +185,7 @@ export function sessionContextFor(
   state: ActiveRun,
   stepId: string,
   openingPrompt: string,
-  options?: { recordEvent?: boolean },
+  options?: { recordEvent?: boolean; brief?: string | undefined },
 ): SessionContext {
   const run = store.getRun(runId);
   const role = run?.delegation?.role === 'worker' ? 'worker' : 'parent';
@@ -200,6 +200,7 @@ export function sessionContextFor(
       cwd: state.liveSession.cwd,
       role,
       handoffPath: handoff,
+      brief: options?.brief,
       variables: {
         ...(run ? atStepOpen.contextVariables(run) : {}),
         'run.id': runId,

@@ -28,7 +28,7 @@ const sessionId = `e2e-settings-session-context-${process.pid}`
 // address, `/p/<id>/settings/session-context`, and serve this JSON as the HTML document.
 const FILE_ROUTES = ['**/api/v1/session-context', '**/api/v1/p/*/session-context']
 const AA_NORMAL_TEXT = 4.5
-const DRAFT = 'version: 1\nrules:\n  - id: handoff\n    on: session_start\n    template: Mine\n  - id: brief\n    on: session_start\n    target: worker\n    template: You are {{run.id}}.\n'
+const DRAFT = 'version: 1\nrules:\n  - id: handoff\n    on: session_start\n    template: Mine\n  - id: worker-note\n    on: session_start\n    target: worker\n    template: You are {{run.id}}.\n'
 const SHARED_DRAFT = 'version: 1\nrules:\n  - id: team-vision\n    on: session_start\n    template: Shared team vision.\n'
 
 let browser: AgentBrowser
@@ -107,7 +107,7 @@ describe('settings → session context', () => {
         if (phone) clickInView(browser, '[data-slot="session-context-pane"][data-pane="preview"]')
         clickInView(browser, '[data-slot="session-context-role"]:nth-child(2)')
         browser.waitForFunction(
-          `[...document.querySelectorAll('[data-slot="session-context-block"]')].some((el) => el.textContent.includes('brief') && el.dataset.status === 'applied')`,
+          `[...document.querySelectorAll('[data-slot="session-context-block"]')].some((el) => el.textContent.includes('worker-note') && el.dataset.status === 'applied')`,
         )
         // On desktop the settings stylesheet gives panel buttons a 40px bar; 44 is the touch rule.
         const role = rectOf('[data-slot="session-context-role"]')

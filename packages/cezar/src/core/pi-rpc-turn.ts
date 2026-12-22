@@ -1,4 +1,4 @@
-import { openingContent, skillOf } from './skill-trigger.ts';
+import { noteReplacedSession, openingContent, skillOf } from './skill-trigger.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentToolCallRecord, ContentBlock, SessionOptions } from './agent-runner.ts';
 import { isSignalTerminationExit } from './agent-runner-values.ts';
@@ -388,7 +388,8 @@ export class PiRpcStartup {
   }
 
   sendImmediateOpening(): void {
-    if (!this.pending) this.sendOpening(openingContent(this.spec, false));
+    // Without fallback parts the opening is the same for a resumed and a fresh session; `adopt` learns which one it is.
+    if (!this.pending) this.sendOpening(openingContent(this.spec, Boolean(this.spec.resume)));
   }
 
   /** Hold human input while startup awaits `get_state` so it follows the opening prompt. */
@@ -417,6 +418,7 @@ export class PiRpcStartup {
 
   adopt(value: Record<string, unknown>, data: Record<string, unknown>): void {
     const resumed = Boolean(this.spec.resume && this.spec.sessionId === data.sessionId);
+    if (this.spec.resume && !resumed) noteReplacedSession(this.spec);
     adoptRpcSessionId(data, this.adoptSessionId, resumed, this.sessionReported ? undefined : this.onEvent);
     this.sessionReported ||= typeof data.sessionId === 'string' && data.sessionId.length > 0;
     if (this.pending && this.isStartupState(value)) {

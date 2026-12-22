@@ -158,6 +158,7 @@ export const PARITY_FAMILIES = {
   'worker-reboot': shared('reboot settlement reads the worker process ledger; S43 holds each runner to reporting its native processes, and runner-shutdown to stopping them'),
   'worker-restart': shared('restart settlement reads the worker process ledger; S43 holds each runner to reporting its native processes, and runner-shutdown to stopping them'),
   'session-context': shared('launch context is built in run/launch-context.ts; resume prompt and input delivery are turn-path facts'),
+  'session-brief': everyRunner('each cell reads the opening on the runner\'s own wire; a missing session, a refused provider and the system prompt channel are the runner\'s own'),
   'resume-diagnostics': shared('resume diagnostics are built by Squawk; the in-thread prefix is systemPromptOnResume', {
     R85: PROVIDER_ERROR_START, R88: PROVIDER_ERROR_START, R89: PROVIDER_ERROR_START,
   }),
@@ -213,6 +214,7 @@ export const PARITY_FILES: ReadonlyArray<readonly [RegExp, readonly ParityFamily
   [/^workflows\/pr-merge-wait-parity\.test\.ts$/, ['pr-merge-wait']],
   [/^workflows\/worker-reboot-.*parity\.test\.ts$/, ['worker-reboot']],
   [/^workflows\/worker-restart-.*parity\.test\.ts$/, ['worker-restart']],
+  [/^runners\/[a-z]+\/session-brief-[a-z]+-parity\.test\.ts$/, ['session-brief']],
   [/^workflows\/session-context-.*parity\.test\.ts$/, ['session-context']],
   [/^workflows\/resume-diagnostics-.*parity\.test\.ts$/, ['resume-diagnostics']],
   [/^workflows\/context-completion-registration-parity\.test\.ts$/, ['session-context']],

@@ -12,7 +12,7 @@ import type { CiResources } from '../../ci-wait/resource-pool.ts';
 import type { CardForgeServices } from '../../core/card-kind-registry.ts';
 import type { LaunchConfig, LaunchSource } from './launch-read-resolver.ts';
 import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
-import type { RunRecord } from '../../runs/store.ts';
+import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import type { RunWrites } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
@@ -20,6 +20,7 @@ import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
 import type { MaintenanceClaims } from './maintenance-claims.ts';
 import type { HeldPullRequestReader } from './pull-request-facts.ts';
+import type { TaskBriefSources } from './task-brief.ts';
 import type { QuestionAnswerSource } from './worker-questions.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 
@@ -142,7 +143,13 @@ export type LaunchOpening = {
   userPrompt: string;
   handoffInjected: boolean;
   resumeFallbackContextPrefix?: string;
+  /** The brief of a fresh session, or of the one that replaces a session the runner cannot resume. */
+  brief?: BriefDelivery | undefined;
 };
+
+/** How a fresh session gets the task's brief: a block in its opening message, or one line in its
+ *  system prompt when the message starts with a slash command. */
+export type BriefDelivery = { form: 'block'; bytes: number } | { form: 'pointer' };
 
 /** The account a step's session runs under: its profile, environment and account binding. */
 export type StepProfile = { env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined };
@@ -173,6 +180,8 @@ export type WorkerDelegationRecord = Extract<NonNullable<RunRecord['delegation']
  *  attachments it hands over. */
 export type ContinuationOpening = {
   prompt: string;
+  /** The event that shows the message, when an operator wrote it. */
+  shown?: RunEvent;
   checkpoint: RunRecord['continuationMessage'];
   answerSource?: QuestionAnswerSource;
   openingImages: ContentBlock[];
@@ -211,6 +220,7 @@ export type ContinuationSessionLaunch = {
   settings: ContinuationSettings;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
+  brief: string | undefined;
 };
 
 /** The workflow remainder a successful Continue queues once its session is released. */
@@ -270,6 +280,8 @@ export interface FacadeHost {
   cardForge?: CardForgeServices | undefined;
   /** Absent on a host without a forge cache. */
   heldPullRequests?: HeldPullRequestReader | undefined;
+  /** The project's forge behind its cache, for a session's brief. Absent on a host without one. */
+  briefForge?: TaskBriefSources['resolveForge'] | undefined;
   unreadInputGraceMs(): number;
   noWaitNudgeReplyMs(): number | undefined;
   /** Test seams for the subagent wait's grace and deadline (hearsay-tools/cezarion#2431). */

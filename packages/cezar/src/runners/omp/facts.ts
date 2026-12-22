@@ -19,7 +19,8 @@ export const OMP_FACTS = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'response', humanInputAtTurnEnd: 'never-held',
     via: 'prompt with streamingBehavior steer; set_steering_mode all at session start; user message_start with the submitted text',
   },
-  systemPromptOnResume: 'resent',
+  // missingSessionOnResume: get_state names another session than the one to resume (core/pi-rpc-turn.ts).
+  systemPromptOnResume: 'resent', missingSessionOnResume: 'replaced',
   nativeAsk: 'none', nativeSubagents: 'turn-held', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'native',
   claudeModelAliases: false,
   // A prompt to an idle session emits ompTurnStarted in the same write.

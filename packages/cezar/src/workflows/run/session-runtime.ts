@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
-import type { AgentRunResult, AgentRunner, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
+import type { AgentRunResult, AgentRunner, AgentRunSpec, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
 import { startManagedSession } from '../../core/managed-session.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
@@ -42,6 +42,7 @@ import { stepScope } from './steps.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type {
+  BriefDelivery,
   ContinuationClose,
   ContinuationOpening,
   ContinuationSessionLaunch,
@@ -96,6 +97,8 @@ interface ManagedSpawnOptions {
   skill?: SkillTrigger | undefined;
   resumeFallbackSkill?: SkillTrigger | undefined;
   resumeFallbackContextPrefix?: string | undefined;
+  brief: BriefDelivery | undefined;
+  stepId: string;
   images?: ContentBlock[] | undefined;
   toolGrant: StepSessionLaunch['toolGrant'];
   profileEnv: StepProfile['env'];
@@ -184,31 +187,32 @@ export class SessionRuntime {
     const { runId, state, runner, launchParts, ciTools, onEvent, sink, openingAccepted } = options;
     let session: AgentSession | undefined;
     try {
+      const spec: AgentRunSpec = {
+        timings: this.context.timings,
+        scope: this.context.store.taskExecutions.spawnScope(runId),
+        ...sessionEvents.withBriefPointer(runId, options.systemPrompt, options.brief, options.resume === true, runner),
+        ...(options.resumeFallbackSkill ? { resumeFallbackSkill: options.resumeFallbackSkill } : {}),
+        ...(options.resumeFallbackContextPrefix ? { resumeFallbackContextPrefix: options.resumeFallbackContextPrefix } : {}),
+        ...(options.skill ? { skill: options.skill } : {}),
+        userPrompt: options.userPrompt,
+        ...(options.images ? { images: options.images } : {}),
+        cwd: state.liveSession.cwd,
+        toolGrant: options.toolGrant,
+        // The handoff file lives outside the worktree — grant access.
+        ...sessionEvents.launchSessionEnvironment(join(runDataDir(this.context.dataDir, runId), 'runs'), {
+          profileEnv: options.profileEnv, launchParts, ciTools,
+        }),
+        ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
+        ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
+        model: options.model,
+        effort: options.effort,
+        sessionId: options.sessionId,
+        ...(options.resume !== undefined ? { resume: options.resume } : {}),
+        timeoutMs: options.timeoutMs,
+      };
       session = startManagedSession(
         runner,
-        {
-          timings: this.context.timings,
-          scope: this.context.store.taskExecutions.spawnScope(runId),
-          systemPrompt: options.systemPrompt,
-          ...(options.resumeFallbackSkill ? { resumeFallbackSkill: options.resumeFallbackSkill } : {}),
-          ...(options.resumeFallbackContextPrefix ? { resumeFallbackContextPrefix: options.resumeFallbackContextPrefix } : {}),
-          ...(options.skill ? { skill: options.skill } : {}),
-          userPrompt: options.userPrompt,
-          ...(options.images ? { images: options.images } : {}),
-          cwd: state.liveSession.cwd,
-          toolGrant: options.toolGrant,
-          // The handoff file lives outside the worktree — grant access.
-          ...sessionEvents.launchSessionEnvironment(join(runDataDir(this.context.dataDir, runId), 'runs'), {
-            profileEnv: options.profileEnv, launchParts, ciTools,
-          }),
-          ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
-          ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
-          model: options.model,
-          effort: options.effort,
-          sessionId: options.sessionId,
-          ...(options.resume !== undefined ? { resume: options.resume } : {}),
-          timeoutMs: options.timeoutMs,
-        },
+        spec,
         // Every agent event names the session that emitted it.
         event => onEvent(event, session),
         this.peers.inputDelivery.inputReceiptCallbacks(
@@ -228,6 +232,7 @@ export class SessionRuntime {
           ),
         ),
       );
+      sessionEvents.reportBriefDelivery(this.context, runId, options.stepId, session, spec, options.brief);
     } catch (error) {
       this.revokeLaunchTools(state, launchParts, ciTools);
       throw error;
@@ -346,7 +351,7 @@ export class SessionRuntime {
     // The step fails before anything spawns, like a refused model (hearsay-tools/cezarion#2397).
     if (launch.toolsError !== undefined) return launch.toolsError;
     this.prepareDeliveryState(state, runner);
-    const launchOpening = sessionEvents.launchOpening(this.context, runId, state, step.id, { body: opening.userPrompt, ciTools });
+    const launchOpening = sessionEvents.launchOpening(this.context, runId, state, step.id, { body: opening.userPrompt, ciTools, brief: launch.brief });
     const session = this.startStepSession(runId, state, runner, atStepOpen.sessionPayload(step, {
       sessionId, images, opening: launchOpening, skill, extraSystemPrompt,
       toolGrant, profile: stepProfile, model, launchParts, ciTools,
@@ -482,6 +487,8 @@ export class SessionRuntime {
           ciTools, handoffInjected: launch.opening.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
         })),
         userPrompt: launch.opening.userPrompt,
+        brief: launch.opening.brief,
+        stepId: launch.step.id,
         skill: launch.skill,
         images: launch.images,
         toolGrant: launch.toolGrant,
@@ -938,7 +945,7 @@ export class SessionRuntime {
     // The transcript retains the user's text. Only the runner receives the native trigger.
     state.liveSession.recordSessionError(undefined);
     if (this.isWorkerStopped(runId)) { state.liveSession.cancel(); throw new Error('Worker stopped before launch'); }
-    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend);
+    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend, { resume: sessionId !== undefined, message: opening.shown });
     const { launchParts, ciTools } = launch;
     // Stop/Finish can arrive while the local tool controller is starting.
     if (launch.stale) {
@@ -956,7 +963,7 @@ export class SessionRuntime {
     }
     this.prepareDeliveryState(state, runner);
     const session = this.startContinuationSession(runId, state, runner, {
-      stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools,
+      stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, brief: launch.brief,
     }, onEvent, turn, sink);
     return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
   }
@@ -1079,14 +1086,14 @@ export class SessionRuntime {
         checkpoint: opening.checkpoint,
         resume,
         fallbackForSkill: Boolean(skills.fallback),
+        brief: launch.brief,
       });
       // A fresh-session Continue with a leading slash command skips the prefix on userPrompt to
       // keep character zero, but a fallback skill trigger consumes that command and needs context.
-      const resumeFallbackContextPrefix = resumed.resumeFallbackContextPrefix ?? (
-        skills.fallback && leadingSlashSkillName(resumed.userPrompt)
-          ? launchContext.sessionContextFor(this.context, runId, state, launch.stepId, '', { recordEvent: false }).prefix || undefined
-          : undefined
-      );
+      const fallback = resumed.resumeFallbackContextPrefix === undefined && skills.fallback && leadingSlashSkillName(resumed.userPrompt)
+        ? launchContext.sessionContextFor(this.context, runId, state, launch.stepId, '', { recordEvent: false, brief: launch.brief })
+        : undefined;
+      const resumeFallbackContextPrefix = resumed.resumeFallbackContextPrefix ?? (fallback?.prefix || undefined);
       const continuationTail = sessionEvents.launchSystemTail({
         extraSystemPrompt: settings.extraSystemPrompt, launchParts,
         ciTools, handoffInjected: resumed.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
@@ -1098,6 +1105,8 @@ export class SessionRuntime {
         // The system prompt holds the shared tail. Skill text stays with the runner.
         systemPrompt: composeSystemPrompt(undefined, continuationTail),
         resumeFallbackSkill: skills.fallback,
+        brief: fallback ? sessionEvents.briefDelivery(launch.brief, fallback) : resumed.brief,
+        stepId: launch.stepId,
         resumeFallbackContextPrefix,
         skill: skills.trigger,
         userPrompt: opening.attachments.length

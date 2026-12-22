@@ -15,7 +15,7 @@ const facts = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'first-work', humanInputAtTurnEnd: 'held-when-late',
     via: 'ACP session/prompt over stdio',
   },
-  systemPromptOnResume: 'resent',
+  systemPromptOnResume: 'resent', missingSessionOnResume: 'fails',
   nativeAsk: 'none', nativeSubagents: 'unreported', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'launch',
   claudeModelAliases: false,
   turnStart: 'on-write',

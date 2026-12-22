@@ -1,7 +1,7 @@
 import { REPORT_FACT_UNKNOWN as UNKNOWN, type TaskReportFingerprint } from '@open-mercato/cezar-contract/task-report';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
-import { familyRecordOf, supervisedReceipts } from '../../runs/task-rights.ts';
+import { familyRecordIdOf, familyRecordOf, supervisedReceipts } from '../../runs/task-rights.ts';
 
 export const UNAVAILABLE = 'unavailable';
 /** What a source gave, or `unavailable` when it could not be read. */
@@ -22,7 +22,10 @@ export async function readFact<T>(read: () => Promise<T>, limitMs: number): Prom
 /** The workers this run started, those already deleted included; undefined when its record cannot say. */
 function startedWorkerIds(store: RunStore, run: RunRecord): string[] | undefined {
   if (run.delegation?.role === 'invalid') return undefined;
-  const receipts = supervisedReceipts(familyRecordOf(run, id => store.getRun(id)), run.id).map(receipt => receipt.workerId);
+  const family = familyRecordOf(run, id => store.getRun(id));
+  // The receipts are on the family record. While that one cannot be read, no list of workers is complete.
+  if (!family && familyRecordIdOf(run) !== undefined) return undefined;
+  const receipts = supervisedReceipts(family, run.id).map(receipt => receipt.workerId);
   return [...new Set([...receipts, ...supervisedRunsOf(store, run.id).map(worker => worker.id)])];
 }
 

@@ -21,6 +21,7 @@ import { waitKindsSealed } from './wait-kind-registry.ts';
 
 /** `.ai/specs/2026-12-22-task-brief.md` §3, the Bound column. */
 export const BRIEF_LIMITS = { goalBytes: 4 * 1024, pullRequests: 5, workers: 10, commits: 20, artifacts: 10, notes: 20 } as const;
+const STEP_NAME_BYTES = 200;
 /** How long one source may hold a brief. */
 const SOURCE_MS = 3_000;
 
@@ -28,9 +29,11 @@ export interface Listed<T> { shown: T[]; more: number }
 /** `unreadable` artifacts are there but could not be read. */
 export interface BriefArtifacts extends Listed<PublishedArtifact> { unreadable: number }
 /** `seen` is every worker as it was read, for the comparison with the report. */
-interface ReadWorkers extends Listed<BriefWorker> { seen: Array<{ id: string; label: string; status: RunRecord['status'] | typeof UNKNOWN }> }
+interface ReadWorkers extends BriefWorkers { seen: Array<{ id: string; label: string; status: RunRecord['status'] | typeof UNKNOWN }> }
 export interface BriefNote { name: string; size: number; modifiedAt: string }
 export interface BriefWorker { code: string; title: string; status: RunRecord['status']; headline?: string }
+/** `unreadable` workers were started, but their saved records cannot be decoded. */
+export interface BriefWorkers extends Listed<BriefWorker> { unreadable: number }
 
 /** A task's report and what Squawk knows about the task, read at one moment. Nothing here is stored. */
 export interface TaskBrief {
@@ -47,7 +50,7 @@ export interface TaskBrief {
   finalNote?: string;
   goal: { text: string; cut: boolean; step?: string };
   pullRequests: Fact<Listed<BriefPullRequest>>;
-  workers: Fact<Listed<BriefWorker>>;
+  workers: Fact<BriefWorkers>;
   cards: Fact<SupervisorCard[]>;
   waits: Fact<{ rows: WaitDisplayRow[]; more: number; error?: string }>;
   branch: BriefBranch;
@@ -63,6 +66,8 @@ export interface TaskBriefSources {
   /** The project's forge. A cached client answers with what it holds. */
   resolveForge: () => Promise<{ remote: ForgeRemote; client: ForgeProjectClient } | null>;
   sourceMs?: number;
+  /** The same limit for each read of the forge, when a caller can wait less for it. */
+  forgeMs?: number;
 }
 
 /** The first `max` UTF-8 bytes of `text`, cut between characters. */
@@ -86,7 +91,7 @@ function goalOf(run: RunRecord): TaskBrief['goal'] {
   const task = briefTask(run);
   const text = clipBytes(task, BRIEF_LIMITS.goalBytes);
   const step = run.steps.find(one => one.id === run.currentStepId)?.name;
-  return { text, cut: text !== task, ...(step === undefined ? {} : { step }) };
+  return { text, cut: text !== task, ...(step === undefined ? {} : { step: clipBytes(step, STEP_NAME_BYTES) }) };
 }
 
 export function workerLabel(worker: Pick<RunRecord, 'id' | 'squawkCode'>): string {
@@ -99,7 +104,8 @@ function readWorkers(store: RunStore, run: RunRecord): ReadWorkers | undefined {
   const seen = facts.map(({ id, status }) => ({ id, status, label: workerLabel(store.getRun(id) ?? { id }) }));
   const newestFirst = facts.flatMap(({ id }) => store.getRun(id) ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const { shown, more } = listed(newestFirst, BRIEF_LIMITS.workers);
-  return { seen, more, shown: shown.map(worker => ({
+  const unreadable = facts.filter(({ id }) => store.isUnreadable(id)).length;
+  return { seen, more, unreadable, shown: shown.map(worker => ({
     code: workerLabel(worker), title: displayRunTitle(worker), status: worker.status,
     ...(worker.report ? { headline: worker.report.headline } : {}),
   })) };
@@ -195,7 +201,7 @@ function workerChanges(report: StoredTaskReport, workers: Fact<ReadWorkers>, sto
 
 /** Reads every source at once. One that fails or is late is `unavailable` and holds back no other. */
 export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): Promise<TaskBrief> {
-  const { store, projectId, repoRoot, sourceMs = SOURCE_MS } = sources;
+  const { store, projectId, repoRoot, sourceMs = SOURCE_MS, forgeMs = sourceMs } = sources;
   const dataDir = store.claims.sourceDataDir(run.id);
   const fact = async <T>(read: () => Promise<T | undefined> | T | undefined, ms = sourceMs): Promise<Fact<T>> =>
     await readFact(async () => read(), ms) ?? UNAVAILABLE;
@@ -213,7 +219,7 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
   const [branch, pullRequests, workers, cards, waits, artifacts, notes, lastActivityAt] = await Promise.all([
     readBriefBranch(repoRoot, run, { subjects: BRIEF_LIMITS.commits, ms: sourceMs }),
     // Three reads in a row, each with its own limit.
-    fact(() => readBriefPullRequests(run, sources.resolveForge, { shown: BRIEF_LIMITS.pullRequests, ms: sourceMs }), sourceMs * 4),
+    fact(() => readBriefPullRequests(run, sources.resolveForge, { shown: BRIEF_LIMITS.pullRequests, ms: forgeMs }), forgeMs * 4),
     fact(() => readWorkers(store, run)),
     fact(() => (run.cards ?? []).filter(card => isOpenCardPhase(card.phase))),
     fact(() => readWaits(store, run)),
@@ -228,7 +234,7 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
     changes: comparisons.flatMap(one => one.changes),
     ...(comparisons.some(one => one.partial) ? { changesPartial: true as const } : {}),
     pullRequests: pullRequests === UNAVAILABLE ? UNAVAILABLE : { shown: pullRequests.shown, more: pullRequests.more },
-    workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more },
+    workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more, unreadable: workers.unreadable },
     cards, waits, branch, artifacts, notes,
     time: { ...time, lastActivityAt },
   };

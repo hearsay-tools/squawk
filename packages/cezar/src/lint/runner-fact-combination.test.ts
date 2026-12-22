@@ -132,7 +132,7 @@ describe('runner-fact-combination (hearsay-tools/cezarion#2991)', () => {
 
   it('reads the fact keys from the declared types, so a new fact joins the rule', () => {
     expect([...declaredFactKeys()].sort()).toEqual(['acknowledgement', 'childWork', 'claudeModelAliases', 'consumption', 'costReport',
-      'hookEvents', 'humanInputAtTurnEnd', 'humanPromptHold', 'mode', 'nativeAsk', 'nativePermission', 'nativeSubagents',
+      'hookEvents', 'humanInputAtTurnEnd', 'humanPromptHold', 'missingSessionOnResume', 'mode', 'nativeAsk', 'nativePermission', 'nativeSubagents',
       'nativeTimerTool', 'sessionIdSource', 'shutdownDescendants', 'skillTriggerMidTurn', 'skillUnknownName', 'skillsSeenBySession', 'systemPromptOnResume', 'transport', 'turnStart']);
     const grown = declaredFactKeys(path => {
       const text = readFileSync(join(repoRoot, path), 'utf8');

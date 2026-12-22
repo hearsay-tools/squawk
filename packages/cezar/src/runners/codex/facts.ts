@@ -21,7 +21,8 @@ export const CODEX_FACTS = {
     // 0.8 s and 26.7 s after the steer, both before the tool ended); the next model call reads it.
     via: 'turn/steer with clientUserMessageId; item/started userMessage clientId once in the thread history',
   },
-  systemPromptOnResume: 'in-thread',
+  // missingSessionOnResume: thread/resume rejects a missing thread (codex-app-server-runner.ts).
+  systemPromptOnResume: 'in-thread', missingSessionOnResume: 'fails',
   nativeAsk: 'answerable', nativeSubagents: 'reported', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'native',
   claudeModelAliases: false,
   // The turn/started notification after the turn/start or turn/steer response.

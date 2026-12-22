@@ -9,9 +9,17 @@ export function skillOf(content: readonly ContentBlock[]): SkillTrigger | undefi
   return content[0]?.type === 'skill' ? content[0] : undefined;
 }
 
+/** The resumed launches whose adapter opened a fresh session in place of the one it could not reopen. */
+const replacedSessions = new WeakSet<AgentRunSpec>();
+/** For an adapter that learns only after its opening that the session it resumes was replaced. */
+export function noteReplacedSession(spec: AgentRunSpec): void { replacedSessions.add(spec); }
+/** Whether the adapter composed `spec`'s opening for a fresh session although `spec` resumes one. */
+export function openedInPlaceOfResume(spec: AgentRunSpec): boolean { return replacedSessions.has(spec); }
+
 /** The adapter supplies the bootstrap result. A fresh fallback prepends any fallback context
  *  prefix and passes the Continue text as skill arguments when a fallback skill is present. */
 export function openingInput(spec: AgentRunSpec, resumed: boolean): { skill: SkillTrigger | undefined; userPrompt: string } {
+  if (spec.resume && !resumed) noteReplacedSession(spec);
   const userPrompt = !resumed && spec.resumeFallbackContextPrefix
     ? `${spec.resumeFallbackContextPrefix}${spec.userPrompt}`
     : spec.userPrompt;
