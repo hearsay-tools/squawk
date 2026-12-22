@@ -178,7 +178,7 @@ describe('review threads card view', () => {
     await ready()
     fireEvent.change(box(1).getByLabelText('Your note for thread 1'), { target: { value: 'Good.' } })
     pull.threads = [replied('A'), thread('B')]
-    await again()
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }))
     await waitFor(() => expect(slot('review-thread-changed')?.textContent).toBe('This thread got a new comment after you read it. Choose again.'))
     expect([chosen(1), chosen(2)]).toEqual([[], ['Return to agent']])
     expect(slot('review-threads-open')!.textContent).toBe('Choose for thread 1 before you send.')

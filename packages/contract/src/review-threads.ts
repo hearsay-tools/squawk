@@ -47,7 +47,7 @@ export const reviewThreadChoiceSchema = z.enum(['resolve', 'return', 'leave']);
 export type ReviewThreadChoice = z.infer<typeof reviewThreadChoiceSchema>;
 
 /** Why a choice does not count: the thread is not what the person saw. */
-export const reviewThreadChangeSchema = z.enum(['new_comment', 'edited', 'resolved', 'reopened', 'deleted']);
+export const reviewThreadChangeSchema = z.enum(['new_comment', 'edited', 'comment_deleted', 'resolved', 'reopened', 'deleted']);
 export type ReviewThreadChange = z.infer<typeof reviewThreadChangeSchema>;
 
 /** One thread in the outcome that the agent gets. A `changed` thread carries no choice and no note. A
@@ -154,23 +154,24 @@ export function isReviewThreadGone(thread: ReviewThreadRead): boolean {
 /** What a person saw of a thread that the pull request no longer has. */
 export const DELETED_THREAD_SEEN = 'deleted';
 
-/** What a person saw: the latest comment, the latest edit of a shown comment, and whether the thread was
- *  resolved. A submit names it. */
+/** What a person saw: whether the thread was resolved, the latest comment, the latest edit of a shown
+ *  comment, and the number of comments. A submit names it. */
 export function reviewThreadSeen(thread: ReviewThreadRead): string | undefined {
   if (isReviewThreadGone(thread)) return DELETED_THREAD_SEEN;
   if (thread.state !== 'read') return undefined;
   const edits = thread.comments.flatMap(({ editedAt }) => editedAt ?? []).sort();
-  return [thread.isResolved ? 'resolved' : 'open', thread.comments.at(-1)!.id, edits.at(-1) ?? 'unedited'].join(' ');
+  return [thread.isResolved ? 'resolved' : 'open', thread.comments.at(-1)!.id, edits.at(-1) ?? 'unedited', thread.commentCount].join(' ');
 }
 
 /** Why `now` is not the thread that `seen` names; undefined when it is the same. */
 export function reviewThreadChange(seen: string, now: Exclude<ReviewThreadRead, { state: 'unread' }>): ReviewThreadChange | undefined {
   if (seen === reviewThreadSeen(now)) return undefined;
   if (now.state !== 'read') return 'deleted';
-  const [state, comment] = seen.split(' ');
+  const [state, comment, , count] = seen.split(' ');
   if (now.isResolved && state !== 'resolved') return 'resolved';
   if (!now.isResolved && state !== 'open') return 'reopened';
-  return comment === now.comments.at(-1)!.id ? 'edited' : 'new_comment';
+  if (now.commentCount < Number(count)) return 'comment_deleted';
+  return comment === now.comments.at(-1)!.id && now.commentCount === Number(count) ? 'edited' : 'new_comment';
 }
 
 /** A thread that needs no choice any more. */

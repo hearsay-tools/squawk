@@ -129,8 +129,8 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
   clickAction('review_threads', 'Send 2 choices')
   browser.waitForFunction(`document.querySelector('${card}') === null`)
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.threads}/submit`, body: { updatedAt: expect.any(String), values: {
-    'choice:PRRT_totals': 'leave', 'note:PRRT_totals': '', 'seen:PRRT_totals': 'open C2 unedited',
-    'choice:PRRT_rounding': 'return', 'note:PRRT_rounding': '', 'seen:PRRT_rounding': 'open C3 unedited',
+    'choice:PRRT_totals': 'leave', 'note:PRRT_totals': '', 'seen:PRRT_totals': 'open C2 unedited 2',
+    'choice:PRRT_rounding': 'return', 'note:PRRT_rounding': '', 'seen:PRRT_rounding': 'open C3 unedited 1',
   } } }])
 })
 

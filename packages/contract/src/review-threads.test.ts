@@ -59,6 +59,9 @@ describe('the review_threads card contract', () => {
     ['a new comment in a resolved thread', read('c1', true), read('c2', true), 'new_comment'],
     ['a deleted thread', read(), { state: 'deleted', threadId: THREAD }, 'deleted'],
     ['a deleted thread that was seen as deleted', { state: 'deleted', threadId: THREAD }, { state: 'deleted', threadId: THREAD }, undefined],
+    ['a deleted comment between the first and the latest', { ...read(), commentCount: 3 }, read(), 'comment_deleted'],
+    ['a deleted latest comment', { ...read('c2'), commentCount: 3 }, read(), 'comment_deleted'],
+    ['a new comment that is not the latest', read(), { ...read(), commentCount: 3 }, 'new_comment'],
     ['an edit of the latest comment', read(), { ...read(), comments: [comment('c0'), comment('c1', '2026-12-22T11:00:00Z')] }, 'edited'],
     ['an edit of the first comment', read(), { ...read(), comments: [comment('c0', '2026-12-22T11:00:00Z'), comment('c1')] }, 'edited'],
   ])('compares what was seen with %s', (_, seen, now, change) => {

@@ -46,6 +46,7 @@ export function chooseForThread({ threadId }: ReviewThreadProposal, thread: Revi
 export const REVIEW_THREAD_CHANGE_TEXT: Record<ReviewThreadChange, string> = {
   new_comment: 'got a new comment',
   edited: 'got an edited comment',
+  comment_deleted: 'lost a comment',
   resolved: 'was resolved',
   reopened: 'was opened again',
   deleted: 'was deleted',

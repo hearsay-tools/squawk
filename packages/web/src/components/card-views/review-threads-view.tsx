@@ -236,7 +236,7 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
       </div>
       {!data && !reason ? <p role="status" className="text-[13px] text-muted-foreground">Reading the review threads…</p> : null}
       {reason ? <CardNotice slot="review-threads-unavailable">Review threads unavailable: {reason}</CardNotice> : null}
-      {reason || pull?.threads.some(({ state }) => state === 'unread') ? (
+      {data || reason ? (
         <Button type="button" size="sm" variant="outline" className="self-start" disabled={query.isFetching} onClick={retry}>Read again</Button>
       ) : null}
     </section>

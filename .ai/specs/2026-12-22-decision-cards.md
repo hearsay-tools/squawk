@@ -175,8 +175,8 @@ forge write methods.
   text says so. Comment text is untrusted: no HTML, no image, and a link asks first.
 - Each thread and each shown comment has its own visible link to its address on GitHub. The address
   comes from GitHub's answer, not from the agent. The link of a thread is the address of its first
-  comment. The pull request and the fix commit are links too. Every link is at least 44 px high on a
-  phone.
+  comment. The pull request and the fix commit are links too. Each of these links is at least 44 px high
+  on a phone. A link inside the text of a comment or a reply keeps the height of its line.
 - What the agent wrote (recommendation, proposed reply, fix commit) stands in one block that names the
   agent. The note belongs to the operator and says "Your note".
 - The recommendation is preselected. A second card preselects nothing.
@@ -192,13 +192,14 @@ forge write methods.
 
 - One submit carries for each thread `choice:<id>` (`resolve`, `return` or `leave`), an optional
   `note:<id>` and `seen:<id>`. A thread that the operator saw as deleted needs no choice.
-- `seen` is what the view showed: open or resolved, the id of the latest comment, and the time of the
-  latest edit of a shown comment. An edit or a deletion of a comment that is not shown (between the
-  first one and the last 5) is not noticed.
+- `seen` is what the view showed: open or resolved, the id of the latest comment, the time of the
+  latest edit of a shown comment, and the number of comments. An edit of a comment that is not shown
+  (between the first one and the last 5) is not noticed.
 - `execute` reads each thread again, past the cache. It compares `seen` first. A thread that differs
-  gets the outcome `changed` with the reason (`new_comment`, `edited`, `resolved`, `reopened` or
-  `deleted`) instead of the choice and the note. A thread that the operator saw as deleted gets the
-  outcome `deleted`. The other choices are recorded. `execute` makes no GitHub write.
+  gets the outcome `changed` with the reason (`new_comment`, `edited`, `comment_deleted`,
+  `resolved`, `reopened` or `deleted`) instead of the choice and the note. A thread that the
+  operator saw as deleted gets the outcome `deleted`. The other choices are recorded. `execute`
+  makes no GitHub write.
 - **Second card.** Changed threads that still need a decision go to a new card, "Look again: …", with
   the same key and `follows`. The controller writes it together with the outcome of the first card.
   There is no second card when the PR is closed or when each changed thread is resolved or deleted.
