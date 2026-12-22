@@ -306,6 +306,24 @@ describe('the review_threads card', () => {
       expect(inputs()[0]!.includes('asks the operator again')).toBe(again);
     });
 
+    it('asks again only about the threads that still need a decision', async () => {
+      const { id } = await attach();
+      const shown = { ...threads };
+      threads = { A: replied('A'), B: thread('B', { isResolved: true }), C: gone('C') };
+      await submit(id, values({ A: 'resolve', B: 'resolve', C: 'return' }, {}, shown));
+      expect(outcomes(id).threads).toEqual([['A', 'new_comment'], ['B', 'resolved'], ['C', 'deleted']]
+        .map(([threadId, reason]) => expect.objectContaining({ threadId, outcome: 'changed', reason })));
+      expect(cards().find(({ phase }) => phase === PHASE.open)).toMatchObject({ payload: payload(['A'], { follows: id }) });
+    });
+
+    it('asks again about a thread that the operator saw as deleted and that can be read now', async () => {
+      const { id } = await attach();
+      const shown = { ...threads, B: gone('B') };
+      await submit(id, values({ A: 'resolve', B: '', C: 'leave' }, {}, shown));
+      expect(outcomes(id).threads[1]).toMatchObject({ outcome: 'changed', reason: 'reopened' });
+      expect(cards().find(({ phase }) => phase === PHASE.open)).toMatchObject({ payload: payload(['B'], { follows: id }) });
+    });
+
     it('opens no second card on a merged pull request', async () => {
       const first = await attach(payload(['A']));
       const shown = { ...threads };

@@ -80,14 +80,14 @@ function outcomeOf(proposal: ReviewThreadProposal, thread: KnownThread, submit: 
   const { threadId } = proposal;
   const invalid = (message: string) => new CardSubmitRefusalError('invalid_request', message, { status: 400 });
   const seen = submit[reviewThreadFieldId('seen', threadId)];
-  const choice = reviewThreadChoiceSchema.safeParse(submit[reviewThreadFieldId('choice', threadId)]);
   if (seen === DELETED_THREAD_SEEN && isReviewThreadGone(thread)) return { threadId, outcome: 'deleted' };
   if (!seen) throw invalid(`The submit does not say what you saw of thread ${number}. Decide on this card in the cockpit.`);
-  if (!choice.success) throw invalid(`Choose what to do with thread ${number}.`);
   const url = thread.state === 'read' ? thread.comments[0]!.url : undefined;
   const base = { threadId, ...(url ? { url } : {}) };
   const reason = reviewThreadChange(seen, thread);
   if (reason) return { ...base, outcome: 'changed', reason };
+  const choice = reviewThreadChoiceSchema.safeParse(submit[reviewThreadFieldId('choice', threadId)]);
+  if (!choice.success) throw invalid(`Choose what to do with thread ${number}.`);
   if (choice.data === 'resolve' && isReviewThreadSettled(thread)) throw invalid(`Thread ${number} is already resolved. Choose another action for it.`);
   const operatorNote = submit[reviewThreadFieldId('note', threadId)]?.trim();
   return {
@@ -100,12 +100,12 @@ function outcomeOf(proposal: ReviewThreadProposal, thread: KnownThread, submit: 
 
 const LOOK_AGAIN = 'Look again: ';
 
-function followUpOf(card: SupervisorCard, input: ReviewThreadsCardInput, changed: ReadonlySet<string>): NonNullable<CardExecutionResult['followUp']> {
+function followUpOf(card: SupervisorCard, input: ReviewThreadsCardInput, undecided: ReadonlySet<string>): NonNullable<CardExecutionResult['followUp']> {
   const title = card.title.startsWith(LOOK_AGAIN) ? card.title : `${LOOK_AGAIN}${card.title}`;
   return {
     id: randomUUID(),
     title: title.slice(0, CARD_TITLE_MAX).trimEnd(),
-    payload: { ...input, threads: input.threads.filter(({ threadId }) => changed.has(threadId)), follows: card.id },
+    payload: { ...input, threads: input.threads.filter(({ threadId }) => undecided.has(threadId)), follows: card.id },
   };
 }
 
@@ -147,9 +147,9 @@ async function decide(
     return outcomeOf(proposal, thread, submit, index + 1);
   });
   const changed = new Set(outcomes.filter(({ outcome }) => outcome === 'changed').map(({ threadId }) => threadId));
-  const listed = pull.threads.filter((thread) => changed.has(thread.threadId) && !isReviewThreadGone(thread));
-  const followUp = pull.state === 'open' && listed.some((thread) => !isReviewThreadSettled(thread))
-    ? followUpOf(card, input, new Set(listed.map(({ threadId }) => threadId)))
+  const undecided = pull.threads.filter((thread) => changed.has(thread.threadId) && !isReviewThreadSettled(thread));
+  const followUp = pull.state === 'open' && undecided.length > 0
+    ? followUpOf(card, input, new Set(undecided.map(({ threadId }) => threadId)))
     : undefined;
   const outcomeData: ReviewThreadsOutcomeData = { threads: outcomes, ...(followUp ? { followUpCardId: followUp.id } : {}) };
   return { outcomeSummary: summaryOf(input, pull, outcomes, followUp?.id), outcomeData, ...(followUp ? { followUp } : {}) };
