@@ -225,20 +225,23 @@ describe('hsq plugins install: every source form', () => {
     expect(await removePlugin('constructor', context(home))).toEqual({ id: 'constructor', kept: [], pruneSkipped: false });
   });
 
-  it('a .tgz that ships some dependencies gets the missing ones from npm, including a relative file: dependency in the package', async () => {
+  it('a .tgz with a relative file: dependency in the package installs it with npm; one that ships all its dependencies runs no npm', async () => {
     const home = Home.sandbox(storeRoot());
     const dependency = writePlugin(join(work, 'vendored'), { name: 'vendored', packageJson: { type: 'commonjs', main: 'index.js' }, files: { 'index.js': 'module.exports = 1;' } });
-    const folder = writePlugin(join(work, 'greeter'), {
-      packageJson: { dependencies: { shipped: '^1.0.0', vendored: 'file:./vendor/vendored-1.0.0.tgz' } },
-      files: { 'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }) },
-    });
+    const folder = writePlugin(join(work, 'greeter'), { packageJson: { dependencies: { vendored: 'file:./vendor/vendored-1.0.0.tgz' } } });
     mkdirSync(join(folder, 'vendor'));
     packFolder(dependency, join(folder, 'vendor', 'vendored-1.0.0.tgz'));
     const result = await installPlugin(packFolder(folder, join(work, 'greeter-1.0.0.tgz')), { yes: true }, context(home));
     const release = releasePath(home, result);
-    expect(JSON.parse(readFileSync(join(release, 'node_modules', 'shipped', 'package.json'), 'utf8'))).toEqual({ name: 'shipped', version: '1.0.0' });
     expect(readFileSync(join(release, 'node_modules', 'vendored', 'index.js'), 'utf8')).toBe('module.exports = 1;');
     expect(pluginTreeDigest(release)).toBe(result.digest);
+    const bundled = writePlugin(join(work, 'bundled'), {
+      name: '@fixture/bundled', packageJson: { dependencies: { shipped: '^1.0.0' } },
+      files: { 'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }) },
+    });
+    const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
+    const shipped = await installPlugin(packFolder(bundled, join(work, 'bundled-1.0.0.tgz')), { yes: true }, context(home, { run: noNpm }));
+    expect(JSON.parse(readFileSync(join(releasePath(home, shipped), 'node_modules', 'shipped', 'package.json'), 'utf8'))).toEqual({ name: 'shipped', version: '1.0.0' });
   }, 60_000);
 
   it('refuses a legacy home, where installed and manual plugins would share one folder', async () => {
@@ -370,6 +373,22 @@ describe('hsq plugins install: refusals', () => {
     const home = Home.sandbox(storeRoot());
     const ctx = context(home, { io: terminal({ isTTY: true, answer: async () => true }) });
     await expect(installPlugin(source(), {}, ctx)).rejects.toThrow(message);
+    expect(ctx.io.asked).toEqual([]);
+    expect(existsSync(home.pluginsManifest)).toBe(false);
+    expect(listing(home.installedPlugins)).toEqual([]);
+  });
+
+  it('refuses a package that ships only some of its dependencies in node_modules/, before the trust prompt, with exit 1', async () => {
+    const home = Home.sandbox(storeRoot());
+    const folder = writePlugin(join(work, 'greeter'), {
+      packageJson: { dependencies: { shipped: '^1.0.0', missing: '^1.0.0' } },
+      files: { 'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }) },
+    });
+    const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
+    const ctx = context(home, { run: noNpm, io: terminal({ isTTY: true, answer: async () => true }) });
+    const error = await installPlugin(packFolder(folder, join(work, 'greeter-1.0.0.tgz')), {}, ctx).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PluginCommandError);
+    expect(error).toMatchObject({ exitCode: 1, message: 'The plugin package was refused: node_modules/ ships some of its dependencies but not missing; ship all of them or none.' });
     expect(ctx.io.asked).toEqual([]);
     expect(existsSync(home.pluginsManifest)).toBe(false);
     expect(listing(home.installedPlugins)).toEqual([]);

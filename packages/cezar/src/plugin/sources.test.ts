@@ -343,31 +343,29 @@ describe('installRuntimeDependencies', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('installs only the dependencies a shipped node_modules/ lacks, keeps the shipped copies, and roots relative file: specs in the package', async () => {
+  it('refuses a shipped node_modules/ that misses some declared dependencies, naming them, and runs no npm', async () => {
+    const run = vi.fn<CommandRunner>();
+    const root = join(dir, 'package');
+    mkdirSync(join(root, 'node_modules', 'a'), { recursive: true });
+    writeFileSync(join(root, 'node_modules', 'a', 'package.json'), '{}');
+    const dependencies = { a: '^1.0.0', b: '^1.0.0', '@s/c': '^1.0.0' };
+    await expect(installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies }, { run, env: {} }))
+      .rejects.toThrow(new PluginManifestError('tree', 'node_modules/ ships some of its dependencies but not b, @s/c; ship all of them or none'));
+    expect(run).not.toHaveBeenCalled();
+    expect(listing(root)).toEqual(['node_modules', 'node_modules/a', 'node_modules/a/package.json']);
+  });
+
+  it('makes a relative file: dependency absolute against the package root, where it ships', async () => {
     const root = join(dir, 'stage', 'package');
-    const shipped = (path: string) => {
-      mkdirSync(join(root, 'node_modules', path), { recursive: true });
-      writeFileSync(join(root, 'node_modules', path, 'package.json'), '"shipped"');
-    };
-    shipped('a');
-    shipped('@s/x');
+    mkdirSync(root, { recursive: true });
     const seen: unknown[] = [];
     const run: CommandRunner = async (_command, _args, { cwd }) => {
-      seen.push(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')));
-      for (const path of ['a', 'b', '@s/x', '@s/y']) {
-        mkdirSync(join(cwd, 'node_modules', path), { recursive: true });
-        writeFileSync(join(cwd, 'node_modules', path, 'package.json'), '"npm"');
-      }
+      seen.push(JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).dependencies);
       return { stdout: '' };
     };
-    const dependencies = { a: '^1.0.0', b: 'file:./vendor/b-1.0.0.tgz', '@s/x': '^1.0.0', '@s/y': '^1.0.0', abs: 'file:/srv/abs.tgz' };
-    mkdirSync(join(root, 'node_modules', 'abs'), { recursive: true });
-    writeFileSync(join(root, 'node_modules', 'abs', 'package.json'), '"shipped"');
+    const dependencies = { b: 'file:./vendor/b-1.0.0.tgz', abs: 'file:/srv/abs.tgz', range: '^1.0.0' };
     expect(await installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies }, { run, env: {} })).toBe(true);
-    expect(seen).toEqual([{ name: 'demo', version: '1.0.0', private: true, dependencies: { b: `file:${join(root, 'vendor', 'b-1.0.0.tgz')}`, '@s/y': '^1.0.0' } }]);
-    const read = (path: string) => readFileSync(join(root, 'node_modules', path, 'package.json'), 'utf8');
-    expect(['a', 'b', '@s/x', '@s/y', 'abs'].map(read)).toEqual(['"shipped"', '"npm"', '"shipped"', '"npm"', '"shipped"']);
-    expect(existsSync(join(dir, 'stage', 'deps'))).toBe(false);
+    expect(seen).toEqual([{ b: `file:${join(root, 'vendor', 'b-1.0.0.tgz')}`, abs: 'file:/srv/abs.tgz', range: '^1.0.0' }]);
   });
 
   it('installs dependencies with scripts off in a sibling folder that holds only name, version and dependencies', async () => {

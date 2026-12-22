@@ -249,41 +249,39 @@ function rootedSpec(root: string, spec: unknown): unknown {
   return isAbsolute(path) ? spec : `file:${resolve(root, path)}`;
 }
 
-/**
- * Move each top-level package of `from` (a `node_modules/` folder) into `to`, one scope level
- * deep. A package that `to` already ships stays as shipped.
- */
-function mergeModules(from: string, to: string): void {
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) {
-    const source = join(from, name);
-    const target = join(to, name);
-    if (name.startsWith('@') && lstatSync(source).isDirectory() && existsSync(target)) mergeModules(source, target);
-    else if (!existsSync(target)) renameSync(source, target);
-  }
+/** A package that ships `node_modules/` without some declared dependencies. Squawk never merges two dependency trees. */
+function refusePartialBundle(missing: readonly string[]): never {
+  throw new PluginManifestError('tree', `node_modules/ ships some of its dependencies but not ${missing.join(', ')}; ship all of them or none`);
 }
 
 /**
- * Install the runtime `dependencies` of a staged package that `<root>/node_modules/` does not
- * already ship, with scripts off. A package without dependencies, or one that ships all of them,
- * runs no npm. npm runs in a sibling folder that holds only the package name, version and the
- * missing dependencies (relative `file:` specs made absolute against the package root), so no
- * file of the plugin (its scripts or its `.npmrc`) reaches npm. The installed packages move into
- * `<root>/node_modules/`; a package the plugin ships keeps its shipped copy. Returns whether npm ran.
+ * Install the runtime `dependencies` of a staged package, with scripts off. Squawk never combines
+ * a shipped dependency tree with an npm one:
+ * - no dependencies: npm never runs;
+ * - a shipped `node_modules/` that holds every declared dependency: npm never runs;
+ * - a shipped `node_modules/` that misses some: refused;
+ * - no shipped `node_modules/`: npm installs every dependency in a sibling folder that holds only
+ *   the package name, version and dependencies (relative `file:` specs made absolute against the
+ *   package root), so no file of the plugin (its scripts or its `.npmrc`) reaches npm, and the
+ *   resulting `node_modules/` moves into the package whole.
+ * Returns whether npm ran.
  */
 export async function installRuntimeDependencies(root: string, packageJson: Record<string, unknown>, { run, env }: StageOptions): Promise<boolean> {
   const declared = packageJson.dependencies;
-  if (typeof declared !== 'object' || declared === null) return false;
+  if (typeof declared !== 'object' || declared === null || Object.keys(declared).length === 0) return false;
   const dependencies = declared as Record<string, unknown>;
-  const missing = missingDependencies(root, dependencies);
-  if (missing.length === 0) return false;
+  if (existsSync(join(root, 'node_modules'))) {
+    const missing = missingDependencies(root, dependencies);
+    if (missing.length > 0) refusePartialBundle(missing);
+    return false;
+  }
   const work = join(dirname(root), 'deps');
   mkdirSync(work, { recursive: true });
-  const install = Object.fromEntries(missing.map(name => [name, rootedSpec(root, dependencies[name])]));
+  const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
   await run('npm', ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'],
     { cwd: work, env: npmEnv(env) });
-  if (existsSync(join(work, 'node_modules'))) mergeModules(join(work, 'node_modules'), join(root, 'node_modules'));
+  if (existsSync(join(work, 'node_modules'))) renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
   rmSync(work, { recursive: true, force: true });
   return true;
 }
