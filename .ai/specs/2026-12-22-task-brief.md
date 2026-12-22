@@ -125,7 +125,7 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 | Artifacts | Published artifacts of the task | 10, newest first |
 | Notes | `HSQ_TASK_DIR` names, sizes, modification times; missing folder = none | 20 files |
 | Time and cost | Run start, last activity, tokens | — |
-| Staleness | The report stores a fingerprint at write time: branch head SHA, each declared PR's head SHA and state, each owned worker's status. The brief compares it with the current values and names what changed. | — |
+| Staleness | The report stores a fingerprint at write time: branch head SHA, each declared PR's head SHA and state, each owned worker's status. A PR's head SHA is known only when a PR wait of the task observed it; otherwise it is `unknown`. The brief compares the report's values with the current ones and names what changed. A reader treats `unknown` as not comparable, never as changed. | — |
 
 ## 4. Where it shows, and who may read it
 
