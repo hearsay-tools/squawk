@@ -40,7 +40,7 @@ The webhook constants leave `/plugin/contract/attention-constants` and `/plugin/
 
 ### 4. Saved data opens without a migration
 
-The saved project keys stay where they are, and the plugin reads them. Core reads an old `notify: true` as the option `webhooks`. No saved transcript is changed or deleted. Old raw Webhooks lines are hidden until the plugin draws them.
+The saved project keys stay where they are, and the plugin reads them. Core reads an old `notify: true` as the option `webhooks`, in the task record and in its stored summary. A saved task can hold 32 options, so the added option always fits; `POST /runs` still accepts 16. No saved transcript is changed or deleted. Old raw Webhooks lines are hidden until the plugin draws them.
 
 ### 5. A user with saved webhooks gets a notice
 
@@ -48,7 +48,7 @@ When a project has a saved webhook, no loaded plugin gives the command `webhook`
 
 ### 6. A break is found before a release
 
-The plugin repository tests against published Squawk builds on each change and each day. The release candidate tests of Squawk install the released plugin into the candidate and run the plugin's own tests. A failure stops the release. For a planned break, the plugin first releases a version that works with both Squawk versions.
+The plugin repository tests against published Squawk builds on each change and each day. The release candidate tests of Squawk install the released plugin into the candidate and run the plugin's own tests. A failure stops the release. The plugin's `engines.squawk` starts at the first Squawk that has all the entries of section 2. For a planned break, the plugin first releases a version that works with both Squawk versions.
 
 ## Changes to earlier decisions
 

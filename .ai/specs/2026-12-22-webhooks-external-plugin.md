@@ -119,7 +119,10 @@ Rules for `projectPluginData`:
 Rules for `setTaskOption`:
 
 - It writes only `pluginOptions.<optionId>`, and only for an option that the calling plugin registered.
-- It keeps the 16-option limit of `POST /runs`, and refuses the write when the limit is full.
+- It changes an option that the task already has, also when the map is full.
+- It adds an option only when the saved map has room. Turning off an option that the task does not have writes nothing.
+
+**Two limits for options.** Today one schema, `pluginOptionsSchema`, limits `POST /runs`, the saved task and its summary to 16 options. A saved task with 17 options would not open at all. An old task can have 16 options and also `notify: true`, and the user can turn deliveries on after the start. So W2 splits the limit: `POST /runs` keeps 16 under its own request schema, and `pluginOptionsSchema` allows 32 in the saved task and the summary. `setTaskOption` checks the new map with `pluginOptionsSchema`, so W1 needs no file of W2.
 
 **Unstable entries.** The plugin must not import an unstable entry, because any release can change it. The seven that it imports today go as follows:
 
@@ -167,7 +170,17 @@ Three names stay in core, because they read data that core saved before: the old
 | `cockpit.note` lines (saved since 2026-12-18) | Visible | Visible |
 | Raw `handoff` and `webhook.*` lines (saved before) | Hidden. The transcript file does not change | Visible, drawn by the plugin's translator |
 
-The mapping of `notify` runs in `upgradeLegacyRunRow`, so the run store and the read-only run index give the same answer.
+Each saved task holds two copies of `notify`: one in the record and one in the stored summary that the task lists read. One function maps both, before a schema drops the old field:
+
+| Reader | Copy | Covers |
+| --- | --- | --- |
+| `upgradeLegacyRunRow` in `runs/legacy-run-rows.ts` | Record | The run store, and each read-only decode of a record |
+| `parseStoredSummary` in `runs/run-summary-page.ts` | Summary | Task lists, peer tasks, archive, artifacts, branch owners and repository scope |
+| `parseSummary` in `runs/run-index.ts` | Summary | Projects that are not open in this process |
+
+A test saves one finished task with `notify: true` in both copies, and expects the same option from all three readers without a write.
+
+The mapping adds at most one option to at most 16, so the result fits in the saved limit of 32.
 
 The translator needs one more rule. A `handoff` line says "Handed off" or "Note sent", and the difference depends on the line before it. Core today replays an old hand-off note into the translator with code that names Webhooks. The new rule is general: when a note's `evidence.type` is an event type that a plugin claims, core passes that evidence to that plugin's translator only, and ignores what the translator returns.
 
@@ -208,7 +221,9 @@ Squawk does not install the plugin by itself. ADR 0087 requires that a person ac
 - a build that makes the plugin module, the browser module and its CSS, as `plugins/reports/` does;
 - a CI workflow, a daily workflow and a release workflow. All actions are pinned to a commit. Only the publish job has `id-token: write`, and it runs no build.
 
-**The version range.** The lower bound of `engines.squawk` is the version that ships W6. An older Squawk has its own copy, and two copies would both claim the command `webhook`. W5 sets the exact range after hearsay-tools/squawk#5736 decides how a prerelease version matches.
+**The version range.** The lower bound of `engines.squawk` is the first version that ships W4, because W4 completes the stable entries that the plugin needs. W5 knows this version when it publishes. The version that ships W6 cannot be the bound, because W6 waits for the published plugin. W5 writes the exact range after hearsay-tools/squawk#5736 decides how a prerelease version matches.
+
+A Squawk between W4 and W6 accepts the plugin but still has its own copy. The loader loads the bundled features first, and refuses all registrations of a plugin when one of them conflicts. So the bundled copy continues, and Squawk lists the plugin as skipped. The plugin loads after the upgrade to W6, with no new install.
 
 ### 7. Tests
 
@@ -233,6 +248,8 @@ W3 adds what the server test kit lacks: read and append transcript events, read 
 Release calls this workflow for each release candidate and does not publish when it fails. Nightly calls it each night, so a break shows within a day. The job has `contents: read` and no secret.
 
 If `engines.squawk` of the released plugin excludes the candidate, the job fails. A user would otherwise lose the plugin at the upgrade.
+
+The candidate must have no bundled copy, or it refuses the plugin. So W7 merges after W6.
 
 **A planned break** has an order: the plugin first releases a version that works with the old and the new Squawk, then the Squawk change merges.
 
@@ -261,21 +278,21 @@ hearsay-tools/squawk#5735 and hearsay-tools/squawk#5736 come first. They change 
 | W4 | `hearsay-tools/squawk` | Webhooks on stable entries only, the commands move, the baseline goes from 24 to 0 | W1, W2, W3 |
 | W5 | `hearsay-tools/squawk-plugin-webhooks` | Create the repository, move the code and tests, publish 1.0.0 | W4 in a nightly build |
 | W6 | `hearsay-tools/squawk` | Remove Webhooks and add the notice, in one pull request | W5 published |
-| W7 | `hearsay-tools/squawk` | Compatibility job | W5 published |
-| W8 | `hearsay-tools/squawk` | Upgrade proof, `Status: done`, close the epic | W6, W7 |
+| W7 | `hearsay-tools/squawk` | Compatibility job | W6 |
+| W8 | `hearsay-tools/squawk` | Upgrade proof, `Status: done`, close the epic | W7 |
 
-W1, W2 and W3 can run together, and so can W6 and W7. Each other slice waits for the slice before it, so it can edit the same files again.
+W1, W2 and W3 can run together. Each other slice waits for the slice before it, so it can edit the same files again.
 
 W4 leaves a working bundled Webhooks that uses only what an installed plugin can use. The move in W5 is then a copy, not a rewrite. W6 removes the feature and adds the notice together, so no build exists that drops deliveries without a word.
 
-Between W5 and W6, a published nightly still has the bundled copy. The CI of the plugin removes `dist/features/webhooks` from the Squawk it installs, as the Reports browser proof does.
+Between W5 and W6, a published nightly still has the bundled copy. The CI of the plugin removes `dist/features/webhooks` from the Squawk it installs, as the Reports browser proof does. The version range admits that Squawk, so the install and the start work.
 
 ### File sets
 
 | Slice | Files |
 | --- | --- |
 | W1 | `packages/cezar/src/plugin/{index,feature,public-entries,resolve-hook}.ts`; new `plugin/cli-kit.ts` (the entry `/plugin/cli`; `plugin/cli.ts` is the `hsq plugins` command), `workspace/project-plugin-data.ts`, `runs/task-options.ts`, `home/squawk-command.ts`; `workspace/projects.ts`; `packages/cezar/package.json`; `packages/cezar/scripts/check-pack.mjs`; `pack-check.ts`; their tests |
-| W2 | `packages/contract/src/{attention,attention-constants,runs}.ts`; `packages/cezar/src/runs/{lifecycle,run-decode,legacy-run-rows,store}.ts`; `core/cockpit-places/{legacy-webhooks-compat,run-hooks-staging,run-options,transcript,primitives}.ts`; `task-cli/operations.ts`; `features/webhooks/{index,webhook,new-task-option,task-badges,transcript}.ts`; `docs/plugins.md`; their tests |
+| W2 | `packages/contract/src/{attention,attention-constants,runs}.ts`; `packages/cezar/src/runs/{lifecycle,run-decode,legacy-run-rows,run-summary-page,run-index,store}.ts`; `core/cockpit-places/{legacy-webhooks-compat,run-hooks-staging,run-options,transcript,primitives}.ts`; `task-cli/operations.ts`; `features/webhooks/{index,webhook,new-task-option,task-badges,transcript}.ts`; `docs/plugins.md`; their tests |
 | W3 | `packages/cezar/src/plugin/test-kit.ts`; `packages/web/src/plugin-kit/{test.tsx,test-public.d.ts}`; their tests |
 | W4 | `packages/cezar/src/features/webhooks/**`; `workspace/{webhooks,config}.ts`; `task-cli/{cli,operations}.ts`; `packages/contract/src/{projects,project-limits,run-requests,runs,attention,attention-constants}.ts`; `runs/run-decode.ts`; `packages/api-client/src/{index,webhooks-routes,activity-routes}.ts`; the server and workflow tests of [section 7](#7-tests); `lint/feature-folder-escape/webhooks.baseline.json`; `docs/configuration.md` |
 | W5 | The new repository only |
@@ -306,8 +323,13 @@ Each code slice proves its cases with tests. W2 and W4 change saved data or a pu
 | The user deleted all webhooks before the upgrade | No notice. Old raw lines stay hidden without the plugin |
 | Task subscribed before the upgrade, running during it | Changes before the install are not sent. After the install and the restart, the next change is sent |
 | Task stopped before the upgrade | Stays stopped, also when a preview build left `pluginOptions.notify: true` |
+| Finished task subscribed before the upgrade, never written since | The task list and the task page both show the subscription. This holds also for a project that is not open |
+| Old task with 16 options and `notify: true` | Opens with 17 options: the 16 old ones and `webhooks: true` |
+| Task with 32 saved options, one of them `webhooks` | `hsq webhook on` and `off` both work |
+| Task with 32 saved options, none of them `webhooks` | `hsq webhook on` is refused, and the message names the limit. `off` changes nothing and succeeds |
+| `POST /runs` with 17 options | HTTP 400, as today |
 | Finished task, `hsq webhook on` | Works, as `hsq task notify` does today |
-| Return to an older Squawk | See [section 4](#4-saved-data) |
+| Return to an older Squawk | See [section 4](#4-saved-data). A preview build from before W2 does not open a task that has more than 16 saved options. The stable release 0.19.0 ignores the field and opens it |
 | Remote host | Each server needs the plugin. The browser loads the component from the main server only (ADR 0085). A host without it shows its own notice in its own cockpit |
 | Hosted cockpit | The notice shows. Its command runs on the host, because no route installs a plugin |
 | `hsq webhook send` in a script, no plugin | Notice on stderr, exit 1, nothing on stdout. Exit 1 is the "not delivered" code of that command today |
@@ -317,7 +339,8 @@ Each code slice proves its cases with tests. W2 and W4 change saved data or a pu
 | `hsq task start --option webhooks`, no saved webhook | HTTP 400 with the hint to add a webhook, as `--notify` gives today |
 | `hsq task start --option <id>` inside a task | Refused. A task cannot send plugin options (`server/task-actor-routes.ts`) |
 | `hsq task start --notify` in an old script | Unknown option, exit 64. The release notes name the new command |
-| Plugin installed before W6 ships | The version range excludes that Squawk, so the install refuses it. The bundled copy continues |
+| Plugin installed on a Squawk before W4 | The version range excludes that Squawk, so the install refuses it. The bundled copy continues |
+| Plugin installed on a Squawk between W4 and W6 | The install works. At start the bundled copy keeps the command `webhook`, and the plugin is skipped with that reason. After the upgrade to W6 the plugin loads |
 | Plugin removed | The notice returns when saved webhooks exist. Saved webhooks and tasks stay |
 | Two servers with one home, one restarted | The old process keeps the code it loaded. Each process decides the notice for itself |
 
@@ -327,7 +350,7 @@ Each code slice proves its cases with tests. W2 and W4 change saved data or a pu
 | --- | --- | --- | --- | --- | --- |
 | Turn deliveries on or off for a task | 1. `pluginOptions.webhooks` in the run row. 2. The `cockpit.note` line in the transcript | Between 1 and 2 | The option has its new value; the thread has no line | None at restart. The badge and the menu read the option | Deliveries follow the option. The thread lacks one line, and the hand-off delivery is not sent. `hsq webhook on` again sends it. Same as today |
 | Change the saved webhooks | One write of the workspace config under the home lock, which also deletes the old `webhook` key | None: the file is replaced by a rename | The old or the new file | Not needed | The old or the new list |
-| Read an old `notify` field | None. The mapping runs on each read, and the next write of the row stores the result | None | The old row, or the new row | Repeated reads give the same answer, with or without a live session | `pluginOptions.webhooks: true` |
+| Read an old `notify` field | None. The mapping runs on each read, and the next write of the row stores the result | None | The old row, or the new row | Repeated reads give the same answer, with or without a live session | `pluginOptions.webhooks: true`, in the record and in the summary |
 
 Deliveries that wait in memory are lost at a restart, as today (ADR 0050).
 
