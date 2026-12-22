@@ -77,7 +77,7 @@ failing (optional checks included), while the PR is a draft, or while it has a
 conflict. A cancelled run counts as failing unless a newer run of the same
 workflow replaced it. When the only checks that do not pass are optional and
 you read each one and it does not matter, add `"requirePassingChecks": false`
-to the payload and name those checks in `context`: the card then follows the
+to the payload and name those checks in `brief.findings`: the card then follows the
 checks GitHub requires.
 
 The card also refuses a PR that GitHub blocks on review (changes requested, a
@@ -93,10 +93,25 @@ Until both hold, the status alone is correct: attach no card. Then call
 
 - `action`: `set`, `kind`: `merge_pr`, `key`: `merge-pr-<n>`
 - `title`: `Merge PR #<n>`
-- `payload`: `{ "prNumber": <n>, "expectedHeadSha": "<full head SHA>" }`.
+- `payload`: `{ "prNumber": <n>, "expectedHeadSha": "<full head SHA>", "brief": { … } }`.
   Without `branch`, the card takes the branch from the PR.
-- `context`: why the owner merges (the rule that failed) and the evidence that
-  the head is ready
+- `brief`: what the owner needs to decide in a minute, for that head:
+  - `summary`: one sentence, what the PR does for the user
+  - `decide`: up to 3 things only the owner can judge. Leave it out when there
+    is none: the owner can then merge with one click.
+  - `verified`: 1–5 items `{ "how", "href" }`, such as the tests, the browser
+    check and the reviewer round, each with a link to its proof
+  - `risk`: `{ "level": "low" | "medium" | "high", "why" }`
+  - `breaking`: what breaks, when the PR title has `!`
+  - `findings`: open non-blocking review findings
+  - `followUps`: issues filed or work left for later
+- `context`: why the owner merges (the rule that failed) and longer reasoning.
+  The card folds it under **Details**.
+
+Squawk adds the checks, size, changed areas, reviews and threads. Do not repeat
+them in the brief. Without `brief` or `expectedHeadSha`, `squawk_action` refuses
+the card with `brief_required`. After a new head, write the brief again and set
+the card with the same `key`.
 
 A `pr_not_mergeable` refusal names its reason; read it. The reason for checks
 does not say whether a check is pending or failing: read the states with

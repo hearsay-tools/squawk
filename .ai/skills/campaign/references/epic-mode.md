@@ -13,7 +13,7 @@ planner relays approved decisions and coordinates their effect on the plan.
 | Mode | Question or gate | Who asks | How |
 | --- | --- | --- | --- |
 | Either | Scope or product question from a phase | The phase coordinator | A request to the planner, never a direct owner ask. The planner answers from approved decisions. For a new product decision, the planner asks the owner with its own `squawk_ask`, then replies. |
-| Supervised worker coordinator (3-hop grant) | Owner-only gate: an owner path ([land-pr](../../land-pr/SKILL.md) step 6), an acceptance-criterion/phase exception, or a `merge_pr` card | The coordinator notifies the planner; the planner asks the owner | Worker `squawk_ask` and `squawk_action` route to the planner as lifecycle notices. The planner surfaces the exact gate or `merge_pr` card to the owner with its own `squawk_ask` / `squawk_action`, waits for the owner's decision, and answers the coordinator (`task_send` / `hsq worker answer` or `hsq message reply`) with the owner's recorded decision. |
+| Supervised worker coordinator (3-hop grant) | Owner-only gate: an owner path ([land-pr](../../land-pr/SKILL.md) step 6), an acceptance-criterion/phase exception, or a `merge_pr` card | The coordinator notifies the planner; the planner asks the owner | Worker `squawk_ask` and `squawk_action` route to the planner as lifecycle notices. The planner surfaces the exact gate or `merge_pr` card to the owner with its own `squawk_ask` / `squawk_action` (a `merge_pr` card carries the coordinator's `brief` and `expectedHeadSha` unchanged), waits for the owner's decision, and answers the coordinator (`task_send` / `hsq worker answer` or `hsq message reply`) with the owner's recorded decision. |
 | Peer root coordinator (fallback) | Owner-only gate: an owner path, an acceptance-criterion/phase exception, or a `merge_pr` card | The coordinator that owns the gate | Its own `squawk_ask` / `squawk_action` to the owner. A `squawk_ask` answer counts only for the task that asked; the planner never relays it and replies that the coordinator must ask. |
 
 ## Before the first phase
@@ -139,8 +139,10 @@ the message header. Acceptance of a message is not a decision reply.
 For owner-only gates (land-pr owner paths, acceptance-criterion exceptions,
 owner merge_pr cards): if you run as a supervised worker of the planner, raise
 them to the planner (squawk_ask / squawk_action or an explicit request) so the
-planner surfaces them to the owner and relays the recorded decision; if you run
-as a separate root task, ask the owner directly with squawk_ask / squawk_action.
+planner surfaces them to the owner and relays the recorded decision. Give the
+planner the `brief` and `expectedHeadSha` of a merge_pr card: a card without them
+is refused. If you run as a separate root task, ask the owner directly with
+squawk_ask / squawk_action.
 If main CI fails and you run as a supervised worker (cannot run hsq message tasks),
 notify the planner so it locates or establishes the named repair task. At admission,
 run node .ai/skills/auto-merge/check.mjs --paths <expected files> for each slice
