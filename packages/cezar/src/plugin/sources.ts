@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { PluginManifestError, isPackageName, packageTreeFiles } from './manifest.ts';
@@ -47,12 +47,16 @@ export const runCommand: CommandRunner = (command, args, { cwd, env }) => new Pr
 // ---- Parsing -----------------------------------------------------------------------------
 
 const GIT_URL = /^(?:git\+[a-z][a-z0-9+.-]*:\/\/|https?:\/\/|ssh:\/\/|git:\/\/|git@[^\s:/]+:)/i;
+/** Remote git transports. A local repository is served by a local git process under its own config. */
+const REMOTE_GIT_URL = /^(?:https?:\/\/|ssh:\/\/|git:\/\/|git@[^\s:/]+:)/i;
+/** A registry version, range or dist-tag: no `:`, `/`, `#` or `@`, so no alias, URL, path or git form. */
+const NPM_REGISTRY_SELECTOR = /^[A-Za-z0-9._\-+*^~<>=|]+$/;
 const GIT_REF = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/;
 const TARBALL = /\.(?:tgz|tar\.gz)$/i;
 const NPM_SPEC = /^((?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*)(?:@([^\s]+))?$/;
 
 function isLocalPath(text: string): boolean {
-  return text === '.' || text === '..' || /^\.{1,2}[\\/]/.test(text) || isAbsolute(text) || /^[a-zA-Z]:[\\/]/.test(text) || TARBALL.test(text);
+  return text === '.' || text === '..' || /^\.{1,2}[\\/]/.test(text) || isAbsolute(text) || /^[a-zA-Z]:[\\/]/.test(text) || (TARBALL.test(text) && !text.includes(':'));
 }
 
 function parseGit(text: string): PluginSourceRequest {
@@ -61,26 +65,38 @@ function parseGit(text: string): PluginSourceRequest {
   const ref = hash === -1 ? undefined : text.slice(hash + 1);
   const url = locator.startsWith('git+') ? locator.slice('git+'.length) : locator;
   if (/\s/.test(url) || url.startsWith('-')) throw new PluginSourceError(`"${text}" is not a git URL`);
+  if (!REMOTE_GIT_URL.test(url)) {
+    throw new PluginSourceError(`"${text}" is not a remote git URL: git sources use https, ssh or git://; install a local repository as a folder (hsq plugins install <path>)`);
+  }
   if (ref !== undefined && (!GIT_REF.test(ref) || ref.includes('..'))) throw new PluginSourceError(`"${ref}" is not a git branch, tag or commit`);
   return ref === undefined ? { kind: 'git', url } : { kind: 'git', url, ref };
 }
 
 /**
- * Classify a source argument: a git URL (`git+https://...#ref`, `https://...#ref`,
+ * Classify a source argument: a remote git URL (`git+https://...#ref`, `https://...#ref`,
  * `git@host:org/repo.git#ref`, `ssh://...#ref`), a local `.tgz` or `.tar.gz`, a local folder
- * (`./dir`, `/abs/dir`, `file:./dir`) or an npm spec (`name`, `@scope/name@range`).
+ * (`./dir`, `/abs/dir`, `file:./dir`) or a registry npm spec (`name`, `@scope/name@version`,
+ * a range or a dist-tag). A local git transport and a non-registry npm spec are refused.
  */
 export function parsePluginSource(text: string, cwd: string): PluginSourceRequest {
   if (text === '' || text.startsWith('-') || text.includes('\0')) throw new PluginSourceError(`"${text}" is not a plugin source`);
   if (GIT_URL.test(text)) return parseGit(text);
+  if (/^file:\/\//i.test(text)) {
+    throw new PluginSourceError(`"${text}" is a file URL: install a local folder or .tgz by its path (hsq plugins install <path>)`);
+  }
   const local = text.startsWith('file:') ? text.slice('file:'.length) : isLocalPath(text) ? text : undefined;
   if (local !== undefined) {
     const path = resolve(cwd, local);
     return TARBALL.test(path) ? { kind: 'tarball', path } : { kind: 'folder', path };
   }
   const npm = NPM_SPEC.exec(text);
-  if (npm && isPackageName(npm[1])) return { kind: 'npm', spec: text };
-  throw new PluginSourceError(`"${text}" is not a plugin source: use a git URL, a local folder (./dir), a local .tgz file or an npm package name`);
+  if (npm && isPackageName(npm[1])) {
+    if (npm[2] !== undefined && !NPM_REGISTRY_SELECTOR.test(npm[2])) {
+      throw new PluginSourceError(`"${text}" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag`);
+    }
+    return { kind: 'npm', spec: text };
+  }
+  throw new PluginSourceError(`"${text}" is not a plugin source: use a remote git URL, a local folder (./dir), a local .tgz file or a registry npm package name`);
 }
 
 /** The request that fetches an installed plugin again from its recorded source (`update`). */
@@ -151,14 +167,14 @@ function isolatedGitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /**
  * A shallow fetch of one ref (a branch, a tag, a commit, or HEAD) into a fresh repository with
  * no template, then a detached checkout. Records the resolved commit and removes `.git/`. Only the
- * fetch reads the user's git config, for credentials, proxies and URL rewrites; the steps that
- * write the tree read none.
+ * fetch reads the user's git config, for credentials, proxies and URL rewrites, and it refuses the
+ * local file transport; the steps that write the tree read none.
  */
 async function stageGit(url: string, ref: string | undefined, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
   const cwd = dirname(root);
   const local = (...args: string[]) => run('git', [...safeGitConfig(), ...args], { cwd, env: isolatedGitEnv(env) });
   await local('init', '-q', '--template=', root);
-  await run('git', [...safeGitConfig(), '-C', root, 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD'], { cwd, env: gitEnv(env) });
+  await run('git', [...safeGitConfig(), '-c', 'protocol.file.allow=never', '-C', root, 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD'], { cwd, env: gitEnv(env) });
   await local('-C', root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
   const commit = (await local('-C', root, 'rev-parse', 'HEAD')).stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new PluginSourceError(`git resolved ${url} to "${commit}", which is not a commit`);
@@ -291,91 +307,24 @@ function missingDependencies(root: string, dependencies: Record<string, unknown>
   return Object.keys(dependencies).filter(name => !existsSync(join(root, 'node_modules', ...name.split('/'), 'package.json')));
 }
 
-const GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'gist.github.com']);
-
 /**
- * Whether npm would fetch `spec` with git: a `git+` or `git://` URL, a `github:`, `gitlab:`,
- * `bitbucket:` or `gist:` shorthand, an `ssh://` or `user@host:path` address, an `owner/repo`
- * GitHub shorthand, a URL ending in `.git`, or a page URL on a known git host.
+ * Runtime `dependencies` ship in the package: Squawk never runs `npm install`.
+ * - no dependencies: accepted;
+ * - a shipped `node_modules/` that holds every declared dependency: accepted;
+ * - a shipped `node_modules/` that misses some: refused, naming them;
+ * - no shipped `node_modules/`: refused.
  */
-export function isGitDependencySpec(spec: unknown): boolean {
-  if (typeof spec !== 'string') return false;
-  const text = spec.trim();
-  if (/^(?:git\+|git:\/\/|ssh:\/\/|github:|gitlab:|bitbucket:|gist:)/i.test(text)) return true;
-  if (/^[^@\s/:]+@[^\s/:]+:/.test(text)) return true;
-  if (/^https?:\/\//i.test(text)) {
-    const path = text.split('#')[0]!;
-    if (/\.git$/i.test(path)) return true;
-    let host: string;
-    try {
-      host = new URL(path).hostname.toLowerCase();
-    } catch {
-      return false;
-    }
-    return GIT_HOSTS.has(host) && !/\.(?:tgz|tar\.gz)$/i.test(path);
-  }
-  return /^[^.@\s/:~][^\s/:]*\/[^\s/:#]+(?:#\S*)?$/.test(text);
-}
-
-/** A runtime dependency npm would fetch with git. Squawk never runs git that a dependency's attributes steer. */
-function refuseGitDependencies(dependencies: Record<string, unknown>): void {
-  const git = Object.entries(dependencies).filter(([, spec]) => isGitDependencySpec(spec));
-  if (git.length === 0) return;
-  const named = git.map(([name, spec]) => `${name} (${String(spec)})`).join(', ');
-  throw new PluginManifestError('tree', `dependencies lists the git ${git.length === 1 ? 'dependency' : 'dependencies'} ${named}; ship node_modules/ with every dependency instead`);
-}
-
-/**
- * A dependency spec for the sibling npm folder: a relative `file:` path is made absolute against
- * the package root, where the file ships. Every other spec is passed as written.
- */
-function rootedSpec(root: string, spec: unknown): unknown {
-  if (typeof spec !== 'string' || !spec.startsWith('file:')) return spec;
-  const path = spec.slice('file:'.length);
-  return isAbsolute(path) ? spec : `file:${resolve(root, path)}`;
-}
-
-/** A package that ships `node_modules/` without some declared dependencies. Squawk never merges two dependency trees. */
-function refusePartialBundle(missing: readonly string[]): never {
-  throw new PluginManifestError('tree', `node_modules/ ships some of its dependencies but not ${missing.join(', ')}; ship all of them or none`);
-}
-
-/**
- * Install the runtime `dependencies` of a staged package, with scripts off. Squawk never combines
- * a shipped dependency tree with an npm one:
- * - no dependencies: npm never runs;
- * - a shipped `node_modules/` that holds every declared dependency: npm never runs;
- * - a shipped `node_modules/` that misses some: refused;
- * - no shipped `node_modules/` and a git dependency, direct or of a dependency: refused (npm
- *   cannot start git);
- * - no shipped `node_modules/`: npm installs every dependency in a sibling folder that holds only
- *   the package name, version and dependencies (relative `file:` specs made absolute against the
- *   package root, and a local folder copied, never linked), so no file of the plugin (its scripts
- *   or its `.npmrc`) reaches npm; every declared dependency must arrive, and the resulting
- *   `node_modules/` moves into the package whole.
- * Returns whether npm ran.
- */
-export async function installRuntimeDependencies(root: string, packageJson: Record<string, unknown>, { run, env }: StageOptions): Promise<boolean> {
+export function assertBundledDependencies(root: string, packageJson: Record<string, unknown>): void {
   const declared = packageJson.dependencies;
-  if (typeof declared !== 'object' || declared === null || Object.keys(declared).length === 0) return false;
+  if (typeof declared !== 'object' || declared === null || Object.keys(declared).length === 0) return;
   const dependencies = declared as Record<string, unknown>;
-  if (existsSync(join(root, 'node_modules'))) {
-    const missing = missingDependencies(root, dependencies);
-    if (missing.length > 0) refusePartialBundle(missing);
-    return false;
+  if (!existsSync(join(root, 'node_modules'))) {
+    throw new PluginManifestError('tree', `dependencies lists ${Object.keys(dependencies).join(', ')}, but the package ships no node_modules/; runtime dependencies must ship in node_modules/`);
   }
-  refuseGitDependencies(dependencies);
-  const work = join(dirname(root), 'deps');
-  mkdirSync(work, { recursive: true });
-  const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
-  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
-  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--install-links', '--workspaces=false'], work, env,
-    () => new PluginManifestError('tree', 'npm needed git to fetch a dependency of a dependency; Squawk fetches no git dependencies: ship node_modules/ with every dependency instead'));
-  const notInstalled = missingDependencies(work, dependencies);
-  if (notInstalled.length > 0) throw new PluginSourceError(`npm install finished without ${notInstalled.join(', ')}`);
-  renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
-  rmSync(work, { recursive: true, force: true });
-  return true;
+  const missing = missingDependencies(root, dependencies);
+  if (missing.length > 0) {
+    throw new PluginManifestError('tree', `node_modules/ ships some of its dependencies but not ${missing.join(', ')}; ship all of them or none`);
+  }
 }
 
 /** Tree hygiene of a staged package before any npm run: regular files only, no Squawk copy. */

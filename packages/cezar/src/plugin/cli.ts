@@ -16,10 +16,11 @@ the reason: first the runners and features bundled with Squawk (source "bundled"
 installed plugins (source "installed", with their source, version and trust state), then the
 plugins in <config>/plugins/ (source "host"). --json prints the same report as JSON.
 
-install  fetches a plugin from a git URL (git+https://host/org/repo.git#ref), a local folder
-         (./dir), a local .tgz file or an npm package (@scope/name@range), checks it, shows its
-         digest and asks you to trust it (--yes trusts it without a question; without a terminal
-         --yes is required). No plugin code runs before you trust it. Restart \`hsq serve\` to load it.
+install  fetches a plugin from a remote git URL (git+https://host/org/repo.git#ref), a local
+         folder (./dir), a local .tgz file or a registry npm package (@scope/name@range), checks
+         it, shows its digest and asks you to trust it (--yes trusts it without a question; without
+         a terminal --yes is required). Runtime dependencies must ship in its node_modules/. No
+         plugin code runs before you trust it. Restart \`hsq serve\` to load it.
 update   fetches one installed plugin, or all, again from its recorded source and asks again
          when its files changed.
 remove   removes an installed plugin. A running Squawk keeps its files until it exits.`;

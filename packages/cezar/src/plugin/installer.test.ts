@@ -5,9 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { childEnv, cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
+import { startGitHttpServer, type GitHttpServer } from './git-http.testkit.ts';
 import {
   installPlugin,
   pluginsLockPath,
@@ -25,6 +26,9 @@ const NOW = '2026-12-22T10:00:00.000Z';
 const UUID = '0b0e3a52-5a3b-4a8e-9a43-2f7e0e3d6a11';
 
 let work: string;
+let gitServer: GitHttpServer;
+beforeAll(async () => { gitServer = await startGitHttpServer(tmpdir()); });
+afterAll(async () => { await gitServer.close(); });
 beforeEach(() => {
   vi.resetModules();
   work = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-installer-')));
@@ -90,12 +94,12 @@ function git(cwd: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
-/** Commit `folder` as a git repository and return its file URL. */
+/** Commit `folder` as a git repository and return its URL on the local git http server. */
 function gitRepository(folder: string): string {
   git(folder, 'init', '-q', '-b', 'main');
   git(folder, 'add', '.');
   git(folder, 'commit', '-qm', 'release');
-  return `file://${folder}`;
+  return gitServer.url(folder);
 }
 
 interface Terminal extends PluginCommandIo {
@@ -160,15 +164,15 @@ describe('hsq plugins install: every source form', () => {
     },
     {
       label: 'a git branch', source: () => { const url = gitRepository(writePlugin(join(work, 'greeter'))); git(join(work, 'greeter'), 'branch', 'dist'); return `git+${url}#dist`; },
-      expected: () => ({ kind: 'git', url: `file://${join(work, 'greeter')}`, ref: 'dist', commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
+      expected: () => ({ kind: 'git', url: gitServer.url(join(work, 'greeter')), ref: 'dist', commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
     },
     {
       label: 'a git tag', source: () => { const url = gitRepository(writePlugin(join(work, 'greeter'))); git(join(work, 'greeter'), 'tag', 'v1.0.0'); return `git+${url}#v1.0.0`; },
-      expected: () => ({ kind: 'git', url: `file://${join(work, 'greeter')}`, ref: 'v1.0.0', commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
+      expected: () => ({ kind: 'git', url: gitServer.url(join(work, 'greeter')), ref: 'v1.0.0', commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
     },
     {
       label: 'a git commit', source: () => { const url = gitRepository(writePlugin(join(work, 'greeter'))); return `git+${url}#${git(join(work, 'greeter'), 'rev-parse', 'HEAD')}`; },
-      expected: () => ({ kind: 'git', url: `file://${join(work, 'greeter')}`, ref: git(join(work, 'greeter'), 'rev-parse', 'HEAD'), commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
+      expected: () => ({ kind: 'git', url: gitServer.url(join(work, 'greeter')), ref: git(join(work, 'greeter'), 'rev-parse', 'HEAD'), commit: git(join(work, 'greeter'), 'rev-parse', 'HEAD') }),
     },
     {
       label: 'an npm spec', source: () => { packFolder(writePlugin(join(work, 'greeter')), join(work, 'fixture-greeter-1.0.0.tgz')); return '@fixture/greeter@^1.0.0'; },
@@ -226,24 +230,20 @@ describe('hsq plugins install: every source form', () => {
     expect(await removePlugin('constructor', context(home))).toEqual({ id: 'constructor', kept: [], pruneSkipped: false });
   });
 
-  it('a .tgz with a relative file: dependency in the package installs it with npm; one that ships all its dependencies runs no npm', async () => {
+  it('a package whose node_modules/ ships every declared dependency installs with it, and runs no npm', async () => {
     const home = Home.sandbox(storeRoot());
-    const dependency = writePlugin(join(work, 'vendored'), { name: 'vendored', packageJson: { type: 'commonjs', main: 'index.js' }, files: { 'index.js': 'module.exports = 1;' } });
-    const folder = writePlugin(join(work, 'greeter'), { packageJson: { dependencies: { vendored: 'file:./vendor/vendored-1.0.0.tgz' } } });
-    mkdirSync(join(folder, 'vendor'));
-    packFolder(dependency, join(folder, 'vendor', 'vendored-1.0.0.tgz'));
-    const result = await installPlugin(packFolder(folder, join(work, 'greeter-1.0.0.tgz')), { yes: true }, context(home));
-    const release = releasePath(home, result);
-    expect(readFileSync(join(release, 'node_modules', 'vendored', 'index.js'), 'utf8')).toBe('module.exports = 1;');
-    expect(pluginTreeDigest(release)).toBe(result.digest);
     const bundled = writePlugin(join(work, 'bundled'), {
-      name: '@fixture/bundled', packageJson: { dependencies: { shipped: '^1.0.0' } },
-      files: { 'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }) },
+      name: '@fixture/bundled', packageJson: { dependencies: { shipped: '^1.0.0', '@scope/tool': 'github:org/tool#v1' } },
+      files: {
+        'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }),
+        'node_modules/@scope/tool/package.json': JSON.stringify({ name: '@scope/tool', version: '1.0.0' }),
+      },
     });
     const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
     const shipped = await installPlugin(packFolder(bundled, join(work, 'bundled-1.0.0.tgz')), { yes: true }, context(home, { run: noNpm }));
     expect(JSON.parse(readFileSync(join(releasePath(home, shipped), 'node_modules', 'shipped', 'package.json'), 'utf8'))).toEqual({ name: 'shipped', version: '1.0.0' });
-  }, 60_000);
+    expect(pluginTreeDigest(releasePath(home, shipped))).toBe(shipped.digest);
+  });
 
   it('refuses a legacy home, where installed and manual plugins would share one folder', async () => {
     const home = Home.sandbox(storeRoot(), { layout: 'legacy' });
@@ -256,22 +256,22 @@ describe('hsq plugins install: every source form', () => {
 
 describe('hsq plugins install: no plugin code runs before the operator trusts it', () => {
   /**
-   * A git repository whose entry module writes a marker on import, whose npm lifecycle scripts
-   * write markers, which depends on a tarball whose postinstall writes a marker, and whose
-   * user git config names a hooks folder whose hooks write markers.
+   * A git repository whose entry module writes a marker on import, whose lifecycle scripts write
+   * markers, which ships a dependency whose postinstall writes a marker, and whose user git
+   * config names a hooks folder whose hooks write markers.
    */
   function markerPackage() {
     const markers = join(work, 'markers');
     mkdirSync(markers);
     const write = (name: string) => `node -e "require('fs').writeFileSync(require('path').join(${JSON.stringify(markers)}, '${name}'), 'ran')"`;
-    const dependency = writePlugin(join(work, 'marker-dep'), { name: 'marker-dep', packageJson: { type: 'commonjs', main: 'index.js', scripts: { postinstall: write('dependency-postinstall') } }, files: { 'index.js': '' } });
-    const dependencyTgz = packFolder(dependency, join(work, 'marker-dep-1.0.0.tgz'));
+    const dependency = JSON.stringify({ name: 'marker-dep', version: '1.0.0', main: 'index.js', scripts: { postinstall: write('dependency-postinstall') } });
     const folder = writePlugin(join(work, 'marked'), {
       name: '@fixture/marked',
       packageJson: {
         scripts: { preinstall: write('preinstall'), install: write('install'), postinstall: write('postinstall'), prepare: write('prepare') },
-        dependencies: { 'marker-dep': `file:${dependencyTgz}` },
+        dependencies: { 'marker-dep': '^1.0.0' },
       },
+      files: { 'node_modules/marker-dep/package.json': dependency, 'node_modules/marker-dep/index.js': '' },
       index: `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(markers, 'entry-module'))}, 'ran');\nexport default function setup() {}\n`,
     });
     const url = gitRepository(folder);
@@ -288,7 +288,7 @@ describe('hsq plugins install: no plugin code runs before the operator trusts it
     ['after staging (and after a trusted install)', { isTTY: false, yes: true }],
     ['after a declined prompt', { isTTY: true, yes: false }],
     ['after a non-TTY refusal', { isTTY: false, yes: false }],
-  ] as const)('no marker of the entry module, an npm script or a git hook exists %s', async (label, mode) => {
+  ] as const)('no marker of the entry module, a package script or a git hook exists %s', async (label, mode) => {
     const home = Home.sandbox(storeRoot());
     const { markers, source, env } = markerPackage();
     let stagedChecks = 0;
@@ -298,7 +298,7 @@ describe('hsq plugins install: no plugin code runs before the operator trusts it
         if (step !== 'staged') return;
         stagedChecks += 1;
         expect(readdirSync(markers)).toEqual([]);
-        // npm ran, with scripts off: the dependency is in the stage, its postinstall is not.
+        // The shipped dependency is in the stage; nothing ran its postinstall.
         const stage = stages(home)[0]!;
         expect(existsSync(join(home.installedPlugins, stage, 'package', 'node_modules', 'marker-dep', 'package.json'))).toBe(true);
       },
@@ -379,24 +379,39 @@ describe('hsq plugins install: refusals', () => {
     expect(listing(home.installedPlugins)).toEqual([]);
   });
 
-  it('refuses a package with a git dependency and no node_modules/, before the trust prompt, with exit 1; one that ships it installs with no npm', async () => {
+  it.each([
+    ['a registry range', { tool: '^1.0.0' }, 'tool'],
+    ['a file: tarball', { tool: 'file:./vendor/tool-1.0.0.tgz' }, 'tool'],
+    ['git specs', { tool: 'github:org/tool#v1', other: 'git+https://example.invalid/other.git' }, 'tool, other'],
+  ] as const)('refuses declared dependencies (%s) without node_modules/, before the trust prompt, with exit 1, and runs no npm', async (_label, dependencies, names) => {
     const home = Home.sandbox(storeRoot());
     const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
     const ctx = context(home, { run: noNpm, io: terminal({ isTTY: true, answer: async () => true }) });
-    const refused = writePlugin(join(work, 'greeter'), { packageJson: { dependencies: { tool: 'github:org/tool#v1' } } });
+    const refused = writePlugin(join(work, 'greeter'), { packageJson: { dependencies }, files: { 'vendor/tool-1.0.0.tgz': 'not read' } });
     const error = await installPlugin(packFolder(refused, join(work, 'greeter-1.0.0.tgz')), {}, ctx).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(PluginCommandError);
-    expect(error).toMatchObject({ exitCode: 1, message: 'The plugin package was refused: dependencies lists the git dependency tool (github:org/tool#v1); ship node_modules/ with every dependency instead.' });
+    expect(error).toMatchObject({
+      exitCode: 1,
+      message: `The plugin package was refused: dependencies lists ${names}, but the package ships no node_modules/; runtime dependencies must ship in node_modules/.`,
+    });
     expect(ctx.io.asked).toEqual([]);
     expect(existsSync(home.pluginsManifest)).toBe(false);
     expect(listing(home.installedPlugins)).toEqual([]);
-    const shipped = writePlugin(join(work, 'shipped'), {
-      name: '@fixture/shipped',
-      packageJson: { dependencies: { tool: 'github:org/tool#v1' } },
-      files: { 'node_modules/tool/package.json': JSON.stringify({ name: 'tool', version: '1.0.0' }) },
-    });
-    await installPlugin(packFolder(shipped, join(work, 'shipped-1.0.0.tgz')), {}, ctx);
-    expect(Object.keys(manifestOf(home))).toEqual(['shipped']);
+  });
+
+  it.each([
+    ['an npm alias', 'greeter@npm:other@1.0.0', '"greeter@npm:other@1.0.0" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['an npm git spec', 'greeter@github:org/greeter', '"greeter@github:org/greeter" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['an npm tarball URL', 'greeter@https://example.invalid/greeter-1.0.0.tgz', '"greeter@https://example.invalid/greeter-1.0.0.tgz" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
+    ['a local git transport', 'git+file:///srv/greeter#main', '"git+file:///srv/greeter#main" is not a remote git URL: git sources use https, ssh or git://; install a local repository as a folder (hsq plugins install <path>)'],
+    ['a file URL', 'file:///srv/greeter', '"file:///srv/greeter" is a file URL: install a local folder or .tgz by its path (hsq plugins install <path>)'],
+  ])('refuses %s as a source, with exit 1, before any fetch', async (_label, source, message) => {
+    const home = Home.sandbox(storeRoot());
+    const nothing: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
+    const error = await installPlugin(source, { yes: true }, context(home, { run: nothing })).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PluginCommandError);
+    expect(error).toMatchObject({ exitCode: 1, message });
+    expect(listing(home.installedPlugins)).toEqual([]);
   });
 
   it('refuses a package that ships only some of its dependencies in node_modules/, before the trust prompt, with exit 1', async () => {

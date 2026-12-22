@@ -15,8 +15,8 @@ import { runningSquawkVersion } from './loader.ts';
 import { defaultPluginId, PLUGIN_ID_PATTERN, PluginManifestError, readPluginManifest, type PluginManifest } from './manifest.ts';
 import { satisfiesRange } from './semver.ts';
 import {
+  assertBundledDependencies,
   assertStagedTree,
-  installRuntimeDependencies,
   parsePluginSource,
   PluginSourceError,
   requestForSource,
@@ -325,7 +325,6 @@ interface Candidate {
   readonly manifest: PluginManifest;
   readonly source: InstalledPluginSource;
   readonly digest: string;
-  readonly npmRan: boolean;
 }
 
 function squawkVersion(context: PluginCommandContext): string {
@@ -350,9 +349,9 @@ async function buildCandidate(context: PluginCommandContext, request: PluginSour
   assertStagedTree(root);
   const { manifest, packageJson } = readStagedManifest(root);
   assertEngineMatches(manifest, squawkVersion(context));
-  const npmRan = await installRuntimeDependencies(root, packageJson, options);
+  assertBundledDependencies(root, packageJson);
   const digest = pluginTreeDigest(root);
-  return { stage, root, manifest, source, digest, npmRan };
+  return { stage, root, manifest, source, digest };
 }
 
 /**
