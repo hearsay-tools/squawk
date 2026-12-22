@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ForgeRateLimitedError } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, type ForgePrOverview } from '@hearsay-tools/squawk/plugin';
 import { readGithubPrOverview, topAreas } from './github-pr-overview.ts';
 
 /** The size, reviews and threads of a merge card (spec 2026-12-22-decision-cards §1). */
@@ -42,9 +42,14 @@ function gh(answers: Answers) {
   });
 }
 
+async function settled({ size, reviews, threads }: ForgePrOverview) {
+  const failed = (error: Error) => ({ failed: error });
+  const [sizeRead, reviewsRead, threadsRead] = await Promise.all([size.catch(failed), reviews.catch(failed), threads.catch(failed)]);
+  return { size: sizeRead, reviews: reviewsRead, threads: threadsRead };
+}
 const overview = (answers: Answers) => {
   const run = gh(answers);
-  return { run, read: readGithubPrOverview(run, async () => REPOSITORY, 7) };
+  return { run, read: settled(readGithubPrOverview(run, async () => REPOSITORY, 7)) };
 };
 
 describe('GitHub pull request overview', () => {
@@ -54,24 +59,24 @@ describe('GitHub pull request overview', () => {
       threads: () => ({ totalCount: 3, resolved: [true, false, true], next: null }),
     });
     expect(await read).toEqual({
-      size: { available: true, files: 2, additions: 15, deletions: 4, areas: [{ path: 'packages/web', lines: 14 }, { path: 'top-level files', lines: 5 }] },
-      reviews: { available: true, approvedBy: ['ada', 'ghost'], changesRequestedBy: ['bo'] },
-      threads: { available: true, total: 3, read: 3, unresolved: 1 },
+      size: { files: 2, additions: 15, deletions: 4, areas: [{ path: 'packages/web', lines: 14 }, { path: 'top-level files', lines: 5 }] },
+      reviews: { approvedBy: ['ada', 'ghost'], changesRequestedBy: ['bo'] },
+      threads: { total: 3, read: 3, unresolved: 1 },
     });
   });
 
   it.each([['totals', 'size'], ['files', 'size'], ['reviews', 'reviews'], ['threads', 'threads']] as const)(
-    'a failed %s read makes only %s unavailable', async (failed, fact) => {
+    'a failed %s read fails only %s', async (failed, fact) => {
       const result = await overview({ fail: { [failed]: new Error('HTTP 502') } }).read;
-      expect(result[fact]).toEqual({ available: false, reason: expect.stringContaining('HTTP 502') });
+      expect(result[fact]).toMatchObject({ failed: { message: expect.stringContaining('HTTP 502') } });
       for (const other of (['size', 'reviews', 'threads'] as const).filter((name) => name !== fact)) {
-        expect(result[other].available).toBe(true);
+        expect(result[other]).not.toHaveProperty('failed');
       }
     });
 
   it('an unknown repository leaves the size', async () => {
-    const result = await readGithubPrOverview(gh({}), async () => { throw new Error('no repository'); }, 7);
-    expect(result).toMatchObject({ size: { available: true }, reviews: { available: false }, threads: { available: false } });
+    const result = await settled(readGithubPrOverview(gh({}), async () => { throw new Error('no repository'); }, 7));
+    expect(result).toMatchObject({ size: { files: 2 }, reviews: { failed: expect.any(Error) }, threads: { failed: expect.any(Error) } });
   });
 
   it('reads at most 300 files: totals stay from the pull request, areas name the limit', async () => {
@@ -93,14 +98,23 @@ describe('GitHub pull request overview', () => {
     const { run, read } = overview({
       threads: (page) => ({ totalCount: 412, resolved: Array.from({ length: 100 }, (_, index) => index >= page), next: `cursor-${page}` }),
     });
-    expect((await read).threads).toEqual({ available: true, total: 412, read: 300, unresolved: 6 });
+    expect((await read).threads).toEqual({ total: 412, read: 300, unresolved: 6 });
     const pages = run.mock.calls.map(([args]) => args.join(' ')).filter((text) => text.includes('reviewThreads'));
     expect(pages).toHaveLength(3);
     expect(pages[2]).toContain('cursor-2');
   });
 
-  it('a rate limit stops the whole read', async () => {
-    await expect(overview({ fail: { reviews: new ForgeRateLimitedError('GitHub rate limit') } }).read).rejects.toBeInstanceOf(ForgeRateLimitedError);
+  it('a slow page of threads holds back neither the size nor the reviews', async () => {
+    const answer = gh({});
+    const run = (args: string[]) => (readOf(args) === 'threads' ? new Promise<string>(() => {}) : answer(args));
+    const { size, reviews } = readGithubPrOverview(run, async () => REPOSITORY, 7);
+    expect(await size).toMatchObject({ files: 2 });
+    expect(await reviews).toEqual({ approvedBy: [], changesRequestedBy: [] });
+  });
+
+  it('a rate limit stays a rate limit', async () => {
+    const { reviews } = await overview({ fail: { reviews: new ForgeRateLimitedError('GitHub rate limit') } }).read;
+    expect(reviews).toEqual({ failed: expect.any(ForgeRateLimitedError) });
   });
 
   it('names an area by its first two folder levels and keeps the five largest, ties by name', () => {

@@ -92,28 +92,28 @@ async function readThreads(run: PrOverviewRunner, repository: Repository, number
   return threads;
 }
 
-/** A read that failed says so in its own place. A rate limit stops every read, so it is thrown. */
-async function fact<T extends object>(read: Promise<T>): Promise<(T & { available: true }) | { available: false; reason: string }> {
+/** Says a failure in words for the card. A rate limit stays what it is. */
+async function explained<T>(read: Promise<T>): Promise<T> {
   try {
-    return { ...await read, available: true };
+    return await read;
   } catch (error) {
     if (error instanceof ForgeRateLimitedError) throw error;
-    return { available: false, reason: error instanceof z.ZodError || error instanceof SyntaxError ? 'GitHub returned data in an unknown form.' : ghUnavailableReason(error) };
+    const unknownForm = error instanceof z.ZodError || error instanceof SyntaxError;
+    throw new Error(unknownForm ? 'GitHub returned data in an unknown form.' : ghUnavailableReason(error), { cause: error });
   }
 }
 
 /** Size, reviews and review threads of a pull request, each read alone. */
-export async function readGithubPrOverview(run: PrOverviewRunner, resolveRepository: () => Promise<Repository>, number: number): Promise<ForgePrOverview> {
+export function readGithubPrOverview(run: PrOverviewRunner, resolveRepository: () => Promise<Repository>, number: number): ForgePrOverview {
   const repository = resolveRepository();
-  const [size, reviews, threads] = await Promise.all([
-    fact(readSize(run, number)),
-    fact(repository.then((repo) => readReviews(run, repo, number))),
-    fact(repository.then((repo) => readThreads(run, repo, number))),
-  ]);
-  return { size, reviews, threads };
+  return {
+    size: explained(readSize(run, number)),
+    reviews: explained(repository.then((repo) => readReviews(run, repo, number))),
+    threads: explained(repository.then((repo) => readThreads(run, repo, number))),
+  };
 }
 
-export async function fetchGithubPrOverview(repoRoot: string, number: number): Promise<ForgePrOverview> {
+export function fetchGithubPrOverview(repoRoot: string, number: number): ForgePrOverview {
   if (isGithubDryRun()) return mockGithubPrOverview();
   const context = githubContext(repoRoot);
   return readGithubPrOverview(
@@ -129,8 +129,8 @@ export async function fetchGithubPrOverview(repoRoot: string, number: number): P
 
 function mockGithubPrOverview(): ForgePrOverview {
   return {
-    size: { available: true, files: 4, additions: 15, deletions: 4, areas: [{ path: 'src', lines: 19 }] },
-    reviews: { available: true, approvedBy: ['octocat'], changesRequestedBy: [] },
-    threads: { available: true, total: 2, read: 2, unresolved: 0 },
+    size: Promise.resolve({ files: 4, additions: 15, deletions: 4, areas: [{ path: 'src', lines: 19 }] }),
+    reviews: Promise.resolve({ approvedBy: ['octocat'], changesRequestedBy: [] }),
+    threads: Promise.resolve({ total: 2, read: 2, unresolved: 0 }),
   };
 }

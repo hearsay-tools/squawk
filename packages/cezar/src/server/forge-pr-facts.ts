@@ -5,7 +5,7 @@
  */
 import type { GithubPrFacts, GithubPrFactsResponse } from '@open-mercato/cezar-contract/github';
 import type { ForgeCheck } from '../core/forge-pr-wait.ts';
-import { ForgeRateLimitedError, type ForgePrOverview } from '../core/forge-registry.ts';
+import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import type { ProjectForge } from './project-forge.ts';
 
 export type ForgePrFactsRead =
@@ -63,10 +63,6 @@ class FactReads {
   }
 }
 
-function overviewFacts(overview: ForgePrOverview | Unread): Pick<GithubPrFacts, 'size' | 'reviews' | 'threads'> {
-  return 'size' in overview ? overview : { size: overview, reviews: overview, threads: overview };
-}
-
 /** Reads the facts live. Throws only a `ForgeRateLimitedError`. */
 export async function readForgePrFacts(
   { forge, remote, client }: ProjectForge,
@@ -83,13 +79,18 @@ export async function readForgePrFacts(
         prUrl: forge.pullRequestUrl(identity), repository: `${remote.owner}/${remote.repo}`, prNumber: number, headSha: read.sha,
       }, signal)).checks))
     : read));
-  const overview = client.prOverview && reads.read(() => client.prOverview!(number));
+  const overview = client.prOverview?.(number);
+  const part = <T extends object>(read: Promise<T> | undefined) =>
+    read && reads.read(async () => ({ ...await read, available: true as const }));
 
-  const [headFact, checksRead, overviewRead] = await Promise.all([head, checks, overview]);
+  const [headFact, checksRead, size, reviews, threads] = await Promise.all(
+    [head, checks, part(overview?.size), part(overview?.reviews), part(overview?.threads)]);
   return {
     number,
     head: headFact,
     ...(checksRead ? { checks: checksRead } : {}),
-    ...(overviewRead ? overviewFacts(overviewRead) : {}),
+    ...(size ? { size } : {}),
+    ...(reviews ? { reviews } : {}),
+    ...(threads ? { threads } : {}),
   };
 }

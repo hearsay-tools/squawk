@@ -45,7 +45,7 @@ describe('forge routes degrade ForgeRateLimitedError quietly instead of returnin
         refStatus: rateLimited,
         prMergeState: rateLimited,
         prDiff: rateLimited,
-        prOverview: rateLimited,
+        prOverview: () => ({ size: rateLimited(), reviews: rateLimited(), threads: rateLimited() }),
       }),
     };
     app = createApp({

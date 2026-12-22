@@ -104,9 +104,10 @@ Live facts, read when the card draws through the forge cache, never sent by the 
 
 A forge without these reads shows the brief and the checks only.
 
-- `GET /github/prs/:number/facts` answers all facts. Each fact is read alone and says itself when it
-  is not available. Size, reviews and threads come from one optional forge client member,
-  `prOverview`; checks from `readChecks`; the head from `readPullRequest`.
+- `GET /github/prs/:number/facts` answers all facts. Each fact is read alone, has its own time limit
+  of 20 seconds and says itself when it is not available. Size, reviews and threads come from one
+  optional forge client member, `prOverview`, which starts one read for each; checks from
+  `readChecks`; the head from `readPullRequest`.
 - **Needs you row:** a `merge_pr` row has **Review**, which opens the card, when the brief has a
   `decide` line or the card has no brief. It has **Merge**, one click, when the brief has no
   `decide` line and the card still names its original pull request. The row says "Nothing to decide"

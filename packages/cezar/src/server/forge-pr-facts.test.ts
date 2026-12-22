@@ -14,17 +14,23 @@ import { readForgePrFacts } from './forge-pr-facts.ts';
 /** The live facts of a merge card (spec 2026-12-22-decision-cards §1): each is read alone. */
 
 const HEAD = 'a'.repeat(40);
-const OVERVIEW: ForgePrOverview = {
+const OVERVIEW = {
   size: { available: true, files: 2, additions: 3, deletions: 1, areas: [{ path: 'src', lines: 4 }] },
   reviews: { available: true, approvedBy: ['ada'], changesRequestedBy: [] },
   threads: { available: true, total: 1, read: 1, unresolved: 1 },
-};
+} as const;
+const overview = (patch: Partial<ForgePrOverview> = {}): ForgePrOverview => ({
+  size: Promise.resolve({ files: 2, additions: 3, deletions: 1, areas: [{ path: 'src', lines: 4 }] }),
+  reviews: Promise.resolve({ approvedBy: ['ada'], changesRequestedBy: [] }),
+  threads: Promise.resolve({ total: 1, read: 1, unresolved: 1 }),
+  ...patch,
+});
 const check = (name: string, bucket: ForgeCheck['bucket'], required?: boolean): ForgeCheck =>
   ({ name, bucket, state: bucket, link: `https://ci.example.com/${name}`, ...(required === undefined ? {} : { required }) });
 
-function setup(patch: { readChecks?: ForgeDefinition['readChecks'] | null; prOverview?: (() => Promise<ForgePrOverview>) | null } = {}) {
+function setup(patch: { readChecks?: ForgeDefinition['readChecks'] | null; prOverview?: (() => ForgePrOverview) | null } = {}) {
   const observed: ForgeChecksObservation = { headSha: HEAD, checks: [check('ci', 'pass', true)] };
-  const prOverview = patch.prOverview === undefined ? vi.fn(async () => OVERVIEW) : patch.prOverview;
+  const prOverview = patch.prOverview === undefined ? vi.fn(() => overview()) : patch.prOverview;
   const readChecks = patch.readChecks === undefined ? vi.fn(async () => observed) : patch.readChecks;
   const forge = fakeForge({ client: prOverview ? { prOverview } : {} });
   forge.pulls.set(7, { number: 7, state: 'open', headSha: HEAD.toUpperCase(), headRef: 'cez/a', baseRef: 'main' });
@@ -66,10 +72,12 @@ describe('readForgePrFacts', () => {
     expect(readChecks).not.toHaveBeenCalled();
   });
 
-  it('a failed overview leaves head and checks', async () => {
-    const facts = await readForgePrFacts(setup({ prOverview: async () => { throw new Error('boom'); } }).projectForge, 7);
-    const unread = { available: false, reason: 'boom' };
-    expect(facts).toMatchObject({ head: { available: true }, checks: { available: true }, size: unread, reviews: unread, threads: unread });
+  it.each(['size', 'reviews', 'threads'] as const)('a failed or endless %s read ends alone', async (fact) => {
+    const whole = { number: 7, head: { available: true, sha: HEAD }, ...OVERVIEW };
+    const failed = setup({ prOverview: () => overview({ [fact]: Promise.reject(new Error('boom')) }) });
+    expect(await readForgePrFacts(failed.projectForge, 7)).toMatchObject({ ...whole, [fact]: { available: false, reason: 'boom' } });
+    const endless = setup({ prOverview: () => overview({ [fact]: new Promise(() => {}) }) });
+    expect(await readForgePrFacts(endless.projectForge, 7, 20)).toMatchObject({ ...whole, [fact]: { available: false, reason: 'The read took too long.' } });
   });
 
   it('a read that never answers ends alone', async () => {
@@ -86,7 +94,7 @@ describe('readForgePrFacts', () => {
     let stopped = false;
     const { projectForge } = setup({
       readChecks: (_pr, signal) => new Promise(() => { signal.addEventListener('abort', () => { stopped = true; }); }),
-      prOverview: async () => { await new Promise((resolve) => setImmediate(resolve)); throw new ForgeRateLimitedError('slow down'); },
+      prOverview: () => overview({ reviews: new Promise((_resolve, reject) => { setImmediate(() => reject(new ForgeRateLimitedError('slow down'))); }) }),
     });
     await expect(readForgePrFacts(projectForge, 7)).rejects.toBeInstanceOf(ForgeRateLimitedError);
     expect(stopped).toBe(true);
