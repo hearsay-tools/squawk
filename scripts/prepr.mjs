@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { PR_REPO, readOpenPullRequest } from './branch-pr.mjs';
-import { directImporters } from './direct-importers.mjs';
+import { directImporters, nearConsumers } from './direct-importers.mjs';
 import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
 
@@ -22,8 +22,10 @@ const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scri
 const { SECTION_LIMIT, LABEL_LIMIT, LABEL, countTestLines, requirement, budgetSection } = require('../.github/scripts/test-budget.cjs');
 
 export const SQUEAL_WAIT_MS = 120_000;
-/** Max pending direct test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
+/** Max pending direct or near-consumer test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
 export const DIRECT_WAIT_CHUNK = 16;
+/** Max pending near-consumer test files listed in the copyable `squeal status --wait 60000` command (hearsay-tools/squawk#5711). */
+export const PENDING_CONSUMER_COMMAND_CAP = 10;
 
 /**
  * Tests that scan the repository by path, not by import, so no changed file reaches them directly
@@ -41,11 +43,12 @@ const isExitFailure = (exitCode, status, checkLint) => exitCode === 1 && (checkL
 
 /**
  * Judge one `squeal status --wait <ms> <paths> --json` result (exit code and parsed stdout). A
- * file with no result is missing when `isDirect` holds for it, and pending otherwise. An unmatched
- * path that `isDeleted` names (deleted, or the old side of a rename) is `deleted`, not unmatched:
- * no test can read a file that is gone (hearsay-tools/squawk#5276).
+ * file with no result is missing when `isDirect` holds for it, a pending near-consumer when
+ * `isConsumer` holds for it, and pending transitive otherwise. An unmatched path that `isDeleted`
+ * names (deleted, or the old side of a rename) is `deleted`, not unmatched: no test can read a
+ * file that is gone (hearsay-tools/squawk#5276).
  */
-export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false, checkLint = true) {
+export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpected = false, isDirect = () => true, isDeleted = () => false, checkLint = true, isConsumer = () => false) {
   const selection = status?.selection ?? {};
   // Browser specs are CI's: Squeal runs them only on request.
   const files = (selection.testFiles ?? []).filter(f => !f.path.endsWith('.e2e.ts'));
@@ -56,15 +59,17 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   const failed = files.filter(isFailedFile).map(f => f.path);
   const notCurrent = files.filter(f => f.state !== 'current');
   const missing = [...discoveryMissing(selection), ...notCurrent.filter(f => isDirect(f.path)).map(f => f.path)];
-  const pending = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
+  const nonDirect = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
+  const pendingConsumers = nonDirect.filter(f => isConsumer(f.path));
+  const pending = nonDirect.filter(f => !isConsumer(f.path));
   const lint = checkLint ? lintOf(status, lintExpected) : { failing: 0, unfinished: 0, ignored: true };
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
   if (isExitFailure(exitCode, status, checkLint) || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
-    return { state: 'fail', failed, missing, pending, unmatched, deleted, lint };
+    return { state: 'fail', failed, missing, pending, pendingConsumers, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
   const state = missing.length || unmatched.length ? 'incomplete' : 'pass';
-  return { state, failed: [], missing, pending, unmatched, deleted, lint, count: files.length - pending.length };
+  return { state, failed: [], missing, pending, pendingConsumers, unmatched, deleted, lint, count: files.length - nonDirect.length };
 }
 
 /** Test discovery with no result yet: before Squeal lists the revision's test files, current cached files are not the whole selection. */
@@ -175,6 +180,7 @@ export const realIo = {
   ...gitIo(),
   nodeTests: paths => nodeTestReaders(paths, process.cwd()),
   directImporters: (testFiles, changed) => directImporters(process.cwd(), testFiles, changed),
+  nearConsumers: (testFiles, changed) => nearConsumers(process.cwd(), testFiles, changed),
   readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
   now: () => Date.now(),
@@ -247,11 +253,21 @@ async function waitDirectBatches(batches, deadline, ignore, io, checkLint = true
   return {};
 }
 
+function classifySelection(status, paths, ignore, io) {
+  const selected = (status.selection?.testFiles ?? []).filter(f => !ignore(f.path));
+  const selectedPaths = selected.map(f => f.path);
+  const direct = new Set(io.directImporters(selectedPaths, paths));
+  const nonDirectPaths = selectedPaths.filter(p => !direct.has(p));
+  const consumers = new Set(io.nearConsumers ? io.nearConsumers(nonDirectPaths, paths) : []);
+  return { selected, direct, consumers };
+}
+
 /**
  * Squeal's verdict on the changed paths within `waitMs`. It waits on pending edited test files
- * first, then remaining direct importers in chunks of `DIRECT_WAIT_CHUNK`, then the whole
- * selection with the time left. `deleted` names the changed paths git reports as deleted: they go
- * to Squeal too, so the tests that read them stay selected, but they are never unmatched.
+ * first, then remaining direct importers, then near-consumer tests in chunks of `DIRECT_WAIT_CHUNK`,
+ * then the whole selection with the time left. `deleted` names the changed paths git reports as
+ * deleted: they go to Squeal too, so the tests that read them stay selected, but they are never
+ * unmatched.
  */
 export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true } = {}) {
   const lintExpected = checkLint && paths.some(p => LINTED.test(p));
@@ -261,25 +277,26 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   const first = await squealStatus(paths, 0, io, waitMs + KILL_GRACE_MS);
   if (first.stop) return first.stop;
   // A daemon that is starting or handing over still gets the wait: Squeal's wait holds through a handoff.
-  const directOf = status => {
-    const selected = (status.selection?.testFiles ?? []).filter(f => !ignore(f.path));
-    return { selected, direct: new Set(io.directImporters(selected.map(f => f.path), paths)) };
-  };
-  const early = directOf(first.status);
+  const early = classifySelection(first.status, paths, ignore, io);
   const changed = new Set(paths);
   const pending = early.selected.filter(f => f.state !== 'current');
   const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
   const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
-  const promoted = await waitDirectBatches([...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK), ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK)], deadline, ignore, io, checkLint);
+  const consumerWaiting = pending.filter(f => early.consumers.has(f.path)).map(f => f.path);
+  const promoted = await waitDirectBatches([
+    ...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK),
+    ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK),
+    ...chunksOf(consumerWaiting, DIRECT_WAIT_CHUNK),
+  ], deadline, ignore, io, checkLint);
   if (promoted.stop) return promoted.stop;
   const remaining = Math.max(0, deadline - io.now());
   const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + KILL_GRACE_MS);
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
-  // The first snapshot may come before discovery lists every test file: the final selection decides what is direct.
-  const { direct } = directOf(last.status);
+  // The first snapshot may come before discovery lists every test file: the final selection decides what is direct or near-consumer.
+  const { direct, consumers } = classifySelection(last.status, paths, ignore, io);
   const gone = new Set(deleted);
-  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint);
+  const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint, p => consumers.has(p));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
   return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
 }
@@ -354,14 +371,14 @@ export function squealLines(squeal, waitMs) {
 const loadText = ({ load, cpus } = {}) => `load ${Number.isFinite(load) ? load.toFixed(1) : 'unknown'} on ${cpus ?? 'unknown'} cores`;
 
 const noteLines = squeal => [
+  ...(squeal.pendingConsumers?.length ? [{ ok: true, text: pendingConsumerLine(squeal.pendingConsumers, squeal.load) }] : []),
   ...(squeal.pending?.length ? [{ ok: true, text: pendingLine(squeal.pending, squeal.load) }] : []),
   ...(squeal.deleted?.length ? [{ ok: true, text: `- note: ${squeal.deleted.length} deleted path(s) select no test file and are not judged: ${names(squeal.deleted)}` }] : []),
 ];
 
 const CPU_WAIT = /^queued, waiting for CPU/;
 
-/** The non-failing line for transitively affected test files with no result, counted by Squeal's cause. */
-export function pendingLine(pending, { load, cpus } = {}) {
+function causeSummary(pending, { load, cpus } = {}) {
   const causes = new Map();
   for (const { reason } of pending) {
     const cause = CPU_WAIT.test(reason ?? '')
@@ -369,8 +386,19 @@ export function pendingLine(pending, { load, cpus } = {}) {
       : (reason ?? 'no cause given').split(':')[0];
     causes.set(cause, (causes.get(cause) ?? 0) + 1);
   }
-  const counted = [...causes].map(([cause, n]) => `${n} ${cause}`).join('; ');
-  return `- pending: ${pending.length} transitively affected test file(s) have no result (${counted}); CI decides. \`squeal status --full\` gives each cause.`;
+  return [...causes].map(([cause, n]) => `${n} ${cause}`).join('; ');
+}
+
+/** The non-failing line for pending near-consumer test files, naming files and a copyable Squeal wait command. */
+export function pendingConsumerLine(pendingConsumers, load = {}) {
+  const paths = pendingConsumers.map(p => p.path);
+  const command = `squeal status --wait 60000 ${paths.slice(0, PENDING_CONSUMER_COMMAND_CAP).map(shellWord).join(' ')}`;
+  return `- pending consumers: ${pendingConsumers.length} near-consumer test file(s) have no result (${causeSummary(pendingConsumers, load)}): ${names(paths)}. Check them: \`${command}\``;
+}
+
+/** The non-failing line for transitively affected test files with no result, counted by Squeal's cause. */
+export function pendingLine(pending, load = {}) {
+  return `- pending: ${pending.length} transitively affected test file(s) have no result (${causeSummary(pending, load)}); CI decides. \`squeal status --full\` gives each cause.`;
 }
 
 const names = list => [...list.slice(0, 10), ...(list.length > 10 ? [`and ${list.length - 10} more`] : [])].join(', ');

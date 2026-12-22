@@ -199,12 +199,16 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
 2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. With a Squeal daemon running, `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. Without a daemon it fails: run `squeal start` and record the phase again. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop, wait for settlement, collect and destroy a shared-workspace reviewer before editing ([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)). Passing both `--static` and a daemon-backed `--tests-only` on the same head SHA satisfies the local gate.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
-  files and the test files that import or name a changed file directly, then for the rest of
-  Squeal's selection. It has two outcomes for a test file with no result when the wait ends: an
-  edited or direct test file fails the gate, and the report names it and the command that gets
-  its result; any other selected test file is a `pending` line that gives the count, the host
-  load and Squeal's causes, does not fail the gate, and leaves the file to CI
-  (hearsay-tools/squawk#3940).
+  files and the test files that import or name a changed file directly, then promotes pending
+  near-consumer test files (symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers, and
+  companion tests of direct consumer modules) in chunks within the remaining bound, then waits for
+  the rest of Squeal's selection. It has three outcomes for a test file with no result when the
+  wait ends: an edited or direct test file fails the gate, and the report names it and the command
+  that gets its result; a pending near-consumer test file does not fail the gate, and a
+  `pending consumers` line names up to 10 files with their causes and a copyable
+  `squeal status --wait 60000` command (hearsay-tools/squawk#5711); any other selected test file is
+  a `pending` line that gives the count, the host load and Squeal's causes, does not fail the gate,
+  and leaves the file to CI (hearsay-tools/squawk#3940).
 - A changed path that selects no test file fails the gate, unless git reports it as deleted
   against the merge base (a deletion, or the old side of a rename): no test can read it. An
   untracked file at that path (for example after `git rm --cached`) is judged as a changed file. Such a path still

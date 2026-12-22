@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -96,13 +96,14 @@ const ok = out => ({ code: 0, out, err: '' });
 const live = (testFiles, lint) => JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles }, lint });
 const doneLint = { failing: 0, pending: 0, stale: 0, unknown: 0 };
 
-function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, readFiles = {}, deleted = '', untracked = '' } = {}) {
+function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, consumers = () => [], readFiles = {}, deleted = '', untracked = '' } = {}) {
   const calls = [];
   const bounds = [];
   return {
     calls,
     bounds,
     directImporters: direct,
+    nearConsumers: consumers,
     load: () => ({ load: 31.5, cpus: 24 }),
     now: () => 0,
     run: async (cmd, args, options) => {
@@ -437,6 +438,109 @@ test('a direct reader that discovery lists only after the first snapshot still f
 
 test('the pending line counts unknown load as unknown', () => {
   assert.match(pendingLine([cpuQueued('a.test.ts')]), /1 queued waiting for CPU at load unknown on unknown CPUs/);
+});
+
+// hearsay-tools/squawk#5711: promote near-consumer tests inside the 120 s wait and surface any still pending.
+test('squealChecks promotes near-consumer tests after direct importers and catches a failing consumer test', async () => {
+  let now = 0;
+  const pending = [cpuQueued('src/edited.test.ts'), cpuQueued('src/direct.test.ts'), cpuQueued('src/consumer.test.tsx'), cpuQueued('src/far.test.ts')];
+  const io = fakeIo({
+    direct: () => ['src/edited.test.ts', 'src/direct.test.ts'],
+    consumers: () => ['src/consumer.test.tsx'],
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) now += 10_000;
+        if (args.includes('src/consumer.test.tsx') && args.includes('--wait')) {
+          return { code: 1, out: live([file('src/consumer.test.tsx', 'current', 'fail')], doneLint), err: '' };
+        }
+        if (args.includes('--wait')) {
+          return ok(live([file('src/edited.test.ts', 'current', 'pass'), file('src/direct.test.ts', 'current', 'pass')], doneLint));
+        }
+        if (now > 0) {
+          return { code: 1, out: live([file('src/edited.test.ts', 'current', 'pass'), file('src/direct.test.ts', 'current', 'pass'), file('src/consumer.test.tsx', 'current', 'fail'), cpuQueued('src/far.test.ts')], doneLint), err: '' };
+        }
+        return { code: 3, out: live(pending, doneLint), err: '' };
+      },
+    },
+  });
+  io.now = () => now;
+  const verdict = await squealChecks(['src/a.ts', 'src/edited.test.ts'], 120_000, io);
+  assert.deepEqual(io.calls.filter(c => c[1] === 'status').map(c => c.slice(1).join(' ')), [
+    'status --json src/a.ts src/edited.test.ts',
+    'status --wait 120000 --json src/edited.test.ts',
+    'status --wait 110000 --json src/direct.test.ts',
+    'status --wait 100000 --json src/consumer.test.tsx',
+    'status --json src/a.ts src/edited.test.ts',
+  ]);
+  assert.deepEqual([verdict.state, verdict.failed, verdict.missing], ['fail', ['src/consumer.test.tsx'], []]);
+
+  // A failing direct batch stops before promoting near-consumer batches.
+  let directNow = 0;
+  const directFails = fakeIo({
+    direct: () => ['src/direct.test.ts'],
+    consumers: () => ['src/consumer.test.tsx'],
+    responses: {
+      squeal: args => {
+        if (args.includes('--wait')) {
+          directNow += 5000;
+          return { code: 1, out: live([file('src/direct.test.ts', 'current', 'fail')], doneLint), err: '' };
+        }
+        return directNow > 0
+          ? { code: 1, out: live([file('src/direct.test.ts', 'current', 'fail'), cpuQueued('src/consumer.test.tsx')], doneLint), err: '' }
+          : { code: 3, out: live([cpuQueued('src/direct.test.ts'), cpuQueued('src/consumer.test.tsx')], doneLint), err: '' };
+      },
+    },
+  });
+  directFails.now = () => directNow;
+  await squealChecks(['src/a.ts'], 120_000, directFails);
+  assert.equal(directFails.calls.some(c => c.includes('src/consumer.test.tsx')), false);
+});
+
+test('pending near-consumer tests keep prepr passing while surfacing files and a copyable squeal wait command', async () => {
+  const io = fakeIo({
+    direct: () => ['src/direct.test.ts'],
+    consumers: files => files.filter(f => f.includes('consumer')),
+    responses: {
+      squeal: {
+        code: 3,
+        out: live([
+          file('src/direct.test.ts', 'current', 'pass'),
+          cpuQueued('src/consumer-a.test.tsx'),
+          cpuQueued('src/consumer b.test.tsx'),
+          cpuQueued('src/far.test.ts'),
+        ], doneLint),
+        err: '',
+      },
+    },
+  });
+  const r = await prepr({ io, waitMs: 120_000, mode: 'tests' });
+  assert.equal(r.failed, false, r.report);
+  assert.match(r.report, /- pass: Squeal: 1 affected test file\(s\) current and passing/);
+  assert.match(r.report, /- pending consumers: 2 near-consumer test file\(s\) have no result \(2 queued waiting for CPU at load 31\.5 on 24 CPUs\): src\/consumer-a\.test\.tsx, src\/consumer b\.test\.tsx\. Check them: `squeal status --wait 60000 src\/consumer-a\.test\.tsx 'src\/consumer b\.test\.tsx'`/);
+  assert.match(r.report, /- pending: 1 transitively affected test file\(s\) have no result \(1 queued waiting for CPU at load 31\.5 on 24 CPUs\); CI decides\./);
+});
+
+test('pendingConsumerLine caps the listed names and copyable command at PENDING_CONSUMER_COMMAND_CAP', () => {
+  assert.equal(PENDING_CONSUMER_COMMAND_CAP, 10);
+  const many = Array.from({ length: 12 }, (_, i) => cpuQueued(`src/c-${String(i).padStart(2, '0')}.test.ts`));
+  const line = pendingConsumerLine(many, { load: 12.4, cpus: 8 });
+  assert.match(line, /12 near-consumer test file\(s\).*src\/c-09\.test\.ts, and 2 more\./);
+  assert.match(line, /`squeal status --wait 60000 src\/c-00\.test\.ts .* src\/c-09\.test\.ts`$/);
+  assert.doesNotMatch(line, /c-10\.test\.ts/);
+});
+
+test('a near-consumer test discovered only after the first snapshot is still surfaced as a pending consumer', async () => {
+  const unlisted = JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles: [], result: 'none', reason: 'unlisted' }, lint: doneLint });
+  const io = fakeIo({
+    direct: files => files.filter(f => f === 'src/direct.test.ts'),
+    consumers: files => files.filter(f => f === 'src/consumer.test.tsx'),
+    responses: {
+      'squeal status --json': ok(unlisted),
+      'squeal status --wait': { code: 3, out: live([file('src/direct.test.ts', 'current', 'pass'), cpuQueued('src/consumer.test.tsx'), cpuQueued('src/far.test.ts')], doneLint), err: '' },
+    },
+  });
+  const r = await squealChecks(['src/a.ts'], 120_000, io);
+  assert.deepEqual([r.state, r.pendingConsumers.map(p => p.path), r.pending.map(p => p.path)], ['pass', ['src/consumer.test.tsx'], ['src/far.test.ts']]);
 });
 
 test('the no-daemon focused tests stop at a 10-minute bound and fail as incomplete', async () => {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { directImporters, literalCandidates, stringLiterals } from './direct-importers.mjs';
+import { directImporters, literalCandidates, nearConsumers, stringLiterals } from './direct-importers.mjs';
 
 function tree(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'direct-importers-'));
@@ -105,4 +105,66 @@ test('a test importing via workspace aliases is direct when the target file chan
     directImporters(root, ['packages/web/src/app.test.tsx', 'packages/web/src/api.test.tsx'], ['packages/api-client/src/index.ts']),
     ['packages/web/src/api.test.tsx'],
   );
+});
+
+test('nearConsumers matches symbol-matched barrel re-exports and skips unrelated symbols, comments and barrel cycles', t => {
+  const root = tree(t, {
+    'src/changed.ts': 'export const alpha = 1;\nexport function beta() {}\nexport default class Def {}\n',
+    'src/star-changed.ts': 'export const gamma = 2;\n',
+    'src/ns-changed.ts': 'export const delta = 3;\n',
+    'src/other.ts': 'export const unrelated = 9;\n',
+    'src/mid-barrel.ts': "export { alpha, beta as renamedBeta, default as ChangedDef } from './changed';\nexport * from './star-changed';\nexport * as ns from './ns-changed';\nexport { unrelated } from './other';\nexport * from './cycle-a';\n",
+    'src/top-barrel.ts': "export { alpha } from './mid-barrel';\n",
+    'src/cycle-a.ts': "export * from './cycle-b';\n",
+    'src/cycle-b.ts': "export * from './cycle-a';\n",
+    'src/named.test.ts': "import { renamedBeta } from './mid-barrel';\n",
+    'src/star.test.ts': "import { gamma } from './mid-barrel';\n",
+    'src/ns.test.ts': "import { ns } from './mid-barrel';\n",
+    'src/two-hop.test.ts': "import { alpha } from './top-barrel';\n",
+    'src/wildcard.test.ts': "import * as m from './mid-barrel';\n",
+    'src/unrelated.test.ts': "// import { alpha } from './mid-barrel';\nimport { unrelated } from './mid-barrel';\n",
+  });
+  const candidates = ['src/named.test.ts', 'src/star.test.ts', 'src/ns.test.ts', 'src/two-hop.test.ts', 'src/wildcard.test.ts', 'src/unrelated.test.ts'];
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/changed.ts', 'src/star-changed.ts', 'src/ns-changed.ts']),
+    ['src/named.test.ts', 'src/star.test.ts', 'src/ns.test.ts', 'src/two-hop.test.ts', 'src/wildcard.test.ts'],
+  );
+});
+
+test('nearConsumers matches star barrels pointing at deleted changed files conservatively', t => {
+  const root = tree(t, {
+    'src/barrel.ts': "export * from './deleted';\n",
+    'src/uses.test.ts': "import { anything } from './barrel';\n",
+    'src/unmatched.test.ts': "import { x } from './other';\n",
+  });
+  assert.deepEqual(nearConsumers(root, ['src/uses.test.ts', 'src/unmatched.test.ts'], ['src/deleted.ts']), ['src/uses.test.ts']);
+});
+
+test('nearConsumers matches 1-hop testkits and companion tests of consumer modules, excluding distant 2-hop tests', t => {
+  const root = tree(t, {
+    'src/changed.ts': 'export const fetchModels = () => [];\n',
+    'src/barrel.ts': "export { fetchModels } from './changed';\n",
+    'src/boot.testkit.ts': "import { fetchModels } from './changed';\nexport const boot = fetchModels;\n",
+    'src/barrel.testkit.ts': "import { fetchModels } from './barrel';\nexport const helper = fetchModels;\n",
+    'src/panel.tsx': "import { fetchModels } from './barrel';\nexport const Panel = () => fetchModels();\n",
+    'src/side-effect.test.ts': "import './boot.testkit.ts';\n",
+    'src/via-barrel-kit.test.ts': "import { helper } from './barrel.testkit';\n",
+    'src/panel.test.tsx': "import { Panel } from './panel';\n",
+    'src/panel.extra.test.tsx': "import { Panel } from './panel';\n",
+    'src/distant.test.tsx': "import { Panel } from './panel';\n",
+  });
+  const candidates = [
+    'src/side-effect.test.ts',
+    'src/via-barrel-kit.test.ts',
+    'src/panel.test.tsx',
+    'src/panel.extra.test.tsx',
+    'src/distant.test.tsx',
+    'src/missing.test.ts',
+  ];
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/changed.ts']),
+    ['src/side-effect.test.ts', 'src/via-barrel-kit.test.ts', 'src/panel.test.tsx', 'src/panel.extra.test.tsx'],
+  );
+  assert.deepEqual(nearConsumers(root, [], ['src/changed.ts']), []);
+  assert.deepEqual(nearConsumers(root, candidates, []), []);
 });
