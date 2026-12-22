@@ -1,0 +1,241 @@
+# Decision cards
+Status: draft
+
+## Goal
+
+When a card asks the operator to decide, the operator can decide from the card in about a minute
+without reading pages of prose. This spec adds three things on the existing card view seam
+([Supervisor Card Views](2026-12-09-supervisor-card-views.md), `packages/web/src/components/card-views/registry.ts`):
+
+1. A **decision brief** on `merge_pr` and a **`pull-request` view** that draws it with live facts
+   Squawk reads itself.
+2. **Typed attachments** on `squawk_action` and `squawk_ask` cards: an image, a table, a checklist,
+   a short Markdown block or an artifact link.
+3. A **`review_threads` card**: one card per pull request that lists the review threads needing a
+   human decision, with a choice per thread, submitted once and handed to the agent.
+
+Why: `merge_pr` draws as the generic field grid with the agent's free-form `context` above it. The
+operator reads a wall of text to learn what changed, how it was checked and what needs their
+judgement. Review threads that need a person have no card; the agent asks in prose.
+
+## Out of scope
+
+- The task report and its Report tab: [Task brief](2026-12-22-task-brief.md).
+- Progress cards. An open card means "needs you" and notifies.
+- Plugin-provided views and sandboxed frames (Supervisor Card Views, Out of scope).
+- When `merge_pr` may open: [Merge card checks itself](2026-12-12-merge-card-checks-itself.md)
+  stays. A PR blocked by an unresolved required thread gets a `review_threads` card, not a merge card.
+- Repository policy facts such as protected paths. A repository's own scripts are never run to draw
+  a card; a plugin fact provider can add them later.
+- Squawk writing to GitHub for the operator. The agent posts replies and resolves threads, so
+  repository rules such as `.github/scripts/resolve-codex-thread.cjs` keep applying.
+
+## Done when
+
+- **Outcome:** A new `merge_pr` card shows the agent's decision brief (summary, what to decide, how
+  it was verified, risk, breaking change, open findings), then live facts (checks, size, top areas,
+  reviews, unresolved threads, head), then attachments, with `context` folded under **Details**. A
+  `review_threads` card lists up to 10 threads read live from GitHub, with **Resolve**, **Return to
+  agent** or **Leave open** for each, and one submit hands every choice to the agent.
+- **Proof:** contract tests for the brief, attachment and thread schemas and limits; server tests for
+  the `merge_pr` refusal without a brief on `set`, for saved cards without a brief, for the thread
+  checks at `set`, for `card_changed` on every view, and for every Both ends row; browser E2E screenshots of both views at
+  desktop size and 360 × 640, light and dark.
+- **Failure:** `squawk_action set kind: merge_pr` without `brief` or without `expectedHeadSha` is
+  refused by `checkCreate` with `brief_required`. A `brief` that is present but malformed (no
+  `summary`, an empty `verified`) fails the schema first with `invalid_request`, and the issue names
+  the field. A thread that is not in the
+  card's pull request is refused at `set` with `invalid_request`. A submit after the agent changed the
+  card is refused with `card_changed`.
+
+## Evidence
+
+- Operator request, 2026-12-21: visual cards with artifacts or formatted output; a card for review
+  threads.
+- Operator decisions, 2026-12-22: one card per PR for threads; the merge card must give "most of what
+  I need to decide on a PR" without pages of text.
+- Reviews by `@7346.1` and `@7346.2` (task `@7346`), 2026-12-21/22: one card per thread would hit the
+  5-card limit; `merge_pr` cannot hold threads that block merging; agent-supplied thread data must
+  not drive operator-authority writes, so the card hands decisions to the agent instead.
+
+## 1. The `merge_pr` decision brief
+
+`mergePrCardInputSchema` (`merge-pr-card.ts:119`) gains an optional `brief`. `checkCreate` requires
+`brief` and `expectedHeadSha` (the brief is written for one head), so saved open cards without one still parse in `checkOpen` (`merge-pr-card.ts:830`) and in the
+controller (`card-controller.ts:212–215, 462`), and draw without the brief section.
+
+```ts
+brief: z.object({
+  summary: z.string().trim().min(1).max(280),          // what the PR does, for the user
+  decide: z.array(line200).max(3).optional(),          // what needs the owner's judgement; absent = just merge
+  verified: z.array(z.object({ how: line160, href: url.optional() })).min(1).max(5),
+  risk: z.object({ level: z.enum(['low', 'medium', 'high']), why: line200 }).optional(),
+  breaking: line200.optional(),                        // what breaks, when the PR title has `!`
+  findings: z.array(line200).max(5).optional(),        // open non-blocking review findings
+  followUps: z.array(line200).max(3).optional(),       // issues filed or left for later
+}).strict()
+```
+
+- A malformed `brief` fails the schema like any malformed field (`invalid_request`, `card-controller.ts:212–215`).
+- The brief is bound to `expectedHeadSha`. When the PR head differs, the view marks the brief
+  "written for an older head". When the operator changes the target in **Merge target**, the brief
+  is hidden.
+- Callers updated in the same change: the guidance payload example (`guidance.ts:16–19`), `MERGE_HINT`
+  (`pr-wait-kind.ts:44`), the auto-merge skill recipe (`.ai/skills/auto-merge/SKILL.md:71–99`), the
+  campaign relay (`campaign/references/epic-mode.md:16–17, 140`), mocks and examples.
+  `brief_required`, `attachment_not_found` and `card_changed` join `squawkActionErrorCodeSchema`
+  (`contract/src/cards.ts:250`). Breaking (`!`): a call valid today is refused.
+- Guidance text gains: "Fill `brief` so the owner can decide in a minute: one-sentence summary, what
+  they must judge (or nothing), how you verified it, the risk, open findings. Squawk adds checks,
+  size, areas and reviews; do not repeat them. Put longer reasoning in `context`; it is folded."
+
+Live facts, read when the card draws through the forge cache, never sent by the agent:
+
+| Fact | Read | When unavailable |
+| --- | --- | --- |
+| Required and optional checks, failing ones named | The forge checks read that `squawk_wait` kind `pr` uses, for the head | "Checks unavailable" |
+| Size: files, +/−, top 5 areas by changed lines (top-level folder) | PR files API, up to 3 pages of 100 | "Size unavailable"; more files: totals from the PR, areas "from the first 300 files" |
+| Reviews: approvals and changes requested by reviewer | PR reviews API, latest per reviewer | "Reviews unavailable" |
+| Unresolved review threads: count | Review threads GraphQL, up to 3 pages of 100 | "Threads unavailable"; more: "300+ threads, N unresolved in the first 300" |
+| Head SHA and whether it equals `expectedHeadSha` | PR head | — |
+
+A forge without these reads shows the brief and the checks only.
+
+## 2. Attachments
+
+An optional `attachments` field on `squawk_action set` (any kind) and on `squawk_ask`. Max 6 items,
+max 16 KiB per card in total (UTF-8, JSON-encoded), inside the existing 256 KiB action envelope.
+
+| Type | Fields | Limits |
+| --- | --- | --- |
+| `image` | `artifact`, `alt` | PNG, JPEG, WebP, GIF |
+| `table` | `columns`, `rows` | 6 columns, 20 rows, 200 characters a cell |
+| `checklist` | `items: { text, checked }` | 12 items, 200 characters |
+| `markdown` | `text` | 4 KB, inline Markdown, no HTML |
+| `artifact` | `artifact`, `label` | Link to a published artifact |
+
+- An artifact ref is `{ runId, artifactId }` (`contract/src/artifacts.ts:12–20`): one published
+  snapshot. `runId` is the task or one of its owned workers. At `squawk_action set` and `squawk_ask`,
+  Squawk checks ownership and existence; else `attachment_not_found`.
+- An artifact deleted later (retention, worker history deletion) draws as "Attachment no longer
+  available".
+- One shared cockpit component draws attachments under every view, including the generic grid and the
+  question card. No raw HTML, no external image URLs ([VISION](../../VISION.md)).
+- Native questions (a runner's own ask tool) take no attachments.
+
+## 3. The `review_threads` card
+
+The card collects the operator's decision per thread and hands it to the agent. Squawk never
+writes to GitHub for it: the agent posts replies and resolves threads with its own tools and
+credentials, as today. So the card adds no operator-authority write, no GitHub recovery and no new
+forge write methods.
+
+### Create
+
+- Kind `review_threads`, authority operator, non-blocking, notify `always`.
+- Key: `review-threads:` plus the first 16 hex characters of the SHA-256 of `pullRequestKey(pr)`;
+  unique per run, like every card key (`card-controller.ts:224–228`, max 128 characters).
+- The agent sends `pr`, `expectedHeadSha` and up to 10 `threads`:
+  `{ threadId, recommendation: 'resolve' | 'return', proposedReply?: (≤600), fixCommit?: SHA }`.
+- `checkCreate` reads each thread from GitHub (read-only) and refuses with `invalid_request` when a
+  thread is not in that PR or is already resolved, or when the PR is closed. It stores nothing it read.
+- A forge without the thread read refuses `set` with `unsupported_forge`.
+- The agent attaches it only for threads that need a person: a disagreement with the reviewer, a
+  scope question, or a fix it is unsure about. It fixes and resolves the others itself.
+
+### Draw
+
+- The view reads every listed thread live through a read-only route
+  (`GET /runs/:id/cards/:cardId/threads`, forge cache): path, line, author, the comments, resolved
+  state, and the PR head. What the agent wrote (recommendation, proposed reply, fix commit) is
+  labelled as the agent's.
+- A thread resolved elsewhere, a PR that is closed, or a head that is not `expectedHeadSha` is marked
+  in the view. **Resolve** is disabled for a resolved thread.
+
+### Submit
+
+- One submit carries a choice for every thread: `resolve`, `return` or `leave`, each with an optional
+  note, and the id of the latest comment the view showed for that thread.
+- `execute` reads each thread again (read-only). A thread whose latest comment differs from the one
+  shown, or that is now resolved, gets outcome `changed` instead of the operator's choice, and the
+  submit answer asks the operator to look at it. The other choices are recorded. `execute` makes no
+  GitHub write.
+- The outcome reaches the agent through the existing card delivery (`card-delivery.ts:74–102`). The
+  agent then, per thread: posts the proposed reply (or one that follows the note) and resolves it;
+  or reworks it; or leaves it. The guidance text says so.
+
+### Stale display (every card kind)
+
+An agent can replace a card's content with a new `set` after the operator read it. Submit therefore
+carries the card's `updatedAt` as the operator saw it. The controller refuses a submit whose value
+differs with `card_changed`, and the cockpit redraws the card. This applies to every card kind; the
+generic grid, the question card and the new views all send it.
+
+### Clear
+
+- The PR card sweep (`features/pull-requests/card-sweep.ts`) links `review_threads` cards and clears
+  them when the PR merges.
+- `checkOpen` clears the card when two reads in a row find the PR closed or every listed thread
+  resolved, as `merge_pr` does for a PR that cannot merge.
+
+## Crash consistency
+
+The card uses the existing submit machinery unchanged: `submitting` with a `submitToken`, then
+`execute`, then `submitted`, then delivery (`card-controller.ts:497–537`). `execute` only reads GitHub
+and writes nothing outside the card, so no new partial state exists.
+
+| Transition | Persisted writes in order | Interruption | State left | Recovery |
+| --- | --- | --- | --- | --- |
+| Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, `deliveryPending` 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
+| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcile` (`core/card-kind-registry.ts:145–147`), which for this kind re-runs the read-only `execute` and returns `submitted`; a thread that changed in between gets `changed`. A thrown `execute` takes the existing failed-execution path (`card-controller.ts:528, 558`). |
+| | | After 2, before 3 | `submitted`, `deliveryPending` set | The existing delivery retry on `run.updated` and at recovery. |
+| Repeated recovery | Same | During recovery | As above | Idempotent: notice ids are derived from run and card ids (`cardOutcomeNoticeId`, `card-delivery.ts:184`). |
+| No live session | Same | Any | As above | Delivery continues the task (notify `always`) or reports `no_session` (row below). |
+
+## Both ends
+
+Card on task T, submitted by the operator. Delivery follows `deliverCardOutcome` (`card-delivery.ts:74–102`).
+
+| T's state | Submit | Outcome delivery |
+| --- | --- | --- |
+| queued | Allowed | Agent input, delivered when T runs. |
+| running | Allowed | Agent input. |
+| waiting | Allowed | Agent input; wakes T. |
+| Finish pending | Allowed | Agent input; the finish is withdrawn as for any new input. |
+| stopping | Allowed | Not delivered: the notice path skips a stopping run (`card-delivery.ts:105–107, 171–177`); the outcome stays on the card. |
+| review | Allowed | T is continued with the outcome. |
+| done | Allowed | T is continued with the outcome. |
+| failed | Allowed | T is continued; a refusal (`no_session`, `unavailable`) is shown to the operator with the submit answer. |
+| cancelled | Allowed | Not continued; the submit answer carries `resumeRefusal: 'cancelled'`, and the cockpit says so. |
+| Archived | Allowed | Delivery cleared (`card-delivery.ts:85–87`); the outcome stays on the card. |
+| A worker whose parent is live | Allowed for the operator only (authority operator) | As above for the worker's state. |
+| A worker whose parent is settled | Allowed | Continue is refused ("continue the parent before its worker", `continuation-admission.ts:66–67`); the answer says so and the outcome stays on the card. |
+| Worker destroyed, deleted, history deletion pending | Refused, `card_not_found` | None. |
+| Restart | As the Crash consistency table | As the Crash consistency table. |
+| Other process owns T | Refused by the run-family fence | None. |
+| Unreadable record | Refused, `unavailable` | None. |
+
+## Transitions out
+
+The card adds no run state and no exit. Its outcome uses the existing exits only: an agent input
+for a live run, and the existing Continue (`continueRun` from `deliverContinueOutcome`,
+`card-delivery.ts:189–225`) for a settled one, with the refusals listed in Both ends.
+
+## Resume cases
+
+| Case | What resumes it, and the step, session and runner | Behavior at shipped defaults |
+| --- | --- | --- |
+| Queued continuation across a restart | A submitted card with `deliveryPending` is delivered again at recovery; the Continue resumes the run's current step and its session on that step's runner | The outcome text arrives once: notice ids and the accepted-continuation check (`hasAcceptedCardContinuation`) prevent a second copy. |
+| Continuation with no session | `deliverContinueOutcome` gets `no_session` | The refusal is returned with the submit answer and shown; the outcome stays on the card. |
+| Mixed-runner workflow step | The Continue resumes the current step on its runner; a new step's session is fresh | A fresh session also gets the task brief ([Task brief](2026-12-22-task-brief.md) §5). |
+| Multi-step workflow resumed mid-way | The Continue resumes the held step | As above. |
+| Human Continue racing the delivery | Whichever Continue is accepted first launches; the other sees an active run | `activeContinueRace` turns the card's Continue into an agent input for the now-live run (`card-delivery.ts:209–212`), so the outcome is not lost. |
+
+## Plan
+
+1. Attachments: contract, validation on `squawk_action` and `squawk_ask`, shared cockpit component.
+2. `merge_pr` brief, live facts and the `pull-request` view; callers, skills and guidance.
+3. Stale-display check on submit for every card kind.
+4. `review_threads`: forge thread read, the read route, kind, view, guidance.
+
+Slices 1–3 share the card contract and controller; one worker runs them in order. Slice 4 follows.
