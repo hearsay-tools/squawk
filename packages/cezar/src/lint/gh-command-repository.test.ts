@@ -21,6 +21,10 @@ ruleCases(ghCommandRepository, {
   invalid: [
     "gh(root, ['pr', 'view', String(number), '--json', 'headRefOid'])",
     "gh(root, ['pr', 'create', '--title', title])",
+    "gh(root, ['pr', 'create', '--title', title, '--body', issueUrl])",
+    "gh(root, ['pr', 'comment', String(number), '--body', issueUrl])",
+    "gh(root, ['search', 'issues', issueUrl])",
+    "gh(root, ['pr', 'create', issueUrl])",
     "gh(root, [kind === 'pr' ? 'pr' : 'issue', 'view', String(number)])",
     "gh(root, [kind, 'view', String(number)])",
     "gh(root, ['repo', 'view', '--json', 'nameWithOwner'])",

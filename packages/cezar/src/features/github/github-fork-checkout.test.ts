@@ -106,11 +106,12 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// An included config file can hold `origin`. Then only the project's own remote names it.
+// An included config file can hold `origin`. Then only the project's own remote names the one git reads.
 describe.each([
   ['the checkout', ORIGIN + UPSTREAM],
   ['the project, with a config that names no remote', '[core]\n\tbare = false\n'],
   ['the project, with a config that names only upstream', UPSTREAM],
+  ['the project, with an included origin before the one in the config', '[include]\n\tpath = shared.inc\n[remote "origin"]\n\turl = https://github.com/them/app.git\n'],
 ])('a fork with an upstream, its remote read from %s', (_source, config) => {
   it('lists and finds the issues and pull requests of origin', async () => {
     const client = checkout(config);
@@ -156,6 +157,14 @@ it('starts no gh command that would select a repository when the project has no 
   expect(await client.list()).toMatchObject({ available: false, reason: 'no git remotes found' });
   expect(await client.createPullRequest({ branch: 'fix/x', title: 'T', body: 'B', draft: true })).toMatchObject({ ok: false });
   expect(calls).toEqual([]);
+});
+
+it('keeps the merge states of two repositories apart when origin changes during a read', async () => {
+  const before = checkout(ORIGIN);
+  writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'them/app'));
+  const after = createGithubProjectClient({ repoRoot: root, remote: { ...remote, owner: 'them' } });
+  const states = await Promise.all([before.prMergeState(7), after.prMergeState(7)]);
+  expect(states).toMatchObject([{ mergeState: { headSha: HEAD } }, { mergeState: { headSha: 'c'.repeat(40) } }]);
 });
 
 it('reads no disk cache entry saved under the key from before reads named the repository', () => {
