@@ -73,7 +73,10 @@ export function resolveUrlOverride(
   cliUrl: string | undefined,
   env: NodeJS.ProcessEnv,
 ): { url?: string; urlSource?: UrlOverrideSource } {
-  if (cliUrl !== undefined) return { url: cliUrl.trim(), urlSource: '--url' };
+  if (cliUrl !== undefined) {
+    if (cliUrl === '') return {};
+    return { url: cliUrl.trim() || cliUrl, urlSource: '--url' };
+  }
   const fromEnv = productEnv('URL', env)?.trim() || undefined;
   if (fromEnv) return { url: fromEnv, urlSource: 'HSQ_URL' };
   return {};
@@ -84,6 +87,8 @@ export interface DiscoverOptions {
   url?: string | undefined;
   /** Where `url` came from, for failure diagnostics and recovery hints. */
   urlSource?: UrlOverrideSource | undefined;
+  /** True when the caller requires `--repo` to run local discovery (e.g. `resolveCockpit`). */
+  requireRepoForLocalDiscovery?: boolean | undefined;
   repoDir: string;
   ports?: readonly number[];
   timeoutMs?: number;
@@ -96,13 +101,21 @@ function sourceSuffix(urlSource?: UrlOverrideSource): string {
   return urlSource ? ` (from ${urlSource})` : '';
 }
 
-function explicitUrlHint(urlSource: UrlOverrideSource | undefined, origin: string, fallbackHint: string, root?: string): string {
+function explicitUrlHint(
+  urlSource: UrlOverrideSource | undefined,
+  origin: string,
+  fallbackHint: string,
+  root?: string,
+  requireRepoForLocalDiscovery = false,
+): string {
   const target = root ? `the local cockpit for ${root}` : 'a local cockpit';
   if (urlSource === 'HSQ_URL') {
-    return `unset HSQ_URL to discover ${target}, or start the cockpit at ${origin}`;
+    const action = requireRepoForLocalDiscovery ? 'unset HSQ_URL and pass --repo .' : 'unset HSQ_URL';
+    return `${action} to discover ${target}, or start the cockpit at ${origin}`;
   }
   if (urlSource === '--url') {
-    return `check --url or omit it to discover ${target}, or ${fallbackHint}`;
+    const action = requireRepoForLocalDiscovery ? 'replace it with --repo .' : 'omit it';
+    return `check --url or ${action} to discover ${target}, or ${fallbackHint}`;
   }
   return fallbackHint;
 }
@@ -119,10 +132,10 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
   const root = await checkoutRoot(options.repoDir, options.signal);
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const hint = `start the cockpit in ${root} with: ${productIdentity().command}`;
-  if (options.url !== undefined) {
+  if (options.url) {
     const origin = parseCockpitOrigin(options.url, options.urlSource);
     const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
-    const urlHint = explicitUrlHint(options.urlSource, origin, hint, root);
+    const urlHint = explicitUrlHint(options.urlSource, origin, hint, root, options.requireRepoForLocalDiscovery);
     if (!found) {
       throw new TaskCliError(2, {
         code: 'no-cockpit',
@@ -175,7 +188,7 @@ export interface DiscoverOriginOptions {
 export async function discoverCockpitOrigin(options: DiscoverOriginOptions): Promise<{ origin: string }> {
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const cmd = productIdentity().command;
-  if (options.url !== undefined) {
+  if (options.url) {
     const origin = parseCockpitOrigin(options.url, options.urlSource);
     const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
     if (!found) {
@@ -237,11 +250,14 @@ export async function resolveCockpit(
     return { origin, projectId, api: `${origin}/api/v1/p/${encodeURIComponent(projectId)}` };
   }
   const override = resolveUrlOverride(values.url, env);
-  if (override.url === undefined && values.repo === undefined) throw new TaskCliError(2, { code: 'no-cockpit', error: noCockpit });
+  if (override.url === undefined && values.url === undefined && values.repo === undefined) {
+    throw new TaskCliError(2, { code: 'no-cockpit', error: noCockpit });
+  }
   try {
     return await (discover ?? discoverCockpit)({
       url: override.url,
       ...(override.urlSource ? { urlSource: override.urlSource } : {}),
+      ...(values.repo === undefined && override.url !== undefined ? { requireRepoForLocalDiscovery: true } : {}),
       repoDir: resolve(values.repo ?? process.cwd()),
     });
   } catch (error) {
