@@ -1,5 +1,5 @@
 // real-clock: fixed card timestamps, no assertions about age.
-import { QueryClientProvider } from '@tanstack/react-query'
+import { notifyManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -62,6 +62,8 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
     run.cards = [next]
     run.cardUis = { [next.id]: descriptor }
     await client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
+    // The query tells its components one notification turn after it settles.
+    await new Promise<void>((resolve) => notifyManager.schedule(resolve))
   })
   return { ...props, onReview, writes, refresh, client, reads: () => reads }
 }
