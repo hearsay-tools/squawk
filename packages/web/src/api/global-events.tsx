@@ -1,3 +1,4 @@
+import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
@@ -809,10 +810,10 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         }
         const row = parseProviderStatusEventRow(payload)
         if (!row) return
-        if (row.profileId !== undefined) {
-          void refreshAccountStatus(queryClient, row.profileId)
-          return
-        }
+        // Both settings pages also read the accounts listing, even for the discovered login.
+        const routeId = row.profileId ?? agentAccountRouteId({ provider: row.provider, id: DEFAULT_AGENT_ACCOUNT_ID, isDefault: true })
+        void refreshAccountStatus(queryClient, routeId)
+        if (row.profileId !== undefined) return
         const key = workspaceQueryKeys.providerStatus
         const response = queryClient.getQueryData<ProviderStatusResponse>(key)
         const updated = applyProviderStatusRow(response, row)

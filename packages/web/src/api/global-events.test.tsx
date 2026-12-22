@@ -1483,6 +1483,21 @@ describe('useGlobalEvents — provider status', () => {
     expect(client.getQueryState(other)?.isInvalidated).toBe(false)
   })
 
+  it('refreshes a stale default incident in the accounts listing on live recovery', () => {
+    const login = workspaceQueryKeys.agentAccountStatus('default:claude')
+    const work = workspaceQueryKeys.agentAccountStatus('work')
+    const status = { provider: 'claude', status: 'disconnected', authFailureId: 'old', enabled: true }
+    client.setQueryData(workspaceQueryKeys.agentProfiles, { profiles: [{ provider: 'claude', isDefault: true, id: 'default', status }] })
+    client.setQueryData(login, { status })
+    client.setQueryData(work, {})
+    client.setQueryData(workspaceQueryKeys.providerStatus, { providers: [status] })
+    const { source } = mount()
+    source.emit('provider-status', JSON.stringify({ provider: 'claude', status: 'connected' }))
+    expect(client.getQueryState(workspaceQueryKeys.agentProfiles)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(login)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(work)?.isInvalidated).toBe(false)
+  })
+
   it('patches the provider cache immediately from a workspace provider-status event', () => {
     client.setQueryData(workspaceQueryKeys.providerStatus, CONNECTED_PROVIDERS)
     const { source } = mount()
