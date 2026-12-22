@@ -9,6 +9,7 @@ import { PluginManifestError } from './manifest.ts';
 import {
   extractPackageTarball,
   installRuntimeDependencies,
+  npmInvocation,
   parsePluginSource,
   PluginSourceError,
   requestForSource,
@@ -130,6 +131,18 @@ describe('extractPackageTarball', () => {
     expect(listing(root)).toEqual(['index.mjs', 'package.json']);
   });
 
+  it.each([{ root: './' }, { root: '.' }])('skips the $root root folder entry that tar -C <folder> . writes, and still refuses a root file', ({ root: name }) => {
+    const root = join(dir, 'out');
+    extractPackageTarball(tarball([
+      { name, type: '5', mode: 0o755 },
+      { name: './package.json', data: PACKAGE },
+      { name: './lib/', type: '5', mode: 0o755 },
+      { name: './lib/a.js', data: '' },
+    ]), root);
+    expect(listing(root)).toEqual(['lib', 'lib/a.js', 'package.json']);
+    expect(() => extractPackageTarball(tarball([{ name, data: 'x' }, { name: './package.json', data: PACKAGE }]), join(dir, 'file-root'))).toThrow(PluginManifestError);
+  });
+
   it.each([
     ['a parent-directory path', [{ name: 'package/../../escape.js', data: 'x' }]],
     ['an absolute path', [{ name: '/tmp/escape.js', data: 'x' }]],
@@ -225,6 +238,18 @@ describe('stagePluginSource: local tarball', () => {
     expect(staged.source).toEqual({ kind: 'tarball', spec: realpathSync(join(dir, 'demo-1.0.0.tgz')), integrity: tarballIntegrity(bytes) });
     expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
   });
+
+  it.skipIf(process.platform === 'win32')('extracts an archive that tar -C <folder> . made, rooted at ./ with no package/ folder', async () => {
+    const folder = join(dir, 'built');
+    mkdirSync(join(folder, 'lib'), { recursive: true });
+    writeFileSync(join(folder, 'package.json'), PACKAGE);
+    writeFileSync(join(folder, 'lib', 'index.mjs'), '');
+    const archive = join(dir, 'built.tgz');
+    const tar = spawnSync('tar', ['-czf', archive, '-C', folder, '.'], { encoding: 'utf8' });
+    expect(tar.status, tar.stderr).toBe(0);
+    const staged = await stagePluginSource({ kind: 'tarball', path: archive }, newStage(), stageOptions);
+    expect(listing(staged.root)).toEqual(['lib', 'lib/index.mjs', 'package.json']);
+  });
 });
 
 describe('stagePluginSource: npm spec', () => {
@@ -241,6 +266,13 @@ describe('stagePluginSource: npm spec', () => {
     expect(calls).toEqual([{ command: 'npm', args: ['pack', '@scope/demo@^1', '--json', '--ignore-scripts', '--pack-destination', join(stage, 'pack')], cwd: join(stage, 'pack'), ignore: 'true' }]);
     expect(staged.source).toEqual({ kind: 'npm', spec: '@scope/demo@^1', resolvedName: '@scope/demo', integrity: tarballIntegrity(bytes) });
     expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
+  });
+
+  it('starts npm without a shell: npm on POSIX, the npm CLI script under this Node on Windows', () => {
+    expect(npmInvocation(['pack', 'x'], 'linux', '/usr/bin/node')).toEqual({ command: 'npm', args: ['pack', 'x'] });
+    expect(npmInvocation(['pack', 'x'], 'win32', 'C:\\Program Files\\nodejs\\node.exe')).toEqual({
+      command: 'C:\\Program Files\\nodejs\\node.exe', args: ['C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js', 'pack', 'x'],
+    });
   });
 
   it('refuses a tarball whose bytes do not match the integrity npm reported, and output that names no tarball', async () => {
@@ -299,8 +331,8 @@ describe('stagePluginSource: prebuilt git', () => {
     expect(readFileSync(join(staged.root, 'index.mjs'), 'utf8')).toBe(`export default () => ${body};`);
   });
 
-  it.skipIf(process.platform === 'win32')('runs no git hook, even one the user config names, while the same config makes a plain clone run it (control)', async () => {
-    const fixture = repository();
+  /** Hooks that write a marker, named by a user config file, `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS`. */
+  function hookedEnv(source: 'a user config file' | 'GIT_CONFIG_COUNT' | 'GIT_CONFIG_PARAMETERS') {
     const hooks = join(dir, 'hooks');
     const marker = join(dir, 'hook-ran');
     mkdirSync(hooks);
@@ -308,29 +340,42 @@ describe('stagePluginSource: prebuilt git', () => {
       writeFileSync(join(hooks, hook), `#!/bin/sh\necho ${hook} >> "${marker}"\n`, { mode: 0o755 });
     }
     writeFileSync(join(dir, 'hooked-gitconfig'), `[core]\n\thooksPath = ${hooks}\n[init]\n\ttemplateDir = ${dir}/template\n`);
-    const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig') });
+    const extra: NodeJS.ProcessEnv = source === 'a user config file' ? { GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig') }
+      : source === 'GIT_CONFIG_COUNT' ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: hooks }
+        : { GIT_CONFIG_PARAMETERS: `'core.hooksPath'='${hooks}'` };
+    const env = gitEnv(extra);
+    /** A plain clone with the same environment runs the hooks, so the setup is live. */
+    const control = () => {
+      rmSync(marker, { force: true });
+      spawnSync('git', ['clone', '-q', repository().url, join(dir, 'control')], { env, encoding: 'utf8' });
+      return existsSync(marker);
+    };
+    return { env, marker, control };
+  }
+
+  const HOOK_SOURCES = [{ source: 'a user config file' }, { source: 'GIT_CONFIG_COUNT' }, { source: 'GIT_CONFIG_PARAMETERS' }] as const;
+
+  it.skipIf(process.platform === 'win32').each(HOOK_SOURCES)('runs no git hook that $source names, while a plain clone runs it (control)', async ({ source }) => {
+    const fixture = repository();
+    const { env, marker, control } = hookedEnv(source);
     await stagePluginSource({ kind: 'git', url: fixture.url, ref: 'main' }, newStage(), { run: runCommand, env });
     expect(existsSync(marker)).toBe(false);
-    spawnSync('git', ['clone', '-q', fixture.url, join(dir, 'control')], { env, encoding: 'utf8' });
-    expect(existsSync(marker)).toBe(true);
+    rmSync(fixture.repo, { recursive: true, force: true });
+    expect(control()).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')('runs no git hook the user config names while npm fetches a git dependency', async () => {
+  it.skipIf(process.platform === 'win32').each(HOOK_SOURCES)('runs no git hook that $source names while npm fetches a git dependency', async ({ source }) => {
     const fixture = repository();
-    const hooks = join(dir, 'hooks');
-    const marker = join(dir, 'hook-ran');
-    mkdirSync(hooks);
-    for (const hook of ['post-checkout', 'reference-transaction']) {
-      writeFileSync(join(hooks, hook), `#!/bin/sh\necho ${hook} >> "${marker}"\n`, { mode: 0o755 });
-    }
-    writeFileSync(join(dir, 'hooked-gitconfig'), `[core]\n\thooksPath = ${hooks}\n`);
+    const { env, marker, control } = hookedEnv(source);
     const root = join(dir, 'stage', 'package');
     mkdirSync(root, { recursive: true });
-    const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig'), npm_config_cache: join(dir, 'npm-cache') });
     const dependencies = { demo: `git+${fixture.url}#main` };
-    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies }, { run: runCommand, env })).toBe(true);
+    const npmEnv = { ...env, npm_config_cache: join(dir, 'npm-cache') };
+    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies }, { run: runCommand, env: npmEnv })).toBe(true);
     expect(readFileSync(join(root, 'node_modules', 'demo', 'index.mjs'), 'utf8')).toBe('export default () => 3;');
     expect(existsSync(marker)).toBe(false);
+    rmSync(fixture.repo, { recursive: true, force: true });
+    expect(control()).toBe(true);
   }, 120_000);
 
   it('passes GIT_TERMINAL_PROMPT=0 and no-hook, no-submodule config to every git call', async () => {

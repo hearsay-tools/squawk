@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { PluginManifestError, isPackageName, packageTreeFiles } from './manifest.ts';
 import type { InstalledPluginSource } from './trust-store.ts';
@@ -130,17 +130,19 @@ function safeGitConfig(): string[] {
   return safeGitSettings().flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 }
 
-/** The same settings as `GIT_CONFIG_*` variables, after any the caller already set, for git that npm runs. */
+/** Shell single quotes, the form `GIT_CONFIG_PARAMETERS` holds. */
+function gitQuote(text: string): string {
+  return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * The same settings appended to `GIT_CONFIG_PARAMETERS`, for git that npm runs. Git reads that
+ * variable after every config file and `GIT_CONFIG_COUNT`, and a later entry wins.
+ */
 function safeGitConfigEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const given = Number(env.GIT_CONFIG_COUNT);
-  const offset = Number.isSafeInteger(given) && given > 0 ? given : 0;
-  const settings = safeGitSettings();
-  const vars: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(offset + settings.length) };
-  settings.forEach(([key, value], index) => {
-    vars[`GIT_CONFIG_KEY_${offset + index}`] = key;
-    vars[`GIT_CONFIG_VALUE_${offset + index}`] = value;
-  });
-  return vars;
+  const safe = safeGitSettings().map(([key, value]) => `${gitQuote(key)}=${gitQuote(value)}`).join(' ');
+  const given = env.GIT_CONFIG_PARAMETERS?.trim();
+  return { GIT_CONFIG_PARAMETERS: given ? `${given} ${safe}` : safe };
 }
 
 function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -233,6 +235,17 @@ function parsePackOutput(stdout: string, spec: string): NpmPackResult {
   return { filename: first.filename, name: first.name, ...(typeof first.integrity === 'string' ? { integrity: first.integrity } : {}) };
 }
 
+/** How to start npm without a shell: on Windows `npm.cmd` needs cmd.exe, so run npm's own CLI with this Node. */
+export function npmInvocation(args: readonly string[], platform: NodeJS.Platform = process.platform, execPath = process.execPath): { command: string; args: string[] } {
+  if (platform !== 'win32') return { command: 'npm', args: [...args] };
+  return { command: execPath, args: [win32.join(win32.dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args] };
+}
+
+function runNpm(run: CommandRunner, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): ReturnType<CommandRunner> {
+  const invocation = npmInvocation(args);
+  return run(invocation.command, invocation.args, { cwd, env: npmEnv(env) });
+}
+
 function npmEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...env, ...safeGitConfigEnv(env), GIT_TERMINAL_PROMPT: '0', npm_config_ignore_scripts: 'true', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
 }
@@ -241,7 +254,7 @@ function npmEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 async function stageNpm(spec: string, stage: string, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
   const packDir = join(stage, 'pack');
   mkdirSync(packDir, { recursive: true });
-  const { stdout } = await run('npm', ['pack', spec, '--json', '--ignore-scripts', '--pack-destination', packDir], { cwd: packDir, env: npmEnv(env) });
+  const { stdout } = await runNpm(run, ['pack', spec, '--json', '--ignore-scripts', '--pack-destination', packDir], packDir, env);
   const packed = parsePackOutput(stdout, spec);
   const { bytes } = readTarball(join(packDir, packed.filename));
   const integrity = tarballIntegrity(bytes);
@@ -295,8 +308,7 @@ export async function installRuntimeDependencies(root: string, packageJson: Reco
   mkdirSync(work, { recursive: true });
   const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
-  await run('npm', ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'],
-    { cwd: work, env: npmEnv(env) });
+  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'], work, env);
   if (existsSync(join(work, 'node_modules'))) renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
   rmSync(work, { recursive: true, force: true });
   return true;
@@ -383,6 +395,11 @@ function entryFor(header: TarHeader, path: string, data: Buffer): TarEntry {
   return { path: safeArchivePath(path), kind: kind as 'file' | 'dir', data, executable: (header.mode & 0o111) !== 0 };
 }
 
+/** The archive's own root folder, `./` or `.`, which `tar -C <folder> .` writes first. */
+function isArchiveRoot(header: TarHeader, path: string): boolean {
+  return TAR_KIND[header.type] === 'dir' && /^(?:\.\/)+\.?$|^\.$/.test(path);
+}
+
 /** Parse every entry of an uncompressed tar. Refuses links, devices, FIFOs and unsafe paths. */
 export function parseTarEntries(tar: Buffer): TarEntry[] {
   const entries: TarEntry[] = [];
@@ -398,8 +415,10 @@ export function parseTarEntries(tar: Buffer): TarEntry[] {
     if (header.type === 'x') longName = paxPath(data) ?? longName;
     else if (header.type === 'L') longName = tarText(data, 0, data.length);
     else if (header.type !== 'g') {
-      entries.push(entryFor(header, longName ?? header.name, data));
+      const path = longName ?? header.name;
       longName = undefined;
+      if (isArchiveRoot(header, path)) continue;
+      entries.push(entryFor(header, path, data));
       if (entries.length > MAX_TAR_ENTRIES) refuseTar(`holds more than ${MAX_TAR_ENTRIES} entries`);
     }
   }
