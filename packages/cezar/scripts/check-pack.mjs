@@ -12,9 +12,12 @@
 // fresh checkout by the time the check looks for it.
 
 import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { findPackGaps } from '../dist/pack-check.js';
+import { declarationFile } from '../dist/plugin/public-entries.js';
 import { bundledRunnerIds } from '../dist/plugin/bundled-runners.js';
 import { bundledFeatureFolders } from '../dist/plugin/bundled-features.js';
 import { listRunnerAssets } from './copy-runner-assets.mjs';
@@ -48,7 +51,12 @@ const runnerAssets = listRunnerAssets(srcRunnersDir, runnerIds).map((rel) => `di
 // The bundled features the source declares: each must ship its built plugin entry.
 const featureIds = bundledFeatureFolders(path.join(repoRoot, 'src/features')).map((folder) => folder.id);
 const screens = await Promise.all(discoverScreens().map(({ id, entry }) => screenAssets(id, entry)));
-const gaps = findPackGaps(files, runnerIds, runnerAssets, featureIds, screens.flat());
+const { exports } = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const standalonePlugins = listStandalonePlugins(path.resolve(repoRoot, '../../plugins'));
+const gaps = findPackGaps({
+  packedFiles: files, exports, declarations: readDeclarations(exports), kitImports: await readKitImports(),
+  bundledRunnerIds: runnerIds, runnerAssetFiles: runnerAssets, bundledFeatureIds: featureIds, screenFiles: screens.flat(), standalonePlugins,
+});
 if (gaps.length > 0) {
   console.error('check:pack: the npm tarball would ship a broken cockpit:');
   for (const gap of gaps) console.error(`  - ${gap}`);
@@ -56,4 +64,29 @@ if (gaps.length > 0) {
 }
 
 const uiFiles = files.filter((f) => f.startsWith('web/dist/')).length;
-console.log(`check:pack ok — ${files.length} files, ${uiFiles} under web/dist (shell + assets present), bundled runners ${runnerIds.join(', ')}, ${runnerAssets.length} runner asset(s), bundled features ${featureIds.join(', ') || 'none'}`);
+console.log(`check:pack ok — ${files.length} files, ${uiFiles} under web/dist (shell + assets present), bundled runners ${runnerIds.join(', ')}, ${runnerAssets.length} runner asset(s), bundled features ${featureIds.join(', ') || 'none'}, `
+  + `${Object.keys(exports).length} exports, standalone plugins ${standalonePlugins.map(({ id }) => id).join(', ') || 'none'}`);
+
+function readDeclarations(packageExports) {
+  const declarations = Object.values(packageExports).map(declarationFile).filter(file => file && existsSync(path.join(repoRoot, file)));
+  return new Map(declarations.map(file => [file, readFileSync(path.join(repoRoot, file), 'utf8')]));
+}
+
+/** The specifiers each built cockpit-kit entry imports. A missing entry is a gap of its export. */
+async function readKitImports() {
+  const entryPoints = ['dist/cockpit-kit.js', 'dist/cockpit-kit-test.js'].filter(file => existsSync(path.join(repoRoot, file)));
+  const { metafile } = await build({
+    absWorkingDir: repoRoot, entryPoints, outdir: 'dist', bundle: true, write: false, metafile: true, format: 'esm', external: ['*'],
+  });
+  return new Map(entryPoints.map(file => [file, metafile.inputs[file].imports.map(item => item.path)]));
+}
+
+/** Each `<repo>/plugins/<id>/` package and the files it built. No folder means no standalone plugin. */
+function listStandalonePlugins(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).sort().filter(id => existsSync(path.join(dir, id, 'package.json'))).map(id => {
+    const dist = path.join(dir, id, 'dist');
+    const built = existsSync(dist) ? readdirSync(dist, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()) : [];
+    return { id, distFiles: built.map(entry => path.relative(dist, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/')) };
+  });
+}

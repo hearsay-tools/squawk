@@ -1,4 +1,5 @@
-import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
+import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
+import { declarationFile, ENTRY_STABILITY, exportedFiles, readStabilityMark, type PackageExports } from './plugin/public-entries.ts';
 
 /** Tarball bundle check — the pure half of `scripts/check-pack.mjs`.
  *
@@ -10,21 +11,93 @@ import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES } from './plugin/contract-modul
  *  `npm pack` invocation and the exit code.
  */
 
-/** The plugin entry and the runner kit subpaths `package.json` exports
- *  (spec 2026-11-24-plugin-loader-and-runner-kit § 2 and § 3). A host plugin imports them. */
-export const PLUGIN_ENTRY_FILES: readonly string[] = [
-  'dist/cockpit-kit.d.ts',
-  'dist/plugin/index.js',
-  'dist/plugin/runtime.js',
-  'dist/plugin/model-settings.js',
-  'dist/plugin/managed-cli.js',
-  'dist/plugin/pi-rpc.js',
-  'dist/plugin/feature.js',
-  'dist/plugin/acp.js',
-  'dist/contract/index.js',
-  ...PURE_CONTRACT_MODULES.flatMap(name => [`dist/contract/pure/${name}.js`, `dist/contract/pure/${name}.d.ts`]),
-  ...Array.from(CONTRACT_ENTRIES.values(), name => `dist/contract/${name}.d.ts`),
-];
+/** One chunk holds every module that a screen and its test share: two copies would split their React contexts. */
+const KIT_CHUNK = 'cockpit-kit-shared.js';
+const KIT_ENTRIES = ['dist/cockpit-kit.js', 'dist/cockpit-kit-test.js'];
+
+/** A plugin that `<repo>/plugins/<id>/` builds on its own, and the files of its `dist/`. */
+export interface StandalonePlugin {
+  readonly id: string;
+  readonly distFiles: readonly string[];
+}
+
+export interface PackInput {
+  /** The file list `npm pack --dry-run --json` reports. */
+  readonly packedFiles: readonly string[];
+  /** The `exports` of package.json. */
+  readonly exports: PackageExports;
+  /** The text of each built declaration file an export names, by its path in the package. */
+  readonly declarations: ReadonlyMap<string, string>;
+  /** The specifiers each cockpit-kit entry imports, by the entry's path in the package. */
+  readonly kitImports: ReadonlyMap<string, readonly string[]>;
+  readonly bundledRunnerIds: readonly string[];
+  readonly runnerAssetFiles?: readonly string[];
+  readonly bundledFeatureIds?: readonly string[];
+  readonly screenFiles?: readonly string[];
+  readonly standalonePlugins?: readonly StandalonePlugin[];
+}
+
+type IsPacked = (file: string) => boolean;
+
+function shellGaps(packedFiles: readonly string[], isPacked: IsPacked): string[] {
+  const gaps = ['dist/hsq.js', 'dist/index.js'].filter(entry => !isPacked(entry))
+    .map(entry => `${entry} is missing — hsq would not start (run \`npm run build\`)`);
+  if (!isPacked('web/dist/index.html')) {
+    gaps.push('web/dist/index.html is missing — the tarball would ship no UI shell (run `npm run build:web`)');
+  }
+  if (!packedFiles.some((f) => f.startsWith('web/dist/assets/') && f.length > 'web/dist/assets/'.length)) {
+    gaps.push('no web/dist/assets/* bundle in the tarball — the shell would load with no JS/CSS');
+  }
+  return gaps;
+}
+
+/** Many contract exports share one module, so each file is named once, with its first export. */
+function entryFileGaps(exports: PackageExports, isPacked: IsPacked): string[] {
+  const readers = new Map<string, string>();
+  for (const [key, target] of Object.entries(exports)) {
+    for (const file of exportedFiles(target)) if (!readers.has(file)) readers.set(file, `package.json exports it as "${key}"`);
+  }
+  // Emitted declarations import every contract module here, also the ones with an export of their own in pure/.
+  for (const module of CONTRACT_ENTRIES.values()) {
+    const file = `dist/contract/${module}.d.ts`;
+    if (!readers.has(file)) readers.set(file, 'other declarations import it');
+  }
+  readers.delete('dist/index.js');
+  return [...readers].filter(([file]) => !isPacked(file)).map(([file, reader]) => `${file} is missing — ${reader} (run \`npm run build\`)`);
+}
+
+function stabilityGaps({ exports, declarations }: PackInput, isPacked: IsPacked): string[] {
+  const gaps = [...ENTRY_STABILITY.keys()].filter(key => !(key in exports))
+    .map(key => `"${key}" has a stability in src/plugin/public-entries.ts, but package.json does not export it`);
+  for (const [key, target] of Object.entries(exports)) {
+    const stability = ENTRY_STABILITY.get(key);
+    if (!stability) {
+      gaps.push(`package.json exports "${key}" with no stability — add it to src/plugin/public-entries.ts`);
+      continue;
+    }
+    const file = declarationFile(target);
+    if (stability === 'not a plugin entry' || !file || !isPacked(file)) continue;
+    const mark = readStabilityMark(declarations.get(file) ?? '');
+    if (mark !== stability) gaps.push(`${file} is marked ${mark ?? 'with no stability'}, but "${key}" is ${stability} (run \`npm run build\`)`);
+  }
+  return gaps;
+}
+
+function kitGaps(kitImports: PackInput['kitImports'], isPacked: IsPacked): string[] {
+  return [
+    ...(isPacked(`dist/${KIT_CHUNK}`) ? [] : [`dist/${KIT_CHUNK} is missing — the cockpit kit and its test kit could not load (run \`npm run build\`)`]),
+    ...KIT_ENTRIES.filter(entry => isPacked(entry) && !kitImports.get(entry)?.includes(`./${KIT_CHUNK}`))
+      .map(entry => `${entry} does not import ${KIT_CHUNK} — a plugin screen and its test would not share one runtime`),
+  ];
+}
+
+function standaloneGaps(plugins: readonly StandalonePlugin[], isPacked: IsPacked): string[] {
+  return plugins.flatMap(({ id, distFiles }) => {
+    if (distFiles.length === 0) return [`plugins/${id}/dist is missing or empty — build the ${id} plugin`];
+    return [...new Set(['index.js', ...distFiles])].map(file => `dist/features/${id}/${file}`).filter(file => !isPacked(file))
+      .map(file => `${file} is missing — the bundled copy of plugins/${id} would be incomplete (run \`npm run build\`)`);
+  });
+}
 
 /** Human-readable problems with a would-be tarball; empty array = publishable.
  *
@@ -33,7 +106,6 @@ export const PLUGIN_ENTRY_FILES: readonly string[] = [
  *  - at least one `web/dist/assets/*` file — the hashed JS/CSS bundles; an
  *    index.html alone renders a blank page.
  *  And (spec 2026-11-24-plugin-loader-and-runner-kit § 5):
- *  - every file of `PLUGIN_ENTRY_FILES`;
  *  - `dist/runners/<id>/index.js` for each id of `bundledRunnerIds`: boot loads each bundled
  *    runner from that entry, so a runner without one is missing from the cockpit.
  *  And (spec 2026-11-25-self-contained-runner-folders, Decision 3):
@@ -41,41 +113,30 @@ export const PLUGIN_ENTRY_FILES: readonly string[] = [
  *  And (spec 2026-11-26-launch-slot-and-bundled-jobs § 4):
  *  - `dist/features/<id>/index.js` for each id of `bundledFeatureIds`: boot loads each bundled
  *    feature from that entry, so a feature without one is missing from the product.
+ *  And (spec 2026-12-21-installable-plugins § 4, § 6 and § 7):
+ *  - the module and the declarations of every package.json export;
+ *  - one stability for every export, stated in the declarations of each plugin entry;
+ *  - one runtime chunk for the cockpit kit and its test kit;
+ *  - the built files of each standalone plugin, copied under `dist/features/<id>/`.
  */
-export function findPackGaps(
-  packedFiles: readonly string[],
-  bundledRunnerIds: readonly string[],
-  runnerAssetFiles: readonly string[] = [],
-  bundledFeatureIds: readonly string[] = [],
-  screenFiles: readonly string[] = [],
-): string[] {
-  const gaps: string[] = [];
-  for (const entry of ['dist/hsq.js', 'dist/index.js']) {
-    if (!packedFiles.includes(entry)) gaps.push(`${entry} is missing — hsq would not start (run \`npm run build\`)`);
-  }
-  if (!packedFiles.includes('web/dist/index.html')) {
-    gaps.push('web/dist/index.html is missing — the tarball would ship no UI shell (run `npm run build:web`)');
-  }
-  if (!packedFiles.some((f) => f.startsWith('web/dist/assets/') && f.length > 'web/dist/assets/'.length)) {
-    gaps.push('no web/dist/assets/* bundle in the tarball — the shell would load with no JS/CSS');
-  }
-  for (const file of PLUGIN_ENTRY_FILES) {
-    if (!packedFiles.includes(file)) gaps.push(`${file} is missing — a plugin could not import Squawk's plugin API (run \`npm run build\`)`);
-  }
-  if (bundledRunnerIds.length === 0) gaps.push('no bundled runner was found — the cockpit would have no runner');
-  for (const id of bundledRunnerIds) {
-    const entry = `dist/runners/${id}/index.js`;
-    if (!packedFiles.includes(entry)) gaps.push(`${entry} is missing — boot would not load the ${id} runner (run \`npm run build\`)`);
-  }
-  for (const asset of runnerAssetFiles) {
-    if (!packedFiles.includes(asset)) gaps.push(`${asset} is missing — runner asset was not copied into dist/ (run \`npm run build\`)`);
-  }
-  for (const id of bundledFeatureIds) {
-    const entry = `dist/features/${id}/index.js`;
-    if (!packedFiles.includes(entry)) gaps.push(`${entry} is missing — boot would not load the ${id} feature (run \`npm run build\`)`);
-  }
-  for (const file of screenFiles) {
-    if (!packedFiles.includes(file)) gaps.push(`${file} is missing — a bundled cockpit screen would not load`);
-  }
-  return gaps;
+export function findPackGaps(input: PackInput): string[] {
+  const packed = new Set(input.packedFiles);
+  const isPacked: IsPacked = file => packed.has(file);
+  const missing = (files: readonly string[] = [], why: (file: string) => string) =>
+    files.filter(file => !isPacked(file)).map(file => `${file} is missing — ${why(file)}`);
+  const entries = (folder: string, ids: readonly string[] = [], kind: string) =>
+    ids.filter(id => !isPacked(`dist/${folder}/${id}/index.js`))
+      .map(id => `dist/${folder}/${id}/index.js is missing — boot would not load the ${id} ${kind} (run \`npm run build\`)`);
+  return [
+    ...shellGaps(input.packedFiles, isPacked),
+    ...entryFileGaps(input.exports, isPacked),
+    ...stabilityGaps(input, isPacked),
+    ...kitGaps(input.kitImports, isPacked),
+    ...(input.bundledRunnerIds.length === 0 ? ['no bundled runner was found — the cockpit would have no runner'] : []),
+    ...entries('runners', input.bundledRunnerIds, 'runner'),
+    ...missing(input.runnerAssetFiles, () => 'runner asset was not copied into dist/ (run `npm run build`)'),
+    ...entries('features', input.bundledFeatureIds, 'feature'),
+    ...missing(input.screenFiles, () => 'a bundled cockpit screen would not load'),
+    ...standaloneGaps(input.standalonePlugins ?? [], isPacked),
+  ];
 }

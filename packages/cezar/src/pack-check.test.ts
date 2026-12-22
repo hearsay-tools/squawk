@@ -4,18 +4,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { findPackGaps, PLUGIN_ENTRY_FILES } from './pack-check.ts';
+import { findPackGaps as packGaps, type PackInput } from './pack-check.ts';
 import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
+import { declarationFile, ENTRY_STABILITY, exportedFiles, markStability, type PackageExports } from './plugin/public-entries.ts';
 import { PLUGIN_ENTRY_SUBPATHS } from './plugin/resolve-hook.ts';
 import { copyRunnerAssets, listRunnerAssets } from '../scripts/copy-runner-assets.mjs';
 
-const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { bin: unknown; exports: Record<string, unknown> };
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { bin: unknown; exports: PackageExports };
 
+const ENTRY_FILES = [...Object.values(packageJson.exports).flatMap(exportedFiles), 'dist/cockpit-kit-shared.js',
+  ...Array.from(CONTRACT_ENTRIES.values(), name => `dist/contract/${name}.d.ts`)];
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
 /** `files` plus every plugin and runner entry, so a case about the UI sees only UI gaps. */
 const pure = ['attention-constants', 'project-limits', 'automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
-const withEntries = (files: readonly string[]) => [...files, 'dist/index.js', 'dist/hsq.js', ...PLUGIN_ENTRY_FILES, ...RUNNER_ENTRIES];
+const withEntries = (files: readonly string[]) => [...files, 'dist/index.js', 'dist/hsq.js', ...ENTRY_FILES, ...RUNNER_ENTRIES];
+
+/** What a correct build of the real exports gives `check:pack`; a case changes the part it is about. */
+const BUILT = {
+  exports: packageJson.exports,
+  declarations: new Map(Object.entries(packageJson.exports).flatMap(([key, target]) => {
+    const file = declarationFile(target);
+    return file ? [[file, markStability('export {};\n', ENTRY_STABILITY.get(key)!)] as const] : [];
+  })),
+  kitImports: new Map(['dist/cockpit-kit.js', 'dist/cockpit-kit-test.js'].map(file => [file, ['react', './cockpit-kit-shared.js']])),
+};
+const findPackGaps = (packedFiles: readonly string[], bundledRunnerIds: readonly string[], runnerAssetFiles: readonly string[] = [],
+  bundledFeatureIds: readonly string[] = [], screenFiles: readonly string[] = [], changes: Partial<PackInput> = {}) =>
+  packGaps({ ...BUILT, packedFiles, bundledRunnerIds, runnerAssetFiles, bundledFeatureIds, screenFiles, ...changes });
 
 // The decision behind `npm run check:pack` (scripts/check-pack.mjs): would the
 // npm tarball ship a working cockpit? Pins the R1 "npm pack shipped no UI" bug.
@@ -92,7 +108,8 @@ describe('findPackGaps', () => {
   });
 
   it.each([...pure.flatMap(name => [`dist/contract/pure/${name}.js`, `dist/contract/pure/${name}.d.ts`]),
-    'dist/cockpit-kit.d.ts', 'dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
+    'dist/cockpit-kit.js', 'dist/cockpit-kit.d.ts', 'dist/cockpit-kit-test.js', 'dist/cockpit-kit-test.d.ts', 'dist/cockpit-kit-shared.js',
+    'dist/plugin/test-kit.js', 'dist/plugin/test-kit.d.ts', 'dist/contract/index.js', 'dist/contract/index.d.ts', 'dist/contract/activity.d.ts'])(
     'requires %s in the tarball', file => {
       expect(findPackGaps(goodPack.filter(path => path !== file), RUNNERS)).toEqual([expect.stringContaining(`${file} is missing`)]);
     },
@@ -113,8 +130,44 @@ describe('findPackGaps', () => {
         : { types: `./dist/contract/${name}.d.ts`, default: './dist/contract/index.js' });
     }
     expect(exported).toEqual(Object.fromEntries(expected));
-    expect(PLUGIN_ENTRY_FILES).toEqual(expect.arrayContaining([...CONTRACT_ENTRIES.values()].map(name => `dist/contract/${name}.d.ts`)));
-    for (const stem of Object.values(PLUGIN_ENTRY_SUBPATHS)) expect(PLUGIN_ENTRY_FILES).toContain(`dist/plugin/${stem}.js`);
+    const required = findPackGaps([], RUNNERS).join('\n');
+    for (const name of CONTRACT_ENTRIES.values()) expect(required).toContain(`dist/contract/${name}.d.ts is missing`);
+    for (const stem of Object.values(PLUGIN_ENTRY_SUBPATHS)) expect(required).toContain(`dist/plugin/${stem}.js is missing`);
+  });
+
+  it('exports the cockpit kit and its test kit as declarations and one Node runtime', () => {
+    const { './cockpit-kit': kit, './cockpit-kit/test': test } = packageJson.exports;
+    expect({ kit, test }).toEqual({
+      kit: { types: './dist/cockpit-kit.d.ts', default: './dist/cockpit-kit.js' },
+      test: { types: './dist/cockpit-kit-test.d.ts', default: './dist/cockpit-kit-test.js' },
+    });
+    const split = new Map([...BUILT.kitImports, ['dist/cockpit-kit-test.js', ['react']]]);
+    expect(findPackGaps(goodPack, RUNNERS, [], [], [], { kitImports: split }))
+      .toEqual([expect.stringContaining('dist/cockpit-kit-test.js does not import cockpit-kit-shared.js')]);
+  });
+
+  it('requires one stability for every export and the same mark in its declarations', () => {
+    const { './plugin': plugin, ...others } = packageJson.exports;
+    const added: PackageExports = { ...packageJson.exports, './plugin/new': './dist/plugin/new.js' };
+    const files = [...goodPack, 'dist/plugin/new.js', 'dist/plugin/new.d.ts'];
+    expect(findPackGaps(files, RUNNERS, [], [], [], { exports: added })).toEqual([expect.stringContaining('exports "./plugin/new" with no stability')]);
+    expect(findPackGaps(goodPack, RUNNERS, [], [], [], { exports: others })).toEqual([expect.stringContaining('"./plugin" has a stability')]);
+    const index = declarationFile(plugin!)!;
+    for (const [text, stated] of [['export {};\n', 'with no stability'], [markStability('export {};\n', 'unstable'), 'unstable']] as const) {
+      expect(findPackGaps(goodPack, RUNNERS, [], [], [], { declarations: new Map([...BUILT.declarations, [index, text]]) }))
+        .toEqual([`${index} is marked ${stated}, but "./plugin" is stable (run \`npm run build\`)`]);
+    }
+  });
+
+  it('requires the built files of a standalone plugin beside the bundled features', () => {
+    const demo = { id: 'demo', distFiles: ['index.js', 'screen.mjs', 'assets/style.css'] };
+    const copies = demo.distFiles.map(file => `dist/features/demo/${file}`);
+    const gaps = (files: readonly string[], plugin = demo) => findPackGaps(files, RUNNERS, [], [], [], { standalonePlugins: [plugin] });
+    expect(gaps([...goodPack, ...copies])).toEqual([]);
+    expect(gaps([...goodPack, copies[0]!])).toEqual(copies.slice(1).map(file => expect.stringContaining(`${file} is missing`)));
+    expect(gaps(goodPack, { id: 'demo', distFiles: ['screen.mjs'] })).toEqual([
+      expect.stringContaining('dist/features/demo/index.js is missing'), expect.stringContaining('dist/features/demo/screen.mjs is missing')]);
+    expect(gaps(goodPack, { id: 'demo', distFiles: [] })).toEqual(['plugins/demo/dist is missing or empty — build the demo plugin']);
   });
 
   it('accepts present runner .mjs assets and fails when one is missing from the tarball', () => {
