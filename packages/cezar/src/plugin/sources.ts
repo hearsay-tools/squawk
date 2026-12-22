@@ -130,20 +130,22 @@ function safeGitConfig(): string[] {
   return safeGitSettings().flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 }
 
+/** `env` without the names `drop` matches. Names compare in upper case: Windows treats them case-insensitively. */
+function withoutNames(env: NodeJS.ProcessEnv, drop: (upperName: string) => boolean): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !drop(name.toUpperCase())));
+}
+
 function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, GIT_TERMINAL_PROMPT: '0' };
+  return { ...withoutNames(env, name => name === 'GIT_TERMINAL_PROMPT'), GIT_TERMINAL_PROMPT: '0' };
 }
 
 /**
- * No system or user config and no inherited config variable, for the git steps that run locally
- * and write the tree: a user's filter driver, hook or line-ending setting never applies there.
+ * No system or user config and no inherited `GIT_CONFIG*` variable in any letter case, for the git
+ * steps that run locally and write the tree: a user's filter driver, hook or line-ending setting
+ * never applies there.
  */
 function isolatedGitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const isolated: NodeJS.ProcessEnv = { ...gitEnv(env), GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  for (const name of Object.keys(isolated)) {
-    if (name === 'GIT_CONFIG' || name === 'GIT_CONFIG_PARAMETERS' || name === 'GIT_CONFIG_COUNT' || /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name)) delete isolated[name];
-  }
-  return isolated;
+  return { ...withoutNames(gitEnv(env), name => name.startsWith('GIT_CONFIG')), GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 }
 
 /**

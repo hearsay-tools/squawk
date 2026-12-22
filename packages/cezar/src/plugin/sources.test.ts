@@ -458,21 +458,26 @@ describe('stagePluginSource: prebuilt git', () => {
       return { stdout: args.includes('rev-parse') ? `${'c'.repeat(40)}\n` : '' };
     };
     const stage = newStage();
-    const user = { GIT_CONFIG_GLOBAL: '/home/u/.gitconfig', GIT_CONFIG_PARAMETERS: "'credential.helper'='store'", GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG: '/home/u/other' };
+    // Mixed-case names too: Windows treats environment names case-insensitively.
+    const user = {
+      GIT_CONFIG_GLOBAL: '/home/u/.gitconfig', GIT_CONFIG_PARAMETERS: "'credential.helper'='store'", GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.autocrlf', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG: '/home/u/other',
+      git_config_parameters: "'filter.x.smudge'='sh x.sh'", Git_Config_Count: '1', git_config_key_0: 'filter.y.smudge', Git_Config_Value_0: 'sh y.sh', git_config_global: '/home/u/.other', Git_Terminal_Prompt: '1',
+    };
     await stagePluginSource({ kind: 'git', url: 'https://example.invalid/r', ref: 'v1' }, stage, { run, env: user });
     expect(calls.map(call => call.args.find(arg => ['init', 'fetch', 'checkout', 'rev-parse'].includes(arg)))).toEqual(['init', 'fetch', 'checkout', 'rev-parse']);
     expect(calls[0]!.args.slice(-4)).toEqual(['init', '-q', '--template=', join(stage, 'package')]);
     expect(calls[1]!.args.slice(-9)).toEqual(['fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', 'https://example.invalid/r', 'v1']);
     for (const call of calls) {
-      expect(call.env.GIT_TERMINAL_PROMPT).toBe('0');
+      expect(Object.entries(call.env).filter(([name]) => name.toUpperCase() === 'GIT_TERMINAL_PROMPT')).toEqual([['GIT_TERMINAL_PROMPT', '0']]);
       expect(call.args).toEqual(expect.arrayContaining(['-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false']));
       expect(call.args.some(arg => arg.startsWith('core.hooksPath='))).toBe(true);
     }
-    expect(calls[1]!.env).toMatchObject(user);
+    const { Git_Terminal_Prompt: _prompt, ...fetchConfig } = user;
+    expect(calls[1]!.env).toMatchObject(fetchConfig);
     for (const call of [calls[0]!, calls[2]!, calls[3]!]) {
       expect(call.env.GIT_CONFIG_GLOBAL).toBe(process.platform === 'win32' ? 'NUL' : '/dev/null');
       expect(call.env.GIT_CONFIG_NOSYSTEM).toBe('1');
-      for (const name of ['GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG']) expect(call.env).not.toHaveProperty(name);
+      expect(Object.keys(call.env).filter(name => name.toUpperCase().startsWith('GIT_CONFIG')).sort()).toEqual(['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM']);
     }
   });
 });
