@@ -10,7 +10,9 @@ import {
 
 import { artifactUrl } from '@/api/client'
 import { SYN_THEME, canonicalLang, highlight, highlightSync, supportedLanguages, type SynHighlight } from '@/lib/highlighter'
+import { isHttpUrl } from '@/lib/utils'
 
+import { linkForgeReferences } from './forge-references'
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { TaskFileContext, taskFileHref, taskImageArtifact } from './file-links'
 import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
@@ -171,6 +173,13 @@ const HARD_BREAKS = [...Object.values(defaultRemarkPlugins), remarkHardBreaks]
 const INLINE_ELEMENTS = ['p', 'strong', 'em', 'del', 'code', 'a'] as const
 const INLINE_COMPONENTS = { p: 'span', a: 'span' } as const
 
+/** An inline line outside any control can carry links. Each one asks before it leaves Squawk. */
+const LINKED_INLINE_COMPONENTS = {
+  p: 'span',
+  a: ({ href, children }: { href?: string | undefined; children?: React.ReactNode }) =>
+    <TaskLink internal={false} href={isHttpUrl(href) ? href : undefined}>{children}</TaskLink>,
+} as const
+
 /**
  * Streamdown's link confirm, rendered by US so it portals out of the thread's contained rows —
  * see link-safety-dialog.tsx for the whole story. Module-level, not built per render: Streamdown
@@ -239,6 +248,13 @@ function markTaskLinks() {
   }
 }
 
+/** Undefined keeps Streamdown's own plugins. */
+function rehypePlugins({ literalHtml, message, inTask, linkHost }: { literalHtml: boolean; message: boolean; inTask: boolean; linkHost: string | undefined }) {
+  const plugins = literalHtml ? LITERAL_HTML_REHYPE_PLUGINS : message ? MESSAGE_REHYPE_PLUGINS : inTask ? TASK_REHYPE_PLUGINS : undefined
+  if (!linkHost) return plugins
+  return [...(plugins ?? Object.values(defaultRehypePlugins)), [linkForgeReferences, linkHost] satisfies [typeof linkForgeReferences, string]]
+}
+
 // Image resolvers capture document-specific state, so they still need distinct keys.
 let markdownInstances = 0
 
@@ -257,6 +273,9 @@ let markdownInstances = 0
  * stable function: the memo compares it by identity.
  *
  * `literalHtml` shows HTML tags as typed instead of parsing the allowed ones.
+ *
+ * `inlineLinks` names a forge host and lets an `inline` line carry links: web addresses, and each
+ * `owner/repo#N` as a link to that host. Never set it inside a button or another link.
  */
 export const Markdown = memo(function Markdown({
   children,
@@ -266,6 +285,7 @@ export const Markdown = memo(function Markdown({
   document = false,
   imageSrc,
   literalHtml = false,
+  inlineLinks,
 }: {
   children: string
   sentAt?: string | undefined
@@ -274,6 +294,7 @@ export const Markdown = memo(function Markdown({
   document?: boolean
   imageSrc?: ((src: string) => string | null) | undefined
   literalHtml?: boolean
+  inlineLinks?: string | undefined
 }) {
   const fileContext = useContext(TaskFileContext)
   const contextual = useMemo(() => {
@@ -300,6 +321,7 @@ export const Markdown = memo(function Markdown({
     return {
       key: instance.instance,
       remark: [...(breaks ? HARD_BREAKS : Object.values(defaultRemarkPlugins)), ...links, ...images],
+      rehype: rehypePlugins({ literalHtml, message: Boolean(sentAt), inTask: fileContext !== null, linkHost: inlineLinks }),
       components: {
         ...(fileContext || document || sentAt ? { a: ({ href, children, node }: { href?: string | undefined; children?: React.ReactNode; node?: object | undefined }) => {
           const mention = node && mentionCodes.get(node)
@@ -314,7 +336,7 @@ export const Markdown = memo(function Markdown({
         } } : {}),
       },
     }
-  }, [fileContext, breaks, document, imageSrc, sentAt])
+  }, [fileContext, breaks, document, imageSrc, sentAt, literalHtml, inlineLinks])
   return (
     <Streamdown
       // Streamdown's memo comparator ignores plugins for parsing and custom components.
@@ -324,11 +346,11 @@ export const Markdown = memo(function Markdown({
       plugins={STREAMDOWN_PLUGINS}
       shikiTheme={SHIKI_THEME}
       {...defined({
-        rehypePlugins: literalHtml ? LITERAL_HTML_REHYPE_PLUGINS : sentAt ? MESSAGE_REHYPE_PLUGINS : fileContext ? TASK_REHYPE_PLUGINS : undefined,
+        rehypePlugins: contextual.rehype,
         remarkPlugins: fileContext || (document && imageSrc) ? contextual.remark : breaks ? HARD_BREAKS : undefined,
         allowedElements: inline ? INLINE_ELEMENTS : undefined,
         unwrapDisallowed: inline || undefined,
-        components: inline ? INLINE_COMPONENTS : fileContext || document || sentAt ? contextual.components : undefined,
+        components: inline ? (inlineLinks ? LINKED_INLINE_COMPONENTS : INLINE_COMPONENTS) : fileContext || document || sentAt ? contextual.components : undefined,
       })}
       linkSafety={LINK_SAFETY}
       // Copy + language chip on every fence (the deliverable); download is file-manager noise

@@ -135,6 +135,33 @@ describe('pull request card view', () => {
     expect(slot('pr-brief-summary')!.querySelector('b, img')).toBeNull()
   })
 
+  it.each(['decide', 'risk', 'breaking', 'findings', 'follow-ups'])('links addresses and owner/repo#N in the %s line, after a confirm', (name) => {
+    const text = 'See acme/app#7 and https://ci.example.com/run/2 <b>now</b> ![shot](https://img.example.com/a.png)'
+    draw({ brief: { ...brief, decide: [text], risk: { level: 'low', why: text }, breaking: text, findings: [text], followUps: [text] } })
+    const line = within(slot(`pr-brief-${name}`)!)
+    expect(line.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['acme/app#7', 'https://github.com/acme/app/issues/7'],
+      ['https://ci.example.com/run/2', 'https://ci.example.com/run/2'],
+    ])
+    expect(slot(`pr-brief-${name}`)!.textContent).toContain('<b>now</b>')
+    expect(slot(`pr-brief-${name}`)!.querySelector('b, img')).toBeNull()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(line.getByRole('link', { name: 'acme/app#7' }))
+    expect(open).not.toHaveBeenCalled()
+    expect(slot('link-safety-url')!.textContent).toBe('https://github.com/acme/app/issues/7')
+    fireEvent.click(screen.getByRole('button', { name: 'Open link' }))
+    expect(open).toHaveBeenCalledWith('https://github.com/acme/app/issues/7', '_blank', 'noreferrer')
+  })
+
+  it.each([
+    ['a path', 'docs/acme/app#7'], ['an address', 'https://x.example.com/acme/app#7'], ['code', '`acme/app#7`'],
+    ['a bare number', '#7'], ['a dot segment', '../app#7'], ['a script link', '[go](javascript:void)'],
+  ])('makes no reference link from %s', (_name, text) => {
+    draw({ brief: { ...brief, findings: [text] } })
+    const links = within(slot('pr-brief-findings')!).queryAllByRole('link').map((link) => link.getAttribute('href'))
+    expect(links).toEqual(text.startsWith('https:') ? [text] : [])
+  })
+
   it.each([
     ['checks', 'Checks'], ['size', 'Size'], ['reviews', 'Reviews'], ['threads', 'Threads'], ['head', 'Head'],
   ] as const)('shows only %s as unavailable when only that read failed, and still merges', async (fact, label) => {

@@ -28,8 +28,14 @@ const RISK_LABEL = { low: 'Low', medium: 'Medium', high: 'High' } as const
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`
 
-/** Agent text on one line: emphasis and code are drawn, HTML and links stay text. */
-const Line = ({ children }: { children: string }) => <Markdown inline literalHtml>{children}</Markdown>
+/** On a phone each link is a full touch target, inside a line of text too. */
+const TAP_LINKS = 'max-md:[&_a]:inline-block max-md:[&_a]:min-h-tap max-md:[&_a]:min-w-tap max-md:[&_a]:content-center touch:[&_a]:inline-block touch:[&_a]:min-h-tap touch:[&_a]:min-w-tap touch:[&_a]:content-center'
+
+/**
+ * Agent text on one line. Emphasis and code are drawn, HTML stays text, and no image loads. With the
+ * forge `host`, web addresses and `owner/repo#N` are links; leave it out inside another link.
+ */
+const Line = ({ children, host }: { children: string; host?: string }) => <Markdown inline literalHtml inlineLinks={host}>{children}</Markdown>
 
 function Row({ label, slot, children }: { label: string; slot: string; children: ReactNode }) {
   return (
@@ -40,34 +46,36 @@ function Row({ label, slot, children }: { label: string; slot: string; children:
   )
 }
 
-function Rows({ children }: { children: ReactNode }) {
-  return <dl className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">{children}</dl>
+/** `stacked` puts each label above its text on a phone, for lines that need the full width. */
+function Rows({ stacked = false, children }: { stacked?: boolean; children: ReactNode }) {
+  const phone = stacked ? 'max-md:grid-cols-1 max-md:gap-y-0.5 max-md:[&_dt:not(:first-child)]:mt-2' : 'max-md:grid-cols-[4rem_minmax(0,1fr)]'
+  return <dl className={cn('grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]', phone)}>{children}</dl>
 }
 
-function Lines({ items }: { items: readonly string[] }) {
-  return items.length === 1 ? <Line>{items[0]!}</Line> : (
-    <ul className="flex list-disc flex-col gap-0.5 ps-4">{items.map((item, index) => <li key={index}><Line>{item}</Line></li>)}</ul>
+function Lines({ items, host }: { items: readonly string[]; host: string }) {
+  return items.length === 1 ? <Line host={host}>{items[0]!}</Line> : (
+    <ul className="flex list-disc flex-col gap-0.5 ps-4">{items.map((item, index) => <li key={index}><Line host={host}>{item}</Line></li>)}</ul>
   )
 }
 
-function Brief({ brief }: { brief: PullRequestBrief }) {
+function Brief({ brief, host }: { brief: PullRequestBrief; host: string }) {
   const { summary, decide, verified, risk, breaking, findings, followUps } = brief
   return (
-    <section data-slot="pr-brief" aria-label="Decision brief" className="flex min-w-0 flex-col gap-3 wrap-anywhere">
-      <p data-slot="pr-brief-summary" className="text-sm font-semibold text-foreground"><Line>{summary}</Line></p>
+    <section data-slot="pr-brief" aria-label="Decision brief" className={cn('flex min-w-0 flex-col gap-3 wrap-anywhere', TAP_LINKS)}>
+      <div data-slot="pr-brief-summary" className="text-sm font-semibold text-foreground"><Line host={host}>{summary}</Line></div>
       {decide?.length ? (
         <div data-slot="pr-brief-decide" className="rounded-lg border border-accent-strong/35 bg-accent-strong/10 px-3 py-2 text-[13px]">
           <h4 className="mb-1 text-xs font-semibold text-accent-text">You decide</h4>
-          <Lines items={decide} />
+          <Lines items={decide} host={host} />
         </div>
       ) : <p data-slot="pr-brief-decide" className="text-[13px] text-muted-foreground">Nothing to decide.</p>}
-      <Rows>
+      <Rows stacked>
         <Row label="Checked by" slot="pr-brief-verified">
           <ul className="flex flex-col gap-0.5">
             {verified.map(({ how, href }, index) => (
-              <li key={index} className="flex min-w-0 items-start gap-1.5">
-                <CheckIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0 text-semantic-green" />
-                <span className="min-w-0">{href ? <TaskLink internal={false} href={href}><Line>{how}</Line></TaskLink> : <Line>{how}</Line>}</span>
+              <li key={index} className="flex min-w-0 items-baseline gap-1.5">
+                <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 translate-y-0.5 text-semantic-green" />
+                {href ? <TaskLink internal={false} href={href}><Line>{how}</Line></TaskLink> : <span className="min-w-0"><Line host={host}>{how}</Line></span>}
               </li>
             ))}
           </ul>
@@ -75,12 +83,12 @@ function Brief({ brief }: { brief: PullRequestBrief }) {
         {risk ? (
           <Row label="Risk" slot="pr-brief-risk">
             <strong className={cn('font-semibold', risk.level === 'high' ? 'text-semantic-red' : risk.level === 'medium' && 'text-semantic-amber')}>{RISK_LABEL[risk.level]}</strong>
-            {' · '}<Line>{risk.why}</Line>
+            {' · '}<span className="[&_.thread-markdown-inline]:inline"><Line host={host}>{risk.why}</Line></span>
           </Row>
         ) : null}
-        {breaking ? <Row label="Breaking" slot="pr-brief-breaking"><Line>{breaking}</Line></Row> : null}
-        {findings?.length ? <Row label="Open findings" slot="pr-brief-findings"><Lines items={findings} /></Row> : null}
-        {followUps?.length ? <Row label="Left for later" slot="pr-brief-follow-ups"><Lines items={followUps} /></Row> : null}
+        {breaking ? <Row label="Breaking" slot="pr-brief-breaking"><Line host={host}>{breaking}</Line></Row> : null}
+        {findings?.length ? <Row label="Open findings" slot="pr-brief-findings"><Lines items={findings} host={host} /></Row> : null}
+        {followUps?.length ? <Row label="Left for later" slot="pr-brief-follow-ups"><Lines items={followUps} host={host} /></Row> : null}
       </Rows>
     </section>
   )
@@ -118,8 +126,8 @@ function Checks({ checks }: { checks: Read<'checks'> }) {
       {failing.length > 0 ? (
         <ul className="mt-0.5 flex flex-col gap-0.5">
           {failing.slice(0, FAILING_SHOWN).map(({ name, required: isRequired, url }, index) => (
-            <li key={index} className="flex min-w-0 items-start gap-1.5">
-              <CircleXIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0 text-semantic-red" />
+            <li key={index} className="flex min-w-0 items-baseline gap-1.5">
+              <CircleXIcon aria-hidden="true" className="size-3.5 shrink-0 translate-y-0.5 text-semantic-red" />
               <span className="min-w-0"><TaskLink internal={false} href={isHttpUrl(url) ? url : undefined}>{name}</TaskLink>{isRequired ? '' : ' (optional)'}</span>
             </li>
           ))}
@@ -218,7 +226,7 @@ function LiveFacts({ target, own, projectId }: { target: PullRequestTarget; own:
   const host = own.host ?? DEFAULT_PULL_REQUEST_HOST
   return (
     // The buttons and links here are not the answer: "Go to the answer" skips this section by its slot.
-    <section data-slot="pr-facts" aria-label="Live facts" className="flex min-w-0 flex-col gap-1.5 border-t border-border pt-3">
+    <section data-slot="pr-facts" aria-label="Live facts" className={cn('flex min-w-0 flex-col gap-1.5 border-t border-border pt-3 first:border-t-0 first:pt-0', TAP_LINKS)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2">
         <h4 className="text-xs font-semibold text-foreground">Now on {host === DEFAULT_PULL_REQUEST_HOST ? 'GitHub' : host}</h4>
         {number !== undefined ? <GithubSync sync={query.data?.sync} pending={query.isFetching} retry={retry} /> : null}
@@ -242,8 +250,9 @@ function Notice({ slot, children }: { slot: string; children: ReactNode }) {
 }
 
 /** The brief is about one head of one pull request, so it says when it is not about this one. */
-function BriefSection({ brief, target, briefHead, projectId }: {
+function BriefSection({ brief, host, target, briefHead, projectId }: {
   brief: PullRequestBrief
+  host: string
   target: PullRequestTarget
   briefHead: string | undefined
   projectId: string | undefined
@@ -259,7 +268,7 @@ function BriefSection({ brief, target, briefHead, projectId }: {
           This brief was written for an older head, <Sha sha={briefHead} variant="inline" />. The pull request is now at <Sha sha={head} variant="inline" />.
         </Notice>
       ) : null}
-      <Brief brief={brief} />
+      <Brief brief={brief} host={host} />
     </>
   )
 }
@@ -270,7 +279,7 @@ function PullRequestCardView(props: CardViewProps<PullRequestCardViewProps>) {
   const target = pullRequestTarget(viewProps, fields, values)
   return (
     <div data-slot="pull-request-view" className="flex min-w-0 flex-col gap-3">
-      {brief ? <BriefSection brief={brief} target={target} briefHead={expectedHeadSha} projectId={projectId} /> : null}
+      {brief ? <BriefSection brief={brief} host={pr.host ?? DEFAULT_PULL_REQUEST_HOST} target={target} briefHead={expectedHeadSha} projectId={projectId} /> : null}
       <LiveFacts target={target} own={pr} projectId={projectId} />
       <CardAttachments attachments={card.attachments} runId={run.id} projectId={projectId} />
       {card.context ? (
