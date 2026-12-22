@@ -4,9 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { oxlintBin, oxlintProblems, staleEntries } from './run.ts';
+import { LINT_PATHS, oxlintBin, oxlintProblems, staleEntries } from './run.ts';
 import { DESIGN_SAMPLES } from './design-guardian.testkit.ts';
-import { RULES } from './plugin.ts';
+import { AST_RULES, RULES } from './plugin.ts';
+import { checkRule } from './ast-rule.testkit.ts';
+import { featurePath } from './screen-source.ts';
 import { declaredRunnerIds } from './runner-id-branch.ts';
 import { repoRoot } from './source-rule.ts';
 
@@ -133,7 +135,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'run-store-testkit-import': ['packages/cezar/src/runs/kit-import.ts', "import { setRunStatus } from './run-store.testkit.ts';\n"],
   'runner-core-import': ['packages/cezar/src/runners/claude/kit-escape.ts', "// oxlint-disable-next-line cez/runner-folder-escape\nimport { productEnv } from '../../core/product-env.ts';\n"],
   'runner-folder-escape': ['packages/cezar/src/runners/claude/folder-escape.ts', "import { z } from 'zod';\n"],
-  'feature-folder-escape': ['packages/cezar/src/features/reports/escape.testkit.ts', "import { z } from 'zod';\n"],
+  'feature-folder-escape': ['plugins/reports/src/escape.testkit.ts', "import { z } from 'zod';\n"],
   'bundled-feature-import': ['packages/cezar/src/server/feature-reach.ts', "import setup from '../features/jobs/index.ts';\n"],
   'test-unpinned-clock-date': ['packages/web/src/clock-violation.test.ts', "const at = '2026-10-27T00:00:00Z';\n"],
   'web-test-global-fetch': ['packages/web/src/fetch-stub-violation.test.ts', "vi.stubGlobal('fetch', vi.fn());\n"],
@@ -227,7 +229,7 @@ let problems: string[] = [];
 beforeAll(async () => {
   const original = { ...Object.fromEntries(Object.values(VIOLATIONS)), ...APPROVED, 'packages/cezar/src/broken.ts': 'let x = ;\n' };
   const files = { ...original, ...fixtureFiles };
-  const all = await oxlintProblems(seeded(files), ['packages']);
+  const all = await oxlintProblems(seeded(files), LINT_PATHS);
   noLayer = all.filter(problem => NO_LAYER.test(problem));
   fixtureFindings = all.filter(problem => !NO_LAYER.test(problem));
   // Tool/config errors and diagnostics without a seeded path must also fail the suite.
@@ -421,6 +423,18 @@ describe('the cez rules under oxlint', () => {
     expect(problems).toContainEqual(expect.stringMatching(/^packages\/cezar\/src\/broken\.ts:1:\d+ oxlint: /));
   });
 
+  it.each([
+    ['src/a.ts', 'a.ts'], ['src/screen/a.tsx', 'screen-src/a.tsx'], ['test/a.test.ts', 'a.test.ts'], ['test/a.test.tsx', 'screen-src/a.test.tsx'],
+  ])('refuse in plugins/reports/%s the code they refuse in a bundled feature', (file, bundled) => {
+    // Their samples depend on the folder; plugin-packages.test.ts covers both.
+    const ownCases = ['bundled-feature-import', 'feature-folder-escape'];
+    const refused = (path: string) => AST_RULES.filter(rule => !ownCases.includes(rule.name) && rule.applies(featurePath(path), path)
+      && checkRule(rule, path, VIOLATIONS[rule.name]?.[1] ?? '').length > 0).map(rule => rule.name);
+    const expected = refused(`packages/cezar/src/features/webhooks/${bundled}`);
+    expect(expected.length).toBeGreaterThan(5);
+    expect(refused(`plugins/reports/${file}`)).toEqual(expected);
+  });
+
   it('reports nothing else', () => {
     expect(problems).toHaveLength(Object.keys(VIOLATIONS).length + 1);
   });
@@ -471,7 +485,7 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/feature-folder-escape/jobs.baseline.json': JSON.stringify({ entries: [] }),
-    'packages/cezar/src/features/reports/index.ts': 'export default {};',
+    'packages/cezar/src/features/webhooks/index.ts': 'export default {};',
     'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json': JSON.stringify({
       entries: [{ file: 'packages/cezar/src/runners/pi/gone.ts', kind: 'package', target: 'zod', count: 1 }],
     }),
@@ -488,7 +502,7 @@ describe('stale entries', () => {
       'packages/cezar/src/lint/contract-root-import.baseline.json cez/contract-root-import: packages/web/src/gone.ts no longer imports a contract root at runtime; remove its exemption',
       'packages/cezar/src/lint/resume-time-readers.json cez/run-fact-reader: packages/web/src/lib/stopped.ts no longer reads autoResumeAt; remove it from the list',
       'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json cez/runner-folder-escape: stale or invalid entry packages/cezar/src/runners/pi/gone.ts [package] → zod (lists 1, the file has 0); lower the count or remove the entry',
-      'packages/cezar/src/lint/feature-folder-escape/reports.baseline.json cez/feature-folder-escape: missing baseline file for bundled feature reports',
+      'packages/cezar/src/lint/feature-folder-escape/webhooks.baseline.json cez/feature-folder-escape: missing baseline file for bundled feature webhooks',
       'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json cez/test-unpinned-clock-date: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/cezar/src/lint/web-test-global-fetch.baseline.json cez/web-test-global-fetch: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/web/src/test/search-params-discipline.baseline.json cez/raw-query-setter: routes/x.tsx no longer has [query, setQuery] = useSearchParams(); remove the entry',

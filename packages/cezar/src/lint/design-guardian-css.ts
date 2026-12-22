@@ -64,6 +64,7 @@ export function guardianCssProblems(root = repoRoot): string[] {
   for (const dir of globSync(`${featureDir}*/screen-src`, { cwd: root, withFileTypes: true })) {
     if (dir.isDirectory()) files.push(...guardianCssFiles(root, `${featureDir}${basename(dir.parentPath)}/screen-src`));
   }
+  for (const dir of globSync('plugins/*/src/screen', { cwd: root })) files.push(...guardianCssFiles(root, dir.replaceAll('\\', '/')));
   return files.flatMap((file) => {
     const source = readFileSync(join(root, file), 'utf8');
     return [

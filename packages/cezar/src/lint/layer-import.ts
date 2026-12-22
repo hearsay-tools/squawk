@@ -148,7 +148,8 @@ export function scanLayerImports(file: string, source: string, map = (loadedMap 
 
 const noLayer = (file: string): string => `${file} has no layer. Add it to ${layerMapFile} (ADR 0065)`;
 
-const applies = (file: string) => file.startsWith(SRC) && isLayeredSource(file);
+/** A plugin package has no layer: `cez/bundled-feature-import` keeps the core out of it. */
+const applies = (file: string, path = file) => path.startsWith(SRC) && isLayeredSource(file);
 
 /** Every source file the map must place, relative to `packages/cezar/src/`. */
 export function layeredSources(root = repoRoot): string[] {
