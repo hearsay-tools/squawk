@@ -77,14 +77,14 @@ export const UNREADABLE_BRIEF: TaskBriefAnswer = { status: 409, body: { code: 'u
 
 /** The brief as Markdown. `projectForge` should answer from the forge cache. */
 export async function readTaskBriefById(
-  { root, store }: Pick<SessionProject, 'root' | 'store'>,
+  { id: projectId, root, store }: Pick<SessionProject, 'id' | 'root' | 'store'>,
   id: string,
   projectForge: ProjectForgeResolver,
 ): Promise<TaskBriefAnswer> {
   const run = store.getRun(id);
   if (!run && store.isUnreadable(id)) return UNREADABLE_BRIEF;
   if (!run || historyDeletionPending(run, runId => store.getRun(runId))) return { status: 404, body: { error: 'not found' } };
-  return { status: 200, markdown: renderTaskBrief(await readTaskBrief({ store, repoRoot: root, resolveForge: () => projectForge(root) }, run)) };
+  return { status: 200, markdown: renderTaskBrief(await readTaskBrief({ store, projectId, repoRoot: root, resolveForge: () => projectForge(root) }, run)) };
 }
 
 export function readTaskHistoryForRun(

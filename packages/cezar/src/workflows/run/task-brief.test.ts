@@ -45,7 +45,7 @@ function task({ status = RUN_STATUS.running, ...patch }: Patch & { status?: RunR
 }
 
 function brief(id: string, over: Partial<TaskBriefSources> = {}) {
-  return readTaskBrief({ store, repoRoot: root, resolveForge: async () => null, ...over }, store.getRun(id)!);
+  return readTaskBrief({ store, projectId: 'shop', repoRoot: root, resolveForge: async () => null, ...over }, store.getRun(id)!);
 }
 const text = async (id: string, over?: Partial<TaskBriefSources>) => renderTaskBrief(await brief(id, over));
 
@@ -226,7 +226,7 @@ describe('bounds of a brief', () => {
     } finally { vi.useRealTimers(); }
     const { artifacts } = await brief(id);
     expect(artifacts).toMatchObject({ more: 2, shown: [12, 10, 9, 8, 7, 6, 5, 4, 3, 2].map(n => ({ id: published[n]!.id })) });
-    expect(sectionOf(await text(id), 'Artifacts')).toContain(`/tasks/${id}/files?artifact=${published[12]!.id}`);
+    expect(sectionOf(await text(id), 'Artifacts')).toContain(`: /p/shop/tasks/${id}/files?artifact=${published[12]!.id}`);
   });
 
   it('shows the newest 20 notes with name, size and time, and no folder', async () => {
@@ -454,6 +454,24 @@ describe('what changed since the report', () => {
     const id = task({ ...before('open', HEAD), pullRequests: [ownPr()] });
     const older = project({ ...answers(mergeState({ headSha: NEWER, state: PR_STATE.closed })), cachedPullRequestReads: () => ({ 12: { merge: { at: Date.parse('2097-01-01T00:00:00.000Z'), state: PR_STATE.closed } } }) });
     expect(await changes(id, older)).toEqual([]);
+  });
+
+  it('tells a pull request of the project from one of another repository with the same number', async () => {
+    const foreign: RunPullRequest = { number: 12, url: 'https://github.com/other/repo/pull/12', source: 'declared' };
+    const id = task({
+      ...fingerprint({ pullRequests: [{ number: 12, headSha: 'unknown', state: 'open' }, { number: 12, url: foreign.url!, headSha: 'unknown', state: 'merged' }] }),
+      pullRequests: [foreign, { number: 12, source: 'declared' }],
+    });
+    seedWaits(store, id, { lastWaits: [makePrWait({
+      phase: WAIT_PHASE.delivered, prUrl: foreign.url!, repository: 'other/repo',
+      result: { outcome: 'merged', headSha: HEAD, observedAt: '2097-01-01T00:00:00.000Z', checks: [], totalChecks: 0, truncated: false },
+    })] });
+    expect(await changes(id, project(holds({ 12: STATUS.ready }, LATER)))).toEqual([]);
+    store.updateRun(id, { ...fingerprint({ pullRequests: [{ number: 12, headSha: 'unknown', state: 'open' }] }), pullRequests: [foreign] });
+    expect(await changes(id, project({}))).toEqual(['Pull request #12 was added']);
+    expect(await changes(id)).toEqual([]);
+    store.updateRun(id, { pullRequests: [ownPr()] });
+    expect(await changes(id, project({}))).toEqual([]);
   });
 
   it('names a worker that was started or changed its status', async () => {

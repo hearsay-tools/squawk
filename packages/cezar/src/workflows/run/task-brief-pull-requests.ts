@@ -26,6 +26,8 @@ export interface BriefPullRequests {
   more: number;
   /** Everything seen of each of the run's `pullRequests`, for the comparison with the report. */
   seen: Array<{ entry: RunPullRequest; seen: PullRequestObservation[] }>;
+  /** The project's repository, when it is known: an entry without a URL names a pull request there. */
+  repository?: ForgeRemote;
 }
 type ProjectForge = { remote: ForgeRemote; client: ForgeProjectClient };
 type Details = Pick<BriefPullRequest, 'draft' | 'checks' | 'reviews' | 'merge' | 'threads'>;
@@ -130,5 +132,6 @@ export async function readBriefPullRequests(
   return {
     shown: all.slice(firstShown).reverse().map(one => one.brief), more: firstShown,
     seen: run.pullRequests ? all.map(({ entry, seen }) => ({ entry, seen })) : [],
+    ...(project ? { repository: project.remote } : {}),
   };
 }

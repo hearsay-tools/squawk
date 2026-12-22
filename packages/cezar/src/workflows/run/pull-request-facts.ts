@@ -21,7 +21,7 @@ const OBSERVED_STATES = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' } as 
 
 /** Which pull request an entry names. A number alone names one of the project's repository, so it
  *  names none while `project` is unknown. */
-export function pullRequestIdentity(entry: RunPullRequest, project: ForgeRemote | undefined): Identity | undefined {
+export function pullRequestIdentity(entry: Pick<RunPullRequest, 'number' | 'url'>, project: ForgeRemote | undefined): Identity | undefined {
   if (entry.url !== undefined) return parsePullRequestUrl(entry.url);
   return project && { ...project, number: entry.number };
 }

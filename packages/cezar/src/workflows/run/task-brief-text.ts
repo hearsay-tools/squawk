@@ -114,10 +114,10 @@ function branchLines(branch: BriefBranch): string[] {
   ];
 }
 
-function artifactLines(artifacts: TaskBrief['artifacts']): string[] {
+function artifactLines({ artifacts, projectId }: TaskBrief): string[] {
   return factLines(artifacts, ({ shown, more, unreadable }) => [
     ...shown.map(artifact =>
-      `- ${inline(artifact.title ?? artifact.name)}, ${size(artifact.size)}, ${minute(artifact.createdAt)}: /tasks/${artifact.runId}/files?artifact=${artifact.id}`),
+      `- ${inline(artifact.title ?? artifact.name)}, ${size(artifact.size)}, ${minute(artifact.createdAt)}: /p/${encodeURIComponent(projectId)}/tasks/${artifact.runId}/files?artifact=${artifact.id}`),
     ...(more ? [`- +${more} more`] : []),
     ...(unreadable ? [`- ${count(unreadable, 'artifact')} ${UNAVAILABLE}`] : []),
   ]);
@@ -157,7 +157,7 @@ export function renderTaskBrief(brief: TaskBrief): string {
     ...section('Open cards', factLines(brief.cards, cards => cards.map(cardLine))),
     ...section('Open waits', waitLines(brief.waits)),
     ...section('Branch', branchLines(brief.branch)),
-    ...section('Artifacts', artifactLines(brief.artifacts)),
+    ...section('Artifacts', artifactLines(brief)),
     ...section('Notes', listLines(brief.notes, noteLine)),
     ...section('Time and cost', timeLines(brief.time)),
   ];

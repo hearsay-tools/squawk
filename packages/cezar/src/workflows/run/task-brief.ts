@@ -4,13 +4,15 @@ import { groupArtifacts, type PublishedArtifact } from '@open-mercato/cezar-cont
 import { isOpenCardPhase, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 import { REPORT_FACT_UNKNOWN as UNKNOWN, type StoredTaskReport } from '@open-mercato/cezar-contract/task-report';
+import type { RunPullRequest } from '@open-mercato/cezar-contract/runs';
 import type { WaitDisplayRow } from '@open-mercato/cezar-contract/waits';
 import type { ForgeProjectClient, ForgeRemote } from '../../core/forge-registry.ts';
 import { historyWrittenAt } from '../../runs/history-file.ts';
+import { sameRepository } from '../../runs/pull-requests.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { artifactDirectory, scanArtifactsForIndex } from '../../task-files/artifact-kind.ts';
 import { briefTask } from './launch-read-resolver.ts';
-import { pullRequestFact } from './pull-request-facts.ts';
+import { pullRequestFact, pullRequestIdentity, type PullRequestFact } from './pull-request-facts.ts';
 import { readBriefBranch, type BriefBranch } from './task-brief-branch.ts';
 import { readBriefPullRequests, type BriefPullRequest, type BriefPullRequests } from './task-brief-pull-requests.ts';
 import { readFact, UNAVAILABLE, workerFacts, type Fact } from './task-facts.ts';
@@ -33,6 +35,7 @@ export interface BriefWorker { code: string; title: string; status: RunRecord['s
 /** A task's report and what Squawk knows about the task, read at one moment. Nothing here is stored. */
 export interface TaskBrief {
   id: string;
+  projectId: string;
   code?: string;
   title: string;
   status: RunRecord['status'];
@@ -53,6 +56,7 @@ export interface TaskBrief {
 
 export interface TaskBriefSources {
   store: RunStore;
+  projectId: string;
   repoRoot: string;
   /** The project's forge. A cached client answers with what it holds. */
   resolveForge: () => Promise<{ remote: ForgeRemote; client: ForgeProjectClient } | null>;
@@ -138,12 +142,22 @@ function branchChanges(before: string | undefined, branch: BriefBranch): string[
   return [before === undefined ? `The task got the branch ${branch.name}` : `The branch head moved from ${before.slice(0, 9)} to ${branch.head.slice(0, 9)}`];
 }
 
+/** The report's fact of the same pull request; `ambiguous` when the number is there but its repository is not known. */
+function reportedPullRequest(report: StoredTaskReport, entry: RunPullRequest, repository: ForgeRemote | undefined): PullRequestFact | 'ambiguous' | undefined {
+  const own = pullRequestIdentity(entry, repository);
+  const sameNumber = report.fingerprint.pullRequests.filter(one => one.number === entry.number);
+  const identified = sameNumber.map(one => ({ one, identity: pullRequestIdentity(one, repository) }));
+  return sameNumber.find(one => one.url === entry.url)
+    ?? identified.find(({ identity }) => own && identity && sameRepository(own, identity))?.one
+    ?? (identified.some(({ identity }) => !own || !identity) ? 'ambiguous' : undefined);
+}
+
 /** Only what was observed after the report can show a change; a merge is final whenever it was seen. */
-function pullRequestChanges(report: StoredTaskReport, { seen: entries }: BriefPullRequests): string[] {
+function pullRequestChanges(report: StoredTaskReport, { seen: entries, repository }: BriefPullRequests): string[] {
   const reportedAt = Date.parse(report.updatedAt);
   return entries.flatMap(({ entry, seen }) => {
-    const before = report.fingerprint.pullRequests.find(one => one.number === entry.number
-      && (one.url === undefined || entry.url === undefined || one.url === entry.url));
+    const before = reportedPullRequest(report, entry, repository);
+    if (before === 'ambiguous') return [];
     if (!before) return [`Pull request #${entry.number} was added`];
     const later = seen.flatMap(one => one.at !== undefined && one.at > reportedAt ? [one] : one.state === 'merged' ? [{ state: one.state }] : []);
     const now = pullRequestFact(entry, later);
@@ -168,7 +182,7 @@ function workerChanges(report: StoredTaskReport, { seen }: ReadWorkers): string[
 
 /** Reads every source at once. One that fails or is late is `unavailable` and holds back no other. */
 export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): Promise<TaskBrief> {
-  const { store, repoRoot, sourceMs = SOURCE_MS } = sources;
+  const { store, projectId, repoRoot, sourceMs = SOURCE_MS } = sources;
   const dataDir = store.claims.sourceDataDir(run.id);
   const fact = async <T>(read: () => Promise<T | undefined> | T | undefined, ms = sourceMs): Promise<Fact<T>> =>
     await readFact(async () => read(), ms) ?? UNAVAILABLE;
@@ -176,7 +190,7 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
   const { report } = run;
   const finalNote = run.status === 'done' ? run.doneAccepted?.summary : undefined;
   const own = {
-    id: run.id, ...(run.squawkCode === undefined ? {} : { code: run.squawkCode }), title: displayRunTitle(run), status: run.status,
+    id: run.id, projectId, ...(run.squawkCode === undefined ? {} : { code: run.squawkCode }), title: displayRunTitle(run), status: run.status,
     ...(report ? { report } : {}), ...(finalNote === undefined ? {} : { finalNote }), goal: goalOf(run),
   };
   const time = {
