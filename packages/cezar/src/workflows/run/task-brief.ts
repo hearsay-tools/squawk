@@ -64,6 +64,8 @@ export interface TaskBriefSources {
   /** The project's forge. A cached client answers with what it holds. */
   resolveForge: () => Promise<{ remote: ForgeRemote; client: ForgeProjectClient } | null>;
   sourceMs?: number;
+  /** The same limit for each read of the forge, when a caller can wait less for it. */
+  forgeMs?: number;
 }
 
 /** The first `max` UTF-8 bytes of `text`, cut between characters. */
@@ -186,7 +188,7 @@ function workerChanges(report: StoredTaskReport, { seen }: ReadWorkers): string[
 
 /** Reads every source at once. One that fails or is late is `unavailable` and holds back no other. */
 export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): Promise<TaskBrief> {
-  const { store, projectId, repoRoot, sourceMs = SOURCE_MS } = sources;
+  const { store, projectId, repoRoot, sourceMs = SOURCE_MS, forgeMs = sourceMs } = sources;
   const dataDir = store.claims.sourceDataDir(run.id);
   const fact = async <T>(read: () => Promise<T | undefined> | T | undefined, ms = sourceMs): Promise<Fact<T>> =>
     await readFact(async () => read(), ms) ?? UNAVAILABLE;
@@ -204,7 +206,7 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
   const [branch, pullRequests, workers, cards, waits, artifacts, notes, lastActivityAt] = await Promise.all([
     readBriefBranch(repoRoot, run, { subjects: BRIEF_LIMITS.commits, ms: sourceMs }),
     // Three reads in a row, each with its own limit.
-    fact(() => readBriefPullRequests(run, sources.resolveForge, { shown: BRIEF_LIMITS.pullRequests, ms: sourceMs }), sourceMs * 4),
+    fact(() => readBriefPullRequests(run, sources.resolveForge, { shown: BRIEF_LIMITS.pullRequests, ms: forgeMs }), forgeMs * 4),
     fact(() => readWorkers(store, run)),
     fact(() => (run.cards ?? []).filter(card => isOpenCardPhase(card.phase))),
     fact(() => readWaits(store, run)),

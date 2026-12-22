@@ -46,15 +46,19 @@ function withoutRepeats(entries: ReadonlyArray<Said & { v1: boolean }>, max: num
   return entries.filter(entry => !entry.v1 || !whole.some(text => text.includes(entry.text.trim()))).slice(0, max).map(({ at, text }) => ({ at, text }));
 }
 
-/** Reads the end of the transcript, as far back as `limits` need. Undefined when it is missing or cannot be read. */
+/** Reads the end of the transcript, as far back as `limits` need. Undefined when it is missing or cannot be read.
+ *  `sent` is the message that the launch itself sends: a launch that starts again records it again, so each
+ *  newest message with its text is left out. */
 export async function readBriefConversation(
-  dataDir: string, runId: string, limits: { operatorBytes: number; assistant: number },
+  dataDir: string, runId: string, limits: { operatorBytes: number; assistant: number }, sent?: RunEvent,
 ): Promise<BriefConversation | undefined> {
   const transcript = await readHistoryTextAsync(dataDir, runId);
   if (transcript === undefined) return undefined;
   const operator: Said[] = [];
   const assistant: Array<Said & { v1: boolean }> = [];
   const errors: string[] = [];
+  const sentText = sent && operatorText(sent);
+  const isSent = (said: string) => operator.length === 0 && said === sentText;
   let worked = false;
   let operatorBytes = 0;
   for (const line of linesFromEnd(transcript)) {
@@ -67,7 +71,7 @@ export async function readBriefConversation(
     else if (event.type === 'error') errors.push(String(event.message ?? ''));
     else if (event.type === 'user-message') {
       const said = operatorText(event);
-      if (!said || operatorBytes >= limits.operatorBytes) continue;
+      if (!said || operatorBytes >= limits.operatorBytes || isSent(said)) continue;
       operator.push({ at: event.ts, text: said });
       operatorBytes += Buffer.byteLength(said);
     } else if (text?.trim()) {

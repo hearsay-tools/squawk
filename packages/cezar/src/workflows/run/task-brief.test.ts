@@ -343,7 +343,7 @@ describe('a source that fails', () => {
     ['throws', project({ cachedRefStatuses: () => { throw new Error('bad cache'); }, prMergeState: async () => { throw new Error('offline'); } })],
     ['answers that it is offline', project({ prMergeState: async () => ({ available: false, reason: 'offline' }) })],
     ['never answers', { ...project({ prMergeState: () => new Promise(() => {}) }), sourceMs: 300 }],
-    ['is never resolved', { resolveForge: () => new Promise(() => {}), sourceMs: 300 }],
+    ['is never resolved', { resolveForge: () => new Promise(() => {}), sourceMs: 60_000, forgeMs: 300 }],
   ])('shows only the pull request parts as unavailable when the forge %s', async (_name, over) => {
     const id = task({ pullRequests: [ownPr()] });
     expect(await unavailable(over, id)).toEqual(['Pull requests']);

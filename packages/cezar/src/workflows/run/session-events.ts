@@ -2,7 +2,7 @@ import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
 import { askPayloadOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
-import type { RunRecord } from '../../runs/store.ts';
+import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
 import { createLaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
@@ -29,6 +29,8 @@ import type { TaskExecutions } from './task-executions.ts';
 import * as launchContext from './launch-context.ts';
 import * as squawkTools from './squawk-tools.ts';
 import type { AgentEvent, AgentRunner, AgentRunSpec, AgentSession } from '../../core/agent-runner.ts';
+import { RUNNER_FACTS } from '../../core/runner-facts.ts';
+import { resolveRunnerId } from '../../core/runner-registry.ts';
 import { openedInPlaceOfResume } from '../../core/skill-trigger.ts';
 import type { SessionContext } from '../../session-context.ts';
 import { readOpeningBrief } from './task-brief-opening.ts';
@@ -104,6 +106,7 @@ export async function launchPreamble(
   state: ActiveRun,
   profileEnv: Readonly<Record<string, string>>,
   runner?: string,
+  opening: LaunchTarget = { resume: false },
 ): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string; brief?: string | undefined }> {
   state.liveSession.revokeLaunch?.();
   state.liveSession.clearLaunchRevoker();
@@ -114,7 +117,7 @@ export async function launchPreamble(
   try {
     // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
     launchParts = await launchContext.launchParts(context, deps.launchSettings, runId, profileEnv, runner, cleanup);
-    brief = await launchBrief(context, deps, runId);
+    brief = await launchBrief(context, deps, runId, opening, runner);
   } catch (error) {
     cleanup.revokeAll();
     if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
@@ -142,15 +145,25 @@ export async function launchPreamble(
   return { launchParts, ciTools: undefined, stale: false, toolsError };
 }
 
-/** The brief this launch can open with. A launch never fails because its brief could not be read. */
-async function launchBrief(context: RunModuleContext, deps: LaunchPreambleDeps, runId: string): Promise<string | undefined> {
+/** Whether a launch resumes a native session, and the operator message that it sends. */
+export interface LaunchTarget { resume: boolean; message?: RunEvent | undefined }
+
+/** A resume waits for a brief that only a replacement session gets, so its forge reads are short. */
+const RESUME_FORGE_MS = 300;
+
+/** The brief this launch can open with. A resume on a runner that never replaces a missing session has no use
+ *  for one, so nothing is read. A launch never fails because its brief could not be read. */
+async function launchBrief(
+  context: RunModuleContext, deps: LaunchPreambleDeps, runId: string, { resume, message }: LaunchTarget, runner: string | undefined,
+): Promise<string | undefined> {
+  if (resume && RUNNER_FACTS[resolveRunnerId(runner)]!.missingSessionOnResume !== 'replaced') return undefined;
   try {
     const run = context.store.getRun(runId);
     if (!run) return undefined;
     return await readOpeningBrief({
       store: context.store, repoRoot: context.repoRoot, projectId: deps.launchSettings.cockpit?.projectId ?? '',
-      resolveForge: async () => await deps.facade.briefForge?.() ?? null,
-    }, run);
+      resolveForge: async () => await deps.facade.briefForge?.() ?? null, ...(resume ? { forgeMs: RESUME_FORGE_MS } : {}),
+    }, run, message);
   } catch (error) {
     console.warn(`[hsq] the brief of task ${runId} could not be read: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
@@ -286,17 +299,16 @@ export function briefDelivery(brief: string | undefined, context: SessionContext
 const briefPointer = (runId: string) => `This task did work before this session. Run \`hsq task brief ${runId}\` before you act.`;
 
 /** The system prompts of a launch whose opening message has no room for the brief block. A session
- *  that resumes needs the pointer only when the runner replaces it: a runner that takes a fallback
- *  prompt gets it there, and one that sends the system prompt again on each launch gets a conditional line. */
+ *  that resumes has a brief only on a runner that can replace it. Such a runner takes the pointer in its
+ *  fallback prompt, or sends one system prompt to both sessions, and then the line is conditional. */
 export function withBriefPointer(
   runId: string, systemPrompt: string, delivery: BriefDelivery | undefined, resume: boolean,
-  runner: Pick<AgentRunner, 'specSupport' | 'systemPromptOnResume'>,
+  runner: Pick<AgentRunner, 'specSupport'>,
 ): { systemPrompt: string; resumeFallbackSystemPrompt?: string } {
   if (delivery?.form !== 'pointer') return { systemPrompt };
   const pointer = briefPointer(runId);
   if (!resume) return { systemPrompt: composeSystemPrompt(systemPrompt, pointer) };
   if (runner.specSupport.resumeFallbackSystemPrompt.honored) return { systemPrompt, resumeFallbackSystemPrompt: composeSystemPrompt(systemPrompt, pointer) };
-  if (runner.systemPromptOnResume !== 'resent') return { systemPrompt };
   return { systemPrompt: composeSystemPrompt(systemPrompt, `If this conversation has no earlier messages: ${pointer}`) };
 }
 

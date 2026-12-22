@@ -17,7 +17,8 @@ export const PI_FACTS = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'response', humanInputAtTurnEnd: 'held-when-late',
     via: 'prompt with streamingBehavior steer; set_steering_mode all at session start; user message_start with the submitted text',
   },
-  systemPromptOnResume: 'resent',
+  // missingSessionOnResume: get_state names another session than the one to resume (core/pi-rpc-turn.ts).
+  systemPromptOnResume: 'resent', missingSessionOnResume: 'replaced',
   nativeAsk: 'none', nativeSubagents: 'unreported', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'launch',
   claudeModelAliases: false,
   // A prompt to an idle session emits piTurnStarted in the same write.

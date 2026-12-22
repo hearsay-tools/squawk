@@ -28,11 +28,9 @@ Squawk wrote this brief when it started this session. The report is an agent's o
 
 Current step: Continue
 
-## Latest operator message
+## Latest operator message before this session
 
-### Operator, TIME
-
-> mock:cezar-done go on`;
+None after the goal`;
 
 function native(runner: string, name: string) {
   const adapter = HARNESS_ADAPTERS[runner]!;
@@ -120,8 +118,10 @@ export function describeSessionBrief(runner: string, refuseResume?: (root: strin
       const block = briefBlock(opening!);
       const pinned = opening!.slice(opening!.indexOf(block)).replaceAll(id, 'RUN').replace(/\d{4}-\d\d-\d\d \d\d:\d\d UTC/g, 'TIME');
       expect(pinned.startsWith(OPENING), pinned).toBe(true);
-      expect([...block.matchAll(/^## (.*)$/gm)].map(match => match[1])).toEqual(['Goal', 'Latest operator message', 'Report', 'Pull requests', 'Workers',
+      expect([...block.matchAll(/^## (.*)$/gm)].map(match => match[1])).toEqual(['Goal', 'Latest operator message before this session', 'Report', 'Pull requests', 'Workers',
         'Open cards', 'Open waits', 'Branch', 'Artifacts', 'Notes', 'Time and cost', 'Earlier messages, newest first']);
+      // The message of this launch follows the context, so the block does not repeat it.
+      expect(count(opening!, done(runner, 'go on'))).toBe(1);
       expect(count(opening!, '<cezar-context id="')).toBe(2);
       expect(opening!.slice(opening!.indexOf(block) + block.length).startsWith('\n\n<cezar-context id="handoff"')).toBe(true);
       expect(messageOf(opening!)).toBe(done(runner, 'go on'));
@@ -178,6 +178,7 @@ export function describeSessionBrief(runner: string, refuseResume?: (root: strin
     it(replaces ? 'opens the fresh session that replaces a missing one with the brief' : 'fails a Continue whose session is gone, without a brief', async () => {
       const { id } = await workedRun(runner);
       const wire = native(runner, 'lost');
+      expect(RUNNER_FACTS[runner]!.missingSessionOnResume).toBe(replaces ? 'replaced' : 'fails');
       if (refuseResume === undefined) loseSession(runner, id);
       else refuseResume(root);
       expect(manager.continueRun(id, { text: done(runner, 'go on') })).toEqual({ ok: true });
@@ -215,7 +216,7 @@ export function describeSessionBrief(runner: string, refuseResume?: (root: strin
       const resumed = await slash('resumed');
       expect(sessionWire(runner).resumed(resumed.args)).toHaveLength(1);
       const said = JSON.stringify(resumed);
-      if (RUNNER_FACTS[runner]!.systemPromptOnResume === 'resent') expect(said).toContain('If this conversation has no earlier messages: This task did work');
+      if (replaces && RUNNER_FACTS[runner]!.systemPromptOnResume === 'resent') expect(said).toContain('If this conversation has no earlier messages: This task did work');
       else expect(said).not.toContain('hsq task brief');
       expect(briefLines(id)).toHaveLength(1);
 

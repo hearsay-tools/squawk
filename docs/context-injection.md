@@ -24,7 +24,7 @@ context. Native compaction inside a session does not add it again.
 
 A fresh session on a task that did work before opens with a `brief` block: how the task stood when
 this session started (hearsay-tools/squawk#5701). It has the goal and the current step, the latest
-operator message, the agent's last report, the facts that Squawk knows (pull requests, workers, open
+operator message before this session, the agent's last report, the facts that Squawk knows (pull requests, workers, open
 cards and waits, the branch, artifacts, notes, time and cost), and the earlier messages, newest
 first. `hsq task brief <id>` prints the current brief. The block needs no configuration, and it
 cannot be turned off or replaced.
@@ -40,7 +40,10 @@ cannot be turned off or replaced.
 | A fresh session that replaces a missing one (Antigravity, OpenCode, pi, OMP) | Yes |
 
 An earlier session did work when it called a tool or wrote text other than a provider's error.
-Claude and Codex fail a resume whose session is missing, so they open no replacement session.
+Claude and Codex fail a resume whose session is missing, so they open no replacement session, and
+Squawk reads no brief for their resumes. For the other runners it reads the brief before each resume,
+and gives the forge less time to answer, so more pull request facts can say "unavailable". The message
+that a Continue sends follows the block, so the block leaves it out.
 
 The block is at most 24 KiB, its tags included. The goal and the latest operator message always
 stay, each cut at 4 KB. Then come the report (at most 12 KiB), the facts (at most 6 KiB, with the
@@ -219,8 +222,8 @@ When the opening message starts with a slash command (`/name`), the launch gets 
 that the backend still sees the command at the start. The agent keeps the instruction to read the
 handoff file. On a task that did work before, the system prompt also says: "This task did work before
 this session. Run `hsq task brief <id>` before you act." A resumed launch gives that line to the
-replacement session only. Claude, pi and OMP send the system prompt again on each launch, so there the
-line starts with "If this conversation has no earlier messages:".
+replacement session only. pi and OMP send one system prompt to a resumed and to a replacement session, so
+there the line starts with "If this conversation has no earlier messages:".
 
 ## Errors and reports
 

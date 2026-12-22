@@ -365,7 +365,7 @@ function continuationOpening(
   let prompt = input.prompt;
   if (openingInput && !answerSource) prompt += agentInputOutcomeText(openingInput, store.conversations);
   const { openingImages, attachments } = continuationImages(host, runId, stepId, checkpoint, input);
-  if (checkpoint?.origin !== 'lifecycle' && !answerSource) store.eventLog.appendEvent(runId, {
+  const shown = checkpoint?.origin === 'lifecycle' || answerSource ? undefined : store.eventLog.appendEvent(runId, {
     type: 'user-message',
     stepId,
     text: prompt,
@@ -375,7 +375,7 @@ function continuationOpening(
   // Delivery puts this notice in front of the prompt; show the human what the agent receives.
   const notice = resumeNotice(checkpoint);
   if (notice) store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `Sent to the agent with this Continue: ${notice}` });
-  return { prompt, checkpoint, ...(answerSource ? { answerSource } : {}), openingImages, attachments };
+  return { prompt, checkpoint, ...(answerSource ? { answerSource } : {}), ...(shown ? { shown } : {}), openingImages, attachments };
 }
 
 /** A Continue's opening images and attachments. */

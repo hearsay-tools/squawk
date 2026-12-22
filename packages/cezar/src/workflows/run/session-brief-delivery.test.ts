@@ -1,9 +1,18 @@
-import { describe, expect, it } from 'vitest';
+// real-clock: the event's fixed date is passed on, never compared with now.
+import '../../core/register-all-runners.testkit.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunner, AgentRunSpec, AgentSession } from '../../core/agent-runner.ts';
+import { runnersWhere } from '../../core/runner-facts.ts';
 import { openingInput } from '../../core/skill-trigger.ts';
-import { store, useScratchCleanupFixture } from '../../runs/scratch-cleanup.testkit.ts';
+import { root, store, useScratchCleanupFixture } from '../../runs/scratch-cleanup.testkit.ts';
+import type { RunEvent } from '../../runs/store.ts';
+import { createActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
-import { reportBriefDelivery, withBriefPointer } from './session-events.ts';
+import * as launchContext from './launch-context.ts';
+import { launchPreamble, reportBriefDelivery, withBriefPointer, type LaunchPreambleDeps, type LaunchTarget } from './session-events.ts';
+import * as squawkTools from './squawk-tools.ts';
+import * as taskBriefOpening from './task-brief-opening.ts';
+import type { RunModuleContext } from './types.ts';
 
 useScratchCleanupFixture();
 
@@ -54,23 +63,66 @@ describe('the lifecycle event of a brief', () => {
 });
 
 describe('the pointer in place of a brief block', () => {
-  const runner = (systemPromptOnResume: AgentRunner['systemPromptOnResume'], honored: boolean) => ({
-    systemPromptOnResume, specSupport: { resumeFallbackSystemPrompt: honored ? { honored, via: 'test' } : { honored, reason: 'test' } } as AgentRunner['specSupport'],
+  const runner = (honored: boolean) => ({
+    specSupport: { resumeFallbackSystemPrompt: honored ? { honored, via: 'test' } : { honored, reason: 'test' } } as AgentRunner['specSupport'],
   });
   const DIVIDER = '\n\n---\n\n';
   const POINTER = 'This task did work before this session. Run `hsq task brief run-1` before you act.';
 
   it('is added to the system prompt of a fresh session only for a slash command', () => {
-    const resent = runner('resent', false);
-    expect(withBriefPointer('run-1', 'system', { form: 'pointer' }, false, resent)).toEqual({ systemPrompt: `system${DIVIDER}${POINTER}` });
-    expect(withBriefPointer('run-1', 'system', { form: 'block', bytes: 1 }, false, resent)).toEqual({ systemPrompt: 'system' });
-    expect(withBriefPointer('run-1', 'system', undefined, false, resent)).toEqual({ systemPrompt: 'system' });
+    const launch = (delivery: Parameters<typeof withBriefPointer>[2]) => withBriefPointer('run-1', 'system', delivery, false, runner(false));
+    expect(launch({ form: 'pointer' })).toEqual({ systemPrompt: `system${DIVIDER}${POINTER}` });
+    expect(launch({ form: 'block', bytes: 1 })).toEqual({ systemPrompt: 'system' });
+    expect(launch(undefined)).toEqual({ systemPrompt: 'system' });
   });
 
   it('reaches only the session that replaces a resumed one', () => {
-    const launch = (one: ReturnType<typeof runner>) => withBriefPointer('run-1', 'system', { form: 'pointer' }, true, one);
-    expect(launch(runner('in-thread', true))).toEqual({ systemPrompt: 'system', resumeFallbackSystemPrompt: `system${DIVIDER}${POINTER}` });
-    expect(launch(runner('resent', false))).toEqual({ systemPrompt: `system${DIVIDER}If this conversation has no earlier messages: ${POINTER}` });
-    expect(launch(runner('in-thread', false))).toEqual({ systemPrompt: 'system' });
+    const launch = (honored: boolean) => withBriefPointer('run-1', 'system', { form: 'pointer' }, true, runner(honored));
+    expect(launch(true)).toEqual({ systemPrompt: 'system', resumeFallbackSystemPrompt: `system${DIVIDER}${POINTER}` });
+    expect(launch(false)).toEqual({ systemPrompt: `system${DIVIDER}If this conversation has no earlier messages: ${POINTER}` });
+  });
+});
+
+describe('the brief read of a launch', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** What the launch asked the brief reader for, and what it got. */
+  async function launched(runnerId: string, opening?: LaunchTarget) {
+    vi.spyOn(launchContext, 'launchParts').mockImplementation(async (_context, _settings, _runId, _env, _runner, cleanup) => (
+      { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup!.revokeAll, revokeSession: () => {} }));
+    vi.spyOn(squawkTools, 'provisionCiSession').mockResolvedValue(undefined);
+    const read = vi.spyOn(taskBriefOpening, 'readOpeningBrief').mockResolvedValue('BRIEF');
+    const run = store.createRun({ title: 'A task', task: 'Build', workflow: 'quick-task', steps: [] });
+    const state = createActiveRun({ cwd: root, pendingHumanAsk: false, autonomous: false });
+    const deps: LaunchPreambleDeps = {
+      facade: unused<LaunchPreambleDeps['facade']>('launch facade', { active: new Map([[run.id, state]]) }),
+      launchSettings: unused<LaunchPreambleDeps['launchSettings']>('launch settings', { cockpit: undefined }),
+      workerExecutions: unused<LaunchPreambleDeps['workerExecutions']>('worker executions', { isStopped: () => false }),
+    };
+    const { brief } = await launchPreamble(unused<RunModuleContext>('launch context', { store, repoRoot: root }), deps, run.id, state, {}, runnerId, opening);
+    return { brief, reads: read.mock.calls.map(([sources, , sent]) => ({ forgeMs: sources.forgeMs, sent })) };
+  }
+  const fails = runnersWhere(facts => facts.missingSessionOnResume === 'fails');
+  const replaces = runnersWhere(facts => facts.missingSessionOnResume === 'replaced');
+
+  it('does not happen for a resume on a runner that never replaces a missing session', async () => {
+    expect(fails).toEqual(expect.arrayContaining(['claude', 'codex']));
+    for (const id of fails) expect(await launched(id, { resume: true }), id).toEqual({ brief: undefined, reads: [] });
+  });
+
+  it('waits a short time for the forge on a resume that can open a replacement session', async () => {
+    expect(replaces).toEqual(expect.arrayContaining(['antigravity', 'opencode', 'pi', 'omp']));
+    for (const id of replaces) {
+      expect(await launched(id, { resume: true }), id).toEqual({ brief: 'BRIEF', reads: [{ forgeMs: 300, sent: undefined }] });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('happens for a fresh session on every runner, with the message that the launch sends', async () => {
+    const message: RunEvent = { type: 'user-message', text: 'go on', seq: 1, ts: '2098-01-01T00:00:00.000Z' };
+    for (const id of [...fails, ...replaces]) {
+      expect(await launched(id, { resume: false, message }), id).toEqual({ brief: 'BRIEF', reads: [{ forgeMs: undefined, sent: message }] });
+      vi.restoreAllMocks();
+    }
   });
 });

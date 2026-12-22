@@ -12,7 +12,7 @@ import type { CiResources } from '../../ci-wait/resource-pool.ts';
 import type { CardForgeServices } from '../../core/card-kind-registry.ts';
 import type { LaunchConfig, LaunchSource } from './launch-read-resolver.ts';
 import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
-import type { RunRecord } from '../../runs/store.ts';
+import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import type { RunWrites } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
@@ -180,6 +180,8 @@ export type WorkerDelegationRecord = Extract<NonNullable<RunRecord['delegation']
  *  attachments it hands over. */
 export type ContinuationOpening = {
   prompt: string;
+  /** The event that shows the message, when an operator wrote it. */
+  shown?: RunEvent;
   checkpoint: RunRecord['continuationMessage'];
   answerSource?: QuestionAnswerSource;
   openingImages: ContentBlock[];

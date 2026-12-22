@@ -7,6 +7,7 @@ import { cardPhaseSchema, supervisorCardSchema, type SupervisorCard } from '@ope
 import type { StoredTaskReport } from '@open-mercato/cezar-contract/task-report';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { historyPaths } from '../../runs/history-file.ts';
+import type { RunEvent } from '../../runs/store.ts';
 import { root, store, useScratchCleanupFixture } from '../../runs/scratch-cleanup.testkit.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { BRIEF_BLOCK_LIMIT_BYTES, BRIEF_BODY_LIMIT_BYTES } from '../../session-context.ts';
@@ -19,6 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const CARD_PHASE = cardPhaseSchema.enum;
 const KB = 1024;
+const LATEST_TITLE = 'Latest operator message before this session';
 const at = (minute: number) => `2098-01-01T00:${String(minute).padStart(2, '0')}:00.000Z`;
 const words = (word: string, bytes: number) => `${word} `.repeat(Math.ceil(bytes / (word.length + 1))).slice(0, bytes);
 const report = (over: Partial<StoredTaskReport> = {}): StoredTaskReport => ({
@@ -57,8 +59,8 @@ describe('the budget of a brief block (hearsay-tools/squawk#5701)', () => {
     const text = openingBrief(facts({ goal, report: report({ state: words('state', 20 * KB) }), notes: notes(200, words('name', 100)) }), [], talk([LATEST, ...OLDER], SPOKEN));
     expect(bytes(text)).toBeLessThanOrEqual(BRIEF_BODY_LIMIT_BYTES);
     expect(sectionOf(text, 'Goal')).toContain(goal.text.trim());
-    expect(sectionOf(text, 'Latest operator message')).toContain(LATEST.text.slice(0, 4 * KB).trim());
-    expect(sectionOf(text, 'Latest operator message')).toContain('Cut to fit');
+    expect(sectionOf(text, LATEST_TITLE)).toContain(LATEST.text.slice(0, 4 * KB).trim());
+    expect(sectionOf(text, LATEST_TITLE)).toContain('Cut to fit');
     // The report takes its 12 KiB, and the facts take what is left with a shorter list.
     expect(text).toContain('**The reader is done**');
     // One paragraph is one line, and it is cut inside.
@@ -104,7 +106,7 @@ describe('the budget of a brief block (hearsay-tools/squawk#5701)', () => {
         [], talk([{ at: at(9), text: fill(latest) || 'go' }, ...(older ? [{ at: at(8), text: fill(older) }] : [])], older ? [{ at: at(7), text: fill(older) }] : []),
       );
       expect(bytes(text), `${goal} ${latest} ${state} ${list} ${older}`).toBeLessThanOrEqual(BRIEF_BODY_LIMIT_BYTES);
-      expect(titles(text).slice(0, 2)).toEqual(['Goal', 'Latest operator message']);
+      expect(titles(text).slice(0, 2)).toEqual(['Goal', LATEST_TITLE]);
     }
   });
 });
@@ -184,7 +186,7 @@ describe('prior work', () => {
     for (const path of [plain, compressed]) rmSync(path, { force: true });
     expect(await opening(id)).toBeUndefined();
     store.updateRun(id, { tokensUsed: 10 });
-    expect(sectionOf((await opening(id))!, 'Latest operator message')).toBe('Unavailable');
+    expect(sectionOf((await opening(id))!, LATEST_TITLE)).toBe('Unavailable');
   });
 
   it('gives each message of both event streams once, the latest three from the agent', async () => {
@@ -196,8 +198,24 @@ describe('prior work', () => {
     say(id, { type: 'user-message', text: 'first ask' });
     say(id, { type: 'user-message', text: 'second ask' });
     const text = (await opening(id))!;
-    expect(sectionOf(text, 'Latest operator message')).toContain('> second ask');
+    expect(sectionOf(text, LATEST_TITLE)).toContain('> second ask');
     const earlier = sectionOf(text, 'Earlier messages, newest first');
     expect([...earlier.matchAll(/^> (.*)$/gm)].map(match => match[1]).sort()).toEqual(['first ask', 'four', 'three', 'two']);
+  });
+
+  it('leaves out the message that the launch sends, also when an interrupted launch recorded it before', async () => {
+    const id = task();
+    say(id, { type: 'user-message', text: 'first ask' });
+    say(id, { type: 'text', text: 'I read the spec.' });
+    say(id, { type: 'user-message', text: 'go on' });
+    const latest = async (sent?: RunEvent) => sectionOf((await readOpeningBrief(sources(), store.getRun(id)!, sent))!, LATEST_TITLE);
+    expect(await latest()).toContain('> go on');
+    const again = say(id, { type: 'user-message', text: 'go on' });
+    expect(await latest(again)).toContain('> first ask');
+    expect(await readOpeningBrief(sources(), store.getRun(id)!, again)).not.toContain('go on');
+    // An older message with the same words stays when another came after it.
+    const repeated = say(id, { type: 'user-message', text: 'first ask' });
+    expect(await latest(repeated)).toContain('> go on');
+    expect(await readOpeningBrief(sources(), store.getRun(id)!, repeated)).toContain('> first ask');
   });
 });

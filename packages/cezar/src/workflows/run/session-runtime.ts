@@ -945,7 +945,7 @@ export class SessionRuntime {
     // The transcript retains the user's text. Only the runner receives the native trigger.
     state.liveSession.recordSessionError(undefined);
     if (this.isWorkerStopped(runId)) { state.liveSession.cancel(); throw new Error('Worker stopped before launch'); }
-    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend);
+    const launch = await sessionEvents.launchPreamble(this.context, this.peers.launch, runId, state, settings.profile.env, backend, { resume: sessionId !== undefined, message: opening.shown });
     const { launchParts, ciTools } = launch;
     // Stop/Finish can arrive while the local tool controller is starting.
     if (launch.stale) {

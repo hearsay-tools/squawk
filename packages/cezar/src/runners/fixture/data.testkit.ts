@@ -19,7 +19,7 @@ export const FIXTURE_FACTS = {
     mode: 'steer', consumption: 'observable', acknowledgement: 'write', humanInputAtTurnEnd: 'held-when-late',
     via: 'JSON prompt line on stdin with id; echoed as a consumed frame',
   },
-  systemPromptOnResume: 'resent',
+  systemPromptOnResume: 'resent', missingSessionOnResume: 'fails',
   nativeAsk: 'none', nativeSubagents: 'unreported', nativeTimerTool: null, costReport: 'per-turn', sessionIdSource: 'launch',
   claudeModelAliases: false,
   turnStart: 'on-write',

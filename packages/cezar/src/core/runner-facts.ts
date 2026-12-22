@@ -20,6 +20,9 @@ export interface RunnerFacts {
   readonly inputDelivery: InputDelivery;
   /** How the runner carries `spec.systemPrompt` onto a resumed session (hearsay-tools/cezarion#790). */
   readonly systemPromptOnResume: SystemPromptOnResume;
+  /** A resume whose native session is gone. `replaced`: the runner opens a fresh session in its place
+   *  and sends the `resumeFallback*` fields of the spec. `fails`: the launch fails. */
+  readonly missingSessionOnResume: 'replaced' | 'fails';
   /**
    * The harness's own question tool. `answerable`: the wire reports the question and Squawk routes
    * the human answer back to it. `none`: the wire has no native question; the agent asks through
