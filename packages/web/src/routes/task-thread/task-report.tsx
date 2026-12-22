@@ -18,10 +18,11 @@ import { TaskLink } from './task-link'
 /**
  * The task's report on top of Overview: where the task stands in its agent's own words, and what
  * Squawk saw change since. The report is on the run, so it shows whatever the changes read answers.
+ * A task without a report draws nothing: the status card is then the first thing on Overview.
  */
 export function TaskReport({ run, className }: { run: ApiRun; className?: string | undefined }) {
   const { report } = run
-  if (!report) return <p data-slot="task-report-empty" className={cn('text-[13px] text-muted-foreground', className)}>No report yet</p>
+  if (!report) return null
   const finalNote = run.status === 'done' ? run.doneAccepted?.summary : undefined
   return (
     <TaskFileScope runId={run.id}>
