@@ -1,9 +1,10 @@
+import { REPORTS_QUERY_MAX } from './constants.ts';
 import { z } from '@hearsay-tools/squawk/plugin';
 import type { RunSummary } from '@hearsay-tools/squawk/plugin/feature';
 
 /** The plugin owns the wire format. The cockpit checks parity without importing plugin code. */
 export const reportsQuerySchema = z.object({
-  q: z.string().max(1000).optional(),
+  q: z.string().max(REPORTS_QUERY_MAX).optional(),
   before: z.string().min(1).max(1024).optional(),
   limit: z.string().regex(/^(?:[1-9]|[1-9][0-9]|100)$/).transform(Number).optional(),
   runId: z.uuid().optional(),

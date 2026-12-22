@@ -1,6 +1,6 @@
 import { Button, Link, ListDetailScreen, pluginApiRequest, productCommand, type ListDetailItem } from '@hearsay-tools/squawk/cockpit-kit'
-import type { Report, ReportsResponse } from '@hearsay-tools/squawk/plugin/contract/reports'
-import { REPORTS_QUERY_MAX } from '@hearsay-tools/squawk/plugin/contract/reports-constants'
+import { REPORTS_QUERY_MAX } from '../constants.ts'
+import type { Report, ReportsResponse } from '../contract.ts'
 
 type ReportItem = ListDetailItem & { runId: string }
 
@@ -68,7 +68,7 @@ export default function ReportsScreen() {
         description: (
           <>
             Publish an HTML snapshot with{' '}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+            <code className="reports-command">
               {productCommand()} artifact publish
             </code>{' '}
             to list it here.
