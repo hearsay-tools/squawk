@@ -12,7 +12,7 @@ import { projectPaths } from '../../src/project-paths.ts';
 import { artifactDirectory } from '../../src/task-files/artifact-kind.ts';
 import { assertNoNodeModulesAncestor, cleanChildEnv, type PluginsJson } from './copy-out.ts';
 import { get, publishFiles, withServer, type Host } from './installed-host.ts';
-import { npmCi, npmInstall, packRelease, pinLockfileTarball, readManifest, repo, runNpm, together } from './npm.ts';
+import { npmInstall, packRelease, pinPnpmLockfileTarball, pnpmInstallFrozen, readManifest, repo, runNpm, together } from './npm.ts';
 
 const SQUAWK = 'node_modules/@hearsay-tools/squawk';
 const source = join(repo, 'plugins/reports');
@@ -57,10 +57,9 @@ describe('the Reports package outside the repository', { concurrency: true, time
     await mkdir(consumer);
     await writeFile(join(consumer, 'package.json'), '{"private":true}');
     await cp(source, plugin, { recursive: true, filter: path => ![join(source, 'dist'), join(source, 'node_modules')].includes(path) });
-    // Keep every devDependency pinned to package-lock.json while swapping only @hearsay-tools/squawk to the packed tarball.
-    const { version: squawkVersion } = await readManifest(join(repo, 'packages/cezar'));
-    await pinLockfileTarball(plugin, '@hearsay-tools/squawk', tarball, squawkVersion);
-    await together([npmCi(plugin), npmInstall(consumer, [tarball])]);
+    // Keep every devDependency pinned to pnpm-lock.yaml while swapping only @hearsay-tools/squawk to the packed tarball.
+    await pinPnpmLockfileTarball(plugin, '@hearsay-tools/squawk', tarball);
+    await together([pnpmInstallFrozen(plugin), npmInstall(consumer, [tarball])]);
     await inPlugin('run', 'build');
   });
   after(() => rm(root, { recursive: true, force: true }));

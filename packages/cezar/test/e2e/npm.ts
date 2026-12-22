@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { parseAllDocuments, stringify as stringifyYaml } from 'yaml';
 import { npmCli } from '../../../../scripts/release-smoke.mjs';
 import { publicationManifests, RELEASE_MANIFEST_DIRS, type ManifestLike, type ReleaseManifests } from '../../src/release/manifests.ts';
 import { withPublicationPackage } from '../../src/release/publication.ts';
@@ -44,16 +45,21 @@ export async function npmInstall(cwd: string, specs: readonly string[] = [], env
   await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', ...specs], cwd, env);
 }
 
-/** Install pinned dependencies from `cwd`'s `package-lock.json`, with no lifecycle script. */
-export async function npmCi(cwd: string, env?: NodeJS.ProcessEnv): Promise<void> {
-  await runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd, env);
+/** Install pinned dependencies from `cwd`'s `pnpm-lock.yaml`, with no lifecycle script. */
+export async function pnpmInstallFrozen(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  try {
+    await promisify(execFile)('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { ...LIMITS, cwd, env });
+  } catch (error) {
+    const { stdout, stderr, message } = error as Error & { stdout?: string; stderr?: string };
+    throw new Error(`${message}\n${stdout ?? ''}\n${stderr ?? ''}`, { cause: error });
+  }
 }
 
 /**
- * Rewrite only `packageName` in `cwd`'s copied `package.json` and `package-lock.json` to install
- * from the locally packed `tarball`, keeping every other dependency pinned to the lockfile.
+ * Rewrite only `packageName` in `cwd`'s copied `package.json` and `pnpm-lock.yaml` to resolve from
+ * the locally packed `tarball`, keeping every other dependency pinned to the committed lockfile.
  */
-export async function pinLockfileTarball(cwd: string, packageName: string, tarball: string, version: string): Promise<void> {
+export async function pinPnpmLockfileTarball(cwd: string, packageName: string, tarball: string): Promise<void> {
   const bytes = await readFile(tarball);
   const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
   const spec = `file:${tarball}`;
@@ -66,20 +72,40 @@ export async function pinLockfileTarball(cwd: string, packageName: string, tarba
   pkg.devDependencies[packageName] = spec;
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2));
 
-  const lockPath = join(cwd, 'package-lock.json');
-  const lock = JSON.parse(await readFile(lockPath, 'utf8')) as {
-    packages?: Record<string, { devDependencies?: Record<string, string>; resolved?: string; integrity?: string; version?: string }>;
+  const lockPath = join(cwd, 'pnpm-lock.yaml');
+  type LockDoc = {
+    importers?: Record<string, { devDependencies?: Record<string, { specifier: string; version: string }> }>;
+    packages?: Record<string, { resolution?: Record<string, unknown>; [key: string]: unknown }>;
+    snapshots?: Record<string, unknown>;
   };
-  const rootEntry = lock.packages?.[''];
-  const pkgEntry = lock.packages?.[`node_modules/${packageName}`];
-  if (!rootEntry?.devDependencies || !pkgEntry) {
+  const docs = parseAllDocuments(await readFile(lockPath, 'utf8')).map(doc => doc.toJS() as LockDoc);
+  const lock = docs.find(doc => doc?.importers?.['.']?.devDependencies?.[packageName]);
+  const importerDep = lock?.importers?.['.']?.devDependencies?.[packageName];
+  const prefix = `${packageName}@`;
+  const oldPkgKey = Object.keys(lock?.packages ?? {}).find(key => key.startsWith(prefix));
+  if (!lock || !importerDep || !oldPkgKey || !lock.packages) {
     throw new Error(`${lockPath} has no pinned entry for ${packageName}`);
   }
-  rootEntry.devDependencies[packageName] = spec;
-  pkgEntry.resolved = spec;
-  pkgEntry.integrity = integrity;
-  pkgEntry.version = version;
-  await writeFile(lockPath, JSON.stringify(lock, null, 2));
+  const newPkgKey = `${packageName}@${spec}`;
+  importerDep.specifier = spec;
+  importerDep.version = spec;
+
+  const pkgEntry = lock.packages[oldPkgKey]!;
+  delete lock.packages[oldPkgKey];
+  pkgEntry.resolution = { integrity, tarball: spec };
+  lock.packages[newPkgKey] = pkgEntry;
+
+  if (lock.snapshots) {
+    const oldSnapKey = Object.keys(lock.snapshots).find(key => key.startsWith(prefix));
+    if (oldSnapKey) {
+      lock.snapshots[newPkgKey] = lock.snapshots[oldSnapKey];
+      delete lock.snapshots[oldSnapKey];
+    }
+  }
+  const rendered = docs.length > 1
+    ? docs.map(doc => `---\n${stringifyYaml(doc)}`).join('\n')
+    : stringifyYaml(docs[0]);
+  await writeFile(lockPath, rendered);
 }
 
 export const readManifest = async (dir: string) => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as ManifestLike;

@@ -24,29 +24,7 @@ type ProjectAction = 'new' | 'local' | 'clone'
  *  chips for backticked CLI commands (e.g. `gh auth login`) instead of literal backticks. */
 function renderToolHint(raw: string): ReactNode {
   const normalized = raw.replace(/\binstall\b/g, (match, offset: number) => (offset === 0 ? 'Install' : match))
-  const parts = normalized.split(/(`[^`]+`)/g)
-  if (parts.length === 1) {
-    // Also highlight an unbackticked `gh auth login` CLI command as a code chip.
-    const cliParts = normalized.split(/(\bgh auth login\b)/g)
-    if (cliParts.length === 1) return normalized
-    return cliParts.map((part, index) =>
-      part === 'gh auth login' ? (
-        <code key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{part}</code>
-      ) : (
-        <span key={index}>{part}</span>
-      ),
-    )
-  }
-  return parts.map((part, index) => {
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return (
-        <code key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-          {part.slice(1, -1)}
-        </code>
-      )
-    }
-    return part ? <span key={index}>{part}</span> : null
-  })
+  return renderPluginError(normalized.includes('`') ? normalized : normalized.replace(/\bgh auth login\b/g, '`gh auth login`'))
 }
 
 /** Display label for a tool check: registered coding-agent runners show their canonical display
