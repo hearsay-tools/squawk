@@ -198,12 +198,12 @@ function copyRegularTree(from: string, to: string, relativePath: string): void {
 
 /**
  * How to fix a refused link under a `node_modules/.bin/` folder, or '' for any other path. npm
- * writes those links on Linux and macOS, and keeps old ones unless `node_modules/` is deleted first.
- * The command keeps lifecycle scripts off, because the operator has not trusted this package.
+ * writes those links on Linux and macOS. The fix names no npm command: npm in an untrusted package
+ * can run its code, through lifecycle scripts or a `git` program its `.npmrc` names.
  */
 function binLinkHint(path: string): string {
   return /(?:^|\/)node_modules\/\.bin(?:\/|$)/.test(path)
-    ? '; delete node_modules/, reinstall the plugin\'s dependencies with "npm install --omit=dev --no-bin-links --ignore-scripts", then try again'
+    ? '; delete every node_modules/.bin/ folder in the plugin, then try again'
     : '';
 }
 

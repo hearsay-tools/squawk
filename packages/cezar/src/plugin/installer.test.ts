@@ -419,7 +419,7 @@ describe('hsq plugins install: refusals', () => {
     expect(error).toBeInstanceOf(PluginCommandError);
     expect(error).toMatchObject({
       exitCode: 1,
-      message: `The plugin package was refused: ${refused}; plugin packages hold regular files only; delete node_modules/, reinstall the plugin's dependencies with "npm install --omit=dev --no-bin-links --ignore-scripts", then try again.`,
+      message: `The plugin package was refused: ${refused}; plugin packages hold regular files only; delete every node_modules/.bin/ folder in the plugin, then try again.`,
     });
     expect(ctx.io.asked).toEqual([]);
     expect(existsSync(home.pluginsManifest)).toBe(false);
@@ -427,6 +427,23 @@ describe('hsq plugins install: refusals', () => {
     rmSync(join(folder, 'node_modules', '.bin'), { recursive: true });
     await installPlugin(source(folder), {}, ctx);
     expect(Object.keys(manifestOf(home))).toEqual(['greeter']);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a nested node_modules/a/node_modules/.bin/ link with the same fix, and installs once that folder is gone', async () => {
+    const home = Home.sandbox(storeRoot());
+    const folder = writePlugin(join(work, 'greeter'), {
+      packageJson: { dependencies: { a: '^1.0.0' } },
+      files: { 'node_modules/a/package.json': '{}', 'node_modules/a/node_modules/b/package.json': '{}', 'node_modules/a/node_modules/b/cli.js': '' },
+    });
+    const nested = join(folder, 'node_modules', 'a', 'node_modules', '.bin');
+    mkdirSync(nested);
+    symlinkSync('../b/cli.js', join(nested, 'b'));
+    await expect(installPlugin(folder, { yes: true }, context(home))).rejects.toMatchObject({
+      exitCode: 1,
+      message: 'The plugin package was refused: node_modules/a/node_modules/.bin/b is a symlink; plugin packages hold regular files only; delete every node_modules/.bin/ folder in the plugin, then try again.',
+    });
+    rmSync(nested, { recursive: true });
+    expect((await installPlugin(folder, { yes: true }, context(home))).id).toBe('greeter');
   });
 
   it.each([
