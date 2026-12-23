@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ConfiguredSpawnGrant } from '@open-mercato/cezar-api-client/contract/spawn-grant'
+import { WAKE_LIMIT_DEFAULT, type WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 
 import { useConfig } from '@/api/queries'
 import { SegmentedControl } from '@/components/facet-filter'
@@ -18,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { DisclosureSummary } from '@/components/ui/disclosure'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { WakeLimitControl, wakeLimitSummary } from '@/components/wake-limit-control'
 import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
 
 import type { Draft } from './workflows-builder-sections'
@@ -57,6 +59,7 @@ function delegationSummary({
   if (workersVisible && draft.spawnGrant !== undefined) {
     parts.push(effectiveDepthSummary(previewGrant))
   }
+  if (draft.wakeLimit !== undefined) parts.push(wakeLimitSummary(draft.wakeLimit))
   return parts.length > 0 ? parts.join(' · ') : 'Inherits project defaults'
 }
 
@@ -90,6 +93,30 @@ function TriStateAccessSelect({
         </SelectContent>
       </Select>
     </div>
+  )
+}
+
+function OverridesNote({ workersVisible }: { workersVisible: boolean }) {
+  return (
+    <p className="text-xs leading-relaxed text-muted-foreground">
+      Overrides apply to new root tasks started with this workflow.
+      {workersVisible ? ' Sub-workers always follow their supervisor’s delegation grant.' : null}
+    </p>
+  )
+}
+
+function WorkflowWakeLimit({ value, project, onChange }: {
+  value: WakeLimit | undefined
+  project: WakeLimit | null | undefined
+  onChange: (value: WakeLimit | null) => void
+}) {
+  return (
+    <WakeLimitControl
+      value={value ?? null}
+      inherited={project ?? WAKE_LIMIT_DEFAULT}
+      onChange={onChange}
+      triggerClassName="bg-background"
+    />
   )
 }
 
@@ -162,10 +189,11 @@ function WorkflowGrantSection({
   )
 }
 
-function updateAccessFlag(
+/** `undefined` removes the key, so the workflow inherits. */
+function updateOverride<K extends 'allowWorkers' | 'allowMessaging' | 'wakeLimit'>(
   setDraft: Dispatch<SetStateAction<Draft | null>>,
-  key: 'allowWorkers' | 'allowMessaging',
-  value: boolean | undefined,
+  key: K,
+  value: Draft[K],
 ) {
   setDraft((current) => {
     if (current === null) return current
@@ -197,9 +225,11 @@ export function useWorkflowDelegationState() {
       if (revisionRef.current === revision) setCustomGrantDraft(null)
     },
     setAllowWorkers: (setDraft: Dispatch<SetStateAction<Draft | null>>, value: boolean | undefined) =>
-      updateAccessFlag(setDraft, 'allowWorkers', value),
+      updateOverride(setDraft, 'allowWorkers', value),
     setAllowMessaging: (setDraft: Dispatch<SetStateAction<Draft | null>>, value: boolean | undefined) =>
-      updateAccessFlag(setDraft, 'allowMessaging', value),
+      updateOverride(setDraft, 'allowMessaging', value),
+    setWakeLimit: (setDraft: Dispatch<SetStateAction<Draft | null>>, value: WakeLimit | null) =>
+      updateOverride(setDraft, 'wakeLimit', value ?? undefined),
     setGrantMode: (
       draft: Draft,
       setDraft: Dispatch<SetStateAction<Draft | null>>,
@@ -239,13 +269,14 @@ export interface WorkflowDelegationSectionProps {
   grantErrors: Partial<Record<HopKey, string>>
   onAllowWorkersChange: (value: boolean | undefined) => void
   onAllowMessagingChange: (value: boolean | undefined) => void
+  onWakeLimitChange: (value: WakeLimit | null) => void
   onGrantModeChange: (mode: 'inherit' | 'custom', projectGrant: ConfiguredSpawnGrant) => void
   onGrantDraftChange: (next: SpawnGrantDraft) => void
 }
 
 /**
- * Collapsible workflow-level worker delegation and task access overrides on `/workflows`.
- * Hides itself when neither workers nor conversations capabilities are available.
+ * Collapsible workflow-level worker delegation, task access and wake-up limit overrides on
+ * `/workflows`. Without the workers and conversations capabilities it holds the limit only.
  */
 export function WorkflowDelegationSection({
   draft,
@@ -253,15 +284,14 @@ export function WorkflowDelegationSection({
   grantErrors,
   onAllowWorkersChange,
   onAllowMessagingChange,
+  onWakeLimitChange,
   onGrantModeChange,
   onGrantDraftChange,
 }: WorkflowDelegationSectionProps) {
   const workersVisible = useWorkersAvailability() === 'available'
   const conversationsVisible = useConversationsAvailability() === 'available'
-  const visible = workersVisible || conversationsVisible
-  const config = useConfig(undefined, visible)
-
-  if (!visible) return null
+  const hasAccess = workersVisible || conversationsVisible
+  const config = useConfig()
 
   const projectAllowWorkers = config.data?.effectiveAllowWorkers ?? true
   const projectAllowMessaging = config.data?.effectiveAllowMessaging ?? true
@@ -286,7 +316,7 @@ export function WorkflowDelegationSection({
           className="min-h-tap w-full rounded-xl px-5 py-3 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-            <span>Worker delegation &amp; access</span>
+            <span>{hasAccess ? 'Worker delegation & access' : 'Task limits'}</span>
             <span data-slot="wb-delegation-summary" className="text-xs font-normal text-muted-foreground">
               {summary}
             </span>
@@ -294,9 +324,7 @@ export function WorkflowDelegationSection({
         </DisclosureSummary>
 
         <div className="flex flex-col gap-4 border-t border-border px-5 py-4">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Overrides apply to new root tasks started with this workflow. Sub-workers always follow their supervisor&apos;s delegation grant.
-          </p>
+          <OverridesNote workersVisible={workersVisible} />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {workersVisible ? (
@@ -318,6 +346,8 @@ export function WorkflowDelegationSection({
                 onChange={onAllowMessagingChange}
               />
             ) : null}
+
+            <WorkflowWakeLimit value={draft.wakeLimit} project={config.data?.wakeLimit} onChange={onWakeLimitChange} />
           </div>
 
           {workersVisible ? (

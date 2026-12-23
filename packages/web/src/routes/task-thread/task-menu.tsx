@@ -7,11 +7,12 @@ import { cockpitIcon } from '@/components/nav-items'
 import { PluginTaskDialog, type DialogAction } from './plugin-task-dialog'
 import { useCockpitTaskItems, usePatchRun } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
-import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-api-client/contract/task-options'
+import { messagingAllowed, WAKE_LIMIT_DEFAULT, workersAllowed } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
 import { ChevronRightIcon, EllipsisIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import { SHEET_ROW_CLASS } from '@/components/more-sheet'
 import { TaskAccessControls } from '@/components/task-access-controls'
+import { WakeLimitControl } from '@/components/wake-limit-control'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
@@ -72,8 +73,9 @@ export function taskSettingsItem(run: ApiRun): TaskMenuItem {
 const SESSION_NOTE = 'Turning one off applies at once. Turning one on reaches a running agent at its next session.'
 const GROUP_HEADING = 'px-0 pt-3 pb-1 text-[12px] font-semibold text-muted-foreground'
 
-/** The After Done and Task access switches of one task, with their help text: the same rows as
- *  New Task. An owned worker shows After Done only; its parent's settings decide its access. */
+/** The After Done, Task access and wake-up limit settings of one task, with their help text: the
+ *  same rows as New Task. An owned worker shows After Done only; its parent's settings decide its
+ *  access, and it has no wake-up limit of its own. */
 export function TaskSettingsPanel({ run }: { run: ApiRun }) {
   const patch = usePatchRun(run.id)
   const workers = useWorkersAvailability()
@@ -110,8 +112,19 @@ export function TaskSettingsPanel({ run }: { run: ApiRun }) {
             describedBy={sessionNoteId}
             onChange={save}
           />
-          <p id={sessionNoteId} data-slot="task-access-session-note" className="border-t border-border pt-3 text-xs text-muted-foreground">{SESSION_NOTE}</p>
+          <p id={sessionNoteId} data-slot="task-access-session-note" className="border-t border-border py-3 text-xs text-muted-foreground">{SESSION_NOTE}</p>
         </>
+      ) : null}
+      {run.delegation?.role !== 'worker' ? (
+        <WakeLimitControl
+          embedded
+          value={run.wakeLimit ?? null}
+          // PATCH cannot clear a value, so only a run without one offers Default.
+          inherited={run.wakeLimit === undefined ? WAKE_LIMIT_DEFAULT : undefined}
+          disabled={patch.isPending}
+          helpNote="A higher limit applies from the next timer. It does not restart a task that already waits for you."
+          onChange={(wakeLimit) => { if (wakeLimit !== null) save({ wakeLimit }) }}
+        />
       ) : null}
     </div>
   )

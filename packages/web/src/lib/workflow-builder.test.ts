@@ -260,6 +260,14 @@ describe('workflowYaml', () => {
     expect(parse(workflowYaml('  ', '', []))).toEqual({ name: 'my-workflow', skills: [] })
   })
 
+  it.each([[100, 'wakeLimit: 100'], ['none', 'wakeLimit: none']] as const)('writes the wake-up limit %s to the YAML preview and the save body', (wakeLimit, line) => {
+    const steps = [stackStep('om-fix')]
+    expect(workflowYaml('flow', '', steps, { wakeLimit }).split('\n')).toContain(line)
+    expect(parse(workflowYaml('flow', '', steps, { wakeLimit }))).toMatchObject({ wakeLimit })
+    expect(saveBody('flow', '', steps, { wakeLimit })).toMatchObject({ wakeLimit })
+    expect(saveBody('flow', '', steps, {})).not.toHaveProperty('wakeLimit')
+  })
+
   it('round-trips workflow delegation config in YAML preview and saveBody alongside compact skills', () => {
     const delegation = {
       allowWorkers: true,

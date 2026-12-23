@@ -770,7 +770,7 @@ export class InputDelivery {
 
   private budgetBeforeReset(runId: string, atTurnBoundary: boolean): HumanAnswerBudget {
     const run = this.context.store.getRun(runId);
-    return { spent: run?.automaticWakes ?? 0, ...(run?.timerWakes === undefined ? {} : { timerWakes: run.timerWakes }), atTurnBoundary };
+    return { spent: run?.automaticWakes ?? 0, timersSpent: run?.timerWakes, atTurnBoundary };
   }
 
   private budgetSpent(runId: string, source: WakeSource): boolean {

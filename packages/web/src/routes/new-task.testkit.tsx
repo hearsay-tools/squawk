@@ -137,6 +137,7 @@ export const CONFIG: ConfigResponse = {
   allowWorkers: null,
   effectiveAllowWorkers: true,
   allowMessaging: null,
+  wakeLimit: null,
   effectiveAllowMessaging: true,
   spawnGrant: null,
   effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },

@@ -288,7 +288,7 @@ export class WaitRegistry {
   private checkAutomaticWaitAdmission(kind: 'timer' | 'process', runId: string, refuse: (code: WaitErrorCode) => never): void {
     const row = WAIT_KINDS[kind];
     if (row.timersDisabled && this.context.semaphore.monitoringWakeIntervalMinutes() === null) refuse('timers_disabled');
-    if (row.refusesSpentBudget && this.budgetSpent(runId, kind === 'timer' ? 'timer' : 'turn')) refuse('wake_budget_spent');
+    if (row.refusesSpentBudget && this.budgetSpent(runId, row === WAIT_KINDS.timer ? 'timer' : 'turn')) refuse('wake_budget_spent');
   }
 
   private budgetSpent(runId: string, source: WakeSource): boolean {

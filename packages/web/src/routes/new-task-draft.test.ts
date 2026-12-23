@@ -10,6 +10,7 @@ import {
   resetDraft,
   resolveComposerRunMode,
   resolveComposerTaskAccess,
+  resolveComposerWakeLimit,
   writeDraft,
 } from './new-task-draft'
 
@@ -162,6 +163,7 @@ describe('the new-task draft store', () => {
       autoMergePr: false,
       allowWorkers: null,
       allowMessaging: null,
+      wakeLimit: null,
     })
   })
 
@@ -179,7 +181,7 @@ describe('the new-task draft store', () => {
       archiveWhenDone: false,
       autoMergePr: false,
       allowWorkers: true,
-      allowMessaging: true,
+      allowMessaging: true, wakeLimit: null,
     })
     const first = readDraft()
     expect(first.text).toBe('fix it')
@@ -208,7 +210,7 @@ describe('the new-task draft store', () => {
       archiveWhenDone: false,
       autoMergePr: false,
       allowWorkers: true,
-      allowMessaging: true,
+      allowMessaging: true, wakeLimit: null,
     })
     clearStartedDraft()
     expect(readDraft()).toEqual({
@@ -227,6 +229,7 @@ describe('the new-task draft store', () => {
       autoMergePr: false,
       allowWorkers: true,
       allowMessaging: true,
+      wakeLimit: null,
     })
   })
 
@@ -248,6 +251,7 @@ describe('the new-task draft store', () => {
       autoMergePr: false,
       allowWorkers: null,
       allowMessaging: null,
+      wakeLimit: null,
     })
 
     resetDraft()
@@ -266,6 +270,7 @@ describe('the new-task draft store', () => {
       autoMergePr: false,
       allowWorkers: null,
       allowMessaging: null,
+      wakeLimit: null,
     })
   })
 
@@ -313,4 +318,20 @@ describe('composerRunModeNote (#793)', () => {
       expect(composerRunModeNote({ worktree, hasGit })).toBe(expected)
     })
   }
+})
+
+describe('the wake-up limit of the new-task draft (hearsay-tools/squawk#188)', () => {
+  it('keeps a saved limit across a reload and reads anything else as inherit', () => {
+    for (const [stored, expected] of [[100, 100], ['none', 'none'], [0, null], ['100', null], [undefined, null]] as const) {
+      resetDraft()
+      localStorage.setItem('cez-new-task-draft', JSON.stringify({ wakeLimit: stored }))
+      expect(readDraft().wakeLimit).toBe(expected)
+    }
+  })
+
+  it('inherits from the workflow, then the project, then the default', () => {
+    expect(resolveComposerWakeLimit({ wakeLimit: 100 }, { wakeLimit: 'none' })).toBe('none')
+    expect(resolveComposerWakeLimit({ wakeLimit: 100 }, {})).toBe(100)
+    expect(resolveComposerWakeLimit({ wakeLimit: null }, undefined)).toBe(40)
+  })
 })

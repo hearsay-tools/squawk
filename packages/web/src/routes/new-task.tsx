@@ -52,7 +52,7 @@ import {
   useProviderReadyFocus,
   useSourceSelection,
 } from './new-task-controller'
-import { composerRunModeNote, draftStored, resolveComposerTaskAccess, workflowForComposerRun } from './new-task-draft'
+import { composerRunModeNote, draftStored, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
 import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
 import { parseNewTaskParams } from './new-task-params'
 import {
@@ -278,6 +278,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
+              inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
               completionDisabled={starting || planning}

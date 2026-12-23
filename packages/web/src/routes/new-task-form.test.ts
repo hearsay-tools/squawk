@@ -580,3 +580,12 @@ describe('state restore cases of the runners list', () => {
     expect(runnerPickerLabel(undefined, 'claude')).toBe('claude')
   })
 })
+
+describe('the wake-up limit in create bodies (hearsay-tools/squawk#188)', () => {
+  const input = { task: 'Ship', source: null, runner: 'claude' as const, model: '', images: [] }
+  it('sends a chosen limit and nothing when the start inherits', () => {
+    expect(buildCreateRunBody({ ...input, wakeLimit: null })).not.toHaveProperty('wakeLimit')
+    expect(buildCreateRunBody({ ...input, wakeLimit: 100 })).toMatchObject({ wakeLimit: 100 })
+    expect(buildCreateRunBody({ ...input, wakeLimit: 'none' })).toMatchObject({ wakeLimit: 'none' })
+  })
+})

@@ -30,6 +30,7 @@ describe('task-grants-config', () => {
       allowWorkers: true,
       allowMessaging: true,
       spawnGrant: undefined,
+      wakeLimit: undefined,
     });
     expect(projectRootSpawnGrant(repo)).toBeUndefined();
     expect(resolveProjectSpawnGrant({})).toEqual(DEFAULT_ROOT_SPAWN_GRANT);
@@ -53,7 +54,7 @@ describe('task-grants-config', () => {
     writeProjectConfig(repo, '.ai/squawk', { allowWorkers: false, allowMessaging: false, spawnGrant: threeHop });
 
     const grants = readProjectTaskGrantsSync(repo);
-    expect(grants).toEqual({ allowWorkers: false, allowMessaging: false, spawnGrant: threeHop });
+    expect(grants).toEqual({ allowWorkers: false, allowMessaging: false, spawnGrant: threeHop, wakeLimit: undefined });
     expect(spawnGrantDepth(threeHop)).toBe(SPAWN_GRANT_MAX_DEPTH);
     expect(projectRootSpawnGrant(repo)).toEqual(threeHop);
   });
@@ -65,6 +66,7 @@ describe('task-grants-config', () => {
       allowWorkers: true,
       allowMessaging: true,
       spawnGrant: undefined,
+      wakeLimit: undefined,
     });
   });
 
@@ -94,7 +96,16 @@ describe('task-grants-config', () => {
       allowWorkers: false,
       allowMessaging: true,
       spawnGrant: undefined,
+      wakeLimit: undefined,
     });
+  });
+
+  it.each([
+    [100, 100], ['none', 'none'], [0, undefined], [10_001, undefined], ['100', undefined], [2.5, undefined], [null, undefined],
+  ])('reads wakeLimit %j as %j', (stored, expected) => {
+    const repo = makeRepo();
+    writeProjectConfig(repo, '.ai/squawk', { allowWorkers: false, wakeLimit: stored });
+    expect(readProjectTaskGrantsSync(repo)).toMatchObject({ allowWorkers: false, wakeLimit: expected });
   });
 
   it('degrades malformed JSON to built-in defaults without throwing', () => {
@@ -104,6 +115,7 @@ describe('task-grants-config', () => {
       allowWorkers: true,
       allowMessaging: true,
       spawnGrant: undefined,
+      wakeLimit: undefined,
     });
   });
 

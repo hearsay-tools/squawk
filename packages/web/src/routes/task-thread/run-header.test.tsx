@@ -13,6 +13,7 @@ import {
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import { needsYouState } from './preview/needs-you'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { chooseOption, optionValues } from '@/test/option-select.testkit'
 import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -1559,6 +1560,37 @@ describe('task access settings (hearsay-tools/cezarion#2784)', () => {
     expect(document.querySelector('[data-slot="task-access-session-note"]') !== null).toBe(showSection)
     expect(settings.getByRole('switch', { name: 'Archive when Done' })).toBeTruthy()
     expect(sent.some(request => request.method === 'PATCH')).toBe(false)
+  })
+})
+
+describe('the timer wake-up limit in Task settings (hearsay-tools/squawk#188)', () => {
+  const limit = (settings: Awaited<ReturnType<typeof openSettings>>) => settings.getByRole('combobox', { name: 'Timer wake-up limit' })
+
+  it('offers Default on a run without a value and PATCHes a choice', async () => {
+    const sent = stubFetch()
+    renderHeader(run('waiting'), undefined, 'session', 'sample')
+    const select = limit(await openSettings())
+    expect(select.textContent).toBe('Default (40)')
+    expect(await optionValues(select)).toEqual(['', '40', '100', '500', 'none'])
+    await chooseOption(select, 'No limit')
+    await waitFor(() => expect(sent.find(request => request.method === 'PATCH')).toMatchObject({
+      path: '/api/v1/p/sample/runs/r1', body: { wakeLimit: 'none' },
+    }))
+  })
+
+  it('has no Default for a saved value, warns for No limit and says when a higher limit applies', async () => {
+    stubFetch()
+    renderHeader(run('running', { wakeLimit: 'none' }))
+    const settings = await openSettings()
+    expect(await optionValues(limit(settings))).toEqual(['40', '100', '500', 'none'])
+    expect(document.querySelector('[data-slot="task-settings"] [data-slot="wake-limit-warning"]')).not.toBeNull()
+    expect(settings.getByText(/A higher limit applies from the next timer/)).toBeTruthy()
+  })
+
+  it('is hidden for an owned worker', async () => {
+    stubFetch()
+    renderHeader(workerRun())
+    expect((await openSettings()).queryByRole('combobox', { name: 'Timer wake-up limit' })).toBeNull()
   })
 })
 

@@ -81,7 +81,7 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
   const answer = reads.routedAnswer(run.id);
   // Past the automatic-wake budget a peer message wakes nothing: it stays queued for the next
   // turn (spec 2026-10-27-task-communication-protocol § 8, `holdPeerWakesAtCap`).
-  const spent = wakeBudgetSpent(run, 'turn', reads.countAutomaticWakes(run.id, beforeHumanReset), MAX_AUTO_CONTINUES, beforeHumanReset?.timerWakes);
+  const spent = wakeBudgetSpent(run, 'turn', reads.countAutomaticWakes(run.id, beforeHumanReset), MAX_AUTO_CONTINUES, beforeHumanReset?.timersSpent);
   return (run.agentInputs ?? []).filter(input => {
     if (input.deliveredAt || owed.has(input.id) || input.id === answer?.id || hasLiveInboxClaim(input) || (spent && chargesBudgetMessage(input))) return false;
     // An answer to the open ask goes through the answer seam; one to a closed ask (replayed after

@@ -4,6 +4,7 @@ import type { PlanResponse, SaveWorkflowInput, WorkflowDef, WorkflowStepDef } fr
 export type WorkflowDelegationConfig = {
   allowWorkers?: boolean | undefined
   allowMessaging?: boolean | undefined
+  wakeLimit?: WorkflowDef['wakeLimit'] | undefined
   spawnGrant?: WorkflowDef['spawnGrant'] | undefined
 }
 
@@ -231,6 +232,7 @@ function yamlDelegationLines(delegation?: WorkflowDelegationConfig): string[] {
   const lines: string[] = []
   if (delegation.allowWorkers !== undefined) lines.push(`allowWorkers: ${delegation.allowWorkers}`)
   if (delegation.allowMessaging !== undefined) lines.push(`allowMessaging: ${delegation.allowMessaging}`)
+  if (delegation.wakeLimit !== undefined) lines.push(`wakeLimit: ${delegation.wakeLimit}`)
   if (delegation.spawnGrant !== undefined) {
     lines.push('spawnGrant:', ...yamlSpawnGrant(delegation.spawnGrant, 2))
   }
@@ -319,6 +321,7 @@ export function saveBody(
     ...(description.trim() ? { description: description.trim() } : {}),
     ...(delegation?.allowWorkers !== undefined ? { allowWorkers: delegation.allowWorkers } : {}),
     ...(delegation?.allowMessaging !== undefined ? { allowMessaging: delegation.allowMessaging } : {}),
+    ...(delegation?.wakeLimit !== undefined ? { wakeLimit: delegation.wakeLimit } : {}),
     ...(delegation?.spawnGrant !== undefined ? { spawnGrant: delegation.spawnGrant } : {}),
     ...(stack ? { skills: stack } : { steps: [...steps] }),
   }

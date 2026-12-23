@@ -69,7 +69,7 @@ const waitMessages: Partial<Record<WaitErrorCode, string>> = {
   operation_conflict: 'This operation_id belongs to different arguments. Retry the original arguments or use a new operation_id.',
   outcome_unknown: 'Registration outcome is unknown. Retry the same operation_id and arguments to recover its receipt; do not assume nothing was created or add a fallback wait.',
   timers_disabled: 'Automatic re-checks are turned off for this workspace (Park until resumed). Do not register a timer; end your turn and the user resumes the task.',
-  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call squawk_ask if you need the user, or end your turn. A message from the user starts the count again, and the user can raise the timer wake-up limit in Task settings.',
+  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call squawk_ask if you need the user, or end your turn. Only a message from the user continues the task and starts the count again. The user can also raise the timer wake-up limit in Task settings, for the timers after that message.',
   capacity: `Squawk cannot open another wait now: this run has the maximum open waits, or the CI watcher is full. Cancel a wait you no longer need with squawk_cancel_wait, or retry later.`,
   messaging_off: MESSAGING_OFF,
   denied_scope: 'This run cannot wait on those tasks or requests: wait only on workers you own (a parent with the wait permission), on peer root tasks of this project without mixing supervised and peer ids, or on requests you sent that are still accepted.',

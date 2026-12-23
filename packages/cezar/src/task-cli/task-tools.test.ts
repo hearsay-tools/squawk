@@ -511,6 +511,12 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(await callSession('task_start', { task: 'bad ws', workspace: 'project' })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
     expect(await callSession('task_start', { task: 'bad req', requestId: 'not-a-uuid' })).toMatchObject({ isError: true, json: { code: 'invalid_input' } });
 
+    // Only the user sets the timer wake-up limit (hearsay-tools/squawk#188).
+    for (const refused of [await callSession('task_start', { task: 'poll', wakeLimit: 'none' }), await callOperator('task_start', { project: h.projectId, task: 'poll', wakeLimit: 'none' })]) {
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain('wakeLimit');
+    }
+
     // Session task_list, task_status, task_log, task_diff, task_send work without `project`.
     const listed = await callSession('task_list');
     expect(listed.isError).toBe(false);

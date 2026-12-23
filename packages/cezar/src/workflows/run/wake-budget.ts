@@ -62,7 +62,7 @@ export function chargeWake(run: WakeCounts | undefined, source: WakeSource, turn
 /** The user wrote: every count starts again. Empty when nothing was spent. */
 export function restartWakeBudget(run: WakeCounts | undefined): RunOutcome[] {
   if (!run?.automaticWakes && !run?.timerWakes) return [];
-  return [{ kind: 'charged', automaticWakes: 0, ...(run.timerWakes ? { timerWakes: 0 } : {}) }];
+  return [run.timerWakes ? { kind: 'charged', automaticWakes: 0, timerWakes: 0 } : { kind: 'charged', automaticWakes: 0 }];
 }
 
 /** The limit a wait of this source is cancelled at. */

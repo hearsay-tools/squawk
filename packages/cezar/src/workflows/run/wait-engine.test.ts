@@ -192,6 +192,44 @@ it('a wake the budget cannot pay cancels at the cap instead of queueing', async 
   expect(f.host.queueWaitWake).not.toHaveBeenCalled();
 });
 
+it.each([
+  { limit: 100, source: 'its own limit' },
+  { limit: 'none' as const, source: 'no limit' },
+])('a timer of a run with $source wakes it while the other automatic turns are used up', async ({ limit }) => {
+  const f = current = fixture();
+  f.store.updateRun(f.run.id, { wakeLimit: limit });
+  f.wakes.count = 10;
+  const wait = makeTimerWait({ deadline: deadline() });
+  f.engine.open(f.run.id, undefined, wait, { withdraw: false, park: false });
+  await passDeadline();
+  expect(f.host.wakeCapReached).not.toHaveBeenCalled();
+  expect(stored(f, wait.id)?.phase).toBe(WAIT_PHASE.resolved);
+});
+
+it('a limit lowered below the spent wake-ups cancels the open timer when it is due', async () => {
+  const f = current = fixture();
+  f.store.updateRun(f.run.id, { wakeLimit: 100, timerWakes: 5 });
+  const wait = makeTimerWait({ deadline: deadline() });
+  f.engine.open(f.run.id, undefined, wait, { withdraw: false, park: false });
+  f.store.updateRun(f.run.id, { wakeLimit: 5 });
+  await passDeadline();
+  expect(f.host.wakeCapReached).toHaveBeenCalledWith(f.run.id, [expect.objectContaining({ id: wait.id })], undefined);
+});
+
+it('a timer over two hours fires within an hour of its deadline after the computer slept', async () => {
+  const f = current = fixture();
+  const day = 24 * 3600;
+  const wait = makeTimerWait({ seconds: day, deadline: new Date(Date.now() + day * 1000).toISOString() });
+  f.engine.open(f.run.id, undefined, wait, { withdraw: false, park: false });
+  await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+  expect(stored(f, wait.id)?.phase).toBe(WAIT_PHASE.open);
+  // Asleep: the wall clock moves past the deadline and no timer runs.
+  vi.setSystemTime(Date.parse(wait.deadline) + 60_000);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(stored(f, wait.id)?.phase).toBe(WAIT_PHASE.resolved);
+  expect(f.host.queueWaitWake).toHaveBeenCalledTimes(1);
+});
+
 it('refresh with a moved deadline re-arms the new deadline only', async () => {
   const f = current = fixture();
   const wait = makeSubagentWait({ deadline: deadline() });

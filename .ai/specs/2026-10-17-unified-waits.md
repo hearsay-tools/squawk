@@ -331,7 +331,8 @@ are cancelled with it and the failure settles `failed`. CI and timer waits still
   a timer. A run parked that way shows Needs you, because only a human or an
   integration can resume it.
 - **Automatic-wake budget:** 40 self-generated wakes (timer expiries and Cezar's
-  nudges) since the last human message. At the budget, Cezar opens a human wait
+  nudges) since the last human message. A run with a `wakeLimit` counts its timer
+  wakes apart, against that limit ([ADR 0089](../../docs/adr/0089-count-timer-wakes-against-their-own-limit.md)). At the budget, Cezar opens a human wait
   (`reason: budget`) instead. CI, worker and usage-limit wakes are external events
   and do not count; usage-limit resumes keep their own cap of 12.
 - **Delivery bound:** at most 3 consecutive failed automatic attempts to deliver
@@ -470,9 +471,10 @@ footer wording within the meaning above; how the pools are tracked in memory.
 Calls made while building phase 1 (hearsay-tools/cezarion#1233), within "Left to the
 builder" unless a bullet says otherwise.
 
-- **Timer bounds.** `seconds` is 60–7,200 (`TIMER_MIN_SECONDS`, `TIMER_MAX_SECONDS`) and
-  `note` at most 512 characters. The floor keeps a timer from turning into a busy loop; the
-  ceiling matches the CI deadline's.
+- **Timer bounds.** `seconds` is 60–604,800 (`TIMER_MIN_SECONDS`, `TIMER_MAX_SECONDS`) and
+  `note` at most 512 characters. The floor keeps a timer from turning into a busy loop. A timer
+  over `TIMER_SESSION_MAX_SECONDS` (7,200), or one with `close_session`, holds no session and no
+  slot ([ADR 0089](../../docs/adr/0089-count-timer-wakes-against-their-own-limit.md)).
 - **`via`.** Every entry records what opened it, beside `source`: `cezar_wait`,
   `cezar_wait_for_ci`, `monitoring-line` or `schedule-wakeup`. An alias registration stays
   distinguishable from the tool without a per-kind field, for the transcript and for the U7

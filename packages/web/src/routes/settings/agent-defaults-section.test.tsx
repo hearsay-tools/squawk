@@ -118,6 +118,7 @@ function applyConfigPatch(state: ConfigResponse, body: unknown): void {
   if (patch.systemPrompt !== undefined) state.systemPrompt = (patch.systemPrompt as string | null) || null
   if (patch.liveTitleUpdates !== undefined) state.liveTitleUpdates = patch.liveTitleUpdates as boolean | null
   if (patch.reviewGate !== undefined) state.reviewGate = patch.reviewGate as boolean | null
+  if (patch.wakeLimit !== undefined) state.wakeLimit = patch.wakeLimit as ConfigResponse['wakeLimit']
   if (!patch.defaultModels) return
   for (const [runner, model] of Object.entries(patch.defaultModels as Record<string, string | null>)) {
     if (!model) delete state.defaultModels[runner as Runner]
@@ -196,6 +197,7 @@ function serve({
     effectiveAllowMessaging: true,
     spawnGrant: null,
     effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+    wakeLimit: null,
     ...config,
   }
   const api = installApiRoutes(
@@ -317,6 +319,25 @@ afterEach(() => {
 })
 
 describe('the agent defaults form', () => {
+  it('saves and clears the project timer wake-up limit (hearsay-tools/squawk#188)', async () => {
+    serve()
+    renderAt('/p/boot/settings/agent-defaults')
+    await waitFor(() => expect(form()).not.toBeNull())
+    const limit = screen.getByRole('combobox', { name: 'Timer wake-up limit' })
+    const warning = () => document.querySelector('[data-slot="wake-limit-warning"]')
+    expect(limit.textContent).toBe('Default (40)')
+    expect(warning()).toBeNull()
+
+    await chooseOption(limit, 'No limit')
+    await waitFor(() => expect(puts().at(-1)?.body).toEqual({ wakeLimit: 'none' }))
+    await waitFor(() => expect(selectedValue(limit)).toBe('none'))
+    expect(warning()?.textContent).toContain('Tasks that automations start use this default too.')
+
+    await waitFor(() => expect((limit as HTMLButtonElement).disabled).toBe(false))
+    await chooseOption(limit, /^Default/)
+    await waitFor(() => expect(puts().at(-1)?.body).toEqual({ wakeLimit: null }))
+  })
+
   it('keeps the anchored Providers section in an explicit disclosure', async () => {
     serve()
     renderAt('/p/boot/settings/agent-defaults')
@@ -1087,19 +1108,20 @@ describe('Base branch select sizing', () => {
 // hearsay-tools/squawk#4936: the Task runs select sits in the same control column as every other
 // Settings row. hearsay-tools/squawk#5008: each switch sits at the row's right edge, after that column.
 describe('Task runs row alignment', () => {
-  it('keeps the select in the control column and puts each switch at the row end', async () => {
+  it('keeps the selects in the control column and puts each switch at the row end', async () => {
     serve({ repoRead: () => Promise.resolve(new Response(JSON.stringify(REPO))) })
     renderAt('/p/boot/settings/agent-defaults')
     const rows = await waitFor(() => {
       const found = [...document.querySelectorAll<HTMLElement>('[data-slot="agents-task-runs"] .settings-option-row')]
-      expect(found).toHaveLength(3)
+      expect(found).toHaveLength(4)
       return found
     })
     const gridField = document.querySelector<HTMLElement>('.settings-field[data-layout="grid"]')!
-    const [liveTitle, reviewGate, baseBranch] = rows as [HTMLElement, HTMLElement, HTMLElement]
+    const [liveTitle, reviewGate, baseBranch, wakeLimit] = rows as [HTMLElement, HTMLElement, HTMLElement, HTMLElement]
     for (const token of SETTINGS_GRID_CLASS.split(' ')) {
       expect(gridField.classList).toContain(token)
       expect(baseBranch.classList).toContain(token)
+      expect(wakeLimit.classList).toContain(token)
     }
     for (const [row, slot] of [[liveTitle, 'agents-live-title-updates'], [reviewGate, 'agents-review-gate']] as const) {
       for (const token of SETTINGS_TOGGLE_GRID_CLASS.split(' ')) expect(row.classList).toContain(token)

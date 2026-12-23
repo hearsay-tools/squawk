@@ -24,7 +24,7 @@ function accepted(host: ToolHost, runId: string, wait: Wait, receipt: WaitRegist
   return { answer: { ok: true, effect: replayed || receipt?.deduplicated ? 'unchanged' : 'applied', operation_id: operationId,
     deduplicated: receipt?.deduplicated ?? false, replayed, wait_phase: current?.phase ?? 'unavailable',
     wait_id: wait.id, kind: waitAnswerKind(wait), ...(reportedDeadline(wait) !== undefined ? { deadline: reportedDeadline(wait) } : {}),
-    ...(sessionReminder(wait) ?? {}), open_waits: openWaitList(run?.waits ?? []) }, wait };
+    ...sessionReminder(wait), open_waits: openWaitList(run?.waits ?? []) }, wait };
 }
 function refused(host: ToolHost, runId: string, request: SquawkWaitRequestInput, error: unknown): WaitRegistration {
   const fields = error && typeof error === 'object' ? error : {};

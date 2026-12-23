@@ -1,4 +1,6 @@
 import { OptionSelect } from '@/components/option-select'
+import { WAKE_LIMIT_HELP, WAKE_LIMIT_TITLE, WakeLimitSelect } from '@/components/wake-limit-control'
+import { WAKE_LIMIT_DEFAULT } from '@open-mercato/cezar-api-client/contract/task-options'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
@@ -158,6 +160,7 @@ function AgentsForm({
   const liveTitleCue = useSavedCue()
   const reviewGateCue = useSavedCue()
   const baseBranchCue = useSavedCue()
+  const wakeLimitCue = useSavedCue()
   const saveNow = (patch: SetConfigInput, flash: () => void) => save.mutate(patch, { onSuccess: flash })
 
   const renderModel = (runner: RunnerEntry) => {
@@ -348,6 +351,18 @@ function AgentsForm({
               {repo.isPending ? 'Loading branches…' : 'Not a git repository — tasks run in place, no branching.'}
             </p>
           )}
+        </OptionRow>
+        <OptionRow title={WAKE_LIMIT_TITLE} hint={WAKE_LIMIT_HELP} saved={wakeLimitCue.saved}>
+          <div data-slot="wake-limit-control" className="grid min-w-0 gap-y-2">
+            <WakeLimitSelect
+              value={config.wakeLimit}
+              inherited={WAKE_LIMIT_DEFAULT}
+              disabled={save.isPending}
+              onChange={(wakeLimit) => saveNow({ wakeLimit }, wakeLimitCue.flash)}
+              warningNote="Tasks that automations start use this default too."
+              triggerClassName="settings-select bg-card"
+            />
+          </div>
         </OptionRow>
       </section>
       <details ref={connections} className="settings-disclosure">
