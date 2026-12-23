@@ -3,7 +3,7 @@ import type { Home } from '../home/home.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { hostsLiveSharedWorker, SHARED_HOST_REFUSAL } from '../runs/shared-hosts.ts';
 import { supervisedWorkers } from '../runs/supervised.ts';
-import { supervisorIdOf } from '../runs/task-rights.ts';
+import { receiptsOf, supervisorIdOf } from '../runs/task-rights.ts';
 import { buildTaskResult } from '../runs/task-result-builder.ts';
 import { withCleanupOutcome } from '../runs/task-result-transforms.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
@@ -385,7 +385,7 @@ export class TaskCleanup implements TaskCleanupPort {
     let worker = check();
     if (worker.delegation?.role !== 'worker') throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
     const parent = project.store.getRun(worker.delegation.parentRunId);
-    if (parent?.delegation?.role === 'root' && parent.delegation.receipts.some(receipt => receipt.workerId === workerId && receipt.deletion)) {
+    if (receiptsOf(parent).some(receipt => receipt.workerId === workerId && receipt.deletion)) {
       throw new DelegationPolicyError('incompatible_state', 'Worker history deletion has begun; retry history deletion');
     }
     const teardown = await this.teardownConfig(project);

@@ -3,7 +3,7 @@ import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/
 import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
-import { supervisorIdOf } from '../runs/task-rights.ts';
+import { isFamilyRecord, receiptsOf, supervisorIdOf } from '../runs/task-rights.ts';
 import type { ProjectContext } from './project-context.ts';
 
 /**
@@ -101,7 +101,7 @@ export function relationshipsDigest(run: RunRecord): string {
       delegation.parentRunId, delegation.workspace, delegation.destroy ?? null,
       delegation.executionRevision ?? null, run.destroyRetry ?? null,
     ] : null,
-    delegation?.role === 'root' ? delegation.receipts.length : null,
+    isFamilyRecord(run) ? receiptsOf(run).length : null,
     (Array.isArray(run.waits) ? run.waits : []).map((wait) => [wait.id, wait.phase]),
   ];
   return createHash('sha1').update(JSON.stringify(shape)).digest('base64url').slice(0, 16);

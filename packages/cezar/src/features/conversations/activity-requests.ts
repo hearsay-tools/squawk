@@ -9,7 +9,7 @@ import type {
 } from '../../core/activity-requests-registry.ts';
 import { clampText } from '../../core/clamp-text.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { reconcileConversationState } from './conversations.ts';
+import { conversationOf, historyDeleting, reconcileConversationState } from './conversations.ts';
 
 /** The root whose ledger a run's family requests sit in. */
 const familyRoot = (run: RunRecord): string => run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
@@ -48,8 +48,9 @@ function readLedger(
 ): void {
   const root = store.getRun(rootId);
   // A ledger whose history is being deleted is skipped, as `projectConversationEvents` skips it.
-  if (root?.delegation?.role !== 'root' || !root.delegation.conversation || root.delegation.historyDeletion) return;
-  const stored = root.delegation.conversation;
+  if (!root || historyDeleting(root)) return;
+  const stored = conversationOf(root);
+  if (!stored) return;
   const state = reconcileConversationState(root, id => store.getRun(id), clock.nowIso, clock.isSettled, id => store.isUnreadable(id)) ?? stored;
   const settled = new Set(state.outcomes.map(outcome => outcome.requestId));
   const requests = new Map<string, ConversationMessage>();

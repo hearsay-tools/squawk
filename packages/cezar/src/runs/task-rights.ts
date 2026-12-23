@@ -54,7 +54,7 @@ export function childSpawnGrant(parent: RunRecord | undefined): SpawnGrant | und
   return grantsOf(parent).spawn?.children;
 }
 
-export function isFamilyRecord(run: RunRecord | undefined): run is FamilyRecord {
+export function isFamilyRecord<T extends Pick<RunRecord, 'delegation'>>(run: T | undefined): run is T & { delegation: RootDelegation } {
   return run?.delegation?.role === 'root';
 }
 
@@ -93,6 +93,11 @@ export function familyRecordOf(run: RunRecord | undefined, getRun: Lookup): Fami
 /** The receipts a record holds; a run that is not a family record holds none. */
 export function receiptsOf(run: RunRecord | undefined): RootDelegation['receipts'] {
   return isFamilyRecord(run) ? run.delegation.receipts : [];
+}
+
+/** A family record that has recorded at least one worker receipt (hearsay-tools/squawk#5762). */
+export function hasWorkers(run: RunRecord | undefined): boolean {
+  return receiptsOf(run).length > 0;
 }
 
 /** The ledger a record holds, once its first message is written. */

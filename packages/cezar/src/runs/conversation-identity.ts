@@ -1,5 +1,6 @@
 import type { AgentInput, RunRecord } from '@open-mercato/cezar-contract';
 import type { ConversationLedger } from './conversation-ledger.ts';
+import { isFamilyRecord } from './task-rights.ts';
 
 /** The delivery steps a `conversation-message:<id>:<step>` projection names (`projectConversationEvents`). */
 const CONVERSATION_DELIVERY_STEPS = ['queued', 'delivered', 'consumed', 'not-delivered'] as const;
@@ -28,7 +29,7 @@ export function assertConversationIdFree(root: RunRecord, subject: ConversationI
   const replay = !!subject && 'source' in subject;
   const message = subject && 'source' in subject ? subject.conversation && { id: subject.id, ...subject.conversation } : subject;
   if (!message) return;
-  const inLedger = root.delegation?.role === 'root' && !!ledger.findMessage(root.id, message.id);
+  const inLedger = isFamilyRecord(root) && !!ledger.findMessage(root.id, message.id);
   const queued = !!peek(message.recipientRunId)?.agentInputs?.some(input => input.id === message.id);
   const projections = replay ? [`conversation-message:${message.id}:not-delivered`]
     : [...CONVERSATION_DELIVERY_STEPS.map(step => `conversation-message:${message.id}:${step}`), `request-outcome:${message.id}`, `request-outcome:${message.id}:replied-late`];

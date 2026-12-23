@@ -5,6 +5,7 @@ import { encodeStoredRunRecord } from './task-wait-codec.ts';
 import type { RunRowInput } from './run-database.ts';
 // Type-only: the store imports this module, so a value import back would be a cycle.
 import type { RunRecord } from './store.ts';
+import { conversationOf, isFamilyRecord } from './task-rights.ts';
 
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
 export { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
@@ -24,7 +25,7 @@ export function isLiveRecord(run: RunRecord): boolean {
   // (hearsay-tools/cezarion#1301), and every row the older predicate called live for one is read up
   // and rewritten by that open.
   if (run.delegation?.role === 'worker' && run.delegation.destroy !== undefined && run.delegation.destroy.phase !== 'complete') return true;
-  if (run.delegation?.role === 'root' && run.delegation.finishRequestedAt !== undefined) return true;
+  if (isFamilyRecord(run) && run.delegation.finishRequestedAt !== undefined) return true;
   return run.stopping !== undefined;
 }
 
@@ -44,7 +45,7 @@ export function newestFirst(a: ListOrder, b: ListOrder): number {
 
 /** The family a run belongs to, by its root's id. A worker a worker started is filed under the root too. */
 export function familyRootOf(run: Pick<RunRecord, 'id' | 'delegation'>): string | undefined {
-  if (run.delegation?.role === 'root') return run.id;
+  if (isFamilyRecord(run)) return run.id;
   if (run.delegation?.role === 'worker') return run.delegation.parentRunId;
   return undefined;
 }
@@ -71,7 +72,7 @@ export function materializedWorktreePath(run: RunRecord): string | undefined {
 /** What `conversation_members` holds for a run: for a root with a conversation, the marker `''`
  *  and every distinct sender and recipient of its messages; null for any other run. */
 export function conversationMembersOf(run: RunRecord): string[] | null {
-  const conversation = run.delegation?.role === 'root' ? run.delegation.conversation : undefined;
+  const conversation = conversationOf(run);
   if (!conversation) return null;
   return [...new Set(['', ...conversation.messages.flatMap(message => [message.senderRunId, message.recipientRunId])])];
 }

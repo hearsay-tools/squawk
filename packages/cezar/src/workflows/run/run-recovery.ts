@@ -16,7 +16,7 @@ import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup } from '../../runs/ports.ts';
-import { supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
+import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import { familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
@@ -251,9 +251,7 @@ export class RunRecovery {
       const run = this.context.store.getRun(id);
       if (!run || run.delegation?.role === 'invalid' || !inScope(run)) continue;
       orphanIds.push(id);
-      const familyRoot = run.delegation?.role === 'worker'
-        ? run.delegation.parentRunId
-        : run.delegation?.role === 'root' ? run.id : undefined;
+      const familyRoot = familyRecordIdOf(run);
       if (familyRoot !== undefined) {
         for (const member of this.context.store.queries.listFamilyRunIds(familyRoot)) orphanFactIds.add(member);
       } else {
@@ -353,7 +351,7 @@ export class RunRecovery {
       }
     }
     const parent = this.context.store.getRun(run.delegation.parentRunId);
-    if (parent?.delegation?.role !== 'root') return false;
+    if (!isFamilyRecord(parent)) return false;
     if (parent.status === 'failed') {
       this.peers.workerQuestions.closeRoutedQuestions(parent.id);
       return false;

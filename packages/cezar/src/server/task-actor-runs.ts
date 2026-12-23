@@ -62,6 +62,7 @@ import {
 import {
   familyRecordOf,
   inspectableReceipts,
+  isFamilyRecord,
   mayOperate,
   receiptsOf,
   supervisorIdOf,
@@ -116,21 +117,22 @@ function scopedRunsForActor(project: Pick<SessionProject, 'id' | 'store'>, calle
   return runs;
 }
 
-function compactTaskActorDelegation(delegation: RunRecord['delegation']): RunRecord['delegation'] {
+function compactTaskActorDelegation(run: RunRecord): RunRecord['delegation'] {
+  const { delegation } = run;
   if (!delegation) return undefined;
   if (delegation.role === 'worker') {
     const { context: _context, wait: _wait, lastWait: _lastWait, ...slim } = delegation;
     return slim;
   }
-  if (delegation.role === 'root') {
-    return { role: 'root', permissions: delegation.permissions, receipts: [] };
+  if (isFamilyRecord(run)) {
+    return { role: 'root', permissions: run.delegation.permissions, receipts: [] };
   }
   return delegation;
 }
 
 /** Bounded `ApiRun` projection for compact task-actor listings (`GET /runs?compact=1`). */
 export function compactTaskActorRun(run: RunRecord): ApiRun {
-  const delegation = compactTaskActorDelegation(run.delegation);
+  const delegation = compactTaskActorDelegation(run);
   return {
     id: run.id,
     squawkCode: run.squawkCode,

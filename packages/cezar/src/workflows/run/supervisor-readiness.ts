@@ -1,6 +1,6 @@
 import type { StoredTaskResult } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
-import { supervisorIdOf } from '../../runs/task-rights.ts';
+import { isFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { isTerminalStatus } from './task-execution-ended.ts';
 
 /**
@@ -18,7 +18,7 @@ function isLegacyAcknowledged(
   legacy: StoredTaskResult | undefined,
   result: StoredTaskResult | undefined,
 ): boolean {
-  const legacyRef = family?.delegation?.role === 'root'
+  const legacyRef = isFamilyRecord(family)
     ? family.delegation.results?.find((entry) => entry.workerId === workerId && entry.revision === revision)
     : undefined;
   if (!legacyRef || !family) return false;
