@@ -4,6 +4,7 @@
  * `RunStore` keeps one of these as `store.eventLog`; the redaction it applies is `run-redaction.ts`.
  */
 import { transcriptFor } from './event-history.ts';
+import type { RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { appendFileSync } from 'node:fs';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
@@ -44,6 +45,8 @@ export interface RunEventLogState {
   readonly liveItems: LiveItemSnapshots;
   readonly transcriptFacts: RunTranscriptFacts;
   readonly redaction: RunRedaction;
+  /** Replaces the process-wide transcript event registrations. */
+  readonly transcriptEvents: readonly RegisteredTranscriptEventEntry[] | undefined;
   record(id: string): RunRecord | undefined;
   /** The error `appendEvent` throws for a run this store cannot write or does not know. */
   missingRunError(runId: string): Error;
@@ -56,9 +59,10 @@ export interface RunEventLogState {
 }
 
 export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
-  readonly transcript = transcriptFor(id => this.state.sourceDataDir(id));
+  readonly transcript: ReturnType<typeof transcriptFor>;
 
   constructor(private readonly dataDir: string, private readonly state: RunEventLogState) {
+    this.transcript = transcriptFor(id => state.sourceDataDir(id), state.transcriptEvents);
     const detach = state.published.subscribe({
       'run.deleted': ({ runId }) => this.transcript.delete(runId),
       'store.closed': () => { this.transcript.clear(); detach(); },

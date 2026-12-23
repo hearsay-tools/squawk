@@ -4,7 +4,7 @@ type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 export const serverKit: Exact<keyof typeof import('@hearsay-tools/squawk/plugin/test'), 'createPluginTestHost'> = true;
 export const browserKit: Exact<
   keyof typeof import('@hearsay-tools/squawk/cockpit-kit/test'),
-  'renderWithCockpitKit' | 'seedCockpitTestState' | 'SettingsDraftScope' | 'cssRules'
+  'renderWithCockpitKit' | 'seedCockpitTestState' | 'SettingsDraftScope' | 'cssRules' | 'hasUnsentInput' | 'trackTyping'
 > = true;
 export const cliKit: Exact<
   keyof typeof import('@hearsay-tools/squawk/plugin/cli'),

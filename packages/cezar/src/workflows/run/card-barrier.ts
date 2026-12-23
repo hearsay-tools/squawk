@@ -14,7 +14,7 @@ import {
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
-import { WAIT_KINDS, formatCardBarrierResultText } from './wait-kinds.ts';
+import { cardWaitEntry, formatCardBarrierResultText, waitSelectors } from './wait-kinds.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
 
 export { formatCardBarrierResultText };
@@ -24,20 +24,23 @@ export { formatCardBarrierResultText };
  * (`.ai/specs/2026-12-06-supervisor-cards.md` §2, §3, Transitions Out, Resume Table 2a).
  */
 
+/** Core owns this kind, so its records read the same before the wait kinds seal. */
+const cardWaits = waitSelectors('card');
+
 export interface CardBarrierResolvePayload {
   readonly cardIds?: readonly string[];
   readonly outcomes?: readonly CardBarrierOutcome[];
 }
 
 export function openCardBarrierWait(run: Pick<RunRecord, 'waits'> | undefined): CardWaitEntry | undefined {
-  return WAIT_KINDS.card.selectOpen(run?.waits ?? [])[0];
+  return cardWaits.selectOpen(run?.waits ?? [])[0];
 }
 
 /** Card IDs referenced by any open or resolved `kind: 'card'` barrier wait so closed-card eviction
  *  never drops submitted barrier outcomes before delivery. */
 export function barrierReferencedCardIds(run: Pick<RunRecord, 'waits'> | undefined): Set<string> {
   const ids = new Set<string>();
-  for (const wait of WAIT_KINDS.card.select(run?.waits ?? [])) {
+  for (const wait of cardWaits.select(run?.waits ?? [])) {
     if (wait.phase !== 'open' && wait.phase !== 'resolved') continue;
     for (const id of wait.cardIds) ids.add(id);
     for (const outcome of wait.outcomes ?? []) ids.add(outcome.cardId);
@@ -126,7 +129,7 @@ export function newCardBarrier(run: RunRecord, state: ActiveRun | undefined, car
     .filter((card) => card.id !== cardId && card.blocking && isOpenCardPhase(card.phase) && card.waitId === undefined)
     .map((card) => card.id)
     .slice(0, CARD_BARRIER_IDS_MAX - 1);
-  return { wait: WAIT_KINDS.card.entry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
+  return { wait: cardWaitEntry(state?.waitIdentity.ciTurnId ?? 'squawk_action', [...joinedIds, cardId]), joinedIds };
 }
 
 /** Point the cards a new barrier wait took in (`newCardBarrier`) at that wait. */

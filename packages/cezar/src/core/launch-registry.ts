@@ -140,6 +140,8 @@ export interface ResolvedLaunchParts {
 export interface ResolveLaunchPartsOptions {
   warn?: ((message: string) => void) | undefined;
   cleanup?: LaunchCleanup | undefined;
+  /** Replaces the registered parts. The plugin test kit passes one plugin's parts. */
+  parts?: readonly LaunchPartDefinition[] | undefined;
 }
 
 export const DEFAULT_LAUNCH_PART_ORDER = 100;
@@ -174,10 +176,14 @@ export function sealLaunchParts(): void { parts.seal(); }
 /** Whether the registry is sealed. Never throws. */
 export function launchPartsSealed(): boolean { return parts.isSealed(); }
 
+function inLaunchOrder(entries: readonly LaunchPartDefinition[]): LaunchPartDefinition[] {
+  // Array.prototype.sort is stable, so equal orders keep registration order.
+  return [...entries].sort((a, b) => (a.order ?? DEFAULT_LAUNCH_PART_ORDER) - (b.order ?? DEFAULT_LAUNCH_PART_ORDER));
+}
+
 /** The registered parts in resolution order. Throws until sealed. */
 export function registeredLaunchParts(): LaunchPartDefinition[] {
-  // Array.prototype.sort is stable, so equal orders keep registration order.
-  return parts.values().sort((a, b) => (a.order ?? DEFAULT_LAUNCH_PART_ORDER) - (b.order ?? DEFAULT_LAUNCH_PART_ORDER));
+  return inLaunchOrder(parts.values());
 }
 
 const defaultWarn = (message: string): void => { console.warn(message); };
@@ -215,7 +221,7 @@ export async function resolveLaunchParts(
 ): Promise<ResolvedLaunchParts> {
   const warn = options.warn ?? defaultWarn;
   const cleanup = options.cleanup ?? createLaunchCleanup();
-  const ordered = registeredLaunchParts();
+  const ordered = options.parts ? inLaunchOrder(options.parts) : registeredLaunchParts();
   const env: Record<string, string> = {};
   const prompts: string[] = [];
   let restrictCrossSessionMessaging = false;

@@ -29,6 +29,8 @@ const registryOptions = { name: TRANSCRIPT_EVENTS_SEAM, bootHint: COCKPIT_PLACES
 export const transcriptEventsById = createKeyedRegistry<string, RegisteredTranscriptEventEntry>(registryOptions);
 export const transcriptEventsByType = createKeyedRegistry<string, RegisteredTranscriptEventEntry>(registryOptions);
 
+const registeredTranscriptEvents = (): readonly RegisteredTranscriptEventEntry[] => transcriptEventsByType.isSealed() ? transcriptEventsByType.values() : [];
+
 interface Cursor {
   through: number;
   translate: TranscriptEventTranslator;
@@ -65,9 +67,11 @@ function follows(cursor: Cursor, event: RunEvent, observed?: number): boolean {
 
 /** A store owns its translators. A rewind or skipped prefix never borrows a later reader's state. */
 export class TranscriptProjection {
-  private readonly owners = new Map(transcriptEventsByType.isSealed() ? transcriptEventsByType.entries() : []);
+  private readonly owners: ReadonlyMap<string, RegisteredTranscriptEventEntry>;
   private readonly runs = new Map<string, Map<RegisteredTranscriptEventEntry, Cursor>>();
-  constructor(readonly history: (id: string) => AsyncIterable<RunEvent> | Iterable<RunEvent>) {}
+  constructor(readonly history: (id: string) => AsyncIterable<RunEvent> | Iterable<RunEvent>, entries = registeredTranscriptEvents()) {
+    this.owners = new Map(entries.flatMap(entry => entry.eventTypes.map(type => [type, entry] as const)));
+  }
 
   delete(id: string) { this.runs.delete(id); }
   clear() { this.runs.clear(); }
