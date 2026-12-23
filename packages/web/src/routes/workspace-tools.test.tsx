@@ -4,9 +4,17 @@ import { MemoryRouter } from 'react-router'
 import { WorkspaceToolsRoute } from './workspace-tools'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
-const mocks = vi.hoisted(() => ({ refetch: vi.fn(), copy: vi.fn(), allAvailable: false, hint: 'Install the Codex CLI', version: '0.9', extra: [] as Array<{ name: string; available: boolean; hint?: string }> }))
+const mocks = vi.hoisted(() => ({
+  refetch: vi.fn(),
+  copy: vi.fn(),
+  allAvailable: false,
+  hint: 'Install the Codex CLI',
+  version: '0.9',
+  extra: [] as Array<{ name: string; available: boolean; hint?: string }>,
+  plugins: undefined as { loaded: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string }>; failed: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string; error: string }> } | undefined,
+}))
 vi.mock('@/api/queries', () => ({
-  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {} }, refetch: mocks.refetch, isFetching: false, isError: false }),
+  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {}, ...(mocks.plugins ? { plugins: mocks.plugins } : {}) }, refetch: mocks.refetch, isFetching: false, isError: false }),
   useProjects: () => ({ data: { projectsDir: '/local/home/squawk/projects' } }),
   useWorkspaceConfig: () => ({ data: { homeDir: '/local/home' } }),
 }))
@@ -17,7 +25,7 @@ vi.mock('@/api/runners', async (importOriginal) => {
 vi.mock('@/components/add-project-dialog', () => ({ AddProjectDialog: () => <div role="dialog" aria-label="Choose local folder" /> }))
 vi.mock('@/components/clone-project-dialog', () => ({ CloneProjectDialog: () => <div role="dialog" aria-label="Clone repository" /> }))
 vi.mock('@/components/create-project-dialog', () => ({ CreateProjectDialog: () => <div role="dialog" aria-label="New project" /> }))
-afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; mocks.plugins = undefined; vi.unstubAllGlobals() })
 
 describe('Workspace tools', () => {
   it('opens all three project flows from the shared workspace page', () => {
@@ -147,5 +155,34 @@ describe('Workspace tools', () => {
     const hint = container.querySelector('[data-slot="tool-hint"]')!
     expect(hint.textContent).toBe('Install gh and run gh auth login')
     expect(hint.querySelector('code')?.textContent).toBe('gh auth login')
+  })
+
+  it('shows skipped plugins with their reason when health reports them, hides the section when empty, and includes them in Copy diagnostics', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: mocks.copy.mockResolvedValue(undefined) } })
+    const empty = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(empty.container.querySelector('[data-slot="skipped-plugins-section"]')).toBeNull()
+    cleanup()
+
+    mocks.plugins = {
+      loaded: [{ name: 'claude', source: 'bundled' }],
+      failed: [
+        { name: 'reports', source: 'installed', version: '0.19.0', error: 'incompatible Squawk version; run `hsq plugins` on the host for details' },
+        { name: 'broken', source: 'host', error: 'missing index.mjs or index.js' },
+      ],
+    }
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(screen.getByRole('heading', { name: 'Skipped plugins' })).toBeTruthy()
+    const rows = [...container.querySelectorAll('[data-slot="skipped-plugin-row"]')]
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.getAttribute('data-plugin')).toBe('reports')
+    expect(rows[0]!.textContent).toContain('installed')
+    expect(rows[0]!.textContent).toContain('v0.19.0')
+    expect(rows[0]!.querySelector('[data-slot="skipped-plugin-error"] code')?.textContent).toBe('hsq plugins')
+    expect(rows[1]!.getAttribute('data-plugin')).toBe('broken')
+    expect(rows[1]!.querySelector('[data-slot="skipped-plugin-error"]')?.textContent).toBe('missing index.mjs or index.js')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy diagnostics' }))
+    await waitFor(() => expect(mocks.copy).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(mocks.copy.mock.calls[0]![0]).plugins).toEqual(mocks.plugins)
   })
 })

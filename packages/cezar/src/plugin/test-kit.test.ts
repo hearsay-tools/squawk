@@ -16,6 +16,7 @@ import { registerRunLifecycleListener, sealRunLifecycleListeners } from '../runs
 import reports from '../../../../plugins/reports/src/index.ts';
 import { createApp } from '../server/server.ts';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
 
 // The real server seals every process-wide registry at boot. The kit must work beside it and add nothing to it.
@@ -483,6 +484,37 @@ describe('plugin test host isolation', () => {
     expect(() => late!.registerCapability({ name: 'late', evaluate: () => true })).toThrow('only while its setup function runs');
     await kit.createProject();
     await expect(kit.createProject()).rejects.toThrow('one project');
+  });
+
+  it('supports controlled artifact timestamps, content faults, run summary corruption and index inspection', async () => {
+    const kit = await host();
+    await kit.createProject();
+    const run = await kit.seedRun({ title: 'Faults', status: RUN_STATUS.done });
+    const createdAt = new Date(0).toISOString();
+    const artifact = await kit.publishArtifact(run.id, { name: 'a.html', content: report('Alpha'), createdAt });
+    expect(artifact.createdAt).toBe(createdAt);
+    expect(kit.indexedArtifactIds()).toEqual([]);
+    await kit.request('/api/v1/p/default/reports');
+    expect(kit.indexedArtifactIds()).toEqual([artifact.id]);
+
+    const restoreSummary = kit.corruptRunSummary(run.id);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect((await (await kit.request('/api/v1/p/default/reports')).json() as { total: number }).total).toBe(0);
+    restoreSummary();
+    restoreSummary();
+    expect((await (await kit.request('/api/v1/p/default/reports')).json() as { total: number }).total).toBe(1);
+
+    const restoreContent = kit.redirectArtifactContent(run.id, artifact.id);
+    restoreContent();
+    restoreContent();
+
+    const dirRedirect = kit.redirectArtifactsDir(run.id);
+    dirRedirect.restore();
+    dirRedirect.restore();
+
+    kit.removeArtifactContent(run.id, artifact.id);
+    expect(() => kit.removeArtifactContent(run.id, artifact.id)).toThrow('Unknown artifact content');
+    await expect(kit.publishArtifact(run.id, { name: 'bad.html', content: '<p>x</p>', createdAt: 'not-a-date' })).rejects.toThrow('Invalid createdAt');
   });
 });
 

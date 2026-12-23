@@ -1,7 +1,9 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { parseAllDocuments, stringify as stringifyYaml } from 'yaml';
 import { npmCli } from '../../../../scripts/release-smoke.mjs';
 import { publicationManifests, RELEASE_MANIFEST_DIRS, type ManifestLike, type ReleaseManifests } from '../../src/release/manifests.ts';
 import { withPublicationPackage } from '../../src/release/publication.ts';
@@ -41,6 +43,69 @@ export function npmPack(cwd: string, destination: string): PackRecord {
 /** Install the dependencies of `cwd`'s package.json and `specs`, with no lifecycle script. */
 export async function npmInstall(cwd: string, specs: readonly string[] = [], env?: NodeJS.ProcessEnv): Promise<void> {
   await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', ...specs], cwd, env);
+}
+
+/** Install pinned dependencies from `cwd`'s `pnpm-lock.yaml`, with no lifecycle script. */
+export async function pnpmInstallFrozen(cwd: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  try {
+    await promisify(execFile)('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { ...LIMITS, cwd, env });
+  } catch (error) {
+    const { stdout, stderr, message } = error as Error & { stdout?: string; stderr?: string };
+    throw new Error(`${message}\n${stdout ?? ''}\n${stderr ?? ''}`, { cause: error });
+  }
+}
+
+/**
+ * Rewrite only `packageName` in `cwd`'s copied `package.json` and `pnpm-lock.yaml` to resolve from
+ * the locally packed `tarball`, keeping every other dependency pinned to the committed lockfile.
+ */
+export async function pinPnpmLockfileTarball(cwd: string, packageName: string, tarball: string): Promise<void> {
+  const bytes = await readFile(tarball);
+  const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  const spec = `file:${tarball}`;
+
+  const pkgPath = join(cwd, 'package.json');
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as { devDependencies?: Record<string, string> };
+  if (!pkg.devDependencies || !(packageName in pkg.devDependencies)) {
+    throw new Error(`${pkgPath} has no devDependency on ${packageName}`);
+  }
+  pkg.devDependencies[packageName] = spec;
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2));
+
+  const lockPath = join(cwd, 'pnpm-lock.yaml');
+  type LockDoc = {
+    importers?: Record<string, { devDependencies?: Record<string, { specifier: string; version: string }> }>;
+    packages?: Record<string, { resolution?: Record<string, unknown>; [key: string]: unknown }>;
+    snapshots?: Record<string, unknown>;
+  };
+  const docs = parseAllDocuments(await readFile(lockPath, 'utf8')).map(doc => doc.toJS() as LockDoc);
+  const lock = docs.find(doc => doc?.importers?.['.']?.devDependencies?.[packageName]);
+  const importerDep = lock?.importers?.['.']?.devDependencies?.[packageName];
+  const prefix = `${packageName}@`;
+  const oldPkgKey = Object.keys(lock?.packages ?? {}).find(key => key.startsWith(prefix));
+  if (!lock || !importerDep || !oldPkgKey || !lock.packages) {
+    throw new Error(`${lockPath} has no pinned entry for ${packageName}`);
+  }
+  const newPkgKey = `${packageName}@${spec}`;
+  importerDep.specifier = spec;
+  importerDep.version = spec;
+
+  const pkgEntry = lock.packages[oldPkgKey]!;
+  delete lock.packages[oldPkgKey];
+  pkgEntry.resolution = { integrity, tarball: spec };
+  lock.packages[newPkgKey] = pkgEntry;
+
+  if (lock.snapshots) {
+    const oldSnapKey = Object.keys(lock.snapshots).find(key => key.startsWith(prefix));
+    if (oldSnapKey) {
+      lock.snapshots[newPkgKey] = lock.snapshots[oldSnapKey];
+      delete lock.snapshots[oldSnapKey];
+    }
+  }
+  const rendered = docs.length > 1
+    ? docs.map(doc => `---\n${stringifyYaml(doc)}`).join('\n')
+    : stringifyYaml(docs[0]);
+  await writeFile(lockPath, rendered);
 }
 
 export const readManifest = async (dir: string) => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as ManifestLike;

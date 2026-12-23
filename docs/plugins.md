@@ -93,8 +93,8 @@ Restart `hsq serve` after each change. Every command also takes `--json`.
   `node_modules/`, delete the links in `node_modules/.bin/`.
 - **Trust.** `install` shows the package, its source and its digest, then asks. Without a terminal it
   needs `--yes`; without `--yes` it exits with code 2 and installs nothing. `update` asks again when
-  the files changed. `install`, `update` and `remove` refuse to run inside a Squawk task
-  (`HSQ_TASK_ID` is set).
+  the source files changed or when it restores a missing or modified release on disk. `install`,
+  `update` and `remove` refuse to run inside a Squawk task (`HSQ_TASK_ID` is set).
 - **Git credentials.** Do not put a user name or password in a git source URL. Squawk refuses
   credentials in git URLs without printing them (configure git or SSH credentials outside the URL;
   `git@host:org/repo.git` and `ssh://git@host/org/repo` remain supported for SSH keys).
@@ -123,8 +123,12 @@ can break it; from 1.0, only a major release can. An **unstable** entry can chan
 
 The first line of each entry's declaration file states its status. An installed plugin names the
 Squawk versions it works with in `engines.squawk`. Squawk refuses to install a plugin whose range does
-not include the running version, and skips an installed one after an upgrade. A host-folder plugin has
-no version check: check it after each upgrade.
+not include the running version, and skips an installed one after an upgrade. Prerelease Squawk builds
+(such as `0.19.0-nightly.20261222.1` or `0.19.1-pr42.1`) match a range set by their base
+`major.minor.patch` unless that set explicitly names a prerelease tag on the same `major.minor.patch`
+(in which case prerelease tags compare strictly). So a plugin with `engines.squawk: "^0.19.0"` loads
+on `0.19.0-nightly.*` and `0.19.1-nightly.*`, and is skipped on `0.20.0-nightly.*`. A host-folder
+plugin has no version check: check it after each upgrade.
 
 ## Write a plugin
 
@@ -641,9 +645,10 @@ for the index boundary and downgrade procedure.
 - For each skipped plugin, `hsq` writes one line to stderr:
   `[hsq] plugin "<name>" skipped: <error>`.
 - Squawk also skips an installed plugin that you did not trust, whose files changed after you
-  trusted it, or whose `engines.squawk` does not include the running version. Its ID stays reserved,
-  so a folder in `<config>/plugins/` with the same name does not load in its place. Install or
-  update it again.
+  trusted it, whose installed release files are missing, or whose `engines.squawk` does not include
+  the running version. Its ID stays reserved, so a folder in `<config>/plugins/` with the same name
+  does not load in its place. Run `hsq plugins update <id>` to restore a missing or modified release
+  from its recorded source (or to fetch a compatible version), and restart `hsq serve`.
 - A runner's stored settings (default runner, models, accounts, disabled providers) stay on disk
   while its plugin does not load, and act again once it loads.
 

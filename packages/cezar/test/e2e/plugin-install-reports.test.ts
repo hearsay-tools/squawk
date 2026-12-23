@@ -12,7 +12,7 @@ import { projectPaths } from '../../src/project-paths.ts';
 import { artifactDirectory } from '../../src/task-files/artifact-kind.ts';
 import { assertNoNodeModulesAncestor, cleanChildEnv, type PluginsJson } from './copy-out.ts';
 import { get, publishFiles, withServer, type Host } from './installed-host.ts';
-import { npmInstall, packRelease, readManifest, repo, runNpm, together } from './npm.ts';
+import { npmInstall, packRelease, pinPnpmLockfileTarball, pnpmInstallFrozen, readManifest, repo, runNpm, together } from './npm.ts';
 
 const SQUAWK = 'node_modules/@hearsay-tools/squawk';
 const source = join(repo, 'plugins/reports');
@@ -57,8 +57,9 @@ describe('the Reports package outside the repository', { concurrency: true, time
     await mkdir(consumer);
     await writeFile(join(consumer, 'package.json'), '{"private":true}');
     await cp(source, plugin, { recursive: true, filter: path => ![join(source, 'dist'), join(source, 'node_modules')].includes(path) });
-    // The tarball replaces the registry version of the @hearsay-tools/squawk dev dependency.
-    await together([npmInstall(plugin, [tarball]), npmInstall(consumer, [tarball])]);
+    // Keep every devDependency pinned to pnpm-lock.yaml while swapping only @hearsay-tools/squawk to the packed tarball.
+    await pinPnpmLockfileTarball(plugin, '@hearsay-tools/squawk', tarball);
+    await together([pnpmInstallFrozen(plugin), npmInstall(consumer, [tarball])]);
     await inPlugin('run', 'build');
   });
   after(() => rm(root, { recursive: true, force: true }));
@@ -79,7 +80,7 @@ describe('the Reports package outside the repository', { concurrency: true, time
     const marker = join(root, 'plugin-code-ran');
     const marked = join(root, 'marked');
     await cp(join(plugin, 'dist'), join(marked, 'dist'), { recursive: true });
-    await cp(join(plugin, 'package.json'), join(marked, 'package.json'));
+    await cp(join(source, 'package.json'), join(marked, 'package.json'));
     await appendFile(join(marked, 'dist/index.js'), `\nimport { writeFileSync as writeMarker } from 'node:fs';\nwriteMarker(${JSON.stringify(marker)}, '');\n`);
 
     const install = ['plugins', 'install', marked, '--name', 'reports'];

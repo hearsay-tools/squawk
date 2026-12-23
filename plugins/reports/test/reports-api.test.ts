@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { renameSync, rmSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { reportsHttpRoute } from '@hearsay-tools/squawk-plugin-reports';
+import { ReportsWatch, reportsHttpRoute } from '@hearsay-tools/squawk-plugin-reports';
 import { createProjectRoutes } from '@hearsay-tools/squawk/plugin/feature';
 import { REPORTS_QUERY_MAX } from '../src/constants.ts';
 import { RUN_STATUS, reportsHost } from './reports-host.testkit.ts';
@@ -23,10 +21,12 @@ it('lists a settled task\'s HTML report with its title and source task, and no o
   })] });
 });
 
-it('answers the project state twin of the live topic', async () => {
+it('answers the project state twin of the live topic and marks report state read', async () => {
   const { get, topic } = await reportsHost();
+  const markRead = vi.spyOn(ReportsWatch.prototype, 'markRead');
   const response = await get('/state');
   expect(response.status).toBe(200);
+  expect(markRead).toHaveBeenCalledTimes(1);
   expect(await (await topic()).next()).toEqual({ type: 'snapshot', ...await response.json() as object });
 });
 
@@ -47,12 +47,12 @@ it('paginates newest first with stable ties and searches title, file name, and t
 });
 
 it('fills a page past missing content', async () => {
-  const { host, task, publish, page, artifact } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const run = await task();
   for (const name of ['first.html', 'second.html', 'third.html']) await publish(run.id, name);
   await host.setRunStatus(run.id, RUN_STATUS.done);
   const [missing] = ids(await page('?limit=1'));
-  rmSync(join(artifact(run.id, missing!), 'content'));
+  host.removeArtifactContent(run.id, missing!);
   const next = await page('?limit=1');
   expect(next).toMatchObject({ total: 3, nextCursor: expect.any(String), reports: [expect.anything()] });
   expect(ids(next)).not.toContain(missing);
@@ -60,32 +60,30 @@ it('fills a page past missing content', async () => {
 });
 
 it('skips an unreadable summary with one warning, then lists it after repair', async () => {
-  const { host, task, publish, page, sql } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const broken = await task('Broken'), good = await task('Readable');
   const cached = await publish(broken.id, 'broken.html');
   await publish(broken.id, 'second.html');
   const readable = await publish(good.id, 'good.html');
   for (const run of [broken, good]) await host.setRunStatus(run.id, RUN_STATUS.done);
   await page();
-  const summary = sql(db => db.prepare('SELECT summary FROM runs WHERE id = ?').get(broken.id)!.summary!);
-  sql(db => db.prepare('UPDATE runs SET summary = ? WHERE id = ?').run('{broken', broken.id));
+  const restore = host.corruptRunSummary(broken.id);
   warn.mockClear();
   expect(await page('?limit=1')).toMatchObject({ total: 1, nextCursor: null, reports: [{ id: readable.id, taskTitle: 'Readable' }] });
   expect(warn).toHaveBeenCalledExactlyOnceWith(`[hsq] Report source task could not be read: ${broken.id}`);
-  sql(db => db.prepare('UPDATE runs SET summary = ? WHERE id = ?').run(summary, broken.id));
+  restore();
   expect(ids(await page())).toContain(cached.id);
 });
 
 it('counts readable matching summaries beyond the lookahead the same on each cursor page', async () => {
-  const { host, task, publish, page, sql } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const broken = await task('Broken'), good = await task('Readable');
-  await publish(broken.id, 'old.html', 'Matching report');
+  // The unreadable summary sorts strictly after the first page's lookahead.
+  await publish(broken.id, 'old.html', 'Matching report', undefined, new Date(0).toISOString());
   const first = await publish(good.id, 'first.html', 'Matching report'), second = await publish(good.id, 'second.html', 'Matching report');
   for (const run of [broken, good]) await host.setRunStatus(run.id, RUN_STATUS.done);
   await page();
-  // The unreadable summary sorts strictly after the first page's lookahead.
-  sql(db => db.prepare('UPDATE artifacts SET created_at = ? WHERE run_id = ?').run(new Date(0).toISOString(), broken.id));
-  sql(db => db.prepare('UPDATE runs SET summary = ? WHERE id = ?').run('{broken', broken.id));
+  host.corruptRunSummary(broken.id);
   for (const search of ['', '&q=matching', '&q=readable']) {
     const one = await page(`?limit=1${search}`);
     const two = await page(`?limit=1${search}&before=${one.nextCursor}`);
@@ -97,13 +95,12 @@ it('counts readable matching summaries beyond the lookahead the same on each cur
 });
 
 it('keeps a row whose content cannot be checked reachable on complete cursor pages, before and after repair', async () => {
-  const { host, task, publish, page, artifact } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const run = await task();
   for (const name of ['first.html', 'second.html', 'third.html']) await publish(run.id, name);
   await host.setRunStatus(run.id, RUN_STATUS.done);
   const baseline = ids(await page());
-  const content = join(artifact(run.id, baseline[0]!), 'content'), saved = `${content}-saved`;
-  renameSync(content, saved); symlinkSync(saved, content);
+  const restore = host.redirectArtifactContent(run.id, baseline[0]!);
   const walk = async () => {
     const seen: string[] = [];
     for (let before: string | null = ''; before !== null;) {
@@ -114,7 +111,7 @@ it('keeps a row whose content cannot be checked reachable on complete cursor pag
     return seen;
   };
   expect(await walk()).toEqual(baseline);
-  rmSync(content); renameSync(saved, content);
+  restore();
   expect(await walk()).toEqual(baseline);
 });
 
@@ -171,31 +168,27 @@ it('groups versions by source file and by key, and lists the newest with its his
 });
 
 it('recounts a search when the only matching title disappears on promotion', async () => {
-  const { host, task, publish, stamp, page, artifact } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const { id } = await task();
-  const old = await publish(id, 'plan.html', 'Draft');
-  stamp(id, old.id, new Date(Date.parse(old.createdAt) - 1_000).toISOString());
-  const latest = await publish(id, 'plan.html', 'Needle');
+  const now = Date.now();
+  const old = await publish(id, 'plan.html', 'Draft', undefined, new Date(now - 1_000).toISOString());
+  const latest = await publish(id, 'plan.html', 'Needle', undefined, new Date(now).toISOString());
   await host.setRunStatus(id, RUN_STATUS.done);
   expect((await page('?q=needle')).total).toBe(1);
-  rmSync(join(artifact(id, latest.id), 'content'));
+  host.removeArtifactContent(id, latest.id);
   expect(await page('?q=needle')).toEqual({ reports: [], total: 0, nextCursor: null });
   expect(ids(await page())).toEqual([old.id]);
 });
 
 it('keeps page order when a missing newest version promotes an older one behind another group', async () => {
-  const { host, task, publish, stamp, page, artifact } = await reportsHost();
+  const { host, task, publish, page } = await reportsHost();
   const run = await task();
   const now = Date.now();
-  const at = async (name: string, seconds: number) => {
-    const { id } = await publish(run.id, name);
-    stamp(run.id, id, new Date(now + seconds * 1_000).toISOString());
-    return id;
-  };
+  const at = async (name: string, seconds: number) => (await publish(run.id, name, 'Quarterly results', undefined, new Date(now + seconds * 1_000).toISOString())).id;
   const a10 = await at('a.html', 10), b20 = await at('b.html', 20), a30 = await at('a.html', 30);
   await host.setRunStatus(run.id, RUN_STATUS.done);
   expect(ids(await page())).toEqual([a30, b20]);
-  rmSync(join(artifact(run.id, a30), 'content'));
+  host.removeArtifactContent(run.id, a30);
   const first = await page('?limit=1');
   expect(ids(first)).toEqual([b20]);
   const second = await page(`?limit=1&before=${first.nextCursor}`);

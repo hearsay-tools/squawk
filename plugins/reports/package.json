@@ -16,6 +16,7 @@
   "engines": {
     "squawk": "^0.19.0"
   },
+  "packageManager": "pnpm@12.11.2",
   "scripts": {
     "build": "node build.mjs",
     "test": "vitest run",

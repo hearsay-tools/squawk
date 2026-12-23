@@ -1504,4 +1504,27 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('4'))
     expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe('4')
   })
+
+  it('shows skipped plugins in the shell banner when health reports failures, and hides it when none failed', async () => {
+    serve({
+      '/api/v1/health': {
+        ...HEALTH,
+        plugins: {
+          loaded: [],
+          failed: [
+            { name: 'reports', source: 'installed', version: '0.19.0', error: 'incompatible Squawk version; run `hsq plugins` on the host for details' },
+          ],
+        },
+      },
+      '/api/v1/projects': { bootProject: 'default', projects: [] },
+      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/run-summaries': [],
+    })
+    renderShell('/')
+    await waitFor(() => expect(document.querySelector('[data-slot="skipped-plugins-banner"]')).not.toBeNull())
+    const banner = document.querySelector('[data-slot="skipped-plugins-banner"]')!
+    expect(banner.textContent).toContain('reports')
+    expect(banner.textContent).toContain('incompatible Squawk version')
+    expect(banner.querySelector('[data-slot="skipped-plugins-tools-link"]')?.getAttribute('href')).toBe('/tools')
+  })
 })
