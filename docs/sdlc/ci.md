@@ -1490,9 +1490,11 @@ gh pr checks <pr-number> --repo hearsay-tools/squawk --required --json name,stat
 ```
 
 Right after a push, GitHub can take up to several minutes to create the check runs on the new
-head; an empty list or non-zero exit from `gh pr checks` means checks have not registered yet, not
-that they passed. Inside a Squawk task, wait on checks with `squawk_wait` (`kind: "pr"`) instead of
-polling `statusCheckRollup` in a shell loop (hearsay-tools/squawk#4825).
+head; when no checks are reported yet (`no required checks reported` or an empty list), treat them
+as pending, not passing. Once checks are registered, `gh pr checks` exits `0` when required checks
+pass, `8` while checks are pending, and `1` when a required check fails. Inside a Squawk task, wait
+on checks with `squawk_wait` (`kind: "pr"`) instead of polling `statusCheckRollup` in a shell loop
+(hearsay-tools/squawk#4825).
 
 The following checks normally end **cancelled**, **skipped**, **neutral**, or **failed awaiting an
 owner label** on a healthy pull request (verified against `.github/workflows/`):

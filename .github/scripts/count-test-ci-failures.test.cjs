@@ -234,3 +234,26 @@ test('bounds concurrent in-flight requests and stops cleanly on rate limit', asy
   assert.equal(callsAfterLimit, 1);
   assert.match(limited.problems.join('\n'), /rate limit/);
 });
+
+test('settles all sibling annotation reads before finalizing when one job read fails', async () => {
+  const twoJobs = [job(11, 1), job(12, 1)];
+  const result = await scan({...options, concurrency: 2}, {
+    async request(endpoint) {
+      if (endpoint.includes('/workflows/ci.yml/runs?')) return {total_count: 1, workflow_runs: [run(1, 1)]};
+      if (endpoint.includes('/attempts/1/jobs?')) return {total_count: 2, jobs: twoJobs};
+      if (endpoint === `${root}/actions/runs/1`) return run(1, 1);
+      if (endpoint === `${root}/check-runs/11`) throw new Error('check-run 11 failed');
+      if (endpoint === `${root}/check-runs/12`) {
+        await new Promise(resolve => setImmediate(resolve));
+        return {output: {annotations_count: 1}};
+      }
+      if (endpoint.includes('/check-runs/12/annotations?')) return [annotation()];
+      throw new Error(`Unexpected request: ${endpoint}`);
+    },
+  });
+  assert.equal(result.complete, false);
+  assert.equal(result.failingRuns, 1);
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].jobId, 12);
+  assert.match(result.problems.join('\n'), /check-run 11 failed/);
+});

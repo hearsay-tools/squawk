@@ -122,6 +122,13 @@ function prepareTargetDir(dir, baseDir) {
   return resolved;
 }
 
+function rollbackWorktree(run, target, createdByUs) {
+  try { run('git', ['worktree', 'remove', '--force', target]); } catch { /* best-effort cleanup */ }
+  if (createdByUs) {
+    try { fs.rmSync(target, { recursive: true, force: true }); } catch { /* best-effort cleanup */ }
+  }
+}
+
 /** Create a detached scratch worktree and install dependencies inside it. */
 export function createScratchWorktree({
   cwd = process.cwd(),
@@ -136,16 +143,27 @@ export function createScratchWorktree({
   const commit = commitRes.stdout.trim();
   const target = prepareTargetDir(dir, baseDir);
   const createdByUs = !dir;
-  const addRes = run('git', ['worktree', 'add', '--detach', target, commit]);
+  let addRes;
+  try {
+    addRes = run('git', ['worktree', 'add', '--detach', target, commit]);
+  } catch (error) {
+    rollbackWorktree(run, target, createdByUs);
+    throw error;
+  }
   if (addRes.status !== 0) {
-    if (createdByUs) fs.rmSync(target, { recursive: true, force: true });
+    rollbackWorktree(run, target, createdByUs);
     refuse(`git worktree add failed: ${(addRes.stderr || addRes.stdout).trim()}`);
   }
   if (install) {
-    const installRes = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: target });
+    let installRes;
+    try {
+      installRes = run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: target });
+    } catch (error) {
+      rollbackWorktree(run, target, createdByUs);
+      throw error;
+    }
     if (installRes.status !== 0) {
-      run('git', ['worktree', 'remove', '--force', target]);
-      fs.rmSync(target, { recursive: true, force: true });
+      rollbackWorktree(run, target, createdByUs);
       refuse(`pnpm install failed: ${(installRes.stderr || installRes.stdout).trim()}`);
     }
   }

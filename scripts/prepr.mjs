@@ -503,6 +503,8 @@ export function patchLimitLines(base, io = realIo) {
   return [entry(true, `patch limits: every non-deletion file diff is at most ${limit} bytes with no NUL byte; ${total}`)];
 }
 
+const DEFAULT_BUDGET_BASES = new Set(['origin/main', 'main']);
+
 function baseNoteForPr(base, pr) {
   if (!pr?.baseRefName) return '';
   if (base === pr.baseRefName || base === `origin/${pr.baseRefName}`) return '';
@@ -518,7 +520,12 @@ export async function testBudgetLines(base, io = realIo) {
   const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
   const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
   const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s) against ${base}. ${requirement(net)}${created}`;
-  if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
+  if (net <= SECTION_LIMIT) {
+    if (DEFAULT_BUDGET_BASES.has(base)) return [{ ok: true, text: `- pass: ${counted}` }];
+    const { pr } = await openPullRequest(io);
+    const baseNote = baseNoteForPr(base, pr) || ` (slice-only against \`${base}\`; CI diffs against the PR's target branch).`;
+    return [{ ok: true, text: `- pass: ${counted}${baseNote}` }];
+  }
   const { pr, none, failed } = await openPullRequest(io);
   const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${shellWord(base)} --head HEAD --body-file <file>\`.`;
   if (none) return [{ ok: true, text: `- note: ${counted} This branch has no open PR: write the section into the PR body you open. ${check}` }];

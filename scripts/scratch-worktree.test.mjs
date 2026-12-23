@@ -65,16 +65,22 @@ test('createScratchWorktree creates a detached worktree, invokes pnpm install wi
   assert.equal(fs.realpathSync(path.dirname(removed.removed)), fs.realpathSync(scratchRoot));
 });
 
-test('createScratchWorktree cleans up the worktree when pnpm install fails', (t) => {
+test('createScratchWorktree cleans up the worktree when pnpm install fails or throws', (t) => {
   const repo = makeRepo(t);
   const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'scratch-wt-fail-'));
   t.after(() => fs.rmSync(scratchRoot, { recursive: true, force: true }));
-  const run = (cmd, args, options = {}) => {
-    if (cmd === 'pnpm') return { status: 1, stdout: '', stderr: 'lockfile mismatch' };
+  const run = mode => (cmd, args, options = {}) => {
+    if (cmd === 'pnpm') {
+      if (mode === 'throw') throw new Error('pnpm is not installed or not on PATH.');
+      return { status: 1, stdout: '', stderr: 'lockfile mismatch' };
+    }
     const out = execFileSync(cmd, args, { cwd: options.cwd ?? repo.dir, encoding: 'utf8', stdio: 'pipe' });
     return { status: 0, stdout: out, stderr: '' };
   };
-  assert.throws(() => createScratchWorktree({ cwd: repo.dir, baseDir: scratchRoot, run }), /pnpm install failed: lockfile mismatch/);
+  assert.throws(() => createScratchWorktree({ cwd: repo.dir, baseDir: scratchRoot, run: run('nonzero') }), /pnpm install failed: lockfile mismatch/);
+  assert.deepEqual(fs.readdirSync(scratchRoot), []);
+  assert.equal(parseWorktreeList(repo.git('worktree', 'list', '--porcelain')).length, 1);
+  assert.throws(() => createScratchWorktree({ cwd: repo.dir, baseDir: scratchRoot, run: run('throw') }), /pnpm is not installed/);
   assert.deepEqual(fs.readdirSync(scratchRoot), []);
   assert.equal(parseWorktreeList(repo.git('worktree', 'list', '--porcelain')).length, 1);
 });

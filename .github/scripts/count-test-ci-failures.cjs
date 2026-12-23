@@ -227,7 +227,7 @@ async function scanTestRun(source, {options, root, api, report, seenJobs}) {
       if (job.status !== 'completed') api.problem(`job ${job.id} is not completed`);
       pending.push({job, checkPath: checkPathFor(root, job)});
     }
-    await Promise.all(pending.map(async ({job, checkPath}) => {
+    const settled = await Promise.allSettled(pending.map(async ({job, checkPath}) => {
       const check = await api.get(checkPath);
       const count = check?.output?.annotations_count;
       if (!Number.isSafeInteger(count) || count < 0) throw new Error(`missing annotation count for job ${job.id}`);
@@ -248,6 +248,11 @@ async function scanTestRun(source, {options, root, api, report, seenJobs}) {
         });
       }
     }));
+    for (const outcome of settled) {
+      if (outcome.status === 'rejected') {
+        api.problem(`run ${source.id}: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`);
+      }
+    }
   }
   await verifyRunStable(root, source, api);
 }

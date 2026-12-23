@@ -969,6 +969,21 @@ test('testBudgetLines notes when the diffed base ref differs from the open PR ta
     run: prList(pr),
   });
   assert.doesNotMatch(matching.text, /targets `main`/);
+  // Under +400 against an alternate stacked base still flags target mismatch or slice-only scope.
+  const smallRepo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'c.spec.ts'), LINE.repeat(200)));
+  const [underWithPr] = await testBudgetLines('stacked-base', {
+    ...smallRepo,
+    git: (...a) => (a[0] === 'merge-base' ? smallRepo.git('merge-base', 'main', 'HEAD') : smallRepo.git(...a)),
+    run: prList(pr),
+  });
+  assert.equal(underWithPr.ok, true);
+  assert.match(underWithPr.text, /hearsay-tools\/squawk#7 targets `main`; CI diffs against that base/);
+  const [underNoPr] = await testBudgetLines('stacked-base', {
+    ...smallRepo,
+    git: (...a) => (a[0] === 'merge-base' ? smallRepo.git('merge-base', 'main', 'HEAD') : smallRepo.git(...a)),
+    run: prList([]),
+  });
+  assert.match(underNoPr.text, /slice-only against `stacked-base`; CI diffs against the PR's target branch/);
 });
 
 // hearsay-tools/squawk#5227: a review-fix push took open PRs over +400 without the section, and CI failed.
