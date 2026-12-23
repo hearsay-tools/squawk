@@ -24,8 +24,12 @@ node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file <pr-body.m
 ```
 
 Without `--head` the script reads the `HEAD` of your checkout. That is right
-only before the PR opens. For an open PR, run the decision on its head and live
-title and body:
+only before the PR opens. `--base <ref>` defaults to `origin/main` and resolves
+through `git merge-base <base> <head>` before diffing, so newer commits on
+`origin/main` never appear as deleted files (in a shallow checkout where an
+explicit 40-character `--base` SHA has no local common ancestor with `--head`,
+such as CI `merge_group` `--depth=1` fetches, it falls back to that exact base
+commit). For an open PR, run the decision on its head and live title and body:
 `git fetch origin main pull/<n>/head`, save the PR body (`gh pr view <n> --repo hearsay-tools/squawk --json body -q .body > "$TMPDIR/pr-body.md"`), then
 `node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file "$TMPDIR/pr-body.md" --head <headRefOid>`
 ([`references/follow.md`](references/follow.md)).
@@ -173,6 +177,37 @@ checks native CI and review threads only, and removes a queued PR with an open
 thread. GitHub enqueues
 the PR when its required checks pass.
 
+When the local pre-PR review on a head is already clean and a post-local review
+app (CodeRabbit or Codex) posts follow-up threads on that head, a fix-only round
+for those threads reviews only the fix commit (and affected behavior) against
+the last reviewed SHA and does not restart the never-list round count, unless a
+thread scores 5 or more. A review-app thread scored 5 or more on a never-list
+path still requires a fresh full-diff reviewer and counts toward the five-round
+limit.
+
+### Owner-approved arming of a non-qualifying PR
+
+When the owner explicitly approves arming auto-merge on a PR that `check.mjs`
+marks `DOES NOT QUALIFY` (for example a `feat` PR or one touching never-list
+paths):
+
+- **Do not add the `auto-merge` label.** Adding that label runs
+  `pr-label-gates`, which fails a non-qualifying PR.
+- Verify the arming preconditions on the live head first: a clean local pre-PR
+  review, a passing local merge gate
+  (`node .ai/skills/auto-merge/evidence.mjs merge <sha> <track> <body-file>`),
+  and `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` printing
+  `ARM <sha>`.
+- Arm only that exact head without a strategy flag:
+  `gh pr merge <n> --auto --match-head-commit <sha>` (or
+  `gh pr merge <n> --match-head-commit <sha>` when GitHub answers that the PR is
+  already in clean status), confirm the request with the GraphQL query in
+  [`references/follow.md`](references/follow.md), and register a Standing PR
+  Watch.
+- Before any later push, disable auto-merge first
+  (`gh pr merge <n> --disable-auto`, and dequeue only an entry you armed for the
+  current head). Do not re-arm a new head without the owner's approval.
+
 ## Show an open review round on the PR
 
 When a reviewer round runs on an open PR, mark it on GitHub, auto-merge or
@@ -182,6 +217,7 @@ not. The owner then sees that the PR is not ready to queue:
 node .github/scripts/pre-pr-review.cjs open --pr <n>     # the round starts
 node .github/scripts/pre-pr-review.cjs blocked --pr <n>  # a finding scored 5 or more
 node .github/scripts/pre-pr-review.cjs clean --pr <n>    # no finding scored 5 or more
+node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path>  # update PR body without dropping an active banner
 ```
 
 `open` and `blocked` add the `pre-pr-review` label and write the matching
@@ -191,6 +227,13 @@ progress and `arm-check.mjs` prints `DO NOT ARM`. A push keeps the label in
 place until a round marks the PR `clean`. A round that ends without a result
 still needs `clean` or `blocked`, or the card stays In progress.
 
+While a round is open or blocked, update the PR body with
+`node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path>` (or
+`--file -` for stdin). Raw `gh pr edit --body-file` overwrites the whole body
+and drops an active `<!-- pre-pr-review:start -->...<!-- pre-pr-review:end -->`
+banner while leaving the `pre-pr-review` label in place. When no banner is
+present, `body` writes the file plainly.
+
 When a round opens on a PR whose auto-merge is armed, turn the request off
 first (`gh pr merge <n> --disable-auto`, and dequeue an entry you armed, as
 [`references/follow.md`](references/follow.md) says): queue admission does not
@@ -198,11 +241,15 @@ read the label.
 
 ## The merge queue is not yours
 
-Never add a PR to the merge queue or remove one from it. The one exception is
-this skill: on a PR you opened with the `auto-merge` label, arm the request,
-and dequeue only an entry you armed for its current head, as
-[`references/follow.md`](references/follow.md) says. A PR without that label,
-and any entry you did not arm, the owner's included, stays as the owner left it.
+Never add a PR to the merge queue or remove one from it. The two exceptions are
+in this skill: a PR you opened with the `auto-merge` label, and a non-qualifying
+PR the owner explicitly approved for arming without the `auto-merge` label (as
+[Owner-approved arming of a non-qualifying PR](#owner-approved-arming-of-a-non-qualifying-pr)
+says). In both cases, arm the request only after `arm-check.mjs` prints
+`ARM <sha>`, and dequeue only an entry you armed for its current head, as
+[`references/follow.md`](references/follow.md) says. Any other PR without the
+`auto-merge` label, and any entry you did not arm, the owner's included, stays
+as the owner left it.
 
 A push refused with `GH006` (`queued for merging cannot be updated`) means the
 owner queued the PR. Do not dequeue it and do not push again. A worker sends the
