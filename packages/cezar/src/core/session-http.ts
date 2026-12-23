@@ -1,5 +1,3 @@
-import { isLoopbackSessionUrl } from './session-transport.ts';
-
 /** Max JSON response body read from the local session listener (3 MiB). */
 export const SESSION_RESPONSE_BYTES = 3_145_728;
 
@@ -18,6 +16,18 @@ export function isLoopbackSessionHost(host: string | null | undefined): boolean 
     ? bracketed[1]!.toLowerCase().replace(/%[a-z0-9._~-]+$/, '')
     : trimmed.match(/^([^:[\]]*)(?::\d+)?$/)?.[1]?.toLowerCase().replace(/\.$/, '') ?? '';
   return hostname === 'localhost' || LOOPBACK_V4.test(hostname) || hostname === LOOPBACK_V6;
+}
+
+/** Validate that a session listener URL uses loopback HTTP (`127.0.0.1:<port>`) with no credentials, query or fragment. */
+export function isLoopbackSessionUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && Boolean(url.port) && Number(url.port) >= 1 &&
+      !url.username && !url.password && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 /** Validate the 43-char session bearer token from env or headers. */

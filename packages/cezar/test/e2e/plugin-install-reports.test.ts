@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { appendFile, cp, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +10,7 @@ import { Home } from '../../src/home/home.ts';
 import { projectPaths } from '../../src/project-paths.ts';
 import { artifactDirectory } from '../../src/task-files/artifact-kind.ts';
 import { assertNoNodeModulesAncestor, cleanChildEnv, type PluginsJson } from './copy-out.ts';
-import { get, publishFiles, withServer, type Host } from './installed-host.ts';
+import { get, hsq, publishFiles, withServer, type Host } from './installed-host.ts';
 import { npmInstall, packRelease, pinPnpmLockfileTarball, pnpmInstallFrozen, readManifest, repo, runNpm, together } from './npm.ts';
 
 const SQUAWK = 'node_modules/@hearsay-tools/squawk';
@@ -20,15 +19,6 @@ const source = join(repo, 'plugins/reports');
 let root: string;
 let plugin: string;
 const inPlugin = (...args: string[]) => runNpm(args, plugin, cleanChildEnv(join(root, 'plugin-home')));
-
-/** `hsq <args>` with no terminal. */
-function hsq({ cli, cwd, home }: Host, ...args: string[]): Promise<{ code: unknown; stdout: string; stderr: string }> {
-  return new Promise(resolve => {
-    const child = execFile(process.execPath, [cli, ...args], { cwd, env: cleanChildEnv(home), timeout: 60_000 },
-      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
-    child.stdin?.end();
-  });
-}
 
 async function reportsPlugins(host: Host) {
   const { loaded, failed } = JSON.parse((await hsq(host, 'plugins', '--json')).stdout) as PluginsJson;

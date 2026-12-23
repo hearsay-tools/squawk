@@ -18,6 +18,7 @@
     "./plugin/managed-cli": "./dist/plugin/managed-cli.js",
     "./plugin/pi-rpc": "./dist/plugin/pi-rpc.js",
     "./plugin/feature": "./dist/plugin/feature.js",
+    "./plugin/cli": "./dist/plugin/cli-kit.js",
     "./plugin/acp": "./dist/plugin/acp.js",
     "./plugin/test": "./dist/plugin/test-kit.js",
     "./plugin/contract": { "types": "./dist/contract/index.d.ts", "default": "./dist/contract/index.js" },

@@ -117,10 +117,11 @@ export const featureFolders = folderCheck({
   ids: root => bundledFeatureFolders(root).map(folder => folder.id),
   mustBeEmpty: id => id === 'reports',
   allowed: specifier => (specifier.startsWith('node:') && isBuiltin(specifier))
-    || CONTRACT_ENTRIES.has(specifier) || specifier === '@hearsay-tools/squawk/plugin' || specifier === '@hearsay-tools/squawk/plugin/feature',
+    || CONTRACT_ENTRIES.has(specifier) || specifier === '@hearsay-tools/squawk/plugin' || specifier === '@hearsay-tools/squawk/plugin/feature'
+    || specifier === '@hearsay-tools/squawk/plugin/cli',
   messageFor: (kind, target, folder) => isScreenSource(folder)
     ? `Screen ${kind} ${target} is outside ${folder}'s browser boundary. Use local screen files, the cockpit kit, React, React Router or browser-safe contracts.`
-    : `A feature folder must stay self-contained: ${kind} ${target} leaves ${folder}. Keep server files outside screen-src or use node:* or @hearsay-tools/squawk/plugin and its feature or contract entries (hearsay-tools/squawk#5347).`,
+    : `A feature folder must stay self-contained: ${kind} ${target} leaves ${folder}. Keep server files outside screen-src or use node:* or @hearsay-tools/squawk/plugin and its feature, cli or contract entries (hearsay-tools/squawk#5347).`,
 });
 
 export const staleFeatureFolderEscapes = featureFolders.stale;

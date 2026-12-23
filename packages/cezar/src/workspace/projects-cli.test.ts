@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync,
 import { homedir, tmpdir } from 'node:os'; // test-home-read: import for the annotated sandbox and refusal probes
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadWorkspaceConfig } from './config.ts';
+import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './config.ts';
 import { clearProjectProbeCache, registerProject } from './projects.ts';
 import { runProjectsCommand, type ProjectsCommandIo } from './projects-cli.ts';
 
@@ -82,6 +82,18 @@ describe('cezar projects CLI', () => {
       const listing = io.out.join('\n');
       expect(listing).toMatch(/· plain\s+not a git repo/);
       expect(listing).toMatch(/✗ doomed\s+missing/);
+    });
+
+    it('prints no saved key that Squawk does not know, in any subcommand', async () => {
+      const root = makeRepo('shop');
+      await registerProject(root, undefined, testHome());
+      await mergeWriteWorkspaceConfig((config) => {
+        Object.assign(config.projects[0]!, { pluginHooks: [{ url: 'https://bot.example/hook', token: 'unknown-key-token' }] });
+      }, testHome());
+      for (const args of [['list'], ['add', root], ['tag', 'shop', 'web'], ['remove', 'shop']]) expect(await run(...args)).toBe(0);
+      const printed = [...io.out, ...io.err].join('\n');
+      expect(printed).toContain('shop');
+      expect(printed).not.toMatch(/pluginHooks|bot\.example|unknown-key-token/);
     });
 
     it('explains the empty registry instead of printing an empty table', async () => {

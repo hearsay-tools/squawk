@@ -20,6 +20,7 @@ export const ENTRY_STABILITY: ReadonlyMap<string, EntryStability> = new Map<stri
   ['./package.json', 'not a plugin entry'],
   ['./plugin', 'stable'],
   ['./plugin/feature', 'stable'],
+  ['./plugin/cli', 'stable'],
   ['./plugin/test', 'stable'],
   ['./cockpit-kit', 'stable'],
   ['./cockpit-kit/test', 'stable'],

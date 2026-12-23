@@ -9,7 +9,7 @@ import { notifies, notifyOption, destination, summaryOf, singleLine } from './ne
  */
 import { destinations, setNotification } from './routes.ts';
 import type { CockpitTaskActionDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
-import { bundledComponentAssets } from '@hearsay-tools/squawk/plugin/feature';
+import { componentAssets } from '@hearsay-tools/squawk/plugin/feature';
 import { webhooksCapability } from './capability.ts';
 import { webhooksCliCommand } from './cli-command.ts';
 import { webhooksLaunchPart } from './launch-part.ts';
@@ -39,7 +39,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCockpitTaskBadge(notifyingBadge);
   api.registerCockpitTaskRowLabel(notifyMark);
   api.registerCockpitNewTaskOption(notifyOption);
-  const assets = bundledComponentAssets(import.meta.url);
+  const assets = componentAssets(import.meta.url);
   api.registerCockpitComponent({
     id: 'webhooks', place: 'settings-field', title: 'Webhooks', exportName: 'ProjectWebhooksField', ...assets,
   });

@@ -1,8 +1,13 @@
-/** Compiles only when each stable test entry declares exactly the names ADR 0087 lists. */
+/** Compiles only when each of these stable entries declares exactly the names that ADR 0087 and ADR 0088 list. */
 type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 export const serverKit: Exact<keyof typeof import('@hearsay-tools/squawk/plugin/test'), 'createPluginTestHost'> = true;
 export const browserKit: Exact<
   keyof typeof import('@hearsay-tools/squawk/cockpit-kit/test'),
   'renderWithCockpitKit' | 'seedCockpitTestState' | 'SettingsDraftScope' | 'cssRules'
+> = true;
+export const cliKit: Exact<
+  keyof typeof import('@hearsay-tools/squawk/plugin/cli'),
+  'EXIT' | 'TaskCliError' | 'hasTaskSessionCredential' | 'invalidResponse' | 'refuse' | 'request' | 'resolveCockpit'
+  | 'resolveSessionCockpit' | 'resolveTaskId' | 'workerParent'
 > = true;

@@ -15,6 +15,7 @@
       "@hearsay-tools/squawk/plugin/managed-cli": ["./src/plugin/managed-cli.ts"],
       "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
       "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
+      "@hearsay-tools/squawk/plugin/cli": ["./src/plugin/cli-kit.ts"],
       "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"],
       "@hearsay-tools/squawk/plugin/test": ["./src/plugin/test-kit.ts"],
       // The source that scripts/build-cockpit-kit-types.mjs copies to dist/cockpit-kit.d.ts.

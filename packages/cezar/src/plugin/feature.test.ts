@@ -1,4 +1,8 @@
-import { expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { expect, it, onTestFinished } from 'vitest';
 import * as kit from '@hearsay-tools/squawk/plugin/feature';
 import { matchesRunSearch } from '@open-mercato/cezar-contract/run-search';
 import { reportsQuerySchema as clientQuery } from '@open-mercato/cezar-contract/reports';
@@ -10,8 +14,9 @@ it('shares the running artifact index without exporting feature-specific service
   expect(kit.matchesRunSearch).toBe(matchesRunSearch);
   expect(kit).not.toHaveProperty('Hono');
   expect(Object.keys(kit).sort()).toEqual([
-    'RUN_SEARCH_FIELDS', 'artifactIndex', 'bundledComponentAssets', 'createProjectRoutes', 'createSessionRoutes', 'createWorkspaceRoutes',
-    'jsonZodValidator', 'matchesRunSearch', 'paramZodValidator', 'queryZodValidator',
+    'RUN_SEARCH_FIELDS', 'artifactIndex', 'cockpitNoteEventSchema', 'componentAssets', 'createProjectRoutes', 'createSessionRoutes',
+    'createWorkspaceRoutes', 'jsonZodValidator', 'matchesRunSearch', 'openTaskQuestion', 'paramZodValidator', 'projectPluginData',
+    'queryZodValidator', 'runIdParamSchema', 'setTaskOption', 'taskStatus',
   ]);
 });
 
@@ -22,4 +27,16 @@ it.each([{}, { q: 'a'.repeat(1000) }, { q: 'a'.repeat(1001) }, { limit: '1' }, {
   const expected = clientQuery.safeParse(input);
   const actual = reportsQuerySchema.safeParse(input);
   expect(actual.success ? actual.data : actual.error.issues).toEqual(expected.success ? expected.data : expected.error.issues);
+});
+
+it('names the component files beside a built entry, and the source beside a TypeScript entry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'component assets-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const built = pathToFileURL(join(dir, 'index.js')).href;
+  const entryPath = join(dir, 'components.mjs');
+  expect(kit.componentAssets(built)).toEqual({ entryPath });
+  mkdirSync(join(dir, 'screen-src'));
+  writeFileSync(join(dir, 'components.css'), '');
+  expect(kit.componentAssets(built)).toEqual({ entryPath, stylePath: join(dir, 'components.css') });
+  expect(kit.componentAssets(pathToFileURL(join(dir, 'index.ts')).href)).toEqual({ entryPath: join(dir, 'screen-src', 'components.tsx') });
 });

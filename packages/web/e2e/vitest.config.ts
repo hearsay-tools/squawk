@@ -36,6 +36,7 @@ export default defineConfig({
     alias: [
       { find: /^@hearsay-tools\/squawk\/plugin$/, replacement: resolve(import.meta.dirname, '../../cezar/src/plugin/index.ts') },
       { find: /^@hearsay-tools\/squawk\/plugin\/feature$/, replacement: resolve(import.meta.dirname, '../../cezar/src/plugin/feature.ts') },
+      { find: /^@hearsay-tools\/squawk\/plugin\/cli$/, replacement: resolve(import.meta.dirname, '../../cezar/src/plugin/cli-kit.ts') },
       ...Array.from(CONTRACT_ENTRIES, ([specifier, name]) => ({
         find: new RegExp(`^${specifier}$`),
         replacement: resolve(import.meta.dirname, `../../contract/src/${name}.ts`),

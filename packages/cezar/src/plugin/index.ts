@@ -184,4 +184,5 @@ export type {
 export { CardSubmitRefusalError } from '../core/card-kind-registry.ts';
 export type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
+export { squawkCommand } from '../home/squawk-command.ts';
 export * from './runner-kit.ts';
