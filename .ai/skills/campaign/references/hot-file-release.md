@@ -14,7 +14,13 @@ as `base`. Capture the candidate's committed head and every other outstanding
 campaign branch/PR head whose work could interact. Include branches not yet
 released, not just the original blocker. Require each worker's confirmation
 that its patch is complete, its worktree clean and its readiness evidence
-current. Predicted hot files are estimates, never a condition for checking:
+current. On wide moves, require the release request to report the current
+affected-file verdict and pending count. Keep readiness for overlap comparison
+distinct from readiness to push: overlap comparison can run on the committed
+patch, while PR-opening release requires direct affected-file checks current
+and passing and names any remaining pending count (such as pending
+near-consumer or transitive files left for CI under `prepr`) explicitly for
+coordinator judgment, keeping the existing wait bound. Predicted hot files are estimates, never a condition for checking:
 older briefs with a `none` gate still require coordinator release. A partial diff, missing branch, dirty tree or missing confirmation
 cannot clear a hold. Record the owner, next action and matching worker/request,
 PR or human wake; unrelated eligible work can continue.
@@ -41,13 +47,21 @@ release condition passes, even if there is no patch overlap.
    rule to original and normalized path sets; a file/directory collision cannot
    receive automatic disjoint-path release.
 3. For any pair not cleared by that shortcut, normalize both complete patches
-   onto the same current-main base before deciding even path independence. Make disposable local clones outside worker worktrees, with no checkout
-   hooks, and import the captured commits from the local repository. Check out
-   each head detached and trial-rebase its branch-only commits onto `base`
-   (`git rebase --onto <base> <merge-base>`, with hooks disabled). Never rebase a
-   live worker's branch yourself. A conflict, missing object, uncertain merge
-   history or failed comparison retains the hold; preserve the worker's original
-   branch and record the failure before removing only the disposable copies.
+   onto the same current-main base before deciding even path independence. Make
+   disposable local clones outside worker worktrees with no checkout hooks,
+   cloning from `"$(git rev-parse --git-common-dir)"` (not `.`) so the command
+   works from linked Squawk worktrees where `.git` is a gitdir pointer file:
+   `git clone --shared --no-checkout -c core.hooksPath=/dev/null "$(git rev-parse --git-common-dir)" "$TRIAL"`.
+   Use `--shared` rather than `--local` so disposable clones under `/tmp` or
+   `$TMPDIR` avoid cross-device hardlink failures (`Invalid cross-device link`)
+   and skip copying the object store. Import any captured commits from outside
+   the common object store, check out each head detached, and trial-rebase its
+   branch-only commits onto `base`
+   (`git -c core.hooksPath=/dev/null rebase --onto <base> <merge-base>`). Never
+   rebase a live worker's branch yourself. A conflict, missing object, uncertain
+   merge history or failed comparison retains the hold; preserve the worker's
+   original branch and record the failure before removing only the disposable
+   copies.
 4. In each successful trial, inspect
    `git diff --no-relative --no-ext-diff --no-textconv --no-renames --unified=0 <base> <trial-head>`.
    Use the **old-side** hunk coordinates: both diffs now describe the same base.
@@ -116,9 +130,19 @@ Save the base, original and trial heads, compared paths/hunks, semantic checks,
 readiness evidence and decision in the existing campaign ledger. Immediately
 before replying, fetch main and query current worker/PR heads and readiness
 again. Changed base, head, plan or readiness invalidates the evidence: recheck,
-do not send the stale release. Reply explicitly with the authorized candidate
-head, base and evidence; the worker rechecks these identities before PR opening
-and requests a new release if they changed. Retain superseded evidence as history.
+do not send the stale release. When a coordinator-requested edit alters a shared
+contract after a peer branch has already been released, invalidate that peer's
+release by sending a revocation request that the peer worker acknowledges (or
+confirming live PR and queue state if the peer already opened its PR) and grep
+the peer branch's tests for the old contract before the contract-changing edit
+lands. Check the peer PR's live GitHub merge-queue state before landing the
+contract-changing edit: if the peer is already queued, hold the
+contract-changing PR until the peer lands or the authorized owner confirms the
+peer is out of the queue, and hold or update any unqueued peer until it matches
+the new contract before it enters the queue. Reply explicitly with the
+authorized candidate head, base and evidence; the worker rechecks these
+identities and confirms no revocation has arrived before PR opening, requesting
+a new release if any changed. Retain superseded evidence as history.
 On coordinator restart, reconcile live facts and recompute before reusing a saved
 release. Older ledger entries without comparison evidence remain unverified.
 
@@ -137,6 +161,7 @@ release. Older ledger entries without comparison evidence remain unverified.
 | Main deleted earlier lines | Use rebased old-side coordinates, never pre-rebase line numbers |
 | Shared binary, rename, file deletion or mode change | Hold for explicit resolution |
 | Clean rebase but shared contract changes | Hold for semantic prerequisite |
+| Coordinator-requested edit alters a shared contract after a peer's release | Revoke the peer's release (with worker acknowledgment or live PR/queue check), grep its tests for the old contract, and hold until queued peers settle or unqueued peers update |
 | Missing/unfinished branch, rebase conflict, stale head/base | Hold with owner and next action |
 
 ## Transitions out
