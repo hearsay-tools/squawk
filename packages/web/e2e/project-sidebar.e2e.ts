@@ -1,33 +1,26 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
-import { servedRoot } from './served-project'
-import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { AgentBrowser, bootProjectForge } from './agent-browser'
+import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown } from './route-shown'
 
 /** Registry → rail → scoped project header, tabs and task list in a real browser. */
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const sessionId = `e2e-project-sidebar-${process.pid}`
-const repoRoot = servedRoot()
 
 const DESKTOP = { width: 1440, height: 900 }
 
-/** Seeded siblings of the boot project. Ids obey the registry's slug rule (`^[a-z0-9][a-z0-9-]*$`)
- *  and are prefixed so an interrupted run leaves something obviously disposable behind. */
+/** Seeded siblings of the boot project. Ids obey the registry's slug rule (`^[a-z0-9][a-z0-9-]*$`). */
 const ALPHA = { id: 'e2e-alpha', name: 'e2e alpha' }
 const BETA = { id: 'e2e-beta', name: 'e2e beta' }
 
 let browser: AgentBrowser
 let baseUrl: string
 let bootProject: string
-let seedDir: string
-let restoreHome: () => void
+let fixture: ProjectsFixture | undefined
 
 let forgeAvailable = false
 let automationsAvailable = false
@@ -53,61 +46,25 @@ function expectedNavHrefs(projectId: string): string[] {
   ]
 }
 
-/** A real (if empty) git repo, so the registry probe answers `ok` rather than `not-git` and the
- *  group renders its expandable form instead of the "folder not found" row. */
-function makeRepo(name: string): string {
-  const root = join(seedDir, name)
-  execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'ignore' })
-  return root
-}
-
 beforeAll(async () => {
-  baseUrl = readTestEnv().baseUrl
-  bootProject = await bootProjectId(baseUrl)
+  fixture = await startProjectsFixture('cezar-e2e-sidebar-', [
+    { ...ALPHA, lastOpenedAt: '2026-07-19T12:00:00Z' },
+    { ...BETA, lastOpenedAt: '2026-07-18T12:00:00Z' },
+  ])
+  ;({ baseUrl, bootProject } = fixture)
   const health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as {
     capabilities: { automations: boolean }
   }
   forgeAvailable = (await bootProjectForge(baseUrl))?.kind === 'github'
   automationsAvailable = health.capabilities.automations
 
-  // `ui-state.json` too: the collapse assertion below reads it to prove nothing was written
-  // there, and a developer's scratch home must not come out of this run holding a seeded map.
-  restoreHome = snapshotSharedHome('config.json', 'ui-state.json')
-  seedDir = mkdtempSync(join(tmpdir(), 'cezar-e2e-sidebar-'))
-
-  // The boot entry as the registry already has it when it is registered — its `lastOpenedAt` is
-  // what puts it first in the sidebar's most-recently-opened order, so the seeded siblings get
-  // deliberately older ones rather than an empty string apiece.
-  const existingBoot = readSharedProjects().find((project) => project.id === bootProject)
-  const bootEntry =
-    existingBoot ?? {
-      id: bootProject,
-      root: repoRoot,
-      name: bootProject,
-      addedAt: '2026-07-20T00:00:00Z',
-      lastOpenedAt: '2026-07-20T12:00:00Z',
-      source: 'local',
-    }
-  const alphaEntry = {
-    ...ALPHA,
-    root: makeRepo('alpha'),
-    lastOpenedAt: '2026-07-19T12:00:00Z',
-    source: 'local' as const,
-  }
-  writeSharedProjects([
-    bootEntry,
-    alphaEntry,
-    { ...BETA, root: makeRepo('beta'), lastOpenedAt: '2026-07-18T12:00:00Z', source: 'local' },
-  ])
-
   browser = AgentBrowser.open(sessionId)
   browser.setViewport(DESKTOP.width, DESKTOP.height)
 })
 
-afterAll(() => {
+afterAll(async () => {
   browser?.close()
-  restoreHome?.()
-  if (seedDir) rmSync(seedDir, { recursive: true, force: true })
+  await fixture?.stop()
 })
 
 const nav = '[data-slot="sidebar"] nav[aria-label="Main"]'

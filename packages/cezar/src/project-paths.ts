@@ -29,18 +29,13 @@ function commonDirOf(root: string): string | undefined {
   } catch { return undefined; }
 }
 
-const markers = new Map<string, { root: string; path: string }>();
 /** The project's real root and its moved marker path; undefined when its Git directory is not found. */
 export function projectMovedMarker(repoRoot: string): { root: string; path: string } | undefined {
-  const cached = markers.get(repoRoot);
-  if (cached) return cached;
   let root: string;
   try { root = realpathSync(repoRoot); } catch { return undefined; }
   const common = commonDirOf(root);
   if (!common) return undefined;
-  const marker = { root, path: join(common, MOVED_PROJECTS_DIR, `${createHash('sha256').update(root).digest('hex')}.json`) };
-  markers.set(repoRoot, marker);
-  return marker;
+  return { root, path: join(common, MOVED_PROJECTS_DIR, `${createHash('sha256').update(root).digest('hex')}.json`) };
 }
 
 /** Whether the project's migration has completed: its marker is a regular file that names this root. */
