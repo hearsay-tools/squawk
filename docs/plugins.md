@@ -644,13 +644,17 @@ saved project. Name every key that belongs together, also an old key that a writ
 
 ```js
 const data = projectPluginData(project, ['notes', 'oldNotes']);
-const { notes } = await data.read();
+const notes = (await data.read())?.values.notes;
 await data.update(saved => ({ notes: [...(saved.notes ?? []), 'new'] })); // Deletes `oldNotes`.
 ```
 
+`read()` resolves to `{ projectId, values }`, or to `undefined` when the project is not registered. A key
+that is not saved is absent from `values`. Check each value before you use it.
+
 `update` takes a synchronous function and writes the file once, under the lock of the config. The function
-returns the full new set: a named key that is absent is deleted, and `undefined` writes nothing. A key of
-Squawk's own project schema throws. No Squawk route sends these values to a browser, so a value can hold a
+gets the saved values and returns the full new set: a named key that is absent is deleted, and `undefined`
+writes nothing. `update` resolves to what it saved, as `read()` does, or to `undefined` when it wrote
+nothing. A key of Squawk's own project schema throws. No Squawk route sends these values to a browser, so a value can hold a
 token. Your own routes decide what they send.
 
 ### Tasks
@@ -661,7 +665,7 @@ These helpers are in `/plugin/feature`:
   start, for a running or a finished task. `option` is the definition that you passed to
   `registerCockpitNewTaskOption`. The answer has `ok: false` and a `reason` when the server does not have
   the task, or when the task already holds 32 options.
-- `openTaskQuestion(store, runId)` gives the question that a task waits on, or `undefined`. Call it when
+- `openTaskQuestion(store, runId)` resolves to the question that a task waits on, or to `undefined`. Call it when
   you decide to send the question: an answer can close it later.
 - `taskStatus(run, url, question?)` gives the task as `hsq task status` prints it, for data that leaves the
   cockpit.
@@ -682,7 +686,7 @@ import { EXIT, refuse, request, resolveCockpit, TaskCliError } from '@hearsay-to
 
 export async function run(argv, env) {
   try {
-    const cockpit = await resolveCockpit(env, { repo: '.' }, undefined, 'no cockpit serves this folder');
+    const cockpit = await resolveCockpit(env, { repo: '.' }, undefined, 'no cockpit address');
     const result = await request(cockpit, '/notes');
     if (result.status !== 200) refuse(result);
     console.log(JSON.stringify(result.data));
@@ -696,14 +700,15 @@ export async function run(argv, env) {
 ```
 
 - `resolveCockpit(env, { url, repo }, discover, message)` uses `HSQ_COCKPIT_URL` and `HSQ_PROJECT_ID`, then
-  `url`, then the cockpit that serves the folder `repo`. `message` is the error when it has no address to
-  look for.
+  `url` or `HSQ_URL`, then the cockpit that serves the folder `repo`. `message` is the error when none of
+  them is given. Pass `undefined` as `discover`; a test can pass its own function.
 - For a command that a task must not run, call `resolveSessionCockpit(env)` when `HSQ_TASK_ID` is set or
   `hasTaskSessionCredential(env)` is true. The session address knows that a task calls, and the cockpit
   refuses each route that a task cannot use.
 - `request(cockpit, path, { method, body })` calls a route of the project. `refuse(result)` and
   `invalidResponse(what)` throw a `TaskCliError` with a `body` to print and an `exitCode`.
-- `resolveTaskId(cockpit, address, operation)` turns a Squawk code into a task ID. `workerParent(run)`
+- `resolveTaskId(cockpit, address, operation)` resolves to the task ID of a Squawk code or an ID.
+  `operation` names what you do with the task, for example `'inspect'`. `workerParent(run)`
   gives the task that started a worker.
 
 ## Read published artifacts
