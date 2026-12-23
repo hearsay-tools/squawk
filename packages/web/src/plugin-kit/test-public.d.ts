@@ -41,3 +41,15 @@ export interface CockpitTestOptions extends CockpitTestState {
 export function renderWithCockpitKit(ui: ReactElement, options?: CockpitTestOptions): RenderResult & { queryClient: QueryClient }
 
 export function SettingsDraftScope(props: { children: ReactNode }): ReactElement
+
+/**
+ * Records each field the user types into from now on, with the text it showed at first focus, as the
+ * cockpit does from its start. Call it before the test types. Returns the function that stops it.
+ */
+export function trackTyping(target?: Document): () => void
+/**
+ * True when a reload of the cockpit would lose input: a component reports it through
+ * `useUnsentDraft`, or a field holds typed text that differs from what it showed at first focus.
+ * The cockpit then waits with its reload.
+ */
+export function hasUnsentInput(root?: ParentNode): boolean

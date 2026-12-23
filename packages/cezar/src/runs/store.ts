@@ -1,4 +1,5 @@
-import { initialRunOptions } from '../core/cockpit-places/run-options.ts';
+import { initialRunOptions, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
+import type { RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
 import { RunCodesTopic } from './run-codes.ts';
 import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.ts';
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
@@ -95,6 +96,13 @@ function isDestroyProgress(before: RunRecord['delegation'], after: DelegationSta
   return isDeepStrictEqual({ ...before, destroy: undefined }, { ...after, destroy: undefined });
 }
 
+/** What replaces the process-wide registrations for one store, as the plugin test kit does with one plugin's. */
+interface RunStoreRegistrations {
+  readonly listeners?: readonly RunLifecycleHandlers[] | undefined;
+  readonly transcriptEvents?: readonly RegisteredTranscriptEventEntry[] | undefined;
+  readonly newTaskOptions?: readonly Pick<RegisteredNewTaskOptionEntry, 'id'>[] | undefined;
+}
+
 /**
  * Run rows in runs.db plus append-only NDJSON events and an in-process event bus. Hold live,
  * pinned, related and unsettled records only. Optimistic writes debounce; durable commits
@@ -180,8 +188,8 @@ export class RunStore {
     return { events: this.liveItems.read(runId), throughSeq: this.seqs.get(runId) ?? Infinity };
   }
 
-  private constructor(private readonly dataDir: string, persist?: RunStorePersistence, listeners?: readonly RunLifecycleHandlers[]) {
-    this.listenerHandles = attachRunLifecycleListeners(this.published, listeners);
+  private constructor(private readonly dataDir: string, persist?: RunStorePersistence, private readonly registrations: RunStoreRegistrations = {}) {
+    this.listenerHandles = attachRunLifecycleListeners(this.published, registrations.listeners);
     this.rows = new RunColdReadsTopic({
       db: () => this.db, keepLive: () => this.keepLive, repoHandle: () => this.repoScope.repoHandle, held: this.held, pins: this.pins,
       committing: this.committing, dirty: this.dirty, deleted: this.deleted, quarantined: this.quarantined, claimed: this.claimed,
@@ -219,7 +227,7 @@ export class RunStore {
       taskResults: this.taskResults,
     });
     this.eventLog = new RunEventLogTopic(dataDir, {
-      seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction,
+      seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction, transcriptEvents: this.registrations.transcriptEvents,
       record: (id) => this.rows.record(id), missingRunError: (runId) => this.claims.missingRunError(runId), sourceDataDir: (id) => this.claims.sourceDataDir(id),
       touch: (run, before) => this.persistence.touch(run, before), change: (id, apply) => this.change(id, apply), repoHandle: () => this.repoScope.repoHandle,
       maybeEnqueueHistoryCompress: (run) => this.archive.maybeEnqueueHistoryCompress(run),
@@ -291,16 +299,16 @@ export class RunStore {
    * only a boot passes it, while nothing else runs yet. Without it a busy database fails after
    * one busy timeout.
    *
-   * `listeners` replaces the process-wide run-lifecycle listeners for this store; an empty list
-   * attaches none.
+   * `listeners`, `transcriptEvents` and `newTaskOptions` replace the process-wide registrations for
+   * this store; an empty list attaches or accepts none.
    */
-  static open(dataDir: string, opts?: { keepLive?: boolean | undefined; retryBusy?: boolean; maintenance?: boolean; persist?: RunStorePersistence; listeners?: readonly RunLifecycleHandlers[] }): RunStore {
+  static open(dataDir: string, opts?: { keepLive?: boolean | undefined; retryBusy?: boolean; maintenance?: boolean; persist?: RunStorePersistence } & RunStoreRegistrations): RunStore {
     const path = join(dataDir, RUNS_DB_FILE);
     const delays = opts?.retryBusy ? OPEN_RETRY_DELAYS_MS : [];
     const started = Date.now();
     for (let attempt = 0; ; attempt++) {
       try {
-        return RunStore.openOnce(dataDir, path, opts?.keepLive === true, opts?.maintenance === true, opts?.persist, opts?.listeners);
+        return RunStore.openOnce(dataDir, path, opts?.keepLive === true, opts?.maintenance === true, opts?.persist, opts);
       } catch (error) {
         const transient = error instanceof RunDatabaseBusyError || (error instanceof LegacyWriterError && error.reason === 'cockpit');
         if (!transient || attempt >= delays.length) {
@@ -310,10 +318,10 @@ export class RunStore {
       }
     }
   }
-  private static openOnce(dataDir: string, path: string, keepLive: boolean, maintenance: boolean, persist?: RunStorePersistence, listeners?: readonly RunLifecycleHandlers[]): RunStore {
+  private static openOnce(dataDir: string, path: string, keepLive: boolean, maintenance: boolean, persist?: RunStorePersistence, registrations?: RunStoreRegistrations): RunStore {
     assertProjectAdmitted(dataDir);
     mkdirSync(join(dataDir, 'runs'), { recursive: true });
-    const store = new RunStore(dataDir, persist, listeners);
+    const store = new RunStore(dataDir, persist, registrations);
     store.keepLive = keepLive;
     const db = RunDatabase.open(path);
     try {
@@ -431,7 +439,7 @@ export class RunStore {
 
   /** Build without publishing: owned creation must commit its receipt and run together. */
   private buildRun(input: Parameters<RunStore['createRun']>[0], id: string): RunRecord {
-    const pluginOptions = initialRunOptions(input.pluginOptions);
+    const pluginOptions = initialRunOptions(input.pluginOptions, this.registrations.newTaskOptions);
     const run: RunRecord = {
       id,
       // Scrubbed on the way in, exactly as `updateRun` scrubs it on the way

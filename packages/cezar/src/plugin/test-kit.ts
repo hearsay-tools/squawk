@@ -7,10 +7,18 @@
  * `createApp`. It never registers into, compares with or seals the process-wide registries, and
  * never reads or writes the real Squawk home.
  *
- * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
+ * The host has no HTTP listener of its own: `cockpitOrigin` resolves to `''` and `onServerStart`
+ * does not run. Only `runCommand` opens a loopback listener, for the time of the command.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
- * plugin; the kit itself evaluates navigation, task tabs, screens and components from the staged
- * definitions. Everything reads `process.env`, as the product does. A host serves one project.
+ * plugin. The kit itself evaluates navigation, task tabs, badges, row labels, task actions, new-task
+ * options, transcript events, launch parts, screens and components from the staged definitions.
+ * `setTaskOption` accepts the staged options. Everything reads `process.env`, as the product does. A
+ * host serves one project.
+ *
+ * Core's routes that read saved tasks answer too: `/runs`, `/runs/:id`, `/runs/:id/resolve`,
+ * `/runs/:id/history` and `/run-summaries`. A task has no `cliResumeCommand` and no `cliHandoff`,
+ * because the host has no runners. It has no run engine either, so core's routes that need one, such
+ * as `/runs/:id/result`, `/runs/:id/finish` and `/runs/:id/cancel`, answer 500, and no task starts.
  *
  * The kit refuses a plugin that takes a name core registers, as the product does. It does not
  * compare the plugin with other plugins, bundled ones included. It does not apply the
@@ -28,31 +36,54 @@ import { DatabaseSync } from 'node:sqlite';
 import { registerBuiltInCliCommands } from '../built-in-cli-commands.ts';
 import { registerCoreEntries } from '../built-in-registrations.ts';
 import { prepareHostedAssets } from '../core/cockpit-places/hosted-assets.ts';
-import { byOrderAndId, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
+import { byOrderAndId, DEFAULT_COCKPIT_TIMEOUT_MS, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
 import type {
   CockpitComponentDefinition,
   CockpitNavigationDefinition,
   CockpitScreenDefinition,
 } from '../core/cockpit-places/index.ts';
-import { COCKPIT_TASK_TAB_TIMEOUT_MS, evaluateTaskTabEntries, taskTabEntry } from '../core/cockpit-places/task-detail.ts';
+import { listNewTaskOptions, validateNewTaskOptions } from '../core/cockpit-places/run-hooks-staging.ts';
+import {
+  COCKPIT_TASK_TAB_TIMEOUT_MS,
+  dispatchTaskAction,
+  evaluateTaskActions,
+  evaluateTaskBadges,
+  evaluateTaskTabEntries,
+  taskTabEntry,
+  type TaskActionEntry,
+} from '../core/cockpit-places/task-detail.ts';
+import { evaluateTaskRowLabels } from '../core/cockpit-places/task-list.ts';
+import { resolveLaunchParts } from '../core/launch-registry.ts';
 import type { LiveTopicDefinition, LiveTopicPublisher } from '../core/live-topic-registry.ts';
+import { productEnvEntries } from '../core/product-env.ts';
 import { withDetachedChecks } from '../core/registry.ts';
 import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
+import { listenOnLoopback } from '../core/session-transport.ts';
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
-import { RunStore, type RunRecord } from '../runs/store.ts';
+import { RunStore, type RunEvent, type RunRecord } from '../runs/store.ts';
+import { acceptTaskOptions } from '../runs/task-options.ts';
 import { resolveCapabilities } from '../server/capabilities.ts';
 import { serverAppLifecycle } from '../server/plugin-server-hooks.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
 import { appServesCockpitLink, createApp } from '../server/server.ts';
 import { artifactDirectory, publishArtifact as publishTaskArtifact } from '../task-files/artifact-kind.ts';
+import { launchRunSnapshot } from '../workflows/run/launch-context.ts';
+import { composeSystemPrompt } from '../workflows/run/prompts.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { validatePluginSetup, type SquawkPlugin } from './api.ts';
-import type { CockpitTaskTabGroup } from './index.ts';
+import type { CockpitTaskAction, CockpitTaskTabGroup } from './index.ts';
+import { commandEnv, runCapturedCommand, runnableCommand, type PluginTestCommandResult } from './test-kit-command.ts';
+import { createWorker, openQuestion, readProjectKeys, writeProjectKeys, type AskQuestionInput, type PluginTestQuestion } from './test-kit-task.ts';
 
 /** A navigation item as the cockpit receives it. */
 export type CockpitNavigationItem = Omit<CockpitNavigationDefinition, 'enabled'>;
-export type { CockpitTaskTabGroup };
+export type { AskQuestionInput, CockpitTaskAction, CockpitTaskTabGroup, PluginTestCommandResult, PluginTestQuestion };
+export type PluginTestTaskBadge = Awaited<ReturnType<typeof evaluateTaskBadges>>[number];
+export type PluginTestTaskRowLabel = ReturnType<typeof evaluateTaskRowLabels>[number];
+export type PluginTestNewTaskOption = Awaited<ReturnType<typeof listNewTaskOptions>>[number];
+/** One line of a task's saved transcript. */
+export type PluginTestRunEvent = RunEvent;
 
 /** Options of `createPluginTestHost`. */
 export interface PluginTestHostOptions {
@@ -80,6 +111,29 @@ export interface SeedRunInput {
   readonly title?: string | undefined;
   readonly task?: string | undefined;
   readonly status?: PluginTestRunStatus | undefined;
+  /** The plugin's new-task options of the task. As in the product, an option the plugin does not register is refused. */
+  readonly options?: Readonly<Record<string, boolean>> | undefined;
+  /** Seeds a worker of this task, which must not be a worker itself. The worker shares the project folder. */
+  readonly workerOf?: string | undefined;
+}
+
+/** One request to a task action. The `action` of a listed `request` item is one. */
+export interface RunTaskActionInput {
+  readonly providerId: string;
+  readonly actionId: string;
+  readonly payload?: Parameters<typeof dispatchTaskAction>[3]['payload'];
+}
+
+export interface LaunchPromptOptions {
+  /** `false` asks for the prompt of a launch without a cockpit, such as `hsq run`. Defaults to `true`. */
+  readonly cockpit?: boolean | undefined;
+}
+
+export interface RunCommandOptions {
+  /** Runs the command as an agent of this task does: `HSQ_TASK_ID` names it. */
+  readonly runId?: string | undefined;
+  /** Entries set over the command's environment. An undefined value removes the key. */
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 export interface PublishArtifactInput {
@@ -120,11 +174,59 @@ export interface PluginTestHost {
   indexedArtifactIds(): string[];
   setRunStatus(runId: string, status: PluginTestRunStatus): Promise<PluginTestRun>;
   updateRunTitle(runId: string, title: string): Promise<PluginTestRun>;
+  /** The new-task options saved on a task, by option id. */
+  taskOptions(runId: string): Record<string, boolean>;
+  /**
+   * Opens a question on a task with what `squawk_ask` saves: the transcript events, the question
+   * card and the wait. It does not change the task status; set one with `setRunStatus`.
+   */
+  askQuestion(runId: string, input: AskQuestionInput): PluginTestQuestion;
+  /** Appends one event to a task's transcript and publishes it to the plugin's run lifecycle handlers. `synthetic` marks an event Squawk wrote, not the agent. */
+  appendRunEvent(runId: string, event: { readonly type: string; readonly [key: string]: unknown }, options?: { readonly synthetic?: boolean | undefined }): PluginTestRunEvent;
+  /** A task's transcript as it is saved. */
+  runEvents(runId: string): PluginTestRunEvent[];
+  /** A task's transcript as the cockpit shows it: the plugin translates the event types it registers. */
+  publicTranscript(runId: string): Promise<PluginTestRunEvent[]>;
+  /**
+   * Saves keys on the project's entry in the workspace config, as an earlier version of the plugin
+   * left them. An undefined value removes the key. `id` and `root` are refused.
+   */
+  setProjectKeys(keys: Readonly<Record<string, unknown>>): Promise<void>;
+  /** The project's saved entry, with core's keys and the plugin's. */
+  projectKeys(): Promise<Record<string, unknown>>;
   /** Calls the cockpit app as a loopback client, for example `/api/v1/p/<project id>/reports`. */
   request(path: string, init?: RequestInit): Promise<Response>;
   /** Subscribes to `<id>:project:<project id or default>` or `<id>:workspace`. Subscriptions to one name share one publisher. */
   subscribeLiveTopic(topic: string): Promise<PluginTestLiveTopic>;
   taskTabs(runId: string): Promise<CockpitTaskTabGroup[]>;
+  taskBadges(runId: string): Promise<PluginTestTaskBadge[]>;
+  /** The labels of a task's row in the task list. */
+  taskRowLabels(runId: string): PluginTestTaskRowLabel[];
+  taskActions(runId: string): Promise<CockpitTaskAction[]>;
+  /** Runs one task action. `missing`: no enabled provider has it. `failed`: its handler threw or took too long. */
+  runTaskAction(runId: string, input: RunTaskActionInput): Promise<'ok' | 'missing' | 'failed'>;
+  /** The options the New task form shows for the project. */
+  newTaskOptions(): Promise<PluginTestNewTaskOption[]>;
+  /** The text a new task with these options is refused with, or undefined when it can start. */
+  checkNewTaskOptions(options: Readonly<Record<string, boolean>>): Promise<string | undefined>;
+  /**
+   * The text the plugin's launch parts add to an agent's system prompt when a session of the task
+   * starts, joined as the product joins them; `''` when they add none. The parts get a cockpit address that nothing serves. What they
+   * must revoke is revoked before the call returns.
+   */
+  launchPrompt(runId: string, options?: LaunchPromptOptions): Promise<string>;
+  /**
+   * Runs one of the plugin's commands: `runCommand(['notes', 'list'])` is `hsq notes list`. The
+   * command runs in the test process and reaches this host over HTTP: the environment it gets as an
+   * argument is `process.env` with this host's address, project and home. The address, task and
+   * credentials of a session the test itself runs in are left out. A command that reads
+   * `process.env` instead of that argument does not see this host.
+   *
+   * `stdout` and `stderr` hold what the command writes through `process.stdout`, `process.stderr`
+   * and `console`. A command that throws writes its message to `stderr` and exits with 1, as in
+   * `hsq`. The host does not run a command with parseMode `root`, and does not boot the runtime for one that needs it.
+   */
+  runCommand(argv: readonly string[], options?: RunCommandOptions): Promise<PluginTestCommandResult>;
   /**
    * The plugin's visible navigation. Before `createProject()`, a link to a route is checked against
    * an app of its own, which builds the plugin's route bundles and runs no server hook.
@@ -158,12 +260,15 @@ function registerCore(): void {
   registerCoreEntries();
 }
 
-/** The run engine is out of scope: a hook or route that starts a run gets a clear error. */
+/** An address for a launch part to read. Port 0 never answers, so nothing reaches a real cockpit. */
+const UNSERVED_ORIGIN = 'http://127.0.0.1:0';
+
+/** The run engine is out of scope: a hook or route that starts a run gets a clear error. Nothing blocks a finish, so core's task reads answer. */
 function noRunEngine(): ProjectRunManager {
   const refuse = (name: string) => () => {
     throw new Error(`The plugin test host has no run engine: manager.${name}() is not available.`);
   };
-  return { startRun: refuse('startRun'), cockpitAddress: refuse('cockpitAddress') } as unknown as ProjectRunManager;
+  return { finishBlockedReason: () => undefined, startRun: refuse('startRun'), cockpitAddress: refuse('cockpitAddress') } as unknown as ProjectRunManager;
 }
 
 /** A payload's wire text, taken when it arrives, as the product's publisher guard copies it. */
@@ -266,6 +371,9 @@ class TestHost implements PluginTestHost {
   readonly #staged: StagedPlugin;
   readonly #screens: readonly CockpitScreenDefinition[];
   readonly #components: readonly CockpitComponentDefinition[];
+  readonly #actions: readonly TaskActionEntry[];
+  /** The loopback listeners of the commands that run now. */
+  readonly #listeners = new Set<() => Promise<void>>();
   readonly #root: string;
   readonly #home: Home;
   readonly #version: string;
@@ -282,6 +390,7 @@ class TestHost implements PluginTestHost {
     const registered = withDetachedChecks(() => prepareHostedAssets(staged.cockpitScreens, staged.cockpitComponents, KIT_OWNER.bundledFeature));
     this.#screens = staged.cockpitScreens.map((screen, index) => ({ ...screen, scope: registered.screens[index]!.scope }));
     this.#components = registered.components;
+    this.#actions = staged.cockpitTaskActions.map(definition => ({ ...definition, ownsDialog: id => registered.ownsComponent(id, 'task-dialog') }));
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
     this.#version = options.version ?? '0.0.0-test';
@@ -295,16 +404,22 @@ class TestHost implements PluginTestHost {
     const dataDir = projectPaths(root).write;
     mkdirSync(dataDir, { recursive: true });
     const { id } = await registerProject(root, 'local', this.#home);
-    const store = RunStore.open(dataDir, { listeners: this.#staged.lifecycle });
+    const store = RunStore.open(dataDir, {
+      listeners: this.#staged.lifecycle,
+      transcriptEvents: this.#staged.cockpitTranscriptEvents,
+      newTaskOptions: this.#staged.cockpitNewTaskOptions,
+    });
+    acceptTaskOptions(store, this.#staged.cockpitNewTaskOptions);
     this.#project = { id, root, dataDir, store };
     this.#serve();
     return { id, root, dataDir };
   }
 
   async seedRun(input: SeedRunInput = {}): Promise<PluginTestRun> {
-    const { store } = this.#openProject();
+    const { store, root } = this.#openProject();
     const task = input.task ?? 'Plugin test task';
-    const run = store.createRun({ title: input.title ?? task, workflow: 'quick-task', task, steps: [] });
+    const seed = { title: input.title ?? task, workflow: 'quick-task', task, steps: [], ...(input.options ? { pluginOptions: { ...input.options } } : {}) };
+    const run = input.workerOf === undefined ? store.createRun(seed) : createWorker(store, seed, this.#record(input.workerOf), root);
     store.persistence.flush();
     return input.status === undefined ? this.#summary(run) : this.setRunStatus(run.id, input.status);
   }
@@ -422,6 +537,38 @@ class TestHost implements PluginTestHost {
     return this.#update(runId, { title });
   }
 
+  taskOptions(runId: string): Record<string, boolean> {
+    return { ...this.#record(runId).pluginOptions };
+  }
+
+  askQuestion(runId: string, input: AskQuestionInput): PluginTestQuestion {
+    const { store } = this.#openProject();
+    const question = openQuestion(store, this.#record(runId), input);
+    store.persistence.flush();
+    return question;
+  }
+
+  appendRunEvent(runId: string, event: { readonly type: string; readonly [key: string]: unknown }, options: { readonly synthetic?: boolean | undefined } = {}): PluginTestRunEvent {
+    return this.#openProject().store.eventLog.appendEvent(runId, event, options.synthetic ? { synthetic: true } : undefined);
+  }
+
+  runEvents(runId: string): PluginTestRunEvent[] {
+    this.#record(runId);
+    return this.#openProject().store.eventLog.readEvents(runId);
+  }
+
+  publicTranscript(runId: string): Promise<PluginTestRunEvent[]> {
+    return this.#openProject().store.eventLog.transcript.events(runId, this.runEvents(runId));
+  }
+
+  async setProjectKeys(keys: Readonly<Record<string, unknown>>): Promise<void> {
+    await writeProjectKeys(this.#home, this.#openProject().id, keys);
+  }
+
+  async projectKeys(): Promise<Record<string, unknown>> {
+    return readProjectKeys(this.#home, this.#openProject().id);
+  }
+
   async request(path: string, init?: RequestInit): Promise<Response> {
     this.#assertOpen();
     const headers = new Headers(init?.headers);
@@ -450,13 +597,75 @@ class TestHost implements PluginTestHost {
   }
 
   async taskTabs(runId: string): Promise<CockpitTaskTabGroup[]> {
-    const { store } = this.#openProject();
-    const run = store.getRun(runId);
-    if (!run) throw new Error(`Unknown task ${runId}.`);
+    const run = this.#record(runId);
     const pages = this.#screens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
     const paths = new Set(this.#staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
     const entries = this.#staged.cockpitTaskTabs.map(definition => taskTabEntry(definition, paths, pages));
     return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, path => this.#servesCockpitLink(path), COCKPIT_TASK_TAB_TIMEOUT_MS);
+  }
+
+  async taskBadges(runId: string): Promise<PluginTestTaskBadge[]> {
+    return evaluateTaskBadges(this.#bootHandle(), freezeTaskSummary(this.#record(runId)), process.env, DEFAULT_COCKPIT_TIMEOUT_MS, this.#staged.cockpitTaskBadges);
+  }
+
+  taskRowLabels(runId: string): PluginTestTaskRowLabel[] {
+    return evaluateTaskRowLabels(this.#staged.cockpitTaskRowLabels, this.#openProject(), this.#record(runId), process.env);
+  }
+
+  async taskActions(runId: string): Promise<CockpitTaskAction[]> {
+    return evaluateTaskActions(this.#bootHandle(), freezeTaskSummary(this.#record(runId)), process.env, DEFAULT_COCKPIT_TIMEOUT_MS, this.#actions);
+  }
+
+  async runTaskAction(runId: string, { providerId, actionId, payload }: RunTaskActionInput): Promise<'ok' | 'missing' | 'failed'> {
+    const summary = freezeTaskSummary(this.#record(runId));
+    return dispatchTaskAction(this.#bootHandle(), summary, actionId, { providerId, payload }, process.env, DEFAULT_COCKPIT_TIMEOUT_MS, this.#actions);
+  }
+
+  async newTaskOptions(): Promise<PluginTestNewTaskOption[]> {
+    return listNewTaskOptions(this.#bootHandle(), process.env, DEFAULT_COCKPIT_TIMEOUT_MS, this.#staged.cockpitNewTaskOptions);
+  }
+
+  async checkNewTaskOptions(options: Readonly<Record<string, boolean>>): Promise<string | undefined> {
+    const refused = await validateNewTaskOptions(this.#bootHandle(), options, process.env, DEFAULT_COCKPIT_TIMEOUT_MS, this.#staged.cockpitNewTaskOptions);
+    return refused?.error;
+  }
+
+  async launchPrompt(runId: string, { cockpit = true }: LaunchPromptOptions = {}): Promise<string> {
+    const { id: projectId, root, dataDir, store } = this.#openProject();
+    this.#record(runId);
+    // Obligations stay with the process that boots Squawk; a seeded task owes none.
+    const run = launchRunSnapshot(store, runId, root, () => false);
+    const launch = await resolveLaunchParts({
+      runId, dataDir, repoRoot: root, home: this.#home, store,
+      cockpit: cockpit ? { origin: UNSERVED_ORIGIN, projectId } : undefined,
+      env: { ...productEnvEntries('TASK_ID', runId), ...(cockpit ? this.#address(UNSERVED_ORIGIN, projectId) : {}) },
+      ...(cockpit ? { projectId } : {}),
+      ...(run ? { run } : {}),
+    }, { parts: this.#staged.launchParts });
+    launch.revokeAll();
+    return composeSystemPrompt(...launch.prompts);
+  }
+
+  async runCommand(argv: readonly string[], { runId, env }: RunCommandOptions = {}): Promise<PluginTestCommandResult> {
+    const { id: projectId } = this.#openProject();
+    const command = runnableCommand(this.#staged.cliCommands, argv[0]);
+    if (runId !== undefined) this.#record(runId);
+    const { app } = this.#serve();
+    const listener = await listenOnLoopback(request => app.fetch(request));
+    let closing: Promise<void> | undefined;
+    const stop = () => closing ??= listener.close();
+    this.#listeners.add(stop);
+    try {
+      this.#assertOpen();
+      return await runCapturedCommand(command, argv.slice(1), this.#home, commandEnv({
+        ...this.#address(listener.origin, projectId),
+        ...productEnvEntries('HOME', this.#home.rootOverride ?? this.#home.root),
+        ...(runId === undefined ? {} : productEnvEntries('TASK_ID', runId)),
+      }, env));
+    } finally {
+      this.#listeners.delete(stop);
+      await stop();
+    }
   }
 
   navigation(): CockpitNavigationItem[] {
@@ -495,6 +704,9 @@ class TestHost implements PluginTestHost {
       try { step(); } catch (error) { errors.push(error); }
     };
     try {
+      for (const outcome of await Promise.allSettled([...this.#listeners].map(stop => stop()))) {
+        if (outcome.status === 'rejected') errors.push(outcome.reason);
+      }
       for (const topic of this.#topics) attempt(() => topic.close());
       for (const app of [this.#served?.app, this.#linkApp]) {
         if (app) attempt(() => serverAppLifecycle(app)?.onServerStop());
@@ -516,6 +728,16 @@ class TestHost implements PluginTestHost {
     this.#assertOpen();
     if (!this.#project) throw new Error('Call createProject() first.');
     return this.#project;
+  }
+
+  #record(runId: string): RunRecord {
+    const run = this.#openProject().store.getRun(runId);
+    if (!run) throw new Error(`Unknown task ${runId}.`);
+    return run;
+  }
+
+  #address(origin: string, projectId: string): Record<string, string> {
+    return { ...productEnvEntries('COCKPIT_URL', origin), ...productEnvEntries('PROJECT_ID', projectId) };
   }
 
   #bootHandle(): ServerProjectHandle {
