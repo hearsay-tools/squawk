@@ -135,7 +135,7 @@ function* silentSteps(prompt, context) {
     if (lateStart) yield { kind: 'release', fallbackMs: silent.LATE_TURN_START_HOLD_MS, suffix: '.content' };
     if (kind === 'slow-done') {
       yield text(silent.SLOW_DONE_PREFIX);
-      yield { kind: 'sleep', ms: silent.SLOW_DONE_TAIL_MS };
+      yield { kind: 'release', fallbackMs: silent.SLOW_DONE_TAIL_MS };
     }
     yield text(() => silent.finalNudgeText(kind === 'slow-done' ? 'done' : kind, context.lifecycle));
     yield end();

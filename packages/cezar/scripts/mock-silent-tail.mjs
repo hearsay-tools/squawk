@@ -12,7 +12,7 @@ export const SLOW_DONE_PREFIX = 'Working on the wrap-up.';
 export const FINAL_MESSAGE_NUDGE_PREFIX = 'Your turn ended without a wait or done.';
 /** F9/F11 gate replies on HSQ_MOCK_RELEASE_FILE; ungated callers use this delay. */
 export const LATE_REPLY_MS = 500;
-/** Bound in F10 is 300 ms; first content is immediate, turn-end after this. */
+/** F10 gates the rest of the reply on HSQ_MOCK_RELEASE_FILE; ungated callers use this delay. */
 export const SLOW_DONE_TAIL_MS = 400;
 /** F11 gates content on `${HSQ_MOCK_RELEASE_FILE}.content`; ungated callers use this delay. */
 export const LATE_TURN_START_HOLD_MS = 800;

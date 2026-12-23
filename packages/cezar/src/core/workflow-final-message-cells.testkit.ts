@@ -44,6 +44,10 @@ const lateDoneContent = (events: readonly Record<string, unknown>[]) =>
     const item = e.item as { kind?: string; text?: string } | undefined;
     return item?.kind === 'message' && (item.text ?? '').includes('Filed #543');
   });
+const replyContentStarted = (events: readonly Record<string, unknown>[]) => {
+  const nudge = events.findIndex(e => e.type === 'note' && String(e.message).startsWith(NO_WAIT_NUDGE_NOTE));
+  return nudge >= 0 && events.slice(nudge).some(e => e.type === 'text' || String(e.type).startsWith('item.'));
+};
 
 // The exemption cell of each row a runner may exempt, by row id.
 const EXEMPTION_CELLS: Record<string, (backend: string) => CellBody> = {
@@ -178,14 +182,32 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
   },
   F10: backend => async () => {
     const semaphore = new WorkspaceSemaphore({ home: testHome() });
-    await withOwnedInputRun(backend, 'silent-tail-slow-done', async ({ store, manager, runId }) => {
-      const startSeq = store.eventLog.readEvents(runId).length;
-      manager.enqueueOwnedRun(runId);
-      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done' || store.getRun(runId)?.status === 'waiting');
-      expect(store.getRun(runId)?.status).toBe('done');
-      expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
-      expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(0);
-    }, { semaphore, noWaitNudgeReplyMs: 300 });
+    const gateRoot = mkdtempSync(join(tmpdir(), 'cez-slow-done-'));
+    const release = join(gateRoot, 'release');
+    try {
+      await withOwnedInputRun(backend, 'silent-tail-slow-done', async ({ store, manager, runId }) => {
+        const startSeq = store.eventLog.readEvents(runId).length;
+        const events = () => store.eventLog.readEvents(runId).slice(startSeq);
+        const { clock, armed } = replyObservationClock();
+        try {
+          manager.enqueueOwnedRun(runId);
+          // The mock holds the rest of the reply until the release, so only its first content can arrive here.
+          await waitForCell(manager, store, () => clock.captured === 1 && replyContentStarted(events()), { on: [armed] });
+          expect(clock.captured).toBe(1);
+          expect(clock.pending).toBe(0);
+          await clock.advance(300);
+          expect(store.getRun(runId)?.status).toBe('running');
+          expect(noReplyNotes(events())).toHaveLength(0);
+          expect(lateDoneContent(events())).toBe(false);
+          writeFileSync(release, 'go');
+          await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done' || store.getRun(runId)?.status === 'waiting');
+          expect(store.getRun(runId)?.status).toBe('done');
+          expect(clock.captured).toBe(1);
+        } finally { clock.restore(); }
+        expect(nudgeNotes(events())).toHaveLength(1);
+        expect(noReplyNotes(events())).toHaveLength(0);
+      }, { semaphore, noWaitNudgeReplyMs: 300, env: { HSQ_MOCK_RELEASE_FILE: release } });
+    } finally { rmSync(gateRoot, { recursive: true, force: true }); }
   },
 };
 
