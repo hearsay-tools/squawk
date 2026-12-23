@@ -276,8 +276,11 @@ export function launchOpening(
   stepId: string,
   launch: { body: string; ciTools: LaunchCiTools; checkpoint?: RunRecord['continuationMessage']; resume?: boolean; fallbackForSkill?: boolean; brief?: string | undefined },
 ): LaunchOpening {
-  const footer = runOpenWaitsFooter(context.store.getRun(runId));
-  const prompt = withResumeContext(footer ? `${launch.body}\n\n${footer}` : launch.body, launch.checkpoint);
+  const run = context.store.getRun(runId);
+  const footer = runOpenWaitsFooter(run);
+  const openAsks = launchContext.openHumanWaitsNotice(run);
+  const body = [launch.body, footer, openAsks].filter(Boolean).join('\n\n');
+  const prompt = withResumeContext(body, launch.checkpoint);
   if (launch.resume) {
     const fallback = launchContext.sessionContextFor(context, runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false, brief: launch.brief });
     return {

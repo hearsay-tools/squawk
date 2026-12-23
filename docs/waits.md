@@ -301,6 +301,37 @@ passing the card ID to `squawk_cancel_wait`. It can use the shared wait ID only
 if that question is the only open blocking card. A native runner question that
 you already see cannot be withdrawn. Only your answer ends it.
 
+### Restart and MCP-reconnect ask continuity
+
+Open `squawk_ask` cards live durably on the run (`run.cards`) behind its `kind: "card"` barrier
+wait, so they survive cockpit restarts and MCP server reconnects even when the session's MCP
+server identifier changes. On cockpit restart, saved legacy human-wait asks convert once into
+open `question` cards, recovered native runner asks demote to ordinary blocking `question` cards
+on the barrier, and asks interrupted between `ask.requested` and `run.cards` restore from the
+event log.
+
+Repeating the same `squawk_ask` payload (same `context`, `questions`, and `attachments`) returns
+the existing open card (`card_id` and barrier `wait_id`) instead of creating a duplicate card.
+When a live runner reconnects only its MCP server (`createCiMcpServer` -> `GET /api/v1/tools`),
+Squawk reads open human waits and open blocking `question` cards live via `openHumanWaitsNotice`
+(`packages/cezar/src/workflows/run/launch-context.ts`) and appends them to the MCP `initialize`
+instructions as a point-in-time snapshot with their card/wait IDs, question headers, and
+guidance to follow any newer answer delivered in the conversation. When a session relaunches or
+resumes (`launchOpening`), Squawk reads the same point-in-time notice at delivery time and
+appends it to that opening message (not to the persistent session system prompt, so answered
+questions never stay stale in later turns).
+
+### Reply-format readers
+
+Structured question answers are formatted as `<header>: <answer>` lines with an optional trailing
+`\n\nAdditional comments:\n` block. Changes to that reply format must stay in sync across all four
+readers:
+
+- `packages/cezar/src/runners/opencode/opencode-questions.ts` (`questionAnswers`)
+- `packages/cezar/src/runners/codex/codex-questions.ts` (`userInputAnswers`)
+- `packages/cezar/src/runners/antigravity/ask-question.ts` (`antigravityAnswer`)
+- `packages/web/src/routes/task-thread/ask-answers.tsx` (`AskAnswers`, `splitAnswers`, `splitComment`)
+
 ## Finishing a task
 
 When the work is done and verified, the agent calls `squawk_done` with an optional

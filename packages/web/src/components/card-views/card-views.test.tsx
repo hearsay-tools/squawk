@@ -224,6 +224,32 @@ describe('task-launch view and the upgrade reload guard', () => {
     cleanup()
     expect(hasUnsentInput()).toBe(false)
   })
+
+  it('renders a skill field in Execution settings and shows it in execution-summary when start_task specifies skill', () => {
+    const cardId = '00000000-0000-4000-8000-000000000082'
+    const fields: CardUiDescriptor['fields'] = [
+      { id: 'task', type: 'text', label: 'Task prompt', defaultValue: 'Work issue 42', multiline: true, required: true },
+      { id: 'title', type: 'text', label: 'Title', defaultValue: 'Issue 42' },
+      { id: 'skill', type: 'text', label: 'Skill', defaultValue: 'dev-flow', placeholder: 'Skill name' },
+      { id: 'worktree', type: 'toggle', label: 'Worktree', defaultValue: true },
+      { id: 'autonomous', type: 'toggle', label: 'Autonomous', defaultValue: false },
+    ]
+    const { container } = renderWithApp(
+      <SupervisorCardStack
+        run={makeRun({
+          status: RUN_STATUS.running,
+          waits: [],
+          cards: [makeCard(cardId, { kind: 'start_task', authority: 'operator', title: 'Run dev-flow' })],
+          cardUis: { [cardId]: { view: { id: 'task-launch' }, submitLabel: 'Start task', fields } },
+        })}
+        projectId="acme"
+      />,
+    )
+    expect(container.querySelector('[data-slot="execution-summary"]')?.textContent).toContain('dev-flow')
+    const skillInput = screen.getByLabelText('Skill') as HTMLInputElement
+    expect(skillInput.value).toBe('dev-flow')
+    cleanup()
+  })
 })
 
 describe('SupervisorCardStack card views and question view', () => {

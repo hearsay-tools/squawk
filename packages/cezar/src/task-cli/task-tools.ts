@@ -581,7 +581,7 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
     buildSessionTaskTool({
       name: 'task_wait',
       label: 'Wait on tasks',
-      description: 'Hold briefly (up to 25 s) for supervised or peer tasks to match. Returns inline on a match, or parks this task with a waitId and deadline when unmatched; end your turn when parked so Squawk can wake you. Supervised waits and empty peer-wait deadlines (timeout with no match) cost 0 automatic wakes; substantive peer outcomes and timers cost 1 wake each (prefer a long task_wait up to 7,200 s over timers).',
+      description: 'Hold briefly (up to 25 s) for supervised or peer tasks to match. Returns inline on a match, or parks this task with a waitId and deadline when unmatched; end your turn when parked so Squawk can wake you. Supervised waits and empty peer-wait deadlines (timeout with no match) cost 0 automatic wakes; substantive peer outcomes and timers cost 1 wake each (prefer a long task_wait up to 7,200 s over timers). An unchanged repeat names the retained wait. A changed timeoutSeconds is refused ("Deadline change refused") and keeps the active wait with its original deadline; do not cancel it as a duplicate.',
       trigger: 'load when waiting on supervised workers or peer tasks; holds briefly and parks your turn when unmatched.',
       inputSchema: {
         type: 'object',

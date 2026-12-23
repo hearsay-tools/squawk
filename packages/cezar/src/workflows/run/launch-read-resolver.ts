@@ -29,7 +29,7 @@ import { loadWorkflows } from '../load.ts';
 import { contentBlocksOf, mediaTypeFor, type PastedContent, type PersistedAttachment } from '../pasted-content.ts';
 import { executionAccount } from '../execution-account.ts';
 import { accountHeldFor, queuedRecoveryInput, queuedStartAt, workflowStartIndex } from '../run-scheduling.ts';
-import { QUICK_TASK_WORKFLOW, chainStepNote, stepKind, stepToolGrant, type WorkflowDef, type WorkflowStepDef } from '../types.ts';
+import { QUICK_TASK_WORKFLOW, chainStepNote, plannedWorkflow, skillTaskSteps, stepKind, stepToolGrant, type WorkflowDef, type WorkflowStepDef } from '../types.ts';
 import { agentInputOutcomeText } from './input-batch.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { QuestionAnswerSource } from './worker-questions.ts';
@@ -620,10 +620,19 @@ async function resolveCardTaskStart(
   const task = input.task.trim();
   if (!task) throw new Error('Task prompt is required.');
   const pins = resolveCardLaunchPins(repoRoot, home, input);
-  const workflowName = input.workflow?.trim() || 'quick-task';
-  const loaded = await loadWorkflows(repoRoot);
-  const workflow = loaded.workflows.find((candidate) => candidate.name === workflowName);
-  if (!workflow) throw new Error(`Unknown workflow "${workflowName}".`);
+  const skill = input.skill?.trim() || undefined;
+  const rawWorkflow = input.workflow?.trim() || undefined;
+  if (skill && rawWorkflow) throw new Error('workflow and skill cannot be used together.');
+  let workflow: WorkflowDef;
+  if (skill) {
+    workflow = plannedWorkflow(skillTaskSteps(skill));
+  } else {
+    const workflowName = rawWorkflow || 'quick-task';
+    const loaded = await loadWorkflows(repoRoot);
+    const found = loaded.workflows.find((candidate) => candidate.name === workflowName);
+    if (!found) throw new Error(`Unknown workflow "${workflowName}".`);
+    workflow = found;
+  }
   const effectiveRunner = pins.runner ?? defaultRunner(await readLaunchConfig(repoRoot, home));
   const executing = savedRunnerRegistration(effectiveRunner) === false ? resolveRunnerId(effectiveRunner) : effectiveRunner;
   const requiredProviders = providersRequiredByWorkflow(

@@ -12,6 +12,7 @@ import { askErrorCodeSchema, type WaitVia, type PrWaitEntry, type TimerWaitEntry
 import { type SquawkAskAnswer, type SquawkCancelWaitAnswer, type SquawkWaitRequestInput, type SquawkAskRequest, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import { CANCEL_MESSAGES, openWaitList } from '../waits.ts';
 import { AskAttachmentRefusal } from './card-attachments.ts';
+import { openHumanWaitsNotice } from './launch-context.ts';
 
 /** How long a tool call waits for a keyed plugin service after recovery (hearsay-tools/cezarion#1465). */
 const TOOL_SERVICE_READY_MS = 30_000;
@@ -114,6 +115,7 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
     finishTurn: async (request, signal) => host.acceptDone(runId, generation, request, signal),
     action: async (request, signal) => host.handleCardAction(runId, request, generation, signal),
     report: async (request, signal) => host.acceptReport(runId, request, generation, signal),
+    openAsksNotice: () => openHumanWaitsNotice(host.store.getRun(runId)),
     ...featureHandlers,
   };
 }

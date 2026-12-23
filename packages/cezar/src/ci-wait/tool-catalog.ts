@@ -105,7 +105,23 @@ const attachmentsInputSchema = {
 
 function askInputSchema() {
   const schema = z.toJSONSchema(squawkAskRequestSchema, { io: 'input' });
-  return { ...schema, type: 'object' as const, properties: { ...schema.properties, attachments: attachmentsInputSchema } };
+  const existingContext = schema.properties && typeof schema.properties === 'object' && 'context' in schema.properties && schema.properties.context && typeof schema.properties.context === 'object'
+    ? schema.properties.context
+    : undefined;
+  return {
+    ...schema,
+    type: 'object' as const,
+    properties: {
+      ...schema.properties,
+      ...(existingContext ? {
+        context: {
+          ...existingContext,
+          description: `Markdown context shown above the question card (at most ${ASK_LIMITS.context.toLocaleString('en-US')} characters; for longer drafts, publish a file with \`hsq artifact publish\` and link or attach it).`,
+        },
+      } : {}),
+      attachments: attachmentsInputSchema,
+    },
+  };
 }
 
 /**
@@ -116,7 +132,7 @@ function askInputSchema() {
  */
 export const askToolDefinition = {
   name: 'squawk_ask',
-  description: `Ask the user for a decision or missing input. Put the full draft, findings, evidence and option meanings needed for the decision in context. Squawk renders context as Markdown above the question card. The user cannot see your reasoning or rejected tool calls. The question is a short choice, not the place for supporting detail. ${ATTACHMENTS_TEXT} Each question takes a header of at most ${ASK_LIMITS.header} characters, a short question of at most ${ASK_LIMITS.question} characters, and ${ASK_LIMITS.minOptions}–${ASK_LIMITS.maxOptions} options shown as choices; leave the options out to let the user type the answer. The user can always type a reply of their own. The question opens a blocking question card at once; the answer gives its card_id and the barrier wait_id. Asking the same thing again returns the same card. Several questions may be open at once, up to the open card limit; you wake once, when every open question is answered or cleared, with all answers together. To withdraw a question, clear its card with squawk_action clear or pass its card_id to squawk_cancel_wait. Other open waits keep running while you wait. Then end your turn; the answers wake you.`,
+  description: `Ask the user for a decision or missing input. Put the full draft, findings, evidence and option meanings needed for the decision in context. Squawk renders context as Markdown above the question card. The user cannot see your reasoning or rejected tool calls. The question is a short choice, not the place for supporting detail. Context is limited to ${ASK_LIMITS.context.toLocaleString('en-US')} characters; for longer drafts or reports, publish a file with \`hsq artifact publish\` and link or attach it instead of pasting it inline. ${ATTACHMENTS_TEXT} Each question takes a header of at most ${ASK_LIMITS.header} characters, a short question of at most ${ASK_LIMITS.question} characters, and ${ASK_LIMITS.minOptions}–${ASK_LIMITS.maxOptions} options shown as choices; leave the options out to let the user type the answer. The user can always type a reply of their own. The question opens a blocking question card at once; the answer gives its card_id and the barrier wait_id. Asking the same thing again returns the same card. Several questions may be open at once, up to the open card limit; you wake once, when every open question is answered or cleared, with all answers together. To withdraw a question, clear its card with squawk_action clear or pass its card_id to squawk_cancel_wait. Other open waits keep running while you wait. Then end your turn; the answers wake you.`,
   inputSchema: askInputSchema(),
 };
 
@@ -147,7 +163,7 @@ export const actionToolDefinition = {
   name: 'squawk_action',
   get description() {
     const guidance = prLifecycle()?.guidance;
-    return `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. ${cardExamples()}), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. ${guidance?.action ?? 'For a manual step '}use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed. ${ATTACHMENTS_TEXT}`;
+    return `Attach or clear a Supervisor Card on this task (at most ${CARD_OPEN_LIMIT} open cards per task). Use action "set" with kind (e.g. ${cardExamples()}), title, optional key (updates an existing open card with the same key in place), optional context (Markdown), optional payload, optional blocking (boolean), and optional notify ("never" | "while-open" | "always"). Use action "clear" with cardId or key to close an open card you attached. Attach a card whenever the user must do something themselves outside this session; text in your message does not reach the task list. A card asks the user to act now: attach it only when they can, and clear it when they no longer can. ${guidance?.action ?? 'For a manual step '}use kind "manual", with an optional payload { "url", "linkLabel" }, and clear it when the step is no longer needed. For a proposed follow-up task, use kind "start_task" with payload { "task", "title"?, "workflow"?, "skill"?, "runner"?, "model"?, "effort"?, "worktree"?, "noWorktree"?, "autonomous"? } ("workflow" and "skill" are mutually exclusive). ${ATTACHMENTS_TEXT}`;
   },
   inputSchema: {
     type: 'object' as const,

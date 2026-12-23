@@ -1,4 +1,5 @@
-import { prLifecycle } from './wait-kind-registry.ts';
+import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
+import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
@@ -17,9 +18,11 @@ import { effectiveRootSpawnGrant } from '../../core/task-grants-config.ts';
 import { grantsOf, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
-import type { RunStore } from '../../runs/store.ts';
+import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { buildSessionContext, formatSessionContextReport, type SessionContext } from '../../session-context.ts';
 import type { ActiveRun } from '../active-run.ts';
+import { isSquawkHumanWait } from '../waits.ts';
+import { openCardBarrierWait } from './card-barrier.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 
@@ -138,6 +141,50 @@ export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: str
     supervisedByFamilyRecord: supervisedByFamilyRecord(run),
     ...(autoMergePr ? { autoMergePr: true } : {}),
   });
+}
+
+function oneLineHeader(value: string): string {
+  return value.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+}
+
+function questionHeadersFromList(questions: unknown): string[] {
+  if (!Array.isArray(questions)) return [];
+  const headers: string[] = [];
+  for (const item of questions) {
+    if (!item || typeof item !== 'object' || !('header' in item)) continue;
+    const raw = (item as { header?: unknown }).header;
+    if (typeof raw !== 'string') continue;
+    const cleaned = oneLineHeader(raw);
+    if (cleaned) headers.push(cleaned);
+  }
+  return headers;
+}
+
+/**
+ * Summary of open human asks/waits still active on `run`, so a resumed or MCP-reconnected
+ * session knows its question card survived and does not post duplicate cards
+ * (hearsay-tools/squawk#5765). Excludes `submitting` cards whose answer is in flight and
+ * Squawk's own `no-wait`/`budget`/`completion` human waits.
+ */
+export function openHumanWaitsNotice(run: Pick<RunRecord, 'cards' | 'waits'> | undefined): string | undefined {
+  if (!run) return undefined;
+  const barrierId = waitKindsSealed() ? openCardBarrierWait(run)?.id : undefined;
+  const lines: string[] = [];
+  for (const card of run.cards ?? []) {
+    if (card.kind !== 'question' || !card.blocking || card.phase !== 'open') continue;
+    const headers = questionHeadersFromList(card.payload?.questions);
+    const label = headers.length ? headers.join(', ') : oneLineHeader(card.title);
+    const waitId = card.waitId ?? barrierId;
+    lines.push(`- card ${card.id}${waitId ? ` (wait ${waitId})` : ''}: ${label}`);
+  }
+  const humanWaits = waitKindsSealed() ? WAIT_KINDS.human.selectOpen(run.waits ?? []) : [];
+  for (const wait of humanWaits) {
+    if (isSquawkHumanWait(wait)) continue;
+    const headers = questionHeadersFromList(wait.questions);
+    lines.push(`- wait ${wait.id}${headers.length ? `: ${headers.join(', ')}` : ''}`);
+  }
+  if (!lines.length) return undefined;
+  return `Open human waits/asks at reconnect/resume time (point-in-time snapshot; follow any newer answer or status in this conversation, and do not re-post duplicate question cards):\n${lines.join('\n')}\nIf still unanswered, wait for the user's answer, or withdraw a question card with squawk_action clear or squawk_cancel_wait if it is no longer needed.`;
 }
 
 /** The registered launch parts for one launch: their env, system-prompt parts, cross-session

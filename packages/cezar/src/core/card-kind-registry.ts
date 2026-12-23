@@ -20,6 +20,7 @@ export interface CardStartTaskInput {
   readonly task: string;
   readonly title?: string | undefined;
   readonly workflow?: string | undefined;
+  readonly skill?: string | undefined;
   readonly runner?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
