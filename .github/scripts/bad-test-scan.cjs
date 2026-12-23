@@ -73,6 +73,7 @@ function defaultState() {
     schemaVersion: SCHEMA_VERSION,
     rubricVersion: RUBRIC_VERSION,
     lastProcessedSha: null,
+    pinnedBaseSha: null,
     pinnedTargetSha: null,
     pendingFiles: [],
     lease: null,
@@ -106,6 +107,7 @@ function normalizeState(raw) {
     schemaVersion: SCHEMA_VERSION,
     rubricVersion: normalizeCount(raw.rubricVersion) || RUBRIC_VERSION,
     lastProcessedSha: normalizeSha(raw.lastProcessedSha),
+    pinnedBaseSha: normalizeSha(raw.pinnedBaseSha),
     pinnedTargetSha: normalizeSha(raw.pinnedTargetSha),
     pendingFiles,
     lease: normalizeLease(raw.lease),
@@ -363,10 +365,20 @@ function renderFindingsTable(findings) {
   return [...header, ...rows];
 }
 
+function batchMarkerFor(result) {
+  const key = crypto
+    .createHash('sha256')
+    .update(`${result.rangeStart || ''}:${result.targetSha || ''}:${(result.scannedFiles || []).join(',')}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `<!-- bad-test-scan-batch: ${key} -->`;
+}
+
 function renderRunSection(result) {
   const stamp = (result.runAt || new Date().toISOString()).replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
   const range = `${shortSha(result.rangeStart)}..${shortSha(result.targetSha)}`;
   const lines = [
+    batchMarkerFor(result),
     `### Run ${stamp} (\`${range}\`)`,
     '',
     `- Scanned: ${result.scannedFiles.length} test file(s); remaining in batch: ${result.remainingFiles.length}; model: \`${result.model}\`.`,
@@ -527,6 +539,10 @@ function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase
         .sort((a, b) => a.number - b.number);
       return found[0] ? { number: found[0].number, body: found[0].body || '' } : null;
     },
+    async getIssue(number) {
+      const issue = await request('GET', `/repos/${repo}/issues/${number}`);
+      return { number: issue.number, body: issue.body || '' };
+    },
     async ensureLabel() {
       try {
         await request('POST', `/repos/${repo}/labels`, {
@@ -548,7 +564,31 @@ function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase
     async createIssueComment(number, body) {
       await request('POST', `/repos/${repo}/issues/${number}/comments`, { body });
     },
+    async hasIssueCommentMarker(number, marker) {
+      const comments = await request('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`);
+      return Array.isArray(comments) && comments.some((c) => typeof c.body === 'string' && c.body.includes(marker));
+    },
   };
+}
+
+function resolveResumeBase(git, state) {
+  if (state.pinnedBaseSha && git.isAncestor(state.pinnedBaseSha, state.pinnedTargetSha)) {
+    return state.pinnedBaseSha;
+  }
+  if (state.lastProcessedSha && git.isAncestor(state.lastProcessedSha, state.pinnedTargetSha)) {
+    return state.lastProcessedSha;
+  }
+  return git.fallbackBase(state.pinnedTargetSha);
+}
+
+function staleHeadReason(git, state, headSha) {
+  if (state.lastProcessedSha && state.lastProcessedSha !== headSha && git.isAncestor(headSha, state.lastProcessedSha)) {
+    return `Checked-out HEAD \`${shortSha(headSha)}\` is older than saved cursor \`${shortSha(state.lastProcessedSha)}\`; skipping stale rerun without writing.`;
+  }
+  if (state.pinnedTargetSha && state.pinnedTargetSha !== headSha && git.isAncestor(headSha, state.pinnedTargetSha)) {
+    return `Checked-out HEAD \`${shortSha(headSha)}\` is older than pinned target \`${shortSha(state.pinnedTargetSha)}\`; skipping stale rerun without writing.`;
+  }
+  return null;
 }
 
 function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
@@ -568,9 +608,7 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
   if (state.pendingFiles.length > 0 && state.pinnedTargetSha) {
     const pinnedValid = git.revParse(`${state.pinnedTargetSha}^{commit}`) && git.isAncestor(state.pinnedTargetSha, headSha);
     if (pinnedValid) {
-      const start = state.lastProcessedSha && git.isAncestor(state.lastProcessedSha, state.pinnedTargetSha)
-        ? state.lastProcessedSha
-        : git.fallbackBase(state.pinnedTargetSha);
+      const start = resolveResumeBase(git, state);
       notes.push(`Resuming ${state.pendingFiles.length} pending test file(s) for pinned target \`${shortSha(state.pinnedTargetSha)}\`.`);
       return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles: state.pendingFiles.filter(isTestPath), resumed: true, notes };
     }
@@ -592,18 +630,37 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
   return { rangeStart: fallback, targetSha: headSha, pendingFiles: git.changedFiles(fallback, headSha).filter(isTestPath).sort(), resumed: false, notes };
 }
 
-async function persistIssueState(github, issue, state, runSection) {
-  const merged = mergeIssueBody(issue?.body ?? '', state, runSection);
+async function readFreshIssueBody(github, issue) {
+  if (!issue?.number) return issue?.body ?? '';
+  if (typeof github.getIssue === 'function') {
+    const fresh = await github.getIssue(issue.number);
+    return fresh?.body ?? issue.body ?? '';
+  }
+  const found = await github.findTriageIssue();
+  return found?.number === issue.number ? found.body : issue.body ?? '';
+}
+
+async function postOverflowCommentOnce(github, issueNumber, overflowSection, batchMarker) {
+  if (!overflowSection || typeof github.createIssueComment !== 'function') return;
+  if (batchMarker && typeof github.hasIssueCommentMarker === 'function') {
+    const exists = await github.hasIssueCommentMarker(issueNumber, batchMarker);
+    if (exists) return;
+  }
+  await github.createIssueComment(issueNumber, overflowSection);
+}
+
+async function persistIssueState(github, issue, state, runSection, batchMarker = null) {
+  const currentBody = await readFreshIssueBody(github, issue);
+  const merged = mergeIssueBody(currentBody, state, runSection);
   let issueNumber = issue?.number ?? null;
   if (issueNumber) {
+    await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
     await github.updateIssue(issueNumber, merged.body);
   } else {
     await github.ensureLabel();
     const created = await github.createIssue(ISSUE_TITLE, merged.body, [ISSUE_LABEL]);
     issueNumber = created.number;
-  }
-  if (merged.overflowSection && typeof github.createIssueComment === 'function') {
-    await github.createIssueComment(issueNumber, merged.overflowSection);
+    await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
   }
   return { number: issueNumber, body: merged.body, overflowed: Boolean(merged.overflowSection) };
 }
@@ -662,6 +719,7 @@ function emptyBatchState(state, targetSha, nowIso) {
     nextState: {
       ...state,
       lastProcessedSha: targetSha,
+      pinnedBaseSha: null,
       pinnedTargetSha: null,
       pendingFiles: [],
       lease: null,
@@ -726,6 +784,7 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
   const nextState = {
     ...state,
     lastProcessedSha: batchComplete ? plan.targetSha : state.lastProcessedSha,
+    pinnedBaseSha: batchComplete ? null : plan.rangeStart,
     pinnedTargetSha: batchComplete ? null : plan.targetSha,
     pendingFiles: selection.remainingFiles,
     lease: null,
@@ -755,29 +814,93 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
   };
   if (!cfg.dryRun) {
     const runSection = parsedFindings.findings.length > 0 ? renderRunSection(result) : null;
-    const saved = await persistIssueState(github, currentIssue, nextState, runSection);
-    result.issueNumber = saved.number;
-    if (saved.overflowed) result.notes.push('Issue body neared GitHub size limit; posted findings section as an issue comment.');
+    const marker = runSection ? batchMarkerFor(result) : null;
+    try {
+      const saved = await persistIssueState(github, currentIssue, nextState, runSection, marker);
+      result.issueNumber = saved.number;
+      if (saved.overflowed) result.notes.push('Issue body neared GitHub size limit; posted findings section as an issue comment.');
+    } catch (error) {
+      if (currentIssue) await persistIssueState(github, currentIssue, { ...state, lease: null }, null).catch(() => {});
+      throw error;
+    }
   }
   return result;
+}
+
+function buildAbortResult(status, cfg, extra = {}) {
+  return {
+    status,
+    dryRun: cfg.dryRun,
+    repo: cfg.repo,
+    model: cfg.model,
+    squealImportedSha: cfg.squealImportedSha,
+    runAt: cfg.nowIso,
+    findings: [],
+    scannedFiles: [],
+    remainingFiles: [],
+    notes: [],
+    ...extra,
+  };
+}
+
+function checkScanGuards({ cfg, git, issue, headSha }) {
+  const issueNumber = issue ? issue.number : null;
+  const parsed = parseState(issue ? issue.body : '');
+  if (parsed.malformed) {
+    return {
+      abort: buildAbortResult('error-malformed-state', cfg, {
+        headSha,
+        issueNumber,
+        error: 'Existing state comment in the pinned triage issue contains malformed JSON; refusing to overwrite cursor state. Repair the comment before re-running.',
+      }),
+    };
+  }
+  const state = parsed.state;
+  if (isLeaseActive(state.lease, cfg.runId, cfg.nowDate.getTime())) {
+    return {
+      abort: buildAbortResult('skipped-lease', cfg, {
+        headSha,
+        issueNumber,
+        remainingFiles: state.pendingFiles,
+        state,
+        notes: [`Active overlap lease held by run ${state.lease.runId} since ${state.lease.startedAt}; exiting cleanly.`],
+      }),
+    };
+  }
+  const staleReason = cfg.baseShaOverride ? null : staleHeadReason(git, state, headSha);
+  if (staleReason) {
+    return {
+      abort: buildAbortResult('skipped-stale-head', cfg, {
+        headSha,
+        issueNumber,
+        remainingFiles: state.pendingFiles,
+        state,
+        notes: [staleReason],
+      }),
+    };
+  }
+  return { state };
+}
+
+async function acquireLeaseIfNeeded({ cfg, github, issue, state, plan }) {
+  if (cfg.dryRun) return issue;
+  const leased = {
+    ...state,
+    pinnedBaseSha: plan.rangeStart,
+    pinnedTargetSha: plan.targetSha,
+    pendingFiles: plan.pendingFiles,
+    lease: { runId: cfg.runId, startedAt: cfg.nowIso },
+  };
+  return persistIssueState(github, issue, leased, null);
 }
 
 /** Run one bounded scan cycle with injectable git, github, and fetch dependencies. */
 async function runScan(options = {}) {
   const cfg = resolveScanConfig(options);
   if (!cfg.apiKey) {
-    return {
-      status: 'skipped-no-api-key',
-      dryRun: cfg.dryRun,
-      repo: cfg.repo,
-      model: cfg.model,
-      squealImportedSha: cfg.squealImportedSha,
-      runAt: cfg.nowIso,
-      findings: [],
-      scannedFiles: [],
-      remainingFiles: [],
+    return buildAbortResult('skipped-no-api-key', cfg, {
       notes: ['ANTHROPIC_API_KEY secret is not configured; skipping bad-test scan.'],
-    };
+    });
   }
 
   const git = options.git ?? createGitClient(options.cwd);
@@ -786,21 +909,12 @@ async function runScan(options = {}) {
   if (!headSha) throw new Error('Unable to resolve HEAD commit.');
 
   const issue = await github.findTriageIssue();
-  const parsed = parseState(issue?.body ?? '');
-  const state = parsed.state;
-  const notes = parsed.malformed ? ['Existing state comment was malformed JSON; reset to clean schema v1 state.'] : [];
+  const guarded = checkScanGuards({ cfg, git, issue, headSha });
+  if (guarded.abort) return guarded.abort;
 
-  if (isLeaseActive(state.lease, cfg.runId, cfg.nowDate.getTime())) {
-    notes.push(`Active overlap lease held by run ${state.lease.runId} since ${state.lease.startedAt}; exiting cleanly.`);
-    return {
-      status: 'skipped-lease', dryRun: cfg.dryRun, repo: cfg.repo, headSha, model: cfg.model,
-      squealImportedSha: cfg.squealImportedSha, issueNumber: issue?.number ?? null, runAt: cfg.nowIso,
-      findings: [], scannedFiles: [], remainingFiles: state.pendingFiles, state, notes,
-    };
-  }
-
+  const state = guarded.state;
   const plan = resolveBatchPlan({ git, state, headSha, baseShaOverride: cfg.baseShaOverride });
-  notes.push(...plan.notes);
+  const notes = [...plan.notes];
   if (plan.pendingFiles.length === 0) {
     return handleEmptyBatch({ cfg, github, issue, headSha, plan, state, notes });
   }
@@ -810,23 +924,21 @@ async function runScan(options = {}) {
     (file) => ({ diff: git.fileDiff(plan.rangeStart, plan.targetSha, file), content: git.showFile(plan.targetSha, file) }),
     { maxFiles: cfg.maxFiles, maxBytes: cfg.maxBytes, maxLines: cfg.maxLines },
   );
-
-  let currentIssue = issue;
-  if (!cfg.dryRun) {
-    const leased = { ...state, pinnedTargetSha: plan.targetSha, pendingFiles: plan.pendingFiles, lease: { runId: cfg.runId, startedAt: cfg.nowIso } };
-    currentIssue = await persistIssueState(github, currentIssue, leased, null);
-  }
-
+  const currentIssue = await acquireLeaseIfNeeded({ cfg, github, issue, state, plan });
   const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, state, plan, selection });
   if (!parsedFindings.ok) {
     if (!cfg.dryRun && currentIssue) await persistIssueState(github, currentIssue, { ...state, lease: null }, null);
-    return {
-      status: 'error-malformed-output', dryRun: cfg.dryRun, repo: cfg.repo, headSha,
-      rangeStart: plan.rangeStart, targetSha: plan.targetSha, model: cfg.model,
-      squealImportedSha: cfg.squealImportedSha, issueNumber: currentIssue?.number ?? null, runAt: cfg.nowIso,
-      findings: [], scannedFiles: selection.batch.map((entry) => entry.file), remainingFiles: plan.pendingFiles,
-      state: { ...state, lease: null }, notes, error: parsedFindings.error,
-    };
+    return buildAbortResult('error-malformed-output', cfg, {
+      headSha,
+      rangeStart: plan.rangeStart,
+      targetSha: plan.targetSha,
+      issueNumber: currentIssue ? currentIssue.number : null,
+      scannedFiles: selection.batch.map((entry) => entry.file),
+      remainingFiles: plan.pendingFiles,
+      state: { ...state, lease: null },
+      notes,
+      error: parsedFindings.error,
+    });
   }
 
   return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, parsedFindings, notes });
@@ -837,7 +949,9 @@ async function main({ env = process.env, stdout = process.stdout } = {}) {
   const markdown = renderReport(result);
   stdout.write(markdown);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, markdown);
-  if (result.status === 'error-malformed-output') process.exitCode = 1;
+  if (result.status === 'error-malformed-output' || result.status === 'error-malformed-state') {
+    process.exitCode = 1;
+  }
   return result;
 }
 

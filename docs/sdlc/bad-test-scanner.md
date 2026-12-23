@@ -29,11 +29,11 @@ Pass `-f base_sha=<commit>` to scan a specific commit range without reading the 
 
 The detector maintains one open issue titled `Bad-test detector triage` (labeled `bad-test-scan`) with a JSON state comment on line 1 (`<!-- bad-test-scan-state: {...} -->`):
 
-- **Bounded batching and resume:** Each run scans at most `max_files` (default `15`) and `60 KiB` / `2500` lines of diffs and file content. Remaining paths stay in `pendingFiles` for `pinnedTargetSha`, and `lastProcessedSha` advances only when `pendingFiles` is empty.
-- **Overlap lease:** A non-dry-run records a lease (`runId`, `startedAt`). Another run that starts within 45 minutes exits cleanly without colliding.
+- **Bounded batching and resume:** Each run scans at most `max_files` (default `15`) and `60 KiB` / `2500` lines of diffs and file content. Remaining paths stay in `pendingFiles` alongside `pinnedBaseSha` and `pinnedTargetSha`, and `lastProcessedSha` advances only when `pendingFiles` is empty.
+- **Overlap lease and stale-head guard:** A non-dry-run records a lease (`runId`, `startedAt`). Another run that starts within 45 minutes exits cleanly without colliding. A rerun checked out at an older commit behind the saved cursor or pinned target exits cleanly without overwriting state.
 - **Ancestor fallback:** If `lastProcessedSha` is missing or no longer an ancestor of `HEAD`, the script falls back to `HEAD~25` (or the root commit) and logs a note.
 - **Early exit:** If zero test files changed and `pendingFiles` is empty, the script updates `lastRunAt` and `consecutiveEmptyRuns` without calling Anthropic. After 3 consecutive empty runs, it adds a quiet-corpus advisory note.
-- **Human triage preservation:** Existing checkboxes and human notes in the issue body are kept intact across updates. If appending a run section would approach GitHub's body size limit, the findings section is posted as a comment on the triage issue instead.
+- **Human triage preservation:** Before each issue update, the script re-reads the live issue body so human checkboxes and notes edited mid-run are preserved. If appending a run section would approach GitHub's body size limit, the findings section is posted as a comment on the triage issue before the cursor advances. If the saved state comment holds malformed JSON, the run exits with an error without overwriting the issue so an operator can repair the comment safely.
 
 ## Classification and remediation policy
 

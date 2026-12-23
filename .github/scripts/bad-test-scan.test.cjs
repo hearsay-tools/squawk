@@ -39,13 +39,15 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
   };
 }
 
-function makeGitHub(initialIssue = null) {
+function makeGitHub(initialIssue = null, { failComment = false } = {}) {
   let issue = initialIssue ? { ...initialIssue } : null;
   const writes = [];
   return {
     writes,
     currentIssue: () => issue,
+    mutateBody: (fn) => { if (issue) issue = { ...issue, body: fn(issue.body) }; },
     async findTriageIssue() { return issue ? { ...issue } : null; },
+    async getIssue(number) { return issue && issue.number === number ? { ...issue } : null; },
     async ensureLabel() { writes.push({ op: 'ensureLabel' }); },
     async createIssue(title, body, labels) {
       writes.push({ op: 'createIssue', title, body, labels });
@@ -58,6 +60,7 @@ function makeGitHub(initialIssue = null) {
     },
     async createIssueComment(number, body) {
       writes.push({ op: 'createIssueComment', number, body });
+      if (failComment) throw new Error('comment API 503');
     },
   };
 }
@@ -81,10 +84,7 @@ function makeAnthropicFetch(findingsOrRaw, { status = 200 } = {}) {
 
 test('parseState and serializeState roundtrip safely and escape comment closers', () => {
   const state = {
-    schemaVersion: 1,
-    rubricVersion: 1,
-    lastProcessedSha: SHA_A,
-    pinnedTargetSha: SHA_B,
+    schemaVersion: 1, rubricVersion: 1, lastProcessedSha: SHA_A, pinnedBaseSha: SHA_A, pinnedTargetSha: SHA_B,
     pendingFiles: ['packages/cezar/src/weird-->.test.ts'],
     lease: { runId: 'run-1', startedAt: '2026-12-23T02:17:00.000Z' },
     lastRunAt: '2026-12-23T02:17:00.000Z',
@@ -304,6 +304,78 @@ test('mergeIssueBody preserves human content and splits overflow sections cleanl
   const overflow = mergeIssueBody(huge, { lastProcessedSha: SHA_B }, '### Run overflow\nDetails');
   assert.equal(overflow.overflowSection, '### Run overflow\nDetails');
   assert.ok(!overflow.body.includes('### Run overflow'));
+});
+
+test('malformed saved cursor JSON halts without calling Anthropic or overwriting the triage issue', async () => {
+  const rawBody = '<!-- bad-test-scan-state: {corrupted -->\n\n- [ ] Keep this triage note\n';
+  const github = makeGitHub({ number: 8, body: rawBody });
+  const anthropic = makeAnthropicFetch([]);
+  const result = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-malformed-state',
+    git: makeGit({ changed: ['a.test.ts'] }), github, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(result.status, 'error-malformed-state');
+  assert.equal(anthropic.calls.length, 0);
+  assert.equal(github.writes.length, 0);
+  assert.equal(github.currentIssue().body, rawBody);
+});
+
+test('re-reads live issue body before writing so mid-run human edits survive, and posts overflow before advancing cursor', async () => {
+  const hugeBody = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(59_900)}\n`;
+  const github = makeGitHub({ number: 11, body: hugeBody });
+  const findings = [{ file: 'a.test.ts', testName: 't1', line: 3, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes mock.' }];
+  const fetchImpl = async () => {
+    github.mutateBody((b) => `${b}\n- [x] Human checked during Anthropic call\n`);
+    return { ok: true, status: 200, async json() { return { content: [{ type: 'text', text: JSON.stringify({ findings }) }] }; } };
+  };
+  const ok = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-fresh',
+    git: makeGit({ changed: ['a.test.ts'] }), github, fetchImpl,
+  });
+  assert.equal(ok.status, 'scanned');
+  assert.ok(github.currentIssue().body.includes('- [x] Human checked during Anthropic call'));
+  const ops = github.writes.map((w) => w.op);
+  assert.deepEqual(ops, ['updateIssue', 'createIssueComment', 'updateIssue']);
+
+  const failingGh = makeGitHub({ number: 12, body: hugeBody }, { failComment: true });
+  await assert.rejects(() => runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-fail-comment',
+    git: makeGit({ changed: ['a.test.ts'] }), github: failingGh,
+    fetchImpl: makeAnthropicFetch(findings).fetchImpl,
+  }), /comment API 503/);
+  const saved = parseState(failingGh.currentIssue().body).state;
+  assert.equal(saved.lastProcessedSha, SHA_A, 'cursor must not advance when overflow comment fails');
+  assert.equal(saved.lease, null, 'lease must be released after overflow comment failure');
+});
+
+test('stale rerun behind saved cursor skips without writes, and base_sha override range persists across resume', async () => {
+  const staleGh = makeGitHub({ number: 15, body: serializeState({ lastProcessedSha: SHA_B }) });
+  const staleFetch = makeAnthropicFetch([]);
+  const stale = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-stale',
+    git: makeGit({ head: SHA_A, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed: ['a.test.ts'] }),
+    github: staleGh, fetchImpl: staleFetch.fetchImpl,
+  });
+  assert.equal(stale.status, 'skipped-stale-head');
+  assert.equal(staleFetch.calls.length, 0);
+  assert.equal(staleGh.writes.length, 0);
+
+  const overrideGh = makeGitHub({ number: 16, body: serializeState({ lastProcessedSha: SHA_B }) });
+  const git = makeGit({
+    head: SHA_C, ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
+    changed: ['old1.test.ts', 'old2.test.ts'],
+  });
+  const part1 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 1, baseShaOverride: SHA_A,
+    runId: 'run-ov-1', git, github: overrideGh, fetchImpl: makeAnthropicFetch([]).fetchImpl,
+  });
+  assert.equal(part1.state.pinnedBaseSha, SHA_A);
+  const part2 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 1,
+    runId: 'run-ov-2', git, github: overrideGh, fetchImpl: makeAnthropicFetch([]).fetchImpl,
+  });
+  assert.equal(part2.rangeStart, SHA_A, 'resumed batch must reuse pinnedBaseSha from override');
+  assert.equal(part2.state.pinnedBaseSha, null);
 });
 
 test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-only guard, and no PR trigger', () => {
