@@ -409,7 +409,7 @@ async function main(argv, { github = createGhClient(), out = console.log, err = 
     if (options.json) {
       out(JSON.stringify(result));
     } else if (result.status === 'eligible') {
-      out(`Eligible for priority merge-queue jump: ${options.repo}#${result.pullNumber} at ${result.headSha} (repair issue #${result.repairIssue}, CI run ${result.runId}).`);
+      out(`Eligible for priority merge-queue jump: ${options.repo}#${result.pullNumber} at ${result.headSha} (repair issue ${options.repo}#${result.repairIssue}, CI run ${result.runId}).`);
     } else if (result.status === 'already-queued') {
       out(`Already queued: ${options.repo}#${result.pullNumber} (entry ${result.entry.id}, position ${result.entry.position}, jump=${result.entry.jump}).`);
     } else {

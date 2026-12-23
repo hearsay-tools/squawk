@@ -64,15 +64,22 @@ links the passing run, and closes as completed. The comment carries the marker
 record causes, and a passing run does not resolve a cause. A legacy report without the
 summary marker, or a summary labeled `do-not-close`, is never closed this way.
 
-Before closing those summaries, the workflow notifies open non-draft pull requests
+Before closing those summaries (and for summaries auto-closed by a repair PR's
+closing reference within the last 24 hours that do not yet carry
+`<!-- cez-main-ci-green:v1 -->`), the workflow notifies open non-draft pull requests
 targeting `main` whose latest `ci.yml` PR run (`pull_request` or `pull_request_target`)
-failed during the red window (started at or before the green main push run and no more
-than 6 hours before the earliest closing summary). Each notified PR receives at most one
-comment for that recovery commit, guarded by the durable marker
-`<!-- cez-main-ci-recovered:v1:<green-head-sha> -->`. The comment links the passing main
-run and commit, links the merged repair PR when discoverable from the green commit
-(falling back cleanly to the passing run and commit), and gives the branch-update
-commands:
+failed during the red window (attempt start `run_started_at`, falling back to
+`created_at`, at or before the green main push attempt's start and no more than 6 hours
+before the earliest closing summary) and shares a failed non-gate job family with the
+closing `main` failure run (shard numbers normalized, e.g. `Vitest shard 3/8` matches
+`Vitest shard 5/8`, while unrelated PR-only failures such as complexity or lint checks
+are skipped). Each notified PR receives at most one comment for that recovery commit,
+guarded by the durable marker `<!-- cez-main-ci-recovered:v1:<green-head-sha> -->`.
+Once notifications complete, `<!-- cez-main-ci-green:v1 -->` is recorded on each
+handled summary so auto-closed summaries are never re-processed. The comment links the
+passing main run and commit, links the merged repair PR when discoverable from the
+green commit (falling back cleanly to the passing run and commit), and gives the
+branch-update commands:
 
 ```sh
 gh api -X PUT repos/hearsay-tools/squawk/pulls/<n>/update-branch
@@ -80,12 +87,13 @@ gh api -X PUT repos/hearsay-tools/squawk/pulls/<n>/update-branch
 git fetch origin main && git rebase origin/main
 ```
 
-Because notifications run before closing the summaries, a transient failure on one PR
-leaves the summaries open for the next scheduled run to retry without duplicating
-comments already posted. Locked PRs and permanent per-PR HTTP refusals (403, 404, 410,
-422) are skipped without blocking closure. Pagination and writes stay bounded (at most
-100 open PRs fetched, 50 inspected, and 20 notified per run) so the job finishes well
-inside its 5-minute timeout.
+Because notifications run before closing the summaries, a transient failure (including
+HTTP 403/429 rate-limit responses) or hitting the per-run comment cap leaves the
+summaries open for the next scheduled run to notify remaining PRs without duplicating
+comments already posted. Locked PRs and permanent non-rate-limit per-PR HTTP refusals
+(403, 404, 410, 422) are skipped without blocking closure. Pagination and writes stay
+bounded (at most 100 open PRs fetched, 50 inspected, and 20 notified per run) so each
+job finishes well inside its 5-minute timeout.
 
 For each summary still open
 60 minutes or longer, it posts one comment that mentions the repository's admins

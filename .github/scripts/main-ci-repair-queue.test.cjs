@@ -106,13 +106,7 @@ test('parseRepairIssueRefs extracts repo-qualified, URL, and bare issue refs wit
 
 test('enqueues a verified main-CI repair PR with jump: true and expectedHeadOid', async () => {
   const fx = makeFixture();
-  const result = await enqueueMainCiRepair({
-    github: fx.github,
-    owner: OWNER,
-    repo: REPO,
-    pullNumber: 6001,
-    expectedHeadOid: HEAD,
-  });
+  const result = await enqueueMainCiRepair({ github: fx.github, owner: OWNER, repo: REPO, pullNumber: 6001, expectedHeadOid: HEAD });
   assert.equal(result.status, 'enqueued');
   assert.equal(result.repairIssue, 5900);
   assert.equal(result.runId, 7701);
@@ -120,23 +114,12 @@ test('enqueues a verified main-CI repair PR with jump: true and expectedHeadOid'
   assert.equal(result.entry.position, 1);
   assert.equal(fx.mutations.length, 1);
   assert.equal(fx.mutations[0].query, ENQUEUE_MUTATION);
-  assert.deepEqual(fx.mutations[0].variables, {
-    pullRequestId: 'PR_kwDOUKFzJM6repair1',
-    expectedHeadOid: HEAD,
-    jump: true,
-  });
+  assert.deepEqual(fx.mutations[0].variables, { pullRequestId: 'PR_kwDOUKFzJM6repair1', expectedHeadOid: HEAD, jump: true });
 });
 
 test('dry-run validates eligibility without calling enqueuePullRequest', async () => {
   const fx = makeFixture();
-  const result = await enqueueMainCiRepair({
-    github: fx.github,
-    owner: OWNER,
-    repo: REPO,
-    pullNumber: 6001,
-    expectedHeadOid: HEAD,
-    dryRun: true,
-  });
+  const result = await enqueueMainCiRepair({ github: fx.github, owner: OWNER, repo: REPO, pullNumber: 6001, expectedHeadOid: HEAD, dryRun: true });
   assert.equal(result.status, 'eligible');
   assert.equal(result.jump, true);
   assert.equal(fx.mutations.length, 0);

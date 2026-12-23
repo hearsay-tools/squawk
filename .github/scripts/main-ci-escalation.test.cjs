@@ -22,6 +22,7 @@ function fake({
   green,
   pulls = [],
   prRuns = {},
+  runJobs = {},
   commitPulls = [],
   failPatch = false,
   failPrComment = null,
@@ -40,12 +41,20 @@ function fake({
       return issues.filter((i) => i.state !== 'closed');
     },
     async request(route, args) {
+      if (route === 'GET /repos/{owner}/{repo}/issues') {
+        assert.equal(args.labels, 'main-ci-failure');
+        assert.equal(args.state, 'closed');
+        return { data: issues.filter((i) => i.state === 'closed') };
+      }
       if (route === 'GET /repos/{owner}/{repo}/pulls') {
         pullReads.push(args);
         return { data: pulls.filter((p) => p.state !== 'closed') };
       }
       if (route === 'GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls') {
         return { data: commitPulls };
+      }
+      if (route === 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs') {
+        return { data: { jobs: runJobs[args.run_id] ?? [] } };
       }
       if (route.includes('/actions/workflows/')) {
         runReads.push(args);
@@ -62,6 +71,7 @@ function fake({
       assert.match(route, /^POST .*comments$/);
       if (failPrComment) {
         const failure = failPrComment(args);
+        if (failure instanceof Error) throw failure;
         if (failure) throw Object.assign(new Error('comment failed'), { status: typeof failure === 'number' ? failure : 500 });
       }
       posted.push(args);
@@ -177,22 +187,30 @@ test('closing a green summary notifies eligible open red PRs once with repair li
     id, event, status: 'completed', conclusion, head_sha: sha, created_at: minutesAgo(createdMinutesAgo), html_url: `https://github.com/o/r/actions/runs/${id}`,
   });
   const pulls = [
-    pr(101, '1'.repeat(40)), // eligible red PR in window
+    pr(101, '1'.repeat(40)), // eligible red PR matching main failure family
     pr(102, '2'.repeat(40)), // green PR -> skip
     pr(103, '3'.repeat(40), { draft: true }), // draft PR -> skip
     pr(104, '4'.repeat(40)), // failed AFTER green started -> skip
     pr(105, '5'.repeat(40)), // stale PR failed 24h ago -> skip
     pr(106, '6'.repeat(40), { locked: true }), // locked PR -> skip
+    pr(107, '7'.repeat(40)), // unrelated PR failure (complexity only) -> skip
   ];
   const prRuns = {
     ['1'.repeat(40)]: [prRun(15, '1'.repeat(40), 'failure', 40)],
     ['2'.repeat(40)]: [prRun(16, '2'.repeat(40), 'success', 35)],
     ['4'.repeat(40)]: [prRun(25, '4'.repeat(40), 'failure', 5)],
     ['5'.repeat(40)]: [prRun(5, '5'.repeat(40), 'failure', 24 * 60)],
+    ['7'.repeat(40)]: [prRun(17, '7'.repeat(40), 'failure', 30)],
+  };
+  const runJobs = {
+    10: [{ name: 'Vitest shard 3/8', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
+    11: [{ name: 'Vitest shard 3/8', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
+    15: [{ name: 'Vitest shard 5/8', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
+    17: [{ name: 'Check function complexity', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
   };
   const commitPulls = [{ number: 99, merged_at: minutesAgo(11), merge_commit_sha: greenSha, base: { ref: 'main' }, html_url: 'https://github.com/o/r/pull/99' }];
   const issues = [summary(1, 10)];
-  const f = fake({ issues, green, pulls, prRuns, commitPulls });
+  const f = fake({ issues, green, pulls, prRuns, runJobs, commitPulls });
   const first = await run(f);
   assert.deepEqual(first.closed, [1]);
   assert.deepEqual(first.notified, [101]);
@@ -249,23 +267,37 @@ test('recovery notifications enforce the bounded cap and fall back when no repai
     [{ id: 10 + idx, event: 'pull_request', status: 'completed', conclusion: 'failure', head_sha: p.head.sha, created_at: minutesAgo(30), html_url: `https://github.com/o/r/actions/runs/${10 + idx}` }],
   ]));
   const f = fake({ issues: [summary(1, 10)], green, pulls, prRuns, commitPulls: [] });
-  const result = await run(f, { maxNotify: 2 });
-  assert.deepEqual(result.notified, [301, 302]);
-  assert.equal(f.posted.filter((p) => p.issue_number === 303).length, 0);
+  const batch1 = await run(f, { maxNotify: 2 });
+  assert.deepEqual(batch1.notified, [301, 302]);
+  assert.deepEqual(batch1.closed, [], 'summary stays open while eligible PRs remain beyond maxNotify');
   const body = f.posted.find((p) => p.issue_number === 301).body;
   assert.match(body, /Main CI on `main` is green again after \[run 20 attempt 1\]/);
   assert.ok(!body.includes('repaired by'), 'falls back cleanly without a repair PR link');
+  const batch2 = await run(f, { maxNotify: 2 });
+  assert.deepEqual(batch2.notified, [303]);
+  assert.deepEqual(batch2.closed, [1], 'summary closes once remaining PRs are notified');
 
   const fLocked = fake({
-    issues: [summary(1, 10)],
-    green,
-    pulls: pulls.slice(0, 2).map((p) => ({ ...p, comments: [] })),
-    prRuns,
+    issues: [summary(1, 10)], green, pulls: pulls.slice(0, 2).map((p) => ({ ...p, comments: [] })), prRuns,
     failPrComment: (args) => (args.issue_number === 301 ? 403 : false),
   });
   const after403 = await run(fLocked);
   assert.deepEqual(after403.closed, [1], 'permanent per-PR 403 does not block closing the summary');
   assert.deepEqual(after403.notified, [302]);
+
+  const fRateLimit = fake({
+    issues: [summary(1, 10)], green, pulls: pulls.slice(0, 1).map((p) => ({ ...p, comments: [] })), prRuns,
+    failPrComment: () => Object.assign(new Error('You have exceeded a secondary rate limit'), { status: 403, response: { headers: { 'retry-after': '60' } } }),
+  });
+  await assert.rejects(run(fRateLimit), /secondary rate limit/i);
+  assert.equal(fRateLimit.posted.length, 0);
+
+  // Auto-closed summary (Closed at merge by repair PR) and rerun run_started_at still trigger one notification.
+  const rerunGreen = { id: 10, run_attempt: 2, head_sha: '9'.repeat(40), created_at: minutesAgo(90), run_started_at: minutesAgo(10), html_url: 'https://github.com/o/r/actions/runs/10' };
+  const closedAtMerge = { ...summary(8, 10, 1), state: 'closed', closed_at: minutesAgo(15) };
+  const fClosed = fake({ issues: [closedAtMerge], green: rerunGreen, pulls: pulls.slice(0, 1).map((p) => ({ ...p, comments: [] })), prRuns });
+  assert.deepEqual((await run(fClosed)).notified, [301]);
+  assert.deepEqual((await run(fClosed)).notified, [], 'GREEN_MARKER prevents repeat notification on auto-closed summary');
 });
 
 test('the escalation workflow is scheduled, default-branch only and holds least-privilege permissions', () => {
