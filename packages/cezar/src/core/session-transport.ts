@@ -28,6 +28,28 @@ function normalizePrefix(prefix: string): string {
   return trimmed.length > 1 && trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed;
 }
 
+/** A loopback HTTP listener on a free port. `close` also ends open connections; call it once. */
+export async function listenOnLoopback(fetch: (request: Request) => Response | Promise<Response>): Promise<{ readonly origin: string; close(): Promise<void> }> {
+  const server = serve({ fetch, hostname: '127.0.0.1', port: 0 });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+  const address = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    close: () => new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      if ('closeAllConnections' in server) server.closeAllConnections();
+    }),
+  };
+}
+
 export async function startSessionTransport(): Promise<SessionTransport> {
   // Rebuild a fresh Hono router whenever mounts change so Hono's compiled matcher stays current.
   const mounts = new Map<string, Hono>();
@@ -40,18 +62,8 @@ export async function startSessionTransport(): Promise<SessionTransport> {
     app = next;
   };
   const dispatch = (request: Request): Response | Promise<Response> => app.fetch(request);
-  const server = serve({ fetch: dispatch, hostname: '127.0.0.1', port: 0 });
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once('listening', resolve);
-      server.once('error', reject);
-    });
-  } catch (error) {
-    server.close();
-    throw error;
-  }
-  const address = server.address() as AddressInfo;
-  const origin = `http://127.0.0.1:${address.port}`;
+  const listener = await listenOnLoopback(dispatch);
+  const { origin } = listener;
   let closed = false;
   return {
     origin,
@@ -77,10 +89,7 @@ export async function startSessionTransport(): Promise<SessionTransport> {
       closed = true;
       mounts.clear();
       rebuild();
-      return new Promise<void>((resolve, reject) => {
-        server.close(error => error ? reject(error) : resolve());
-        if ('closeAllConnections' in server) server.closeAllConnections();
-      });
+      return listener.close();
     },
   };
 }

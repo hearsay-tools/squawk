@@ -10,6 +10,7 @@ import { byOrderAndId, isPlaceEnabled, safeSchemaFailureReason, syncFunction } f
 import {
   NEW_TASK_OPTIONS_SEAM,
   newTaskOptionProviders,
+  registeredNewTaskOptions,
   type NewTaskOptionProject,
   type RegisteredNewTaskOptionEntry,
 } from './run-options.ts';
@@ -94,13 +95,14 @@ function projectView({ id, root, home }: NewTaskOptionProject): NewTaskOptionPro
   return Object.freeze({ id, root, home });
 }
 
+/** The options `providers` offer for one project. The plugin test kit passes one plugin's providers. */
 export async function listNewTaskOptions(
   project: NewTaskOptionProject,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  providers = registeredNewTaskOptions(),
 ): Promise<CockpitNewTaskOption[]> {
-  if (!newTaskOptionProviders.isSealed()) return [];
-  const entries = newTaskOptionProviders.values()
+  const entries = providers
     .filter(entry => isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName));
   const rows = await Promise.all(entries.map(entry => runPluginSeamAsync(NEW_TASK_OPTIONS_SEAM, entry.id, async () => {
     const raw = await withPluginTimeout(Promise.resolve(entry.describe(projectView(project), env)), timeoutMs);
@@ -128,9 +130,10 @@ export async function validateNewTaskOptions(
   options: Record<string, boolean> | undefined,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  providers = registeredNewTaskOptions(),
 ): Promise<{ error: string; status: 400 } | undefined> {
   const results = await Promise.all(Object.entries(options ?? {}).map(async ([id, value]) => {
-    const entry = newTaskOptionProviders.isSealed() && newTaskOptionProviders.get(id);
+    const entry = providers.find(provider => provider.id === id);
     if (!entry || !isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, id, entry.enabled, env, entry.pluginName)) return `Unknown task option: ${id}`;
     return runPluginSeamAsync<string | undefined>(NEW_TASK_OPTIONS_SEAM, id, async () => {
       const result = await withPluginTimeout(Promise.resolve(entry.validate?.(projectView(project), value, env)), timeoutMs);
