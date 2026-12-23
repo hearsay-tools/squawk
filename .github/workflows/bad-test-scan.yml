@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ''
+      target_sha:
+        description: Optional target commit SHA for dry-run calibration (dry_run must be true)
+        required: false
+        type: string
+        default: ''
   schedule:
     # Weekdays at 02:17 UTC (off the hour).
     - cron: '17 2 * * 1-5'
@@ -171,6 +176,7 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
           MAX_FILES: ${{ github.event_name == 'workflow_dispatch' && inputs.max_files || '15' }}
           BASE_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.base_sha || '' }}
+          TARGET_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.target_sha || '' }}
           SQUEAL_IMPORTED_SHA: ${{ steps['squeal-import'].outputs.imported_sha }}
         run: |
           set -euo pipefail

@@ -22,9 +22,13 @@ const DEFAULT_ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_FILES = 15;
 const MAX_FILES_LIMIT = 100;
-const DEFAULT_MAX_BYTES = 60 * 1024;
-const DEFAULT_MAX_LINES = 2500;
-const DEFAULT_MAX_SINGLE_FILE_BYTES = 20 * 1024;
+const DEFAULT_MAX_BYTES = 240 * 1024;
+const DEFAULT_MAX_LINES = 8000;
+const DEFAULT_MAX_SINGLE_FILE_BYTES = 48 * 1024;
+const DEFAULT_MAX_COMPANION_BYTES = 16 * 1024;
+const DEFAULT_MAX_COMPANION_LINES = 500;
+const TRUNCATION_SUFFIX = '\n[truncated to fit per-file budget]';
+const TRUNCATION_SUFFIX_BYTES = Buffer.byteLength(TRUNCATION_SUFFIX, 'utf8');
 const FALLBACK_COMMIT_DEPTH = 25;
 const LEASE_TTL_MS = 45 * 60 * 1000;
 const QUIET_RUN_THRESHOLD = 3;
@@ -61,6 +65,7 @@ const PROOF_CLASSES = new Set([
 ]);
 
 const TEST_PATH_RE = /\.(?:test|spec|e2e|testkit)\.[a-z0-9]+$/i;
+const COMPANION_STRIP_RE = /^(.*)\.(?:test|spec|e2e)(\.[a-z0-9]+)$/i;
 const IGNORED_TEST_EXT_RE = /\.(?:snap|png|jpe?g|webp|gif|svg|ico|pdf|gz|zip|map|lock)$/i;
 const IGNORED_PATH_PREFIX_RE = /(?:^|\/)(?:node_modules|dist)\//;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
@@ -92,6 +97,14 @@ function normalizeSha(value) {
 
 function normalizeCount(value) {
   return Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function normalizeOptionalCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function formatInt(value) {
+  return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 function normalizeLease(raw) {
@@ -154,20 +167,53 @@ function isTestPath(filePath) {
   return TEST_PATH_RE.test(normalized);
 }
 
+/** Derive candidate companion implementation path(s) for a test file path. */
+function deriveCompanionPaths(testPath) {
+  if (typeof testPath !== 'string' || !testPath) return [];
+  const normalized = testPath.replace(/\\/g, '/');
+  const match = COMPANION_STRIP_RE.exec(normalized);
+  if (!match) return [];
+  const [, stem, ext] = match;
+  const lowerExt = ext.toLowerCase();
+  const candidates = [`${stem}${ext}`];
+  if (lowerExt === '.tsx') candidates.push(`${stem}.ts`);
+  else if (lowerExt === '.jsx') candidates.push(`${stem}.js`);
+  return candidates;
+}
+
+function loadCompanion(git, sha, testPath) {
+  for (const candidate of deriveCompanionPaths(testPath)) {
+    const content = git.showFile(sha, candidate);
+    if (typeof content === 'string' && content.length > 0) {
+      return { path: candidate, content };
+    }
+  }
+  return null;
+}
+
 function clampMaxFiles(raw) {
   const parsed = Number.parseInt(String(raw ?? DEFAULT_MAX_FILES), 10);
   if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_MAX_FILES;
   return Math.min(parsed, MAX_FILES_LIMIT);
 }
 
-function truncateText(text, maxBytes) {
-  const source = String(text ?? '');
-  if (Buffer.byteLength(source, 'utf8') <= maxBytes) return { text: source, truncated: false };
+function sliceUtf8ToBytes(source, maxBytes) {
+  if (maxBytes <= 0) return '';
   let out = source.slice(0, maxBytes);
   while (Buffer.byteLength(out, 'utf8') > maxBytes && out.length > 0) {
     out = out.slice(0, Math.floor(out.length * 0.9));
   }
-  return { text: `${out}\n[truncated to fit per-file budget]`, truncated: true };
+  return out;
+}
+
+function truncateText(text, maxBytes) {
+  const source = String(text ?? '');
+  if (Buffer.byteLength(source, 'utf8') <= maxBytes) return { text: source, truncated: false };
+  if (maxBytes <= TRUNCATION_SUFFIX_BYTES) {
+    return { text: sliceUtf8ToBytes(source, maxBytes), truncated: true };
+  }
+  const out = sliceUtf8ToBytes(source, maxBytes - TRUNCATION_SUFFIX_BYTES);
+  return { text: `${out}${TRUNCATION_SUFFIX}`, truncated: true };
 }
 
 function truncateLines(text, maxLines) {
@@ -181,9 +227,16 @@ function truncateLines(text, maxLines) {
 }
 
 function boundText(text, maxBytes, maxLines) {
-  const byBytes = truncateText(text, maxBytes);
-  const byLines = truncateLines(byBytes.text, maxLines);
-  return { text: byLines.text, truncated: byBytes.truncated || byLines.truncated };
+  const byLines = truncateLines(text, maxLines);
+  if (Buffer.byteLength(byLines.text, 'utf8') <= maxBytes) return byLines;
+  if (maxLines <= 0 || maxBytes <= 0) return { text: '', truncated: true };
+  if (maxLines === 1) {
+    const firstLine = String(text ?? '').split('\n')[0] ?? '';
+    return { text: sliceUtf8ToBytes(firstLine, maxBytes), truncated: true };
+  }
+  const headLines = String(text ?? '').split('\n').slice(0, maxLines - 1).join('\n');
+  const byBytes = truncateText(headLines, maxBytes);
+  return { text: byBytes.text, truncated: true };
 }
 
 function countLines(text) {
@@ -198,7 +251,24 @@ function lineBudgetsFor(rawDiff, rawContent, maxLines) {
   return { diffLines, contentLines: maxLines - diffLines };
 }
 
-function prepareBatchEntry(file, loaded, { singleCap, maxLines }) {
+function prepareCompanion(rawCompanion, { maxBytes, maxLines, maxCompanionBytes, maxCompanionLines, testBytes, testLines }) {
+  if (!rawCompanion || typeof rawCompanion.path !== 'string' || !rawCompanion.path) return null;
+  if (typeof rawCompanion.content !== 'string' || rawCompanion.content.length === 0) return null;
+  const availBytes = Math.min(maxCompanionBytes, Math.max(0, maxBytes - testBytes));
+  const availLines = Math.min(maxCompanionLines, Math.max(0, maxLines - testLines));
+  if (availBytes <= 0 || availLines <= 0) return null;
+  const bounded = boundText(rawCompanion.content, availBytes, availLines);
+  if (!bounded.text) return null;
+  return {
+    path: rawCompanion.path,
+    content: bounded.text,
+    truncated: bounded.truncated,
+    bytes: Buffer.byteLength(bounded.text, 'utf8'),
+    lines: countLines(bounded.text),
+  };
+}
+
+function prepareBatchEntry(file, loaded, { singleCap, maxBytes, maxLines, maxCompanionBytes, maxCompanionLines }) {
   if (loaded.content === null) {
     return { skipped: { file, reason: loaded.diff === null ? 'unreadable diff and file content' : 'unreadable file content' } };
   }
@@ -209,16 +279,22 @@ function prepareBatchEntry(file, loaded, { singleCap, maxLines }) {
   const { diffLines, contentLines } = lineBudgetsFor(rawDiff, rawContent, maxLines);
   const diff = boundText(rawDiff, diffBudget, diffLines);
   const content = boundText(rawContent, contentBudget, contentLines);
-  const bytes = Buffer.byteLength(diff.text, 'utf8') + Buffer.byteLength(content.text, 'utf8');
-  const lines = countLines(diff.text) + countLines(content.text);
+  const testBytes = Buffer.byteLength(diff.text, 'utf8') + Buffer.byteLength(content.text, 'utf8');
+  const testLines = countLines(diff.text) + countLines(content.text);
+  const companion = prepareCompanion(loaded.companion, {
+    maxBytes, maxLines, maxCompanionBytes, maxCompanionLines, testBytes, testLines,
+  });
   return {
     entry: {
       file,
       diff: diff.text,
       content: content.text,
       truncated: diff.truncated || content.truncated,
-      bytes,
-      lines,
+      testBytes,
+      testLines,
+      companion,
+      bytes: testBytes + (companion ? companion.bytes : 0),
+      lines: testLines + (companion ? companion.lines : 0),
     },
   };
 }
@@ -232,6 +308,8 @@ function selectNextBatch(pendingFiles, readEntry, options = {}) {
   const maxBytes = options.maxBytes > 0 ? options.maxBytes : DEFAULT_MAX_BYTES;
   const maxLines = options.maxLines > 0 ? options.maxLines : DEFAULT_MAX_LINES;
   const singleCap = Math.min(options.maxSingleFileBytes > 0 ? options.maxSingleFileBytes : DEFAULT_MAX_SINGLE_FILE_BYTES, maxBytes);
+  const maxCompanionBytes = options.maxCompanionBytes > 0 ? options.maxCompanionBytes : DEFAULT_MAX_COMPANION_BYTES;
+  const maxCompanionLines = options.maxCompanionLines > 0 ? options.maxCompanionLines : DEFAULT_MAX_COMPANION_LINES;
   const batch = [];
   const skippedFiles = [];
   let totalBytes = 0;
@@ -240,7 +318,9 @@ function selectNextBatch(pendingFiles, readEntry, options = {}) {
 
   for (; index < pendingFiles.length && batch.length < maxFiles; index++) {
     const file = pendingFiles[index];
-    const prepared = prepareBatchEntry(file, readEntry(file) ?? {}, { singleCap, maxLines });
+    const prepared = prepareBatchEntry(file, readEntry(file) ?? {}, {
+      singleCap, maxBytes, maxLines, maxCompanionBytes, maxCompanionLines,
+    });
     if (prepared.skipped) {
       skippedFiles.push(prepared.skipped);
       continue;
@@ -290,18 +370,28 @@ function buildAnthropicRequest(batch, options = {}) {
     `8. ${BAD_TEST_CLASSES[7]}: order-dependent or leaks global/module/env/filesystem state.`,
     'Prioritize repair before delete whenever a test protects or intended to protect a real behavioral guard.',
     'Use action "delete-candidate" only for pure duplicates or dead tests with no lost behavioral guard.',
+    'When a COMPANION_SOURCE (<path>) section is present for a test file, it contains the production file under test at the target commit; use it to spot tautological-helper-echo, mock-echo, vanished-copy-dead-filter, and brittle-implementation-pin candidates.',
     'Return ONLY one strict JSON object matching this schema with no surrounding prose:',
     '{"findings":[{"file":"<exact path from batch>","testName":"<test name or symbol>","line":12,"badTestClass":"<one of the 8 classes>","action":"repair|tighten|delete-candidate|investigate","confidence":"high|medium|low","summary":"<one factual sentence>","evidence":"<short signal>","suggestedProof":true}]}',
     'If no candidate meets the rubric, return {"findings":[]}.',
   ].join('\n');
 
-  const sections = batch.map((entry) => [
-    `FILE: ${scrubDelimiter(entry.file, boundary)}`,
-    'DIFF:',
-    scrubDelimiter(entry.diff || '(no diff available)', boundary),
-    'CURRENT_CONTENT:',
-    scrubDelimiter(entry.content || '(empty)', boundary),
-  ].join('\n'));
+  const sections = batch.map((entry) => {
+    const parts = [
+      `FILE: ${scrubDelimiter(entry.file, boundary)}`,
+      'DIFF:',
+      scrubDelimiter(entry.diff || '(no diff available)', boundary),
+      'CURRENT_CONTENT:',
+      scrubDelimiter(entry.content || '(empty)', boundary),
+    ];
+    if (entry.companion && entry.companion.path && entry.companion.content) {
+      parts.push(
+        `COMPANION_SOURCE (${scrubDelimiter(entry.companion.path, boundary)}):`,
+        scrubDelimiter(entry.companion.content, boundary),
+      );
+    }
+    return parts.join('\n');
+  });
 
   const user = [
     `Inspect the ${batch.length} changed test file(s) below and return strict JSON only.`,
@@ -377,8 +467,37 @@ function normalizeFinding(item, allowedSet, proofContext) {
   };
 }
 
+function extractResponseUsage(rawUsage) {
+  if (!rawUsage || typeof rawUsage !== 'object') return null;
+  const cacheRead = normalizeOptionalCount(rawUsage.cache_read_input_tokens);
+  return {
+    input_tokens: normalizeOptionalCount(rawUsage.input_tokens),
+    output_tokens: normalizeOptionalCount(rawUsage.output_tokens),
+    ...(cacheRead !== null ? { cache_read_input_tokens: cacheRead } : {}),
+  };
+}
+
+/** Extract usage, stop_reason, thinking block count, and wall-clock duration from an Anthropic response. */
+function extractResponseMetadata(rawResponse, durationMs = null) {
+  const isObj = rawResponse && typeof rawResponse === 'object';
+  const content = isObj && Array.isArray(rawResponse.content) ? rawResponse.content : [];
+  const thinkingBlocks = content.filter((block) => block && block.type === 'thinking').length;
+  const stopReason = isObj && typeof rawResponse.stop_reason === 'string' && rawResponse.stop_reason.trim()
+    ? rawResponse.stop_reason.trim()
+    : null;
+  return {
+    usage: isObj ? extractResponseUsage(rawResponse.usage) : null,
+    stop_reason: stopReason,
+    thinkingBlocks,
+    durationMs: Number.isFinite(durationMs) && durationMs >= 0 ? Math.round(durationMs) : null,
+  };
+}
+
 /** Parse and validate strict JSON findings returned by the Anthropic Messages API. */
 function parseFindings(rawResponse, options = {}) {
+  if (rawResponse && typeof rawResponse === 'object' && rawResponse.stop_reason === 'max_tokens') {
+    return { ok: false, findings: [], dropped: 0, error: 'Anthropic response truncated at max_tokens' };
+  }
   const text = extractResponseText(rawResponse);
   if (text === null) return { ok: false, findings: [], dropped: 0, error: 'Anthropic response contained no text content.' };
   let parsed;
@@ -455,6 +574,40 @@ function renderRunSection(result) {
   return lines.join('\n');
 }
 
+function formatAnthropicCallStats(result) {
+  const meta = result.anthropic;
+  if (!meta) return null;
+  const parts = [];
+  if (result.model) parts.push(`\`${result.model}\``);
+  if (meta.usage) {
+    const inTok = meta.usage.input_tokens !== null ? formatInt(meta.usage.input_tokens) : '?';
+    const outTok = meta.usage.output_tokens !== null ? formatInt(meta.usage.output_tokens) : '?';
+    const cachePart = meta.usage.cache_read_input_tokens != null
+      ? ` (${formatInt(meta.usage.cache_read_input_tokens)} cache read)`
+      : '';
+    parts.push(`${inTok} in${cachePart} / ${outTok} out`);
+  }
+  if (meta.stop_reason) parts.push(`stop: ${meta.stop_reason}`);
+  if (Number.isInteger(meta.thinkingBlocks)) parts.push(`thinking: ${meta.thinkingBlocks}`);
+  if (meta.durationMs !== null && meta.durationMs !== undefined) {
+    parts.push(`${(meta.durationMs / 1000).toFixed(1)}s`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+function renderScannedFilesList(scannedEntries) {
+  if (!Array.isArray(scannedEntries) || scannedEntries.length === 0) return [];
+  const lines = ['', '### Scanned files', ''];
+  for (const item of scannedEntries) {
+    const status = item.truncated ? 'truncated' : 'full';
+    const companion = item.companionPath
+      ? ` + companion: \`${sanitizeCell(item.companionPath)}\`${item.companionTruncated ? ' (truncated)' : ''}`
+      : '';
+    lines.push(`- \`${sanitizeCell(item.file)}\` (${formatInt(item.bytes)} bytes, ${formatInt(item.lines)} lines, ${status}${companion})`);
+  }
+  return lines;
+}
+
 /** Render a concise Markdown summary for GITHUB_STEP_SUMMARY and stdout. */
 function renderReport(result) {
   const lines = ['## Bad-test detector (report-only)', ''];
@@ -467,6 +620,8 @@ function renderReport(result) {
   if (Array.isArray(result.scannedFiles)) {
     lines.push(`- **Batch:** ${result.scannedFiles.length} file(s) scanned, ${(result.remainingFiles ?? []).length} remaining`);
   }
+  const callStats = formatAnthropicCallStats(result);
+  if (callStats) lines.push(`- **Anthropic call:** ${callStats}`);
   lines.push(
     result.squealImportedSha
       ? `- **Squeal import:** \`refs/squeal/${shortSha(result.squealImportedSha)}\``
@@ -475,6 +630,7 @@ function renderReport(result) {
   if (result.issueNumber) lines.push(`- **Triage issue:** ${result.repo}#${result.issueNumber}`);
   for (const note of result.notes ?? []) lines.push(`- **Note:** ${note}`);
   if (result.error) lines.push('', `> [!WARNING]\n> ${result.error}`);
+  lines.push(...renderScannedFilesList(result.scannedEntries));
   if (Array.isArray(result.findings) && result.status === 'scanned') {
     lines.push('', ...renderFindingsTable(result.findings));
   }
@@ -537,6 +693,11 @@ function createGitClient(cwd = process.cwd()) {
   return {
     revParse(ref) {
       try { return exec(['rev-parse', '--verify', '--end-of-options', ref]).trim(); } catch { return null; }
+    },
+    resolveCommit(ref) {
+      const value = trimmed(ref);
+      if (!value || value.startsWith('-')) return null;
+      return normalizeSha(this.revParse(`${value}^{commit}`));
     },
     isAncestor(ancestor, descendant) {
       try {
@@ -668,10 +829,36 @@ function sortedTestFiles(git, fromSha, toSha) {
   return [...new Set(git.changedFiles(fromSha, toSha).filter(isTestPath))].sort();
 }
 
+function resolveCommit(git, ref) {
+  const value = trimmed(ref);
+  if (!value || value.startsWith('-')) return null;
+  if (typeof git.resolveCommit === 'function') {
+    return normalizeSha(git.resolveCommit(value));
+  }
+  return normalizeSha(git.revParse(`${value}^{commit}`));
+}
+
+function resolveTargetOverridePlan({ git, targetSha, baseShaOverride }) {
+  const notes = [];
+  if (baseShaOverride) {
+    const resolvedBase = resolveCommit(git, baseShaOverride);
+    if (resolvedBase && git.isAncestor(resolvedBase, targetSha)) {
+      notes.push(`Using dry-run target_sha override \`${shortSha(targetSha)}\` with base_sha \`${shortSha(resolvedBase)}\`.`);
+      return { rangeStart: resolvedBase, targetSha, pendingFiles: sortedTestFiles(git, resolvedBase, targetSha), resumeAfterPath: null, resumed: false, notes };
+    }
+    const fallback = git.fallbackBase(targetSha);
+    notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of target \`${shortSha(targetSha)}\`; fell back to \`${shortSha(fallback)}\`.`);
+    return { rangeStart: fallback, targetSha, pendingFiles: sortedTestFiles(git, fallback, targetSha), resumeAfterPath: null, resumed: false, notes };
+  }
+  const fallback = git.fallbackBase(targetSha);
+  notes.push(`Using dry-run target_sha override \`${shortSha(targetSha)}\` with fallback window from \`${shortSha(fallback)}\`.`);
+  return { rangeStart: fallback, targetSha, pendingFiles: sortedTestFiles(git, fallback, targetSha), resumeAfterPath: null, resumed: false, notes };
+}
+
 function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
   const notes = [];
   if (baseShaOverride) {
-    const resolved = git.revParse(`${baseShaOverride}^{commit}`);
+    const resolved = resolveCommit(git, baseShaOverride);
     if (resolved && git.isAncestor(resolved, headSha)) {
       notes.push(`Using manual base_sha override \`${shortSha(resolved)}\`.`);
       return { rangeStart: resolved, targetSha: headSha, pendingFiles: sortedTestFiles(git, resolved, headSha), resumeAfterPath: null, resumed: false, notes };
@@ -682,7 +869,7 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
   }
 
   if (state.pinnedTargetSha) {
-    const pinnedValid = git.revParse(`${state.pinnedTargetSha}^{commit}`) && git.isAncestor(state.pinnedTargetSha, headSha);
+    const pinnedValid = resolveCommit(git, state.pinnedTargetSha) && git.isAncestor(state.pinnedTargetSha, headSha);
     if (pinnedValid) {
       const start = resolveResumeBase(git, state);
       const allFiles = sortedTestFiles(git, start, state.pinnedTargetSha);
@@ -779,6 +966,7 @@ function resolveScanConfig(options) {
     env,
     nowDate,
     nowIso: nowDate.toISOString(),
+    nowMs: options.nowMs ?? (() => Date.now()),
     repo: pick(options.repo, env.REPOSITORY, ''),
     dryRun: typeof dryRunRaw === 'boolean' ? dryRunRaw : String(dryRunRaw) === 'true',
     apiKey: trimmed(pick(options.apiKey, env.ANTHROPIC_API_KEY, '')),
@@ -786,10 +974,14 @@ function resolveScanConfig(options) {
     apiUrl: pick(options.apiUrl, env.ANTHROPIC_API_URL, DEFAULT_ANTHROPIC_URL),
     runId: String(pick(options.runId, env.GITHUB_RUN_ID, `local-${nowDate.getTime()}`)),
     baseShaOverride: trimmed(pick(options.baseShaOverride, env.BASE_SHA_OVERRIDE, '')),
+    targetShaOverride: trimmed(pick(options.targetShaOverride, env.TARGET_SHA_OVERRIDE, '')),
     squealImportedSha: normalizeSha(pick(options.squealImportedSha, env.SQUEAL_IMPORTED_SHA, '')),
     maxFiles: clampMaxFiles(pick(options.maxFiles, env.MAX_FILES, DEFAULT_MAX_FILES)),
     maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
     maxLines: options.maxLines ?? DEFAULT_MAX_LINES,
+    maxSingleFileBytes: options.maxSingleFileBytes ?? DEFAULT_MAX_SINGLE_FILE_BYTES,
+    maxCompanionBytes: options.maxCompanionBytes ?? DEFAULT_MAX_COMPANION_BYTES,
+    maxCompanionLines: options.maxCompanionLines ?? DEFAULT_MAX_COMPANION_LINES,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     boundary: options.boundary,
     batchId: options.batchId,
@@ -854,15 +1046,32 @@ async function releaseLeaseIfOwned(github, currentIssue, releasedPlanState, runI
   return true;
 }
 
+function summarizeBatchEntries(batch) {
+  return batch.map((entry) => ({
+    file: entry.file,
+    bytes: entry.bytes,
+    lines: entry.lines,
+    truncated: entry.truncated,
+    companionPath: entry.companion ? entry.companion.path : null,
+    companionTruncated: entry.companion ? entry.companion.truncated : false,
+    companionBytes: entry.companion ? entry.companion.bytes : 0,
+    companionLines: entry.companion ? entry.companion.lines : 0,
+  }));
+}
+
 async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection }) {
   const payload = buildAnthropicRequest(selection.batch, { model: cfg.model, boundary: cfg.boundary });
+  const startMs = cfg.nowMs();
   try {
     const rawResponse = await callAnthropic({ apiKey: cfg.apiKey, apiUrl: cfg.apiUrl, payload, fetchImpl: cfg.fetchImpl });
-    return parseFindings(rawResponse, {
+    const durationMs = Math.max(0, cfg.nowMs() - startMs);
+    const anthropic = extractResponseMetadata(rawResponse, durationMs);
+    const parsed = parseFindings(rawResponse, {
       allowedFiles: selection.batch.map((entry) => entry.file),
       squealImportedSha: cfg.squealImportedSha,
       proofBaseSha: plan.rangeStart,
     });
+    return { ...parsed, anthropic };
   } catch (error) {
     if (!cfg.dryRun && currentIssue) {
       await releaseLeaseIfOwned(github, currentIssue, releasedPlanState, cfg.runId).catch(() => {});
@@ -906,7 +1115,9 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     runAt: cfg.nowIso,
     findings: parsedFindings.findings,
     scannedFiles: selection.batch.map((entry) => entry.file),
+    scannedEntries: summarizeBatchEntries(selection.batch),
     remainingFiles: selection.remainingFiles,
+    anthropic: parsedFindings.anthropic ?? null,
     state: nextState,
     notes,
   };
@@ -997,9 +1208,34 @@ async function acquireLeaseIfNeeded({ cfg, github, issue, leased }) {
   return persistIssueState(github, issue, leased, null);
 }
 
+async function loadScanContext({ cfg, git, options, headSha }) {
+  if (cfg.targetShaOverride) {
+    const resolvedTarget = resolveCommit(git, cfg.targetShaOverride);
+    if (!resolvedTarget) {
+      throw new Error(`Invalid or unknown target_sha override: ${cfg.targetShaOverride}`);
+    }
+    return {
+      github: null,
+      issue: null,
+      state: defaultState(),
+      plan: resolveTargetOverridePlan({ git, targetSha: resolvedTarget, baseShaOverride: cfg.baseShaOverride }),
+    };
+  }
+  const github = options.github ?? createGitHubClient({ token: cfg.env.GH_TOKEN ?? '', repo: cfg.repo, fetchImpl: cfg.fetchImpl });
+  const issue = await github.findTriageIssue();
+  const guarded = checkScanGuards({ cfg, git, issue, headSha });
+  if (guarded.abort) return { abort: guarded.abort };
+  const state = guarded.state;
+  const plan = resolveBatchPlan({ git, state, headSha, baseShaOverride: cfg.baseShaOverride });
+  return { github, issue, state, plan };
+}
+
 /** Run one bounded scan cycle with injectable git, github, and fetch dependencies. */
 async function runScan(options = {}) {
   const cfg = resolveScanConfig(options);
+  if (cfg.targetShaOverride && !cfg.dryRun) {
+    throw new Error('target_sha override is only allowed when dry_run is true');
+  }
   if (!cfg.apiKey) {
     return buildAbortResult('skipped-no-api-key', cfg, {
       notes: ['ANTHROPIC_API_KEY secret is not configured; skipping bad-test scan.'],
@@ -1007,16 +1243,12 @@ async function runScan(options = {}) {
   }
 
   const git = options.git ?? createGitClient(options.cwd);
-  const github = options.github ?? createGitHubClient({ token: cfg.env.GH_TOKEN ?? '', repo: cfg.repo, fetchImpl: cfg.fetchImpl });
   const headSha = git.revParse('HEAD');
   if (!headSha) throw new Error('Unable to resolve HEAD commit.');
 
-  const issue = await github.findTriageIssue();
-  const guarded = checkScanGuards({ cfg, git, issue, headSha });
-  if (guarded.abort) return guarded.abort;
-
-  const state = guarded.state;
-  const plan = resolveBatchPlan({ git, state, headSha, baseShaOverride: cfg.baseShaOverride });
+  const ctx = await loadScanContext({ cfg, git, options, headSha });
+  if (ctx.abort) return ctx.abort;
+  const { github, issue, state, plan } = ctx;
   const notes = [...plan.notes];
   if (plan.pendingFiles.length === 0) {
     return handleEmptyBatch({ cfg, github, issue, headSha, plan, state, notes });
@@ -1024,8 +1256,20 @@ async function runScan(options = {}) {
 
   const selection = selectNextBatch(
     plan.pendingFiles,
-    (file) => ({ diff: git.fileDiff(plan.rangeStart, plan.targetSha, file), content: git.showFile(plan.targetSha, file) }),
-    { maxFiles: cfg.maxFiles, maxBytes: cfg.maxBytes, maxLines: cfg.maxLines },
+    (file) => {
+      const content = git.showFile(plan.targetSha, file);
+      const diff = git.fileDiff(plan.rangeStart, plan.targetSha, file);
+      const companion = content === null ? null : loadCompanion(git, plan.targetSha, file);
+      return { diff, content, companion };
+    },
+    {
+      maxFiles: cfg.maxFiles,
+      maxBytes: cfg.maxBytes,
+      maxLines: cfg.maxLines,
+      maxSingleFileBytes: cfg.maxSingleFileBytes,
+      maxCompanionBytes: cfg.maxCompanionBytes,
+      maxCompanionLines: cfg.maxCompanionLines,
+    },
   );
   for (const skipped of selection.skippedFiles) {
     notes.push(`Skipped unreadable test file \`${skipped.file}\` (${skipped.reason}); omitted from scan batch.`);
@@ -1034,7 +1278,7 @@ async function runScan(options = {}) {
   if (selection.batch.length === 0) {
     return finalizeBatchResult({
       cfg, github, currentIssue: issue, headSha, plan, selection, state, releasedPlanState, batchId,
-      parsedFindings: { ok: true, findings: [], dropped: 0, error: null }, notes,
+      parsedFindings: { ok: true, findings: [], dropped: 0, error: null, anthropic: null }, notes,
     });
   }
 
@@ -1049,7 +1293,9 @@ async function runScan(options = {}) {
       targetSha: plan.targetSha,
       issueNumber: currentIssue ? currentIssue.number : null,
       scannedFiles: selection.batch.map((entry) => entry.file),
+      scannedEntries: summarizeBatchEntries(selection.batch),
       remainingFiles: plan.pendingFiles,
+      anthropic: parsedFindings.anthropic ?? null,
       state: releasedPlanState,
       notes,
       error: parsedFindings.error,
@@ -1083,6 +1329,11 @@ module.exports = {
   ISSUE_TITLE,
   ISSUE_LABEL,
   DEFAULT_MODEL,
+  DEFAULT_MAX_BYTES,
+  DEFAULT_MAX_LINES,
+  DEFAULT_MAX_SINGLE_FILE_BYTES,
+  DEFAULT_MAX_COMPANION_BYTES,
+  DEFAULT_MAX_COMPANION_LINES,
   LEASE_TTL_MS,
   BAD_TEST_CLASSES,
   RECOMMENDED_ACTIONS,
@@ -1090,8 +1341,10 @@ module.exports = {
   parseState,
   serializeState,
   isTestPath,
+  deriveCompanionPaths,
   selectNextBatch,
   buildAnthropicRequest,
+  extractResponseMetadata,
   parseFindings,
   renderReport,
   mergeIssueBody,
