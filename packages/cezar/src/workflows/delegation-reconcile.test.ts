@@ -222,9 +222,9 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     expect(store.eventLog.readEvents(a.parentId).some(e => e.type === 'conversation-message')).toBe(false);
     if (outcome === 'dispose') manager.dispose();
     if (outcome === 'failure') {
-      const rejected = expect(recovery).rejects.toThrow('facts failed');
+      recovery.catch(() => {});
       reject(new Error('facts failed'));
-      await rejected;
+      await expect(recovery).rejects.toThrow('facts failed');
       // A retry must enter recovery, rather than finding a stranded in-flight scope.
       await manager.recover(a.parentId);
     } else { release(); await recovery; }
@@ -260,7 +260,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     });
     const settlement = vi.spyOn(manager, 'settleOrphanedWorkerExecution');
     const recovery = manager.recover();
-    const rejection = outcome === 'failure' ? expect(recovery).rejects.toThrow('selected facts failed') : undefined;
+    if (outcome === 'failure') recovery.catch(() => {});
     await ready;
     manager.reconcileWorkerWaits(); await vi.advanceTimersByTimeAsync(QUEUE_WATCHDOG_MS);
     const rescues = tracked.mock.calls.filter(([label]) => label === 'rescueStalledQueue');
@@ -274,7 +274,9 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
       vi.spyOn(store.claims, 'writeRefusal').mockImplementation(id => id === a.workerId ? 'RUN_IN_USE_ELSEWHERE' : refusal(id));
     }
     if (outcome === 'completed') expect(store.taskExecutions.commitTaskExecutionComplete(a.workerId, generation)).toBe(true);
-    release(); if (rejection) await rejection; else await recovery;
+    release();
+    if (outcome === 'failure') await expect(recovery).rejects.toThrow('selected facts failed');
+    else await recovery;
     expect(settlement).not.toHaveBeenCalled();
     expect(store.taskExecutions.readTaskExecution(a.workerId)?.phase).toBe(outcome === 'completed' ? 'complete' : 'starting');
     expect(store.eventLog.readEvents(a.workerId).some(e => e.type === 'lifecycle' && /execution was finalized/.test(String(e.message)))).toBe(false);

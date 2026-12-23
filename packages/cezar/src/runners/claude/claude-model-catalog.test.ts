@@ -218,9 +218,10 @@ describe('discoverClaudeModels', () => {
     try {
       const fake = fakeChild();
       const promise = discoverClaudeModels({ cwd: '/repo', timeoutMs: 20, spawn: () => fake.child });
-      const settled = expect(promise).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(20);
-      await settled;
+      await Promise.all([
+        expect(promise).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(20),
+      ]);
 
       await vi.advanceTimersByTimeAsync(TERM_GRACE_MS);
       expect(fake.killed).toEqual(['SIGTERM']);
@@ -241,9 +242,10 @@ describe('discoverClaudeModels', () => {
     try {
       const fake = fakeChild();
       const promise = discoverClaudeModels({ cwd: '/repo', timeoutMs: 20, spawn: () => fake.child });
-      const settled = expect(promise).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(20);
-      await settled;
+      await Promise.all([
+        expect(promise).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(20),
+      ]);
 
       await vi.advanceTimersByTimeAsync(TERM_GRACE_MS);
       expect(fake.killed).toEqual(['SIGTERM']);

@@ -26,6 +26,7 @@ import { staleRunnerFolderEscapes } from './runner-folder-escape.ts';
 import { staleFeatureFolderEscapes } from './feature-folder-escape.ts';
 import { staleClockDates } from './test-unpinned-clock-date.ts';
 import { staleWebTestGlobalFetches } from './web-test-global-fetch.ts';
+import { formatVanishedCopyAbsenceAdvisory, scanVanishedCopyAbsence } from './vanished-copy-absence.ts';
 import { repoRoot } from './source-rule.ts';
 
 /**
@@ -218,10 +219,20 @@ async function lintProblems(withOxlint: boolean): Promise<string[]> {
   return [...waits, ...oxlint, ...repositoryProblems(withOxlint)];
 }
 
+/** Advisory repository notes (printed by `npm run lint`, never fail the exit code). */
+export function repositoryAdvisories(root = repoRoot): string[] {
+  return formatVanishedCopyAbsenceAdvisory(scanVanishedCopyAbsence(root));
+}
+
 if (import.meta.main) {
   const repositoryOnly = process.argv.includes('--repository-only');
   const problems = await (repositoryOnly ? lintWithoutOxlint() : lint()).catch((error: unknown) => [`lint failed: ${error instanceof Error ? error.message : String(error)}`]);
   for (const problem of problems) console.error(problem);
+  try {
+    for (const line of repositoryAdvisories()) console.log(line);
+  } catch (error) {
+    console.error(`note: vanished-copy-absence advisory skipped: ${error instanceof Error ? error.message : String(error)}`);
+  }
   if (problems.length > 0) {
     console.error(`\n${problems.length} lint problem(s). Rules: packages/cezar/src/lint/plugin.ts and packages/cezar/src/lint/run.ts`);
     process.exitCode = 1;

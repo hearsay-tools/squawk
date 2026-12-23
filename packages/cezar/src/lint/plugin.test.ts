@@ -455,6 +455,38 @@ describe('lint fails closed', () => {
     expect(await oxlintProblems(root, ['packages'])).toEqual([expect.stringContaining('eslint(no-debugger)')]);
   });
 
+  it('runs the configured vitest built-in rules', { timeout: OXLINT_TIMEOUT_MS }, async () => {
+    const vitestConfig = {
+      ...cezOnly,
+      plugins: ['vitest'],
+      rules: {
+        ...cezOnly.rules,
+        'vitest/no-disabled-tests': 'error',
+        'vitest/no-focused-tests': 'error',
+        'vitest/require-awaited-expect-poll': 'error',
+        'vitest/valid-expect': ['error', { maxArgs: 2 }],
+      },
+    };
+    const root = seeded({
+      'packages/cezar/src/core/bad.test.ts': [
+        "import { expect, it } from 'vitest';",
+        "it.only('focused', () => { expect(1).toBe(1); });",
+        "it.skip('disabled', () => { expect(1).toBe(1); });",
+        "it('unawaited', async () => {",
+        '  expect.poll(() => 1).toBe(1);',
+        '  expect(Promise.resolve(1)).resolves.toBe(1);',
+        '});',
+      ].join('\n'),
+    }, vitestConfig);
+    const result = await oxlintProblems(root, ['packages']);
+    expect(result).toEqual(expect.arrayContaining([
+      expect.stringContaining('vitest(no-focused-tests)'),
+      expect.stringContaining('vitest(no-disabled-tests)'),
+      expect.stringContaining('vitest(require-awaited-expect-poll)'),
+      expect.stringContaining('vitest(valid-expect)'),
+    ]));
+  });
+
   it('when a built-in plugin is missing', { timeout: OXLINT_TIMEOUT_MS }, async () => {
     const root = seeded({ 'packages/cezar/src/core/a.ts': 'export const a = 1;\n' }, { ...cezOnly, rules: { ...cezOnly.rules, 'unicorn/no-new-array': 'error' } });
     expect(await oxlintProblems(root, ['packages'])).toEqual([
