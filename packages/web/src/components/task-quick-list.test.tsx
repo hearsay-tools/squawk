@@ -44,7 +44,7 @@ function healthClient(filters: CockpitTaskFilterItem[] = AUTO_FILTERS) {
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
-const notifyMark = { id: 'notify', text: 'Notifying the task webhook', icon: 'send', sidebarMark: true, sidebarOnly: true }
+const watchMark = { id: 'watch', text: 'Watched task', icon: 'send', sidebarMark: true, sidebarOnly: true }
 
 /** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, hearsay-tools/squawk#5460). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
@@ -52,7 +52,7 @@ function auto(over: Partial<RunRecord> = {}): RunSummary {
     ...run(over),
     automationId: 'auto-1',
     cockpitFilters: ['automations'],
-    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }, ...(over.pluginOptions?.webhooks ? [notifyMark] : [])],
+    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }, ...(over.pluginOptions?.watch ? [watchMark] : [])],
   }
 }
 
@@ -71,7 +71,7 @@ function run(over: Partial<RunRecord> = {}): RunSummary {
     steps: [],
     ...over,
   })
-  return over.pluginOptions?.webhooks ? { ...summary, cockpitRowLabels: [notifyMark] } : summary
+  return over.pluginOptions?.watch ? { ...summary, cockpitRowLabels: [watchMark] } : summary
 }
 
 /** Where the router currently is — the whole-row click vs nested-control assertions read this. */
@@ -936,10 +936,10 @@ describe('TaskQuickList', () => {
       expect(mark.querySelector('svg')).not.toBeNull()
     })
 
-    it('puts the zap first on the meta line, before the webhook glyph', () => {
-      renderList({ runs: [auto({ id: 'both', status: RUN_STATUS.done, pluginOptions: { webhooks: true } })] })
+    it('puts the zap first on the meta line, before the mark of another plugin', () => {
+      renderList({ runs: [auto({ id: 'both', status: RUN_STATUS.done, pluginOptions: { watch: true } })] })
       const marks = [...(row('both') as HTMLElement).querySelectorAll('[data-slot="task-row-meta"] [role="img"]')].map((mark) => mark.getAttribute('data-slot'))
-      expect(marks).toEqual(['task-row-automation', 'task-row-notify'])
+      expect(marks).toEqual(['task-row-automation', 'task-row-watch'])
     })
 
     describe('a focused row the filter hides', () => {
@@ -1484,15 +1484,15 @@ it('shows the count of every task and the filter that is on in the header, witho
   expect(within(header).queryByRole('link', { name: 'All' })).toBeNull()
 })
 
-describe('notifying glyph and age-first overflow on the meta line (#729)', () => {
+describe('plugin mark and age-first overflow on the meta line (#729)', () => {
   const metaEl = (id: string) => row(id)?.querySelector('[data-slot="task-row-meta"]') as HTMLElement
-  const glyph = (id: string) => metaEl(id)?.querySelector('[data-slot="task-row-notify"]') as HTMLElement | null
+  const glyph = (id: string) => metaEl(id)?.querySelector('[data-slot="task-row-watch"]') as HTMLElement | null
   afterEach(() => vi.unstubAllGlobals())
 
-  it('shows the send glyph on the meta line for a run with the webhooks option — and only then', () => {
+  it('shows the glyph of the mark on the meta line of a run that carries it — and only then', () => {
     renderList({ runs: [
-      run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { webhooks: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' }),
-      run({ id: 'off', status: RUN_STATUS.running, pluginOptions: { webhooks: false } }),
+      run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' }),
+      run({ id: 'off', status: RUN_STATUS.running, pluginOptions: { watch: false } }),
       run({ id: 'unset', status: RUN_STATUS.running }),
     ] })
     const on = glyph('on')
@@ -1500,7 +1500,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     // No separator after it: the text is what it was without the glyph.
     expect(metaEl('on').textContent).toBe('#594 · 1m')
     expect(on?.getAttribute('role')).toBe('img')
-    expect(on?.getAttribute('aria-label')).toBe('Notifying the task webhook')
+    expect(on?.getAttribute('aria-label')).toBe('Watched task')
     // Its ink is the meta line's own (selection-states.e2e.ts compares the resolved stroke).
     expect(on?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
     expect(glyph('off')).toBeNull()
@@ -1509,8 +1509,8 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
 
   it('shows on a row with no other meta, and on a worker row', () => {
     renderList({ runs: [
-      run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { webhooks: true } }),
-      run({ id: 'w', status: RUN_STATUS.running, pluginOptions: { webhooks: true }, delegation: { role: 'worker', permissions: [], receipts: [] } as never }),
+      run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }),
+      run({ id: 'w', status: RUN_STATUS.running, pluginOptions: { watch: true }, delegation: { role: 'worker', permissions: [], receipts: [] } as never }),
     ] })
     expect(glyph('solo')).not.toBeNull()
     expect(glyph('w')).not.toBeNull()
@@ -1518,16 +1518,16 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
 
   it('renders the same glyph on a device that cannot hover', () => {
     stubMedia({ noHover: true, desktop: true })
-    renderList({ runs: [run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { webhooks: true } })] })
+    renderList({ runs: [run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } })] })
     expect(glyph('on')).not.toBeNull()
     expect(metaEl('on').textContent).toBe('1m')
   })
 
-  it('hides the send glyph without a projected mark and keeps row meta intact', () => {
+  it('hides the glyph without a projected mark and keeps row meta intact', () => {
     renderList({
       runs: [
-        { ...run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { webhooks: true } }), cockpitRowLabels: [] },
-        { ...run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { webhooks: true } }), cockpitRowLabels: [] },
+        { ...run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
+        { ...run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
       ],
     })
     expect(glyph('on')).toBeNull()
@@ -1536,12 +1536,12 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(metaEl('solo').textContent).toBe('Queued #1')
   })
 
-  it('gates the send glyph in TaskQuickListContainer on the projected mark, keeping it visible while health loads', async () => {
+  it('gates the glyph in TaskQuickListContainer on the projected mark, keeping it visible while health loads', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
     const mountContainer = (health?: unknown, marked = true) => {
       const client = createQueryClient()
       if (health !== undefined) client.setQueryData(queryKeys.health, health)
-      client.setQueryData(queryKeys.runs.list('demo'), [{ ...run({ id: 'live', status: RUN_STATUS.running, pluginOptions: { webhooks: true } }), cockpitRowLabels: marked ? [notifyMark] : [] }])
+      client.setQueryData(queryKeys.runs.list('demo'), [{ ...run({ id: 'live', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: marked ? [watchMark] : [] }])
       client.setQueryData(['demo', 'ui-state'], {})
       return render(
         <QueryClientProvider client={client}>
@@ -1562,7 +1562,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(glyph('live')).toBeNull()
     absent.unmount()
 
-    const available = mountContainer({ capabilities: { webhooks: true } })
+    const available = mountContainer({ capabilities: {} })
     expect(glyph('live')).not.toBeNull()
     available.unmount()
   })
@@ -1591,13 +1591,13 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     const age = (id: string) => metaEl(id).querySelector('[data-slot="task-row-age"]')
 
     it('takes the age off together with its separator, never ellipsizing it', () => {
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running, pluginOptions: { webhooks: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
+      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running, pluginOptions: { watch: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
       expect(age('t')).toBeNull()
       expect(metaEl('t').textContent).toBe('#594')
       expect(glyph('t')).not.toBeNull()
     })
 
-    it('does the same for a row that is not notifying', () => {
+    it('does the same for a row without a mark', () => {
       renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
       expect(age('t')).toBeNull()
       expect(metaEl('t').textContent).toBe('\u00a0')

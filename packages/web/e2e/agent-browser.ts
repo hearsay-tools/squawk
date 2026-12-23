@@ -1044,8 +1044,8 @@ export class AgentBrowser {
    *  page, `eval` a `matchMedia('(min-width: 768px)')` change listener, then take one capture
    *  each way: every `screenshot --full` fires change events on it, and a viewport
    *  capture fires none; at 390x844 neither does (hearsay-tools/cezarion#1046). The failure it
-   *  causes: in an instrumented copy of task-handoff.e2e.ts's steps, run 30 times at load 35-64,
-   *  full-page capture closed the hand-off dialog 4 times, each logging `resize 1x1 md=false`,
+   *  causes: with a dialog open in the task header, run 30 times at load 35-64,
+   *  full-page capture closed the dialog 4 times, each logging `resize 1x1 md=false`,
    *  and viewport capture 0 times (hearsay-tools/cezarion#979, PR hearsay-tools/cezarion#1044).
    *  It also stitches by scrolling, which re-pins a virtualized
    *  thread and unmounts its jump pill. And it buys a cockpit page nothing: `html, body` are

@@ -76,7 +76,7 @@ describe('hasUnsentInput', () => {
     type(document.querySelector('input')!, 'name')
     expect(hasUnsentInput()).toBe(true)
     document.body.innerHTML = '<input type="password">'
-    type(document.querySelector('input')!, 'webhook token')
+    type(document.querySelector('input')!, 'a secret token')
     expect(hasUnsentInput()).toBe(true)
     document.body.innerHTML = '<input type="number">'
     type(document.querySelector('input')!, '14')

@@ -8,6 +8,7 @@ import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { installTaskActions } from './component-places.testkit'
+import { installWatchers } from './component-places-plugin.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { settleVisual } from './visual-ready'
@@ -17,18 +18,20 @@ let root: string
 let browser: AgentBrowser
 let server: ChildProcess
 let task: string
-let hooks: string
+let api: string
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'task-actions-'))
   const env = fixtureServeEnv(root)
-  installTaskActions(Home.sandbox(env.HSQ_HOME!).plugins)
-  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.done, title: 'Draft task' }, { id: 'updates', status: RUN_STATUS.done, pluginOptions: { webhooks: true } }])
+  const { plugins } = Home.sandbox(env.HSQ_HOME!)
+  installTaskActions(plugins)
+  installWatchers(plugins)
+  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.review, title: 'Draft task' }, { id: 'updates', status: RUN_STATUS.review }])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   const origin = await waitForFixtureServer(server)
   const project = await bootProjectId(origin)
   task = `${origin}/p/${project}/tasks`
-  hooks = `${origin}/api/v1/projects/${project}/webhooks`
+  api = `${origin}/api/v1/p/${project}`
   browser = AgentBrowser.open(`task-actions-${process.pid}`)
 })
 
@@ -41,16 +44,10 @@ afterAll(async () => {
 const trigger = '[aria-label="Run actions"]'
 const frame = '[data-slot="plugin-task-dialog"]'
 
-/** Removes every webhook of the project. Shuffled runs reorder the tests on one server, so each
- *  test that reads destinations starts from none and deletes the ones it adds. */
-const withoutWebhooks = async () => {
-  const listed = await fetch(hooks)
-  if (!listed.ok) throw new Error(`webhook GET answered ${listed.status}`)
-  const { webhooks } = await listed.json() as { webhooks: Array<{ id: string }> }
-  for (const webhook of webhooks) {
-    const removed = await fetch(`${hooks}/${webhook.id}`, { method: 'DELETE' })
-    if (!removed.ok) throw new Error(`webhook DELETE answered ${removed.status}`)
-  }
+/** What another client does: name the watchers of the project, or watch one task. */
+const put = async (path: string, body: unknown) => {
+  const response = await fetch(`${api}/${path}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  if (!response.ok) throw new Error(`PUT ${path} answered ${response.status}`)
 }
 
 it('dispatches without browser code, then retries a failed module inside the task frame', () => {
@@ -74,60 +71,65 @@ it('dispatches without browser code, then retries a failed module inside the tas
   expect(browser.waitForValue(`document.activeElement?.matches('${trigger}') || null`)).toBe(true)
 })
 
-it('refreshes the open task menu when another client adds and removes a destination', async () => {
-  await withoutWebhooks()
+it('refreshes the open task menu when another client removes and adds a plugin action', async () => {
+  await put('watchers', [])
+  await put('runs/updates/watch', true)
   browser.goto(`${task}/updates`)
   browser.click(trigger)
-  const stop = '[data-action="handoff-stop"]'
-  const note = '[data-action="handoff-note"]'
+  const stop = '[data-action="watch-stop"]'
+  const note = '[data-action="watch-note"]'
   settleVisual(browser, stop)
   expect(browser.count(note)).toBe(0)
-  const added = await fetch(hooks, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Team bot', url: 'https://bot.example/hook', tasks: true }),
-  })
-  expect(added.ok).toBe(true)
-  const { webhook } = await added.json() as { webhook: { id: string } }
+  await put('watchers', ['Ana'])
   settleVisual(browser, note)
-  expect(browser.text(note)).toContain('Team bot')
-  expect((await fetch(`${hooks}/${webhook.id}`, { method: 'DELETE' })).ok).toBe(true)
+  expect(browser.text(note)).toContain('Ana')
+  await put('watchers', [])
   browser.waitForFunction(`!document.querySelector('${note}')`)
   expect(browser.count(stop)).toBe(1)
   expect(browser.count('[data-action="publish"]')).toBe(1)
 })
 
-it('keeps the draft but only offers the current recipients in an open dialog', async () => {
-  await withoutWebhooks()
-  const headers = { 'content-type': 'application/json' }
-  const create = async () => {
-    const body = JSON.stringify({ name: 'Team bot', url: 'https://bot.example/hook', tasks: true })
-    const response = await fetch(hooks, { method: 'POST', headers, body })
-    expect(response.ok).toBe(true)
-    const { webhook } = await response.json() as { webhook: { id: string } }
-    return `${hooks}/${webhook.id}`
-  }
-  const url = await create()
+it('keeps the draft but only offers the current payload in an open dialog', async () => {
+  await put('watchers', ['Ana'])
+  await put('runs/updates/watch', true)
   browser.goto(`${task}/updates`)
   browser.click(trigger)
-  browser.click('[data-action="handoff-note"]')
-  const note = '[data-slot="handoff-note"]'
-  const destination = '[data-webhook-destination]'
+  browser.click('[data-action="watch-note"]')
+  const dialog = '[data-slot="watch-dialog"]'
+  const note = '#watch-text'
+  const names = (value: string) => browser.waitForFunction(`document.querySelector('#watch-names')?.textContent === '${value}'`)
   settleVisual(browser, note)
+  names('Ana')
   browser.fill(note, 'Preserve this draft')
-  const body = JSON.stringify({ name: 'Ops pager', url: 'https://ops.example/page' })
-  expect((await fetch(url, { method: 'PATCH', headers, body })).ok).toBe(true)
-  browser.waitForFunction(`document.querySelector('${destination}')?.title.includes('ops.example/page')`)
-  expect(browser.text(destination)).toContain('Ops pager')
-  expect(browser.text(destination)).not.toContain('Team bot')
+  await put('watchers', ['Ben'])
+  names('Ben')
   expect(browser.evaluate(`document.activeElement?.matches('${note}')`)).toBe(true)
-  expect((await fetch(url, { method: 'DELETE' })).ok).toBe(true)
+  await put('watchers', [])
   settleVisual(browser, '[data-slot="task-action-unavailable"]')
-  expect(browser.evaluate(`document.querySelector('[data-slot="handoff-dialog"]').innerText.includes('Ops pager')`)).toBe(false)
-  expect(browser.evaluate(`document.querySelector('[data-action="handoff-submit"]')?.checkVisibility()`)).toBe(false)
-  const restored = await create()
+  expect(browser.evaluate(`document.querySelector('${dialog}').innerText.includes('Ben')`)).toBe(false)
+  expect(browser.evaluate(`document.querySelector('#watch-send')?.checkVisibility()`)).toBe(false)
+  await put('watchers', ['Ana'])
   settleVisual(browser, note)
-  expect(browser.text(destination)).toContain('Team bot')
+  names('Ana')
   expect(browser.evaluate(`document.querySelector('${note}').value`)).toBe('Preserve this draft')
-  dismissWithEscape(browser, { content: '[data-slot="handoff-dialog"]', focus: trigger })
-  expect((await fetch(restored, { method: 'DELETE' })).ok).toBe(true)
+  dismissWithEscape(browser, { content: dialog, focus: trigger })
+})
+
+it('removes and adds the badge and the sidebar mark of a plugin with no reload', async () => {
+  await put('runs/updates/watch', true)
+  browser.goto(`${task}/updates`)
+  const badge = '[data-slot="run-title-row"] [data-slot="watch-status"]'
+  const mark = '[data-slot="task-row"][data-run-id="updates"] [data-slot="task-row-watch"]'
+  settleVisual(browser, badge)
+  settleVisual(browser, `${mark}[aria-label="Watched task"]`)
+  settleVisual(browser, '[data-slot="task-row"][data-run-id="notes"]')
+  expect(browser.count('[data-slot="task-row"][data-run-id="notes"] [data-slot="task-row-watch"]')).toBe(0)
+  browser.evaluate('window.__noReload = true')
+  browser.click(trigger)
+  browser.click('[data-action="watch-stop"]')
+  browser.waitForFunction(`!document.querySelector('${badge}') && !document.querySelector('${mark}')`)
+  await put('runs/updates/watch', true)
+  settleVisual(browser, badge)
+  settleVisual(browser, mark)
+  expect(browser.evaluate('window.__noReload')).toBe(true)
 })

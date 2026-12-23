@@ -21,9 +21,9 @@ it('folds the done summary to one line and opens the full text on demand', () =>
 })
 
 it('preserves line breaks when rendering icon and plain transcript notes', () => {
-  const multiline = 'Handed off to webhook · 10:00 — Line 1\nLine 2'
+  const multiline = 'Note to the watchers · 10:00 — Line 1\nLine 2'
   const { rerender } = render(
-    <NoteLine note={{ kind: 'note', id: 'handoff', tone: 'dim', icon: 'send', iconSlot: 'handoff', text: multiline }} />,
+    <NoteLine note={{ kind: 'note', id: 'watch', tone: 'dim', icon: 'send', iconSlot: 'watch', text: multiline }} />,
   )
   const iconText = document.querySelector('[data-slot="note-line"] [data-slot="note-text"], [data-slot="note-line"] > span:last-child')
   expect(iconText?.textContent).toBe(multiline)

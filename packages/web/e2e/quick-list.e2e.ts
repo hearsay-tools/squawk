@@ -11,6 +11,8 @@ import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { Home } from '../../cezar/src/home/home.ts'
+import { installWatchers, WATCHED } from './component-places-plugin.testkit'
 import { pathShown } from './route-shown'
 import {
   applyContrastQaVariant,
@@ -1137,18 +1139,18 @@ describe('a row under width contention, in a column the user can widen', () => {
             archived: false,
             steps: [],
           } satisfies Partial<RunRecord>),
-          // #729: a handed-off row whose meta line (glyph, state, two references, age) is wider
+          // #729: a row with a plugin mark whose meta line (glyph, state, two references, age) is wider
           // than the default column, so the age has to drop and come back with the width.
           ({
             id: 'meta-load',
-            title: 'Webhook hand-off',
+            title: 'Watched task',
             workflow: 'default',
-            task: 'hand off',
+            task: 'watch this',
             status: RUN_STATUS.review,
             createdAt: ago(3 * 86_400_000),
             finishedAt: ago(STABLE_AGE_MS),
             tokensUsed: 0,
-            pluginOptions: { webhooks: true },
+            ...WATCHED,
             pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/12345',
             referencedIssueUrl: 'https://github.com/open-mercato/cezar/issues/67890',
             archived: false,
@@ -1156,9 +1158,9 @@ describe('a row under width contention, in a column the user can widen', () => {
           } satisfies Partial<RunRecord>),
         ])
 
-    wideServer = spawnFixtureServer([squawkCli, 'serve', '--repo', wideRoot, '--port', '0', '--no-open'],
-      { env: fixtureServeEnv(wideRoot), stdio: 'ignore' }
-    )
+    const env = fixtureServeEnv(wideRoot)
+    installWatchers(Home.sandbox(env.HSQ_HOME!).plugins)
+    wideServer = spawnFixtureServer([squawkCli, 'serve', '--repo', wideRoot, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
     wideUrl = await waitForFixtureServer(wideServer)
     wideProject = await bootProjectId(wideUrl)
   }, 90_000)
@@ -1273,13 +1275,13 @@ describe('a row under width contention, in a column the user can widen', () => {
       waitForSettledSample(browser, `(() => {
         const meta = document.querySelector('${META_ROW} [data-slot="task-row-meta"]')
         const box = meta.getBoundingClientRect()
-        const glyph = meta.querySelector('[data-slot="task-row-notify"]').getBoundingClientRect()
+        const glyph = meta.querySelector('[data-slot="task-row-watch"]').getBoundingClientRect()
         const age = meta.querySelector('[data-slot="task-row-age"]')
         const ageBox = age?.getBoundingClientRect()
         return { age: age?.textContent ?? null, text: meta.textContent,
           glyphInside: glyph.width > 0 && glyph.left >= box.left && glyph.right <= box.right,
           ageInside: ageBox ? ageBox.right <= box.right + 0.5 : true,
-          glyphFirst: meta.firstElementChild.dataset.slot === 'task-row-notify' }
+          glyphFirst: meta.firstElementChild.dataset.slot === 'task-row-watch' }
       })()`) as Meta
 
     expect(sidebarWidth()).toBe(264)
@@ -1314,7 +1316,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     expect(narrow.glyphInside && narrow.glyphFirst).toBe(true)
     // Stable: the decision does not flip across repeated frames at the same width.
     for (let i = 0; i < 8; i += 1) expect(read().age).toBeNull()
-    browser.screenshot(`${artifactsDir}/quick-list-notify-age-dropped-264.png`, { viewport: true })
+    browser.screenshot(`${artifactsDir}/quick-list-mark-age-dropped-264.png`, { viewport: true })
 
     dragHandle(156)
     expect(sidebarWidth()).toBe(420)
@@ -1352,7 +1354,7 @@ describe('a row under width contention, in a column the user can widen', () => {
     const restored = read()
     expect(restored.ageInside && restored.glyphInside && restored.glyphFirst).toBe(true)
     for (let i = 0; i < 8; i += 1) expect(read().age).not.toBeNull()
-    browser.screenshot(`${artifactsDir}/quick-list-notify-age-restored-420.png`, { viewport: true })
+    browser.screenshot(`${artifactsDir}/quick-list-mark-age-restored-420.png`, { viewport: true })
 
     // And back: the same stored width decides, so the age leaves again.
     dragHandle(-156)

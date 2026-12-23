@@ -6,7 +6,9 @@ import { randomUUID } from 'node:crypto'
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { installWatchers, WATCHED } from './component-places-plugin.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
@@ -15,7 +17,7 @@ import { waitForSettledSample } from './visual-ready'
 /**
  * The phone task header in two rows (hearsay-tools/squawk#4581): the shell's top bar and the tab
  * row. The status line under the title is the Session activity trigger, Preview is a tab in the
- * tab row (hearsay-tools/squawk#4695), and Hand off and Rename are run-actions-menu items. jsdom has no layout, so the row
+ * tab row (hearsay-tools/squawk#4695), and Rename and the actions of plugins are run-actions-menu items. jsdom has no layout, so the row
  * count, the heights, the facts that leave first and the 44px hit areas are measured here. The
  * live-preview states are measured in live-preview.e2e.ts, the one spec that streams a page.
  */
@@ -28,7 +30,8 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/ta
 const WIDTHS = [390, 320] as const
 const TRIGGER = '[data-slot="run-activity-trigger-mobile"]'
 const MENU = '[data-slot="run-actions-menu"]'
-const NOTIFYING = '[data-slot="notifying-status"]'
+/** The badge of the watchers plugin beside the status. */
+const BADGE = '[data-slot="watch-status"]'
 // real-clock: the seeded records need a fixed createdAt; the fixture server and the browser run on the real clock, and no check reads a date or an age.
 const CREATED = '2026-11-30T10:00:00.000Z'
 
@@ -70,20 +73,20 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-header-phone-'))
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
-    // No worktree: no Preview. Measured with no project webhook.
+    // No worktree: no Preview.
     run('plain'),
     run('idle', { worktreePath: root }),
     run('served', { worktreePath: root, ...served }),
-    run('notifying', { worktreePath: root, ...served, pluginOptions: { webhooks: true } }),
-    run('facts', { worktreePath: root, ...served, pluginOptions: { webhooks: true }, ...facts() }),
-    // A long waiting status beside Preview and the notifying mark: the pill truncates.
-    run('waiting', { worktreePath: root, ...served, pluginOptions: { webhooks: true }, ...waiting() }),
-    run('handoff', { worktreePath: root }),
+    run('badge', { worktreePath: root, ...served, ...WATCHED }),
+    run('facts', { worktreePath: root, ...served, ...WATCHED, ...facts() }),
+    // A long waiting status beside Preview and the badge: the pill truncates.
+    run('waiting', { worktreePath: root, ...served, ...WATCHED, ...waiting() }),
+    run('actions', { worktreePath: root }),
     run('rename', { worktreePath: root }),
   ])
-  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { HSQ_PREVIEW: '1' }), stdio: 'ignore',
-  })
+  const env = fixtureServeEnv(root, { HSQ_PREVIEW: '1' })
+  installWatchers(Home.sandbox(env.HSQ_HOME!).plugins)
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   baseUrl = await waitForFixtureServer(server)
   project = await bootProjectId(baseUrl)
   browser = AgentBrowser.open(`header-phone-${process.pid}`)
@@ -94,32 +97,6 @@ afterAll(async () => {
   await stopFixtureServer(server)
   if (root) rmSync(root, { recursive: true, force: true })
 })
-
-/** The project's webhooks as the server lists them. Shuffled runs reorder the tests, so each test
- *  sets the webhooks it needs instead of relying on an earlier test to add or leave them. */
-const webhooks = async () => {
-  const result = await getJson<{ webhooks: Array<{ id: string; name: string }> }>(`${baseUrl}/api/v1/projects/${project}/webhooks`)
-  return result.webhooks
-}
-
-/** The "Ops bot" webhook with task notifications on: the name the notifying mark and the hand-off row read. */
-const withWebhook = async () => {
-  if ((await webhooks()).some(webhook => webhook.name === 'Ops bot')) return
-  const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Ops bot', url: 'https://bot.example/hooks/cez', token: 'e2e-token', tasks: true }),
-  })
-  if (!saved.ok) throw new Error(`webhook POST answered ${saved.status}`)
-}
-
-/** A project with no webhook. */
-const withoutWebhook = async () => {
-  for (const webhook of await webhooks()) {
-    const removed = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks/${webhook.id}`, { method: 'DELETE' })
-    if (!removed.ok) throw new Error(`webhook DELETE answered ${removed.status}`)
-  }
-}
 
 const open = (id: string, width: number, theme: 'dark' | 'light' = 'dark') => {
   browser.setViewport(width, 844)
@@ -135,7 +112,7 @@ type Header = {
   controls: Array<Box & { name: string; hit: boolean }>
   triggerHits: boolean[]
   summary: Array<{ id: string; hidden: boolean }>
-  pill: boolean; chevron: boolean; preview: (Box & { name: string; hit: boolean }) | null; notifying: string | null
+  pill: boolean; chevron: boolean; preview: (Box & { name: string; hit: boolean }) | null; badge: string | null
   status: string; line: { right: number; chevronRight: number; pillRight: number }
   overflow: boolean; strip: boolean; extras: string[]
 }
@@ -182,7 +159,7 @@ const HEADER = `(() => {
       const b = box(tab);
       return { ...b, name: tab.getAttribute('aria-label') ?? tab.textContent.trim(), hit: hit(tab, b.left + b.width / 2, b.top + b.height / 2) };
     })(),
-    notifying: q('${NOTIFYING}')?.getAttribute('aria-label') ?? null,
+    badge: q('${BADGE}')?.getAttribute('aria-label') ?? null,
     overflow: document.documentElement.scrollWidth > innerWidth,
     // The completion strip (hearsay-tools/squawk#4582) may sit above the tabs.
     strip: !!header.querySelector(':scope > [data-slot="completion-status"]'),
@@ -251,15 +228,14 @@ const expectDropOrder = (h: Header) => {
 }
 
 describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
-  it('is two rows with no preview and no webhook', async () => {
-    await withoutWebhook()
+  it('is two rows with no preview and no badge', () => {
     for (const width of WIDTHS) {
       open('plain', width)
       const h = measure()
       expectTwoRows(h, width)
       expectHitAreas(h)
       expect(h.preview).toBeNull()
-      expect(h.notifying).toBeNull()
+      expect(h.badge).toBeNull()
       expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
       browser.screenshot(join(artifacts, `1-default-${width}.png`))
     }
@@ -268,9 +244,8 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
   it.each([
     ['idle', 'Preview', null],
     ['served', 'Preview :5173', null],
-    ['notifying', 'Preview :5173', 'Notifying Ops bot'],
-  ] as const)('is two rows for %s: Preview reads %s', async (id, preview, notifying) => {
-    await withWebhook()
+    ['badge', 'Preview :5173', 'Watched by Ana'],
+  ] as const)('is two rows for %s: Preview reads %s', (id, preview, badge) => {
     for (const width of WIDTHS) {
       open(id, width)
       const h = measure()
@@ -279,19 +254,18 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       // Preview is a tab in the tab row; the top bar keeps no Preview icon (hearsay-tools/squawk#4695).
       expect(h.preview?.name).toBe(preview)
       expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
-      expect(h.notifying).toBe(notifying)
+      expect(h.badge).toBe(badge)
       browser.screenshot(join(artifacts, `${id}-${width}.png`))
     }
   })
 
-  it('truncates a long waiting status at 320px beside Preview and the notifying mark', async () => {
-    await withWebhook()
+  it('truncates a long waiting status at 320px beside Preview and a plugin badge', () => {
     for (const width of WIDTHS) {
       open('waiting', width)
       const h = measure()
       expect(h.status).toMatch(/^Waiting for /)
       expect(h.preview?.name).toBe('Preview :5173')
-      expect(h.notifying).toBe('Notifying Ops bot')
+      expect(h.badge).toBe('Watched by Ana')
       expectTwoRows(h, width)
       expectHitAreas(h)
       expectDropOrder(h)
@@ -404,46 +378,37 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
   const item = (action: string) => `${MENU} [data-action="${action}"]`
   /** The dialog is a bottom sheet on a phone: act once it has slid in and holds still. */
   const settledDialog = (text: string) => waitForSettledSample(browser, `(() => {
-    const el = document.querySelector('[data-slot="handoff-dialog"]');
+    const el = document.querySelector('[data-slot="watch-dialog"]');
     if (!el || !el.textContent.includes(${JSON.stringify(text)}) || el.getAnimations({ subtree: true }).some(a => a.playState === 'running')) return null;
     return Math.abs(el.getBoundingClientRect().bottom - innerHeight) < 1 || null;
   })()`, value => value === true)
 
-  it('hands off, sends a note and stops notifying from the menu', async () => {
-    await withWebhook()
-    open('handoff', 390)
+  it('runs the dialog and request actions of a plugin from the menu', async () => {
+    const stored = async () => (await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/actions`)).pluginOptions?.watch
+    open('actions', 390)
     const items = openMenu()
-    expect(items.map(i => i.text)).toContain('Hand off to webhook…')
+    expect(items.map(i => i.text)).toContain('Ask to watch…')
     // Every row of the sheet is 50px high.
     for (const entry of items) expect(entry.height, entry.text).toBeCloseTo(50, 0)
-    // The hand-off row names the webhook; no heading does.
-    expect(items.find(i => i.action === 'handoff')?.meta).toBe('Ops bot')
-    expect(browser.count('[data-slot="handoff-menu-label"]')).toBe(0)
+    expect(items.find(i => i.action === 'watch-start')?.meta).toBe('Ana')
     // Actions only, in their fixed order; the settings are one row.
-    const order = ['rename-task', 'pin-run', 'mark-unread', 'open-in', 'copy-resume-command', 'handoff', 'task-settings', 'archive-task', 'delete-task']
+    const order = ['rename-task', 'pin-run', 'mark-unread', 'open-in', 'copy-resume-command', 'watch-start', 'task-settings', 'archive-task', 'delete-task']
     const actions = items.map(i => i.action)
     expect(actions).toEqual(order.filter(action => actions.includes(action)))
-    expect(actions).toEqual(expect.arrayContaining(['rename-task', 'handoff', 'task-settings']))
+    expect(actions).toEqual(expect.arrayContaining(['rename-task', 'watch-start', 'task-settings']))
     expect(browser.count(`${MENU} :is([role="menuitemcheckbox"], [role="switch"])`)).toBe(0)
-    browser.click(item('handoff'))
-    settledDialog('Hand off to webhook')
-    browser.click('[data-action="handoff-submit"]')
-    browser.waitForFunction(`document.querySelector('${NOTIFYING}')?.getAttribute('aria-label') === 'Notifying Ops bot' && document.querySelector('[data-slot="handoff-dialog"]') === null`)
-    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).pluginOptions?.webhooks).toBe(true)
-    expect(measure().notifying).toBe('Notifying Ops bot')
+    browser.click(item('watch-start'))
+    settledDialog('Ask to watch')
+    browser.click('#watch-send')
+    browser.waitForFunction(`document.querySelector('${BADGE}')?.getAttribute('aria-label') === 'Watched by Ana' && document.querySelector('[data-slot="watch-dialog"]') === null`)
+    expect(await stored()).toBe(true)
+    expect(measure().badge).toBe('Watched by Ana')
 
-    expect(openMenu().map(i => i.text)).toEqual(expect.arrayContaining(['Send a note…', 'Stop notifying']))
-    browser.click(item('handoff-note'))
-    settledDialog('Send a note to the webhook')
-    browser.fill('[data-slot="handoff-note"]', 'Ping me when the PR is green')
-    browser.click('[data-action="handoff-submit"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="handoff-dialog"]') === null`)
-
-    openMenu()
-    browser.click(item('handoff-stop'))
-    browser.waitForFunction(`document.querySelector('${NOTIFYING}') === null`)
+    expect(openMenu().map(i => i.text)).toEqual(expect.arrayContaining(['Send a note…', 'Stop watching']))
+    browser.click(item('watch-stop'))
+    browser.waitForFunction(`document.querySelector('${BADGE}') === null`)
     // The store keeps the option, set to off.
-    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).pluginOptions?.webhooks).toBe(false)
+    expect(await stored()).toBe(false)
   })
 
   it('renames the task from the menu', async () => {
@@ -466,9 +431,8 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
 })
 
 describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
-  it.each(['dark', 'light'] as const)('takes the 390px states in the %s theme', async theme => {
-    await withWebhook()
-    for (const id of ['plain', 'idle', 'served', 'notifying', 'facts']) {
+  it.each(['dark', 'light'] as const)('takes the 390px states in the %s theme', theme => {
+    for (const id of ['plain', 'idle', 'served', 'badge', 'facts']) {
       open(id, 390, theme)
       measure()
       browser.screenshot(join(artifacts, `390-${theme}-${id}.png`))
@@ -491,8 +455,8 @@ describe('screenshots for the review (hearsay-tools/squawk#4581)', () => {
         actions: [...actions.children].map(el => el.dataset.slot ?? el.tagName), trigger: !!row.querySelector('[data-slot="run-activity-trigger"]'), phoneTrigger: !!document.querySelector('${TRIGGER}') } : null;
     })()`, value => value !== null)!
     expect(desktop).toEqual({ preview: 'Preview :5173', port: ':5173', actions: ['side-pane-switch'], trigger: true, phoneTrigger: false })
-    // Hand off is a run actions menu item at every width (hearsay-tools/squawk#4694).
-    expect(browser.count('[data-slot="run-title-row"] [data-action="handoff"]')).toBe(0)
+    // A plugin action is a run actions menu item at every width (hearsay-tools/squawk#4694).
+    expect(browser.count('[data-slot="run-title-row"] [data-action="watch-start"]')).toBe(0)
     browser.screenshot(join(artifacts, 'desktop-1280.png'))
   })
 })

@@ -15,7 +15,7 @@ const features = 'packages/cezar/src/features';
 const spec = name => `packages/web/e2e/${name}.e2e.ts`;
 const inputs = {
   [spec('*')]: ['packages/cezar/src/**', `!${features}/**`, 'packages/web/e2e/**/*.{ts,mjs}', `!${spec('*')}`],
-  [spec('{hooks,integration}')]: [`${features}/webhooks/**`],
+  [spec('{hooks,integration}')]: [`${features}/github/**`],
   [spec('other')]: [`${features}/other/**`],
   [spec('default')]: [`${features}/**`],
 };
@@ -37,7 +37,7 @@ test('the PR step warns only for failed specs omitted by the generated inputs', 
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd });
   git('init', '-q');
-  const before = `${features}/webhooks/old name.ts`;
+  const before = `${features}/github/old name.ts`;
   const after = `${features}/other/new name.ts`;
   for (const file of [before, after]) fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
   fs.writeFileSync(path.join(cwd, before), 'content');

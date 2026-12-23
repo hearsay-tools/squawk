@@ -25,13 +25,13 @@ test('every browser spec declares one installation including direct plugin impor
 
 test('core, dependent, mixed and uncertain selections use distinct installations', () => {
   assert.deepEqual(resolvePlugins('reports-webhooks-absent.e2e.ts'), []);
-  assert.deepEqual(resolvePlugins('task-handoff.e2e.ts'), ['webhooks']);
+  assert.deepEqual(resolvePlugins('reports.e2e.ts'), ['reports']);
   assert.deepEqual(resolvePlugins('automations-github.e2e.ts'), ['automations', 'github']);
   assert.deepEqual(resolvePlugins('task-status-groups.e2e.ts'), ['automations', 'hosts']);
   assert.equal(selection(['unknown.e2e.ts']), 'default');
   assert.equal(selection([]), 'default');
   assert.equal(selection(['smoke.e2e.ts', 'reports.e2e.ts']), 'default');
-  assert.equal(selection(['reports.e2e.ts', 'task-handoff.e2e.ts']), 'reports,webhooks');
+  assert.equal(selection(['reports.e2e.ts', 'live-preview.e2e.ts']), 'preview,reports');
 });
 
 test('isolated health rejects undeclared, missing and failed plugins', () => {
@@ -64,29 +64,29 @@ function scratch(t) {
 test('a broken unrelated screen fails the default build but not an isolated one', async t => {
   const features = scratch(t);
   mkdirSync(join(features, 'reports/screen-src'), { recursive: true });
-  mkdirSync(join(features, 'webhooks/screen-src'), { recursive: true });
+  mkdirSync(join(features, 'activity/screen-src'), { recursive: true });
   writeFileSync(join(features, 'reports/screen-src/index.ts'), 'export const ok = true;');
-  writeFileSync(join(features, 'webhooks/screen-src/index.ts'), 'invalid syntax');
+  writeFileSync(join(features, 'activity/screen-src/index.ts'), 'invalid syntax');
   const build = (out, key) => buildScreens(out, selectedFeatures(key, features), screens, features);
   const out = scratch(t);
   await build(out, 'reports');
   assert.ok(existsSync(join(out, 'dist/features/reports/screen.mjs')));
-  assert.ok(!existsSync(join(out, 'dist/features/webhooks')));
+  assert.ok(!existsSync(join(out, 'dist/features/activity')));
   await assert.rejects(build(scratch(t), 'default'), /Build failed/);
   assert.throws(() => selectedFeatures('missing', features), /Unknown/);
 });
 
 test('private servers cannot discover a sibling set or reuse leftover feature output', t => {
   const out = scratch(t);
-  for (const id of ['reports', 'webhooks']) {
+  for (const id of ['activity', 'reports']) {
     mkdirSync(join(out, 'dist/features', id), { recursive: true });
     writeFileSync(join(out, 'dist/features', id, 'index.js'), '');
   }
   writeFileSync(join(out, 'dist/index.js'), '');
   assert.throws(() => installSets(out, 'reports', ['reports']), /emitted/);
-  installSets(out, 'reports,webhooks', ['reports', 'webhooks']);
+  installSets(out, 'activity,reports', ['activity', 'reports']);
   assert.deepEqual(readdirSync(join(out, 'sets/reports/dist/features')), ['reports']);
-  assert.deepEqual(readdirSync(join(out, 'sets/webhooks/dist/features')), ['webhooks']);
+  assert.deepEqual(readdirSync(join(out, 'sets/activity/dist/features')), ['activity']);
   assert.deepEqual(readdirSync(join(out, 'sets/core/dist')), ['index.js']);
   assert.ok(!existsSync(join(out, 'dist/features')));
 });

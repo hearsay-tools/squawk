@@ -9,6 +9,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
+import { installWatchers, WATCHED } from './component-places-plugin.testkit'
 import { clickInView, waitForSettledSample as rawSettledSample } from './visual-ready'
 import { normalizeColorExpression, normalizeColorSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -42,16 +43,16 @@ beforeAll(async () => {
     createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), archived: false, steps: [],
     // One reference, on the row this spec hovers: the pointer path keeps it a real link (#617 01b).
     ...(id === 'two' ? ({ referencedPullRequestUrl: 'https://github.com/o/r/pull/594' } satisfies Partial<RunRecord>) : {}),
-    // #729: both rows are handed off, so the glyph is sampled on the selected and the hover fill.
-    pluginOptions: { webhooks: true },
+    // #729: both rows carry a plugin mark, so the glyph is sampled on the selected and the hover fill.
+    ...WATCHED,
   } satisfies Partial<RunRecord>)),
     fin,
     // The same run, read and pinned: the open task outside Needs you, which takes the neutral selected fill.
     ({ ...fin, id: 'seen', title: 'Seen task', seenAt: fin.finishedAt, pinned: true } satisfies Partial<RunRecord>),
   ])
-  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root), stdio: 'ignore',
-  })
+  const env = fixtureServeEnv(root)
+  installWatchers(Home.sandbox(env.HSQ_HOME!).plugins)
+  server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   baseUrl = await waitForFixtureServer(server)
   expect((await (await fetch(`${baseUrl}/api/v1/runs`)).json()).map((run: { id: string }) => run.id).sort()).toEqual(['fin', 'one', 'seen', 'two'])
   project = await bootProjectId(baseUrl)
@@ -312,11 +313,11 @@ describe('selection and control states (#171)', () => {
           samples.push({ variant: variantId, target: `${row} ${part}`, state: `${state} row text`, ...sample })
           expect(sample.ratio, `${state} ${part}: ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(4.5)
         }
-        // The hand-off glyph (#729): the meta line's own ink (not a tone), a 3:1 non-text mark.
-        const glyph = colorSample(contrastSampleExpression(`${row} [data-slot="task-row-notify"] svg`, 'stroke')) as ContrastSample
-        samples.push({ variant: variantId, target: `${row} task-row-notify`, state: `${state} row glyph`, ...glyph })
+        // The glyph of a plugin mark (#729): the meta line's own ink (not a tone), a 3:1 non-text mark.
+        const glyph = colorSample(contrastSampleExpression(`${row} [data-slot="task-row-watch"] svg`, 'stroke')) as ContrastSample
+        samples.push({ variant: variantId, target: `${row} task-row-watch`, state: `${state} row glyph`, ...glyph })
         expect(glyph.ratio, `${state} glyph: ${JSON.stringify(glyph)}`).toBeGreaterThanOrEqual(3)
-        const ink = colorSample(`(() => { const r = document.querySelector('${row}'); return [getComputedStyle(r.querySelector('[data-slot="task-row-notify"] svg')).stroke, getComputedStyle(r.querySelector('[data-slot="task-row-meta"]')).color] })()`) as [string, string]
+        const ink = colorSample(`(() => { const r = document.querySelector('${row}'); return [getComputedStyle(r.querySelector('[data-slot="task-row-watch"] svg')).stroke, getComputedStyle(r.querySelector('[data-slot="task-row-meta"]')).color] })()`) as [string, string]
         expect(ink[0], `${state} glyph follows the meta ink`).toBe(ink[1])
         const dot = colorSample(contrastSampleExpression(`${row} [data-slot="status-dot"]`, 'background-color', 'parent')) as ContrastSample
         samples.push({ variant: variantId, target: `${row} status-dot`, state: `${state} row dot`, ...dot })

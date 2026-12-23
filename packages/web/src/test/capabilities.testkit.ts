@@ -7,7 +7,6 @@ import { queryKeys } from '@/api/queries'
 export const BUNDLED_FEATURE_CAPABILITIES = {
   activity: true,
   reports: true,
-  webhooks: true,
   workers: true,
   conversations: true,
 } as const satisfies Partial<Capabilities>
