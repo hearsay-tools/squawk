@@ -82,6 +82,7 @@
     "cez/probe-release-port": "error",
     "cez/stubborn-test-child": "error",
     "cez/github-ci-client-test-double": "error",
+    "cez/gh-command-repository": "error",
     "cez/test-unpinned-clock-date": "error",
     "cez/web-test-global-fetch": "error",
     "cez/use-data-primitives": "error",

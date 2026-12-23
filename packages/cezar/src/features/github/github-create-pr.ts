@@ -1,21 +1,24 @@
 import { execFile, type ExecFileException } from 'node:child_process';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
 import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
-import { gitEnv } from '../../git-command.ts';
+import { gitEnv, gitSync } from '../../git-command.ts';
+import { ghRepository } from './github-cli.ts';
+import type { GithubRepoRef } from './github-shared.ts';
 
 // `gh pr create` for the GitHub forge's `createPullRequest`. Squawk already saved and pushed the
-// branch (`server/draft-pr.ts`); gh picks the repository up from the worktree's remote.
+// branch to `origin` (`server/draft-pr.ts`), so the pull request opens in that repository.
 
 const PR_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/;
 const CREATE_TIMEOUT_MS = 60_000;
 
 /**
- * `gh pr create` for a branch Squawk already pushed, run in `cwd` (gh picks the repo up from its
- * remote). Every failure maps to a one-line human error. Never throws.
+ * `gh pr create` in `repository` for a branch Squawk already pushed there, run in `cwd`. Every
+ * failure maps to a one-line human error. Never throws.
  */
-export async function createGithubPullRequest(cwd: string, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
+export async function createGithubPullRequest(cwd: string, repository: GithubRepoRef | null, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
+  if (!repository) return { ok: false, error: 'This project has no GitHub remote.' };
   const pr = await execGh(
-    ['pr', 'create', ...(input.draft ? ['--draft'] : []), '--head', input.branch, ...(input.base ? ['--base', input.base] : []), '--title', input.title, '--body', input.body],
+    ['pr', 'create', '--repo', ghRepository(repository), ...(input.draft ? ['--draft'] : []), '--head', input.branch, ...(input.base ? ['--base', input.base] : []), '--title', input.title, '--body', input.body],
     cwd,
   );
   if (!pr.ok) {
@@ -48,4 +51,19 @@ function execGh(args: string[], cwd: string): Promise<{ ok: boolean; stdout: str
         ok: !err, stdout: stdout ?? '', stderr: stderr ?? '', notFound: err?.code === 'ENOENT',
       }));
   });
+}
+
+/**
+ * The URL of `origin`, or of the first remote, as `git` resolves it: null without a remote, undefined
+ * when git fails. Synchronous, because a cache key waits for it.
+ */
+export function gitRemoteUrl(repoRoot: string): string | null | undefined {
+  const git = (args: string[]) => gitSync(args, { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const names = git(['remote']).split('\n');
+    const name = names.includes('origin') ? 'origin' : names[0];
+    return name ? git(['remote', 'get-url', name]) : null;
+  } catch {
+    return undefined;
+  }
 }

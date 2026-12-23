@@ -2,7 +2,7 @@ import { ForgeRateLimitedError, z, type ForgeListOptions } from '@hearsay-tools/
 import { GITHUB_SEARCH_MAX, type GithubSearchData } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { githubContext, parseOwnerName, type GithubContext } from './github-cli.ts';
+import { ghRepository, githubContext, projectRepository, type GithubContext } from './github-cli.ts';
 import { forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
 import { fetchViewerLogin } from './github-filters.ts';
 import {
@@ -322,10 +322,13 @@ async function viewGithubHit(
 ): Promise<z.infer<typeof ghViewHitSchema> | null> {
   try {
     assertInteractiveGithubGateReady();
+    const ref = projectRepository(context);
     const out = await runInteractiveGh(surface, repoRoot, [
       kind === 'pr' ? 'pr' : 'issue',
       'view',
       String(number),
+      '--repo',
+      ghRepository(ref),
       '--json',
       kind === 'pr' ? `${SEARCH_FIELDS},isDraft,additions,deletions,state,mergedAt` : `${SEARCH_FIELDS},assignees`,
     ], 15_000, undefined, context);
@@ -351,10 +354,11 @@ async function finishViewHit(
   context: GithubContext,
   surface: GithubTelemetrySurface,
 ): Promise<GithubItem> {
+  const { owner, repo } = projectRepository(context);
   const commentsCount = z.number().int().nonnegative().parse(JSON.parse(await runInteractiveGh(
     surface,
     repoRoot,
-    ['api', `repos/{owner}/{repo}/issues/${number}`, '--jq', '.comments'],
+    ['api', `repos/${owner}/${repo}/issues/${number}`, '--jq', '.comments'],
     8_000,
     undefined,
     context,
@@ -424,11 +428,7 @@ export async function searchGithubItems(
         return { available: true, items: [item], labelColors };
       }
     }
-    const handle =
-      (await resolveRepoHandle(repoRoot)) ??
-      parseOwnerName(
-        await runInteractiveGh('searchItems', repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], 15_000, undefined, context),
-      );
+    const handle = await resolveRepoHandleStrict(repoRoot, context, 'searchItems');
     if (!handle) {
       return { available: false, reason: 'no GitHub remote to search', items: [] };
     }

@@ -17,7 +17,7 @@ import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { gh, githubContext, type GithubContext } from './github-cli.ts';
+import { gh, ghRepository, githubContext, type GithubContext } from './github-cli.ts';
 import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
@@ -46,8 +46,9 @@ const mergeInflight = new Set<string>();
 const PR_NODE_ID_CACHE_MAX = 500;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
-function mergeKey(context: GithubContext, number: number): string {
-  return `${context.key}\0${number}`;
+/** Names the repository that is read: `origin` can change after a client was made for the old one. */
+function mergeKey(context: GithubContext, repoRef: GithubRepoRef, number: number): string {
+  return `${context.key}\0${`${repoRef.owner}/${repoRef.repo}`.toLowerCase()}#${number}`;
 }
 
 function storePrNodeId(key: string, id: string): void {
@@ -126,12 +127,12 @@ export async function fetchPrMergeState(
   }
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
   const context = githubContext(repoRoot);
-  const key = mergeKey(context, number);
+  const key = mergeKey(context, repoRef, number);
   return mergeStateFlights.run(key, refresh, async (isCurrent) => {
     try {
       assertInteractiveGithubGateReady();
       const prOut = await runInteractiveGh('prMergeState', repoRoot, [
-        'pr', 'view', String(number), '--json',
+        'pr', 'view', String(number), '--repo', ghRepository(repoRef), '--json',
         'id,number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,mergedAt,autoMergeRequest',
       ], 15_000, undefined, context);
       const parsedPr = mergePrSchema.parse(JSON.parse(prOut));
@@ -382,7 +383,7 @@ async function resolvePullRequestNodeId(
   number: number,
   canProceed?: () => boolean,
 ): Promise<string | null> {
-  const key = mergeKey(githubContext(repoRoot), number);
+  const key = mergeKey(githubContext(repoRoot), repoRef, number);
   const cached = prNodeIdCache.get(key);
   if (cached) return cached;
   const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);
@@ -621,7 +622,7 @@ async function markDraftPullRequestReady(
   input: ReadyPullRequestInput,
 ): Promise<ForgePrMergeStateResult | null> {
   if (input.canProceed?.() === false) return readyCancelledResult();
-  await gh(repoRoot, ['pr', 'ready', String(number), '--repo', `github.com/${repoRef.owner}/${repoRef.repo}`]);
+  await gh(repoRoot, ['pr', 'ready', String(number), '--repo', ghRepository(repoRef)]);
   evictGithubProjectCaches(repoRoot);
   if (input.canProceed?.() === false) return readyCancelledResult();
   return null;
@@ -635,7 +636,7 @@ async function readyPullRequestOwnership(
 ): Promise<ForgePrMergeStateResult | null> {
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
   const pr = mergePrSchema.pick({ number: true, url: true, state: true, isDraft: true, headRefName: true, headRefOid: true }).parse(JSON.parse(await gh(repoRoot, [
-    'pr', 'view', String(number), '--json', 'number,url,state,isDraft,headRefName,headRefOid',
+    'pr', 'view', String(number), '--repo', ghRepository(repoRef), '--json', 'number,url,state,isDraft,headRefName,headRefOid',
   ])));
   if (input.canProceed?.() === false) return readyCancelledResult();
   const identity = readyPullRequestIdentityConflict(pr, repoRef, number, input);

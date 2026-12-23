@@ -1,12 +1,12 @@
 import { productEnv, type RepoHandleDiscovery } from '@hearsay-tools/squawk/plugin';
-import { gh, ghInteractive, githubContext, parseOwnerName, runBackgroundGateFailFast } from './github-cli.ts';
+import { gh, ghInteractive, ghRepository, githubContext, parseOwnerName, projectRepository, runBackgroundGateFailFast } from './github-cli.ts';
 
 // The repo handle for the per-commit checks query (#525 Phase 2). Memoized per repoRoot — stable
 // in practice, and keyed per root rather than globally for multi-project forward-compatibility.
 // `null` is a cached permanent negative for malformed identity. Local absence is not cached (#102).
 // Network, authentication and timeout failures are deliberately NOT cached: caching them would
 // disable glyphs until process restart on one transient failure.
-// `gh repo view` asks GitHub, which follows a rename, so the handle is the repository's current
+// `gh repo view <remote>` asks GitHub, which follows a rename, so the handle is the repository's current
 // name even when `origin` still names the old one (hearsay-tools/cezarion#3326).
 type RepoHandle = { owner: string; name: string } | null;
 const repoHandleCache = new Map<string, RepoHandle>();
@@ -28,6 +28,12 @@ export function sharedRepoHandle(
   if (signal?.aborted) return Promise.reject(signal.reason);
   const memo = repoHandleCache.get(context.key);
   if (memo !== undefined) return Promise.resolve(memo);
+  let repository: string;
+  try {
+    repository = ghRepository(projectRepository(context));
+  } catch (error) {
+    return Promise.reject(error);
+  }
   let flight = repoDiscoveryFlights.get(context.key);
   if (!flight) {
     const controller = new AbortController();
@@ -35,7 +41,7 @@ export function sharedRepoHandle(
       controller, owners: 0,
       promise: ghInteractive(
         repoRoot,
-        ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
+        ['repo', 'view', repository, '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
         15_000,
         controller.signal,
         context,
@@ -157,7 +163,7 @@ const canonicalNames = new Map<string, RepoRef>();
 
 /**
  * Resolves to the repository's current `{ owner, repo }` on GitHub (following renames of `remote`,
- * never a fork's default upstream — an unqualified `gh repo view` follows `gh`'s default repository).
+ * never a fork's default upstream).
  * Falls back to `remote` when GitHub cannot confirm a rename (and `null` when `remote` is null).
  * Never throws and does not memoize failures. `gate` wraps the `gh` request
  * (hearsay-tools/squawk#3127).
@@ -176,7 +182,7 @@ export async function canonicalRepoRef(
   try {
     const handle = parseOwnerName(await gate(() => gh(
       repoRoot,
-      ['repo', 'view', `github.com/${remote.owner}/${remote.repo}`, '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
+      ['repo', 'view', ghRepository(remote), '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
       15_000,
       signal,
       context,

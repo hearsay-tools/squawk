@@ -9,7 +9,7 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from './github-cli.ts';
+import { ghRepository, githubContext, projectRepository, type GithubContext } from './github-cli.ts';
 import { resolveRepoHandle } from './github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
@@ -169,10 +169,11 @@ async function fetchItemDetail(
   context: GithubContext,
 ): Promise<GithubCommentsData['detail']> {
   try {
+    const ref = projectRepository(context);
     const out = await runInteractiveGh(
       'comments',
       repoRoot,
-      [kind, 'view', String(number), '--json', kind === 'pr' ? 'body,additions,deletions' : 'body'],
+      [kind, 'view', String(number), '--repo', ghRepository(ref), '--json', kind === 'pr' ? 'body,additions,deletions' : 'body'],
       15_000,
       undefined,
       context,
@@ -278,7 +279,10 @@ function commentsFlightKey(context: GithubContext, kind: 'issue' | 'pr', number:
 }
 
 function legacyIssueComments(repoRoot: string, number: number, context: GithubContext): () => Promise<string> {
-  return () => runInteractiveGh('comments', repoRoot, ['api', `repos/{owner}/{repo}/issues/${number}/comments`, '--paginate'], 15_000, undefined, context);
+  return async () => {
+    const { owner, repo } = projectRepository(context);
+    return runInteractiveGh('comments', repoRoot, ['api', `repos/${owner}/${repo}/issues/${number}/comments`, '--paginate'], 15_000, undefined, context);
+  };
 }
 
 function parseUnknownRows(raw: string): unknown[] {
@@ -290,6 +294,7 @@ function commentedTimelineRows(rows: unknown[]): unknown[] {
 }
 
 async function fetchIssueTimelinePages(repoRoot: string, number: number, context: GithubContext): Promise<TimelinePages> {
+  const { owner, repo } = projectRepository(context);
   return fetchTimelinePages((page, timeoutMs) =>
     runInteractiveGh(
       'comments',
@@ -298,7 +303,7 @@ async function fetchIssueTimelinePages(repoRoot: string, number: number, context
         'api',
         '-H',
         'Accept: application/vnd.github+json',
-        `repos/{owner}/{repo}/issues/${number}/timeline?per_page=${TIMELINE_PER_PAGE}&page=${page}`,
+        `repos/${owner}/${repo}/issues/${number}/timeline?per_page=${TIMELINE_PER_PAGE}&page=${page}`,
       ],
       timeoutMs,
       undefined,
@@ -401,10 +406,11 @@ async function mergeGithubThread(
 ): Promise<{ comments: GithubComment[]; truncated: boolean }> {
   const parts: GithubComment[][] = [normalizeComments(commentRows)];
   if (kind === 'pr') {
+    const { owner, repo } = projectRepository(context);
     const reviewsOut = await runInteractiveGh(
       'comments',
       repoRoot,
-      ['api', `repos/{owner}/{repo}/pulls/${number}/reviews`, '--paginate'],
+      ['api', `repos/${owner}/${repo}/pulls/${number}/reviews`, '--paginate'],
       15_000,
       undefined,
       context,

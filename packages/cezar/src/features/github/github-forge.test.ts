@@ -83,14 +83,14 @@ esac
     await expect(client.createPullRequest({ branch: 'cez/1', base: 'main', title: 'Title', body: 'Body', draft: true }))
       .resolves.toEqual({ ok: true, url: 'https://github.com/acme/demo/pull/12' });
     expect(readFileSync(argsFile, 'utf8').trim().split('\n'))
-      .toEqual(['pr', 'create', '--draft', '--head', 'cez/1', '--base', 'main', '--title', 'Title', '--body', 'Body']);
+      .toEqual(['pr', 'create', '--repo', 'github.com/acme/demo', '--draft', '--head', 'cez/1', '--base', 'main', '--title', 'Title', '--body', 'Body']);
   });
 
   it('leaves out --draft and --base when the input does not ask for them', async () => {
     fakeGh();
     const client = githubForge.open({ repoRoot: dir, remote });
     await client.createPullRequest({ branch: 'cez/1', title: 'T', body: 'B', draft: false });
-    expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual(['pr', 'create', '--head', 'cez/1', '--title', 'T', '--body', 'B']);
+    expect(readFileSync(argsFile, 'utf8').trim().split('\n')).toEqual(['pr', 'create', '--repo', 'github.com/acme/demo', '--head', 'cez/1', '--title', 'T', '--body', 'B']);
   });
 
   it('answers a gh failure as an error and does not throw', async () => {

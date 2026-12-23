@@ -262,6 +262,7 @@ describe('the default forge, against a repository with more than 500 PRs', () =>
     root = mkdtempSync(join(tmpdir(), 'cez-forge-history-'));
     bin = mkdtempSync(join(tmpdir(), 'cez-forge-bin-'));
     await git(root, 'init', '-q', '-b', 'main');
+    await git(root, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git');
     await commit(root, 'base.txt', 'base');
   });
 

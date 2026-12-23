@@ -26,6 +26,10 @@ export function githubCacheContext(
   return githubContext(repoRoot, options);
 }
 
+/** Marks entries read from the project's own remote. An entry saved without it can hold the upstream of
+ *  a fork, and a merged state stays fresh for a day (hearsay-tools/squawk#5728). */
+const OWN_REMOTE = 'own-remote';
+
 /**
  * Persistent-store context key and fail-closed disk eligibility for `ForgeProjectClient.cacheContextKey()`.
  */
@@ -35,5 +39,5 @@ export function githubCacheContextKey(
   env?: NodeJS.ProcessEnv,
 ): GithubCacheContextKey {
   const { key, persistOnDisk } = githubContext(repoRoot, { remote, env });
-  return { key, persistOnDisk };
+  return { key: JSON.stringify([OWN_REMOTE, key]), persistOnDisk };
 }

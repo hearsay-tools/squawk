@@ -6,9 +6,10 @@ import type {
 } from '@hearsay-tools/squawk/plugin';
 import { githubBranchForge } from './github-branch-forge.ts';
 import { githubCacheContextKey } from './github-cache-context.ts';
+import { openProjectRemote } from './github-cli.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
-import { createGithubPullRequest } from './github-create-pr.ts';
+import { createGithubPullRequest, gitRemoteUrl } from './github-create-pr.ts';
 import { fetchGithub, searchGithubItems, viewGithubItem } from './github-list.ts';
 import {
   enablePullRequestAutoMerge,
@@ -190,6 +191,7 @@ export type GithubProjectClient = ForgeProjectClient &
  * ref-status, branch-lookup, and mutation modules directly behind `ForgeProjectClient`.
  */
 export function createGithubProjectClient({ repoRoot, remote = null }: GithubProjectClientInput): GithubProjectClient {
+  openProjectRemote(repoRoot, remote, gitRemoteUrl);
   const repoRef: GithubRepoRef | null = remote ? { owner: remote.owner, repo: remote.repo } : null;
   return {
     cacheContextKey: () => githubCacheContextKey(repoRoot, remote),
@@ -212,7 +214,7 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
           return `${base}/commit/${path}`;
       }
     },
-    createPullRequest: (input) => createGithubPullRequest(repoRoot, input),
+    createPullRequest: (input) => createGithubPullRequest(repoRoot, repoRef, input),
     pullRequestComments: (number, opts) => fetchGithubComments(repoRoot, 'pr', number, opts?.refresh),
     issueComments: (number, opts) => fetchGithubComments(repoRoot, 'issue', number, opts?.refresh),
 

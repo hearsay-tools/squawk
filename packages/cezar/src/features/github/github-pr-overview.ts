@@ -1,6 +1,6 @@
 import { ForgeRateLimitedError, z, type ForgePrOverview } from '@hearsay-tools/squawk/plugin';
 import type { GithubPrReviews, GithubPrSize, GithubPrThreads } from '@hearsay-tools/squawk/plugin/contract/github';
-import { githubContext } from './github-cli.ts';
+import { ghRepository, githubContext } from './github-cli.ts';
 import { fetchPrFilePages, GH_PR_DIFF_FILE_CAP } from './github-pr-diff.ts';
 import { ghGraphqlArgs, ghUnavailableReason, isGithubDryRun, runInteractiveGh } from './github-shared.ts';
 
@@ -37,7 +37,7 @@ export function topAreas(files: readonly { path: string; lines: number }[]): Git
 
 async function readSize(run: PrOverviewRunner, { owner, repo }: Repository, number: number): Promise<GithubPrSize> {
   const [totals, rows] = await Promise.all([
-    run(['pr', 'view', String(number), '--repo', `github.com/${owner}/${repo}`, '--json', 'additions,deletions,changedFiles']).then((out) => prTotalsSchema.parse(JSON.parse(out))),
+    run(['pr', 'view', String(number), '--repo', ghRepository({ owner, repo }), '--json', 'additions,deletions,changedFiles']).then((out) => prTotalsSchema.parse(JSON.parse(out))),
     // Only the three values are printed: a file's patch can be large.
     fetchPrFilePages((page) => run(['api', `repos/${owner}/${repo}/pulls/${number}/files?per_page=100&page=${page}`,
       '--jq', '[.[] | [.filename, .additions, .deletions]]'])).then((pages) => fileRowsSchema.parse(pages)),

@@ -17,6 +17,11 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, execFile: (...args: unknown[]) => execFileMock(...args) };
 });
 
+/** These roots are not checkouts, so the project remote names their repository. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: 'github.com', owner: 'owner', repo: 'n' }),
+}));
 import {
   __clearCommentsCacheForTests,
   __clearRepoHandleCacheForTests,
@@ -1167,7 +1172,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
     execFileMock.mockImplementation((...args: unknown[]) => {
       const argv = args[1] as string[];
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
-      const path = argv.find((a) => a.includes('repos/{owner}/{repo}')) ?? '';
+      const path = argv.find((a) => a.includes('repos/owner/n')) ?? '';
       const ok = (v: unknown) => cb(null, { stdout: JSON.stringify(v), stderr: '' });
       try {
         if (path.includes('/timeline')) {
@@ -1402,7 +1407,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       const ok = (v: unknown) => cb(null, { stdout: typeof v === 'string' ? v : JSON.stringify(v), stderr: '' });
       if (argv[0] === 'repo') return ok('o/r');
       if (argv[1] === 'graphql') return ok({ data: { repository: { c0: { statusCheckRollup: { state: 'SUCCESS' } } } } });
-      const path = argv.find((a) => a.includes('repos/{owner}/{repo}')) ?? '';
+      const path = argv.find((a) => a.includes('repos/owner/n')) ?? '';
       if (path.includes('/timeline')) {
         return ok([{ event: 'committed', created_at: null, sha: commitSha, message: 'ship it', author: { name: 'Ada', date: '2026-01-01T00:00:00Z' } }]);
       }
@@ -1425,7 +1430,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       const ok = (v: unknown) => cb(null, { stdout: typeof v === 'string' ? v : JSON.stringify(v), stderr: '' });
       if (argv[0] === 'repo') return ok('o/r');
       if (argv[1] === 'graphql') return cb(new Error('HTTP 502'), null); // rollup fails
-      const path = argv.find((a) => a.includes('repos/{owner}/{repo}')) ?? '';
+      const path = argv.find((a) => a.includes('repos/owner/n')) ?? '';
       if (path.includes('/timeline')) {
         return ok([{ event: 'committed', created_at: null, sha: commitSha, author: { name: 'Ada', date: '2026-01-01T00:00:00Z' } }]);
       }
@@ -1941,7 +1946,7 @@ describe('searchGithubItems (#730)', () => {
 
   it.each(['4507', 'payment'])('delivers assignees for %s issue searches without a board lookup', async query => {
     const argvs = ghSpy(argv => {
-      if (argv[1] === 'repos/{owner}/{repo}/issues/4507') return '0';
+      if (argv[1] === 'repos/owner/n/issues/4507') return '0';
       if (argv[0] === 'repo') return 'owner/n';
       const fields = argv[argv.indexOf('--json') + 1]?.split(',') ?? [];
       const hit = searchHit({ url: 'https://github.com/owner/n/issues/4507',
@@ -1967,14 +1972,14 @@ describe('searchGithubItems (#730)', () => {
       if (argv[0] === kind && argv[1] === 'view') return JSON.stringify(searchHit({
         url: `https://github.com/owner/n/${kind === 'issue' ? 'issues' : 'pull'}/4507`,
       }));
-      if (argv[0] === 'api' && argv[1] === 'repos/{owner}/{repo}/issues/4507') return '137';
+      if (argv[0] === 'api' && argv[1] === 'repos/owner/n/issues/4507') return '137';
       if (argv[0] === 'repo') return 'owner/n';
       return new Error('Project metadata unavailable');
     });
     const result = await searchGithubItems('/repo/exact-comments', kind, '#4507');
     expect(result.items[0]?.comments).toBe(137);
     expect(calls.filter(argv => argv[0] === 'api' && argv[1]?.startsWith('repos/'))).toEqual([
-      ['api', 'repos/{owner}/{repo}/issues/4507', '--jq', '.comments'],
+      ['api', 'repos/owner/n/issues/4507', '--jq', '.comments'],
     ]);
     expect(calls.some(argv => argv.includes('--paginate') || argv.includes('search'))).toBe(false);
   });
@@ -2027,7 +2032,7 @@ describe('searchGithubItems (#730)', () => {
             additions: 3,
             deletions: 1,
           })
-        : argv[1] === 'repos/{owner}/{repo}/issues/4507' ? '0' : '',
+        : argv[1] === 'repos/owner/n/issues/4507' ? '0' : '',
     );
 
     const res = await searchGithubItems('/repo/search-num', 'pr', '4507');
@@ -2054,7 +2059,7 @@ describe('searchGithubItems (#730)', () => {
             body: '',
             url: 'https://github.com/owner/n/issues/4507',
           })
-        : argv[1] === 'repos/{owner}/{repo}/issues/4507' ? '0' : '',
+        : argv[1] === 'repos/owner/n/issues/4507' ? '0' : '',
     );
 
     const res = await searchGithubItems('/repo/search-hash', 'issue', '#4507');
@@ -2304,7 +2309,7 @@ describe('searchGithubItems (#730)', () => {
           additions: 0,
           deletions: 0,
         });
-      } else if (argv[1] === 'repos/{owner}/{repo}/issues/4507') stdout = '0';
+      } else if (argv[1] === 'repos/owner/n/issues/4507') stdout = '0';
       else stdout = '{}';
       cb(null, { stdout, stderr: '' });
     });
@@ -3623,11 +3628,11 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
     const pr = await fetchGithubComments('/detail', 'pr', 7);
     expect(pr.available).toBe(true);
     expect(pr.detail).toEqual({ body: 'x'.repeat(8_000), additions: 5, deletions: 2 });
-    expect(calls).toContainEqual(['pr', 'view', '7', '--json', 'body,additions,deletions']);
+    expect(calls).toContainEqual(['pr', 'view', '7', '--repo', 'github.com/owner/n', '--json', 'body,additions,deletions']);
     failView = true;
     const issue = await fetchGithubComments('/detail', 'issue', 8);
     expect(issue).toMatchObject({ available: true, comments: [] });
     expect(issue.detail).toBeUndefined();
-    expect(calls).toContainEqual(['issue', 'view', '8', '--json', 'body']);
+    expect(calls).toContainEqual(['issue', 'view', '8', '--repo', 'github.com/owner/n', '--json', 'body']);
   });
 });

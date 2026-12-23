@@ -4,6 +4,11 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
+/** These roots are not checkouts, so the project remote names their repository. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: 'github.com', owner: 'acme', repo: 'cezarion' }),
+}));
 import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { canonicalRepoRef, forgetRepoHandle, forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
@@ -26,7 +31,7 @@ beforeEach(() => {
     calls.push(args);
     // `gh repo view <origin>` follows a rename: origin still says acme/cezarion, GitHub answers the
     // new name. Unqualified, gh picks its default repository, here a fork's upstream.
-    if (args[0] === 'repo') return reply(null, { stdout: `${args[2] === 'github.com/acme/cezarion' || args[2] === '--json' ? current : 'cli/cli'}\n`, stderr: '' });
+    if (args[0] === 'repo') return reply(null, { stdout: `${args[2] === 'github.com/acme/cezarion' ? current : 'cli/cli'}\n`, stderr: '' });
     if (args[0] === 'pr') {
       return reply(null, { stdout: JSON.stringify({
         number: 42, title: 'Fix', url: 'https://github.com/acme/squawk/pull/42', state: 'OPEN', isDraft: false,
