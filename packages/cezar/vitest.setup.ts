@@ -5,7 +5,7 @@ import { checkWorkspaceResolution } from '../../scripts/check-workspace-resoluti
 
 checkWorkspaceResolution()
 
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { afterAll, afterEach, beforeEach } from 'vitest'
 import { strictRunExits, throwRunExitViolations } from './src/runs/run-exits.ts'
@@ -29,20 +29,25 @@ const sandboxTemp = createTestSandbox('cez-vitest-tmp-')
 // children reuse compiled scripts across files and workers instead of recompiling per spawn
 // (hearsay-tools/squawk#5786). Kept outside `sandboxTemp` so it survives per-file cleanup and
 // never triggers sandbox-process scans; falls back inside `sandboxTemp` if the OS temp root
-// refuses creation.
+// refuses creation or the shared path is not an owner-only (0700) directory owned by this user.
 const sharedCompileCache = (() => {
-  const dir = join(osTempRoot(), `cez-vitest-compile-cache-${process.getuid?.() ?? 'shared'}`)
+  const uid = process.getuid?.()
+  const dir = join(osTempRoot(), `cez-vitest-compile-cache-${uid ?? 'shared'}`)
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
-    return dir
-  } catch {
-    const fallback = join(sandboxTemp, 'node-compile-cache')
-    try {
-      mkdirSync(fallback, { recursive: true })
-      return fallback
-    } catch {
-      return undefined
+    const stat = lstatSync(dir)
+    if (stat.isDirectory() && (uid === undefined || (stat.uid === uid && (stat.mode & 0o777) === 0o700))) {
+      return dir
     }
+  } catch {
+    // Fall back to a private cache inside this worker's own sandbox.
+  }
+  const fallback = join(sandboxTemp, 'node-compile-cache')
+  try {
+    mkdirSync(fallback, { recursive: true, mode: 0o700 })
+    return fallback
+  } catch {
+    return undefined
   }
 })()
 const sandboxGitConfig = join(sandboxTemp, 'gitconfig')

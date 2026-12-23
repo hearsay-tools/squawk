@@ -1,7 +1,7 @@
 import './core/register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from './core/built-in-runner-ids.testkit.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os'; // test-home-read: import for the annotated sandbox and refusal probes
 import { basename, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,12 +70,35 @@ describe('test runs never read the host home (hearsay-tools/cezarion#1361)', () 
     expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
   });
 
-  it('pins NODE_COMPILE_CACHE to a shared cache directory outside the temp sandbox (hearsay-tools/squawk#5786)', () => {
+  it('pins NODE_COMPILE_CACHE to a verified shared cache or the sandbox fallback (hearsay-tools/squawk#5786)', () => {
     const cache = process.env.NODE_COMPILE_CACHE!;
     expect(cache).toBeDefined();
     expect(isAbsolute(cache)).toBe(true);
-    expect(existsSync(cache)).toBe(true);
-    expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
+    const stat = lstatSync(cache);
+    expect(stat.isDirectory()).toBe(true);
+    const uid = process.getuid?.();
+    if (uid !== undefined) {
+      expect(stat.uid).toBe(uid);
+      expect(stat.mode & 0o777).toBe(0o700);
+    }
+    const fallback = join(process.env.TMPDIR!, 'node-compile-cache');
+    if (cache === fallback) {
+      const osTmp = process.platform === 'win32'
+        ? (process.env.SystemRoot ? join(process.env.SystemRoot, 'Temp') : 'C:\\Temp')
+        : '/tmp';
+      const primary = join(osTmp, `cez-vitest-compile-cache-${uid ?? 'shared'}`);
+      const primarySafe = (() => {
+        try {
+          const primaryStat = lstatSync(primary);
+          return primaryStat.isDirectory() && (uid === undefined || (primaryStat.uid === uid && (primaryStat.mode & 0o777) === 0o700));
+        } catch {
+          return false;
+        }
+      })();
+      expect(primarySafe).toBe(false);
+    } else {
+      expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
+    }
   });
 
   // hearsay-tools/cezarion#1916, hearsay-tools/cezarion#2453: a test that started a host runner CLI
@@ -155,6 +178,101 @@ it('records its sandbox', () => {
     expect(existsSync(left!)).toBe(false);
     expect(own!.startsWith(root + sep)).toBe(true);
     expect(existsSync(own!)).toBe(false);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}, 150_000);
+
+it('selects the shared compile cache only when safe and falls back to sandboxTemp otherwise (hearsay-tools/squawk#5786)', () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  mkdirSync(join(repo, '.ai/qa'), { recursive: true });
+  const scratch = mkdtempSync(join(repo, '.ai/qa/unit-compile-cache-'));
+  try {
+    const uid = process.getuid?.();
+    const cacheName = `cez-vitest-compile-cache-${uid ?? 'shared'}`;
+    const setup = join(scratch, 'compile-cache-root.setup.mjs');
+    writeFileSync(setup, `
+import { vi } from 'vitest';
+vi.mock(${JSON.stringify(join(repo, 'scripts/test-sandbox.mjs'))}, async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    osTempRoot: () => process.env.TEST_OS_TEMP_ROOT,
+    createTestSandbox: (prefix) => actual.createTestSandbox(prefix, process.env.TEST_SANDBOX_ROOT),
+  };
+});
+`);
+    const fixture = join(scratch, 'compile-cache.test.ts');
+    writeFileSync(fixture, `
+import { writeFileSync } from 'node:fs';
+import { it } from 'vitest';
+it('records compile cache', () => {
+  writeFileSync(process.env.CACHE_RESULT!, JSON.stringify({
+    cache: process.env.NODE_COMPILE_CACHE ?? null,
+    tmpdir: process.env.TMPDIR ?? null,
+  }));
+});
+`);
+    const config = join(scratch, 'vitest.config.mjs');
+    writeFileSync(config, `export default ${JSON.stringify({ test: {
+      environment: 'node', include: [fixture],
+      setupFiles: [setup, join(repo, 'packages/cezar/vitest.setup.ts')],
+      sequence: { setupFiles: 'list' },
+      passWithNoTests: false, maxWorkers: 1,
+    } })}`);
+    const baseEnv = Object.fromEntries(['PATH', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'PATHEXT']
+      .flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]!]]));
+
+    const probe = (name: string, prepare: (osRoot: string) => void): { cache: string | null; tmpdir: string | null } => {
+      const osRoot = join(scratch, `${name}-os`);
+      const sandboxRoot = join(scratch, `${name}-sandbox`);
+      const resultFile = join(scratch, `${name}-result.json`);
+      mkdirSync(osRoot, { recursive: true });
+      mkdirSync(sandboxRoot, { recursive: true });
+      prepare(osRoot);
+      const run = spawnSync(process.execPath, [join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--config', config], {
+        // bound: a hang guard for one nested Vitest run.
+        cwd: repo, encoding: 'utf8', timeout: 60_000,
+        env: {
+          ...baseEnv,
+          HSQ_HOME: scratch,
+          TEST_OS_TEMP_ROOT: osRoot,
+          TEST_SANDBOX_ROOT: sandboxRoot,
+          CACHE_RESULT: resultFile,
+        },
+      });
+      expect(run.status, run.stdout + run.stderr).toBe(0);
+      return JSON.parse(readFileSync(resultFile, 'utf8')) as { cache: string | null; tmpdir: string | null };
+    };
+
+    const primary = probe('primary', () => {});
+    const primaryPath = join(scratch, 'primary-os', cacheName);
+    expect(primary.cache).toBe(primaryPath);
+    expect(primary.cache!.startsWith(primary.tmpdir! + sep)).toBe(false);
+    if (uid !== undefined) {
+      expect(lstatSync(primaryPath).mode & 0o777).toBe(0o700);
+    }
+
+    const blocked = probe('blocked', (osRoot) => {
+      writeFileSync(join(osRoot, cacheName), 'blocker');
+    });
+    expect(blocked.cache).toBe(join(blocked.tmpdir!, 'node-compile-cache'));
+
+    if (process.platform !== 'win32') {
+      const worldWritable = probe('unsafe-mode', (osRoot) => {
+        const unsafe = join(osRoot, cacheName);
+        mkdirSync(unsafe, { mode: 0o777 });
+        chmodSync(unsafe, 0o777);
+      });
+      expect(worldWritable.cache).toBe(join(worldWritable.tmpdir!, 'node-compile-cache'));
+
+      const symlinked = probe('symlink', (osRoot) => {
+        const target = join(osRoot, 'target');
+        mkdirSync(target, { mode: 0o700 });
+        symlinkSync(target, join(osRoot, cacheName));
+      });
+      expect(symlinked.cache).toBe(join(symlinked.tmpdir!, 'node-compile-cache'));
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
