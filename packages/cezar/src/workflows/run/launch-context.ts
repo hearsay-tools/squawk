@@ -220,13 +220,9 @@ export async function launchParts(
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
-  const extraPrompts: string[] = [];
   const guidance = run?.autoMergePr && prLifecycle()?.guidance.autoMerge;
-  if (guidance) extraPrompts.push(guidance);
-  const openAsks = openHumanWaitsNotice(store.getRun(runId));
-  if (openAsks) extraPrompts.push(openAsks);
-  if (!extraPrompts.length) return resolved;
-  return { ...resolved, prompts: [...resolved.prompts, ...extraPrompts] };
+  if (!guidance) return resolved;
+  return { ...resolved, prompts: [...resolved.prompts, guidance] };
 }
 
 /**

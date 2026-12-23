@@ -312,10 +312,13 @@ event log.
 
 Repeating the same `squawk_ask` payload (same `context`, `questions`, and `attachments`) returns
 the existing open card (`card_id` and barrier `wait_id`) instead of creating a duplicate card.
-When a session resumes or reconnects while asks or human waits remain open, `launch-context.ts`
-(`openHumanWaitsNotice`, included in `launchParts` and `launchOpening`) lists each open question
-card or human wait with its card/wait ID and question headers so the agent knows the card is
-still live and does not re-post duplicates.
+When a live runner reconnects only its MCP server (`createCiMcpServer` -> `GET /api/v1/tools`),
+Squawk reads open human waits and open blocking `question` cards live via `openHumanWaitsNotice`
+(`packages/cezar/src/workflows/run/launch-context.ts`) and appends them to the MCP `initialize`
+instructions with their card/wait IDs and question headers. When a session relaunches or resumes
+(`launchOpening`), Squawk reads the same notice at delivery time and appends it to that opening
+message (not to the persistent session system prompt, so answered questions never stay stale in
+later turns).
 
 ### Reply-format readers
 

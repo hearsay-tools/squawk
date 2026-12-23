@@ -445,7 +445,9 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     release();
   });
 
-  it('keeps open asks adopted across MCP reconnects and surfaces them in launchParts and resumed launchOpening', async () => {
+  it('keeps open asks adopted across MCP reconnects and surfaces them on MCP initialize and resumed launchOpening', async () => {
+    const { CiToolController } = await import('../ci-wait/controller.ts');
+    const { remoteSquawkTools } = await import('../ci-wait/client.ts');
     const { openHumanWaitsNotice } = await import('./run/launch-context.ts');
     const { run, release } = await heldParent();
     const gen1 = toolGenerationOf(run.id);
@@ -462,6 +464,20 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(openHumanWaitsNotice(store.getRun(run.id))).toContain(first.wait_id);
     expect(openHumanWaitsNotice(store.getRun(run.id))).toContain('Rollout');
 
+    // MCP-only reconnect while the runner stays alive reads open asks live in GET /api/v1/tools instructions
+    const controller = await CiToolController.start();
+    try {
+      const liveSession = controller.provision(manager.squawkToolHandlers(run.id, gen1));
+      const reconnected = await remoteSquawkTools(liveSession.env);
+      expect(reconnected.instructions).toContain(first.card_id);
+      expect(reconnected.instructions).toContain(first.wait_id);
+      expect(reconnected.instructions).toContain('Rollout');
+      expect(reconnected.instructions).toContain('do not re-post duplicate question cards');
+      liveSession.revoke();
+    } finally {
+      await controller.close();
+    }
+
     // End the turn, idle-close, and reopen via Continue (provisions a new MCP server generation & turn identity)
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
@@ -471,15 +487,13 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await until(() => manager.isActive(run.id) && toolGenerationOf(run.id) !== gen1);
     const gen2 = toolGenerationOf(run.id);
 
-    // The resumed session's systemPrompt (launchParts) and userPrompt (launchOpening) both surface the open ask
+    // Resumed launchOpening puts the live open-asks notice in userPrompt (not in the persistent systemPrompt)
     const resumedSpec = specs.get(run.id);
-    expect(resumedSpec?.systemPrompt).toContain(first.card_id);
-    expect(resumedSpec?.systemPrompt).toContain(first.wait_id);
-    expect(resumedSpec?.systemPrompt).toContain('Rollout');
-    expect(resumedSpec?.systemPrompt).toContain('do not re-post duplicate question cards');
+    expect(resumedSpec?.systemPrompt).not.toContain(first.card_id);
     expect(resumedSpec?.userPrompt).toContain(first.card_id);
     expect(resumedSpec?.userPrompt).toContain(first.wait_id);
     expect(resumedSpec?.userPrompt).toContain('Rollout');
+    expect(resumedSpec?.userPrompt).toContain('do not re-post duplicate question cards');
 
     // Repeating the same ask after MCP reconnect adopts the existing card instead of duplicating it
     const repeated = await manager.squawkToolHandlers(run.id, gen2).ask(ask, new AbortController().signal);
@@ -518,9 +532,18 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(legacyNotice).toContain('Scope');
     expect(legacyNotice).not.toContain(squawkWaitId);
 
-    // Submitting card (answer in flight) is excluded from openHumanWaitsNotice
+    // Submitting card (answer in flight) is excluded from openHumanWaitsNotice and MCP instructions
     const cards = store.getRun(run.id)!.cards!.map((c) => (c.id === first.card_id ? { ...c, phase: 'submitting' as const } : c));
     store.updateRun(run.id, { cards });
     expect(openHumanWaitsNotice(store.getRun(run.id))).toBeUndefined();
+    const afterController = await CiToolController.start();
+    try {
+      const afterSession = afterController.provision(manager.squawkToolHandlers(run.id, gen2));
+      const afterTools = await remoteSquawkTools(afterSession.env);
+      expect(afterTools.instructions).not.toContain(first.card_id);
+      afterSession.revoke();
+    } finally {
+      await afterController.close();
+    }
   });
 });

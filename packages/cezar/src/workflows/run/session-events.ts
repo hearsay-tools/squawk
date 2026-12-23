@@ -278,7 +278,7 @@ export function launchOpening(
 ): LaunchOpening {
   const run = context.store.getRun(runId);
   const footer = runOpenWaitsFooter(run);
-  const openAsks = launch.resume ? launchContext.openHumanWaitsNotice(run) : undefined;
+  const openAsks = launchContext.openHumanWaitsNotice(run);
   const body = [launch.body, footer, openAsks].filter(Boolean).join('\n\n');
   const prompt = withResumeContext(body, launch.checkpoint);
   if (launch.resume) {

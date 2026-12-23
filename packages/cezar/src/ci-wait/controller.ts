@@ -52,6 +52,8 @@ export type SquawkToolHandlers = {
   action?: (request: SquawkActionRequest, signal: AbortSignal) => Promise<SquawkActionAnswer>;
   /** `squawk_report`: stores the task report on this run. */
   report?: (request: TaskReport, signal: AbortSignal) => Promise<SquawkReportAnswer>;
+  /** Live notice of open human waits/asks appended to MCP initialize instructions on connect/reconnect. */
+  openAsksNotice?: (() => string | undefined) | undefined;
   /** #781: absent where no cockpit owns the run, which the route answers as `headless`. */
   registerPreview?: PreviewRegistration | undefined;
   stopPreview?: PreviewStop | undefined;
@@ -184,8 +186,11 @@ export function ciToolRoutes(capabilities: Map<string, Capability>) {
       c.res = c.json(formatAgentToolAnswer(tool, answer));
     })
     .get('/api/v1/tools', c => {
-      const tools = enabledAgentTools(c.get('capability').env).map(tool => ({ ...agentToolMetadata(tool), ...agentToolTransport(tool) }));
-      return c.json({ tools, instructions: agentToolInstructions(tools) });
+      const capability = c.get('capability');
+      const tools = enabledAgentTools(capability.env).map(tool => ({ ...agentToolMetadata(tool), ...agentToolTransport(tool) }));
+      const base = agentToolInstructions(tools);
+      const openAsks = capability.openAsksNotice?.();
+      return c.json({ tools, instructions: openAsks ? `${base}\n\n${openAsks}` : base });
     })
     .get('/api/v1/tools/ci-wait', c => {
       const signal = c.get('capability').lifetime.signal;
