@@ -50,6 +50,7 @@ import { stubbornTestChild } from './stubborn-test-child.ts';
 import { ghCommandRepository } from './gh-command-repository.ts';
 import { githubCiClientTestDouble } from './github-ci-client-test-double.ts';
 import { testUnpinnedClockDate } from './test-unpinned-clock-date.ts';
+import { webTestEnvironment } from './web-test-environment.ts';
 import { webTestGlobalFetch } from './web-test-global-fetch.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
 import { kebabFilenames } from './kebab-filenames.ts';
@@ -65,7 +66,7 @@ export const AST_RULES: AstRule[] = [
   childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, featureFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
   liveTransportOutsideOwner, noJsonStringifyShell, noPluginFeatureInCockpit, packageBoundaryImport,
-  subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, githubCiClientTestDouble, ghCommandRepository, testUnpinnedClockDate, webTestGlobalFetch,
+  subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, githubCiClientTestDouble, ghCommandRepository, testUnpinnedClockDate, webTestEnvironment, webTestGlobalFetch,
   activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction, delegationRootRoleOutsideRights,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,
 ];

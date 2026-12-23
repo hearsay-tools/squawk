@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses localStorage, document
 import { afterEach, describe, expect, it } from 'vitest'
 
 import {

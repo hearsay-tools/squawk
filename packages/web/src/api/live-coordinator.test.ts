@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, window
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachQueryIdle } from '@/lib/cez-idle'

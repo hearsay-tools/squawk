@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses localStorage
 import type { ProjectsResponse, WorkspaceLastLocation } from '@open-mercato/cezar-api-client'
 import { describe, expect, it, vi } from 'vitest'
 

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useDevicePixelRatio } from './use-device-pixel-ratio'

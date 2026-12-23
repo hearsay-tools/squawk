@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, DOM elements
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as readiness from '../../e2e/visual-ready'
 import type { AgentBrowser } from '../../e2e/agent-browser'

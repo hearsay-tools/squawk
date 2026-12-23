@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses DOMParser, document
 import { describe, expect, it } from 'vitest'
 import { TAILWIND_V3_CONFIG_SHIM } from './report-libraries'
 import { DARK_FALLBACK, isHtmlPath, prepareReport, REPORT_ALLOW, REPORT_CSP, REPORT_SANDBOX, WRAPPER_CSP, wrapReport } from './html-report'

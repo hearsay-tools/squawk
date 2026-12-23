@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { observeLayoutShift } from './scroll-root'

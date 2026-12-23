@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
 import { GITHUB_TEMPLATE_SUGGESTIONS, filterTemplateSuggestions } from '@/lib/github-templates'

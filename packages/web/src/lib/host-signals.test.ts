@@ -1,3 +1,4 @@
+// @vitest-environment node
 // real-clock: finishedAt timestamps are static fixture metadata compared only against seenAt, never wall-clock time.
 import { describe, expect, it } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'

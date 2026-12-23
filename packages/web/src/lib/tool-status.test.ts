@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { toolRecovery } from './tool-status'

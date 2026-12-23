@@ -1,3 +1,4 @@
+// @vitest-environment node
 // real-clock: createdAt strings are static sort keys, never compared to wall-clock time.
 import { describe, expect, it } from 'vitest'
 import type { HostSearchUnanswered } from '@open-mercato/cezar-api-client'

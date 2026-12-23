@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
 import { NOW, RUN_STATUS, project, request, run, snapshot, worker } from './activity.testkit'

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { describe, expect, it } from 'vitest'
 

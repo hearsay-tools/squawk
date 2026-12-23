@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, window
 import { describe, expect, it } from 'vitest'
 
 import {

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses window
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const basename = vi.hoisted(() => ({ value: undefined as string | undefined }))
