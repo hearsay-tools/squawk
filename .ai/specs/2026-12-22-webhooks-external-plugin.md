@@ -299,7 +299,7 @@ Between W5 and W6, a published nightly still has the bundled copy. The CI of the
 | W4 | `packages/cezar/src/features/webhooks/**`; `workspace/{webhooks,config}.ts`; `task-cli/{cli,operations}.ts`; `packages/contract/src/{projects,project-limits,run-requests,runs,attention,attention-constants}.ts`; `runs/run-decode.ts`; `packages/api-client/src/{index,webhooks-routes,activity-routes}.ts`; the server and workflow tests of [section 7](#7-tests); `lint/feature-folder-escape/webhooks.baseline.json`; `docs/configuration.md` |
 | W5 | The new repository only |
 | W6 | Delete `features/webhooks/**` and its tests; new `packages/cezar/src/workspace/saved-webhooks-notice.ts`; `cli-dispatch.ts`; `serve-command.ts`; `packages/contract/src/health.ts`; the cockpit element of hearsay-tools/squawk#5736; `packages/cezar/src/lint/**`; `squeal.config.json`; `.ai/scripts/browser-plugins.mjs`; `.ai/scripts/cockpit-audit-screenshots/**`; `packages/web/e2e/**`; `docs/{plugins,mobile}.md`; ADR 0050, 0075, 0087 and 0088 |
-| W7 | `.github/workflows/release-candidate-tests.yml`; new `scripts/plugin-compat.mjs` and its test; `docs/publishing.md` |
+| W7 | `.github/workflows/release-candidate-tests.yml`; new `scripts/release-plugin-compat.mjs` and its test; `docs/publishing.md` |
 | W8 | This spec; the roadmap |
 
 `packages/cezar/src/cli-references.test.ts` refuses a verb in `docs/` that no command has. W4 therefore adds the verbs `on` and `off` before `docs/` names them, and W6 removes the `webhook` list from that test.

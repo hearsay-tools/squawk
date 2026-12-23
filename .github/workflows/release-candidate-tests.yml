@@ -3,7 +3,8 @@ name: Release candidate tests
 # Tests a version already on the registry, installed as a user installs it: clean install,
 # boot and cockpit smoke, upgrade from the current `latest` with existing state, on three
 # operating systems at the Node floor and the current LTS. The browser specs run shuffled on
-# the candidate's source commit: the published bundle has no e2e mode. Release calls it for
+# the candidate's source commit: the published bundle has no e2e mode. The newest released
+# Webhooks plugin runs its own tests on the candidate. Release calls this workflow for
 # each release candidate; Nightly calls it as the rehearsal (docs/publishing.md).
 # The test tooling comes from the calling workflow's commit, so a rollback to an older
 # commit is tested by the current smoke script.
@@ -153,9 +154,41 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The plugin and its tests come from npm and from a public repository, so this job needs no secret.
+  plugin:
+    name: Newest Webhooks plugin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # The limits in the scripts end first and say what to do: 29 min for the candidate (see
+    # `install`), then 28 min for the plugin (scripts/release-plugin-compat.mjs).
+    timeout-minutes: 60
+    steps:
+      - name: Check out test tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js from nodejs.org
+        uses: ./.github/actions/node-dist
+        with:
+          node-version-file: .node-version
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+
+      - name: Test the newest Webhooks plugin
+        env:
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release-plugin-compat.mjs --package "$PACKAGE" --version "$VERSION"
+
   result:
     name: Release candidate result
-    needs: [install, browser]
+    needs: [install, browser, plugin]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
