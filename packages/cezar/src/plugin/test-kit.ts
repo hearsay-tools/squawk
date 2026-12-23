@@ -12,6 +12,8 @@
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
  * plugin. The kit itself evaluates navigation, task tabs, badges, row labels, task actions, new-task
  * options, transcript events, launch parts, screens and components from the staged definitions. Everything reads `process.env`, as the product does. A host serves one project.
+ * The host has no run engine and no runners, so core's own task routes that need them, such as
+ * `/runs`, fail in `request()`. Read a task with the kit instead.
  *
  * The kit refuses a plugin that takes a name core registers, as the product does. It does not
  * compare the plugin with other plugins, bundled ones included. It does not apply the
