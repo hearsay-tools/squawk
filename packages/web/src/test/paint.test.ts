@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document
 import { describe, expect, it } from 'vitest'
 
 import { isPainted, paintClasses } from './paint'

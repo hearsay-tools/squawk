@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook
 import { renderHook, act } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { useSelection } from './use-selection'

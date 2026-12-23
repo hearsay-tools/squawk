@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses localStorage
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterEach, describe, expect, it } from 'vitest'

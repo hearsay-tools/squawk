@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook, document
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PreviewServer } from '@open-mercato/cezar-api-client'

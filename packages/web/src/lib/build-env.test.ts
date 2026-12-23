@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
 import { e2eBuildEnabled, resolveBuildApiBase } from './build-env'
 import { isCockpitE2e } from './e2e-mode'

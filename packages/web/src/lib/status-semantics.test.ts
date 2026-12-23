@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunStatus } from '@open-mercato/cezar-api-client'
 import { ATTENTION_RUNGS } from '@open-mercato/cezar-api-client/contract/attention'

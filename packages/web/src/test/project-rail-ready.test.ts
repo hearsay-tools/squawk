@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, DOM elements
 import { afterEach, expect, it, vi } from 'vitest'
 import { expandedRailSampleExpression } from '../../e2e/project-rail-ready'
 import { settledSampleExpression } from '../../e2e/visual-ready'

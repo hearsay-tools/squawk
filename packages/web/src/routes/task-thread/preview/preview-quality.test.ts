@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses localStorage
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PREVIEW_QUALITIES, PREVIEW_QUALITY_STORAGE_KEY, readStoredPreviewQuality, writeStoredPreviewQuality } from './preview-quality'

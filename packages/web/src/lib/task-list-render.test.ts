@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { TASK_COLUMNS, taskColumnsForCapabilities, unifiedTableColumns } from './task-columns'
 import { describe, expect, it } from 'vitest'
 import { taskListKeepMounted, taskResourceGrid, virtualizeTaskList } from './task-list-render'

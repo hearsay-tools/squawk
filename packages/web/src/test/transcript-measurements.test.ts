@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, DOM elements
 import { afterEach, expect, it, vi } from 'vitest'
 import { assistantWidthExpression, messageClockExpression } from '../../e2e/transcript-measurements'
 import { settledSampleExpression } from '../../e2e/visual-ready'

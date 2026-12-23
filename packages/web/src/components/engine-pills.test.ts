@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook, document
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react'

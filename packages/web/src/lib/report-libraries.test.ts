@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document
 import { afterEach, describe, expect, it } from 'vitest'
 import { findLibraries, installTailwindConfig, loadLibraries, scriptLibrary, TAILWIND_V3_COMPAT, TAILWIND_V3_CONFIG_SHIM } from './report-libraries'
 

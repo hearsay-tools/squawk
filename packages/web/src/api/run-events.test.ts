@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 

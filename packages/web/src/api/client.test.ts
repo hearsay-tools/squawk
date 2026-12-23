@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE,
   MAX_COCKPIT_TASK_FILTERS,

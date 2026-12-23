@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { productCommand } from '@/lib/product-name'
 import { THREAD_CONVERSATION_PENDING_STATUSES } from './thread-state'
 const CONVERSATION_PENDING_STATUS = Object.fromEntries(THREAD_CONVERSATION_PENDING_STATUSES.map(status => [status, status])) as { [Status in (typeof THREAD_CONVERSATION_PENDING_STATUSES)[number]]: Status }

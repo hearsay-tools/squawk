@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { GithubItem } from '@open-mercato/cezar-api-client'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'

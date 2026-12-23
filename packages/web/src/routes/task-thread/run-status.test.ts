@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   WAIT_KIND,
   WAIT_PHASE,

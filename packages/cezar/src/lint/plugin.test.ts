@@ -63,6 +63,7 @@ const findingsFor = (file: string): string[] => fixtureFindings.filter(problem =
 
 /** Every runner id as array elements, read from the roster so a fixture never restates it. */
 const ROSTER = declaredRunnerIds().map(id => `'${id}'`).join(', ');
+const VITEST_ENV = `${'@'}vitest-environment`;
 
 const VIOLATIONS: Record<string, [string, string]> = {
   'probe-release-port': ['packages/cezar/src/port-violation.test.ts', 'function port() { const s = createServer(); s.listen(0); const { port } = s.address(); s.close(); return port; }'],
@@ -107,7 +108,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'active-run-map-write': ['packages/cezar/src/workflows/map.ts', 'host.active.set(id, state);'],
   'launch-read-outside-resolver': ['packages/cezar/src/workflows/run/launch-read-violation.ts', 'input.model;\n'],
   'product-env-read': ['packages/cezar/src/env-reader.ts', 'const flag = process.env.HSQ_DRY_RUN;\n'],
-  'test-home-write': ['packages/web/src/ambient-home.test.ts', "writeFileSync(join(cezarHomeDir(), 'config.json'), '{}');\n"],
+  'test-home-write': ['packages/web/src/ambient-home.test.ts', `// ${VITEST_ENV} node\nwriteFileSync(join(cezarHomeDir(), 'config.json'), '{}');\n`],
   'home-boundary': ['packages/cezar/src/ambient-home.ts', 'cezarHomeDir();\n'],
   'unit-wait-discipline': ['packages/web/src/wait-violation.test.tsx', 'await sleep(5);\n'],
   'test-wait-discipline': ['packages/cezar/src/wait-violation.test.ts', 'await sleep(5);\n'],
@@ -127,7 +128,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'run-history-reader': ['packages/cezar/src/raw-history.ts', 'const text = readFileSync(historyPaths(dir, id).plain);\n'],
   'runner-fact-combination': ['packages/cezar/src/workflows/run/fact-pair.ts', "function f(runner, id) {\n  return runner.systemPromptOnResume === 'resent' && RUNNER_FACTS[id].nativeAsk === 'none';\n}\n"],
   'runner-id-branch': ['packages/web/src/routes/runner-branch.ts', "export const held = (runner: string) => runner === 'omp';\n"],
-  'runner-roster-literal': ['packages/web/src/lib/runner-roster.test.ts', `const all = [${ROSTER}];\n`],
+  'runner-roster-literal': ['packages/web/src/lib/runner-roster.test.ts', `// ${VITEST_ENV} node\nconst all = [${ROSTER}];\n`],
   'undocumented-env-name': ['packages/cezar/scripts/e.mjs', "process.env.HSQ_NOT_DOCUMENTED_ANYWHERE = '1';\n"],
   'child-killed-read': ['packages/cezar/src/core/watchdog-killed.ts', "if (!child.killed) child.kill('SIGKILL');\n"],
   'run-store-testkit-import': ['packages/cezar/src/runs/kit-import.ts', "import { setRunStatus } from './run-store.testkit.ts';\n"],
@@ -135,8 +136,9 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'runner-folder-escape': ['packages/cezar/src/runners/claude/folder-escape.ts', "import { z } from 'zod';\n"],
   'feature-folder-escape': ['plugins/reports/src/escape.testkit.ts', "import { z } from 'zod';\n"],
   'bundled-feature-import': ['packages/cezar/src/server/feature-reach.ts', "import setup from '../features/jobs/index.ts';\n"],
-  'test-unpinned-clock-date': ['packages/web/src/clock-violation.test.ts', "const at = '2026-10-27T00:00:00Z';\n"],
-  'web-test-global-fetch': ['packages/web/src/fetch-stub-violation.test.ts', "vi.stubGlobal('fetch', vi.fn());\n"],
+  'test-unpinned-clock-date': ['packages/web/src/clock-violation.test.ts', `// ${VITEST_ENV} node\nconst at = '2026-10-27T00:00:00Z';\n`],
+  'web-test-environment': ['packages/web/src/env-violation.test.ts', 'export const x = 1;\n'],
+  'web-test-global-fetch': ['packages/web/src/fetch-stub-violation.test.ts', `// ${VITEST_ENV} node\nvi.stubGlobal('fetch', vi.fn());\n`],
   'stubborn-test-child': ['packages/cezar/src/stubborn-violation.test.ts', "spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"]);\n"],
   'github-ci-client-test-double': ['packages/cezar/src/github-double-violation.test.ts', 'class Double extends GithubCiClient {}\n'],
   'zod-schema-in-function': ['packages/cezar/src/runners/codex/zod-per-call.ts', "import { z } from '@hearsay-tools/squawk/plugin';\nexport const f = (v: unknown) => z.string().parse(v);\n"],
@@ -150,7 +152,7 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/port-approved.test.ts': '// oxlint-disable-next-line cez/probe-release-port -- deliberate syntax fixture\nfunction port() { const s = createServer(); s.listen(0); const { port } = s.address(); s.close(); return port; }',
   'packages/cezar/src/workflows/run/launch-read-resolver.ts': 'const skills = state.skills.catalog;\n',
   'packages/cezar/src/env-approved.ts': "productEnv('DRY_RUN'); delete process.env.HSQ_DRY_RUN;",
-  'packages/web/src/sandbox-home.test.ts': "writeFileSync(join(Home.sandbox(dir).root, 'config.json'), '{}');\n",
+  'packages/web/src/sandbox-home.test.ts': `// ${VITEST_ENV} node\nwriteFileSync(join(Home.sandbox(dir).root, 'config.json'), '{}');\n`,
   'packages/cezar/src/paths.ts': 'homedir();',
   'packages/cezar/src/index.ts': 'resolveHome({ purpose: "cli" });',
   'packages/cezar/vitest.setup.ts': 'process.env.HSQ_HOME = dir;',
@@ -161,7 +163,7 @@ const APPROVED: Record<string, string> = {
   'packages/web/src/routes/unknown-project.tsx': '<div className="bg-card-2"><span className="font-mono text-xs font-normal text-semantic-red">safe</span></div>',
 
   'packages/web/src/styles/index.ts': 'export const value = "h-dvh";',
-  'packages/web/src/design-guardian.test.ts': 'confirm();',
+  'packages/web/src/design-guardian.test.ts': `// ${VITEST_ENV} node\nconfirm();`,
   // contract-root-import: the listed barrel, and type imports anywhere.
   'packages/api-client/src/index.ts': "export * from '@open-mercato/cezar-contract';\n",
   'packages/web/src/f.ts': "import type { RunRecord } from '@open-mercato/cezar-contract';\ntype T = import('@open-mercato/cezar-api-client').X;\n",
@@ -185,7 +187,7 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/workflows/run/fact-pair.test.ts': "it('x', () => { expect(runner.systemPromptOnResume).toBe(RUNNER_FACTS[id].nativeAsk); });\n",
   // runner-id-branch: the seam itself, a test and a message tag.
   'packages/cezar/src/core/runner-pick.ts': "const print = backend === 'omp';\n",
-  'packages/web/src/routes/runner-branch.test.ts': "const print = backend === 'omp';\n",
+  'packages/web/src/routes/runner-branch.test.ts': `// ${VITEST_ENV} node\nconst print = backend === 'omp';\n`,
   'packages/web/src/routes/frame.ts': "switch (message.t) { case 'omp': break; }\n",
   // layer-import: a runner definition that loads its adapter, and a shell file that imports a feature.
   'packages/cezar/src/runners/pi/definition.ts': "const load = () => import('./pi-runner.ts');\n",
@@ -203,11 +205,14 @@ const APPROVED: Record<string, string> = {
   // runner-roster-literal: a subset and a derived list. No file keeps a listed roster.
   'packages/web/src/lib/runner-subset.ts': "const some = ['codex', 'pi'];\nconst stored = [...BUILT_IN_RUNNER_IDS, 'claude-cli'];\n",
   // test-unpinned-clock-date: a pinned clock and a reasoned real clock.
-  'packages/web/src/clock-pinned.test.ts': "vi.setSystemTime(Date.parse('2026-10-27'));\n",
-  'packages/web/src/clock-real.test.ts': "// real-clock: compares two fixed dates only\nconst at = new Date(Date.now() - 1000);\n",
+  'packages/web/src/clock-pinned.test.ts': `// ${VITEST_ENV} node\nvi.setSystemTime(Date.parse('2026-10-27'));\n`,
+  'packages/web/src/clock-real.test.ts': `// ${VITEST_ENV} node\n// real-clock: compares two fixed dates only\nconst at = new Date(Date.now() - 1000);\n`,
+  // web-test-environment: explicit node and reasoned jsdom directives.
+  'packages/web/src/env-node-approved.test.ts': `// ${VITEST_ENV} node\nexport const ok = 1;\n`,
+  'packages/web/src/env-jsdom-approved.test.ts': `// ${VITEST_ENV} jsdom -- uses document\nexport const ok = 1;\n`,
   // web-test-global-fetch: installApiRoutes, non-fetch stubGlobal, and packages/web/src/test/ harness test.
-  'packages/web/src/fetch-stub-approved.test.ts': "vi.stubGlobal('ResizeObserver', class {});\ninstallApiRoutes([]);\n",
-  'packages/web/src/test/fetch-harness.test.ts': "vi.stubGlobal('fetch', vi.fn());\n",
+  'packages/web/src/fetch-stub-approved.test.ts': `// ${VITEST_ENV} node\nvi.stubGlobal('ResizeObserver', class {});\ninstallApiRoutes([]);\n`,
+  'packages/web/src/test/fetch-harness.test.ts': `// ${VITEST_ENV} node\nvi.stubGlobal('fetch', vi.fn());\n`,
   // undocumented-env-name: a documented name, a mock control, and a test.
   'packages/cezar/src/j.ts': "process.env.HSQ_DRY_RUN = '1'; env.HSQ_MOCK_ANYTHING = '1';\n",
   'packages/cezar/src/k.test.ts': 'const c = process.env.HSQ_NOT_DOCUMENTED_ANYWHERE;\n',

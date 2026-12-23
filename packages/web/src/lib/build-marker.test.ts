@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it, vi } from 'vitest'
 import { e2eBuildMarker } from '../../vite.config.ts'
 

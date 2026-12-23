@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { describe, expect, it } from 'vitest'
 import type { RunIndexEntry, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'

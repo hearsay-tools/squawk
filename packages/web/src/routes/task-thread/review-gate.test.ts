@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHumanWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import type { ApiRun, StepState } from '@open-mercato/cezar-api-client'
