@@ -1,5 +1,6 @@
 import '../features/pull-requests/boot.testkit.ts';
 import { WAIT_KIND, WAIT_PHASE, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
@@ -82,6 +83,19 @@ describe('Wait list registration and resolution', () => {
     f.active.set(f.run.id, openedByWake(f.state, [opener.id]));
     await expect(f.registerTimer(120)).rejects.toMatchObject({ code: 'wake_budget_spent' });
     await expect(f.registerPr(12)).resolves.toMatchObject({ kind: WAIT_KIND.pr });
+  });
+
+  it('process registers in the turn that a timer opened after the other automatic turns were used up (hearsay-tools/squawk#188)', async () => {
+    const f = waitRegistryFixture();
+    f.store.updateRun(f.run.id, { wakeLimit: 100, automaticWakes: 40 });
+    const opener = makeTimerWait({ phase: WAIT_PHASE.resolved });
+    seedWaits(f.store, f.run.id, { waits: [opener] });
+    // A process that ended registers and resolves at once, so no watch stays open.
+    const { pid } = spawnSync('true');
+    const registerProcess = async () => (await f.tools().registerWait({ kind: WAIT_KIND.process, pid, timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal)).answer;
+    await expect(registerProcess()).resolves.toMatchObject({ ok: false, code: 'wake_budget_spent' });
+    f.active.set(f.run.id, openedByWake(f.state, [opener.id]));
+    await expect(registerProcess()).resolves.toMatchObject({ ok: true });
   });
 
   it('registration refuses capacity at 16 open waits', async () => {

@@ -49,29 +49,31 @@ export function isUnnamedLifecycleInput(run: RunRecord, input: AgentInput): bool
   return input.source === 'lifecycle' && !waitNamedInputIds(run).has(input.id);
 }
 
-/** The count that a batch still awaiting its acknowledgement will charge for the unit it reserved. */
-function reservedWakeSource(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): WakeSource | undefined {
-  const carrier = [inputState?.agentInputFlight, inputState?.openingWake].find(batch => batch?.wakeReserved);
-  if (!carrier) return undefined;
-  return run?.wakeLimit === undefined ? 'turn' : batchWakeSource(resolvedWaits(run).filter(wait => carrier.inputIds.includes(waitInputId(wait))));
+/** The counts that the batches still awaiting their acknowledgement will charge, one for each unit
+ *  they reserved. */
+function reservedWakeSources(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): WakeSource[] {
+  const carriers = [inputState?.agentInputFlight, inputState?.openingWake].filter(batch => !!batch?.wakeReserved);
+  if (run?.wakeLimit === undefined) return carriers.length ? ['turn'] : [];
+  return carriers.map(carrier => batchWakeSource(resolvedWaits(run).filter(wait => !!carrier?.inputIds.includes(waitInputId(wait)))));
 }
 
-/** Timer wakes of a run that counts them apart, with the unit a batch in flight reserved. */
+/** Timer wakes of a run that counts them apart, with each unit a batch in flight reserved. */
 export function timerWakes(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): number {
-  return (run?.timerWakes ?? 0) + (reservedWakeSource(run, inputState) === 'timer' ? 1 : 0);
+  return (run?.timerWakes ?? 0) + reservedWakeSources(run, inputState).filter(source => source === 'timer').length;
 }
 
 /**
  * Automatic wakes spent since the user last wrote: timer wakes and autonomous nudges, against
  * one budget of `MAX_AUTO_CONTINUES` (hearsay-tools/cezarion#1234). The count is on the run
- * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A timer batch
- * still awaiting its acknowledgement counts the unit it reserved, unless the run counts timers
- * apart (`timerWakes`).
+ * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A batch still
+ * awaiting its acknowledgement counts the unit it reserved. When the run counts timers apart
+ * (`timerWakes`), a reserved timer unit restarts this count, as its charge will.
  */
 export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: HumanAnswerBudget): number {
   const run = store.getRun(runId);
-  const reserved = reservedWakeSource(run, active.get(runId)?.inputState) === 'turn' ? 1 : 0;
-  return (beforeHumanReset?.spent ?? run?.automaticWakes ?? 0) + reserved;
+  const reserved = reservedWakeSources(run, active.get(runId)?.inputState);
+  const charged = reserved.includes('timer') ? 0 : beforeHumanReset?.spent ?? run?.automaticWakes ?? 0;
+  return charged + reserved.filter(source => source === 'turn').length;
 }
 
 /**
