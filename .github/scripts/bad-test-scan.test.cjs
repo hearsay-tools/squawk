@@ -17,6 +17,7 @@ const {
   parseFindings,
   renderReport,
   mergeIssueBody,
+  createGitHubClient,
   runScan,
 } = require('./bad-test-scan.cjs');
 
@@ -359,6 +360,26 @@ test('stale rerun behind saved cursor skips without writes, and base_sha overrid
   assert.equal(stale.status, 'skipped-stale-head');
   assert.equal(staleFetch.calls.length, 0);
   assert.equal(staleGh.writes.length, 0);
+
+  const staleOverride = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-stale-ov', baseShaOverride: SHA_FALLBACK,
+    git: makeGit({ head: SHA_A, ancestors: new Set([`${SHA_FALLBACK}:${SHA_A}`, `${SHA_A}:${SHA_B}`]), changed: ['a.test.ts'] }),
+    github: staleGh, fetchImpl: staleFetch.fetchImpl,
+  });
+  assert.equal(staleOverride.status, 'skipped-stale-head', 'base_sha override must not bypass stale-head guard');
+  assert.equal(staleGh.writes.length, 0);
+
+  const pages = [];
+  const ghClient = createGitHubClient({
+    token: 't', repo: 'hearsay-tools/squawk',
+    fetchImpl: async (url) => {
+      pages.push(url);
+      const list = url.endsWith('&page=1') ? Array.from({ length: 100 }, () => ({ body: 'other' })) : [{ body: '<!-- bad-test-scan-batch: abc -->' }];
+      return { ok: true, status: 200, async json() { return list; } };
+    },
+  });
+  assert.equal(await ghClient.hasIssueCommentMarker(7, '<!-- bad-test-scan-batch: abc -->'), true);
+  assert.equal(pages.length, 2);
 
   const overrideGh = makeGitHub({ number: 16, body: serializeState({ lastProcessedSha: SHA_B }) });
   const git = makeGit({

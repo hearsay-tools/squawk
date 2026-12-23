@@ -565,8 +565,13 @@ function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase
       await request('POST', `/repos/${repo}/issues/${number}/comments`, { body });
     },
     async hasIssueCommentMarker(number, marker) {
-      const comments = await request('GET', `/repos/${repo}/issues/${number}/comments?per_page=100`);
-      return Array.isArray(comments) && comments.some((c) => typeof c.body === 'string' && c.body.includes(marker));
+      for (let page = 1; page <= 50; page++) {
+        const comments = await request('GET', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
+        if (!Array.isArray(comments) || comments.length === 0) return false;
+        if (comments.some((c) => typeof c.body === 'string' && c.body.includes(marker))) return true;
+        if (comments.length < 100) return false;
+      }
+      return false;
     },
   };
 }
@@ -867,7 +872,7 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
       }),
     };
   }
-  const staleReason = cfg.baseShaOverride ? null : staleHeadReason(git, state, headSha);
+  const staleReason = staleHeadReason(git, state, headSha);
   if (staleReason) {
     return {
       abort: buildAbortResult('skipped-stale-head', cfg, {
@@ -980,6 +985,7 @@ module.exports = {
   parseFindings,
   renderReport,
   mergeIssueBody,
+  createGitHubClient,
   runScan,
   main,
 };
