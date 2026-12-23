@@ -21,6 +21,7 @@ import { cockpitOriginFor, WorkspaceEventBus } from './server/server.ts';
 import { ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import { checkForUpdate } from './update-check.ts';
 import { WorkspaceSemaphore } from './workspace/semaphore.ts';
+import { terminalWebhooksNotice } from './workspace/saved-webhooks-notice.ts';
 import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
@@ -144,7 +145,7 @@ function openBootProject(input: {
   const store = deps.openBootStore(repoRoot);
   stop.parts.store = store;
   // Before recovery (#589, hearsay-tools/squawk#4569): server hooks that watch startup
-  // transitions (such as webhooks) attach here and wait until startServer binds its port.
+  // transitions attach here and wait until startServer binds its port.
   deps.notifyProjectStoreOpened({
     home,
     id: bootProjectId ?? 'default',
@@ -332,6 +333,8 @@ async function bootServe(
   ownership.publishUrl(url);
 
   deps.printServeBanner(version, repoRoot, repo, checks, url);
+  const webhooksNotice = await terminalWebhooksNotice(home);
+  if (webhooksNotice !== undefined) deps.console.log(`\n  ${webhooksNotice}\n`);
 
   // Open the browser only once the server actually answers, so the first
   // paint is the cockpit and never a connection error.

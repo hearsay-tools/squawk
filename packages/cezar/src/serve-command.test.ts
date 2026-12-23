@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
+import { savedWebhooksNotice } from '@open-mercato/cezar-contract/saved-webhooks-notice';
 import { serveCommand, defaultServeDeps, type ServeDeps } from './serve-command.ts';
 import { Home } from './home/home.ts';
 import { HostServerStoreError, claimHostServerStart, hostServerDbPath, markHostServerRunning } from './host-server-store.ts';
@@ -116,6 +117,24 @@ describe('serveCommand', () => {
     expect(f.ownership.publishUrl).toHaveBeenCalledBefore(f.effects.printServeBanner);
     f.processStub.emit('exit');
     expect(f.ownership.releaseAll).toHaveBeenCalledOnce();
+  });
+
+  it('prints the notice for saved webhooks once, after the banner, and nothing without them', async () => {
+    const f = fixture();
+    const home = Home.sandbox(mkdtempSync(join(tmpdir(), 'serve-saved-webhooks-')));
+    try {
+      const serve = () => serveCommand(home, '/repo', 0, false, undefined, f.deps);
+      await serve();
+      expect(f.effects.console.log).not.toHaveBeenCalled();
+      mkdirSync(join(home.workspaceConfig, '..'), { recursive: true });
+      writeFileSync(home.workspaceConfig, JSON.stringify({ version: 1, projects: [{ id: 'shop', root: '/shop', webhooks: [{ url: 'https://bot.example/hook', token: 'secret' }] }] }));
+      f.effects.printServeBanner.mockClear();
+      await serve();
+      expect(f.effects.console.log.mock.calls).toEqual([[`\n  ${savedWebhooksNotice(1)}\n`]]);
+      expect(f.effects.printServeBanner).toHaveBeenCalledBefore(f.effects.console.log);
+    } finally {
+      rmSync(home.config, { recursive: true, force: true });
+    }
   });
 
   it('does no workspace work when listener acquisition fails', async () => {

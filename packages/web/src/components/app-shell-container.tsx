@@ -17,6 +17,7 @@ import { isToolsPathname } from '@/lib/app-shell-route'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
 import { ProviderBannerContainer } from '@/components/provider-banner-container'
 import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
+import { SavedWebhooksBanner } from '@/components/saved-webhooks-banner'
 import { SkippedPluginsBanner } from '@/components/skipped-plugins-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
 import { SidebarProjectHeader } from '@/components/sidebar-project-header'
@@ -415,7 +416,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           navPending={navPending}
           hostLive={hostOffline ? 'false' : undefined}
           {...projectSlots}
-          banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><ProviderBannerContainer /></>}
+          banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
           sidebarList={viewSidebar}
           mobileProjects={mobileProjects}
           projectCounts={projectCounts}

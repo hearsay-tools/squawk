@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import '../core-registries.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';
@@ -17,8 +18,8 @@ import { createApp, WorkspaceEventBus } from './server.ts';
 sealTestRunners(claudeRunner);
 
 /**
- * The registry keeps a key that Squawk does not know, and a plugin may save a token there
- * (spec 2026-12-22-webhooks-external-plugin § 2). No route or event may send it.
+ * The registry keeps a key that Squawk does not know, and a plugin may save a token there, as the
+ * Webhooks plugin does (spec 2026-12-22-webhooks-external-plugin § 2). No route or event may send it.
  */
 const TOKEN = 'unknown-key-token';
 let dir: string;
@@ -41,7 +42,11 @@ beforeEach(async () => {
   bootId = (await registerProject(bootRoot, undefined, testHome())).id;
   otherId = (await registerProject(otherRoot, undefined, testHome())).id;
   await mergeWriteWorkspaceConfig(config => {
-    for (const project of config.projects) Object.assign(project, { pluginHooks: [{ url: 'https://bot.example/hook', token: TOKEN }] });
+    for (const project of config.projects) Object.assign(project, {
+      pluginHooks: [{ url: 'https://bot.example/hook', token: TOKEN }],
+      webhooks: [{ id: 'ops', name: 'Private name', url: 'https://bot.example/hook', token: TOKEN, tasks: true, agent: true }],
+      webhook: { url: 'https://bot.example/hook', token: TOKEN },
+    });
   }, testHome());
 });
 afterEach(() => {
@@ -77,11 +82,13 @@ it('sends no saved project key that Squawk does not know', async () => {
   });
   expect(answers.edit.text).toContain('Renamed');
   // The token was there to leak all the time, also after the edits.
-  expect(readFileSync(testHome().workspaceConfig, 'utf8').split(TOKEN)).toHaveLength(3);
+  expect(readFileSync(testHome().workspaceConfig, 'utf8').split(TOKEN)).toHaveLength(7);
+  // The notice for saved webhooks knows the number of projects and nothing else (ADR 0088 § 5).
+  expect(healthResponseSchema.parse(JSON.parse(answers.health.text)).savedWebhookProjects).toBe(2);
   const remove = await send('DELETE', `/projects/${otherId}`);
   expect(remove.status).toBe(200);
   expect(events.length).toBeGreaterThan(0);
   for (const [name, sent] of Object.entries({ ...answers, remove, events: JSON.stringify(events) })) {
-    expect(JSON.stringify(sent), name).not.toMatch(/pluginHooks|bot\.example|unknown-key-token/);
+    expect(JSON.stringify(sent), name).not.toMatch(/pluginHooks|\bwebhooks?\b|Private name|bot\.example|unknown-key-token/);
   }
 });
