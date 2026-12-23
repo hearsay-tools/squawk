@@ -49,7 +49,29 @@ Apply the checks relevant to the changed mechanism.
   user flows, themes, keyboard access, mobile layout and accessibility. Inspect
   the browser specs selected by the reader sweep.
 - **Test evidence:** check that tests protect the changed behavior and exercise
-  the relevant boundary. A cockpit flake fix or retry needs a failure bundle or
+  the relevant boundary. Read the PR's `### New tests` note: a new test without
+  a clear protected behavior, or one whose behavior an existing test already
+  covers, is a finding. Prefer extending an existing test for the same capability
+  before adding a new file. Flag these eight bad-test classes on new or edited
+  tests:
+  1. *Tautological, helper-echo or formula-copy assertions* with no oracle
+     independent of production code.
+  2. *Mock-echo or stub-echo assertions* that only verify a stub returned its
+     configured value.
+  3. *Vanished-copy or dead-filter absences* (`.not.toContain*`, `queryBy*`) on
+     strings or fields production can no longer emit. Repair a lost guard before
+     deleting it.
+  4. *Cannot-fail or vacuous tests* (assertions in possibly empty loops,
+     swallowed errors, or checks that pass on inverted product logic).
+  5. *Brittle implementation pins* (arbitrary CSS tokens, private-internals
+     casts, SQLite plan strings, or incidental help text).
+  6. *Pure duplicates* where a surviving test already falsifies the exact same
+     invariant.
+  7. *Timing and absence-window faults* (real-time "nothing happened in N ms"
+     windows, mutating wait predicates, or disguised retry loops).
+  8. *Order and isolation faults* (chained `it()` state, missing cleanup, or
+     unreset shared caches).
+  A cockpit flake fix or retry needs a failure bundle or
   local reproduction in the PR or review thread, as the
   [e2e guide](packages/web/e2e/README.md) requires. Request changes when it has
   neither. Keep durable intent in source comments and investigation evidence

@@ -2,8 +2,7 @@
 // One local gate before a PR opens (spec: .ai/specs/2026-11-11-one-full-run-delivery-pipeline.md,
 // § Before the PR). It reads Squeal's results for the changed files and for lint, and runs
 // what Squeal does not cover: repository lint checks, typecheck, citations, clones, spec statuses, Markdown links,
-// the policy and anchor guards, the complexity ratchet and GitHub's per-file patch limits, and
-// reports the test line budget.
+// the policy and anchor guards, the complexity ratchet and GitHub's per-file patch limits.
 // Edited test files and the test files that read a changed file directly need a current verdict;
 // the rest of the selection with no result is reported as pending, and CI decides it.
 import { spawn, spawnSync } from 'node:child_process';
@@ -11,7 +10,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PR_FIELDS, PR_REPO, readOpenPullRequest } from './branch-pr.mjs';
+import { readOpenPullRequest } from './branch-pr.mjs';
 import { directImporters, nearConsumers } from './direct-importers.mjs';
 import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
@@ -19,7 +18,6 @@ import { nodeTestReaders } from './test-inputs.mjs';
 const require = createRequire(import.meta.url);
 const { isDocsPath } = require('../.github/scripts/change-surface.cjs');
 const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scripts/missing-patches.cjs');
-const { SECTION_LIMIT, LABEL_LIMIT, LABEL, countTestLines, requirement, budgetSection } = require('../.github/scripts/test-budget.cjs');
 
 export const SQUEAL_WAIT_MS = 120_000;
 /** Max pending direct or near-consumer test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
@@ -450,17 +448,15 @@ async function growthApproved(io) {
   return Boolean(pr?.labels.some(l => l.name === 'baseline-growth'));
 }
 
-// One `gh pr list` read per io, shared by the complexity ratchet and the test budget.
+// One `gh pr list` read per io, cached for the complexity ratchet.
 const prReads = new WeakMap();
-
-const PREPR_PR_FIELDS = Object.freeze([...DEFAULT_PR_FIELDS, 'baseRefName']);
 
 /**
  * The open PR for the checked-out branch as `{ pr }`; `{ none: true }` when the branch has no open PR;
  * or `{ failed }` with the cause when `gh` cannot answer.
  */
 function openPullRequest(io) {
-  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io, { fields: PREPR_PR_FIELDS }));
+  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
   return prReads.get(io);
 }
 
@@ -501,42 +497,6 @@ export function patchLimitLines(base, io = realIo) {
   const total = `${added + deleted} changed lines (+${added}/-${deleted}) in ${rows.length} file${rows.length === 1 ? '' : 's'}`;
   if (refused.length) return [...refused, entry(false, `patch limits: ${refused.length} of ${rows.length} file diffs refused; ${total}`)];
   return [entry(true, `patch limits: every non-deletion file diff is at most ${limit} bytes with no NUL byte; ${total}`)];
-}
-
-const DEFAULT_BUDGET_BASES = new Set(['origin/main', 'main']);
-
-function baseNoteForPr(base, pr) {
-  if (!pr?.baseRefName) return '';
-  if (base === pr.baseRefName || base === `origin/${pr.baseRefName}`) return '';
-  return ` (${PR_REPO}#${pr.number} targets \`${pr.baseRefName}\`; CI diffs against that base, pass \`--base ${shellWord(`origin/${pr.baseRefName}`)}\` to match CI).`;
-}
-
-/**
- * The test line budget on the committed branch, counted as CI counts it. Over +400 it reads the open
- * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or a
- * failed `gh` read (named with its cause), leaves a note (docs/sdlc/ci.md § Test line budget).
- */
-export async function testBudgetLines(base, io = realIo) {
-  const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
-  const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
-  const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s) against ${base}. ${requirement(net)}${created}`;
-  if (net <= SECTION_LIMIT) {
-    if (DEFAULT_BUDGET_BASES.has(base)) return [{ ok: true, text: `- pass: ${counted}` }];
-    const { pr } = await openPullRequest(io);
-    const baseNote = baseNoteForPr(base, pr) || ` (slice-only against \`${base}\`; CI diffs against the PR's target branch).`;
-    return [{ ok: true, text: `- pass: ${counted}${baseNote}` }];
-  }
-  const { pr, none, failed } = await openPullRequest(io);
-  const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${shellWord(base)} --head HEAD --body-file <file>\`.`;
-  if (none) return [{ ok: true, text: `- note: ${counted} This branch has no open PR: write the section into the PR body you open. ${check}` }];
-  if (failed) return [{ ok: true, text: `- note: ${counted} The open PR's body was not checked: ${failed}. ${check}` }];
-  const baseNote = baseNoteForPr(base, pr);
-  const labels = pr.labels.map(label => label.name);
-  if (!budgetSection(pr.body)) {
-    return [entry(false, `${counted}${baseNote} ${PR_REPO}#${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
-  }
-  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted}${baseNote} ${PR_REPO}#${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
-  return [entry(true, `${counted}${baseNote} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
 /** How many matched browser specs the printed `squeal run browser` command holds. */
@@ -732,7 +692,7 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, mod
     : [];
   const entries = runTests ? await testEntries(base, files, deleted, waitMs, mode === 'all', io) : [];
   if (runStatic) {
-    entries.push(...patchLimitLines(base, io), ...await testBudgetLines(base, io), ...browserSpecLines(files, base, io), ...packagedSpecLines(files, io));
+    entries.push(...patchLimitLines(base, io), ...browserSpecLines(files, base, io), ...packagedSpecLines(files, io));
     for (const r of await Promise.all(directRuns)) entries.push(entry(r.code === 0, `${r.name}${detail(r)}${loweredNotes(r.out)}`));
     if (docsOnly) entries.push({ ok: true, text: '- skipped: typecheck (docs-only change)' });
     if (!packaged) entries.push({ ok: true, text: '- skipped: packaged CLI E2E typecheck (no change under packages/cezar, packages/contract, packages/web/src/plugin-kit or the root workspace files)' });

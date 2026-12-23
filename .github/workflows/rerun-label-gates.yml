@@ -1,9 +1,9 @@
 name: Rerun label-gated CI checks
 
-# Trusted base control plane: when a maintainer adds `baseline-growth` or
-# `test-budget`, adds/removes `auto-merge`, or edits the title of an open
-# `auto-merge` pull request, re-run the affected gate job(s) on that head's
-# latest native CI run without re-running Vitest/E2E shards. No PR checkout.
+# Trusted base control plane: when a maintainer adds `baseline-growth`,
+# adds/removes `auto-merge`, or edits the title of an open `auto-merge` pull
+# request, re-run the affected gate job(s) on that head's latest native CI run
+# without re-running Vitest/E2E shards. No PR checkout.
 on:
   pull_request_target:
     types: [labeled, unlabeled, edited]
@@ -18,7 +18,7 @@ jobs:
     name: Rerun failed label-gated CI checks
     if: >-
       github.event.pull_request.state == 'open' && (
-        (github.event.action == 'labeled' && (github.event.label.name == 'baseline-growth' || github.event.label.name == 'test-budget' || github.event.label.name == 'auto-merge')) ||
+        (github.event.action == 'labeled' && (github.event.label.name == 'baseline-growth' || github.event.label.name == 'auto-merge')) ||
         (github.event.action == 'unlabeled' && github.event.label.name == 'auto-merge') ||
         (github.event.action == 'edited' && github.event.changes.title != null && contains(github.event.pull_request.labels.*.name, 'auto-merge'))
       )
