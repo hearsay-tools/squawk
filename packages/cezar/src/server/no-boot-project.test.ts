@@ -1,5 +1,4 @@
-import '../features/activity/register-http-routes.testkit.ts';
-import '../features/webhooks/http-routes.testkit.ts';
+import '../features/activity/http-routes.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -93,7 +92,6 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
       { path: '/api/v1/p/default/runs', method: 'GET' },
       { path: '/api/v1/projects/default', method: 'DELETE' },
       { path: '/api/v1/projects/default', method: 'PATCH', body: JSON.stringify({ tags: ['a'] }) },
-      { path: '/api/v1/projects/default/webhook/test', method: 'POST' },
       { path: '/api/v1/workspace/activity?project=default', method: 'GET' },
       { path: '/api/v1/workspace/agent-profiles/selection', method: 'PUT', body: JSON.stringify({ projectId: 'default', provider: 'claude', profileId: null }) },
     ]) {

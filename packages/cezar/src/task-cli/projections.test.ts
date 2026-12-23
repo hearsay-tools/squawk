@@ -25,7 +25,7 @@ describe('attentionFields', () => {
   });
 });
 
-// hearsay-tools/cezarion#1458: a CLI or webhook reader answers from the same context the card shows.
+// hearsay-tools/cezarion#1458: a CLI or plugin reader answers from the same context the card shows.
 describe('projectStatus', () => {
   const run = { id: 'r1', title: 'Task', status: RUN_STATUS.waiting } as unknown as ApiRun;
   const questions = [{ header: 'Choice', question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }];

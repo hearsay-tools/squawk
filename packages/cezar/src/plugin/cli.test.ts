@@ -14,7 +14,6 @@ const report: PluginLoadReport = {
     { name: 'claude', source: 'bundled', path: '/squawk/dist/runners/claude', contributions: { ...none, runners: ['claude'] } },
     { name: 'github', source: 'bundled', path: '/squawk/dist/features/github', contributions: { ...none, forges: ['github'] } },
     { name: 'reports', source: 'bundled', path: '/squawk/dist/features/reports', contributions: { ...none, httpRoutes: ['reports'], liveTopics: ['reports'], serverHooks: ['reports'], capabilities: ['reports'] } },
-    { name: 'webhooks', source: 'bundled', path: '/squawk/dist/features/webhooks', contributions: { ...none, cliCommands: ['webhook'], launchParts: ['webhooks'], httpRoutes: ['agent-webhooks', 'project-webhooks'], serverHooks: ['webhooks'], capabilities: ['webhooks'] } },
     { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], cockpitNavigation: ['hello'], cockpitTaskLines: ['greeting'], cockpitTaskTabs: ['notes'], cockpitTaskFilters: ['nightly'], cockpitTaskRowLabels: ['badge'], cockpitPageActions: ['greet-action'], runners: ['echo'], cardKinds: ['manual'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
   ],
   failed: [{ name: 'broken', source: 'host', path: '/cfg/plugins/broken', reason: 'missing-entry', error: 'missing index.mjs or index.js' }],
@@ -40,7 +39,7 @@ describe('hsq plugins', () => {
       'Plugin folder: /squawk/dist/runners/',
       'Plugin folder: /cfg/plugins',
       '',
-      'Loaded (5):',
+      'Loaded (4):',
       '  claude  bundled  /squawk/dist/runners/claude',
       '    runners: claude',
       '  github  bundled  /squawk/dist/features/github',
@@ -50,12 +49,6 @@ describe('hsq plugins', () => {
       '    live topics: reports',
       '    server hooks: reports',
       '    capabilities: reports',
-      '  webhooks  bundled  /squawk/dist/features/webhooks',
-      '    commands: webhook',
-      '    HTTP routes: agent-webhooks, project-webhooks',
-      '    server hooks: webhooks',
-      '    capabilities: webhooks',
-      '    launch parts: webhooks',
       '  greeter  host  /cfg/plugins/greeter',
       '    commands: greet',
       '    cockpit navigation: hello',
@@ -128,7 +121,7 @@ function installedHome(): Home {
 const installedReport = (home: Home): PluginLoadReport => ({
   folders: [...report.folders, home.installedPlugins],
   loaded: [
-    report.loaded[0]!, report.loaded[4]!,
+    report.loaded[0]!, report.loaded[3]!,
     { name: 'gitty', source: 'installed', path: join(home.installedPlugins, 'gitty', 'releases', 'abababababababab'), version: '1.2.3', contributions: none },
     { name: 'npmmy', source: 'installed', path: join(home.installedPlugins, 'npmmy', 'releases', 'abababababababab'), version: '1.2.3', contributions: { ...none, cockpitScreens: ['notes'] } },
   ],
@@ -184,7 +177,7 @@ describe('hsq plugins: installed plugins', () => {
     expect(await runPluginsCommand(['--json'], {}, console, { home: () => home })).toBe(0);
     const printed = JSON.parse(console.log.mock.calls[0]![0] as string) as PluginLoadReport & { loaded: Array<Record<string, unknown>>; failed: Array<Record<string, unknown>> };
     expect(printed.loaded[0]).toEqual(report.loaded[0]);
-    expect(printed.loaded[1]).toEqual(report.loaded[4]);
+    expect(printed.loaded[1]).toEqual(report.loaded[3]);
     expect(printed.failed[0]).toEqual(report.failed[0]);
     expect(printed.loaded[2]).toEqual({
       ...currentReport.loaded[2],

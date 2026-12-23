@@ -3,13 +3,12 @@ import '../core-registries.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-contract';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
 import { RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { buildActivityProject } from '../features/activity/read-model.ts';
-import { TaskWebhook } from '../features/webhooks/webhook.ts';
 import { projectListRow, projectStatus } from '../task-cli/projections.ts';
 import { matchTaskWait } from '../workflows/run/task-wait-match.ts';
 import { overwriteRunColumns, setRunStatus } from './run-store.testkit.ts';
@@ -34,7 +33,7 @@ const makeCard = (n: number, extra: Partial<SupervisorCard> = {}): SupervisorCar
   ...extra,
 });
 
-describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths', () => {
+describe('Supervisor Cards attention, projections, and 5 archive paths', () => {
   let dir: string;
   let store: RunStore;
 
@@ -62,45 +61,30 @@ describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths
     return store.getRun(worker.id)!;
   }
 
-  it('emits run.attention-changed, fires needs-you webhook once without duplicates, updates Activity/CLI, and keeps task wait quiet for non-blocking cards', async () => {
-    const sent: Array<{ event: string; state: string | null }> = [];
-    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as { event: string; state: string | null };
-      sent.push({ event: body.event, state: body.state });
-      return new Response('ok', { status: 200 });
-    });
-    const webhook = new TaskWebhook(store, {
-      resolveProject: async () => ({ id: 'p1', webhooks: [{ id: 'w1', name: 'hook', url: 'https://example.test/hook', triggers: ['needs-you', 'done'] }] }),
-      origin: () => 'http://127.0.0.1:4321',
-      dryRun: false,
-      fetch: fetchMock as unknown as typeof fetch,
-    });
-
-    const snapshots: Array<{ prev: number; curr: number }> = [];
+  it('reports each change of the open cards once, moves the task state only with the run, updates Activity/CLI, and keeps task wait quiet for non-blocking cards', async () => {
+    const changes: string[] = [];
     store.lifecycle.subscribe({
-      'run.attention-changed': ({ previous, current }) => {
-        snapshots.push({ prev: previous.openCardCount, curr: current.openCardCount });
+      'run.attention-changed': ({ run: { title }, previous, current }) => {
+        changes.push(`${title}: ${previous.taskState}/${previous.openCardCount} -> ${current.taskState}/${current.openCardCount}`);
       },
     });
 
     const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
-    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     setRunStatus(store, run.id, RUN_STATUS.running);
     const c1 = makeCard(1);
     store.updateRun(run.id, { cards: [c1] });
-    // Opening a second card must NOT fire a duplicate needs-you webhook
     store.updateRun(run.id, { cards: [c1, makeCard(2)] });
-    // Combined status change + first open card in one event still emits needs-you
+    // One write that moves the status and opens the first card is one change.
     const runBoth = store.createRun({ title: 'both', workflow: 'quick-task', task: 't', steps: [] });
-    store.updateRun(runBoth.id, { pluginOptions: { webhooks: true } });
     setRunStatus(store, runBoth.id, RUN_STATUS.running);
     setRunStatus(store, runBoth.id, RUN_STATUS.done, { cards: [makeCard(4)] });
-    await webhook.idle();
-    webhook.dispose();
-
-    expect(snapshots.some((s) => s.prev === 0 && s.curr === 1)).toBe(true);
-    expect(snapshots.some((s) => s.prev === 1 && s.curr === 2)).toBe(true);
-    expect(sent.filter((s) => s.state === 'needs-you')).toHaveLength(2);
+    expect(changes).toEqual([
+      'root: undefined/0 -> running/0',
+      'root: running/0 -> running/1',
+      'root: running/1 -> running/2',
+      'both: undefined/0 -> running/0',
+      'both: running/0 -> done/1',
+    ]);
 
     const current = store.getRun(run.id)!;
     expect(deriveAttention(current).rung).toBe('running');

@@ -31,9 +31,9 @@ describe('clientRequestHash', () => {
   });
 
   it('hashes supplied plugin choices independently of key order and mutable run state', () => {
-    const request = { ...base, pluginOptions: { webhooks: true, extra: false } };
-    expect(clientRequestHash(request)).toBe(clientRequestHash({ ...base, pluginOptions: { extra: false, webhooks: true } }));
-    expect(clientRequestHash(request)).not.toBe(clientRequestHash({ ...base, pluginOptions: { webhooks: false, extra: false } }));
+    const request = { ...base, pluginOptions: { pager: true, extra: false } };
+    expect(clientRequestHash(request)).toBe(clientRequestHash({ ...base, pluginOptions: { extra: false, pager: true } }));
+    expect(clientRequestHash(request)).not.toBe(clientRequestHash({ ...base, pluginOptions: { pager: false, extra: false } }));
     expect(clientRequestHash(request)).not.toBe(clientRequestHash(base));
   });
 

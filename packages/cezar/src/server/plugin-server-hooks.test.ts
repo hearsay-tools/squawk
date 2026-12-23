@@ -1,7 +1,10 @@
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { createRunner } from '../core/runner-registry.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import type { ServerHookDefinition } from '../core/server-hook-registry.ts';
@@ -9,6 +12,7 @@ import { Home } from '../home/home.ts';
 import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
@@ -17,6 +21,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { bootServeHooks, collectUpgradeRoutes, notifyProjectStoreOpened, serverAppLifecycle } from './plugin-server-hooks.ts';
 import { ProjectContexts } from './project-context.ts';
 import { createApp } from './server.ts';
+import { startServer } from './start-server.ts';
 import '../built-in-run-slots.testkit.ts';
 
 sealTestRunners(claudeRunner);
@@ -225,6 +230,32 @@ describe('plugin server hooks (hearsay-tools/squawk#4442)', () => {
     expect((await capturedProjects!.registryEntry('default'))?.id).toBe(boot.id);
     expect((await capturedProjects!.registryEntry(boot.id))?.id).toBe(boot.id);
     expect(await capturedProjects!.registryEntry('../bad')).toBeUndefined();
+  });
+
+  it('sees the changes of recovery before the server starts, and gets the bound origin once it listens', async () => {
+    const boot = await registerProject(repoRoot, undefined, testHome());
+    const run = store.createRun({ title: 'recover', task: 'recover', workflow: 'quick-task', steps: [] });
+    const changes: string[] = [];
+    let origin: Promise<string> | undefined;
+    const pager: ServerHookDefinition = {
+      id: 'pager',
+      onProjectStoreOpened: (project) => { project.store.lifecycle.subscribe({ 'run.status-changed': ({ to }) => { changes.push(to); } }); },
+      onProjectContextBuilt: (_project, context) => { origin = context.cockpitOrigin; },
+    };
+    notifyProjectStoreOpened({ home: testHome(), id: boot.id, root: repoRoot, dataDir: projectPaths(repoRoot).write, store }, { serverHooks: [pager] });
+    setRunStatus(store, run.id, RUN_STATUS.failed);
+    expect(changes).toEqual([RUN_STATUS.failed]);
+    expect(origin).toBeUndefined();
+
+    const server = startServer({ home: testHome(), repoRoot, bootProjectId: boot.id, store, manager: {} as RunManager, version: '0.0.0-test', serverHooks: [pager] }, 0);
+    try {
+      if (!server.listening) await once(server, 'listening');
+      expect(await origin).toBe(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+      setRunStatus(store, run.id, RUN_STATUS.done);
+      expect(changes).toEqual([RUN_STATUS.failed, RUN_STATUS.done]);
+    } finally {
+      await server.shutdownForRestart();
+    }
   });
 });
 

@@ -160,17 +160,6 @@ describe('plugin commands at dispatch', () => {
         }),
       }),
       expect.objectContaining({
-        name: 'webhooks',
-        source: 'bundled',
-        contributions: expect.objectContaining({
-          cliCommands: ['webhook'],
-          launchParts: ['webhooks'],
-          httpRoutes: ['agent-webhooks', 'project-webhooks'],
-          serverHooks: ['webhooks'],
-          capabilities: ['webhooks'],
-        }),
-      }),
-      expect.objectContaining({
         name: 'workers',
         source: 'bundled',
         contributions: expect.objectContaining({

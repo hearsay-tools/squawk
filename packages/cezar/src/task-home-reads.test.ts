@@ -6,7 +6,6 @@ import './features/pull-requests/boot.testkit.ts';
 import './features/hosts/cli-command.testkit.ts';
 import './features/jobs/jobs.testkit.ts';
 import './features/mcp/cli-command.testkit.ts';
-import './features/webhooks/boot.testkit.ts';
 import './features/workers/boot.testkit.ts';
 import './cli-boot.testkit.ts';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -39,7 +38,7 @@ afterEach(() => { reads.home = ''; reads.paths = []; vi.restoreAllMocks(); vi.un
 
 it.each([
   ['artifact', 'publish', 'present'], ['artifact', 'publish', 'absent'], ['message', 'inbox'], ['worker', 'list'], ['task', 'list'],
-  ['automation', 'list'], ['webhook', 'list'], ['discover', 'runners'],
+  ['automation', 'list'], ['discover', 'runners'],
 ])('%s uses task context without reading the cockpit home', async (command, action, projectContext?: string) => {
   const root = await mkdtemp(join(tmpdir(), 'cez-task-home-'));
   try {

@@ -10,14 +10,14 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, describe } from 'vitest';
-import { deriveAttention } from '@open-mercato/cezar-contract/attention';
-import type { ApiRun, TimerWaitEntry } from '@open-mercato/cezar-contract';
+import { deriveAttention, deriveTaskState } from '@open-mercato/cezar-contract/attention';
+import type { ApiRun, TaskState, TimerWaitEntry } from '@open-mercato/cezar-contract';
 import { runsOn } from '../core/parity-classes.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
 import { attentionFields, projectStatus } from '../task-cli/projections.ts';
 import { endsWait } from '../task-cli/watch.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { manager, store, root, worker, until, semaphore, useWorkerWaitFixture, register, waitOf, toolGenerationOf, bookkeeping, executions, work } from './worker-wait-core.testkit.ts';
+import { manager, store, worker, until, semaphore, useWorkerWaitFixture, register, waitOf, toolGenerationOf, bookkeeping, executions, work } from './worker-wait-core.testkit.ts';
 import { MONITORING_TURN_CRITERIA, messagesPrompt, ACK_TEXT } from './monitoring-turn.testkit.ts';
 import { monitoringWakeOf } from './waits.testkit.ts';
 import { thenSay, toolCall } from './waits-parity.testkit.ts';
@@ -25,24 +25,11 @@ import { hasPendingAsk } from '../runs/run-store.testkit.ts';
 import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { openCardBarrierWait } from './run/card-barrier.ts';
 
-export interface MonitoringWebhookCall {
-  event: string;
-  state: string | null;
-  task: Record<string, unknown>;
-}
-
-export interface MonitoringWebhookProbe {
-  readonly calls: readonly MonitoringWebhookCall[];
-  idle(): Promise<void>;
-  dispose(): void;
-}
-
-export type MonitoringWebhookFactory = (runStore: typeof store, projectRoot: string) => MonitoringWebhookProbe;
-
-let monitoringWebhookFactory: MonitoringWebhookFactory | undefined;
-
-export function setMonitoringWebhookFactory(factory: MonitoringWebhookFactory): void {
-  monitoringWebhookFactory = factory;
+/** One attention change of the run, as the lifecycle tells a plugin. */
+interface ReportedAttention {
+  status: string;
+  label: string;
+  taskState: TaskState | undefined;
 }
 
 type MonitoringRun = NonNullable<ReturnType<typeof store.getRun>>;
@@ -57,11 +44,11 @@ interface RowContext {
 }
 type RowId = (typeof MONITORING_TURN_CRITERIA)[number]['id'];
 interface RowSpec {
-  /** Runs once the run is parked, before the webhook exists. */
+  /** Runs once the run is parked, before its attention changes are recorded. */
   setup?(ctx: RowContext): Promise<void>;
   body(ctx: RowContext): Promise<void>;
-  /** Runs after the webhook went idle and its last delivery matched the run's label. */
-  webhook?(calls: readonly MonitoringWebhookCall[]): void;
+  /** Runs after the body, once the last recorded change matched the run. */
+  reported?(changes: readonly ReportedAttention[]): void;
 }
 const QUESTIONS = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner' }] }];
 const WAIT = toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 60, note: 'Re-check the load campaign.' });
@@ -91,8 +78,8 @@ async function monitoringSurvivesAck({ runId, send, attention, run }: RowContext
   await until(() => store.eventLog.readEvents(runId).filter(event => event.type === 'turn-end').length > boundaries && run().status === 'waiting' && !agentTimer(run()));
   attention('needs you', true);
 }
-function sawMonitoringDelivery(calls: readonly MonitoringWebhookCall[]): void {
-  expect(calls.some(call => call.task.status === 'waiting' && call.task.attentionLabel === 'monitoring')).toBe(true);
+function reportedMonitoring(changes: readonly ReportedAttention[]): void {
+  expect(changes).toContainEqual({ status: RUN_STATUS.waiting, label: 'monitoring', taskState: 'waiting-timer' });
 }
 
 // No prose is read (hearsay-tools/cezarion#1234): a question after the wait leaves its timer in place.
@@ -215,7 +202,7 @@ async function doneRefusedBesideQuestion({ runId, send, attention, run }: RowCon
 }
 
 const ROW_SPECS: Record<RowId, RowSpec> = {
-  M1: { body: monitoringSurvivesAck, webhook: sawMonitoringDelivery },
+  M1: { body: monitoringSurvivesAck, reported: reportedMonitoring },
   M2: { body: proseQuestionLeavesMonitoring },
   M3: { setup: withLiveWorker, body: reviewRequestLeavesMonitoring },
   M4: { body: laterAskBeatsMonitoring },
@@ -226,7 +213,7 @@ const ROW_SPECS: Record<RowId, RowSpec> = {
   M21: { body: doneRefusedBesideQuestion },
 };
 
-// The run start, the Continue path, `attention`, `send` and the webhook check are the same for every row.
+// The run start, the Continue path, `attention`, `send` and the check of the reported attention are the same for every row.
 export async function runMonitoringRow(
   backend: string,
   mode: 'fresh' | 'continuation',
@@ -259,16 +246,15 @@ export async function runMonitoringRow(
   const ctx: RowContext = { backend, runId: p.id, run, attention, send, idleClock };
   const spec = ROW_SPECS[row.id];
   await spec.setup?.(ctx);
-  if (!monitoringWebhookFactory) throw new Error('monitoring-turn tests must register a webhook factory via setMonitoringWebhookFactory');
-  const hook = monitoringWebhookFactory(store, root);
-  store.updateRun(p.id, { pluginOptions: { webhooks: true } });
+  const changes: ReportedAttention[] = [];
+  const unsubscribe = store.lifecycle.subscribe({ 'run.attention-changed': ({ run: changed, current }) => {
+    if (changed.id === p.id) changes.push({ status: changed.status, label: current.attention.label, taskState: current.taskState });
+  } });
   try {
     await spec.body(ctx);
-    await hook.idle();
-    const final = hook.calls.at(-1)!;
-    expect(final.task.attentionLabel).toBe(deriveAttention(run()).label);
-    spec.webhook?.(hook.calls);
-  } finally { hook.dispose(); }
+    expect(changes.at(-1)).toMatchObject({ label: deriveAttention(run()).label, taskState: deriveTaskState(run()) });
+    spec.reported?.(changes);
+  } finally { unsubscribe(); }
 }
 
 export function registerAutonomousProse(backend: string, mode: 'fresh' | 'continuation'): void {

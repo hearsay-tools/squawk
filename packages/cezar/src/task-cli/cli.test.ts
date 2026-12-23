@@ -2,7 +2,7 @@
 import '../features/workers/task-spawn.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
-import '../features/webhooks/capability.testkit.ts';
+import { addPager, NO_PAGER_MESSAGE } from '../core/cockpit-places/pager-option.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 import { execFileSync } from 'node:child_process';
@@ -38,7 +38,7 @@ import { taskCliFixture } from './cli.testkit.ts';
 
 describe('cez task', () => {
   const ctx = taskCliFixture();
-  const { io, run, last, start, withWebhook } = ctx;
+  const { io, run, last, start } = ctx;
 
   describe('start', () => {
     it('creates a queued run in the cockpit and prints its thread url', async () => {
@@ -258,18 +258,18 @@ describe('cez task', () => {
     });
 
     it('turns on each named new-task option, once, and lists the ones that are on', async () => {
-      await withWebhook();
+      addPager(ctx.harness.repoRoot);
       expect(await run(['start', 'do it'])).toBe(0);
       expect(last()).toMatchObject({ options: [] });
       expect(ctx.store.getRun(last().id as string)?.pluginOptions).toBeUndefined();
-      expect(await run(['start', 'do it', '--option', 'webhooks', '--option', ' webhooks '])).toBe(0);
-      expect(last()).toMatchObject({ options: ['webhooks'] });
-      expect(ctx.store.getRun(last().id as string)?.pluginOptions).toEqual({ webhooks: true });
+      expect(await run(['start', 'do it', '--option', 'pager', '--option', ' pager '])).toBe(0);
+      expect(last()).toMatchObject({ options: ['pager'] });
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions).toEqual({ pager: true });
     });
 
     it.each([
       ['an option that no plugin has', ['--option', 'nobody'], 'Unknown task option: nobody'],
-      ['an option that the project cannot use', ['--option', 'webhooks'], 'no task webhook'],
+      ['an option that the project cannot use', ['--option', 'pager'], NO_PAGER_MESSAGE],
     ])('refuses %s, and starts nothing', async (_name, flags, error) => {
       expect(await run(['start', 'do it', ...flags])).toBe(2);
       expect(last()).toMatchObject({ status: 400, error: expect.stringContaining(error) });
@@ -277,12 +277,12 @@ describe('cez task', () => {
     });
 
     it('replays a start after the option changed on the task, and conflicts on other options', async () => {
-      await withWebhook();
+      addPager(ctx.harness.repoRoot);
       const args = ['start', 'do it', '--request-id', '2b7e1c9a-5d4f-4a3b-8c2d-1e0f9a8b7c6d'];
-      expect(await run([...args, '--option', 'webhooks'])).toBe(0);
+      expect(await run([...args, '--option', 'pager'])).toBe(0);
       const id = last().id as string;
-      ctx.store.updateRun(id, { pluginOptions: { webhooks: false } });
-      expect(await run([...args, '--option', 'webhooks'])).toBe(0);
+      ctx.store.updateRun(id, { pluginOptions: { pager: false } });
+      expect(await run([...args, '--option', 'pager'])).toBe(0);
       expect(last()).toMatchObject({ id, created: false, options: [] });
       expect(await run(args)).toBe(2);
       expect(last()).toMatchObject({ error: 'request id payload conflict' });

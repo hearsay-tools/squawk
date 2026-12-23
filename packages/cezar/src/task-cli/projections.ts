@@ -58,8 +58,8 @@ function sharedRunFields(run: RunSummary | ApiRun) {
   };
 }
 
-/** The pending ask names its fields `question` and `questionContext` here and in the task webhook
- *  (`askStatusFields`, hearsay-tools/cezarion#1808), so a field it gains reaches both. */
+/** The pending ask names its fields `question` and `questionContext` through
+ *  `askStatusFields` (hearsay-tools/cezarion#1808), so each reader of this projection gets a field it gains. */
 export function projectStatus(run: ApiRun, url: string, pending?: AskContent) {
   return defined({
     ...sharedRunFields(run),

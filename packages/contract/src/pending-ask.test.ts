@@ -15,7 +15,7 @@ import {
  */
 const choice = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner', description: 'The executor' }] }];
 
-it('carries the option-only flag to the status, webhook, parent and cockpit projections', () => {
+it('carries the option-only flag to the status, parent and cockpit projections', () => {
   const questions = [{ ...choice[0]!, allowFreeText: false }];
   const pending = { requestId: 'native', seq: 1, questions };
   expect(askStatusFields(pending).question).toEqual(questions);
@@ -97,7 +97,7 @@ describe('the pending ask', () => {
       expect(pending).toStrictEqual(old.facts(events));
     });
 
-    it('gives the status command and the webhook the questions and context the server derived', () => {
+    it('gives the task projection the questions and context the server derived', () => {
       const events = build();
       const pending = pendingAskOf(events);
       const expected = old.question(events);

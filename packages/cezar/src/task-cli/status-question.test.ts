@@ -23,7 +23,7 @@ sealTestRunners(claudeRunner);
  * What `cez task status` prints for a pending question (hearsay-tools/cezarion#1808). The
  * question and its context come from the run's `ask.requested` event, through the cockpit's
  * history-context route, not from the human wait. Each case pins the printed JSON, so one
- * projection of the ask serves the CLI, the webhook and the card without a field changing spelling.
+ * projection of the ask serves the CLI, a plugin and the card without a field changing spelling.
  */
 const choice = [{ header: 'Choice', question: 'Which module?', options: [{ label: 'Parser' }, { label: 'Runner', description: 'The executor' }] }];
 const open = [{ header: 'Name', question: 'What should it be called?' }, { header: 'Tags', question: 'Which tags?', options: [{ label: 'a' }, { label: 'b' }], multiSelect: true }];

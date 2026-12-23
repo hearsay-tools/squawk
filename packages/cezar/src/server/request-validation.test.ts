@@ -155,7 +155,7 @@ describe('request validation bounds (#429)', () => {
     { name: 'unknown keys stripped', body: { ...inlineBody, unknown: true }, status: 201 },
     { name: 'a timer wake-up limit', body: { ...inlineBody, wakeLimit: 'none' }, status: 201 },
     { name: 'timer wake-up limit over the maximum', body: { ...inlineBody, wakeLimit: 10_001 }, status: 400 },
-    { name: 'invalid option value type', body: { ...inlineBody, pluginOptions: { webhooks: 1 } }, status: 400 },
+    { name: 'invalid option value type', body: { ...inlineBody, pluginOptions: { pager: 1 } }, status: 400 },
     ...['model', 'worktree', 'autonomous', 'archiveWhenDone', 'autoMergePr', 'allowWorkers', 'allowMessaging', 'pluginOptions'].map((key) => ({
       name: `invalid ${key} type`, body: { ...inlineBody, [key]: 1 }, status: 400,
     })),

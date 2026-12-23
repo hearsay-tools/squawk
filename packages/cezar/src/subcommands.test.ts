@@ -1,5 +1,5 @@
 import { registeredCliCommands } from './core/cli-registry.ts';
-import './features/webhooks/cli-command.testkit.ts';
+import './features/automations/cli-command.testkit.ts';
 import './cli-boot.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { loadSubcommand, runSubcommand } from './subcommands.ts';
@@ -21,7 +21,7 @@ describe('CLI subcommands', () => {
     const log = console.log;
     console.log = (line: string) => lines.push(line);
     try {
-      expect(await runSubcommand(['webhook', 'list'], {})).toBe(2);
+      expect(await runSubcommand(['automation', 'list'], {})).toBe(2);
     } finally {
       console.log = log;
     }

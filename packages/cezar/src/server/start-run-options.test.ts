@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { resolveStartWorkflow, startRunInput, agentProfileRefusal } from './start-run-options.ts';
 
-it.each([true, false])('refuses an absent option before any project lookup (%s)', async webhooks => {
+it.each([true, false])('refuses an absent option before any project lookup (%s)', async pager => {
   const project = { id: 'p1', root: '/repo', get home(): never { throw Error('unexpected lookup'); } };
-  expect(await createCockpitPlaces({ env: {} }).validateNewTaskOptions(project, { webhooks })).toEqual({ error: 'Unknown task option: webhooks', status: 400 });
+  expect(await createCockpitPlaces({ env: {} }).validateNewTaskOptions(project, { pager })).toEqual({ error: 'Unknown task option: pager', status: 400 });
 });
 
 describe('agentProfileRefusal', () => {
