@@ -74,7 +74,7 @@ describe('plugin test host command run', () => {
   });
 
   it("gives the command this host's address and home, never those of the session the test runs in", async () => {
-    const session = ['HSQ_COCKPIT_URL', 'HSQ_PROJECT_ID', 'HSQ_TASK_ID', 'HSQ_URL', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'HSQ_TOOL_TOKEN', 'HSQ_ARTIFACTS_DIR'];
+    const session = ['HSQ_COCKPIT_URL', 'HSQ_PROJECT_ID', 'HSQ_TASK_ID', 'HSQ_URL', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'HSQ_TOOL_TOKEN', 'HSQ_TOOL_CLIENT', 'HSQ_PREVIEW_CDP_URL', 'HSQ_ARTIFACTS_DIR'];
     for (const key of session) vi.stubEnv(key, 'real-session');
     vi.stubEnv('NOTES_FLAG', 'on');
     let seen: NodeJS.ProcessEnv = {};
@@ -91,8 +91,8 @@ describe('plugin test host command run', () => {
     expect(projects).toMatchObject([{ id: project.id, notes: 'saved' }]);
     expect(process.env.HSQ_TASK_ID).toBe('real-session');
 
-    await kit.runCommand(['notes'], { env: { HSQ_COCKPIT_URL: undefined } });
-    expect(seen).toMatchObject({ NOTES_FLAG: 'on' });
+    await kit.runCommand(['notes'], { env: { HSQ_COCKPIT_URL: undefined, HSQ_PREVIEW_CDP_URL: 'ws://127.0.0.1:1' } });
+    expect(seen).toMatchObject({ NOTES_FLAG: 'on', HSQ_PREVIEW_CDP_URL: 'ws://127.0.0.1:1' });
     for (const key of ['HSQ_TASK_ID', 'HSQ_COCKPIT_URL']) expect(seen).not.toHaveProperty(key);
   });
 

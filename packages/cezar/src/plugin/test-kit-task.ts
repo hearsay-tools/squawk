@@ -1,6 +1,7 @@
 /** What the server test kit saves on a seeded task and on its project, in the forms the product saves. */
 import { randomUUID } from 'node:crypto';
 import { askRequestSchema, type AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
+import { CARD_OPEN_LIMIT, openCardCountOf } from '@open-mercato/cezar-contract/cards';
 import type { Home } from '../home/home.ts';
 import type { CreateRunInput } from '../runs/ports.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
@@ -53,6 +54,7 @@ function settleCardWait(store: RunStore, runId: string, cardId: string): void {
 
 export function openQuestion(store: RunStore, run: RunRecord, input: AskQuestionInput): PluginTestQuestion {
   const { questions, context } = askRequestSchema.parse(input);
+  if (openCardCountOf(run) >= CARD_OPEN_LIMIT) throw new Error(`At most ${CARD_OPEN_LIMIT} open supervisor cards are allowed per task.`);
   const [id, askRequestId] = [randomUUID(), randomUUID()];
   const key = askCardKey({ questions, context });
   const waitId = joinCardWait(store, run, id);

@@ -20,7 +20,7 @@ export interface PluginTestCommandResult {
 /** The address and credentials of the session a test runs in. A command under test never gets them. */
 const SESSION_ENV = [
   'COCKPIT_URL', 'PROJECT_ID', 'TASK_ID', 'TASK_DIR', 'PROJECT_ROOT', 'URL', 'ARTIFACTS_DIR',
-  'DELEGATION_URL', 'DELEGATION_TOKEN', 'TOOL_SOCKET', 'TOOL_TOKEN', 'MCP_TOKEN',
+  'DELEGATION_URL', 'DELEGATION_TOKEN', 'TOOL_SOCKET', 'TOOL_TOKEN', 'TOOL_CLIENT', 'MCP_TOKEN', 'PREVIEW_CDP_URL',
 ].flatMap(name => Object.keys(productEnvEntries(name, '')));
 
 /** `process.env` without that session, then `entries`, then the test's `own` values; an undefined value removes the key. */

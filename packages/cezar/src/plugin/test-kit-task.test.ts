@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import {
@@ -220,6 +221,18 @@ describe('plugin test host questions', () => {
     expect(() => kit.askQuestion(run.id, { questions: [{ header: 'Far too long a header', question: 'Which?' }] })).toThrow('header');
     expect(() => kit.askQuestion('none', { questions })).toThrow('Unknown task none');
     expect(kit.runEvents(run.id)).toEqual([]);
+  });
+
+  it('keeps at most the open questions the product allows on one task', async () => {
+    const kit = await host(() => undefined);
+    const run = await kit.seedRun();
+    const ask = (n: number) => kit.askQuestion(run.id, { questions: [{ header: `Q${n}`, question: `Question ${n}?` }] });
+    const open = Array.from({ length: CARD_OPEN_LIMIT }, (_, n) => ask(n));
+    const before = kit.runEvents(run.id);
+    expect(() => ask(CARD_OPEN_LIMIT)).toThrow(`At most ${CARD_OPEN_LIMIT} open`);
+    expect(kit.runEvents(run.id)).toEqual(before);
+    for (const question of open) question.answer('Yes');
+    ask(CARD_OPEN_LIMIT).answer('Yes');
   });
 });
 
