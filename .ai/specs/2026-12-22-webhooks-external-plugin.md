@@ -102,7 +102,7 @@ The `../../index.js` path in `prompt.ts` becomes `squawkCommand()` too.
 | `/plugin/cli` (new, stable) | `EXIT`, `TaskCliError`, `request`, `refuse`, `invalidResponse`, `resolveCockpit`, `resolveSessionCockpit`, `hasTaskSessionCredential`, `resolveTaskId`, `workerParent` and the types `Cockpit`, `HttpResult`, `DiscoverOptions` | A plugin command needs the same address, errors and exit codes as `hsq task`. The entry loads no HTTP server and no run store |
 | `/plugin` | `squawkCommand()` | The shell-quoted command that starts the running Squawk, for text that a plugin gives to an agent |
 | `/plugin/feature` | `projectPluginData(project, keys)` | Reads and changes the plugin's own keys of a saved project entry |
-| `/plugin/feature` | `setTaskOption(store, runId, optionId, value)` | Changes one accepted task option after the start, on a running or a finished task |
+| `/plugin/feature` | `setTaskOption(store, runId, option, value)` | Changes one accepted task option after the start, on a running or a finished task |
 | `/plugin/feature` | `taskStatus(run, url, question?)` | The projection that `hsq task status` prints, so the `task` field of a delivery keeps its shape |
 | `/plugin/feature` | `openTaskQuestion(store, runId)` | The question that a task waits on, from a card or from the transcript |
 | `/plugin/feature` | `cockpitNoteEventSchema`, `runIdParamSchema` and the types `RunEvent`, `CockpitNotePayload` | A transcript translator and a task route need them |
@@ -114,11 +114,13 @@ Rules for `projectPluginData`:
 - `keys` names every key that belongs together. Webhooks passes `webhooks` and the old `webhook`, so that one write stores the list and deletes the old key.
 - It refuses a key that the core project schema defines.
 - `read()` answers the raw saved values. `update(change)` runs under the home config lock and writes the file once.
+- `change` is synchronous, because it runs under the lock. It returns the full new set of the named keys: a named key that is absent from the result is deleted. A result of undefined writes nothing. A returned key that the caller did not name is refused.
 - The values never leave the server through a core route. `toProjectListEntry` changes to a list of named fields **before** core forgets the two keys. A test saves an unknown key with a token and proves that no project route sends it.
 
 Rules for `setTaskOption`:
 
-- It writes only `pluginOptions.<optionId>`, and only for an option that the calling plugin registered.
+- `option` is the definition that the plugin passed to `registerCockpitNewTaskOption`. An id cannot show which plugin calls, so `setTaskOption` compares the definition with the live registration.
+- It writes only `pluginOptions.<option.id>`, and only for an option that the calling plugin registered. It refuses a definition that no plugin registered, and a definition with the id of an option that another plugin registered.
 - It changes an option that the task already has, also when the map is full.
 - It adds an option only when the saved map has room. Turning off an option that the task does not have writes nothing.
 
