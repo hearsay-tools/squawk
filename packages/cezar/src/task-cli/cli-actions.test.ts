@@ -12,16 +12,13 @@ sealTestRunners(claudeRunner);
 
 describe('cez task', () => {
   const ctx = taskCliFixture();
-  const { io, run, last, start, worker, withWebhook } = ctx;
-
-  const handoffNotes = (id: string) => ctx.store.eventLog.readEvents(id).filter(event =>
-    event.type === 'cockpit.note' && (event.evidence as { type?: string } | undefined)?.type === 'handoff');
+  const { io, run, last, start } = ctx;
 
   describe('send', () => {
     // E6 S2 (hearsay-tools/squawk#4806): inside a task, `hsq task send` binds to the session
     // credential instead of refusing unconditionally, and fails closed without one (never calling
     // cockpit discovery). Outside-a-task empty `HSQ_TASK_ID` behavior below is preserved.
-    it.each([[[]], [['--resume']], [['--notify']]])('fails closed without a session token inside a task for %j', async (flags) => {
+    it.each([[[]], [['--resume']]])('fails closed without a session token inside a task for %j', async (flags) => {
       expect(await runTaskCommand(['send', 'target', 'hello', ...flags], { HSQ_TASK_ID: 'sender' }, io())).toBe(2);
       expect(last()).toMatchObject({ code: 'unauthenticated' });
       expect(ctx.discoveries).toBe(0);
@@ -88,60 +85,6 @@ describe('cez task', () => {
     it.each(['archive', 'unarchive'])('%s passes an unknown id through as exit 2', async (operation) => {
       expect(await run([operation, 'bogus'])).toBe(2);
       expect(last()).toEqual({ code: 'refused', status: 404, error: 'not found' });
-    });
-
-    it('notify hands a task to the webhook with a note, and --off stops it (#589)', async () => {
-      await withWebhook();
-      const id = await start();
-      expect(await run(['notify', id, '--message', 'take over'])).toBe(0);
-      expect(last()).toEqual({ id, notify: true, message: true });
-      expect(handoffNotes(id)).toMatchObject([{ evidence: { type: 'handoff', notify: true, message: 'take over' } }]);
-      expect(await run(['notify', id, '--off'])).toBe(0);
-      expect(last()).toEqual({ id, notify: false });
-      expect(handoffNotes(id)).toMatchObject([
-        { evidence: { type: 'handoff', notify: true, message: 'take over' } },
-        { evidence: { type: 'handoff', notify: false } },
-      ]);
-    });
-
-    it('notify reads the note from stdin, and refuses --off with a note', async () => {
-      await withWebhook();
-      const id = await start();
-      expect(await run(['notify', id, '--message-file', '-'], 'from stdin')).toBe(0);
-      expect(handoffNotes(id)).toMatchObject([{ evidence: { type: 'handoff', notify: true, message: 'from stdin' } }]);
-      expect(await run(['notify', id, '--off', '--message', 'x'])).toBe(64);
-    });
-
-    it('notify on a worker is a usage error naming the parent, and subscribes nothing (#635)', async () => {
-      await withWebhook();
-      const parent = await start('parent');
-      const child = worker(parent);
-      expect(await run(['notify', child])).toBe(64);
-      expect(last()).toMatchObject({ code: 'invalid_input', parentId: parent });
-      expect(last().error).toContain(`${productIdentity().command} task notify ${parent}`);
-      expect(ctx.store.getRun(child)?.pluginOptions?.webhooks).not.toBe(true);
-      // --off still undoes a subscription made before this guard existed.
-      ctx.store.updateRun(child, { pluginOptions: { webhooks: true } });
-      expect(await run(['notify', child, '--off'])).toBe(0);
-      expect(last()).toEqual({ id: child, notify: false });
-    });
-
-    it('send --notify on a worker is the same usage error and delivers nothing (#635)', async () => {
-      await withWebhook();
-      const parent = await start('parent');
-      const child = worker(parent);
-      expect(await run(['send', child, 'more', '--notify'])).toBe(64);
-      expect(last()).toMatchObject({ code: 'invalid_input', parentId: parent });
-      expect(ctx.store.getRun(child)?.pluginOptions?.webhooks).not.toBe(true);
-      expect(ctx.store.getRun(child)?.queuedMessages ?? []).toEqual([]);
-    });
-
-    it('send --notify turns the webhook on before delivering', async () => {
-      await withWebhook();
-      const id = await start();
-      expect(await run(['send', id, 'more', '--notify'])).toBe(0);
-      expect(last()).toMatchObject({ id, notify: true });
-      expect(ctx.store.getRun(id)?.pluginOptions?.webhooks).toBe(true);
     });
 
     it('stops a run', async () => {

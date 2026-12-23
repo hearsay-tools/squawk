@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { shellQuote } from '../core/shell-env.ts';
 
 /**
- * The shell command that starts the running Squawk, each part quoted: the Node that runs it and the
+ * The POSIX shell command that starts the running Squawk, each part quoted: the Node that runs it and the
  * absolute path of its entry. Put it in text for an agent, which may have no `hsq` on its PATH, and
  * add the subcommand after a space: `${squawkCommand()} webhook list`.
  */

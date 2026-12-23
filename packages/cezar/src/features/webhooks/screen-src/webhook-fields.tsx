@@ -1,12 +1,8 @@
 import { useId } from 'react'
-
-import { WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import { TASK_STATES } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
 import {
-  PROJECT_WEBHOOK_DESCRIPTION_MAX_LENGTH,
-  PROJECT_WEBHOOK_NAME_MAX_LENGTH,
-  PROJECT_WEBHOOK_TOKEN_MAX_LENGTH,
-  PROJECT_WEBHOOK_URL_MAX_LENGTH,
-} from '@hearsay-tools/squawk/plugin/contract/project-limits'
+  WEBHOOK_DESCRIPTION_MAX_LENGTH, WEBHOOK_NAME_MAX_LENGTH, WEBHOOK_TOKEN_MAX_LENGTH, WEBHOOK_URL_MAX_LENGTH,
+} from '../constants.ts'
 import { Input, Switch, Textarea } from '@hearsay-tools/squawk/cockpit-kit'
 import { TRIGGER_LABELS } from './trigger-labels'
 import type { WebhookDraft } from './webhook-draft'
@@ -45,7 +41,7 @@ export function WebhookFields({
             id={nameId}
             data-slot="webhook-name"
             autoComplete="off"
-            maxLength={PROJECT_WEBHOOK_NAME_MAX_LENGTH}
+            maxLength={WEBHOOK_NAME_MAX_LENGTH}
             placeholder="e.g. Team bot"
             value={draft.name}
             onChange={(event) => onChange({ name: event.target.value })}
@@ -60,7 +56,7 @@ export function WebhookFields({
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
-            maxLength={PROJECT_WEBHOOK_URL_MAX_LENGTH}
+            maxLength={WEBHOOK_URL_MAX_LENGTH}
             placeholder="https://bot.example/hooks/cez"
             value={draft.url}
             onChange={(event) => onChange({ url: event.target.value })}
@@ -74,7 +70,7 @@ export function WebhookFields({
           data-slot="webhook-description"
           aria-describedby={descriptionHintId}
           rows={2}
-          maxLength={PROJECT_WEBHOOK_DESCRIPTION_MAX_LENGTH}
+          maxLength={WEBHOOK_DESCRIPTION_MAX_LENGTH}
           placeholder="e.g. Posts to the #releases channel. Use it for release notes."
           value={draft.description}
           onChange={(event) => onChange({ description: event.target.value })}
@@ -91,7 +87,7 @@ export function WebhookFields({
           type="password"
           autoComplete="new-password"
           spellCheck={false}
-          maxLength={PROJECT_WEBHOOK_TOKEN_MAX_LENGTH}
+          maxLength={WEBHOOK_TOKEN_MAX_LENGTH}
           aria-describedby={tokenHintId}
           placeholder={tokenSet ? 'Token set — type to replace' : 'Optional Bearer token'}
           value={draft.token}
@@ -121,7 +117,7 @@ export function WebhookFields({
           <fieldset data-slot="webhook-triggers" className="flex flex-col gap-1 sm:ps-[3.25rem]">
             <legend className="pbe-1 text-xs text-muted-foreground">Send a delivery when a task enters</legend>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-3">
-              {WEBHOOK_TRIGGERS.map((trigger) => (
+              {TASK_STATES.map((trigger) => (
                 <label key={trigger} className="flex min-h-tap items-start gap-2.5 pbs-2 text-[13px]">
                   <input
                     type="checkbox"

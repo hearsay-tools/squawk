@@ -150,17 +150,6 @@ export const processUsageSchema = z.object({
 });
 export type ProcessUsage = z.infer<typeof processUsageSchema>;
 
-/** What the last task-webhook delivery did (#589). A failure after every attempt keeps
- *  `lastDeliveredAt` from the last one that worked. With several webhooks
- *  (hearsay-tools/cezarion#1576), `lastError` starts with the failed webhook's name and
- *  `lastErrorWebhookId` names it; only a later success to that webhook clears it. */
-export const runWebhookOutcomeSchema = z.object({
-  lastDeliveredAt: z.string().optional(),
-  lastError: z.string().max(1024).optional(),
-  lastErrorWebhookId: z.string().optional(),
-});
-export type RunWebhookOutcome = z.infer<typeof runWebhookOutcomeSchema>;
-
 /**
  * The stored run record, as `runs.json` holds it (`src/runs/store.ts`).
  *
@@ -386,8 +375,6 @@ export const runRecordSchema = z.object({
   workerAcknowledgements: z.array(workerAcknowledgementSchema).max(1_024).optional(),
   /** Accepted per-task boolean plugin choices. Set at task start; a plugin can change its own later. */
   pluginOptions: pluginOptionsSchema.optional(),
-  /** The last webhook delivery's outcome (#589). Absent until a delivery was attempted. */
-  webhook: runWebhookOutcomeSchema.optional(),
   status: runStatusSchema,
   /** Live native approval attention; grants themselves never persist. */
   hasPendingPermission: z.boolean().optional(),
@@ -982,10 +969,8 @@ export type PatchRunInput = z.input<typeof patchRunInputSchema>;
 
 export {
   messageInputSchema,
-  notifyRunInputSchema,
   pinRunInputSchema,
   type MessageInput,
-  type NotifyRunInput,
   type PinRunInput,
 } from './run-requests.ts';
 

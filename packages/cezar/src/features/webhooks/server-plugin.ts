@@ -5,67 +5,45 @@ import type {
   ServerPluginContext,
   ServerProjectStoreHandle,
 } from '@hearsay-tools/squawk/plugin';
-import type { RunStore } from '../../runs/store.ts';
-import { taskWebhooks } from '../../workspace/webhooks.ts';
 import { createAgentWebhooksRoutes, createProjectWebhooksRoutes } from './routes.ts';
-import { registryEntry, TaskWebhook, type TaskWebhookTarget } from './webhook.ts';
+import { readWebhooks, taskWebhooks } from './saved.ts';
+import { TaskWebhook } from './webhook.ts';
 
 interface StoreWebhookState {
   readonly hook: TaskWebhook;
-  origin: string | undefined;
-  readonly ready: Promise<void>;
   setOrigin(origin: string): void;
 }
 
-const storeWebhooks = new WeakMap<RunStore, StoreWebhookState>();
+const storeWebhooks = new WeakMap<ServerProjectStoreHandle['store'], StoreWebhookState>();
 
-let webhookFetchOverride: typeof fetch | undefined;
-
-/** Test seam owned by the webhooks feature: overrides `fetch` for webhook deliveries. */
-export function setWebhookFetchOverride(fetchImpl: typeof fetch | undefined): void {
-  webhookFetchOverride = fetchImpl;
-}
-
-const dynamicFetch: typeof fetch = (...args) => (webhookFetchOverride ?? globalThis.fetch)(...args);
-
-/** Return the `TaskWebhook` attached to `store`, if any (used by feature testkits to await `idle()`). */
-export function webhookForStore(store: RunStore): TaskWebhook | undefined {
+/** The `TaskWebhook` attached to `store`, if any: a test awaits its `idle()`. */
+export function webhookForStore(store: ServerProjectStoreHandle['store']): TaskWebhook | undefined {
   return storeWebhooks.get(store)?.hook;
-}
-
-async function resolveProjectWebhooks(project: ServerProjectStoreHandle): Promise<{ id: string; webhooks: TaskWebhookTarget[] } | undefined> {
-  const entry = await registryEntry(project.id, project.root, project.home);
-  return entry ? { id: entry.id, webhooks: taskWebhooks(entry) } : undefined;
 }
 
 function ensureStoreWebhook(project: ServerProjectStoreHandle): StoreWebhookState {
   const existing = storeWebhooks.get(project.store);
   if (existing) return existing;
+  let origin: string | undefined;
   let markReady!: () => void;
   const ready = new Promise<void>((done) => { markReady = done; });
+  const hook = new TaskWebhook(project.store, {
+    async resolveProject() {
+      const saved = await readWebhooks(project);
+      return saved && { id: saved.id, webhooks: taskWebhooks(saved.webhooks) };
+    },
+    origin: () => origin,
+    ready: () => ready,
+  });
   const state: StoreWebhookState = {
-    hook: undefined as unknown as TaskWebhook,
-    origin: undefined,
-    ready,
-    setOrigin(nextOrigin: string) {
-      if (nextOrigin.length > 0 || state.origin === undefined) state.origin = nextOrigin;
+    hook,
+    setOrigin(next) {
+      if (next.length > 0 || origin === undefined) origin = next;
       markReady();
     },
   };
-  const hook = new TaskWebhook(project.store.lifecycle, project.store, {
-    resolveProject: () => resolveProjectWebhooks(project),
-    origin: () => state.origin,
-    ready: () => state.ready,
-    dataDir: project.dataDir,
-    fetch: dynamicFetch,
-  });
-  const attached: StoreWebhookState = Object.assign(state, { hook });
-  storeWebhooks.set(project.store, attached);
-  return attached;
-}
-
-function bindOrigin(state: StoreWebhookState, cockpitOrigin: Promise<string>): void {
-  void cockpitOrigin.then((origin) => { state.setOrigin(origin); });
+  storeWebhooks.set(project.store, state);
+  return state;
 }
 
 function requireServerContext(context: HttpRouteContext): ServerPluginContext {
@@ -84,11 +62,11 @@ export const webhooksServerHook: ServerHookDefinition = {
   },
   onProjectContextBuilt(project, context) {
     const state = ensureStoreWebhook(project);
-    bindOrigin(state, context.cockpitOrigin);
+    void context.cockpitOrigin.then((origin) => { state.setOrigin(origin); });
   },
 };
 
-/** Project-scoped `/agent-webhooks` and `/agent-webhooks/:webhook` HTTP route bundle. */
+/** Project-scoped `/runs/:id/notify`, `/agent-webhooks` and `/agent-webhooks/:webhook`. */
 export const agentWebhooksHttpRoute: HttpBundleRouteDefinition = {
   kind: 'bundle',
   id: 'agent-webhooks',
@@ -99,15 +77,11 @@ export const agentWebhooksHttpRoute: HttpBundleRouteDefinition = {
     void server.cockpitOrigin.then((resolved) => {
       if (resolved.length > 0 || cachedOrigin === undefined) cachedOrigin = resolved;
     });
-    const resolveOrigin = async (): Promise<string | undefined> => {
-      if (cachedOrigin !== undefined) return cachedOrigin;
-      return await Promise.race([server.cockpitOrigin, Promise.resolve(undefined)]);
-    };
-    return createAgentWebhooksRoutes({ home: context.home, resolveOrigin, fetch: dynamicFetch });
+    return createAgentWebhooksRoutes(async () => cachedOrigin ?? await Promise.race([server.cockpitOrigin, Promise.resolve(undefined)]));
   },
 };
 
-/** Workspace-scoped `/projects/:projectId/webhook(s)/*` HTTP route bundle. */
+/** Workspace-scoped `/projects/:projectId/webhook(s)/*`. */
 export const projectWebhooksHttpRoute: HttpBundleRouteDefinition = {
   kind: 'bundle',
   id: 'project-webhooks',
@@ -115,7 +89,8 @@ export const projectWebhooksHttpRoute: HttpBundleRouteDefinition = {
   createRoutes(context) {
     const server = requireServerContext(context);
     return createProjectWebhooksRoutes({
-      home: context.home, projects: server.projects, fetch: dynamicFetch,
+      home: context.home,
+      projects: server.projects,
       onChange(id) {
         server.workspaceEvents.emit('project-updated', { id });
         server.notifyCockpitTaskItemsChanged(id);

@@ -21,11 +21,11 @@ import { automationCliCommand, automationsPrompt } from '../features/automations
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import { sessionInstructions } from '../session-instructions.ts';
 import { RunStore } from '../runs/store.ts';
-import { agentWebhooksPrompt, webhookCliCommand } from '../features/webhooks/prompt.ts';
+import { agentWebhooksPrompt } from '../features/webhooks/prompt.ts';
+import { agentWebhooks, readWebhooks } from '../features/webhooks/saved.ts';
+import { squawkCommand } from '../home/squawk-command.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { registerProject } from '../workspace/projects.ts';
-import { registryEntry } from '../workspace/registry-entry.ts';
-import { agentWebhooks } from '../workspace/webhooks.ts';
 import type { RunManager } from './run.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import { registeredLaunchParts } from '../core/launch-registry.ts';
@@ -101,10 +101,10 @@ describe('launch system prompt at both sites (#1632)', () => {
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     await mergeWriteWorkspaceConfig((config) => {
-      config.projects.find((project) => project.id === projectId)!.webhooks = [{
+      Object.assign(config.projects.find((project) => project.id === projectId)!, { webhooks: [{
         id: 'friction', name: 'Friction reports', description: 'Friction you hit with tools.', agent: true,
         url: 'https://friction.example/hook', token: 'never-in-a-prompt', tasks: false,
-      }];
+      }] });
     }, testHome());
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
@@ -171,7 +171,8 @@ describe('launch system prompt at both sites (#1632)', () => {
 
   /** The system parts, as the spec's own environment and tools make them. */
   async function tail(spec: AgentRunSpec, runId: string): Promise<string[]> {
-    const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
+    const saved = await readWebhooks({ id: projectId, root: repoRoot, home: testHome() });
+    const webhooks = agentWebhooksPrompt(`${squawkCommand()} webhook`, agentWebhooks(saved!.webhooks));
     const snap = launchRunSnapshot(store, runId)!;
     return [
       EXTRA, automationsPrompt(automationCliCommand()), workersInstructions(snap, 'claude', true), webhooks!, conversationsInstructions(snap, 'claude', true),

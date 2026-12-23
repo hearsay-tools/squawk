@@ -2,7 +2,6 @@ import { hasNonEmptyProductEnv, inTaskContext, productEnv } from '../core/produc
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { controlLocation } from '@open-mercato/cezar-contract/control-locations';
 import { WAKE_LIMIT_DEFAULT, WAKE_LIMIT_MAX, wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import { TASK_ADDRESS_HELP } from '@open-mercato/cezar-contract/run-requests';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
@@ -35,12 +34,9 @@ import {
   removeTask,
   resolveTaskId,
   sendTaskMessage,
-  setTaskNotify,
   startTask,
   stopTask,
   waitForTasks,
-  webhooksOn,
-  workerParent,
 } from './operations.ts';
 import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, parkedWaitFields, readLog, type WaitFor, type WaitMode } from './watch.ts';
 
@@ -118,8 +114,7 @@ export const OPERATIONS: Record<string, Operation> = {
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
       for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
-      notify: { type: 'boolean', help: '             POST status changes to the project webhook (default off).' },
-      'no-notify': { type: 'boolean', help: '          Do not notify the project webhook (the default).' },
+      option: { type: 'string', multiple: true, help: '<id>          Turn on a new-task option that a plugin adds, for example webhooks. Repeatable.' },
     },
   },
   list: {
@@ -177,17 +172,6 @@ export const OPERATIONS: Record<string, Operation> = {
       resume: { type: 'boolean', help: '             Reopen a closed session with this text.' },
       model: { type: 'string', help: '<model>         Model override when reopening with --resume.' },
       effort: { type: 'string', help: '<level>       Reasoning effort override when reopening with --resume.' },
-      notify: { type: 'boolean', help: '             Also turn the project webhook on for this task.' },
-    },
-  },
-  notify: {
-    args: "<id> [--message '<note>' | --message-file <path|->]",
-    description: 'Hand a task to the project webhook (on), or stop notifying it (--off). A worker is refused: notify its parent.',
-    positionals: [1, 1],
-    flags: {
-      off: { type: 'boolean', help: '                Stop notifying the webhook about this task.' },
-      message: { type: 'string', help: "'<note>'       Note for the webhook's task.subscribed delivery." },
-      'message-file': { type: 'string', help: '<path|->  Read the note from a file, or stdin with -.' },
     },
   },
   stop: { args: '<id>', description: 'Cancel a task.', positionals: [1, 1], flags: {} },
@@ -309,8 +293,6 @@ export function taskHelp(operation?: string): string {
       '',
     ] : []),
     'Commands find the running cockpit that serves this checkout (ports 4321-4370) and print JSON; brief prints Markdown.',
-    `notify: start notifies the task webhook set in ${controlLocation('general')} only with --notify;`,
-    'the webhook gets task.status, task.question and task.subscribed POSTs.',
     'Exit codes: 0 ok (wait/start --wait: done, review, or stopped for attention) · 1 task failed/cancelled',
     'or message not delivered · 2 no cockpit or refused · 3 timed out · 64 usage error.',
   ].join('\n');
@@ -503,7 +485,6 @@ function startWorkspace(values: Values): TaskWorkspaceKind | undefined {
 }
 
 const CONFLICTING_BOOLEAN_FLAGS = [
-  ['notify', 'no-notify'],
   ['workers', 'no-workers'],
   ['messaging', 'no-messaging'],
 ] as const;
@@ -512,6 +493,14 @@ function validateConflictingToggleFlags(values: Values): void {
   for (const [on, off] of CONFLICTING_BOOLEAN_FLAGS) {
     if (values[on] && values[off]) usageError(`--${on} and --${off} cannot be used together`);
   }
+}
+
+/** The new-task options that `--option` names. The server knows which ids exist. */
+function startOptions(values: Values): string[] | undefined {
+  if (values.option === undefined) return undefined;
+  const ids = (values.option as string[]).map((id) => id.trim());
+  if (ids.includes('')) usageError('--option needs the id of a new-task option');
+  return [...new Set(ids)];
 }
 
 function validateStartFlags(values: Values): void {
@@ -538,6 +527,7 @@ function validateStartFlags(values: Values): void {
   }
   validateConflictingToggleFlags(values);
   if (values['wake-limit'] !== undefined) wakeLimitFlag(values['wake-limit'] as string);
+  startOptions(values);
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
 
@@ -562,8 +552,6 @@ function validateFlags(name: string, values: Values, positionals: string[], inSe
   if (name === 'send') validateSendFlags(values);
   if (name === 'log') validateLogFlags(values, inSession);
   if (name === 'result') validateResultFlags(values, positionals);
-  // Strict parseArgs gives each flag only to the operations that list it.
-  if (values.off && (values.message !== undefined || values['message-file'] !== undefined)) usageError('--off takes no note');
   statuses(values.status);
   listLimit(values);
   const mode = waitMode(values);
@@ -572,13 +560,6 @@ function validateFlags(name: string, values: Values, positionals: string[], inSe
   logSince(values);
   const maxTimeout = inSession && name !== 'log' ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS;
   if (name === 'wait' || name === 'log' || values.wait) timeoutMs(values, maxTimeout);
-}
-
-async function refuseWorkerNotify(cockpit: Cockpit, id: string): Promise<void> {
-  const parentId = workerParent(await getRun(cockpit, id));
-  if (parentId !== undefined) {
-    usageError(`task ${id} is a worker of task ${parentId}; notify the parent instead: hsq task notify ${parentId}`, { parentId });
-  }
 }
 
 type Values = Record<string, string | boolean | string[] | undefined>;
@@ -625,9 +606,6 @@ async function start(cockpit: Cockpit, values: Values, task: string, context: { 
   const isTask = cockpit.actor === 'task';
   const waitMs = values.wait ? timeoutMs(values, isTask ? TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT_SECONDS : MAX_TIMEOUT_SECONDS) : undefined;
   const { runner } = runnerFlag({ runner: values.runner as string | undefined, backend: values.backend as string | undefined });
-  // The webhook is opt-in: only `--notify` subscribes the task, and the server refuses it on a
-  // project with no webhook (400 with a hint). `--no-notify` stays accepted for older scripts.
-  const notify = values['no-notify'] ? false : values.notify ? true : undefined;
   const started = await startTask(cockpit, {
     task,
     requestId: values['request-id'] as string | undefined,
@@ -640,7 +618,7 @@ async function start(cockpit: Cockpit, values: Values, task: string, context: { 
     baseline: typeof values.baseline === 'string' ? values.baseline.trim() : undefined,
     context,
     ...startToggles(values),
-    notify,
+    options: startOptions(values),
   });
   if (waitMs === undefined) { print(started); return EXIT.ok; }
   const explicitFor = parseWaitFor(values, isTask);
@@ -656,9 +634,6 @@ async function start(cockpit: Cockpit, values: Values, task: string, context: { 
 }
 
 async function send(cockpit: Cockpit, values: Values, id: string, text: string, print: Printer): Promise<number> {
-  if (values.notify) await refuseWorkerNotify(cockpit, id);
-  // Before the message, so the status change it causes is already reported.
-  const notified = values.notify ? { notify: webhooksOn(await setTaskNotify(cockpit, id, true, undefined)) } : {};
   const result = await sendTaskMessage(cockpit, {
     id,
     text,
@@ -667,16 +642,8 @@ async function send(cockpit: Cockpit, values: Values, id: string, text: string, 
     model: values.model as string | undefined,
     effort: values.effort as string | undefined,
   }, { closedHintStyle: 'cli' });
-  print({ ...result, ...notified });
+  print(result);
   return result.delivery === 'not-delivered' ? EXIT.failed : EXIT.ok;
-}
-
-async function notify(cockpit: Cockpit, id: string, values: Values, text: string | undefined, print: Printer): Promise<number> {
-  // --off stays open so a subscription made before this guard can still be undone.
-  if (!values.off) await refuseWorkerNotify(cockpit, id);
-  const run = await setTaskNotify(cockpit, id, !values.off, text);
-  print({ id: run.id, notify: webhooksOn(run), ...(text === undefined ? {} : { message: true }) });
-  return EXIT.ok;
 }
 
 async function wait(cockpit: Cockpit, values: Values, positionals: string[], print: Printer): Promise<number> {
@@ -786,8 +753,6 @@ async function execute(
       return start(cockpit, values, text!, context, print);
     case 'send':
       return send(cockpit, values, id, text!, print);
-    case 'notify':
-      return notify(cockpit, id, values, text, print);
     case 'wait':
       return wait(cockpit, values, positionals, print);
     case 'log':
@@ -839,9 +804,6 @@ function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) =
 function readOperationText(name: string, io: TaskIo, values: Values, positionals: string[]): Promise<string | undefined> {
   if (name === 'start') return textArgument(io, 'start', positionals[0], values['task-file'] as string | undefined, 'task');
   if (name === 'send') return textArgument(io, 'send', positionals[1], values['text-file'] as string | undefined, 'text');
-  if (values.message !== undefined || values['message-file'] !== undefined) {
-    return textArgument(io, 'notify', values.message as string | undefined, values['message-file'] as string | undefined, 'note');
-  }
   return Promise.resolve(undefined);
 }
 

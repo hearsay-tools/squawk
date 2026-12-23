@@ -61,17 +61,6 @@ describe('cez task', () => {
       } finally { spy.mockRestore(); }
     });
 
-    it.each([200, 403])('validates notify responses with HTTP %s', async (status) => {
-      const id = await start();
-      const spy = respond(`/runs/${id}/notify`, { error: 'subscription refused' }, status);
-      try {
-        expect(await run(['notify', id])).toBe(2);
-        expect(last()).toEqual(status === 200
-          ? { code: 'unavailable', error: 'cockpit returned an unexpected notify response' }
-          : { code: 'refused', status, error: 'subscription refused' });
-      } finally { spy.mockRestore(); }
-    });
-
     it('prints successful finish and the stored completion', async () => {
       const id = await start();
       ctx.manager.cancel(id);
@@ -144,7 +133,7 @@ describe('cez task', () => {
         expect(body).toEqual({ task: 'plain task', workflow: 'quick-task', clientRequestId: expect.any(String) });
         expect(last()).toEqual({
           id: expect.any(String), squawkCode: expect.stringMatching(/^\d{4}$/), url: expect.any(String), status: RUN_STATUS.queued,
-          created: true, requestId: body.clientRequestId, notify: false,
+          created: true, requestId: body.clientRequestId, options: [],
         });
       } finally { spy.mockRestore(); }
     });

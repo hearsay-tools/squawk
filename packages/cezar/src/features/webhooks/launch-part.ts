@@ -1,7 +1,7 @@
 import type { LaunchPartDefinition } from '@hearsay-tools/squawk/plugin';
-import { registryEntry } from '../../workspace/registry-entry.ts';
-import { agentWebhooks } from '../../workspace/webhooks.ts';
-import { agentWebhooksPrompt, webhookCliCommand } from './prompt.ts';
+import { squawkCommand } from '@hearsay-tools/squawk/plugin';
+import { agentWebhooksPrompt } from './prompt.ts';
+import { agentWebhooks, readWebhooks } from './saved.ts';
 
 /**
  * The "Project webhooks" part (hearsay-tools/cezarion#1576): the webhooks this project exposes
@@ -13,7 +13,7 @@ export const webhooksLaunchPart: LaunchPartDefinition = {
   order: 20,
   async contribute({ cockpit, repoRoot, home }) {
     if (!cockpit) return undefined;
-    const entry = await registryEntry(cockpit.projectId, repoRoot, home).catch(() => undefined);
-    return { prompt: agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(entry)) };
+    const saved = await readWebhooks({ id: cockpit.projectId, root: repoRoot, home }).catch(() => undefined);
+    return { prompt: agentWebhooksPrompt(`${squawkCommand()} webhook`, agentWebhooks(saved?.webhooks ?? [])) };
   },
 };

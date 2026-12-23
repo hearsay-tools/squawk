@@ -174,7 +174,7 @@ describe('Supervisor Cards S4 question convergence', () => {
   it('sends one task.question with its content for the first squawk_ask of a running task that notifies', async () => {
     const { run, release } = await heldParent();
     store.updateRun(run.id, { pluginOptions: { webhooks: true } });
-    const probe = createMonitoringWebhookProbe(store, root);
+    const probe = createMonitoringWebhookProbe(store);
     try {
       const questions = [{ header: 'Target', question: 'Which target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }];
       await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).ask({ context: 'Pick a target.', questions }, new AbortController().signal);

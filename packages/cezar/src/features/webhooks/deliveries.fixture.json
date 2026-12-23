@@ -1,0 +1,901 @@
+{
+  "list": {
+    "https://every.example/hook?key=1": [
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 1>",
+          "seq": 1,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "queued",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "queued",
+            "attention": "none",
+            "attentionLabel": "queued",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 3>",
+          "seq": 2,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "queued",
+          "state": "running",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "running",
+            "attentionLabel": "running",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 4>",
+          "seq": 3,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.question",
+          "deliveryId": "<id 5>",
+          "seq": 4,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "openCardCount": 1,
+            "openCards": [
+              {
+                "id": "<id 6>",
+                "kind": "question",
+                "authority": "supervisor",
+                "blocking": true,
+                "notify": "while-open",
+                "phase": "open",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "title": "Module",
+                "preview": "Which module?"
+              }
+            ],
+            "question": [
+              {
+                "header": "Module",
+                "question": "Which module?",
+                "options": [
+                  {
+                    "label": "Parser"
+                  },
+                  {
+                    "label": "Runner",
+                    "description": "The executor"
+                  }
+                ]
+              }
+            ],
+            "questionContext": "## Findings\nTwo modules fit.",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 7>",
+          "seq": 5,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "waiting",
+          "state": "running",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "running",
+            "attentionLabel": "running",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 8>",
+          "seq": 6,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "message": "Take over\nfrom here",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "running",
+            "attentionLabel": "running",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 9>",
+          "seq": 7,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "done",
+          "previousStatus": "running",
+          "state": "done",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 9>",
+          "seq": 7,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "done",
+          "previousStatus": "running",
+          "state": "done",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer every-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.test",
+          "deliveryId": "<id 10>",
+          "projectId": "project",
+          "webhook": {
+            "id": "every",
+            "name": "Every state"
+          },
+          "occurredAt": "<time>"
+        }
+      }
+    ],
+    "https://usual.example/hook": [
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 11>",
+          "seq": 1,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "queued",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "queued",
+            "attention": "none",
+            "attentionLabel": "queued",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 12>",
+          "seq": 2,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.question",
+          "deliveryId": "<id 13>",
+          "seq": 3,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "openCardCount": 1,
+            "openCards": [
+              {
+                "id": "<id 6>",
+                "kind": "question",
+                "authority": "supervisor",
+                "blocking": true,
+                "notify": "while-open",
+                "phase": "open",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "title": "Module",
+                "preview": "Which module?"
+              }
+            ],
+            "question": [
+              {
+                "header": "Module",
+                "question": "Which module?",
+                "options": [
+                  {
+                    "label": "Parser"
+                  },
+                  {
+                    "label": "Runner",
+                    "description": "The executor"
+                  }
+                ]
+              }
+            ],
+            "questionContext": "## Findings\nTwo modules fit.",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 14>",
+          "seq": 4,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "message": "Take over\nfrom here",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "running",
+            "attentionLabel": "running",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 15>",
+          "seq": 5,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "done",
+          "previousStatus": "running",
+          "state": "done",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.test",
+          "deliveryId": "<id 16>",
+          "projectId": "project",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "occurredAt": "<time>"
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook"
+        },
+        "deadline": true,
+        "body": {
+          "event": "agent.report",
+          "deliveryId": "<id 17>",
+          "occurredAt": "<time>",
+          "projectId": "project",
+          "webhook": {
+            "id": "usual",
+            "name": "Usual states"
+          },
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "title": "Report",
+          "message": "# Result",
+          "data": {
+            "level": 1
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>"
+          }
+        }
+      }
+    ]
+  },
+  "single": {
+    "https://single.example/hook": [
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 1>",
+          "seq": 1,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "queued",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "queued",
+            "attention": "none",
+            "attentionLabel": "queued",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 3>",
+          "seq": 2,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.question",
+          "deliveryId": "<id 4>",
+          "seq": 3,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": "running",
+          "state": "needs-you",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "waiting",
+            "attentionLabel": "needs you",
+            "openCardCount": 1,
+            "openCards": [
+              {
+                "id": "<id 5>",
+                "kind": "question",
+                "authority": "supervisor",
+                "blocking": true,
+                "notify": "while-open",
+                "phase": "open",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "title": "Module",
+                "preview": "Which module?"
+              }
+            ],
+            "question": [
+              {
+                "header": "Module",
+                "question": "Which module?",
+                "options": [
+                  {
+                    "label": "Parser"
+                  },
+                  {
+                    "label": "Runner",
+                    "description": "The executor"
+                  }
+                ]
+              }
+            ],
+            "questionContext": "## Findings\nTwo modules fit.",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.subscribed",
+          "deliveryId": "<id 6>",
+          "seq": 4,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "running",
+          "previousStatus": null,
+          "state": null,
+          "occurredAt": "<time>",
+          "message": "Take over\nfrom here",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "running",
+            "attention": "running",
+            "attentionLabel": "running",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 7>",
+          "seq": 5,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "done",
+          "previousStatus": "running",
+          "state": "done",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.status",
+          "deliveryId": "<id 7>",
+          "seq": 5,
+          "projectId": "project",
+          "runId": "<id 2>",
+          "url": "/p/project/tasks/<id 2>",
+          "status": "done",
+          "previousStatus": "running",
+          "state": "done",
+          "occurredAt": "<time>",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "task": {
+            "id": "<id 2>",
+            "squawkCode": "<code>",
+            "title": "Ship it",
+            "status": "done",
+            "attention": "none",
+            "attentionLabel": "done",
+            "tokensUsed": 0,
+            "url": "/p/project/tasks/<id 2>",
+            "notify": true
+          }
+        }
+      },
+      {
+        "method": "POST",
+        "redirect": "error",
+        "headers": {
+          "content-type": "application/json",
+          "user-agent": "cezar-task-webhook",
+          "authorization": "Bearer single-token"
+        },
+        "deadline": true,
+        "body": {
+          "event": "task.test",
+          "deliveryId": "<id 8>",
+          "projectId": "project",
+          "webhook": {
+            "id": "task-webhook",
+            "name": "Task webhook"
+          },
+          "occurredAt": "<time>"
+        }
+      }
+    ]
+  }
+}

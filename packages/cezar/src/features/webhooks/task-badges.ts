@@ -1,6 +1,6 @@
 import type { CockpitTaskBadgeDefinition, CockpitTaskRowLabelDefinition } from '@hearsay-tools/squawk/plugin';
 import { destination, notifies, singleLine, summaryOf } from './new-task-option.ts';
-import { destinations } from './routes.ts';
+import { destinations } from './saved.ts';
 
 export const notifyingBadge: CockpitTaskBadgeDefinition = {
   id: 'notifying-status', order: 10,

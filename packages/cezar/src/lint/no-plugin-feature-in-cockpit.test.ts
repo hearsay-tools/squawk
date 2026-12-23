@@ -133,7 +133,6 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
   });
 
   it.each([
-    "import type { WebhooksAppType as Client } from '@open-mercato/cezar-api-client';",
     "import type { WebhooksRoutesSchema } from '@open-mercato/cezar-api-client';",
     "import type { ProjectWebhook } from '@open-mercato/cezar-api-client';",
     "import type { WebhookTrigger } from '@open-mercato/cezar-api-client';",
@@ -144,7 +143,6 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "import type * as Api from '@open-mercato/cezar-api-client'; type W = Api.ProjectWebhook;",
     "import type * as Projects from '@open-mercato/cezar-api-client/contract/projects'; type W = Projects.ProjectWebhook;",
     "type W = Project['webhooks'];",
-    "import { x } from '@open-mercato/cezar-api-client/webhooks-routes';",
     "import { x } from '@/lib/webhook';",
     "import { x } from '../lib/webhook.ts';",
     "import { x } from '@/routes/settings/webhooks/editor';",

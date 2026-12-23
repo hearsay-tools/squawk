@@ -1,183 +1,93 @@
-import type {
-  CockpitTaskActionDefinition,
-  CockpitTaskBadgeDefinition,
-  ServerProjectHandle,
-  SquawkPluginApi,
-} from '@hearsay-tools/squawk/plugin';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { testHome } from '../../home/test-home.testkit.ts';
-import { taskWebhooks } from '../../workspace/webhooks.ts';
-import setup from './index.ts';
-import { notifyingBadge } from './task-badges.ts';
-import * as webhook from './webhook.ts';
+import { afterEach, expect, it } from 'vitest';
+import { RUN_STATUS } from './deliveries.testkit.ts';
+import { openWebhookHost, type WebhookHost } from './host.testkit.ts';
 
-afterEach(() => { vi.restoreAllMocks(); });
+/** The menu, badge and row label of a task. */
+let kit: WebhookHost;
+afterEach(() => kit?.close());
 
-const projectHandle = () => ({ id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk', home: testHome() }) as unknown as ServerProjectHandle;
-const entry = (extra: Record<string, unknown> = {}) => ({
-  id: 'p1', name: 'p1', root: '/repo', source: 'local' as const, addedAt: '', lastOpenedAt: '', ...extra,
-});
-const run = (notify?: boolean) => ({
-  id: 'r1',
-  status: RUN_STATUS.running,
-  archived: false,
-  ...(notify === undefined ? {} : { pluginOptions: { webhooks: notify } }),
-});
+const reports = { id: 'w0', name: 'Reports', url: 'https://agent.example/reports', tasks: false, agent: true };
+const team = { id: 'w1', name: 'Team bot', url: 'https://bot.example/hooks/cez?key=secret', token: 'secret-token', tasks: true, agent: false };
+const pager = { id: 'w2', name: 'Ops pager', url: 'https://ops.example/page', tasks: true, agent: true };
+const legacy = { webhook: { url: 'https://bot.example/hooks/cez?key=secret', token: 'secret-token' } };
+const NAMES = 'Team bot and Ops pager';
+const DESTINATIONS = 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page';
 
-function registeredPlaces() {
-  const actions: CockpitTaskActionDefinition[] = [];
-  const badges: CockpitTaskBadgeDefinition[] = [];
-  const rowLabels: unknown[] = [];
-  const newTaskOptions: unknown[] = [];
-  const settingsFields: unknown[] = [];
-  const components: unknown[] = [];
-  const transcriptEvents: unknown[] = [];
-  const api = {
-    registerCliCommand: vi.fn(),
-    registerLaunchPart: vi.fn(),
-    registerHttpRoute: vi.fn(),
-    registerServerHook: vi.fn(),
-    registerCapability: vi.fn(),
-    registerCockpitTranscriptEvent: (def: unknown) => { transcriptEvents.push(def); },
-    registerCockpitTaskBadge: (def: CockpitTaskBadgeDefinition) => { badges.push(def); },
-    registerCockpitTaskRowLabel: (def: unknown) => { rowLabels.push(def); },
-    registerCockpitNewTaskOption: (def: unknown) => { newTaskOptions.push(def); },
-    registerCockpitComponent: (def: unknown) => { components.push(def); },
-    registerCockpitTaskAction: (def: CockpitTaskActionDefinition) => { actions.push(def); },
-    registerCockpitSettingsField: (def: unknown) => { settingsFields.push(def); },
-  } as unknown as SquawkPluginApi;
-  setup(api);
-  return { actions: actions[0]!, badge: badges[0]!, rowLabels, newTaskOptions, settingsFields, components, transcriptEvents };
+async function task(keys: Record<string, unknown>, on: boolean) {
+  kit = await openWebhookHost(keys);
+  const { id } = await kit.host.seedRun({ status: RUN_STATUS.running });
+  kit.write(id, { pluginOptions: { webhooks: on } });
+  return id;
 }
+const actions = async (id: string) => {
+  const items = await kit.host.taskActions(id);
+  expect(JSON.stringify(items)).not.toMatch(/secret|Reports/);
+  return items;
+};
 
-describe('taskWebhooks', () => {
-  const hook = (id: string, tasks: boolean) => ({
-    id, name: id.toUpperCase(), url: `https://bot.example/${id}`, tasks, agent: !tasks,
-  });
-
-  it('keeps the webhooks with task notifications on, in order', () => {
-    expect(taskWebhooks(entry({ webhooks: [hook('a', true), hook('b', false), hook('c', true)] })).map(target => target.id))
-      .toEqual(['a', 'c']);
-  });
-
-  it('reads the single legacy webhook as one task webhook and ignores empty entries', () => {
-    expect(taskWebhooks(entry({ webhook: { url: 'https://bot.example/x', token: 'tok' } }))).toEqual([{
-      id: 'task-webhook',
-      name: 'Task webhook',
-      url: 'https://bot.example/x',
-      token: 'tok',
-      tasks: true,
-      agent: false,
-    }]);
-    expect(taskWebhooks(entry())).toEqual([]);
-    expect(taskWebhooks(undefined)).toEqual([]);
-  });
+it('offers no hand-off when every webhook is for agents only', async () => {
+  const id = await task({ webhooks: [reports] }, false);
+  expect(await actions(id)).toEqual([]);
+  kit.write(id, { pluginOptions: { webhooks: true } });
+  expect((await actions(id)).map(({ label }) => label)).toEqual(['Stop notifying']);
 });
 
-describe('webhooks cockpit places', () => {
-  it('registers all Webhooks cockpit places through setup', () => {
-    const places = registeredPlaces();
-    expect(places.actions.id).toBe('webhooks');
-    expect(places.badge).toBe(notifyingBadge);
-    expect(places.rowLabels).toHaveLength(1);
-    expect(places.newTaskOptions).toHaveLength(1);
-    expect(places.settingsFields).toHaveLength(1);
-    expect(places.components).toHaveLength(2);
-    expect(places.transcriptEvents).toHaveLength(1);
-  });
+it('names every task webhook it reaches in order', async () => {
+  const id = await task({ webhooks: [reports, team, pager] }, false);
+  expect(await actions(id)).toEqual([expect.objectContaining({
+    order: 10,
+    icon: 'send',
+    meta: NAMES,
+    metaTitle: DESTINATIONS,
+    label: 'Hand off to webhook…',
+    action: expect.objectContaining({
+      kind: 'dialog',
+      dialogSlot: 'handoff-dialog',
+      title: 'Hand off to webhook',
+      payload: { mode: 'handoff', names: NAMES, multiple: true, destinations: DESTINATIONS.replace('; ', '\n') },
+    }),
+  })]);
+  expect(await kit.host.taskBadges(id)).toEqual([]);
+  expect(kit.host.taskRowLabels(id)).toEqual([]);
 
-  it('offers no hand-off action when every project webhook is agent-only', async () => {
-    const { actions } = registeredPlaces();
-    const project = projectHandle();
-    vi.spyOn(webhook, 'registryEntry').mockResolvedValue(entry({
-      webhooks: [{ id: 'w2', name: 'Reports', url: 'https://agent.example/reports', tasks: false, agent: true }],
-    }));
+  kit.write(id, { pluginOptions: { webhooks: true } });
+  expect(await actions(id)).toEqual([
+    expect.objectContaining({
+      label: 'Send a note…', meta: NAMES, metaTitle: DESTINATIONS,
+      action: expect.objectContaining({ title: 'Send a note to the webhooks', payload: expect.objectContaining({ mode: 'note', multiple: true }) }),
+    }),
+    expect.objectContaining({ label: 'Stop notifying' }),
+  ]);
+  const badges = await kit.host.taskBadges(id);
+  expect(badges).toEqual([expect.objectContaining({ icon: 'send', tone: 'success', label: `Notifying ${NAMES}`, title: DESTINATIONS })]);
+  expect(JSON.stringify(badges)).not.toMatch(/secret|Reports/);
+  expect(kit.host.taskRowLabels(id)).toEqual([expect.objectContaining({ text: 'Notifying the task webhook', icon: 'send', sidebarMark: true, sidebarOnly: true })]);
+});
 
-    expect(await actions.actions(project, run(), {})).toEqual([]);
-    expect((await actions.actions(project, run(true), {})).map(item => item.id)).toEqual(['handoff-stop']);
-  });
+it('supports the single saved key and keeps Stop notifying after the webhook goes', async () => {
+  const id = await task(legacy, true);
+  expect(await kit.host.taskBadges(id)).toEqual([expect.objectContaining({ label: 'Notifying Task webhook', title: 'Task webhook: bot.example/hooks/cez' })]);
+  expect((await actions(id))[0]).toMatchObject({ meta: 'Task webhook', metaTitle: 'Task webhook: bot.example/hooks/cez' });
 
-  it('names every task webhook it reaches in order, strips secrets, and omits agent-only webhooks', async () => {
-    const { actions, badge } = registeredPlaces();
-    const project = projectHandle();
-    vi.spyOn(webhook, 'registryEntry').mockResolvedValue(entry({
-      webhooks: [
-        { id: 'w0', name: 'Reports', url: 'https://agent.example/reports', tasks: false, agent: true },
-        { id: 'w1', name: 'Team bot', url: 'https://user:pw@bot.example/hooks/cez?key=secret', tasks: true, agent: false },
-        { id: 'w2', name: 'Ops pager', url: 'https://ops.example/page', tasks: true, agent: true },
-      ],
-    }));
+  await kit.host.setProjectKeys({ webhook: undefined });
+  const [badge] = await kit.host.taskBadges(id);
+  expect(badge).toMatchObject({ label: 'Notifying' });
+  expect(badge).not.toHaveProperty('title');
+  const [stop, ...rest] = await actions(id);
+  expect(rest).toEqual([]);
+  const { action } = stop!;
+  if (action.kind !== 'request') throw new Error('Stop notifying is not a request.');
+  expect(await kit.host.runTaskAction(id, action)).toBe('ok');
+  expect(kit.host.taskOptions(id)).toEqual({ webhooks: false });
+  expect(kit.host.runEvents(id).at(-1)).toMatchObject({ text: 'Stopped notifying the webhook' });
+  expect(await actions(id)).toEqual([]);
+});
 
-    const handoff = await actions.actions(project, run(), {});
-    expect(handoff).toEqual([{
-      id: 'handoff',
-      order: 10,
-      icon: 'send',
-      meta: 'Team bot and Ops pager',
-      metaTitle: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page',
-      label: 'Hand off to webhook…',
-      action: {
-        kind: 'dialog',
-        componentId: 'webhooks-handoff',
-        dialogSlot: 'handoff-dialog',
-        title: 'Hand off to webhook',
-        payload: {
-          mode: 'handoff',
-          names: 'Team bot and Ops pager',
-          multiple: true,
-          destinations: 'Team bot: bot.example/hooks/cez\nOps pager: ops.example/page',
-        },
-      },
-    }]);
-    expect(JSON.stringify(handoff)).not.toContain('Reports');
-    expect(JSON.stringify(handoff)).not.toContain('secret');
-
-    const noteActions = await actions.actions(project, run(true), {});
-    expect(noteActions.map(item => item.id)).toEqual(['handoff-note', 'handoff-stop']);
-    expect(noteActions[0]).toMatchObject({
-      meta: 'Team bot and Ops pager',
-      metaTitle: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page',
-      action: { title: 'Send a note to the webhooks', payload: { mode: 'note', multiple: true } },
-    });
-    expect(JSON.stringify(noteActions)).not.toContain('Reports');
-    expect(JSON.stringify(noteActions)).not.toContain('secret');
-
-    const renderedBadge = await badge.describe(project, run(true), {});
-    expect(renderedBadge).toEqual({
-      icon: 'send',
-      tone: 'success',
-      label: 'Notifying Team bot and Ops pager',
-      title: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page',
-    });
-    expect(JSON.stringify(renderedBadge)).not.toContain('Reports');
-    expect(JSON.stringify(renderedBadge)).not.toContain('secret');
-  });
-
-  it('supports the single legacy webhook and keeps Stop notifying after removal', async () => {
-    const { actions, badge } = registeredPlaces();
-    const project = projectHandle();
-    const lookup = vi.spyOn(webhook, 'registryEntry').mockResolvedValue(entry({
-      webhook: { url: 'https://bot.example/hooks/cez?key=secret' },
-    }));
-
-    expect(await badge.describe(project, run(), {})).toBeNull();
-    expect(await badge.describe(project, run(true), {})).toEqual({
-      icon: 'send',
-      tone: 'success',
-      label: 'Notifying Task webhook',
-      title: 'Task webhook: bot.example/hooks/cez',
-    });
-    const handoff = await actions.actions(project, run(), {});
-    expect(handoff[0]).toMatchObject({ meta: 'Task webhook', metaTitle: 'Task webhook: bot.example/hooks/cez' });
-    expect(JSON.stringify(handoff)).not.toContain('secret');
-
-    lookup.mockResolvedValue(entry());
-    expect(await badge.describe(project, run(true), {})).toEqual({
-      icon: 'send',
-      tone: 'success',
-      label: 'Notifying',
-    });
-    expect((await actions.actions(project, run(true), {})).map(item => item.id)).toEqual(['handoff-stop']);
-  });
+it('offers the settings field and the hand-off dialog', async () => {
+  kit = await openWebhookHost();
+  expect(kit.host.components().map(({ id, place, title }) => ({ id, place, title }))).toEqual([
+    { id: 'webhooks', place: 'settings-field', title: 'Webhooks' },
+    { id: 'webhooks-handoff', place: 'task-dialog', title: 'Hand off' },
+  ]);
+  expect(kit.host.capabilities()).toEqual({ webhooks: true });
 });

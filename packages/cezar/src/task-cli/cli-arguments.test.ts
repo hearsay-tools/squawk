@@ -11,15 +11,15 @@ describe('cez task', () => {
     const run = taskCliArgumentRun(ctx.io);
 
     const stringFlags = [
-      ['start', 'task-file request-id workflow skill runner backend model effort workspace baseline context context-file for timeout-seconds'],
+      ['start', 'task-file request-id workflow skill runner backend model effort workspace baseline context context-file option for timeout-seconds'],
       ['list', 'status limit'], ['log', 'since max-chars for timeout-seconds'],
-      ['wait', 'mode for timeout-seconds'], ['send', 'text-file ask-seq model effort'], ['notify', 'message message-file'], ['result', 'max-chars'],
+      ['wait', 'mode for timeout-seconds'], ['send', 'text-file ask-seq model effort'], ['result', 'max-chars'],
     ].flatMap(([operation, flags]) => flags!.split(' ').map((flag) => ({ operation: operation!, flag })));
 
     const booleanFlags = [
-      ['start', 'autonomous archive-when-done auto-merge-pr no-worktree no-workers no-messaging wait notify no-notify'],
-      ['list', 'all full'], ['status', 'full'], ['log', 'follow'], ['send', 'resume notify'],
-      ['notify', 'off'], ['remove', 'discard-work'], ['diff', 'stat'], ['result', 'diff'], ['open', 'no-open'],
+      ['start', 'autonomous archive-when-done auto-merge-pr no-worktree no-workers no-messaging wait'],
+      ['list', 'all full'], ['status', 'full'], ['log', 'follow'], ['send', 'resume'],
+      ['remove', 'discard-work'], ['diff', 'stat'], ['result', 'diff'], ['open', 'no-open'],
     ].flatMap(([operation, flags]) => flags!.split(' ').map((flag) => ({ operation: operation!, flag })));
 
     it.each(stringFlags)('$operation --$flag needs a string value', async ({ operation, flag }) => {
@@ -43,12 +43,9 @@ describe('cez task', () => {
       { argv: ['log', 'x', '--for', 'settled'], error: '--for needs --follow' },
       { argv: ['wait', 'a', 'b', '--mode', 'one'], error: '--mode one requires exactly one task id' },
       { argv: ['result', 'x', '--max-chars', '100'], error: '--max-chars needs --diff' },
-      { argv: ['start', 'x', '--notify', '--no-notify'], error: '--notify and --no-notify cannot be used together' },
-      { argv: ['notify', 'x', '--off', '--message', 'note'], error: '--off takes no note' },
-      { argv: ['notify', 'x', '--off', '--message-file', '-'], error: '--off takes no note' },
-      { argv: ['notify', 'x', '--message', 'a', '--message-file', '-'], error: 'notify takes the note as an argument or a file, not both' },
       { argv: ['start', 'x', '--skill', 'a', '--workflow', 'quick-task'], error: '--skill and --workflow cannot be used together' },
       { argv: ['start', 'x', '--skill', ' '], error: '--skill must name a skill' },
+      { argv: ['start', 'x', '--option', 'one', '--option', ' '], error: '--option needs the id of a new-task option' },
       { argv: ['start', 'x', '--runner', 'codex', '--backend', 'claude'], error: '--runner codex and --backend claude name different runners; pass one --runner' },
       { argv: ['start', 'x', '--workspace', 'owned', '--no-worktree'], error: '--no-worktree cannot be combined with --workspace owned' },
       { argv: ['start', 'x', '--context', 'a', '--context-file', 'b'], error: 'start takes context as --context or --context-file, not both' },

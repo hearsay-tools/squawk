@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runtimeHomes } from './runtime-isolation.testkit.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { TaskWebhooks } from '../features/webhooks/webhook.ts';
+import { waitForWebhookIdle } from '../features/webhooks/fetch.testkit.ts';
+import { webhooksServerHook } from '../features/webhooks/server-plugin.ts';
+import type { ServerPluginContext, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { RunStore } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { ProviderRuntimeAuthObserver } from '../server/provider-auth-runtime.ts';
@@ -29,24 +31,25 @@ sealTestRunners(claudeRunner, codexRunner);
 it('delivers task webhooks from the selected registry', async () => {
   const { root, selected } = runtimeHomes();
   vi.stubEnv('HSQ_DRY_RUN', '0');
-  await mergeWriteWorkspaceConfig(config => { config.projects[0]!.webhook = { url: 'https://selected.invalid/hook' }; }, selected);
+  await mergeWriteWorkspaceConfig(config => { Object.assign(config.projects[0]!, { webhook: { url: 'https://selected.invalid/hook' } }); }, selected);
   const store = RunStore.open(join(root, 'runs'));
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
-  const hooks = new TaskWebhooks({ home: selected, origin: 'http://localhost:4321', fetch });
-  const hook = hooks.attach({ id: 'selected', root, store });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+  const project = { home: selected, id: 'selected', root, dataDir: join(root, 'runs'), store };
+  webhooksServerHook.onProjectStoreOpened!(project);
+  webhooksServerHook.onProjectContextBuilt!(project as unknown as ServerProjectHandle, { cockpitOrigin: Promise.resolve('http://localhost:4321') } as ServerPluginContext);
   try {
     const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', steps: [] });
     store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     setRunStatus(store, run.id, 'done');
-    await hook.idle();
+    await waitForWebhookIdle(store);
     expect(fetch).toHaveBeenCalledWith('https://selected.invalid/hook', expect.anything());
-  } finally { hook.dispose(); store.close(); }
+  } finally { fetch.mockRestore(); store.close(); }
 });
 
 it('describes agent webhooks from the selected registry at launch', async () => {
   const { root, selected } = runtimeHomes();
   await mergeWriteWorkspaceConfig(config => {
-    config.projects[0]!.webhooks = [{ id: 'selected-hook', name: 'Selected hook', url: 'https://selected.invalid/hook', tasks: false, agent: true }];
+    Object.assign(config.projects[0]!, { webhooks: [{ id: 'selected-hook', name: 'Selected hook', url: 'https://selected.invalid/hook', tasks: false, agent: true }] });
   }, selected);
   const part = await webhooksLaunchPart.contribute({ runId: 'selected-run', repoRoot: root, dataDir: root, home: selected, env: {},
     cockpit: { projectId: 'selected', origin: 'http://localhost:4321' } });
