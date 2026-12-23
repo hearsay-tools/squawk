@@ -1,9 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { AgentBrowser, bootProjectId, getJson, readTestEnv } from './agent-browser'
+import { AgentBrowser, getJson } from './agent-browser'
 import {
   applyContrastQaVariant,
   contrastQaVariants,
@@ -13,13 +12,12 @@ import {
   type ContrastQaVariant,
   type ContrastSample,
 } from './contrast'
-import { snapshotSharedHome } from './workspace-registry'
+import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 
 /**
  * New project (spec 2026-10-15-create-new-project, hearsay-tools/cezarion#1014) in a real browser
- * against the shared `HSQ_DRY_RUN=1` env: real `git`, fake `gh`. The checkout root is pointed at
- * a throwaway directory for the run, so nothing lands in a developer's `~/squawk/projects`, and the
- * registry is restored byte-for-byte afterwards.
+ * against its own `HSQ_DRY_RUN=1` server: real `git`, fake `gh`. The checkout root is pointed at
+ * the fixture's directory, so nothing lands in a developer's `~/squawk/projects`.
  *
  * What only a browser proves: the keyboard path through the Add project menu into the dialog,
  * the owner radios' arrow keys, the dialog fitting a 360px screen, and text contrast in both
@@ -42,7 +40,7 @@ let browser: AgentBrowser
 let baseUrl: string
 let bootId: string
 let projectsDir: string
-let restoreHome: () => void
+let fixture: ProjectsFixture | undefined
 
 type Project = { id: string; name: string; root: string; source: string }
 
@@ -52,12 +50,11 @@ async function registered(name: string): Promise<Project | undefined> {
 }
 
 beforeAll(async () => {
-  baseUrl = readTestEnv().baseUrl
-  bootId = await bootProjectId(baseUrl)
-  restoreHome = snapshotSharedHome('config.json')
-  projectsDir = realpathSync(mkdtempSync(join(tmpdir(), 'cezar-e2e-new-project-')))
+  fixture = await startProjectsFixture('cezar-e2e-new-project-')
+  ;({ baseUrl, bootProject: bootId } = fixture)
+  projectsDir = join(fixture.dir, 'created')
   // An existing folder for the collision case — created here, never by the dialog.
-  mkdirSync(join(projectsDir, 'e2e-np-taken'))
+  mkdirSync(join(projectsDir, 'e2e-np-taken'), { recursive: true })
   const response = await fetch(`${baseUrl}/api/v1/workspace/config`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -67,13 +64,12 @@ beforeAll(async () => {
   browser = AgentBrowser.open(sessionId)
 })
 
-afterAll(() => {
+afterAll(async () => {
   if (browser) {
     restoreContrastQaDefaults(browser)
     browser.close()
   }
-  restoreHome?.()
-  if (projectsDir) rmSync(projectsDir, { recursive: true, force: true })
+  await fixture?.stop()
 })
 
 /** Open the boot project and the New project dialog through the rail's Add project menu. */

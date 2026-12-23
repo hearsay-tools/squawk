@@ -1,19 +1,15 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
-import { servedRoot } from './served-project'
+import { AgentBrowser } from './agent-browser'
 import { withFiniteLive } from './finite-live'
-import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 /**
- * #620: the phone's top bar and project drawer, against the shared dry-run environment plus one
+ * #620: the phone's top bar and project drawer, against its own dry-run server with one
  * seeded second project (the way `project-rail.e2e.ts` seeds its own): a run in review, a failed
  * one and a finished one, all unread. Asserts what only a browser can: real geometry, the attention
  * badge on the menu button and the rows, the drawer's order and reach, and text contrast in both themes.
@@ -28,8 +24,7 @@ const DRAWER = '[data-slot="mobile-nav-drawer"]'
 let browser: AgentBrowser
 let baseUrl: string
 let projectId: string
-let seedDir: string
-let restoreHome: () => void
+let fixture: ProjectsFixture | undefined
 
 const OTHER = { id: 'e2e-mobile-other', name: 'e2e mobile other' }
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -47,40 +42,22 @@ const record = (id: string, status: RunRecord['status'], extra: Partial<RunRecor
 } satisfies Partial<RunRecord>)
 
 beforeAll(async () => {
-  baseUrl = readTestEnv().baseUrl
-  projectId = await bootProjectId(baseUrl)
-  restoreHome = snapshotSharedHome('config.json', 'ui-state.json')
-  seedDir = mkdtempSync(join(tmpdir(), 'cezar-e2e-mobile-'))
-  const otherRoot = join(seedDir, 'other')
-  execFileSync('git', ['init', '-q', '-b', 'main', otherRoot], { stdio: 'ignore' })
-  mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true })
-  seedRuns(otherRoot, [
+  fixture = await startProjectsFixture('cezar-e2e-mobile-', [{ ...OTHER, lastOpenedAt: '2026-07-19T12:00:00Z' }],
+    (rootOf) => seedRuns(rootOf(OTHER.id), [
       record('mobile-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
       record('mobile-failed', RUN_STATUS.failed, { finishedAt: ago(20 * 60_000), error: 'boom' }),
       record('mobile-done', RUN_STATUS.done, { finishedAt: ago(10 * 60_000) }),
-    ])
-  const existingBoot = readSharedProjects().find((project) => project.id === projectId)
-  writeSharedProjects([
-    existingBoot ?? {
-      id: projectId,
-      root: servedRoot(),
-      name: projectId,
-      addedAt: '2026-07-20T00:00:00Z',
-      lastOpenedAt: '2026-07-20T12:00:00Z',
-      source: 'local',
-    },
-    { ...OTHER, root: otherRoot, addedAt: '2026-07-19T00:00:00Z', lastOpenedAt: '2026-07-19T12:00:00Z', source: 'local' },
-  ])
+    ]))
+  ;({ baseUrl, bootProject: projectId } = fixture)
   browser = AgentBrowser.open(sessionId)
 })
 
-afterAll(() => {
+afterAll(async () => {
   if (browser) {
     restoreContrastQaDefaults(browser)
     browser.close()
   }
-  restoreHome?.()
-  if (seedDir) rmSync(seedDir, { recursive: true, force: true })
+  await fixture?.stop()
 })
 
 type Box = { left: number; top: number; right: number; bottom: number }

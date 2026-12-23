@@ -1,14 +1,9 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
-import { servedRoot } from './served-project'
+import { AgentBrowser } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { pollFor, pollJson } from './poll'
-import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown } from './route-shown'
 
 /**
@@ -17,14 +12,12 @@ import { pathShown } from './route-shown'
  * expanded rail's grip and on a collapsed mark, each persisted to `~/.cezar/ui-state.json`, kept
  * across a reload and seen by a second, separate browser.
  *
- * The extra projects are throwaway git repos registered next to the boot project; the rail
- * reads the registry per request, so no restart is involved. `config.json` and `ui-state.json`
- * are snapshotted and restored, and every test starts from a cleared order through the API.
+ * The extra projects are throwaway git repos registered next to the boot project. The repos
+ * and the server belong to this spec, and every test starts from a cleared order through the API.
  */
 
 const sessionId = `e2e-project-order-${process.pid}`
 const secondSessionId = `e2e-project-order-second-${process.pid}`
-const repoRoot = servedRoot()
 const DESKTOP = { width: 1600, height: 900 }
 const [A, B, C] = ['e2e-order-a', 'e2e-order-b', 'e2e-order-c'] as const
 const EXTRA = [A, B, C]
@@ -33,41 +26,20 @@ let browser: AgentBrowser
 let second: AgentBrowser | undefined
 let baseUrl: string
 let bootProject: string
-let seedDir: string
-let restoreHome: () => void
+let fixture: ProjectsFixture | undefined
 
 beforeAll(async () => {
-  baseUrl = readTestEnv().baseUrl
-  bootProject = await bootProjectId(baseUrl)
-  restoreHome = snapshotSharedHome('config.json', 'ui-state.json')
-  seedDir = mkdtempSync(join(tmpdir(), 'cezar-e2e-order-'))
-
-  const existingBoot = readSharedProjects().find((project) => project.id === bootProject)
-  writeSharedProjects([
-    existingBoot ?? {
-      id: bootProject,
-      root: repoRoot,
-      name: bootProject,
-      addedAt: '2026-07-20T00:00:00Z',
-      lastOpenedAt: '2026-07-20T12:00:00Z',
-      source: 'local',
-    },
-    ...EXTRA.map((id) => {
-      const root = join(seedDir, id)
-      execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'ignore' })
-      return { id, name: id, root, addedAt: '2026-07-20T00:00:00Z', lastOpenedAt: '2026-07-20T00:00:00Z', source: 'local' as const }
-    }),
-  ])
+  fixture = await startProjectsFixture('cezar-e2e-order-', EXTRA.map((id) => ({ id, name: id })))
+  ;({ baseUrl, bootProject } = fixture)
 
   browser = AgentBrowser.open(sessionId)
   browser.setViewport(DESKTOP.width, DESKTOP.height)
 })
 
-afterAll(() => {
+afterAll(async () => {
   browser?.close()
   second?.close()
-  restoreHome?.()
-  if (seedDir) rmSync(seedDir, { recursive: true, force: true })
+  await fixture?.stop()
 })
 
 /** Clear the stored order through the route (the whole `sidebar` object, as the cockpit sends it). */

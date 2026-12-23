@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
@@ -9,10 +7,9 @@ import { seedRuns } from './seed-runs'
 
 import { waitForSettledSample } from './visual-ready'
 import { expandedRailSampleExpression } from './project-rail-ready'
-import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, readTestEnv } from './agent-browser'
-import { servedRoot } from './served-project'
+import { AgentBrowser, HOVER_POINTER_ARGS } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type ContrastSample } from './contrast'
-import { readSharedProjects, snapshotSharedHome, writeSharedProjects } from './workspace-registry'
+import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown, urlShown } from './route-shown'
 /**
  * The project rail (#618), end to end: a needs-you run in a project you are NOT standing in lights
@@ -29,7 +26,6 @@ import { pathShown, urlShown } from './route-shown'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const sessionId = `e2e-project-rail-${process.pid}`
-const repoRoot = servedRoot()
 const DESKTOP = { width: 1440, height: 900 }
 const MOBILE = { width: 390, height: 844 }
 
@@ -39,8 +35,7 @@ const FILLERS = Array.from({ length: 14 }, (_, i) => ({ id: `e2e-rail-filler-${i
 let browser: AgentBrowser
 let baseUrl: string
 let bootProject: string
-let seedDir: string
-let restoreHome: () => void
+let fixture: ProjectsFixture | undefined
 
 const now = Date.now()
 const ago = (ms: number) => new Date(now - ms).toISOString()
@@ -58,47 +53,23 @@ const record = (id: string, status: RunRecord['status'], extra: Partial<RunRecor
 } satisfies Partial<RunRecord>)
 
 beforeAll(async () => {
-  baseUrl = readTestEnv().baseUrl
-  bootProject = await bootProjectId(baseUrl)
-  restoreHome = snapshotSharedHome('config.json', 'ui-state.json')
-  seedDir = mkdtempSync(join(tmpdir(), 'cezar-e2e-rail-'))
-
-  const otherRoot = join(seedDir, 'other')
-  execFileSync('git', ['init', '-q', '-b', 'main', otherRoot], { stdio: 'ignore' })
-  mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true })
-  seedRuns(otherRoot, [
-      record('rail-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
-      record('rail-failed', RUN_STATUS.failed, { finishedAt: ago(20 * 60_000), error: 'boom' }),
-      record('rail-done', RUN_STATUS.done, { finishedAt: ago(10 * 60_000) }),
-    ])
-
-  const existingBoot = readSharedProjects().find((project) => project.id === bootProject)
-  const fillers = FILLERS.map((project) => {
-    const root = join(seedDir, project.id)
-    execFileSync('git', ['init', '-q', '-b', 'main', root], { stdio: 'ignore' })
-    return { ...project, root, addedAt: '2026-07-20T00:00:00Z', lastOpenedAt: '2026-07-20T00:00:00Z', source: 'local' as const }
-  })
-  writeSharedProjects([
-    existingBoot ?? {
-      id: bootProject,
-      root: repoRoot,
-      name: bootProject,
-      addedAt: '2026-07-20T00:00:00Z',
-      lastOpenedAt: '2026-07-20T12:00:00Z',
-      source: 'local',
-    },
-    ...fillers,
-    { ...OTHER, root: otherRoot, addedAt: '2026-07-19T00:00:00Z', lastOpenedAt: '2026-07-19T12:00:00Z', source: 'local' },
-  ])
+  fixture = await startProjectsFixture('cezar-e2e-rail-', [
+    ...FILLERS,
+    { ...OTHER, lastOpenedAt: '2026-07-19T12:00:00Z' },
+  ], (rootOf) => seedRuns(rootOf(OTHER.id), [
+    record('rail-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
+    record('rail-failed', RUN_STATUS.failed, { finishedAt: ago(20 * 60_000), error: 'boom' }),
+    record('rail-done', RUN_STATUS.done, { finishedAt: ago(10 * 60_000) }),
+  ]))
+  ;({ baseUrl, bootProject } = fixture)
 
   browser = AgentBrowser.open(sessionId, { launchArgs: HOVER_POINTER_ARGS })
   browser.setViewport(DESKTOP.width, DESKTOP.height)
 })
 
-afterAll(() => {
+afterAll(async () => {
   browser?.close()
-  restoreHome?.()
-  if (seedDir) rmSync(seedDir, { recursive: true, force: true })
+  await fixture?.stop()
 })
 
 type Box = { left: number; top: number; right: number; bottom: number }
@@ -249,8 +220,7 @@ describe('project rail', () => {
     const RAIL_ADD = 'button[aria-label="Add project"][data-origin="rail"]'
     // No registered project, so no marks: Add project is the page's first focusable control, as
     // it is whenever the boot project goes unregistered (a server booted inside a task worktree).
-    const seeded = readSharedProjects()
-    writeSharedProjects([])
+    fixture!.writeProjects([])
     try {
       browser.goto(baseUrl + `/p/${bootProject}/`)
       browser.waitForFunction(`document.querySelector('${RAIL_ADD}') !== null && document.querySelector('[data-slot="rail-project"]') === null`)
@@ -259,7 +229,7 @@ describe('project rail', () => {
       browser.evaluate(`document.querySelector('[data-slot="sidebar-resize-handle"]').focus()`)
       focusWithKeyboard(browser, RAIL_ADD)
     } finally {
-      writeSharedProjects(seeded)
+      fixture!.writeProjects(fixture!.projects)
     }
   })
 

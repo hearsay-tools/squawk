@@ -12,7 +12,13 @@ export function markFreshProject(root: string): void {
   // Non-Git callers still use the fresh path; there is no Git marker location to write.
   if (!marker) return;
   const directory = dirname(marker.path);
-  mkdirSync(directory, { mode: 0o700, recursive: true });
+  // Never recursive: a Git directory deleted since the lookup must stay deleted.
+  try { mkdirSync(directory, { mode: 0o700 }); }
+  catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT') return;
+    if (code !== 'EEXIST') throw error;
+  }
   if (!lstatSync(directory).isDirectory()) throw new Error(`${directory} is not a directory`);
   if (pathPresent(marker.path) && !lstatSync(marker.path).isFile()) throw new Error(`${marker.path} is not a regular file`);
   replaceAtomically(marker.path, `${JSON.stringify({ version: 1, root: marker.root, from: join(marker.root, '.ai/cezar') })}\n`, 0o600);
