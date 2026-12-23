@@ -52,11 +52,14 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
     await until(() => answered(w.id).length === 1);
     expect(refusals).toBeGreaterThan(0);
+    await until(() => eventsOf(w.id, 'supervisor-question-notified').length === 2 && store.getRun(w.id)?.status === 'waiting');
     store.persistence.flush();
     const delivered = (row: RunRecord) => !!row.agentInputs?.find(input => input.id === answerId)?.deliveredAt;
     commits.expectEveryCommit(w.id, row => { return (row.automaticWakes ?? 0) === wakes || delivered(row); }, 'the reply\'s charge and its delivery');
+    expect(commits.rows(w.id).find(row => row && delivered(row))?.automaticWakes).toBe(wakes + 1);
+    // The answer, then the one no-wait nudge of the turn it opened.
     const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === w.id)!;
-    expect({ wakes: disk.automaticWakes, delivered: delivered(disk) }).toEqual({ wakes: wakes + 1, delivered: true });
+    expect({ wakes: disk.automaticWakes, delivered: delivered(disk) }).toEqual({ wakes: wakes + 2, delivered: true });
   });
 
 // hearsay-tools/cezarion#2410: the stop closes Squawk's fallback question with the worker, so the
