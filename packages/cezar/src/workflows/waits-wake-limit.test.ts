@@ -110,6 +110,19 @@ describe('timers that release the session (hearsay-tools/squawk#188)', { timeout
     expect(() => idle.fireRun(run.id)).toThrow('No idle timer observed');
   });
 
+  it('claude a short timer cancelled at the limit gives its slot back when only a long timer is left', async () => {
+    nativeWire('claude');
+    const idle = observeIdleClose();
+    const { run, waits: [short, long] } = await parkedOnTimers({ seconds: 60, note: 'keeps' }, { seconds: 86_400, note: 'daily' });
+    expect(() => idle.fireRun(run.id)).toThrow('No idle timer observed');
+    store.updateRun(run.id, { wakeLimit: 5, timerWakes: 5 });
+    fireTimer(short.id);
+    await until(() => settled(run.id, short.id)?.phase === WAIT_PHASE.cancelled);
+    expect(store.getRun(run.id)?.waits).toMatchObject([{ id: long.id, phase: WAIT_PHASE.open }]);
+    await idleClose(idle, run.id, manager, store, until);
+    expect(store.getRun(run.id)?.status).toBe(RUN_STATUS.waiting);
+  });
+
   it('claude a long timer whose time passed while Squawk was stopped fires once after the restart', async () => {
     nativeWire('claude');
     const { run, waits: [timer] } = await parkedOnTimers({ seconds: 86_400, note: 'daily' });

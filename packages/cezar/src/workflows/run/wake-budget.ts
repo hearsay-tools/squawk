@@ -72,8 +72,8 @@ export function restartWakeBudget(run: WakeCounts | undefined): RunOutcome[] {
 }
 
 /** The limit a wait of this source is cancelled at. */
-export function wakeLimitOf(run: WakeCounts | undefined, source: WakeSource, turnLimit: number): number {
-  return typeof run?.wakeLimit === 'number' && (source === 'timer' || timerLimitReached(run)) ? run.wakeLimit : turnLimit;
+export function wakeLimitOf(run: WakeCounts | undefined, source: WakeSource, turnLimit: number, timerWakes?: number): number {
+  return typeof run?.wakeLimit === 'number' && (source === 'timer' || timerLimitReached(run, timerWakes)) ? run.wakeLimit : turnLimit;
 }
 
 /** Why the run waits for the user once its budget is spent. */

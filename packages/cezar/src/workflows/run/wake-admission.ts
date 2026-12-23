@@ -62,9 +62,11 @@ export function cleanCloseFailsDelivery(attempt: DeliveryAttempt | undefined, re
   return owesDelivery();
 }
 
-/** A cancelled last wait reparks only a run already parked at its session boundary. */
-export function shouldReparkWithoutWaits(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): boolean {
-  return !!run && run.status === 'waiting' && isParked() && state.boundary.atTurnBoundary === state.liveSession.session && !run.waits?.length;
+/** A cancelled wait reparks only a run already parked at its session boundary: on the waits it
+ *  still has, else for the user. */
+export function reparkTarget(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): 'waits' | 'user' | undefined {
+  if (run?.status !== 'waiting' || !isParked() || state.boundary.atTurnBoundary !== state.liveSession.session) return undefined;
+  return run.waits?.length ? 'waits' : 'user';
 }
 
 export interface PendingFinishPark {
@@ -147,9 +149,10 @@ export class WakeAdmission {
   cancelAutomaticAtCap(runId: string, waits: readonly Wait[]): void {
     if (!waits.length) return;
     const run = this.context.store.getRun(runId);
+    const timers = wakeLedger.timerWakes(run, this.facade.active.get(runId)?.inputState);
     this.peers.waitEngine.cancel(runId, waits.map(wait => wait.id));
     for (const wait of waits) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: waitPolicyForWait(wait).capNote(wait, wakeLimitOf(run, wakeSourceOf(wait), this.maxAutoContinues)) });
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: waitPolicyForWait(wait).capNote(wait, wakeLimitOf(run, wakeSourceOf(wait), this.maxAutoContinues, timers)) });
     }
   }
 
@@ -167,11 +170,16 @@ export class WakeAdmission {
 
   /** A parked run whose last wait was cancelled at the budget without a wake waits on the user: a
    *  `budget` human wait opens and is shown (hearsay-tools/cezarion#1234), and the run leaves the
-   *  monitoring pool and its slot, as `parkForUser` does. A turn in progress is left to its own
-   *  turn end. */
-  reparkWithoutWaits(runId: string, state: ActiveRun): void {
-    const run = this.context.store.getRun(runId);
-    if (!shouldReparkWithoutWaits(run, () => this.peers.line.isParked(runId), state)) return;
+   *  monitoring pool and its slot, as `parkForUser` does. One with other waits left parks on those,
+   *  which may keep no slot (hearsay-tools/squawk#188). A turn in progress or an admitted wake is
+   *  left to its own turn end. */
+  reparkAfterCancel(runId: string, state: ActiveRun): void {
+    const target = reparkTarget(this.context.store.getRun(runId), () => this.peers.line.isParked(runId), state);
+    if (!target) return;
+    if (target === 'waits') {
+      if (this.peers.line.inPool(runId) && !this.peers.line.isAdmitted(runId)) this.parkOnWaits(runId, state);
+      return;
+    }
     this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
     this.leaveMonitoringPool(runId);
     this.peers.turnSettler.armIdleTimer(runId, state);

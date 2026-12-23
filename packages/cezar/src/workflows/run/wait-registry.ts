@@ -3,6 +3,7 @@ import { pluginWaitEntrySchema, type Wait } from '@open-mercato/cezar-contract/w
 import { warnRegistrationRefused, type WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, routeRegistration, waitPolicyForWait, waitRequestRow } from './wait-kinds.ts';
 import { wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
+import { timerWakes } from './wake-ledger.ts';
 import { openRegistered, registrationIdentity, replayRegistration, repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
 import { workerWaitRequestSchema, type WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { requestWaitRequestSchema, type RequestWaitRequest } from '@open-mercato/cezar-contract/conversations';
@@ -292,7 +293,8 @@ export class WaitRegistry {
   }
 
   private budgetSpent(runId: string, source: WakeSource): boolean {
-    return wakeBudgetSpent(this.context.store.getRun(runId), source, this.host.countAutomaticWakes(runId), this.maxAutoContinues);
+    const run = this.context.store.getRun(runId);
+    return wakeBudgetSpent(run, source, this.host.countAutomaticWakes(runId), this.maxAutoContinues, timerWakes(run, this.host.active(runId)?.inputState));
   }
 
   /**

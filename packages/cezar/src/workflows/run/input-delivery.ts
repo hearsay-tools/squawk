@@ -371,7 +371,7 @@ export interface InputDeliveryPeers {
   readonly subagentWaits: Pick<SubagentWaits, 'endParkHold'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'settleTurn' | 'boundaryTurn'>;
   readonly turnNudges: Pick<TurnNudges, 'canAutoContinue' | 'armNoWaitNudgeReplyTimer' | 'awaitCompletionNudgeReply' | 'acknowledgeNudge' | 'noteNudgeActivity' | 'noteNoWaitNudgeContent'>;
-  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds' | 'pendingConversationWakes' | 'routedAnswer' | 'spendWakeAdmission' | 'cancelAutomaticAtCap' | 'restoreWorkerWaitInputs' | 'reparkWithoutWaits' | 'holdPeerWakesAtCap'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds' | 'pendingConversationWakes' | 'routedAnswer' | 'spendWakeAdmission' | 'cancelAutomaticAtCap' | 'restoreWorkerWaitInputs' | 'reparkAfterCancel' | 'holdPeerWakesAtCap'>;
   readonly queuedInput: Pick<QueuedInput, 'flushDeferred'>;
 }
 
@@ -1546,7 +1546,7 @@ export class InputDelivery {
       this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
       run = this.context.store.getRun(runId)!;
       // Nothing left to wake for: the admission ends here, and a parked run becomes a plain park.
-      if (!resolvedWaits(run).length) { this.peers.line.retireAdmission(runId); this.peers.wakeAdmission.reparkWithoutWaits(runId, state); }
+      if (!resolvedWaits(run).length) { this.peers.line.retireAdmission(runId); this.peers.wakeAdmission.reparkAfterCancel(runId, state); }
     }
     return run;
   }

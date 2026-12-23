@@ -1,10 +1,12 @@
 import '../features/pull-requests/boot.testkit.ts';
-import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_KIND, WAIT_PHASE, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
+import { seedWaits } from '../runs/run-store.testkit.ts';
 import { GENERATION, identityOf, waitRegistryFixture, type WaitRegistryFixture } from './ci-wait-registration.testkit.ts';
 import { timed } from './waits.testkit.ts';
+import { openedByWake } from './opened-by-wake.testkit.ts';
 
 // The wait list's registration policy in `WaitRegistry`: identity, duplicate deadlines, concurrent
 // lookups, cancellation, the automatic-wake refusals and the capacity. Delivery to the run is on the
@@ -67,6 +69,18 @@ describe('Wait list registration and resolution', () => {
     const f = waitRegistryFixture();
     f.store.updateRun(f.run.id, { automaticWakes: 40 });
     await expect(f.registerTimer()).rejects.toMatchObject({ code: 'wake_budget_spent' });
+    await expect(f.registerPr(12)).resolves.toMatchObject({ kind: WAIT_KIND.pr });
+  });
+
+  it('timer refuses wake_budget_spent in the turn that the last permitted timer opened (hearsay-tools/squawk#188)', async () => {
+    const f = waitRegistryFixture();
+    f.store.updateRun(f.run.id, { wakeLimit: 2, timerWakes: 1 });
+    const opener = makeTimerWait({ phase: WAIT_PHASE.resolved });
+    seedWaits(f.store, f.run.id, { waits: [opener] });
+    await expect(f.registerTimer(60)).resolves.toMatchObject({ kind: WAIT_KIND.timer });
+    // The wake is charged when its opening turn ends; until then it is only reserved.
+    f.active.set(f.run.id, openedByWake(f.state, [opener.id]));
+    await expect(f.registerTimer(120)).rejects.toMatchObject({ code: 'wake_budget_spent' });
     await expect(f.registerPr(12)).resolves.toMatchObject({ kind: WAIT_KIND.pr });
   });
 

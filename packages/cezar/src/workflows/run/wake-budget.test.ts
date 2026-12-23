@@ -47,6 +47,7 @@ describe('the automatic-wake budget (hearsay-tools/squawk#188)', () => {
     expect(wakeLimitOf({ wakeLimit: 100 }, 'timer', LIMIT)).toBe(100);
     expect(wakeLimitOf({ wakeLimit: 100 }, 'turn', LIMIT)).toBe(40);
     expect(wakeLimitOf({ wakeLimit: 3, timerWakes: 3 }, 'turn', LIMIT)).toBe(3);
+    expect(wakeLimitOf({ wakeLimit: 3, timerWakes: 2 }, 'turn', LIMIT, 3)).toBe(3);
     expect(budgetSpentNote({ wakeLimit: 3, timerWakes: 3 }, LIMIT)).toBe('timer wake-up limit reached (3); waiting for you');
     expect(budgetSpentNote({ automaticWakes: 40 }, LIMIT)).toBe('automatic-wake budget spent (40); waiting for you');
   });

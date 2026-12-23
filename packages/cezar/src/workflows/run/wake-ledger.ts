@@ -57,8 +57,8 @@ function reservedWakeSource(run: RunRecord | undefined, inputState: ActiveRun['i
 }
 
 /** Timer wakes of a run that counts them apart, with the unit a batch in flight reserved. */
-export function timerWakes(run: RunRecord, inputState: ActiveRun['inputState']): number {
-  return (run.timerWakes ?? 0) + (reservedWakeSource(run, inputState) === 'timer' ? 1 : 0);
+export function timerWakes(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): number {
+  return (run?.timerWakes ?? 0) + (reservedWakeSource(run, inputState) === 'timer' ? 1 : 0);
 }
 
 /**

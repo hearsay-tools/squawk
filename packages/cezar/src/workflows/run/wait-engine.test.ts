@@ -10,9 +10,11 @@ import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import type { ProcessWaitResult, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeCardWait, makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { RunStore } from '../../runs/store.ts';
 import { WaitCapacityError } from '../../runs/wait-capacity.ts';
 import { createActiveRun } from '../active-run.ts';
+import { openedByWake } from '../opened-by-wake.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import type { RunModuleContext } from './types.ts';
 import { WaitEngine } from './wait-engine.ts';
@@ -214,6 +216,19 @@ it('a limit lowered below the spent wake-ups cancels the open timer when it is d
   f.store.updateRun(f.run.id, { wakeLimit: 5 });
   await passDeadline();
   expect(f.host.wakeCapReached).toHaveBeenCalledWith(f.run.id, [expect.objectContaining({ id: wait.id })], undefined);
+});
+
+it('a timer due in the turn that the last permitted timer opened cancels at the limit', async () => {
+  const f = current = fixture();
+  const opener = makeTimerWait({ phase: WAIT_PHASE.resolved });
+  f.store.updateRun(f.run.id, { wakeLimit: 1 });
+  seedWaits(f.store, f.run.id, { waits: [opener] });
+  const state = openedByWake(createActiveRun({ cwd: '.', autonomous: false, pendingHumanAsk: false }), [opener.id]);
+  f.host.active = () => state;
+  const wait = makeTimerWait({ deadline: deadline() });
+  f.engine.open(f.run.id, undefined, wait, { withdraw: false, park: false });
+  await passDeadline();
+  expect(f.host.wakeCapReached).toHaveBeenCalledWith(f.run.id, [expect.objectContaining({ id: wait.id })], state);
 });
 
 it('a timer over two hours fires within an hour of its deadline after the computer slept', async () => {
