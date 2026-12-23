@@ -39,7 +39,7 @@ import {
   useWaitsWakeFixture,
   waitById,
 } from './waits-wake.testkit.ts';
-import { delegatingParent, fixtureUpdateRun, manager, root, semaphore, store, terminal, until, worker } from './worker-wait-core.testkit.ts';
+import { delegatingParent, fixtureUpdateRun, manager, root, semaphore, store, terminal, toolGenerationOf, until, worker } from './worker-wait-core.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -251,6 +251,34 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(settled(run.id, timer.id)?.phase).toBe('delivered');
     expect(prompted('claude', 'Resume to receive')).toEqual([]);
     expect(acceptDone.mock.results.some(result => (result.value as { ok?: boolean } | undefined)?.ok === true)).toBe(true);
+  });
+
+  it('counts a process result that squawk_done delivers in the turn a timer opened, after that timer restarted the count (hearsay-tools/squawk#188)', async () => {
+    const proc = watchProcesses();
+    const { run, timer } = await parkedOnSingleTimer(HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!);
+    session().end();
+    await until(() => !manager.isActive(run.id));
+    store.updateRun(run.id, { wakeLimit: 100, automaticWakes: MAX_AUTO_CONTINUES });
+
+    const release = join(root, `opening-timer-release-${randomUUID()}`);
+    process.env.HSQ_MOCK_RELEASE_FILE = release;
+    const promptsBefore = ciNativeMessages('claude', root).length;
+    fireTimer(timer.id);
+    await until(() => manager.isActive(run.id) && ciNativeMessages('claude', root).length > promptsBefore && store.getRun(run.id)?.automaticWakes === 0);
+
+    // An open timer: the turn end sends no reminder, which would count too.
+    await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 7200, note: 'later' });
+    const ended = await openWait(run.id, { kind: WAIT_KIND.process, pid: sleeper(), timeout_seconds: 600 });
+    proc.settle({ outcome: 'exited', exitCode: 0 });
+    await until(() => waitById(run.id, ended.id)?.phase === WAIT_PHASE.resolved);
+    expect(manager.acceptDone(run.id, toolGenerationOf(run.id), {})).toMatchObject({ ok: false, delivered: [{ wait_id: ended.id }] });
+    expect(store.getRun(run.id)).toMatchObject({ automaticWakes: 1 });
+
+    writeFileSync(release, '');
+    await until(() => {
+      const { status, timerWakes, automaticWakes } = store.getRun(run.id)!;
+      return status === RUN_STATUS.waiting && timerWakes === 1 && automaticWakes === 1;
+    });
   });
 
   it('retires an empty sessionless wake before launch without spawning a runner', async () => {

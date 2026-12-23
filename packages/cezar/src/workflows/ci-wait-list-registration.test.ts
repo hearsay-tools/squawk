@@ -8,6 +8,7 @@ import { seedWaits } from '../runs/run-store.testkit.ts';
 import { GENERATION, identityOf, waitRegistryFixture, type WaitRegistryFixture } from './ci-wait-registration.testkit.ts';
 import { timed } from './waits.testkit.ts';
 import { openedByWake } from './opened-by-wake.testkit.ts';
+import { commitTurnStart } from './run/wake-ledger.ts';
 
 // The wait list's registration policy in `WaitRegistry`: identity, duplicate deadlines, concurrent
 // lookups, cancellation, the automatic-wake refusals and the capacity. Delivery to the run is on the
@@ -94,6 +95,7 @@ describe('Wait list registration and resolution', () => {
     const { pid } = spawnSync('true');
     const registerProcess = async () => (await f.tools().registerWait({ kind: WAIT_KIND.process, pid, timeout_seconds: 60 }, 'squawk_wait', new AbortController().signal)).answer;
     await expect(registerProcess()).resolves.toMatchObject({ ok: false, code: 'wake_budget_spent' });
+    commitTurnStart(f.store, f.run.id, [opener.id]);
     f.active.set(f.run.id, openedByWake(f.state, [opener.id]));
     await expect(registerProcess()).resolves.toMatchObject({ ok: true });
   });

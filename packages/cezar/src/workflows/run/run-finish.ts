@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
-import { batchWakeSource, chargeWake, wakeBudgetSpent, wakeSourceOf, type WakeCharge } from './wake-budget.ts';
+import { batchWakeSource, chargeWake, turnsAtStart, wakeBudgetSpent, wakeSourceOf, type WakeCharge } from './wake-budget.ts';
 import { type DoneErrorCode, type DoneOwedInput } from '@open-mercato/cezar-contract/waits';
 import { squawkDoneRequestSchema, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import type { RunRecord } from '../../runs/store.ts';
@@ -368,7 +368,8 @@ export class RunFinish {
     const batch = selectDeliverableAtDone(run, state, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.peers.waitEngine.workerStatus });
     if (!batch.items.length) return this.plainInputPendingRefusal(runId, owed);
     const at = new Date().toISOString();
-    const charge = batch.chargingWaits.length ? chargeWake(run, batchWakeSource(batch.chargingWaits), this.maxAutoContinues) : undefined;
+    const source = batchWakeSource(batch.chargingWaits);
+    const charge = batch.chargingWaits.length ? chargeWake(run, source, this.maxAutoContinues, turnsAtStart(run, source)) : undefined;
     const outcomes = withFailuresCleared(this.context.store, runId, [
       { kind: 'delivered', inputIds: batch.inputIds, at },
       { kind: 'consumed', inputIds: batch.inputIds, at },

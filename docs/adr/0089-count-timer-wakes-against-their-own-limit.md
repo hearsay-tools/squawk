@@ -12,7 +12,8 @@ of 40 in `automaticWakes`.
 
 **With a `wakeLimit`, timers have their own count, `timerWakes`.** The other automatic turns (nudges,
 peer messages, process results) keep the fixed limit of 40, also with `none`, because they can follow
-each other with no pause. A timer waits a minute or more. A timer wake-up restarts their count.
+each other with no pause. A timer waits a minute or more. A timer wake-up restarts their count
+when its turn starts, so what they spend during that turn stays counted.
 When the timer limit is reached, no automatic turn starts and the run waits for the user. When only
 the count of 40 is used up, an open timer still fires. Both decisions are in
 [`wake-budget.ts`](../../packages/cezar/src/workflows/run/wake-budget.ts).

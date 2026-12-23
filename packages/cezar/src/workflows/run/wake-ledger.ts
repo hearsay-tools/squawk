@@ -1,14 +1,14 @@
 import { WAIT_KINDS } from './wait-kinds.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunLookup } from '../../runs/ports.ts';
+import type { RunLookup, RunWrites } from '../../runs/ports.ts';
 import { applyOutcomes, type RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitNamedInputIds } from '../waits.ts';
 import { isQuestionPending } from './human-waits.ts';
 import type { HumanAnswerBudget } from './input-delivery-decisions.ts';
-import { batchWakeSource, wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
+import { batchWakeSource, turnsAtStart, wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
 
 interface ConversationWakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
@@ -54,7 +54,19 @@ export function isUnnamedLifecycleInput(run: RunRecord, input: AgentInput): bool
 function reservedWakeSources(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): WakeSource[] {
   const carriers = [inputState?.agentInputFlight, inputState?.openingWake].filter(batch => !!batch?.wakeReserved);
   if (run?.wakeLimit === undefined) return carriers.length ? ['turn'] : [];
-  return carriers.map(carrier => batchWakeSource(resolvedWaits(run).filter(wait => !!carrier?.inputIds.includes(waitInputId(wait)))));
+  return carriers.map(carrier => carriedWakeSource(run, carrier?.inputIds ?? []));
+}
+
+function carriedWakeSource(run: RunRecord, inputIds: readonly string[]): WakeSource {
+  return batchWakeSource(resolvedWaits(run).filter(wait => inputIds.includes(waitInputId(wait))));
+}
+
+/** A batch that reserved its unit starts a turn: commit the count it starts with (`turnsAtStart`). */
+export function commitTurnStart(store: RunLookup & Pick<RunWrites, 'commitOutcome'>, runId: string, inputIds: readonly string[]): void {
+  const run = store.getRun(runId);
+  if (!run?.automaticWakes) return;
+  // Best-effort: a refused write never stops the turn that starts.
+  store.commitOutcome(runId, { kind: 'charged', automaticWakes: turnsAtStart(run, carriedWakeSource(run, inputIds)) }, {}, { bestEffort: true });
 }
 
 /** Timer wakes of a run that counts them apart, with each unit a batch in flight reserved. */
@@ -66,14 +78,13 @@ export function timerWakes(run: RunRecord | undefined, inputState: ActiveRun['in
  * Automatic wakes spent since the user last wrote: timer wakes and autonomous nudges, against
  * one budget of `MAX_AUTO_CONTINUES` (hearsay-tools/cezarion#1234). The count is on the run
  * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A batch still
- * awaiting its acknowledgement counts the unit it reserved. When the run counts timers apart
- * (`timerWakes`), a reserved timer unit restarts this count, as its charge will.
+ * awaiting its acknowledgement counts the unit it reserved, unless that is a timer's unit and the
+ * run counts timers apart (`timerWakes`).
  */
 export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: HumanAnswerBudget): number {
   const run = store.getRun(runId);
   const reserved = reservedWakeSources(run, active.get(runId)?.inputState);
-  const charged = reserved.includes('timer') ? 0 : beforeHumanReset?.spent ?? run?.automaticWakes ?? 0;
-  return charged + reserved.filter(source => source === 'turn').length;
+  return (beforeHumanReset?.spent ?? run?.automaticWakes ?? 0) + reserved.filter(source => source === 'turn').length;
 }
 
 /**

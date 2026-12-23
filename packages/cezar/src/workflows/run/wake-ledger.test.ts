@@ -44,7 +44,7 @@ describe('counts while a wake is reserved', () => {
   const timer = makeTimerWait({ phase: WAIT_PHASE.resolved });
   const process = makeProcessWait({ phase: WAIT_PHASE.resolved });
   it.each([
-    { name: 'a timer of a run with a limit', wakeLimit: 100, opener: timer, turns: 0, timers: 6 },
+    { name: 'a timer of a run with a limit', wakeLimit: 100, opener: timer, turns: 40, timers: 6 },
     { name: 'a process of a run with a limit', wakeLimit: 100, opener: process, turns: 41, timers: 5 },
     { name: 'a timer of a run without a limit', wakeLimit: undefined, opener: timer, turns: 41, timers: 5 },
   ])('$name', ({ wakeLimit, opener, turns, timers }) => {

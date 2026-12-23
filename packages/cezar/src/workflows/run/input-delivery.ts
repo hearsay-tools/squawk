@@ -33,7 +33,7 @@ import { pendingConversationBatch, reservesAutomaticWake, formatAgentInput } fro
 import { clearHeldHumanInputTimer, clearUnreadInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, hasUnansweredHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { canProceedWithRun, executionBlockedByRootFinish, historyDeletionPending, workerExecutionStopped } from './run-guards.ts';
-import { withFailuresCleared } from './wake-ledger.ts';
+import { commitTurnStart, withFailuresCleared } from './wake-ledger.ts';
 import { RunMemory } from './run-memory.ts';
 import { resolvedWaitInputBatch } from './resolved-wait-input-batch.ts';
 import { atContinue, atLiveInput } from './launch-read-resolver.ts';
@@ -1227,6 +1227,7 @@ export class InputDelivery {
     const refusal = (run.agentInputs ?? []).some(input => input.purpose === 'completion-refusal' && selected.batch!.inputIds.includes(input.id));
     const wakeReserved = done !== 'free' && reservesAutomaticWake(run, { admittedWake: true }, selected.batch.inputIds, () => this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
     openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal });
+    if (wakeReserved) commitTurnStart(this.context.store, runId, selected.batch.inputIds);
     return { kind: 'wake', text };
   }
 
@@ -1351,6 +1352,7 @@ export class InputDelivery {
     state.inputState.attachFlight(flight);
     const settled = this.sendAgentInput(runId, state, flight, content, refusal, added);
     if (!settled) return false;
+    if (flight.wakeReserved) commitTurnStart(this.context.store, runId, inputIds);
     added?.sent(session);
     // Only a send the transport accepted at a boundary opens the turn after it (hearsay-tools/squawk#2587).
     state.inputState.markTurnOpeners(inputIds, atBoundary);

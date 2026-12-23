@@ -46,21 +46,27 @@ export function runBudgetSpent(store: { getRun(id: string): WakeCounts | undefin
   return wakeBudgetSpent(store.getRun(runId), source, wakes.automaticWakes(runId), turnLimit);
 }
 
+/** The run's `automaticWakes` when a turn of this source starts. A timer that counts apart restarts
+ *  them here, before its own charge, so what the other turns spend during its turn stays counted. */
+export function turnsAtStart(run: WakeCounts | undefined, source: WakeSource): number {
+  return source === 'timer' && run?.wakeLimit !== undefined ? 0 : run?.automaticWakes ?? 0;
+}
+
 export interface WakeCharge {
   readonly outcome: Extract<RunOutcome, { kind: 'charged' }>;
   /** The count after the charge beside its limit, as the transcript notes show it. */
   readonly label: string;
 }
 
-/** Spend one unit for a turn of this source. */
-export function chargeWake(run: WakeCounts | undefined, source: WakeSource, turnLimit: number): WakeCharge {
+/** Spend one unit for a turn of this source. `turns` is the run's `automaticWakes` before it. */
+export function chargeWake(run: WakeCounts | undefined, source: WakeSource, turnLimit: number, turns = run?.automaticWakes ?? 0): WakeCharge {
   if (run?.wakeLimit === undefined || source === 'turn') {
-    const automaticWakes = (run?.automaticWakes ?? 0) + 1;
+    const automaticWakes = turns + 1;
     return { outcome: { kind: 'charged', automaticWakes }, label: `${automaticWakes}/${turnLimit}` };
   }
   const timerWakes = (run.timerWakes ?? 0) + 1;
   return {
-    outcome: { kind: 'charged', automaticWakes: 0, timerWakes },
+    outcome: { kind: 'charged', automaticWakes: turns, timerWakes },
     label: run.wakeLimit === 'none' ? `${timerWakes}, no limit` : `${timerWakes}/${run.wakeLimit}`,
   };
 }

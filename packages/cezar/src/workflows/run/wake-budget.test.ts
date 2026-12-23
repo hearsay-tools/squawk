@@ -1,7 +1,7 @@
 import '../../built-in-wait-kinds.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { makeProcessWait, makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { batchWakeSource, budgetSpentNote, chargeWake, restartWakeBudget, wakeBudgetSpent, wakeLimitOf, type WakeCounts } from './wake-budget.ts';
+import { batchWakeSource, budgetSpentNote, chargeWake, restartWakeBudget, turnsAtStart, wakeBudgetSpent, wakeLimitOf, type WakeCounts } from './wake-budget.ts';
 
 const LIMIT = 40;
 const spent = (run: WakeCounts, source: 'timer' | 'turn') => wakeBudgetSpent(run, source, run.automaticWakes ?? 0, LIMIT);
@@ -26,10 +26,16 @@ describe('the automatic-wake budget (hearsay-tools/squawk#188)', () => {
     expect(spent(run, 'turn')).toBe(turn);
   });
 
-  it('charges a timer to its own count and restarts the other', () => {
-    expect(chargeWake({ wakeLimit: 100, automaticWakes: 12, timerWakes: 4 }, 'timer', LIMIT)).toEqual({ outcome: { kind: 'charged', automaticWakes: 0, timerWakes: 5 }, label: '5/100' });
+  it('charges a timer to its own count', () => {
+    expect(chargeWake({ wakeLimit: 100, automaticWakes: 12, timerWakes: 4 }, 'timer', LIMIT)).toEqual({ outcome: { kind: 'charged', automaticWakes: 12, timerWakes: 5 }, label: '5/100' });
     expect(chargeWake({ wakeLimit: 'none', timerWakes: 40 }, 'timer', LIMIT)).toEqual({ outcome: { kind: 'charged', automaticWakes: 0, timerWakes: 41 }, label: '41, no limit' });
     expect(chargeWake({ wakeLimit: 100, automaticWakes: 12, timerWakes: 4 }, 'turn', LIMIT)).toEqual({ outcome: { kind: 'charged', automaticWakes: 13 }, label: '13/40' });
+  });
+
+  it('restarts the other automatic turns when a timer that counts apart starts a turn', () => {
+    expect(turnsAtStart({ wakeLimit: 100, automaticWakes: 40 }, 'timer')).toBe(0);
+    expect(turnsAtStart({ wakeLimit: 100, automaticWakes: 12 }, 'turn')).toBe(12);
+    expect(turnsAtStart({ automaticWakes: 12 }, 'timer')).toBe(12);
   });
 
   it('charges a batch that carries a timer as a timer', () => {
