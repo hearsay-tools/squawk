@@ -160,9 +160,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # The limits in the scripts end first and say what to do: 29 min for the candidate (see
-    # `install`), then 28 min for the plugin (scripts/release-plugin-compat.mjs).
-    timeout-minutes: 60
+    # The limits in the scripts end first and say what to do: 5 min for the Node download, 29 min
+    # for the candidate (see `install`) and 28 min for the plugin (scripts/release-plugin-compat.mjs).
+    timeout-minutes: 70
     steps:
       - name: Check out test tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
