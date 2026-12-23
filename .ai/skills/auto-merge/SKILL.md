@@ -199,13 +199,13 @@ paths):
   and `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` printing
   `ARM <sha>`.
 - Arm only that exact head without a strategy flag:
-  `gh pr merge <n> --auto --match-head-commit <sha>` (or
-  `gh pr merge <n> --match-head-commit <sha>` when GitHub answers that the PR is
+  `gh pr merge <n> --repo hearsay-tools/squawk --auto --match-head-commit <sha>` (or
+  `gh pr merge <n> --repo hearsay-tools/squawk --match-head-commit <sha>` when GitHub answers that the PR is
   already in clean status), confirm the request with the GraphQL query in
   [`references/follow.md`](references/follow.md), and register a Standing PR
   Watch.
 - Before any later push, disable auto-merge first
-  (`gh pr merge <n> --disable-auto`, and dequeue only an entry you armed for the
+  (`gh pr merge <n> --repo hearsay-tools/squawk --disable-auto`, and dequeue only an entry you armed for the
   current head). Do not re-arm a new head without the owner's approval.
 
 ## Show an open review round on the PR
