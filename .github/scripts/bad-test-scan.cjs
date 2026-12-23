@@ -17,7 +17,7 @@ const ISSUE_LABEL = 'bad-test-scan';
 const STATE_PREFIX = '<!-- bad-test-scan-state: ';
 const STATE_SUFFIX = ' -->';
 const STATE_REGEX = /<!-- bad-test-scan-state: ([\s\S]*?) -->/;
-const DEFAULT_MODEL = 'claude-sonnet-4-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-6';
 const DEFAULT_ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_FILES = 15;
@@ -312,8 +312,7 @@ function buildAnthropicRequest(batch, options = {}) {
 
   return {
     model,
-    max_tokens: 4096,
-    temperature: 0,
+    max_tokens: 16384,
     system,
     messages: [{ role: 'user', content: user }],
   };
