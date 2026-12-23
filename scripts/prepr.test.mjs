@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -942,92 +942,10 @@ const prList = (prs = [], code = 0, err = '') => async (...call) => {
 };
 const openPr = (body, labels = [], headRefName = 'topic', isCrossRepository = false) => ({ number: 7, headRefName, isCrossRepository, body, labels: labels.map(name => ({ name })) });
 
-test('the test budget counts as CI counts and reports the base ref and requirement', async t => {
-  const small = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'a.test.ts'), LINE.repeat(400)));
-  const unread = { ...small, run: async () => assert.fail('at or under +400 reads no PR') };
-  assert.deepEqual(await testBudgetLines('main', unread), [{ ok: true, text: '- pass: test budget: +400 net test lines (+400/-0) in 1 file(s) against main. At or under +400: no PR-body section or label needed. New test files: a.test.ts.' }]);
-  const large = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(1001)));
-  const [line] = await testBudgetLines('main', { ...large, run: prList([]) });
-  assert.equal(line.ok, true);
-  assert.match(line.text, /^- note: test budget: \+1001 net test lines \(\+1001\/-0\) in 1 file\(s\) against main\. .*`## Test budget` section.*`test-budget` label.*This branch has no open PR.*`node \.github\/scripts\/test-budget\.cjs --base main --head HEAD --body-file <file>`/);
-});
-
-test('testBudgetLines notes when the diffed base ref differs from the open PR target branch', async t => {
-  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
-  const pr = { ...openPr('## Test budget\nb.spec.ts protects stacked base reporting.'), baseRefName: 'main' };
-  const [stacked] = await testBudgetLines('stacked-base', {
-    ...repo,
-    git: (...a) => (a[0] === 'merge-base' ? repo.git('merge-base', 'main', 'HEAD') : repo.git(...a)),
-    run: prList(pr),
-  });
-  assert.equal(stacked.ok, true);
-  assert.match(stacked.text, /against stacked-base\./);
-  assert.match(stacked.text, /hearsay-tools\/squawk#7 targets `main`; CI diffs against that base, pass `--base origin\/main` to match CI/);
-  const [matching] = await testBudgetLines('origin/main', {
-    ...repo,
-    git: (...a) => (a[0] === 'merge-base' ? repo.git('merge-base', 'main', 'HEAD') : repo.git(...a)),
-    run: prList(pr),
-  });
-  assert.doesNotMatch(matching.text, /targets `main`/);
-  // Under +400 against an alternate stacked base still flags target mismatch or slice-only scope.
-  const smallRepo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'c.spec.ts'), LINE.repeat(200)));
-  const [underWithPr] = await testBudgetLines('stacked-base', {
-    ...smallRepo,
-    git: (...a) => (a[0] === 'merge-base' ? smallRepo.git('merge-base', 'main', 'HEAD') : smallRepo.git(...a)),
-    run: prList(pr),
-  });
-  assert.equal(underWithPr.ok, true);
-  assert.match(underWithPr.text, /hearsay-tools\/squawk#7 targets `main`; CI diffs against that base/);
-  const [underNoPr] = await testBudgetLines('stacked-base', {
-    ...smallRepo,
-    git: (...a) => (a[0] === 'merge-base' ? smallRepo.git('merge-base', 'main', 'HEAD') : smallRepo.git(...a)),
-    run: prList([]),
-  });
-  assert.match(underNoPr.text, /slice-only against `stacked-base`; CI diffs against the PR's target branch/);
-});
-
-// hearsay-tools/squawk#5227: a review-fix push took open PRs over +400 without the section, and CI failed.
-test('over +400 the test budget fails when the open PR body has no Test budget section', async t => {
-  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
-  const judge = async pr => (await testBudgetLines('main', { ...repo, run: prList(pr) }))[0];
-  for (const body of ['## Summary\nx', '## Test budget\n<!-- why -->\n## Evidence\ny']) {
-    const line = await judge(openPr(body));
-    assert.equal(line.ok, false, body);
-    assert.match(line.text, /^- FAIL: test budget: \+401 .*hearsay-tools\/squawk#7's body has no non-empty `## Test budget` section.*gh pr edit 7 --repo hearsay-tools\/squawk --body-file/);
-  }
-  assert.match((await judge(openPr('## Test budget\nb.spec.ts protects x; no test covers it.'))).text, /^- pass: .*hearsay-tools\/squawk#7's body has the section\.$/);
-  const noPr = await judge([]);
-  assert.equal(noPr.ok, true);
-  assert.match(noPr.text, /^- note: .*This branch has no open PR: write the section/);
-  const failed = (await testBudgetLines('main', { ...repo, run: prList([], 1, 'HTTP 502: Bad Gateway') }))[0];
-  assert.equal(failed.ok, true);
-  assert.match(failed.text, /The open PR's body was not checked: `gh pr list --head topic --state open` exited 1: HTTP 502: Bad Gateway\./);
-});
-
-test('over +1000 a missing test-budget label is a note, because only the owner adds it', async t => {
-  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(1001)));
-  const judge = async labels => (await testBudgetLines('main', { ...repo, run: prList(openPr('## Test budget\nreason', labels)) }))[0];
-  const unlabeled = await judge([]);
-  assert.equal(unlabeled.ok, true);
-  assert.match(unlabeled.text, /^- note: .*hearsay-tools\/squawk#7 has the section but no `test-budget` label; only the owner adds it\.$/);
-  assert.match((await judge(['test-budget'])).text, /^- pass: /);
-});
-
-test('prepr prints the test budget line and fails on an open PR without the section', async () => {
-  const run = pr => fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prList(pr) } });
-  const noPr = await prepr({ io: run([]), waitMs: 1000 });
-  assert.equal(noPr.failed, false);
-  assert.match(noPr.report, /- note: test budget: \+500 net test lines/);
-  const missing = await prepr({ io: run(openPr('## Summary\nx', [], 'abc1234')), waitMs: 1000 });
-  assert.equal(missing.failed, true);
-  assert.match(missing.report, /- FAIL: test budget: \+500 net test lines/);
-});
-
-test('prepr reads the open PR once for the complexity ratchet and the test budget', async () => {
-  const io = fakeIo({ numstat: '500\t0\tsrc/a.test.ts\0', responses: { squeal: ok(live([], doneLint)), gh: prList(openPr('## Test budget\nreason', ['baseline-growth'], 'abc1234')) } });
+test('prepr reads the open PR once for the complexity ratchet', async () => {
+  const io = fakeIo({ responses: { squeal: ok(live([], doneLint)), gh: prList(openPr('## Summary\nreason', ['baseline-growth'], 'abc1234')) } });
   const r = await prepr({ io, waitMs: 1000 });
   assert.equal(io.calls.filter(call => call[0] === 'gh').length, 1);
-  assert.match(r.report, /- pass: test budget: .*hearsay-tools\/squawk#7's body has the section\./);
   assert.match(r.report, /complexity \(growth approved by the baseline-growth label\)/);
 });
 

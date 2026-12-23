@@ -9,8 +9,6 @@ import { spawnFixtureServer, stopFixtureServer } from '../../e2e/fixture-server'
 import { ignoreTermSource } from './stubborn-child'
 
 const children: ChildProcess[] = []
-// spawnFixtureServer starts no process group on Windows, so these tests are POSIX-only.
-const groupIt = it.runIf(process.platform !== 'win32')
 const grandchildren: number[] = []
 
 /** True while `pid` runs; a zombie waiting for its reaper has stopped (Linux reads its state). */
@@ -99,7 +97,8 @@ describe('stopFixtureServer', () => {
 
   // hearsay-tools/cezarion#1764: the server's git children outlived its exit, and one wrote
   // into the fixture root while the spec's teardown removed it.
-  groupIt("waits for the server's own children, not only the server", async () => {
+  // spawnFixtureServer starts no process group on Windows, so these group tests are POSIX-only.
+  it.runIf(process.platform !== 'win32')("waits for the server's own children, not only the server", async () => {
     const { child, grandchild } = await serverWithChild('')
 
     // The default grace: at load ~70 a 1 s grace let SIGKILL reach the server before its own exit.
@@ -109,7 +108,7 @@ describe('stopFixtureServer', () => {
     expect(running(grandchild)).toBe(false)
   })
 
-  groupIt('escalates to SIGKILL for a child that ignores SIGTERM', async () => {
+  it.runIf(process.platform !== 'win32')('escalates to SIGKILL for a child that ignores SIGTERM', async () => {
     const { child, grandchild } = await serverWithChild(ignoreTermSource())
 
     await stopFixtureServer(child, 100)
@@ -117,7 +116,7 @@ describe('stopFixtureServer', () => {
     expect(running(grandchild)).toBe(false)
   })
 
-  groupIt('stops the children of a server that already exited', async () => {
+  it.runIf(process.platform !== 'win32')('stops the children of a server that already exited', async () => {
     const { child, grandchild } = await serverWithChild('', { exitAfterReady: true })
     if (child.exitCode === null) await once(child, 'exit')
 
@@ -126,7 +125,7 @@ describe('stopFixtureServer', () => {
     expect(running(grandchild)).toBe(false)
   })
 
-  groupIt('kills its server groups when the test process ends by a signal', async () => {
+  it.runIf(process.platform !== 'win32')('kills its server groups when the test process ends by a signal', async () => {
     // A detached server no longer receives the terminal's Ctrl-C with the test run.
     const helper = fileURLToPath(new URL('../../e2e/fixture-server.ts', import.meta.url))
     const runner = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `

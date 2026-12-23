@@ -76,10 +76,10 @@ it.each(['end', 'interrupt', 'exit'] as const)('rejects an unacknowledged skill 
   await until(() => ends(events) === 1);
   const ack = session.sendAgentMessage(skill('mock:skill-no-ack'));
   expect(ack).not.toBe(false);
-  const rejected = expect(ack).rejects.toBeInstanceOf(SessionEndedBeforeAcknowledgement);
+  if (ack) ack.catch(() => {});
   if (action === 'exit') process.kill(session.pid!, 'SIGKILL');
   else session[action]();
-  await rejected;
+  await expect(ack).rejects.toBeInstanceOf(SessionEndedBeforeAcknowledgement);
   await session.result;
 });
 

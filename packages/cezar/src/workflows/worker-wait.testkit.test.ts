@@ -60,9 +60,10 @@ describe('the event timeline in assertion messages (hearsay-tools/cezarion#1292)
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const parentWaitIsParked = () => false;
-    const failed = expect(until(parentWaitIsParked)).rejects.toThrow(`Waiting for ${parentWaitIsParked.toString()}`);
-    await vi.advanceTimersByTimeAsync(15_000);
-    await failed;
+    await Promise.all([
+      expect(until(parentWaitIsParked)).rejects.toThrow(`Waiting for ${parentWaitIsParked.toString()}`),
+      vi.advanceTimersByTimeAsync(15_000),
+    ]);
   });
 
   it('keeps the original wait error and predicate when snapshot capture throws (hearsay-tools/cezarion#3042)', async () => {

@@ -203,11 +203,12 @@ describe('discoverOpencodeModels', () => {
     vi.useFakeTimers();
     try {
       const fake = fakeChild();
-      const rejected = expect(
-        discoverOpencodeModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
-      ).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(5);
-      await rejected;
+      await Promise.all([
+        expect(
+          discoverOpencodeModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
+        ).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(5),
+      ]);
 
       expect(fake.signals).toEqual(['SIGTERM']);
       // Delivered, not dead — the state that used to disable the escalation.
@@ -225,11 +226,12 @@ describe('discoverOpencodeModels', () => {
     vi.useFakeTimers();
     try {
       const fake = fakeChild();
-      const rejected = expect(
-        discoverOpencodeModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
-      ).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(5);
-      await rejected;
+      await Promise.all([
+        expect(
+          discoverOpencodeModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
+        ).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(5),
+      ]);
       expect(fake.signals).toEqual(['SIGTERM']);
 
       fake.exit(143);

@@ -166,9 +166,10 @@ describe('cdpOverPipe (hearsay-tools/cezarion#784)', () => {
     try {
       const call = pipe.connection.call('Page.enable', {}, undefined, 100);
       const pending = set.mock.contexts.at(-1) as Map<number, unknown>;
-      const rejected = expect(call).rejects.toThrow('Page.enable: CDP command timed out after 100 ms');
-      await vi.advanceTimersByTimeAsync(100);
-      await rejected;
+      await Promise.all([
+        expect(call).rejects.toThrow('Page.enable: CDP command timed out after 100 ms'),
+        vi.advanceTimersByTimeAsync(100),
+      ]);
       expect(pending.size).toBe(0);
       pipe.write('{"id":1,"result":{"sessionId":"late"}}\0');
       const next = pipe.connection.call('Page.enable', {}, undefined, 100);
@@ -186,9 +187,10 @@ describe('cdpOverPipe (hearsay-tools/cezarion#784)', () => {
     vi.useFakeTimers();
     const pipe = fakePipe();
     try {
-      const rejected = expect(pipe.connection.call(method, {}, 'PARENT', 100)).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(100);
-      await rejected;
+      await Promise.all([
+        expect(pipe.connection.call(method, {}, 'PARENT', 100)).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(100),
+      ]);
       pipe.write('{"id":1,"result":{"sessionId":"late"}}\0');
       expect(pipe.commands).toEqual([
         { id: 1, method, params: {}, sessionId: 'PARENT' },
