@@ -833,6 +833,34 @@ The retry step runs only when the first attempt's `outcome` is not `success`, an
 refused connections included. No step caches a toolchain or binary (§ Node setup without
 GitHub API calls). `.github/scripts/ci.workflow.test.cjs` checks each pair and the install body.
 
+### Gate script parsers
+
+<a id="gate-script-parsers"></a>
+
+Any gate or verification script reading a standard format — Markdown, YAML, HTML, or JSONC — must
+parse it with a parser library, never line-by-line regular expressions. Line-by-line regex scanners
+miss grammar rules such as fenced code blocks, escapes, comments, and multiline constructs, which
+causes repeated edge-case rework (hearsay-tools/squawk#5179).
+
+Use the parser libraries already installed in root `package.json` `devDependencies`:
+
+- **Markdown:** `mdast-util-from-markdown` with `micromark-extension-gfm`, `mdast-util-gfm`, and
+  `mdast-util-to-string` (plus `github-slugger` for heading anchors and
+  `decode-named-character-reference` for HTML character references), as used in
+  [`.github/scripts/check-markdown-links.cjs`](../../.github/scripts/check-markdown-links.cjs).
+- **YAML:** `yaml` (used across workflow and gate tests under `.github/scripts/` and `scripts/`).
+- **JavaScript / TypeScript:** `@babel/parser` (used in `.github/scripts/check-citations.cjs`,
+  `.github/scripts/check-clones.cjs`, `.github/scripts/mutants-functions.cjs`, and
+  `scripts/move-member.mjs`).
+- **HTML and JSONC:** No dedicated HTML or JSONC parser package is installed in root `package.json`
+  `devDependencies`. Add a parser library when a gate script needs to parse those formats instead of
+  writing line-by-line regular expressions.
+
+When a CI gate runs in a job without `pnpm install` (such as `.ai/skills/auto-merge/check.mjs`
+reading `.ai/sdlc/overlay.yaml`), either install dependencies in that job or guard the narrow
+dependency-free reader with a unit test that compares its output against the real parser (as
+`.github/scripts/auto-merge-gates.test.cjs` does with `yaml`).
+
 ### Checking issue citations
 
 The build/package job's `Check issue citations` step runs
