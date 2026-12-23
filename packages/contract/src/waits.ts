@@ -16,6 +16,7 @@ import {
   LAST_WAITS_LIMIT,
   TIMER_MIN_SECONDS,
   TIMER_MAX_SECONDS,
+  TIMER_SESSION_MAX_SECONDS,
   PROCESS_TIMEOUT_DEFAULT_SECONDS,
   PROCESS_TIMEOUT_MAX_SECONDS,
   PROCESS_EXIT_FILE_MAX,
@@ -53,6 +54,7 @@ export {
   LAST_WAITS_LIMIT,
   TIMER_MIN_SECONDS,
   TIMER_MAX_SECONDS,
+  TIMER_SESSION_MAX_SECONDS,
   PROCESS_TIMEOUT_DEFAULT_SECONDS,
   PROCESS_TIMEOUT_MAX_SECONDS,
   PROCESS_EXIT_FILE_MAX,
@@ -151,6 +153,8 @@ export const timerWaitEntrySchema = z.object({
   deadline: z.iso.datetime(),
   seconds: z.number().int().min(TIMER_MIN_SECONDS).max(TIMER_MAX_SECONDS),
   note: z.string().max(NOTE_MAX).optional(),
+  /** The agent releases the session and slot while a short timer runs (hearsay-tools/squawk#188). */
+  closeSession: z.literal(true).optional(),
 }).strict();
 export type TimerWaitEntry = z.infer<typeof timerWaitEntrySchema>;
 

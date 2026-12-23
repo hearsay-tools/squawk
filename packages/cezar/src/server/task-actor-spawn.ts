@@ -327,6 +327,9 @@ export function startSupervisedTask(
     if (body.images?.length) {
       throw new DelegationPolicyError('invalid_input', 'Task actors cannot attach images when starting a task; pass context files instead');
     }
+    if (body.wakeLimit !== undefined) {
+      throw new DelegationPolicyError('invalid_input', 'Only the user sets wakeLimit; a worker keeps the default wake-up limit');
+    }
     const actorRun = project.store.getRun(caller.runId);
     authorizeTaskSpawnReplay(caller, actorRun, project.id);
     const family = familyRecordOf(actorRun, id => project.store.getRun(id));

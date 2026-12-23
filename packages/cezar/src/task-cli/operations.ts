@@ -18,6 +18,7 @@ import {
   type RunRecord,
   type RunSummary,
 } from '@open-mercato/cezar-contract/runs';
+import type { WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import type { TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
 import { changesPayloadSchema } from '@open-mercato/cezar-contract/repo';
 import { openQuestionCardAsk, pendingAskOf, type PendingAsk } from '@open-mercato/cezar-contract/pending-ask';
@@ -227,6 +228,7 @@ export interface StartTaskInput {
   context?: CreateRunInput['context'] | undefined;
   allowWorkers?: boolean | undefined;
   allowMessaging?: boolean | undefined;
+  wakeLimit?: WakeLimit | undefined;
   archiveWhenDone?: boolean | undefined;
   autoMergePr?: boolean | undefined;
   notify?: boolean | undefined;
@@ -261,6 +263,7 @@ function buildStartRunBody(input: StartTaskInput, requestId: string): Record<str
     ...(input.context !== undefined ? { context: input.context } : {}),
     ...(input.allowWorkers !== undefined ? { allowWorkers: input.allowWorkers } : {}),
     ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
+    ...(input.wakeLimit !== undefined ? { wakeLimit: input.wakeLimit } : {}),
     ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
     ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
     ...(input.notify ? { pluginOptions: { webhooks: true } } : {}),

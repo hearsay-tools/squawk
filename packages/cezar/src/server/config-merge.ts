@@ -55,6 +55,7 @@ const fieldAppliers = {
   worktreeTeardown: (raw, body) => applyWorktreeCommands(raw, body, 'worktreeTeardown'),
   allowWorkers: (raw, body) => applyValue(raw, 'allowWorkers', body.allowWorkers),
   allowMessaging: (raw, body) => applyValue(raw, 'allowMessaging', body.allowMessaging),
+  wakeLimit: (raw, body) => applyValue(raw, 'wakeLimit', body.wakeLimit),
   spawnGrant: (raw, body) => applyValue(raw, 'spawnGrant', body.spawnGrant),
   defaultModels: applyDefaultModels,
 } satisfies Record<keyof SetConfigInput, ApplyField>;

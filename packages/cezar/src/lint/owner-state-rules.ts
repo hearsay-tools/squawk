@@ -2,7 +2,7 @@ import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './
 import { OWNER_POLICIES } from './owner-policies.ts';
 import { dotted, fragment, functionNamed, inside, key, member, methodNamed, objectProperty, ownerRule, staticMember, unwrap, unwrapAccess, walk } from './owner-rule.ts';
 
-const outcomeFields = /^(deliveredAt|consumedAt|cancelledAt|automaticWakes|waitDeliveryFailures|lastWaits)$/;
+const outcomeFields = /^(deliveredAt|consumedAt|cancelledAt|automaticWakes|timerWakes|waitDeliveryFailures|lastWaits)$/;
 const runFacts = /^(workflowCursor|continuesStepId|parkReason|doneAccepted)$/;
 
 /** Schema declarations are syntax exceptions, not writes of stored facts. */

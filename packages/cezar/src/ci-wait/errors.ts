@@ -69,7 +69,7 @@ const waitMessages: Partial<Record<WaitErrorCode, string>> = {
   operation_conflict: 'This operation_id belongs to different arguments. Retry the original arguments or use a new operation_id.',
   outcome_unknown: 'Registration outcome is unknown. Retry the same operation_id and arguments to recover its receipt; do not assume nothing was created or add a fallback wait.',
   timers_disabled: 'Automatic re-checks are turned off for this workspace (Park until resumed). Do not register a timer; end your turn and the user resumes the task.',
-  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call squawk_ask if you need the user, or end your turn.',
+  wake_budget_spent: 'This run spent its automatic wakes. Do not register another timer; call squawk_ask if you need the user, or end your turn. A message from the user starts the count again, and the user can raise the timer wake-up limit in Task settings.',
   capacity: `Squawk cannot open another wait now: this run has the maximum open waits, or the CI watcher is full. Cancel a wait you no longer need with squawk_cancel_wait, or retry later.`,
   messaging_off: MESSAGING_OFF,
   denied_scope: 'This run cannot wait on those tasks or requests: wait only on workers you own (a parent with the wait permission), on peer root tasks of this project without mixing supervised and peer ids, or on requests you sent that are still accepted.',
@@ -271,6 +271,7 @@ function waitFieldRules(): Record<string, string> {
       mode: 'must be "one", "any" or "all"; "one" takes exactly one id (kind "request")',
     } : {}),
     seconds: `must be an integer between ${TIMER_MIN_SECONDS} and ${TIMER_MAX_SECONDS} (kind "timer")`,
+    close_session: 'must be true or false (kind "timer")',
     note: 'must be a string of at most 512 characters (kind "timer" or "process")',
     pid: 'must be an integer of at least 2: the `pid` that the job start command printed (kind "process")',
     exit_file: 'must be a path of 1 to 4096 characters (kind "process")',
@@ -281,7 +282,7 @@ function waitFieldRules(): Record<string, string> {
 function waitFieldsSummary(): string {
   const requestPart = hasRegisteredWaitKind('request') ? 'kind "request" takes request_ids, mode and timeout_seconds; ' : '';
   const prPart = hasRegisteredWaitKind('pr') ? 'kind "pr" takes pr, watch, until, wake_on_conflict, checks, head_sha and timeout_seconds; ' : '';
-  return `${prPart}${requestPart}kind "timer" takes seconds and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
+  return `${prPart}${requestPart}kind "timer" takes seconds, close_session and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
 }
 
 export function waitInvalidInput(error?: z.ZodError): string {

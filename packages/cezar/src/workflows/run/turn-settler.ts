@@ -1,5 +1,6 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
+import { budgetSpentNote, timerLimitReached, wakeBudgetSpent, wakeLimitOf, type WakeSource } from './wake-budget.ts';
 import { transitionTurnBoundary, type BoundaryCarry, type BoundaryCarrierEffects, type DoneRequest } from './turn-boundary.ts';
 import { nudgeRefusedAt, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
@@ -279,8 +280,12 @@ export class TurnSettler {
       noWaitNudgedLastTurn: turn.nudgedLastTurn,
       completionNudgedLastTurn: (!!session && state.boundary.completionNudgeAnswered === session) || (autoWait && !!state.boundary.sentRequestRefused),
       autonomous: !!state.boundary.autonomous,
-      budgetSpent: this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues,
+      budgetSpent: this.budgetSpent(runId, 'turn'),
     };
+  }
+
+  private budgetSpent(runId: string, source: WakeSource): boolean {
+    return wakeBudgetSpent(this.context.store.getRun(runId), source, this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
   }
 
   /** `ScheduleWakeup` and live workers open their timer before the rule reads the waits, as the
@@ -543,8 +548,9 @@ export class TurnSettler {
 
   /** The no-wait and budget human waits. A refusal that settles the turn end opens the budget wait. */
   private carryOutHumanWait({ runId, state, stepId, noteRefusal, settlesRefusal }: BoundaryCarry, via: 'no-wait' | 'budget'): TurnEndOutcome {
-    const capNote = state.boundary.autonomous ? `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused`
-      : `automatic-wake budget spent (${this.maxAutoContinues}); waiting for you`;
+    const run = this.context.store.getRun(runId);
+    const capNote = state.boundary.autonomous && !timerLimitReached(run) ? `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused`
+      : budgetSpentNote(run, this.maxAutoContinues);
     if (settlesRefusal) {
       noteRefusal();
       this.openTurnEndHumanWait(runId, state, stepId, 'budget', capNote);
@@ -672,7 +678,7 @@ export class TurnSettler {
       () => workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)),
       value => executionBlockedByRootFinish(this.context.store, value),
     )) return;
-    if (state.boundary.autonomous && this.peers.wakeAdmission.automaticWakes(runId) < this.maxAutoContinues && this.peers.turnNudges.canAutoContinue(runId, state)) return;
+    if (state.boundary.autonomous && !this.budgetSpent(runId, 'turn') && this.peers.turnNudges.canAutoContinue(runId, state)) return;
     const via: WaitVia = scheduleWakeup === undefined ? 'monitoring-line' : 'schedule-wakeup';
     const open = openWaits(run);
     // The live-workers timer is a fallback, not another poll beside a wait that already supplies
@@ -687,12 +693,12 @@ export class TurnSettler {
       }
       return;
     }
-    if (this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues) {
+    if (this.budgetSpent(runId, 'timer')) {
       if (!state.boundary.monitoringCapNoted) {
         transitionTurnBoundary(state, { kind: 'turn-end', phase: 'monitoring-cap', session: state.liveSession.session });
         this.context.store.eventLog.appendEvent(runId, {
           type: 'note',
-          message: `automatic monitoring wake-up cap reached (${this.maxAutoContinues}); session remains parked`,
+          message: `automatic monitoring wake-up cap reached (${wakeLimitOf(run, 'timer', this.maxAutoContinues)}); session remains parked`,
         });
       }
       this.peers.humanWaits.openHumanAlias(runId, state, 'budget');

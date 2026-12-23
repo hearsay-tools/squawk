@@ -4,7 +4,7 @@ import { builtInWaitInputs } from './wait-input-descriptors.ts';
 import type { WaitResult } from '../waits.ts';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract';
 import { runningSubagents } from '@open-mercato/cezar-contract/waits';
-import { SUBAGENT_WAIT_DEADLINE_SECONDS, TIMER_MIN_SECONDS, TIMER_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
+import { SUBAGENT_WAIT_DEADLINE_SECONDS, TIMER_MIN_SECONDS, TIMER_SESSION_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { randomUUID } from 'node:crypto';
 import type {
   TimerWaitEntry,
@@ -189,7 +189,7 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     inputId: waitInputId,
     entry: timerWaitEntry,
     monitoringEntry: monitoringTimerEntry,
-    duplicate: (wait, request, turnId) => request.kind === 'timer' && wait.kind === 'timer' && wait.seconds === request.seconds && wait.note === request.note && wait.turnId === turnId,
+    duplicate: (wait, request, turnId) => request.kind === 'timer' && wait.kind === 'timer' && wait.seconds === request.seconds && !wait.closeSession === !request.close_session && wait.note === request.note && wait.turnId === turnId,
     canonicalize: () => {},
     repeatTimeout: wait => 'seconds' in wait ? wait.seconds : undefined,
     requestedTimeout: () => undefined,
@@ -201,8 +201,8 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     userAnswers: isUserAnsweredKind('timer'), holdsConversationInput: false, runnerResumeCancels: ['open'],
     chargesWake: true, refusesSpentBudget: true, holdsSession: false, cancellable: true, timersDisabled: true,
     failedResult: () => false,
-    deadline: 'required', keepsSlot: true, cancels: [...ENDS_WAITS, 'the wake budget is spent at its deadline'], resolves: [
-    { trigger: 'the deadline (60 to 7,200 s)', firedBy: 'timer' },
+    deadline: 'required', keepsSlot: wait => { const timer = wait as TimerWaitEntry; return !timer.closeSession && timer.seconds <= TIMER_SESSION_MAX_SECONDS; }, cancels: [...ENDS_WAITS, 'the wake budget is spent at its deadline'], resolves: [
+    { trigger: 'the deadline (60 s to 7 days)', firedBy: 'timer' },
   ],
     displayOwesResult: true,
     describe: (wait, context) => {
@@ -460,6 +460,7 @@ function describeProcessWait(wait: ProcessWaitEntry, context: WaitDisplayContext
 export function timerWaitEntry(parsed: Extract<SquawkWaitRequest, { kind: 'timer' }>, via: WaitVia, turnId: string, now: number) {
   const wait: TimerWaitEntry = { id: randomUUID(), kind: 'timer', source: 'agent', via, registeredAt: new Date(now).toISOString(),
         deadline: new Date(now + parsed.seconds * 1000).toISOString(), phase: 'open', turnId, seconds: parsed.seconds,
+        ...(parsed.close_session ? { closeSession: true as const } : {}),
         ...(parsed.note === undefined ? {} : { note: parsed.note }) };
   return wait;
 }
@@ -599,7 +600,7 @@ function monitoringTimerEntry(via: WaitVia, now: number, delay: number | undefin
   // `seconds` is the record's bound; the live-workers deadline is the interval itself (tests run it sub-minute).
   const wait: TimerWaitEntry = { id: randomUUID(), kind: 'timer', source: 'agent', via, registeredAt: new Date(now).toISOString(),
       deadline: new Date(now + (delay === undefined ? minutes * 60_000 : delay * 1000)).toISOString(), phase: 'open', turnId,
-      seconds: delay ?? Math.min(TIMER_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round(minutes * 60))),
+      seconds: delay ?? Math.min(TIMER_SESSION_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round(minutes * 60))),
       ...(via === 'monitoring-line' ? { note: 'Opened while workers run.' } : {}) };
   return wait;
 }

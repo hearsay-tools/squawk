@@ -382,7 +382,7 @@ export class RunStore {
     return this.rows.unreadable.has(id) && !this.held.has(id) && !this.deleted.has(id);
   }
 
-  createRun(input: Pick<RunRecord, 'allowWorkers' | 'allowMessaging'> & {
+  createRun(input: Pick<RunRecord, 'allowWorkers' | 'allowMessaging' | 'wakeLimit'> & {
     title: string;
     systemPrompt?: string | undefined;
     workflowDef?: z.infer<typeof workflowDefSchema>;
@@ -453,6 +453,7 @@ export class RunStore {
       autonomous: input.autonomous,
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
+      ...(input.wakeLimit === undefined ? {} : { wakeLimit: input.wakeLimit }),
       ...(pluginOptions ? { pluginOptions } : {}),
       worktree: input.worktree,
       workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
@@ -864,7 +865,7 @@ export class RunStore {
       'worktreeReclaimedAt' in patch ||
       'cards' in patch ||
       'report' in patch ||
-      [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging].some(value => value !== undefined);
+      [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging, patch.wakeLimit].some(value => value !== undefined);
     return this.writeRun(id, run, patch, committed ? 'committed' : 'debounced');
   }
 

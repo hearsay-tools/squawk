@@ -4,11 +4,12 @@ import type { OutcomeDependencies } from '../../runs/outcome-commit.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { AcknowledgedInput } from '../input-acknowledgement.ts';
 import { chargesBudget, resolvedWaits } from '../waits.ts';
+import { wakeBudgetSpent, wakeSourceOf } from './wake-budget.ts';
 
 /** The budget a human answer resets, as its flush saw it before the answer. `atTurnBoundary` is
  *  the turn boundary before Squawk wrote the answer: a runner may report the answer's turn inside
  *  that write (`RunnerFacts.turnStart`), and the cap decision must not depend on it. */
-export type HumanAnswerBudget = { spent: number; atTurnBoundary?: boolean };
+export type HumanAnswerBudget = { spent: number; timerWakes?: number | undefined; atTurnBoundary?: boolean };
 
 /** Charging results cancelled by this flush, before a human answer resets its budget. */
 export function cappedTimersBeforeFlush(run: RunRecord, beforeHumanReset: HumanAnswerBudget | undefined, reads: {
@@ -16,10 +17,9 @@ export function cappedTimersBeforeFlush(run: RunRecord, beforeHumanReset: HumanA
   isAdmitted(): boolean;
   atTurnBoundary(): boolean;
 }, maxAutoContinues: number): Wait[] {
-  if (reads.countAutomaticWakes(beforeHumanReset) >= maxAutoContinues && reads.isAdmitted() && reads.atTurnBoundary()) {
-    return resolvedWaits(run).filter(chargesBudget);
-  }
-  return [];
+  const turns = reads.countAutomaticWakes(beforeHumanReset);
+  const capped = (wait: Wait) => chargesBudget(wait) && wakeBudgetSpent(run, wakeSourceOf(wait), turns, maxAutoContinues, beforeHumanReset?.timerWakes);
+  return reads.isAdmitted() && reads.atTurnBoundary() ? resolvedWaits(run).filter(capped) : [];
 }
 
 export type InputFaultReads = { current(): boolean; sessionFault(): string | undefined; inputFault(): string | undefined };

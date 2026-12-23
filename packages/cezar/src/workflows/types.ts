@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ConfiguredSpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
+import type { WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import type { ToolGrant } from '../core/agent-runner.ts';
 import { runnerDefinition, resolveRunnerId } from '../core/runner-registry.ts';
 
@@ -27,6 +28,7 @@ export function normalizeWorkflowDoc(doc: WorkflowDoc): {
   description?: string;
   allowWorkers?: boolean;
   allowMessaging?: boolean;
+  wakeLimit?: WakeLimit;
   spawnGrant?: ConfiguredSpawnGrant;
   steps: WorkflowStepDef[];
 } {
@@ -35,6 +37,7 @@ export function normalizeWorkflowDoc(doc: WorkflowDoc): {
     ...(doc.description ? { description: doc.description } : {}),
     ...(doc.allowWorkers !== undefined ? { allowWorkers: doc.allowWorkers } : {}),
     ...(doc.allowMessaging !== undefined ? { allowMessaging: doc.allowMessaging } : {}),
+    ...(doc.wakeLimit !== undefined ? { wakeLimit: doc.wakeLimit } : {}),
     ...(doc.spawnGrant !== undefined ? { spawnGrant: doc.spawnGrant } : {}),
     steps: doc.steps ?? skillsToSteps(doc.skills ?? []),
   };

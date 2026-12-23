@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
+import { batchWakeSource, chargeWake, wakeBudgetSpent, wakeSourceOf, type WakeCharge } from './wake-budget.ts';
 import { type DoneErrorCode, type DoneOwedInput } from '@open-mercato/cezar-contract/waits';
 import { squawkDoneRequestSchema, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import type { RunRecord } from '../../runs/store.ts';
@@ -352,8 +353,11 @@ export class RunFinish {
   private cancelCappedWaitsAtDone(runId: string, state: ActiveRun, run: RunRecord): RunRecord {
     const active = activeDeliveryIds(state);
     const charging = resolvedWaits(run).filter(wait => !active.has(waitInputId(wait)) && chargesBudget(wait));
-    if (!charging.length || this.peers.wakeAdmission.automaticWakes(runId) < this.maxAutoContinues) return run;
-    this.peers.wakeAdmission.cancelAutomaticAtCap(runId, charging);
+    if (!charging.length) return run;
+    const turns = this.peers.wakeAdmission.automaticWakes(runId);
+    const capped = charging.filter(wait => wakeBudgetSpent(run, wakeSourceOf(wait), turns, this.maxAutoContinues));
+    if (!capped.length) return run;
+    this.peers.wakeAdmission.cancelAutomaticAtCap(runId, capped);
     return this.context.store.getRun(runId) ?? run;
   }
 
@@ -364,15 +368,15 @@ export class RunFinish {
     const batch = selectDeliverableAtDone(run, state, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.peers.waitEngine.workerStatus });
     if (!batch.items.length) return this.plainInputPendingRefusal(runId, owed);
     const at = new Date().toISOString();
-    const spent = batch.chargingWaits.length ? (run.automaticWakes ?? 0) + 1 : undefined;
+    const charge = batch.chargingWaits.length ? chargeWake(run, batchWakeSource(batch.chargingWaits), this.maxAutoContinues) : undefined;
     const outcomes = withFailuresCleared(this.context.store, runId, [
       { kind: 'delivered', inputIds: batch.inputIds, at },
       { kind: 'consumed', inputIds: batch.inputIds, at },
-      ...chargedIf(spent),
+      ...chargedIf(charge),
     ], batch.inputIds, batch.resolvedIds.length > 0);
     try { this.context.store.commitOutcome(runId, outcomes); }
     catch { return this.plainInputPendingRefusal(runId, owed); }
-    this.finishDirectDelivery(runId, state, batch, spent);
+    this.finishDirectDelivery(runId, state, batch, charge);
     const after = this.context.store.getRun(runId) ?? run;
     const remainingOwed = owedAtDone(after, state);
     console.warn('[hsq] squawk_done refused: input_pending');
@@ -388,16 +392,16 @@ export class RunFinish {
     return this.refuseDone(runId, 'input_pending', doneInputPendingMessage([], owed), [], owed);
   }
 
-  private finishDirectDelivery(runId: string, state: ActiveRun, batch: ReturnType<typeof selectDeliverableAtDone>, spent: number | undefined): void {
+  private finishDirectDelivery(runId: string, state: ActiveRun, batch: ReturnType<typeof selectDeliverableAtDone>, charge: WakeCharge | undefined): void {
     // Receipts are already durable in SQLite: post-commit bookkeeping errors must never hide the
     // committed payload from the agent or turn the refusal into `unavailable`.
     const step = (label: string, fn: () => void) => {
       try { fn(); }
       catch (error) { console.warn(`[hsq] squawk_done post-commit ${label} failed: ${error instanceof Error ? error.message : String(error)}`); }
     };
-    if (spent !== undefined) {
+    if (charge !== undefined) {
       step('wake-note', () => {
-        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${waitDeliveryLabel(batch.chargingWaits)} wake-up (${spent}/${this.maxAutoContinues})` });
+        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${waitDeliveryLabel(batch.chargingWaits)} wake-up (${charge.label})` });
       });
     }
     if (this.context.store.getRun(runId)?.doneAccepted) {

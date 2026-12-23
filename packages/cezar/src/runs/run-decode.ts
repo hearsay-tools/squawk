@@ -44,6 +44,8 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   delegation: storedDelegationStateSchema,
   lastWaitsError: contractRunRecordSchema.shape.lastWaitsError.catch(undefined),
   automaticWakes: contractRunRecordSchema.shape.automaticWakes.catch(undefined),
+  timerWakes: contractRunRecordSchema.shape.timerWakes.catch(undefined),
+  wakeLimit: contractRunRecordSchema.shape.wakeLimit.catch(undefined),
   waitDeliveryFailures: contractRunRecordSchema.shape.waitDeliveryFailures.catch(undefined),
   runner: storedRunnerSchema.optional(),
   webhook: contractRunRecordSchema.shape.webhook.catch(undefined),

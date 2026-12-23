@@ -17,6 +17,7 @@ import { AgentTempDirSettingError, resolveAgentTmpDir } from '../../runs/agent-t
 import { agentTmpDirEnabled } from '../../runs/agent-tmpdir-setting.ts';
 import { chargesBudget, openWaits, waitInputId, waitResultText, settledWaitEntry, type WaitResult } from '../waits.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
+import { wakeBudgetSpent, wakeSourceOf } from './wake-budget.ts';
 import { registrationReceipt, type RegistrationIdentity } from './wait-registration.ts';
 import { watchDeadline } from './wait-watches.ts';
 import { openRowsOfWait } from './wait-display.ts';
@@ -28,6 +29,8 @@ export function warnRegistrationRefused(code: WaitErrorCode | AskErrorCode): voi
 
 // Deadline timers stop through clearTimeout on waitTimers (disarm and dispose); this signal never fires.
 const deadlineSignal = new AbortController().signal;
+/** The longest a wait deadline goes without a look at the wall clock. */
+const DEADLINE_RECHECK_MS = 3_600_000;
 
 /** What the engine asks the rest of the run manager (ADR 0053): wake admission, the run line,
  *  the family reconcile, human waits and the subagent session. Feature wait kinds add their own
@@ -284,9 +287,15 @@ export class WaitEngine {
       if (!this.host.canProceedWithRun(runId, run)) return;
       due();
     };
-    const delay = Date.parse(wait.deadline) - Date.now();
-    if (delay <= 0) { fire(); return; }
-    this.armTimer(runId, wait, delay, fire);
+    const deadline = Date.parse(wait.deadline);
+    // The process clock stops while the computer sleeps, so a long deadline is read again from the wall clock.
+    const next = () => {
+      const delay = deadline - Date.now();
+      if (delay <= 0) fire();
+      else if (delay > DEADLINE_RECHECK_MS) this.armTimer(runId, wait, DEADLINE_RECHECK_MS, next);
+      else this.armTimer(runId, wait, delay, fire);
+    };
+    next();
   }
 
   /** Stop everything that could still resolve this wait. */
@@ -385,7 +394,7 @@ export class WaitEngine {
     const state = this.host.active(runId);
     // The count includes a batch still awaiting acknowledgement. The kind row reads the durable
     // result so an empty dependency deadline is free, including at a spent budget.
-    if (chargesBudget(settled) && this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) {
+    if (chargesBudget(settled) && wakeBudgetSpent(run, wakeSourceOf(settled), this.host.countAutomaticWakes(runId), this.maxAutoContinues)) {
       this.host.wakeCapReached(runId, [latest], state);
       return;
     }

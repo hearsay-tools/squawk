@@ -35,7 +35,7 @@ import {
   toSupervisorCardSummary,
   type CardPullRequestIdentity,
 } from './cards.ts';
-import { completionControlsShape, taskAccessShape } from './task-options.ts';
+import { completionControlsShape, taskAccessShape, wakeLimitShape } from './task-options.ts';
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
 import { commitShaSchema, taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
 
@@ -302,6 +302,9 @@ export const runRecordSchema = z.object({
   /** Automatic wakes (timers and nudges) spent since the user last wrote; the budget survives
    *  a restart and a scheduler continuation (hearsay-tools/cezarion#1234). */
   automaticWakes: z.number().int().nonnegative().optional(),
+  /** Timer wake-ups spent since the user last wrote, counted apart from `automaticWakes` only while
+   *  the run has a `wakeLimit` (hearsay-tools/squawk#188). */
+  timerWakes: z.number().int().nonnegative().optional(),
   /** Consecutive wake deliveries that failed; at the bound the run settles `failed` and keeps
    *  its results (hearsay-tools/cezarion#1234). */
   waitDeliveryFailures: z.number().int().nonnegative().optional(),
@@ -328,7 +331,7 @@ export const runRecordSchema = z.object({
   /** Autonomous mode (#autonomous): the run never parks at `waiting` or the terminal `review`
    *  gate. Absent = falsy = not autonomous. */
   autonomous: z.boolean().optional(),
-  ...completionControlsShape, ...taskAccessShape,
+  ...completionControlsShape, ...taskAccessShape, ...wakeLimitShape,
   completionAction: completionActionSchema.optional(),
   archiveBlocker: z.object({
     message: z.string(), runId: z.string().optional(), pullRequestUrl: z.string().optional(),
@@ -973,7 +976,7 @@ export type CreateRunInput = z.input<typeof createRunInputSchema>;
 export const patchRunInputSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   task: z.string().trim().min(1).max(100_000).optional(),
-  ...completionControlsShape, ...taskAccessShape,
+  ...completionControlsShape, ...taskAccessShape, ...wakeLimitShape,
 });
 export type PatchRunInput = z.input<typeof patchRunInputSchema>;
 

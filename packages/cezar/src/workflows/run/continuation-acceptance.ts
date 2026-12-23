@@ -1,3 +1,4 @@
+import { restartWakeBudget } from './wake-budget.ts';
 import { withCutOff } from './cut-off-work.ts';
 import { atContinue, atLiveInput, atTaskHead } from './launch-read-resolver.ts';
 
@@ -67,7 +68,7 @@ export class ContinuationAcceptance {
    *  deliveries and restarts the budget, in the same best-effort commit. */
   private commitContinuation(runId: string, human: boolean): void {
     const outcomes: RunOutcome[] = [{ kind: 'answered' }, { kind: 'counted', waitDeliveryFailures: undefined },
-      ...(this.context.store.getRun(runId)?.automaticWakes ? [{ kind: 'charged' as const, automaticWakes: 0 }] : [])];
+      ...restartWakeBudget(this.context.store.getRun(runId))];
     if (!human || !this.context.store.commitOutcome(runId, outcomes, {}, { bestEffort: true }).committed) this.context.store.persistence.flush();
   }
 

@@ -1,13 +1,21 @@
-import { waitPolicyForWait } from './wait-kinds.ts';
+import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { randomUUID } from 'node:crypto';
 import { waitErrorCodeSchema, type Wait, type WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
 import { squawkWaitRequestSchema, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { SquawkToolHandlers, WaitRegistration } from '../../ci-wait/controller.ts';
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
+import { cliCommandAdvertised } from '../../core/cli-registry.ts';
 import { PrWaitRefusal } from '../../core/forge-pr-wait.ts';
-import { openWaitList, reportedDeadline, waitAnswerKind } from '../waits.ts';
+import { openWaitList, reportedDeadline, waitAnswerKind, waitKeepsSlot } from '../waits.ts';
 import type { ToolHost } from './squawk-tools.ts';
 import { registrationIdentity, replayRegistration } from './wait-registration.ts';
+
+/** The session may close while this timer runs, and take the commands it started with it. */
+function sessionReminder(wait: Wait): { reminder: string } | undefined {
+  if (!WAIT_KINDS.timer.is(wait) || waitKeepsSlot(wait)) return undefined;
+  const advice = cliCommandAdvertised('job') ? ' Start a command that must keep running with `hsq job start`, and wait on it with kind "process".' : '';
+  return { reminder: `This timer does not keep the session open. The session can close before the wake, and a command still running in it may stop.${advice}` };
+}
 
 function accepted(host: ToolHost, runId: string, wait: Wait, receipt: WaitRegistrationReceipt | undefined, operationId: string, replayed: boolean): WaitRegistration {
   if (waitPolicyForWait(wait).answerKind(wait) === undefined) throw new Error('invalid registration receipt');
@@ -15,7 +23,8 @@ function accepted(host: ToolHost, runId: string, wait: Wait, receipt: WaitRegist
   const current = [...run?.waits ?? [], ...run?.lastWaits ?? []].find(row => row.id === wait.id);
   return { answer: { ok: true, effect: replayed || receipt?.deduplicated ? 'unchanged' : 'applied', operation_id: operationId,
     deduplicated: receipt?.deduplicated ?? false, replayed, wait_phase: current?.phase ?? 'unavailable',
-    wait_id: wait.id, kind: waitAnswerKind(wait), ...(reportedDeadline(wait) !== undefined ? { deadline: reportedDeadline(wait) } : {}), open_waits: openWaitList(run?.waits ?? []) }, wait };
+    wait_id: wait.id, kind: waitAnswerKind(wait), ...(reportedDeadline(wait) !== undefined ? { deadline: reportedDeadline(wait) } : {}),
+    ...(sessionReminder(wait) ?? {}), open_waits: openWaitList(run?.waits ?? []) }, wait };
 }
 function refused(host: ToolHost, runId: string, request: SquawkWaitRequestInput, error: unknown): WaitRegistration {
   const fields = error && typeof error === 'object' ? error : {};

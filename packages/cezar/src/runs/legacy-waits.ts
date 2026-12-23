@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { ciWaitSchema } from '@open-mercato/cezar-contract/ci-wait';
 import { workerWaitSchema } from '@open-mercato/cezar-contract/delegation';
-import { LAST_WAITS_LIMIT, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
+import { LAST_WAITS_LIMIT, TIMER_MIN_SECONDS, TIMER_SESSION_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import type { CiWait, PrWaitEntry, RunRecord, StoredWorkerWaitEntry, Wait, WorkerWait } from '@open-mercato/cezar-contract';
 import { applyExit } from './run-exits.ts';
 
@@ -257,7 +257,7 @@ function readLegacyMonitoring(row: Record<string, unknown>, opened: Array<Wait |
   // Schema 3 read an unreadable deadline as none (`.catch(undefined)`): no wait.
   if (typeof wakeAt === 'string' && z.iso.datetime().safeParse(wakeAt).success) {
     const now = Date.now();
-    const seconds = Math.min(TIMER_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round((Date.parse(wakeAt) - now) / 1000)));
+    const seconds = Math.min(TIMER_SESSION_MAX_SECONDS, Math.max(TIMER_MIN_SECONDS, Math.round((Date.parse(wakeAt) - now) / 1000)));
     opened.push({
       id: legacyTimerId(row.id, wakeAt), kind: 'timer', source: 'agent', via: 'monitoring-line',
       registeredAt: new Date(now).toISOString(), deadline: wakeAt, phase: 'open', turnId: 'legacy', seconds,

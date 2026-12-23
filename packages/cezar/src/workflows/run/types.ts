@@ -1,6 +1,7 @@
 import type { Home } from '../../home/home.ts';
 import type { TrackedWork } from './tracked-work.ts';
 import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
+import type { WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import type { SquawkDoneAnswer, SquawkDoneRequest, SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { AskRequest } from '../../core/ask.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
@@ -64,6 +65,8 @@ export interface StartRunInput {
   /** Task access (hearsay-tools/cezarion#2784). Omitted = on; the record stores the explicit value. */
   allowWorkers?: boolean | undefined;
   allowMessaging?: boolean | undefined;
+  /** Timer wake-up limit. Omitted = the workflow's, the project's, or the shared budget. */
+  wakeLimit?: WakeLimit | undefined;
   /** Validated manual choices, applied once when the store builds a fresh row. */
   pluginOptions?: Record<string, boolean> | undefined;
   /** Attachments from the queued prompt stack (#472), re-encoded from disk by

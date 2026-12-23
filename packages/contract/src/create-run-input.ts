@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isAttachmentMediaType } from './attachments.ts';
 import { runnerSchema } from './runner.ts';
-import { completionControlsShape, taskAccessShape } from './task-options.ts';
+import { completionControlsShape, taskAccessShape, wakeLimitShape } from './task-options.ts';
 import { workflowStepDefSchema } from './workflows.ts';
 
 export const attachmentInputSchema = z.object({
@@ -45,7 +45,7 @@ export const createRunInputBaseSchema = z
     worktree: z.boolean().optional(),
     /** true → autonomous run: never parks at "waiting"; auto-continues until done. */
     autonomous: z.boolean().optional(),
-    ...completionControlsShape, ...taskAccessShape,
+    ...completionControlsShape, ...taskAccessShape, ...wakeLimitShape,
     /** Per-run system-prompt override. Wins over the config default; whitespace-only is absent. */
     systemPrompt: z
       .string()

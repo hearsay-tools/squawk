@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { runnerSchema, type Runner } from './runner.ts';
 import { configuredSpawnGrantSchema } from './spawn-grant.ts';
+import { wakeLimitShape } from './task-options.ts';
 
 /**
  * The WORKFLOWS family: the chain catalog, the save/parse routes, and the planner.
@@ -84,6 +85,8 @@ const workflowDelegationFields = {
   allowWorkers: z.boolean().optional(),
   /** Workflow default for new root tasks' `allowMessaging` switch; overrides project config. */
   allowMessaging: z.boolean().optional(),
+  /** Workflow default for new root tasks' `wakeLimit`; overrides project config. */
+  ...wakeLimitShape,
   /** Workflow root spawn grant tree (up to 3 delegation hops / 4 task layers); overrides project config. */
   spawnGrant: configuredSpawnGrantSchema.optional(),
 };
