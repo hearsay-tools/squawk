@@ -6,6 +6,7 @@ import { ChildProcess, execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os'; // test-home-read: import for the annotated sandbox and refusal probes
 import { join } from 'node:path';
+import { projectListEntrySchema } from '@open-mercato/cezar-contract/projects';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './config.ts';
@@ -32,6 +33,18 @@ it('fresh undefined probe fields clear stale passthrough project metadata on the
   expect(result.status).toBe('ok');
   for (const key of ['branch', 'forge', 'repoUrl', 'repoIdentity']) expect(Object.hasOwn(result, key)).toBe(false);
   expect(project.branch).toBe('old');
+});
+
+it('sends every field the cockpit reads and no key that Squawk does not know', () => {
+  const listed = {
+    id: 'shop', root: '/repo', name: 'Shop', addedAt: 'before', lastOpenedAt: 'after',
+    source: 'checkout' as const, maxParallel: 3, tags: ['storefront'],
+  };
+  const probe = { status: 'ok' as const, branch: 'main', forge: 'github', repoUrl: 'https://github.com/acme/shop', repoIdentity: 'github.com/acme/shop' };
+  // The contract is what the cockpit decodes, so a field it gains and this list lacks fails here.
+  expect(Object.keys({ ...listed, ...probe }).sort()).toEqual(Object.keys(projectListEntrySchema.shape).sort());
+  const saved = { ...listed, futureKey: 1, hooks: [{ token: 'secret' }], webhook: { url: 'https://bot.example' } as never };
+  expect(toProjectListEntry(saved, probe)).toEqual({ ...listed, ...probe });
 });
 
 /**
