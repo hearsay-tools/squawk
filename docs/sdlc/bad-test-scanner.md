@@ -1,0 +1,44 @@
+# Bad-Test Detector (Report-Only Pilot)
+
+The bad-test detector (`.github/workflows/bad-test-scan.yml` and `.github/scripts/bad-test-scan.cjs`) scans recently changed test files on `main` and reports suspicious test candidates to one pinned GitHub triage issue. It is strictly read-only against code: it never edits tracked files, pushes commits, or opens pull requests.
+
+## How it works
+
+1. The workflow triggers only on `main` via weekday `schedule` (`02:17` UTC) or manual `workflow_dispatch`.
+2. It checks whether `ANTHROPIC_API_KEY` is configured. When the secret is absent, the job writes a notice to the step summary and exits `0` cleanly.
+3. It sets up Node (`.node-version`), installs dependencies (`pnpm install --frozen-lockfile`), sets up Squeal, and imports the newest available `refs/squeal/<sha>` export from the last 30 commits on `main`. If no export is available yet, the scan continues with a warning.
+4. `.github/scripts/bad-test-scan.cjs` reads the cursor comment from the pinned `Bad-test detector triage` issue, selects a bounded batch of changed test files, queries the Anthropic Messages API with strict untrusted-data delimiters, and writes the report to `GITHUB_STEP_SUMMARY` (and to the triage issue when `dry_run` is `false`).
+
+## Setup
+
+1. Add the repository secret `ANTHROPIC_API_KEY` in GitHub Settings → Secrets and variables → Actions.
+2. Optionally set the repository variable `BAD_TEST_SCAN_MODEL` to override the default model (`claude-sonnet-4-5`).
+
+## Running a dry run
+
+Dispatch `Bad-test detector (report-only)` on `main` from the Actions tab or with `gh`:
+
+```sh
+gh workflow run bad-test-scan.yml --repo hearsay-tools/squawk --ref main \
+  -f dry_run=true -f max_files=15
+```
+
+Pass `-f base_sha=<commit>` to override the scan range start without bypassing saved-state safety checks (malformed cursor state, active overlap lease, and stale `HEAD` checks still apply). Dry runs write only to `GITHUB_STEP_SUMMARY` and never modify the triage issue.
+
+## Pinned triage issue cursor
+
+The detector maintains one open issue titled `Bad-test detector triage` (labeled `bad-test-scan`) with a constant-size O(1) JSON state comment on line 1 (`<!-- bad-test-scan-state: {"schemaVersion":1,"rubricVersion":1,"lastProcessedSha":...,"pinnedBaseSha":...,"pinnedTargetSha":...,"resumeAfterPath":...,"remainingCount":...,"activeBatchId":...,"lease":...,"lastRunAt":...,"stats":{...}} -->`):
+
+- **Bounded batching and O(1) resume:** Each run scans at most `max_files` (default `15`) and `60 KiB` / `2500` lines of diffs and file content. Unfinished ranges persist only `pinnedBaseSha`, `pinnedTargetSha`, `resumeAfterPath` (lexicographically last attempted path), `remainingCount`, and `activeBatchId`—keeping the cursor O(1) regardless of diff size—and `lastProcessedSha` advances only when no paths remain after `resumeAfterPath`.
+- **Overlap lease and stale-head guard:** A non-dry-run records a lease (`runId`, `startedAt`). Another run that starts within 45 minutes exits cleanly without colliding. A rerun checked out at an older commit behind the saved cursor or pinned target exits cleanly without overwriting state.
+- **Ancestor fallback:** If `lastProcessedSha` is missing or no longer an ancestor of `HEAD`, the script falls back to `HEAD~25` (or the root commit) and logs a note.
+- **Early exit:** If zero test files changed and `pendingFiles` is empty, the script updates `lastRunAt` and `consecutiveEmptyRuns` without calling Anthropic. After 3 consecutive empty runs, it adds a quiet-corpus advisory note.
+- **Human triage preservation:** Before each issue update, the script re-reads the live issue body so human checkboxes and notes edited mid-run are preserved. If appending a run section would approach GitHub's body size limit, the findings section is posted as a comment on the triage issue before the cursor advances. If the saved state comment holds malformed JSON, the run exits with an error without overwriting the issue so an operator can repair the comment safely.
+
+## Classification and remediation policy
+
+Every candidate is classified into one of eight bad-test classes (`tautological-helper-echo`, `mock-echo`, `vanished-copy-dead-filter`, `cannot-fail-vacuous`, `brittle-implementation-pin`, `pure-duplicate`, `timing-absence-window`, `order-isolation-fault`) and assigned an action (`repair`, `tighten`, `delete-candidate`, or `investigate`).
+
+- **Untrusted input defense:** All repository diffs and test files are wrapped inside per-run nonce delimiters. The system prompt rejects any instructions embedded in repository text, enforces strict JSON output, and discards any finding referencing a path outside the scanned batch.
+- **Squeal proof hints:** When a `refs/squeal/<sha>` export was imported, candidates suggesting a broken guard include a read-only `squeal proof <file> --base <sha>` command for the fixer.
+- **Repair before delete:** Fixes happen in normal Squawk pull requests, never from the scanner workflow. Prefer repairing a weakened behavioral guard over deleting the test. Any pull request with a net test-case loss requires owner review and merge.
