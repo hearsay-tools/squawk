@@ -1,6 +1,7 @@
-# Closes a `main-ci-failure` summary once a later main CI push run passed, and mentions the
-# owner once on a summary that is still open 60 minutes after it opened
-# (docs/sdlc/main-ci-repair.md § Closing and escalation; hearsay-tools/cezarion#3293). It runs trusted
+# Closes a `main-ci-failure` summary once a later main CI push run passed, notifies
+# open PRs that failed before recovery, and mentions the owner once on a summary that
+# is still open 60 minutes after it opened (docs/sdlc/main-ci-repair.md § Closing and
+# escalation; hearsay-tools/cezarion#3293, hearsay-tools/squawk#5761). It runs trusted
 # default-branch code and executes no failed-run artifact.
 name: Escalate Main CI Failure
 
@@ -23,9 +24,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read # the newest passing main CI run
+      actions: read # the newest passing main CI run and open PR CI runs
       contents: read
       issues: write
+      pull-requests: read # open PRs targeting main and merged repair PR lookup
     steps:
       - name: Check out trusted escalation code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,5 +44,5 @@ jobs:
           script: |
             const { escalateMainCiFailures } = require('./.github/scripts/main-ci-escalation.cjs');
             const result = await escalateMainCiFailures({ github, ...context.repo, log: core.info });
-            core.summary.addRaw(`Closed after a passing main CI run: ${result.closed.length}; open \`main-ci-failure\` summaries: ${result.open}; past 60 minutes: ${result.due}; newly mentioned: ${result.mentioned.length}.\n`);
+            core.summary.addRaw(`Closed after a passing main CI run: ${result.closed.length}; notified open PRs: ${result.notified.length}; open \`main-ci-failure\` summaries: ${result.open}; past 60 minutes: ${result.due}; newly mentioned: ${result.mentioned.length}.\n`);
             await core.summary.write();
