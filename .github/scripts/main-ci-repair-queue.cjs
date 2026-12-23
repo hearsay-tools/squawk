@@ -70,7 +70,7 @@ function parseRepairIssueRefs(body, owner, repo) {
   const text = String(body ?? '');
   const full = escapeRe(`${owner}/${repo}`);
   const pattern = new RegExp(
-    `(?:${full}#(\\d+)|https:\\/\\/github\\.com\\/${full}\\/issues\\/(\\d+)|(?<![\\w./-])#(\\d+))`,
+    `(?:(?<![\\w.-])${full}#(\\d+)|https:\\/\\/github\\.com\\/${full}\\/issues\\/(\\d+)|(?<![\\w./-])#(\\d+))`,
     'gi',
   );
   const refs = [];
@@ -323,14 +323,21 @@ function attachGhErrorDetails(error) {
   return error;
 }
 
+const DEFAULT_SUBPROCESS_TIMEOUT_MS = 30_000;
+const subprocessTimeout = (args) => {
+  const budget = Number(args?.request?.timeout);
+  return Number.isFinite(budget) && budget > 0 ? Math.min(DEFAULT_SUBPROCESS_TIMEOUT_MS, Math.max(1000, Math.ceil(budget))) : DEFAULT_SUBPROCESS_TIMEOUT_MS;
+};
+
 function createGhClient(exec = execFileSync) {
   return {
-    async graphql(query, variables) {
+    async graphql(query, variables, options = {}) {
       try {
         const stdout = exec('gh', ['api', 'graphql', '--input', '-'], {
           input: JSON.stringify({ query, variables }),
           encoding: 'utf8',
           maxBuffer: 16 * 1024 * 1024,
+          timeout: subprocessTimeout(options),
           stdio: ['pipe', 'pipe', 'pipe'],
         });
         const parsed = JSON.parse(stdout);
@@ -350,6 +357,7 @@ function createGhClient(exec = execFileSync) {
         const stdout = exec('gh', ['api', '-X', method, endpoint], {
           encoding: 'utf8',
           maxBuffer: 16 * 1024 * 1024,
+          timeout: subprocessTimeout(args),
           stdio: ['ignore', 'pipe', 'pipe'],
         });
         return { data: JSON.parse(stdout) };

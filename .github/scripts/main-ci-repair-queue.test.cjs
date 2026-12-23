@@ -97,7 +97,7 @@ function makeFixture({
 
 test('parseRepairIssueRefs extracts repo-qualified, URL, and bare issue refs without foreign repos', () => {
   const refs = parseRepairIssueRefs(
-    'Closes hearsay-tools/squawk#5900, Refs other/repo#123, https://github.com/hearsay-tools/squawk/issues/5901, and #5902.',
+    'Closes hearsay-tools/squawk#5900, Refs other-hearsay-tools/squawk#5999, other/repo#123, https://github.com/hearsay-tools/squawk/issues/5901, and #5902.',
     OWNER,
     REPO,
   );

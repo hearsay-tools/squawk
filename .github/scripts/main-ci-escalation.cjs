@@ -12,11 +12,12 @@ const GREEN_MARKER = '<!-- cez-main-ci-green:v1 -->';
 const RECOVERY_MARKER_PREFIX = '<!-- cez-main-ci-recovered:v1:';
 const RED_WINDOW_LEAD_MS = 6 * 60 * 60 * 1000;
 const RECENT_CLOSED_WINDOW_MS = 24 * 60 * 60 * 1000;
-const MAX_RECENT_CLOSED_SUMMARIES = 10;
+const MAX_RECENT_CLOSED_SUMMARIES = 20;
 const MAX_OPEN_PRS = 100;
 const MAX_INSPECTED_PRS = 50;
 const MAX_RECOVERY_COMMENTS = 20;
 const PR_CI_EVENTS = new Set(['pull_request', 'pull_request_target']);
+const BOT_COMMENT_LOGINS = new Set(['github-actions[bot]']);
 const NON_RETRYABLE_STATUSES = new Set([403, 404, 410, 422]);
 const AGGREGATE_GATE_JOBS = new Set(['Unit, build, E2E, and package', 'Review preflight']);
 const FAILED_JOB_CONCLUSIONS = new Set(['failure', 'timed_out']);
@@ -41,14 +42,28 @@ function recoveryMarkerFor(green) {
   return `${RECOVERY_MARKER_PREFIX}${key} -->`;
 }
 
-async function discoverRepairPr({ github, owner, repo, green }) {
+const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function referencesAnySummary(prBody, owner, repo, summaryNumbers) {
+  const text = String(prBody ?? '');
+  const full = escapeRe(`${owner}/${repo}`);
+  return summaryNumbers.some((num) => new RegExp(
+    `(?:(?<![\\w.-])${full}#${num}|https:\\/\\/github\\.com\\/${full}\\/issues\\/${num}|(?<![\\w./-])#${num})(?!\\d)`,
+    'i',
+  ).test(text));
+}
+
+async function discoverRepairPr({ github, owner, repo, green, summaryNumbers = [] }) {
   if (!SHA_RE.test(green?.head_sha ?? '')) return null;
   try {
     const { data } = await github.request('GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls', {
       owner, repo, commit_sha: green.head_sha, per_page: 10,
     });
     const merged = (Array.isArray(data) ? data : []).filter((p) => p?.merged_at && p.base?.ref === 'main');
-    return merged.find((p) => p.merge_commit_sha === green.head_sha) ?? merged[0] ?? null;
+    const candidate = merged.find((p) => p.merge_commit_sha === green.head_sha) ?? merged[0] ?? null;
+    if (!candidate) return null;
+    if (summaryNumbers.length > 0 && !referencesAnySummary(candidate.body, owner, repo, summaryNumbers)) return null;
+    return candidate;
   } catch {
     return null;
   }
@@ -56,7 +71,7 @@ async function discoverRepairPr({ github, owner, repo, green }) {
 
 async function latestPrCiRun({ github, owner, repo, headSha }) {
   const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs', {
-    owner, repo, workflow_id: 'ci.yml', head_sha: headSha, per_page: 20,
+    owner, repo, workflow_id: 'ci.yml', head_sha: headSha, event: 'pull_request', per_page: 20,
   });
   const matching = (data?.workflow_runs ?? []).filter((r) => PR_CI_EVENTS.has(r.event) && r.head_sha === headSha);
   return matching.reduce((latest, run) => (!latest || run.id > latest.id ? run : latest), null);
@@ -161,7 +176,7 @@ async function hasRecoveryMarker({ github, owner, repo, prNumber, marker }) {
   const comments = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', {
     owner, repo, issue_number: prNumber, per_page: 100,
   });
-  return comments.some((c) => String(c.body).includes(marker));
+  return comments.some((c) => BOT_COMMENT_LOGINS.has(c.user?.login) && String(c.body).includes(marker));
 }
 
 async function postRecoveryComment({ github, owner, repo, pr, green, prRun, marker, getRepairPr, log }) {
@@ -195,9 +210,10 @@ async function notifyRecoveredPullRequests({
   if (candidates.length === 0) return { notified: [], hasMore: false };
 
   const mainFamilies = await collectMainFailureFamilies({ github, owner, repo, summaries });
+  const summaryNumbers = summaries.map((s) => s.number).filter((n) => Number.isSafeInteger(n) && n > 0);
   let repairPrPromise = null;
   const getRepairPr = () => {
-    if (!repairPrPromise) repairPrPromise = discoverRepairPr({ github, owner, repo, green });
+    if (!repairPrPromise) repairPrPromise = discoverRepairPr({ github, owner, repo, green, summaryNumbers });
     return repairPrPromise;
   };
 
@@ -237,7 +253,7 @@ const protectedIssue = (issue) => (issue.labels ?? []).some((label) => (label.na
 
 async function recentUnmarkedClosedSummaries({ github, owner, repo, now }) {
   const { data } = await github.request('GET /repos/{owner}/{repo}/issues', {
-    owner, repo, labels: 'main-ci-failure', state: 'closed', sort: 'updated', direction: 'desc', per_page: MAX_RECENT_CLOSED_SUMMARIES, page: 1,
+    owner, repo, labels: 'main-ci-failure', state: 'closed', sort: 'created', direction: 'desc', per_page: MAX_RECENT_CLOSED_SUMMARIES, page: 1,
   });
   const recent = (Array.isArray(data) ? data : []).filter((issue) => {
     if (issue.pull_request || !summaryAttempt(issue) || protectedIssue(issue)) return false;
@@ -268,31 +284,36 @@ async function closeGreenSummaries({ github, owner, repo, issues, now, maxInspec
     const { id, attempt } = summaryAttempt(issue);
     return green.id > id || (green.id === id && green.run_attempt > attempt);
   });
-  if (pending.length === 0) return { closed: [], notified: [] };
+  if (pending.length === 0) return { closed: [], notified: [], pendingRecovery: [] };
+  const pendingRecovery = pending.map((i) => i.number);
+  try {
+    const { notified, hasMore } = await notifyRecoveredPullRequests({
+      github, owner, repo, green, summaries: pending, maxInspect, maxNotify, log,
+    });
+    if (hasMore) return { closed: [], notified, pendingRecovery };
 
-  const { notified, hasMore } = await notifyRecoveredPullRequests({
-    github, owner, repo, green, summaries: pending, maxInspect, maxNotify, log,
-  });
-  if (hasMore) return { closed: [], notified };
-
-  const closed = [];
-  for (const issue of pending) {
-    // A close that failed after its comment retries without a second comment.
-    const comments = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, per_page: 100 });
-    if (!comments.some((c) => String(c.body).includes(GREEN_MARKER))) {
-      const closingNote = issue.state === 'closed'
-        ? 'This summary was already closed; open red PRs have been notified.'
-        : 'This summary closes. Its linked reports stay open for their causes.';
-      const body = `Main CI passed after this attempt: [run ${green.id} attempt ${green.run_attempt}](${green.html_url}) at commit ${green.head_sha}. ${closingNote}\n\n${GREEN_MARKER}`;
-      await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, body });
+    const closed = [];
+    for (const issue of pending) {
+      // A close that failed after its comment retries without a second comment.
+      const comments = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, per_page: 100 });
+      if (!comments.some((c) => String(c.body).includes(GREEN_MARKER))) {
+        const closingNote = issue.state === 'closed'
+          ? 'This summary was already closed; open red PRs have been notified.'
+          : 'This summary closes. Its linked reports stay open for their causes.';
+        const body = `Main CI passed after this attempt: [run ${green.id} attempt ${green.run_attempt}](${green.html_url}) at commit ${green.head_sha}. ${closingNote}\n\n${GREEN_MARKER}`;
+        await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, body });
+      }
+      if (issue.state !== 'closed') {
+        await github.request('PATCH /repos/{owner}/{repo}/issues/{issue_number}', { owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
+        closed.push(issue.number);
+        log(`Closed ${owner}/${repo}#${issue.number}: main CI passed in run ${green.id}.`);
+      }
     }
-    if (issue.state !== 'closed') {
-      await github.request('PATCH /repos/{owner}/{repo}/issues/{issue_number}', { owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
-      closed.push(issue.number);
-      log(`Closed ${owner}/${repo}#${issue.number}: main CI passed in run ${green.id}.`);
-    }
+    return { closed, notified, pendingRecovery: [] };
+  } catch (error) {
+    error.pendingRecovery = pendingRecovery;
+    throw error;
   }
-  return { closed, notified };
 }
 
 async function escalateMainCiFailures({
@@ -305,22 +326,35 @@ async function escalateMainCiFailures({
   log = () => {},
 }) {
   const listed = await github.paginate('GET /repos/{owner}/{repo}/issues', { owner, repo, labels: 'main-ci-failure', state: 'open', per_page: 100 });
-  const { closed, notified } = await closeGreenSummaries({ github, owner, repo, issues: listed, now, maxInspect, maxNotify, log });
-  const issues = listed.filter((i) => !closed.includes(i.number));
-  const due = issues.filter((i) => !i.pull_request && now - Date.parse(i.created_at) >= AFTER_MS);
-  const result = { open: issues.length, due: due.length, closed, notified, mentioned: [] };
-  if (due.length === 0) return result;
-  // Read the owners before any write: with none, fail visibly and let the next run retry.
-  const admins = await repositoryAdmins({ github, owner, repo });
-  if (admins.length === 0) throw new Error('No repository admin to mention.');
-  for (const issue of due) {
-    const comments = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, per_page: 100 });
-    if (comments.some((c) => String(c.body).includes(MARKER))) continue;
-    const body = `${admins.map((a) => `@${a}`).join(' ')} This main CI failure summary has been open for 60 minutes. The repair automation may be stopped or waiting for a decision.\n\n${MARKER}`;
-    await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, body });
-    result.mentioned.push(issue.number);
-    log(`Mentioned the owner on ${owner}/${repo}#${issue.number}.`);
+  let closed = [];
+  let notified = [];
+  let pendingRecovery = [];
+  let recoveryError = null;
+  try {
+    ({ closed, notified, pendingRecovery = [] } = await closeGreenSummaries({
+      github, owner, repo, issues: listed, now, maxInspect, maxNotify, log,
+    }));
+  } catch (error) {
+    recoveryError = error;
+    pendingRecovery = Array.isArray(error?.pendingRecovery) ? error.pendingRecovery : [];
   }
+  const issues = listed.filter((i) => !closed.includes(i.number));
+  const due = issues.filter((i) => !i.pull_request && !pendingRecovery.includes(i.number) && now - Date.parse(i.created_at) >= AFTER_MS);
+  const result = { open: issues.length, due: due.length, closed, notified, mentioned: [] };
+  if (due.length > 0) {
+    // Read the owners before any write: with none, fail visibly and let the next run retry.
+    const admins = await repositoryAdmins({ github, owner, repo });
+    if (admins.length === 0) throw new Error('No repository admin to mention.');
+    for (const issue of due) {
+      const comments = await github.paginate('GET /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, per_page: 100 });
+      if (comments.some((c) => String(c.body).includes(MARKER))) continue;
+      const body = `${admins.map((a) => `@${a}`).join(' ')} This main CI failure summary has been open for 60 minutes. The repair automation may be stopped or waiting for a decision.\n\n${MARKER}`;
+      await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/comments', { owner, repo, issue_number: issue.number, body });
+      result.mentioned.push(issue.number);
+      log(`Mentioned the owner on ${owner}/${repo}#${issue.number}.`);
+    }
+  }
+  if (recoveryError) throw recoveryError;
   return result;
 }
 

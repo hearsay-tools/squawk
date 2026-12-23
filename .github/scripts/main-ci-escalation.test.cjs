@@ -76,7 +76,7 @@ function fake({
       }
       posted.push(args);
       const target = allTargets().find((i) => i.number === args.issue_number);
-      target.comments = [...(target.comments ?? []), { body: args.body }];
+      target.comments = [...(target.comments ?? []), { user: { login: 'github-actions[bot]' }, body: args.body }];
     },
   };
   return { github, posted, runReads, pullReads };
@@ -187,7 +187,7 @@ test('closing a green summary notifies eligible open red PRs once with repair li
     id, event, status: 'completed', conclusion, head_sha: sha, created_at: minutesAgo(createdMinutesAgo), html_url: `https://github.com/o/r/actions/runs/${id}`,
   });
   const pulls = [
-    pr(101, '1'.repeat(40)), // eligible red PR matching main failure family
+    pr(101, '1'.repeat(40), { comments: [{ user: { login: 'random-user' }, body: recoveryMarkerFor(green) }] }), // spoofed marker ignored
     pr(102, '2'.repeat(40)), // green PR -> skip
     pr(103, '3'.repeat(40), { draft: true }), // draft PR -> skip
     pr(104, '4'.repeat(40)), // failed AFTER green started -> skip
@@ -208,7 +208,7 @@ test('closing a green summary notifies eligible open red PRs once with repair li
     15: [{ name: 'Vitest shard 5/8', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
     17: [{ name: 'Check function complexity', conclusion: 'failure' }, { name: 'Unit, build, E2E, and package', conclusion: 'failure' }],
   };
-  const commitPulls = [{ number: 99, merged_at: minutesAgo(11), merge_commit_sha: greenSha, base: { ref: 'main' }, html_url: 'https://github.com/o/r/pull/99' }];
+  const commitPulls = [{ number: 99, merged_at: minutesAgo(11), merge_commit_sha: greenSha, base: { ref: 'main' }, body: 'Closes o/r#1', html_url: 'https://github.com/o/r/pull/99' }];
   const issues = [summary(1, 10)];
   const f = fake({ issues, green, pulls, prRuns, runJobs, commitPulls });
   const first = await run(f);
@@ -239,7 +239,7 @@ test('partial recovery notification failure retries idempotently without spammin
     ['e'.repeat(40)]: [{ id: 16, event: 'pull_request', status: 'completed', conclusion: 'failure', head_sha: 'e'.repeat(40), created_at: minutesAgo(25), html_url: 'https://github.com/o/r/actions/runs/16' }],
   };
   let failOnce = true;
-  const issues = [summary(1, 10)];
+  const issues = [summary(1, 10), summary(9, 30)]; // summary 9 stays red past 60 min
   const f = fake({
     issues, green, pulls, prRuns,
     failPrComment: (args) => {
@@ -249,6 +249,7 @@ test('partial recovery notification failure retries idempotently without spammin
   });
   await assert.rejects(run(f), /comment failed/);
   assert.equal(issues[0].state, undefined, 'summary stays open until transient notification error clears');
+  assert.ok(f.posted.some((p) => p.issue_number === 9 && p.body.includes(MARKER)), 'unrelated red summary still escalates');
   assert.equal(f.posted.filter((p) => p.issue_number === 201).length, 1);
   const retry = await run(f);
   assert.deepEqual(retry.closed, [1]);
@@ -266,7 +267,8 @@ test('recovery notifications enforce the bounded cap and fall back when no repai
     p.head.sha,
     [{ id: 10 + idx, event: 'pull_request', status: 'completed', conclusion: 'failure', head_sha: p.head.sha, created_at: minutesAgo(30), html_url: `https://github.com/o/r/actions/runs/${10 + idx}` }],
   ]));
-  const f = fake({ issues: [summary(1, 10)], green, pulls, prRuns, commitPulls: [] });
+  const unrelatedMerge = [{ number: 88, merged_at: minutesAgo(11), merge_commit_sha: green.head_sha, base: { ref: 'main' }, body: 'Unrelated feature', html_url: 'https://github.com/o/r/pull/88' }];
+  const f = fake({ issues: [summary(1, 10)], green, pulls, prRuns, commitPulls: unrelatedMerge });
   const batch1 = await run(f, { maxNotify: 2 });
   assert.deepEqual(batch1.notified, [301, 302]);
   assert.deepEqual(batch1.closed, [], 'summary stays open while eligible PRs remain beyond maxNotify');
