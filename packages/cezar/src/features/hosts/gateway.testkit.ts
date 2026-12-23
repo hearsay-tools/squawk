@@ -436,32 +436,6 @@ export function streamChunkedUpload(
   });
 }
 
-export async function waitForRunCondition(
-  url: string,
-  predicate: (run: RunView) => boolean,
-  timeoutMs = 20_000,
-): Promise<RunView> {
-  // bound: HSQ_DRY_RUN mock agent settles a turn well within 20 s even on a loaded CI runner.
-  const deadline = Date.now() + timeoutMs;
-  let last: RunView | undefined;
-  while (Date.now() < deadline) {
-    const remainingMs = deadline - Date.now();
-    if (remainingMs <= 0) break;
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(remainingMs) });
-      if (res.status !== 200) throw new Error(`Expected 200 from ${url}, got ${res.status}`);
-      last = (await res.json()) as RunView;
-      if (predicate(last)) return last;
-    } catch (error) {
-      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) break;
-      throw error;
-    }
-    const sleepMs = Math.min(100, deadline - Date.now());
-    if (sleepMs > 0) await new Promise((resolve) => setTimeout(resolve, sleepMs));
-  }
-  throw new Error(`Timed out waiting for run condition at ${url}; last state=${JSON.stringify(last)}`);
-}
-
 export function waitForSupervisorSignal(
   manager: HostSupervisorManager,
   predicate: (state: HostState) => boolean,

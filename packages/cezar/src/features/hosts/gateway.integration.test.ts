@@ -10,13 +10,16 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { hostsProjectsResponseSchema } from '@open-mercato/cezar-contract/hosts';
 import { projectPaths } from '../../project-paths.ts';
 import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
 import { cardKindsSealed, sealCardKinds } from '../../core/card-kind-registry.ts';
 import { registerBuiltInCardKinds } from '../../core/manual-card.ts';
 import { registerQuestionCardKind } from '../../core/question-card.ts';
-import { GatewayTestRig, TINY_PNG, waitForRunCondition, type RunView } from './gateway.testkit.ts';
+import { waitForRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
+import { isTerminalStatus } from '../../workflows/run/task-execution-ended.ts';
+import { GatewayTestRig, TINY_PNG, type RunView } from './gateway.testkit.ts';
 
 const EXPECTED_GATEWAY_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
@@ -30,9 +33,9 @@ if (!cardKindsSealed()) {
 }
 
 type QuestionCardView = { kind: string; phase: string; payload?: { questions?: Array<{ question: string }> } };
-const openQuestionCard = (run: RunView) =>
+const openQuestionCard = (run: object) =>
   // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
-  (run as RunView & { cards?: QuestionCardView[] }).cards?.find((card) => card.kind === 'question' && card.phase === 'open');
+  (run as { cards?: QuestionCardView[] }).cards?.find((card) => card.kind === 'question' && card.phase === 'open');
 
 describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () => {
   const rig = new GatewayTestRig();
@@ -87,6 +90,7 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
         localProject,
         remoteProject,
         remoteRepo,
+        remoteStore,
         localStartRun,
         localStore,
         mainRequestPaths,
@@ -154,10 +158,21 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       // 5. Wait for question, answer through gateway, wait for completion, and read diff.
       // The question is an open question card (hearsay-tools/squawk#5226); the plain message answers
       // it as the run's one open question (spec R4).
-      const waitingRun = await waitForRunCondition(
-        `${gwBase}/p/${remoteProject.id}/runs/${runId}`,
-        (run) => run.status === 'waiting' && (openQuestionCard(run)?.payload?.questions?.length ?? 0) > 0,
-      );
+      // Server B's store reports each state; the gateway then serves it.
+      const store = remoteStore();
+      const readRunThroughGateway = async (): Promise<RunView> => {
+        const res = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}`);
+        const text = await res.text();
+        expect(res.status, text).toBe(200);
+        return JSON.parse(text) as RunView;
+      };
+      await waitForRunWrite(store.lifecycle, () => {
+        const run = store.getRun(runId)!;
+        expect(isTerminalStatus(run.status) || (run.status === RUN_STATUS.waiting && openQuestionCard(run) !== undefined), run.status).toBe(true);
+      });
+      // bound: one read; the run holds this state until the test answers the card.
+      const waitingRun = await readRunThroughGateway();
+      expect(waitingRun).toMatchObject({ id: runId, status: RUN_STATUS.waiting });
       expect(openQuestionCard(waitingRun)?.payload?.questions?.[0]?.question).toContain('Which test library?');
 
       const answerRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/messages`, {
@@ -168,10 +183,14 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       expect(answerRes.status).toBe(200);
       expect(await answerRes.json()).toEqual({ delivered: true });
 
-      const finishedRun = await waitForRunCondition(
-        `${gwBase}/p/${remoteProject.id}/runs/${runId}`,
-        (run) => run.status === 'review' || run.status === 'done',
-      );
+      await waitForRunWrite(store.lifecycle, () => {
+        const { status } = store.getRun(runId)!;
+        expect(isTerminalStatus(status), status).toBe(true);
+      });
+      // bound: one read; a terminal status is final.
+      const finishedRun = await readRunThroughGateway();
+      expect(finishedRun.id).toBe(runId);
+      expect([RUN_STATUS.review, RUN_STATUS.done]).toContain(finishedRun.status);
       expect(finishedRun.worktreePath).toBeTruthy();
 
       const diffRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/diff`);
