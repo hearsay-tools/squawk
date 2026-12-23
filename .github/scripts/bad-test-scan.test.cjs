@@ -900,7 +900,10 @@ test('resume_after override is strictly dry-run-only and paginates multi-batch d
   assert.deepEqual(batch1.remainingFiles, ['c.test.ts']);
   assert.equal(batch1.lastAttemptedPath, 'b.test.ts');
   const report1 = renderReport(batch1);
-  assert.match(report1, /- \*\*Next `resume_after`:\*\* `b\.test\.ts`/);
+  assert.ok(
+    report1.includes(`- **Next \`resume_after\`:** \`b.test.ts\` (pin range: \`base_sha=${SHA_A}\`, \`target_sha=${SHA_B}\`)`),
+    report1,
+  );
 
   const batch2 = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,

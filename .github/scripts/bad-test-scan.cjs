@@ -608,6 +608,16 @@ function renderScannedFilesList(scannedEntries) {
   return lines;
 }
 
+function formatNextResumeAfterLine(result) {
+  if (!result.dryRun || !Array.isArray(result.remainingFiles) || result.remainingFiles.length === 0 || !result.lastAttemptedPath) {
+    return null;
+  }
+  const pinRange = result.rangeStart && result.targetSha
+    ? ` (pin range: \`base_sha=${sanitizeCell(result.rangeStart)}\`, \`target_sha=${sanitizeCell(result.targetSha)}\`)`
+    : '';
+  return `- **Next \`resume_after\`:** \`${sanitizeCell(result.lastAttemptedPath)}\`${pinRange}`;
+}
+
 /** Render a concise Markdown summary for GITHUB_STEP_SUMMARY and stdout. */
 function renderReport(result) {
   const lines = ['## Bad-test detector (report-only)', ''];
@@ -620,9 +630,8 @@ function renderReport(result) {
   if (Array.isArray(result.scannedFiles)) {
     lines.push(`- **Batch:** ${result.scannedFiles.length} file(s) scanned, ${(result.remainingFiles ?? []).length} remaining`);
   }
-  if (result.dryRun && Array.isArray(result.remainingFiles) && result.remainingFiles.length > 0 && result.lastAttemptedPath) {
-    lines.push(`- **Next \`resume_after\`:** \`${sanitizeCell(result.lastAttemptedPath)}\``);
-  }
+  const nextResumeLine = formatNextResumeAfterLine(result);
+  if (nextResumeLine) lines.push(nextResumeLine);
   const callStats = formatAnthropicCallStats(result);
   if (callStats) lines.push(`- **Anthropic call:** ${callStats}`);
   lines.push(
