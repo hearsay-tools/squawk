@@ -315,10 +315,11 @@ the existing open card (`card_id` and barrier `wait_id`) instead of creating a d
 When a live runner reconnects only its MCP server (`createCiMcpServer` -> `GET /api/v1/tools`),
 Squawk reads open human waits and open blocking `question` cards live via `openHumanWaitsNotice`
 (`packages/cezar/src/workflows/run/launch-context.ts`) and appends them to the MCP `initialize`
-instructions with their card/wait IDs and question headers. When a session relaunches or resumes
-(`launchOpening`), Squawk reads the same notice at delivery time and appends it to that opening
-message (not to the persistent session system prompt, so answered questions never stay stale in
-later turns).
+instructions as a point-in-time snapshot with their card/wait IDs, question headers, and
+guidance to follow any newer answer delivered in the conversation. When a session relaunches or
+resumes (`launchOpening`), Squawk reads the same point-in-time notice at delivery time and
+appends it to that opening message (not to the persistent session system prompt, so answered
+questions never stay stale in later turns).
 
 ### Reply-format readers
 

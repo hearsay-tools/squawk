@@ -184,7 +184,7 @@ export function openHumanWaitsNotice(run: Pick<RunRecord, 'cards' | 'waits'> | u
     lines.push(`- wait ${wait.id}${headers.length ? `: ${headers.join(', ')}` : ''}`);
   }
   if (!lines.length) return undefined;
-  return `Open human waits/asks still active on this task (survived reconnect/resume; do not re-post duplicate question cards):\n${lines.join('\n')}\nWait for the user's answer, or withdraw a question card with squawk_action clear or squawk_cancel_wait if it is no longer needed.`;
+  return `Open human waits/asks at reconnect/resume time (point-in-time snapshot; follow any newer answer or status in this conversation, and do not re-post duplicate question cards):\n${lines.join('\n')}\nIf still unanswered, wait for the user's answer, or withdraw a question card with squawk_action clear or squawk_cancel_wait if it is no longer needed.`;
 }
 
 /** The registered launch parts for one launch: their env, system-prompt parts, cross-session

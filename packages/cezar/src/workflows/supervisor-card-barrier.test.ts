@@ -472,6 +472,8 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
       expect(reconnected.instructions).toContain(first.card_id);
       expect(reconnected.instructions).toContain(first.wait_id);
       expect(reconnected.instructions).toContain('Rollout');
+      expect(reconnected.instructions).toContain('point-in-time snapshot');
+      expect(reconnected.instructions).toContain('follow any newer answer');
       expect(reconnected.instructions).toContain('do not re-post duplicate question cards');
       liveSession.revoke();
     } finally {
@@ -493,6 +495,8 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(resumedSpec?.userPrompt).toContain(first.card_id);
     expect(resumedSpec?.userPrompt).toContain(first.wait_id);
     expect(resumedSpec?.userPrompt).toContain('Rollout');
+    expect(resumedSpec?.userPrompt).toContain('point-in-time snapshot');
+    expect(resumedSpec?.userPrompt).toContain('follow any newer answer');
     expect(resumedSpec?.userPrompt).toContain('do not re-post duplicate question cards');
 
     // Repeating the same ask after MCP reconnect adopts the existing card instead of duplicating it
