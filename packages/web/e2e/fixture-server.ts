@@ -189,7 +189,7 @@ const ownedFixtures = new WeakMap<ChildProcess, OwnedFixture>()
  * four concurrent boots at load ~80 on the 24-core host (`.ai/qa/986/trace-4.log`, 2026-10-15).
  * Four-lane run `1791923143645-2565641` (load ~30) failed four specs at 14.7–14.8 s with the
  * child alive and stdout empty; Squeal's slow tier in the main checkout (revision 79) failed
- * two more specs the same way. The banner is written synchronously to the
+ * task-github-items and task-handoff the same way. The banner is written synchronously to the
  * pipe as one burst, so empty stdout means the child had not reached it — not lost output.
  * Reproduction: an env-gated 20 s delay before the banner in the built dist, red at 14.8 s
  * before this change, green after. 45 s stays inside the default 60 s hook timeout with room
