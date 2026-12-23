@@ -114,6 +114,7 @@ can break it; from 1.0, only a major release can. An **unstable** entry can chan
 | --- | --- |
 | `@hearsay-tools/squawk/plugin` | Stable |
 | `@hearsay-tools/squawk/plugin/feature` | Stable |
+| `@hearsay-tools/squawk/plugin/cli` | Stable |
 | `@hearsay-tools/squawk/plugin/test` | Stable |
 | `@hearsay-tools/squawk/cockpit-kit` | Stable |
 | `@hearsay-tools/squawk/cockpit-kit/test` | Stable |
@@ -166,7 +167,7 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
 A server plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
-`/feature`, `/contract/<module>`, `/contract` (types only), `/runtime`, `/model-settings`,
+`/feature`, `/cli`, `/contract/<module>`, `/contract` (types only), `/runtime`, `/model-settings`,
 `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to
 its own running copy, so a plugin needs no installed copy of Squawk. Any other `@hearsay-tools/squawk` import
 fails. `packages/cezar/src/plugin/__fixtures__/external-runner/` is a complete runner plugin in
@@ -360,8 +361,43 @@ Without this setting, Node and Vitest can load two different copies of `react-ro
 under test finds no router.
 
 Use only the names that the entry's declarations contain. At run time,
-`@hearsay-tools/squawk/cockpit-kit/test` also exports `createCockpitTestClient`, `hasUnsentInput` and
-`trackTyping`. They have no declaration and are not part of the stable entry.
+`@hearsay-tools/squawk/cockpit-kit/test` also exports `createCockpitTestClient`. It has no declaration
+and is not part of the stable entry.
+
+##### The server test host
+
+Call `createProject()` once, then seed what the test needs. `close()` stops the hooks and removes every
+temporary folder. The host has no run engine: it saves tasks and runs no agent.
+
+| To test | Use |
+| --- | --- |
+| A task, its status and title | `seedRun({ title, task, status, options, workerOf })`, `setRunStatus`, `updateRunTitle` |
+| A new-task option | `newTaskOptions`, `checkNewTaskOptions`, `taskOptions` |
+| A question that waits for the user | `askQuestion(runId, { questions, context })`. It returns `{ id, answer(text) }` |
+| Transcript lines | `appendRunEvent`, `runEvents` (as saved), `publicTranscript` (as the cockpit shows them) |
+| Keys that the plugin saves on a project | `setProjectKeys`, `projectKeys` |
+| The items of a task | `taskTabs`, `taskBadges`, `taskRowLabels`, `taskActions`, `runTaskAction` |
+| Launch parts | `launchPrompt(runId)`. Pass `{ cockpit: false }` for a launch without a cockpit |
+| A command | `runCommand(['notes', 'list'], { runId, env })`. It returns `{ exitCode, stdout, stderr }` |
+| Routes and live topics | `request(path, init)`, `subscribeLiveTopic(topic)` |
+| Artifacts | `publishArtifact` and the helpers that damage one |
+| What the plugin registers | `navigation`, `capabilities`, `screens`, `components` |
+
+The host refuses what the product refuses: an option that the plugin does not register, a worker of a
+worker, or a question after the limit of open questions. A refused call saves nothing.
+
+`runCommand` starts a loopback listener for the host and runs the command in the test process. The
+command must read the environment it gets as an argument, not `process.env`. With `runId`, the command
+runs as an agent of that task does.
+
+##### The browser test kit
+
+- `renderWithCockpitKit(ui, options)` renders a screen or a component. `onPluginApi` answers its requests.
+- `seedCockpitTestState(client, state)` puts cockpit state in a query client that the test made.
+- `SettingsDraftScope` gives a settings component the scope and the save bar of the settings page.
+- `trackTyping()` records what the user types, as the cockpit does. `hasUnsentInput()` then tells if a
+  reload would lose input. Use both to test `useUnsentDraft`.
+- `cssRules(css)` lists the rules of a stylesheet.
 
 ### Outside runners
 
@@ -600,6 +636,75 @@ Hono, Zod or the private contract package directly.
 
 The contract entry is unstable. In roadmap step 6, each feature's own schemas leave the entry
 when its cockpit view moves. See [ADR 0081](adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md).
+
+### Saved project keys
+
+`projectPluginData(project, keys)` from `/plugin/feature` reads and changes your plugin's own keys of a
+saved project. Name every key that belongs together, also an old key that a write replaces.
+
+```js
+const data = projectPluginData(project, ['notes', 'oldNotes']);
+const { notes } = await data.read();
+await data.update(saved => ({ notes: [...(saved.notes ?? []), 'new'] })); // Deletes `oldNotes`.
+```
+
+`update` takes a synchronous function and writes the file once, under the lock of the config. The function
+returns the full new set: a named key that is absent is deleted, and `undefined` writes nothing. A key of
+Squawk's own project schema throws. No Squawk route sends these values to a browser, so a value can hold a
+token. Your own routes decide what they send.
+
+### Tasks
+
+These helpers are in `/plugin/feature`:
+
+- `setTaskOption(store, runId, option, value)` turns one of your new-task options on or off after the
+  start, for a running or a finished task. `option` is the definition that you passed to
+  `registerCockpitNewTaskOption`. The answer has `ok: false` and a `reason` when the server does not have
+  the task, or when the task already holds 32 options.
+- `openTaskQuestion(store, runId)` gives the question that a task waits on, or `undefined`. Call it when
+  you decide to send the question: an answer can close it later.
+- `taskStatus(run, url, question?)` gives the task as `hsq task status` prints it, for data that leaves the
+  cockpit.
+- `componentAssets(import.meta.url)` gives the `entryPath` and `stylePath` of your components for
+  `registerCockpitComponent`. A built plugin has `components.mjs`, and `components.css` when it has styles,
+  beside its entry.
+
+`squawkCommand()` from `/plugin` gives the POSIX shell command that starts the running Squawk, with each
+part quoted. Use it in text for an agent, which can have no `hsq` on its `PATH`.
+
+## Commands that call the cockpit
+
+`@hearsay-tools/squawk/plugin/cli` gives a plugin command the address, errors and exit codes of `hsq task`.
+It loads no HTTP server and no run store.
+
+```js
+import { EXIT, refuse, request, resolveCockpit, TaskCliError } from '@hearsay-tools/squawk/plugin/cli';
+
+export async function run(argv, env) {
+  try {
+    const cockpit = await resolveCockpit(env, { repo: '.' }, undefined, 'no cockpit serves this folder');
+    const result = await request(cockpit, '/notes');
+    if (result.status !== 200) refuse(result);
+    console.log(JSON.stringify(result.data));
+    return EXIT.ok;
+  } catch (error) {
+    if (!(error instanceof TaskCliError)) throw error;
+    console.log(JSON.stringify(error.body));
+    return error.exitCode;
+  }
+}
+```
+
+- `resolveCockpit(env, { url, repo }, discover, message)` uses `HSQ_COCKPIT_URL` and `HSQ_PROJECT_ID`, then
+  `url`, then the cockpit that serves the folder `repo`. `message` is the error when it has no address to
+  look for.
+- For a command that a task must not run, call `resolveSessionCockpit(env)` when `HSQ_TASK_ID` is set or
+  `hasTaskSessionCredential(env)` is true. The session address knows that a task calls, and the cockpit
+  refuses each route that a task cannot use.
+- `request(cockpit, path, { method, body })` calls a route of the project. `refuse(result)` and
+  `invalidResponse(what)` throw a `TaskCliError` with a `body` to print and an `exitCode`.
+- `resolveTaskId(cockpit, address, operation)` turns a Squawk code into a task ID. `workerParent(run)`
+  gives the task that started a worker.
 
 ## Read published artifacts
 
