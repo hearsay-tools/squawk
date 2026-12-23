@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SquawkPlugin } from './api.ts';
+import { EXIT, refuse, request, resolveCockpit, resolveTaskId, workerParent } from './cli-kit.ts';
 import { createPluginTestHost, type PluginTestHost } from './test-kit.ts';
 
 type Run = (argv: string[], env: NodeJS.ProcessEnv) => Promise<number>;
@@ -42,6 +43,32 @@ describe('plugin test host command run', () => {
     // The cockpit app writes where it wrote before the run.
     expect(log.mock.calls).toEqual([['route output']]);
     log.mockRestore();
+  });
+
+  it("reads core's task routes with the command kit, for a task and for a worker", async () => {
+    const kit = await host(command(async ([address = ''], env) => {
+      const cockpit = await resolveCockpit(env, {}, undefined, 'name a cockpit');
+      const result = await request(cockpit, `/runs/${await resolveTaskId(cockpit, address, 'steer')}`);
+      if (result.status !== 200) refuse(result);
+      const run = result.data as Parameters<typeof workerParent>[0] & { id: string; finishBlocked: string | null };
+      const parent = workerParent(run);
+      if (parent) console.error(`use the task ${parent}`);
+      else console.log(run.id, run.finishBlocked);
+      return parent ? EXIT.refused : EXIT.ok;
+    }));
+    const { id } = await kit.createProject();
+    const task = await kit.seedRun({ title: 'Task' });
+    const worker = await kit.seedRun({ title: 'Worker', workerOf: task.id });
+    const rows = await (await kit.request(`/api/v1/p/${id}/runs`)).json() as Array<{ id: string; title: string; squawkCode: string }>;
+    expect(new Map(rows.map(row => [row.id, row.title]))).toEqual(new Map([[task.id, 'Task'], [worker.id, 'Worker']]));
+
+    const code = rows.find(row => row.id === task.id)!.squawkCode;
+    for (const address of [task.id, code]) {
+      expect(await kit.runCommand(['notes', address])).toEqual({ exitCode: EXIT.ok, stdout: `${task.id} null\n`, stderr: '' });
+    }
+    expect(await kit.runCommand(['notes', worker.id])).toEqual({ exitCode: EXIT.refused, stdout: '', stderr: `use the task ${task.id}\n` });
+    await expect(kit.seedRun({ workerOf: worker.id })).rejects.toThrow('is a worker');
+    await expect(kit.seedRun({ workerOf: 'none' })).rejects.toThrow('Unknown task none');
   });
 
   it("gives the command this host's address and home, never those of the session the test runs in", async () => {

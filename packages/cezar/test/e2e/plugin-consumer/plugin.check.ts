@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPluginTestHost } from '@hearsay-tools/squawk/plugin/test';
+import kitPlugin from './kit.ts';
 import plugin from './plugin.ts';
 
 const entry = (name: string) => import.meta.resolve(`@hearsay-tools/squawk/${name}`);
@@ -42,6 +43,39 @@ test('the server kit seeds a task and its project', async () => {
 
     await host.setProjectKeys({ textFiles: { folder: 'notes' } });
     assert.deepEqual((await host.projectKeys()).textFiles, { folder: 'notes' });
+  } finally {
+    await host.close();
+  }
+});
+
+test('setTaskOption changes a staged option in the server kit', async () => {
+  const host = await createPluginTestHost(kitPlugin);
+  try {
+    const project = await host.createProject();
+    const run = await host.seedRun();
+    const response = await host.request(`/api/v1/p/${project.id}/kit/${run.id}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: true }),
+    });
+    assert.equal(response.status, 200, await response.text());
+    assert.deepEqual(host.taskOptions(run.id), { 'kit-hooks': true });
+  } finally {
+    await host.close();
+  }
+});
+
+test('a command of the command kit reads a task of the server kit, and refuses a worker', async () => {
+  const host = await createPluginTestHost(kitPlugin);
+  try {
+    await host.createProject();
+    const task = await host.seedRun();
+    const worker = await host.seedRun({ workerOf: task.id });
+    const shown = await host.runCommand(['kit', 'on', task.id]);
+    assert.deepEqual([shown.exitCode, shown.stderr], [0, '']);
+    assert.equal((JSON.parse(shown.stdout) as { on: boolean }).on, true);
+    const refused = await host.runCommand(['kit', 'on', worker.id]);
+    assert.notEqual(refused.exitCode, 0);
+    assert.deepEqual(JSON.parse(refused.stdout), { code: 'worker', error: `use the task ${task.id}` });
+    assert.deepEqual(host.taskOptions(worker.id), {});
   } finally {
     await host.close();
   }

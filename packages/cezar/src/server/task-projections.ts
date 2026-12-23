@@ -9,7 +9,7 @@ import {
 } from '../core/cockpit-places/index.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import { resumeCommand } from '../core/runner-cli.ts';
-import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
+import { resolveRunnerId, runnerDefinition, runnersSealed } from '../core/runner-registry.ts';
 import type { RunLookup } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { projectWaitDisplay } from '../workflows/run/wait-display.ts';
@@ -82,14 +82,16 @@ export function withCardUis(
 export function withUsage(run: RunRecord, finishBlocked?: string | null, store?: RunLookup): ApiRun {
   const usage = currentUsage(run.id);
   const { sessionId, backend } = latestSession(run);
-  const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
+  // An unsealed runner registry has no opinion, as in `savedRunnerId`.
+  const runner = runnersSealed() ? resolveRunnerId(backend) : undefined;
+  const command = runner && sessionId ? resumeCommand(runner, sessionId) : null;
   const cardUis = projectCardUis(run);
   const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
   return {
     ...run,
     ...(usage ? { usage } : {}),
     ...(command ? { cliResumeCommand: command } : {}),
-    ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
+    ...(runner && runnerDefinition(runner).cli.interactive === false ? { cliHandoff: false as const } : {}),
     ...(finishBlocked !== undefined ? { finishBlocked } : {}),
     ...(cardUis ? { cardUis } : {}),
     ...(waitDisplay ? { waitDisplay } : {}),

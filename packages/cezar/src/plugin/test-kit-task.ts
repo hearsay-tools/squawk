@@ -2,11 +2,18 @@
 import { randomUUID } from 'node:crypto';
 import { askRequestSchema, type AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
 import type { Home } from '../home/home.ts';
+import type { CreateRunInput } from '../runs/ports.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
+import { DEFAULT_GRANTS } from '../runs/task-rights.ts';
 import { newCardBarrier, openCardBarrierWait, settleSubmittedBlockingCard, type CardBarrierResolvePayload } from '../workflows/run/card-barrier.ts';
 import { askCardKey, buildQuestionCard, closeQuestionCard } from '../workflows/run/question-cards.ts';
 import type { WaitEngine } from '../workflows/run/wait-engine.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
+
+/** The project of a test host is no git repository, and no request created its workers. */
+const NO_COMMIT = '0'.repeat(40);
+const NO_REQUEST_HASH = '0'.repeat(64);
 
 export interface AskQuestionInput {
   /** One to four questions, each with a header of at most 12 characters. */
@@ -62,6 +69,18 @@ export function openQuestion(store: RunStore, run: RunRecord, input: AskQuestion
       store.persistence.flush();
     },
   };
+}
+
+/** Creates a worker of `parent` in the project folder `path`, as a task's own spawn does. */
+export function createWorker(store: RunStore, seed: CreateRunInput, parent: RunRecord, path: string): RunRecord {
+  if (parent.delegation?.role === 'worker') throw new Error(`Task ${parent.id} is a worker; seed a worker of the task that started it.`);
+  if (!parent.delegation) store.updateRun(parent.id, { delegation: { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] } });
+  return store.createOwnedRun(seed, parent.id, randomUUID(), {
+    role: 'worker',
+    permissions: [...DEFAULT_GRANTS.worker.operate],
+    parentRunId: parent.id,
+    workspace: { kind: 'shared', ownerRunId: randomUUID(), resourceId: randomUUID(), path, hostRunId: parent.id, baselineSha: NO_COMMIT },
+  }, NO_REQUEST_HASH, spawnCapacityRefusal);
 }
 
 /** The project's registry entry as a plugin reads it, with the keys plugins saved on it. */

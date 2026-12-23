@@ -11,9 +11,14 @@
  * does not run. Only `runCommand` opens a loopback listener, for the time of the command.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
  * plugin. The kit itself evaluates navigation, task tabs, badges, row labels, task actions, new-task
- * options, transcript events, launch parts, screens and components from the staged definitions. Everything reads `process.env`, as the product does. A host serves one project.
- * The host has no run engine and no runners, so core's own task routes that need them, such as
- * `/runs`, fail in `request()`. Read a task with the kit instead.
+ * options, transcript events, launch parts, screens and components from the staged definitions.
+ * `setTaskOption` accepts the staged options. Everything reads `process.env`, as the product does. A
+ * host serves one project.
+ *
+ * Core's routes that read saved tasks answer too: `/runs`, `/runs/:id`, `/runs/:id/resolve`,
+ * `/runs/:id/history` and `/run-summaries`. A task has no `cliResumeCommand` and no `cliHandoff`,
+ * because the host has no runners. It has no run engine either, so core's routes that need one, such
+ * as `/runs/:id/result`, `/runs/:id/finish` and `/runs/:id/cancel`, answer 500, and no task starts.
  *
  * The kit refuses a plugin that takes a name core registers, as the product does. It does not
  * compare the plugin with other plugins, bundled ones included. It does not apply the
@@ -57,6 +62,7 @@ import { listenOnLoopback } from '../core/session-transport.ts';
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
 import { RunStore, type RunEvent, type RunRecord } from '../runs/store.ts';
+import { acceptTaskOptions } from '../runs/task-options.ts';
 import { resolveCapabilities } from '../server/capabilities.ts';
 import { serverAppLifecycle } from '../server/plugin-server-hooks.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
@@ -68,7 +74,7 @@ import { registerProject } from '../workspace/projects.ts';
 import { validatePluginSetup, type SquawkPlugin } from './api.ts';
 import type { CockpitTaskAction, CockpitTaskTabGroup } from './index.ts';
 import { commandEnv, runCapturedCommand, runnableCommand, type PluginTestCommandResult } from './test-kit-command.ts';
-import { openQuestion, readProjectKeys, writeProjectKeys, type AskQuestionInput, type PluginTestQuestion } from './test-kit-task.ts';
+import { createWorker, openQuestion, readProjectKeys, writeProjectKeys, type AskQuestionInput, type PluginTestQuestion } from './test-kit-task.ts';
 
 /** A navigation item as the cockpit receives it. */
 export type CockpitNavigationItem = Omit<CockpitNavigationDefinition, 'enabled'>;
@@ -107,6 +113,8 @@ export interface SeedRunInput {
   readonly status?: PluginTestRunStatus | undefined;
   /** The plugin's new-task options of the task. As in the product, an option the plugin does not register is refused. */
   readonly options?: Readonly<Record<string, boolean>> | undefined;
+  /** Seeds a worker of this task, which must not be a worker itself. The worker shares the project folder. */
+  readonly workerOf?: string | undefined;
 }
 
 /** One request to a task action. The `action` of a listed `request` item is one. */
@@ -255,12 +263,12 @@ function registerCore(): void {
 /** An address for a launch part to read. Port 0 never answers, so nothing reaches a real cockpit. */
 const UNSERVED_ORIGIN = 'http://127.0.0.1:0';
 
-/** The run engine is out of scope: a hook or route that starts a run gets a clear error. */
+/** The run engine is out of scope: a hook or route that starts a run gets a clear error. Nothing blocks a finish, so core's task reads answer. */
 function noRunEngine(): ProjectRunManager {
   const refuse = (name: string) => () => {
     throw new Error(`The plugin test host has no run engine: manager.${name}() is not available.`);
   };
-  return { startRun: refuse('startRun'), cockpitAddress: refuse('cockpitAddress') } as unknown as ProjectRunManager;
+  return { finishBlockedReason: () => undefined, startRun: refuse('startRun'), cockpitAddress: refuse('cockpitAddress') } as unknown as ProjectRunManager;
 }
 
 /** A payload's wire text, taken when it arrives, as the product's publisher guard copies it. */
@@ -401,15 +409,17 @@ class TestHost implements PluginTestHost {
       transcriptEvents: this.#staged.cockpitTranscriptEvents,
       newTaskOptions: this.#staged.cockpitNewTaskOptions,
     });
+    acceptTaskOptions(store, this.#staged.cockpitNewTaskOptions);
     this.#project = { id, root, dataDir, store };
     this.#serve();
     return { id, root, dataDir };
   }
 
   async seedRun(input: SeedRunInput = {}): Promise<PluginTestRun> {
-    const { store } = this.#openProject();
+    const { store, root } = this.#openProject();
     const task = input.task ?? 'Plugin test task';
-    const run = store.createRun({ title: input.title ?? task, workflow: 'quick-task', task, steps: [], ...(input.options ? { pluginOptions: { ...input.options } } : {}) });
+    const seed = { title: input.title ?? task, workflow: 'quick-task', task, steps: [], ...(input.options ? { pluginOptions: { ...input.options } } : {}) };
+    const run = input.workerOf === undefined ? store.createRun(seed) : createWorker(store, seed, this.#record(input.workerOf), root);
     store.persistence.flush();
     return input.status === undefined ? this.#summary(run) : this.setRunStatus(run.id, input.status);
   }

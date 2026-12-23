@@ -14,6 +14,7 @@ import { registerLaunchPart, sealLaunchParts, type LaunchPartContext } from '../
 import { sealRunLifecycleListeners } from '../runs/lifecycle-registry.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { SquawkPlugin } from './api.ts';
+import { createProjectRoutes, setTaskOption } from './feature.ts';
 import { createPluginTestHost, type PluginTestHost } from './test-kit.ts';
 
 /** A plugin's definition for each place the kit evaluates. `name` tells its output from another plugin's. */
@@ -117,6 +118,42 @@ describe('plugin test host seeded options', () => {
     expect(await kit.checkNewTaskOptions({ 'own-option': true })).toBe('no address saved');
     expect(await kit.checkNewTaskOptions({ 'own-option': false })).toBeUndefined();
     expect(await kit.checkNewTaskOptions({ 'other-option': false })).toBe('Unknown task option: other-option');
+  });
+});
+
+describe('plugin test host setTaskOption', () => {
+  /** Turns `option` on for the task in the path, as a plugin's own route does. */
+  const turnsOn = (option: CockpitNewTaskOptionDefinition): SquawkPlugin => api => {
+    api.registerCockpitNewTaskOption(own.option);
+    api.registerHttpRoute({
+      kind: 'bundle', id: 'turn-on', scope: 'project',
+      createRoutes: () => createProjectRoutes().post('/turn-on/:id', c => {
+        try {
+          return c.json(setTaskOption(c.get('project').store, c.req.param('id'), option, true).ok);
+        } catch (error) {
+          return c.json((error as Error).message, 409);
+        }
+      }),
+    });
+  };
+  const turnOn = async (kit: PluginTestHost, runId: string) =>
+    (await kit.request(`/api/v1/p/default/turn-on/${runId}`, { method: 'POST' })).json();
+
+  it("changes the staged plugin's option on a task that already exists", async () => {
+    const kit = await host(turnsOn(own.option));
+    const run = await kit.seedRun({ status: RUN_STATUS.running });
+    expect(await turnOn(kit, run.id)).toBe(true);
+    expect(kit.taskOptions(run.id)).toEqual({ 'own-option': true });
+  });
+
+  it.each([
+    ['that this process registered for another plugin', other.option, "Task option 'other-option' is not registered."],
+    ['of another plugin with the same id', filled('own').option, "Task option 'own-option' belongs to another plugin."],
+  ])('refuses an option %s', async (_case, option, message) => {
+    const kit = await host(turnsOn(option));
+    const run = await kit.seedRun();
+    expect(await turnOn(kit, run.id)).toBe(message);
+    expect(kit.taskOptions(run.id)).toEqual({});
   });
 });
 
