@@ -10,7 +10,7 @@ import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
-import type { SessionOptions } from '../core/agent-runner.ts';
+import type { AgentRunSpec, SessionOptions } from '../core/agent-runner.ts';
 import * as runners from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -43,19 +43,24 @@ sealTestRunners(claudeRunner);
 
 let idleClock: ReturnType<typeof observationClock>;
 const callbacks = new Map<string, SessionOptions>();
+const specs = new Map<string, AgentRunSpec>();
 const CARD_OPEN = 'open' as const;
 
 function useBarrierFixture() {
   useWorkerWaitFixture({});
   beforeEach(() => {
     callbacks.clear();
+    specs.clear();
     idleClock = observationClock((delay) => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
     const create = runners.createRunner;
     vi.spyOn(runners, 'createRunner').mockImplementation(async (...args) => {
       const runner = await create(...args);
       const start = runner.startSession.bind(runner);
       vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
-        if (spec.env?.HSQ_TASK_ID) callbacks.set(spec.env.HSQ_TASK_ID, options ?? {});
+        if (spec.env?.HSQ_TASK_ID) {
+          callbacks.set(spec.env.HSQ_TASK_ID, options ?? {});
+          specs.set(spec.env.HSQ_TASK_ID, spec);
+        }
         return start(spec, event, options);
       });
       return runner;
@@ -397,5 +402,125 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await expect(raceSubmit).rejects.toThrow();
     expect(store.queries.listRuns().length).toBe(runsBeforeRace);
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === blkStart.card.id)).toMatchObject({ phase: 'cleared', resolvedBy: 'stop' });
+  });
+
+  it('launches a top-level skill task via start_task card and refuses workflow+skill together', async () => {
+    const { run, release } = await heldParent();
+    const conflict = await manager.handleCardAction(
+      run.id,
+      {
+        action: 'set',
+        kind: 'start_task',
+        title: 'Invalid combo',
+        payload: { task: 'Run both', workflow: 'quick-task', skill: 'dev-flow' },
+      },
+      toolGenerationOf(run.id),
+    );
+    expect(conflict).toMatchObject({ ok: false, code: 'invalid_request' });
+
+    const created = await manager.handleCardAction(
+      run.id,
+      {
+        action: 'set',
+        kind: 'start_task',
+        title: 'Run dev flow',
+        payload: { task: 'Work issue 42', skill: 'dev-flow', worktree: false },
+      },
+      toolGenerationOf(run.id),
+    );
+    if (!created.ok) throw new Error(created.message);
+    const projected = withUsage(store.getRun(run.id)!);
+    expect(projected.cardUis?.[created.card.id]?.fields.map((f) => f.id)).toContain('skill');
+
+    const submitted = await submitAsShown(manager, store, run.id, created.card.id, {}, OPERATOR_ACTOR);
+    const taskId = String(submitted.card.outcomeData?.taskId);
+    const launched = store.getRun(taskId);
+    expect(launched).toMatchObject({
+      task: 'Work issue 42',
+      workflow: '(planned)',
+      proposedByRunId: run.id,
+      worktree: false,
+    });
+    expect(launched?.workflowDef?.steps).toEqual([{ id: 'task', name: 'dev-flow', skill: 'dev-flow', prompt: '{{task}}' }]);
+    release();
+  });
+
+  it('keeps open asks adopted across MCP reconnects and surfaces them in launchParts and resumed launchOpening', async () => {
+    const { openHumanWaitsNotice } = await import('./run/launch-context.ts');
+    const { run, release } = await heldParent();
+    const gen1 = toolGenerationOf(run.id);
+    const ask = {
+      context: 'Pick the rollout strategy.',
+      questions: [{ header: 'Rollout', question: 'Ship now or stage?', options: [{ label: 'Now' }, { label: 'Stage' }] }],
+    };
+
+    const first = await manager.squawkToolHandlers(run.id, gen1).ask(ask, new AbortController().signal);
+    if (!first.ok) throw new Error(first.message);
+    // Add a second blocking card so a follow-up human message reopens the session without answering the sole ask
+    await setBlockingCard(run.id, 'Approval gate');
+    expect(openHumanWaitsNotice(store.getRun(run.id))).toContain(first.card_id);
+    expect(openHumanWaitsNotice(store.getRun(run.id))).toContain(first.wait_id);
+    expect(openHumanWaitsNotice(store.getRun(run.id))).toContain('Rollout');
+
+    // End the turn, idle-close, and reopen via Continue (provisions a new MCP server generation & turn identity)
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    await idleClock.advance(IDLE_TIMEOUT_MS);
+    await until(() => !manager.isActive(run.id));
+    expect(manager.continueRun(run.id, { text: 'Check progress after reconnect' }, false)).toMatchObject({ ok: true });
+    await until(() => manager.isActive(run.id) && toolGenerationOf(run.id) !== gen1);
+    const gen2 = toolGenerationOf(run.id);
+
+    // The resumed session's systemPrompt (launchParts) and userPrompt (launchOpening) both surface the open ask
+    const resumedSpec = specs.get(run.id);
+    expect(resumedSpec?.systemPrompt).toContain(first.card_id);
+    expect(resumedSpec?.systemPrompt).toContain(first.wait_id);
+    expect(resumedSpec?.systemPrompt).toContain('Rollout');
+    expect(resumedSpec?.systemPrompt).toContain('do not re-post duplicate question cards');
+    expect(resumedSpec?.userPrompt).toContain(first.card_id);
+    expect(resumedSpec?.userPrompt).toContain(first.wait_id);
+    expect(resumedSpec?.userPrompt).toContain('Rollout');
+
+    // Repeating the same ask after MCP reconnect adopts the existing card instead of duplicating it
+    const repeated = await manager.squawkToolHandlers(run.id, gen2).ask(ask, new AbortController().signal);
+    expect(repeated).toMatchObject({ ok: true, card_id: first.card_id, wait_id: first.wait_id });
+    expect(store.getRun(run.id)?.cards?.filter((c) => c.kind === 'question' && c.phase === CARD_OPEN)).toHaveLength(1);
+
+    // Legacy open agent human wait is also surfaced while Squawk-owned no-wait human wait is ignored
+    const legacyWaitId = randomUUID();
+    const squawkWaitId = randomUUID();
+    const registeredAt = run.createdAt;
+    const legacyNotice = openHumanWaitsNotice({
+      cards: [],
+      waits: [
+        {
+          id: legacyWaitId,
+          kind: WAIT_KIND.human,
+          source: WAIT_SOURCE.agent,
+          via: WAIT_VIA.cezar_ask,
+          registeredAt,
+          phase: WAIT_PHASE.open,
+          turnId: 'turn-1',
+          questions: [{ header: 'Scope', question: 'Confirm scope?' }],
+        },
+        {
+          id: squawkWaitId,
+          kind: WAIT_KIND.human,
+          source: WAIT_SOURCE.cezar,
+          via: WAIT_VIA['no-wait'],
+          registeredAt,
+          phase: WAIT_PHASE.open,
+          turnId: 'no-wait',
+        },
+      ],
+    });
+    expect(legacyNotice).toContain(legacyWaitId);
+    expect(legacyNotice).toContain('Scope');
+    expect(legacyNotice).not.toContain(squawkWaitId);
+
+    // Submitting card (answer in flight) is excluded from openHumanWaitsNotice
+    const cards = store.getRun(run.id)!.cards!.map((c) => (c.id === first.card_id ? { ...c, phase: 'submitting' as const } : c));
+    store.updateRun(run.id, { cards });
+    expect(openHumanWaitsNotice(store.getRun(run.id))).toBeUndefined();
   });
 });

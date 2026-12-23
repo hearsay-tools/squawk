@@ -60,7 +60,7 @@ A shared worker has none of the things an isolated worker owns:
 | `worktreeSetup` and `worktreeTeardown` commands, personal agent config copied in | Never run or copied |
 | A diff (`hsq worker diff`, `diff` in the collected result) | None: `diff` is `unavailable` with reason `unsupported`. Read `changes` instead |
 | Commit, push, pull request and worktree removal on its task page, and a preview | Not offered. The server refuses commit, push, pull request and removal with `this worker runs in its parent's worktree`, and starts no preview |
-| A worktree and a branch that destroy removes, under the worktree mutation lock | Destroy stops its processes and ends with `remaining: []` and `deleted: []`. It takes no worktree mutation lock and touches no file or branch of the parent |
+| A worktree and a branch that destroy removes, under the worktree mutation lock | Destroy stops only the worker's own process scope and ends with `remaining: []` and `deleted: []`. It skips `worktreeTeardown`, takes no worktree mutation lock, and leaves the parent worktree's files, branch, Squeal daemon, and running test app untouched |
 
 Squawk does not prevent a write, and the report does not say who made a change. **Two agents work in
 one worktree:** an edit, a commit or a checkout by the parent, by another shared worker or by a
@@ -123,7 +123,7 @@ hsq worker destroy <worker-id>
 ```
 
 - **Default workspace kind.** A spawn that names no `--workspace` uses the first kind in the caller's grant order (`isolated` for a root task, `shared` for a worker under the default grant). When a project's `spawnGrant` allows a worker to start both `owned-isolated` and `shared` workers, omitting `--workspace` selects whichever kind is listed first (`isolated` only when `owned-isolated` is first) — pass `--workspace isolated` for independent edits or `--workspace shared` explicitly for read-only reviews in the caller's worktree. When only `shared` is allowed, `--workspace isolated` is refused and the answer names the allowed kinds. `--attach` and a `--baseline` other than `parent-head` are refused for every shared worker, so `hsq worker spawn --workspace shared --baseline parent-head ...` works from a root and from a worker alike.
-- **One at a time.** A worker may have one outstanding worker. It destroys the finished one before it starts the next; destroy of a shared worker is immediate. A second spawn while the first is outstanding answers `capacity_limit` and says so. The worker that was started this way cannot start a worker.
+- **One at a time.** A worker may have one outstanding worker. It destroys the finished one before it starts the next; destroy of a shared worker is immediate, stops only that worker's own process scope, and leaves the parent worktree's files, branch, Squeal daemon, and running test app untouched. A second spawn while the first is outstanding answers `capacity_limit` and says so. The worker that was started this way cannot start a worker.
 - **The family stays flat.** The root task holds every receipt, every message and every limit: 32 outstanding workers and 1,024 creations count the workers of its workers too. Each worker record carries its top-level `supervisorRunId`, naming the task that started it.
 - **Messages and questions follow the supervisor.** A worker and the worker it started message each other with `hsq message`; "your parent" in a worker's prompt is its supervisor. The root and a worker's worker cannot message each other. When a worker started by another worker calls `squawk_ask`, Squawk keeps it as a pending ask on that task and sends a `source: 'lifecycle'` inbox notice to its direct supervisor, which answers via `task_send` (`askSeq`), `hsq task send --ask-seq`, or `hsq worker answer`.
 - **Waits and results follow the supervisor.** The supervisor waits on its worker (`task_wait`, `hsq task wait`, or `hsq worker wait`), and the settlement wakes the supervisor, not the root. Each task stores its own result under `runs/<id>-results/`; `task_result` / `hsq task result` / `hsq worker collect` read it and acknowledge the latest settled revision on the supervisor (`POST /runs/:id/result/acknowledge`), and both the supervisor and the root can read it. `task_list` / `hsq worker list` shows a worker the workers it started, and shows a root its whole family with each worker's `supervisorRunId`.
@@ -579,6 +579,50 @@ its session gets no supervision credential. Existing worker receipts keep result
 accessible even after cleanup.
 See [ADR 0078](adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md)
 for the listener, session permissions and API routes.
+
+### Probe a session CLI command offline
+
+To inspect the HTTP request a session CLI command (`hsq task`, `hsq worker`, or `hsq message`)
+sends without contacting a live cockpit or messaging a real task, point it at a temporary
+loopback HTTP server. Both endpoint and bearer token are validated locally in
+`packages/cezar/src/core/session-http.ts`:
+
+- `HSQ_DELEGATION_URL` must be a loopback HTTP URL (`http://127.0.0.1:<port>`) whose path is `/`,
+  `/api/v1`, or `/api/v1/delegation` (`sessionEndpoint`; `delegationEndpoint` accepts only
+  `/api/v1/delegation`).
+- `HSQ_DELEGATION_TOKEN` must be a 43-character base64url string matching
+  `SESSION_BEARER_TOKEN_RE` (`/^[A-Za-z0-9_-]{43}$/`).
+
+```sh
+node -e '
+const http = require("node:http");
+const { execFileSync } = require("node:child_process");
+const server = http.createServer((req, res) => {
+  let body = "";
+  req.on("data", (c) => (body += c));
+  req.on("end", () => {
+    console.log({ method: req.method, url: req.url, body });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  });
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  try {
+    execFileSync("hsq", ["message", "tasks"], {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        HSQ_DELEGATION_URL: `http://127.0.0.1:${port}/api/v1`,
+        HSQ_DELEGATION_TOKEN: "A".repeat(43),
+      },
+    });
+  } finally {
+    server.close();
+  }
+});
+'
+```
 
 ## Work outside the host
 

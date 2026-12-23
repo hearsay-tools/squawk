@@ -840,4 +840,12 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     expect(response.status).toBe(404);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'unknown_tool' });
   });
+
+  it('documents the retained-wait and Deadline change refused rule on session task_wait', async () => {
+    const { createSessionTaskTools } = await import('./task-tools.ts');
+    const taskWait = createSessionTaskTools().find((tool) => tool.name === 'task_wait');
+    expect(taskWait?.description).toContain('An unchanged repeat names the retained wait.');
+    expect(taskWait?.description).toContain('Deadline change refused');
+    expect(taskWait?.description).toContain('do not cancel it as a duplicate');
+  });
 });

@@ -10,7 +10,7 @@ import { request } from 'node:http';
 import { ciWaitRequestSchema, ciWaitSchema, ciWaitResultSchema, ciWaitReceiptSchema } from '@open-mercato/cezar-contract/ci-wait';
 import { previewServeResultSchema, type PreviewServeRequest, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
 import { type SquawkWaitAnswer, squawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
-import { squawkServerInstructions, squawkToolEnvNames, squawkTools, doneToolDefinition, waitToolDefinition, waitAnswerHint } from './tools.ts';
+import { squawkServerInstructions, squawkToolEnvNames, squawkTools, actionToolDefinition, askToolDefinition, doneToolDefinition, waitToolDefinition, waitAnswerHint } from './tools.ts';
 import { waitInvalidInput } from './errors.ts';
 
 describe('CI wait contract', () => {
@@ -382,4 +382,19 @@ it('accepts stuck observations and advertises the fixed queued-check bound', () 
  expect(ciWaitResultSchema.safeParse({outcome:'stuck',headSha:'a'.repeat(40),observedAt:new Date().toISOString(),checks:[],totalChecks:0,truncated:false,diagnostic:'build queued for 16 min'}).success).toBe(true);
  expect(waitToolDefinition.description).toContain('"stuck"');
  expect(waitToolDefinition.description).toContain('at least 15 minutes');
+});
+
+it('advertises squawk_ask context limit with artifact fallback and start_task payload fields on squawk_action', () => {
+  expect(askToolDefinition.description).toContain('20,000 characters');
+  expect(askToolDefinition.description).toContain('hsq artifact publish');
+  const askContext = (askToolDefinition.inputSchema.properties as Record<string, { maxLength?: number; description?: string }>).context;
+  expect(askContext?.maxLength).toBe(20_000);
+  expect(askContext?.description).toContain('20,000 characters');
+  expect(askContext?.description).toContain('hsq artifact publish');
+
+  expect(actionToolDefinition.description).toContain('kind "start_task"');
+  for (const field of ['"task"', '"title"', '"workflow"', '"skill"', '"runner"', '"model"', '"effort"', '"worktree"', '"noWorktree"', '"autonomous"']) {
+    expect(actionToolDefinition.description).toContain(field);
+  }
+  expect(actionToolDefinition.description).toContain('"workflow" and "skill" are mutually exclusive');
 });

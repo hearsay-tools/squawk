@@ -28,6 +28,7 @@ type EngineField = Extract<CardField, { type: 'engine' }>
 const TASK_FIELD = 'task'
 const TITLE_FIELD = 'title'
 const WORKFLOW_FIELD = 'workflow'
+const SKILL_FIELD = 'skill'
 const WORKTREE_FIELD = 'worktree'
 const AUTONOMOUS_FIELD = 'autonomous'
 
@@ -52,9 +53,10 @@ function textValue(values: Record<string, unknown>, id: string): string {
 
 /** What the folded disclosure says: the values a reader would otherwise have to open it to see. */
 function settingsSummary(values: Record<string, unknown>): string {
+  const skill = textValue(values, SKILL_FIELD).trim()
   const workflow = textValue(values, WORKFLOW_FIELD).trim()
   return [
-    workflow,
+    skill || workflow,
     values[WORKTREE_FIELD] === false ? 'no worktree' : undefined,
     values[AUTONOMOUS_FIELD] === true ? 'autonomous' : undefined,
   ].filter((part): part is string => Boolean(part)).join(' · ')
@@ -92,9 +94,9 @@ function ExecutionSettings({
     </div>
   ) : null
   const title = textField(fields, TITLE_FIELD)
-  const workflow = textField(fields, WORKFLOW_FIELD)
+  const modeField = textField(fields, SKILL_FIELD) ?? textField(fields, WORKFLOW_FIELD)
   const toggles = [toggleField(fields, WORKTREE_FIELD), toggleField(fields, AUTONOMOUS_FIELD)]
-  if (!title && !workflow && toggles.every((toggle) => toggle === undefined)) return null
+  if (!title && !modeField && toggles.every((toggle) => toggle === undefined)) return null
   return (
     <CardOptions
       slot="execution-options"
@@ -103,10 +105,10 @@ function ExecutionSettings({
       summary={settingsSummary(values)}
       bodyClassName="flex flex-col gap-2"
     >
-      {title || workflow ? (
+      {title || modeField ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {control(title)}
-          {control(workflow)}
+          {control(modeField)}
         </div>
       ) : null}
       <div data-slot="card-toggles" className="grid min-w-0 grid-cols-1 gap-x-4 divide-y divide-border sm:grid-cols-2 sm:divide-y-0">

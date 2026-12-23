@@ -144,6 +144,7 @@ export class RunControl {
     const hash = clientRequestHash({
       task: startInput.task,
       workflow: workflow.name,
+      ...(input.skill?.trim() ? { steps: workflow.steps } : {}),
       runner: startInput.runner,
       model: startInput.model,
       effort: startInput.effort,

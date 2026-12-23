@@ -601,6 +601,38 @@ describe('CardController, registry, and durability', () => {
     expect(startTaskCardKind.submitSchema.safeParse({ runner: 'claude' }).success).toBe(false);
     expect(startTaskCardKind.submitSchema.safeParse({ engine: { runner: 'claude', extra: 1 } }).success).toBe(false);
 
+    // Optional skill support (mutually exclusive with workflow)
+    expect(startTaskCardKind.inputSchema.safeParse({ task: 'Run flow', skill: 'dev-flow' }).success).toBe(true);
+    expect(startTaskCardKind.inputSchema.safeParse({ task: 'Run flow', workflow: 'quick-task', skill: 'dev-flow' }).success).toBe(false);
+    expect(startTaskCardKind.submitSchema.safeParse({ workflow: 'quick-task', skill: 'dev-flow' }).success).toBe(false);
+    const skillUi = startTaskCardKind.describeUi({ task: 'Run flow', skill: 'dev-flow' }, {} as never);
+    expect(skillUi.fields.map((f) => f.id)).toEqual(['task', 'title', 'skill', 'engine', 'worktree', 'autonomous']);
+    expect(skillUi.fields.find((f) => f.id === 'skill')).toMatchObject({ type: 'text', label: 'Skill', defaultValue: 'dev-flow' });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run flow', skill: 'dev-flow' }, {})).toEqual({
+      task: 'Run flow', skill: 'dev-flow', worktree: true, autonomous: false,
+    });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run flow', skill: 'dev-flow' }, { skill: 'plan-issue' })).toEqual({
+      task: 'Run flow', skill: 'plan-issue', worktree: true, autonomous: false,
+    });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run flow', skill: 'dev-flow' }, { workflow: 'quick-task' })).toEqual({
+      task: 'Run flow', workflow: 'quick-task', worktree: true, autonomous: false,
+    });
+    expect(startTaskCardKind.resolveEffectiveTarget!({ task: 'Run flow', skill: 'dev-flow' }, { skill: '' })).toEqual({
+      task: 'Run flow', worktree: true, autonomous: false,
+    });
+    const skillToken = UUID(905);
+    const skillExec = await startTaskCardKind.execute({
+      runId: run.id,
+      card: { ...fakeCard, submitToken: skillToken, payload: { task: 'Run flow', skill: 'dev-flow' } },
+      input: { task: 'Run flow', skill: 'dev-flow' },
+      submit: {},
+      actor: OPERATOR_ACTOR,
+      submitToken: skillToken,
+      services,
+    });
+    expect(createTaskMock).toHaveBeenLastCalledWith(expect.objectContaining({ task: 'Run flow', skill: 'dev-flow', workflow: undefined }));
+    expect(skillExec.outcomeData?.taskId).toBeTruthy();
+
     // Clear on Stop preserves a submitting blocking card whose task already exists in store
     const stopRun = store.createRun({ title: 'stop-submitting', workflow: 'quick-task', task: 't', steps: [] });
     const subCard: SupervisorCard = { ...fakeCard, id: UUID(904), blocking: true, createdByRunId: stopRun.id, submitToken: token1 };
