@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
-import { chargeWake, wakeBudgetSpent, wakeSourceOf, type WakeSource } from './wake-budget.ts';
+import { chargeWake, runBudgetSpent, wakeSourceOf } from './wake-budget.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -773,10 +773,6 @@ export class InputDelivery {
     return { spent: run?.automaticWakes ?? 0, timersSpent: run?.timerWakes, atTurnBoundary };
   }
 
-  private budgetSpent(runId: string, source: WakeSource): boolean {
-    return wakeBudgetSpent(this.context.store.getRun(runId), source, this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
-  }
-
   /** Post-commit lifecycle transition after a live native question card is submitted and detached. */
   afterNativeQuestionAnswered(runId: string): void {
     const state = this.facade.active.get(runId);
@@ -1235,7 +1231,7 @@ export class InputDelivery {
   }
 
   private cancelCappedOpeningWaits(runId: string, run: RunRecord): boolean {
-    const owedTimers = resolvedWaits(run).filter(wait => chargesBudget(wait) && this.budgetSpent(runId, wakeSourceOf(wait)));
+    const owedTimers = resolvedWaits(run).filter(wait => chargesBudget(wait) && runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, wakeSourceOf(wait), this.maxAutoContinues));
     if (!owedTimers.length) return false;
     this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
     return true;
@@ -1248,7 +1244,7 @@ export class InputDelivery {
     const owed = new Set(allResolved.map(waitInputId));
     const routedId = this.peers.wakeAdmission.routedAnswer(runId)?.id;
     const beside = new Set(this.peers.wakeAdmission.pendingConversationWakes(run).map(input => input.id));
-    const atCap = this.budgetSpent(runId, 'turn');
+    const atCap = runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, 'turn', this.maxAutoContinues);
     const format = (input: AgentInput) => formatAgentInput(input, this.context.store.conversations);
     const queue = (run.agentInputs ?? []).filter(input => !owed.has(input.id) && input.id !== routedId &&
       (!askPending || beside.has(input.id)) && (resolved.length > 0 || !atCap || !chargesBudgetMessage(input)));

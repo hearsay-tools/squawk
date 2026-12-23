@@ -40,6 +40,12 @@ export function wakeBudgetSpent(run: WakeCounts | undefined, source: WakeSource,
   return timerLimitReached(run, timerWakes) || (source === 'turn' && turns >= turnLimit);
 }
 
+/** `wakeBudgetSpent` for a live run: its record from the store, its turns from the wake admission. */
+export function runBudgetSpent(store: { getRun(id: string): WakeCounts | undefined }, wakes: { automaticWakes(runId: string): number },
+  runId: string, source: WakeSource, turnLimit: number): boolean {
+  return wakeBudgetSpent(store.getRun(runId), source, wakes.automaticWakes(runId), turnLimit);
+}
+
 export interface WakeCharge {
   readonly outcome: Extract<RunOutcome, { kind: 'charged' }>;
   /** The count after the charge beside its limit, as the transcript notes show it. */

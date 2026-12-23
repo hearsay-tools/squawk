@@ -10,7 +10,7 @@ import { clearIdleTimer, clearNoWaitNudgeReplyTimer, harnessOwesInput } from './
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { executionBlockedByRootFinish, workerExecutionStopped } from './run-guards.ts';
 import type { HumanWaits } from './human-waits.ts';
-import { budgetSpentNote, timerLimitReached, wakeBudgetSpent } from './wake-budget.ts';
+import { budgetSpentNote, runBudgetSpent, timerLimitReached } from './wake-budget.ts';
 import type { RunLine } from './run-line.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import { LivenessTimers } from './liveness-timers.ts';
@@ -210,7 +210,7 @@ export class TurnNudges {
     clearIdleTimer(state);
     // One budget with the timer wakes (hearsay-tools/cezarion#1234).
     const run = this.context.store.getRun(runId);
-    if (wakeBudgetSpent(run, 'turn', this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues)) {
+    if (runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, 'turn', this.maxAutoContinues)) {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: timerLimitReached(run) ? budgetSpentNote(run, this.maxAutoContinues) : `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused` });
       return false;
     }
