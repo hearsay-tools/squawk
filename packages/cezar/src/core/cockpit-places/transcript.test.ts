@@ -9,11 +9,11 @@ const demo = {
   },
 };
 
-it('rejects duplicate and core claims atomically, even for an impersonated bundled name', async () => {
+it('rejects duplicate and core claims atomically', async () => {
   vi.resetModules();
   const { runPluginSetup } = await import('../../plugin/api.ts');
   const { sealCockpitPlaces } = await import('./index.ts');
-  for (const type of ['card.opened', 'turn.started', 'text', 'cockpit.note', 'handoff', 'webhook.report', 'demo.sent']) {
+  for (const type of ['card.opened', 'turn.started', 'text', 'cockpit.note', 'demo.sent']) {
     await expect(runPluginSetup(api => {
       api.registerCockpitTranscriptEvent(demo);
       api.registerCockpitTranscriptEvent({ ...demo, id: 'bad', eventTypes: [type] });
@@ -128,4 +128,64 @@ it('warns once per invalid translated note or throwing translator naming plugin 
   } finally {
     warn.mockRestore();
   }
+});
+
+it('lets any plugin claim the event types that Webhooks wrote, and hides those that nobody claims', async () => {
+  vi.resetModules();
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
+  await runPluginSetup(api => api.registerCockpitTranscriptEvent({
+    id: 'pager', eventTypes: ['handoff', 'webhook.report'], createTranslator: () => ({ type }) => ({ text: `Drew ${type}`, tone: 'dim' }),
+  }), { pluginName: 'pager' });
+  sealCockpitPlaces();
+  const projection = new TranscriptProjection(() => []);
+  expect((await projection.event('r', event(1, 'handoff')))?.text).toBe('Drew handoff');
+  expect((await projection.event('r', event(2, 'webhook.report')))?.text).toBe('Drew webhook.report');
+  expect(await projection.event('r', event(3, 'webhook.failed'))).toBeNull();
+  expect(await projection.event('r', event(4, 'other.sent'))).toEqual(event(4, 'other.sent'));
+});
+
+it('passes the evidence of a note to the translator that claims its type, and to no other', async () => {
+  vi.resetModules();
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
+  const seen: Record<string, RunEvent[]> = { owner: [], other: [] };
+  await runPluginSetup(api => {
+    for (const [id, type] of [['owner', 'demo.sent'], ['other', 'other.sent']] as const) {
+      api.registerCockpitTranscriptEvent({ id, eventTypes: [type], createTranslator: () => line => {
+        seen[id]!.push(line);
+        return { text: `${id} ${seen[id]!.length}`, tone: 'dim' };
+      } });
+    }
+  });
+  sealCockpitPlaces();
+  const ts = event(1).ts;
+  const note = (seq: number, evidence?: unknown, extra = {}): RunEvent => ({ seq, ts, type: 'cockpit.note', text: 'Saved', tone: 'dim', evidence, ...extra });
+  const lines = [
+    event(1),
+    event(2, 'other.sent'),
+    note(3, { type: 'demo.sent', seq: 99, ts: 'forged', to: 'a' }),
+    note(4, { type: 'demo.sent' }, { synthetic: true }),
+    note(5, { type: 'demo.sent' }, { text: '' }),
+    note(6, { type: 'unknown.sent' }),
+    note(7, { type: 3 }),
+    note(8, 'demo.sent'),
+    note(9, null),
+    note(10),
+    event(11),
+  ];
+  const publicNote = (seq: number) => ({ type: 'cockpit.note', seq, ts, text: 'Saved', tone: 'dim' });
+  const evidence = { type: 'demo.sent', seq: 3, ts, to: 'a' };
+
+  const live = await new TranscriptProjection(() => lines).events('r', lines);
+  expect(live.find(line => line.seq === 3)).toEqual(publicNote(3));
+  expect(live.at(-1)?.text).toBe('owner 3');
+  expect(seen.owner).toEqual([lines[0], evidence, lines[10]]);
+  expect(seen.other).toEqual([lines[1]]);
+
+  seen.owner = [];
+  expect((await new TranscriptProjection(() => lines).event('r', lines[10]!))?.text).toBe('owner 3');
+  expect(seen.owner).toEqual([lines[0], evidence, lines[10]]);
 });

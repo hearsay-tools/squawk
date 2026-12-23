@@ -38,6 +38,7 @@ import {
   startTask,
   stopTask,
   waitForTasks,
+  webhooksOn,
   workerParent,
 } from './operations.ts';
 import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, parkedWaitFields, readLog, type WaitFor, type WaitMode } from './watch.ts';
@@ -648,7 +649,7 @@ async function start(cockpit: Cockpit, values: Values, task: string, context: { 
 async function send(cockpit: Cockpit, values: Values, id: string, text: string, print: Printer): Promise<number> {
   if (values.notify) await refuseWorkerNotify(cockpit, id);
   // Before the message, so the status change it causes is already reported.
-  const notified = values.notify ? { notify: (await setTaskNotify(cockpit, id, true, undefined)).notify === true } : {};
+  const notified = values.notify ? { notify: webhooksOn(await setTaskNotify(cockpit, id, true, undefined)) } : {};
   const result = await sendTaskMessage(cockpit, {
     id,
     text,
@@ -665,7 +666,7 @@ async function notify(cockpit: Cockpit, id: string, values: Values, text: string
   // --off stays open so a subscription made before this guard can still be undone.
   if (!values.off) await refuseWorkerNotify(cockpit, id);
   const run = await setTaskNotify(cockpit, id, !values.off, text);
-  print({ id: run.id, notify: run.notify === true, ...(text === undefined ? {} : { message: true }) });
+  print({ id: run.id, notify: webhooksOn(run), ...(text === undefined ? {} : { message: true }) });
   return EXIT.ok;
 }
 

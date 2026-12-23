@@ -59,7 +59,7 @@ it('keeps hand-off note line breaks, marks shortened notes within 2000 chars, an
 it('uses the last handoff or stop across mixed logs, interleaved pages, reconnect and restart', async () => {
   const { readFiniteRunFeed } = await import('../../server/run-event-feed.ts');
   const { prepareCockpitPlaces, sealCockpitPlaces } = await import('../../core/cockpit-places/index.ts');
-  prepareCockpitPlaces({ cockpitTranscriptEvents: [webhookTranscript] }, { bundledFeature: 'webhooks' })();
+  prepareCockpitPlaces({ cockpitTranscriptEvents: [webhookTranscript] })();
   sealCockpitPlaces();
   const dataDir = mkdtempSync(join(tmpdir(), 'mixed-events-'));
   let store = RunStore.open(dataDir);

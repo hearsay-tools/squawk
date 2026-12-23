@@ -1,6 +1,6 @@
 import { webhookTranscript } from './transcript.ts';
 import { notifyingBadge, notifyMark } from './task-badges.ts';
-import { notifyOption, destination, summaryOf, singleLine } from './new-task-option.ts';
+import { notifies, notifyOption, destination, summaryOf, singleLine } from './new-task-option.ts';
 /**
  * The bundled webhooks feature (spec 2026-11-30-task-file-store-and-bundled-webhooks-reports,
  * Decision 5, hearsay-tools/squawk#4569): registers its CLI command (`webhook`), launch part
@@ -59,7 +59,7 @@ export default function setup(api: SquawkPluginApi): void {
 
 const requestKind = 'request' as const;
 const actions: CockpitTaskActionDefinition['actions'] = async (project, run) => {
-  const note = run.notify === true;
+  const note = notifies(run);
   const stop = note ? [{
     id: 'handoff-stop', order: 20, label: 'Stop notifying', icon: 'bell-off',
     action: { kind: requestKind, actionId: 'stop-notify', successToast: 'Stopped notifying the webhook' },

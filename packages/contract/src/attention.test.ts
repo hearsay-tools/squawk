@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrWaitEntry, RequestWaitEntry, TaskWaitEntry } from './waits.ts';
 import type { PrWatchSummary } from './ci-wait.ts';
 import { computeWaitingOn, type WaitingOnInput } from './waiting-on.ts';
-import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveWebhookState, needsYou, rungNeedsYou, WEBHOOK_TRIGGERS, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
+import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveTaskState, needsYou, RUNG_OF_STATUS, rungNeedsYou, TASK_STATE_OF_RUNG, TASK_STATES, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
 import { runStatusSchema } from './run-status.ts';
 import type { RunStatus } from './runs.ts';
 import {
@@ -375,8 +375,8 @@ describe('open waits', () => {
       expect(deriveAttention(input)).toMatchObject({ rung, label });
     });
 
-    it('sends the catch-all webhook state, not the timer one', () => {
-      expect(deriveWebhookState(watch(summary()))).toBe('waiting-other');
+    it('sends the catch-all task state, not the timer one', () => {
+      expect(deriveTaskState(watch(summary()))).toBe('waiting-other');
     });
   });
 
@@ -549,11 +549,11 @@ describe('computeWaitingOn and worker entries', () => {
   });
 });
 
-// hearsay-tools/cezarion#1356: the state a project webhook filters on, read off the same ladder.
-describe('deriveWebhookState', () => {
+// hearsay-tools/cezarion#1356: the task state a project webhook filters on, read off the same ladder.
+describe('deriveTaskState', () => {
   const ci = { kind: WAIT_KIND.pr, until: 'checks' as const, waitId: '11111111-1111-4111-8111-111111111111', prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, deadline: '2026-10-17T15:40:00.000Z' };
   const timer = { kind: WAIT_KIND.timer, waitId: '22222222-2222-4222-8222-222222222222', at: '2026-10-17T15:05:00.000Z' };
-  const cases: ReadonlyArray<[string, AttentionInput, ReturnType<typeof deriveWebhookState>]> = [
+  const cases: ReadonlyArray<[string, AttentionInput, ReturnType<typeof deriveTaskState>]> = [
     ['a plain waiting run', { status: RUN_STATUS.waiting }, 'needs-you'],
     ['a pending question', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.human } }, 'needs-you'],
     ['a question shown during a wake turn', { status: RUN_STATUS.running, waitingOn: { kind: WAIT_KIND.human, shown: true } }, 'needs-you'],
@@ -582,18 +582,47 @@ describe('deriveWebhookState', () => {
   ];
 
   it.each(cases)('reads %s', (_name, input, state) => {
-    expect(deriveWebhookState(input)).toBe(state);
+    expect(deriveTaskState(input)).toBe(state);
   });
 
   it('reads an unknown wait kind as waiting-other', () => {
-    expect(deriveWebhookState({ status: RUN_STATUS.waiting, waitingOn: { kind: 'future' } } as unknown as AttentionInput)).toBe('waiting-other');
+    expect(deriveTaskState({ status: RUN_STATUS.waiting, waitingOn: { kind: 'future' } } as unknown as AttentionInput)).toBe('waiting-other');
   });
 
-  it('only ever answers a trigger', () => {
+  it('only ever answers a task state', () => {
     for (const status of ALL_STATUSES) {
-      const state = deriveWebhookState(run({ status }));
-      if (state !== undefined) expect(WEBHOOK_TRIGGERS).toContain(state);
+      const state = deriveTaskState(run({ status }));
+      if (state !== undefined) expect(TASK_STATES).toContain(state);
     }
+  });
+
+  it('refuses a status with no rung, and so with no task state, at compile time', () => {
+    type RungOfStatus = typeof RUNG_OF_STATUS;
+    // A new status needs a rung here, and that rung needs a task state in the map below.
+    const { cancelled: _cancelled, ...missing } = RUNG_OF_STATUS;
+    // @ts-expect-error the `cancelled` status says nothing
+    const incomplete: RungOfStatus = missing;
+    expect(incomplete).not.toHaveProperty('cancelled');
+    expect(Object.keys(RUNG_OF_STATUS).sort()).toEqual([...ALL_STATUSES].sort());
+    for (const status of ALL_STATUSES) expect(deriveAttention({ status }).rung).toBe(RUNG_OF_STATUS[status]);
+  });
+
+  it('reads a status that only a newer host knows as cancelled', () => {
+    expect(deriveAttention({ status: 'future' } as unknown as AttentionInput).rung).toBe('cancelled');
+  });
+
+  it('refuses a rung with no task state, at compile time', () => {
+    type StateOfRung = typeof TASK_STATE_OF_RUNG;
+    // `tsc` reports the unused directive when the map stops asking for every rung, so a new status
+    // cannot stay without a task state unseen. `undefined` must be written, not left out.
+    const { queued: _queued, ...missing } = TASK_STATE_OF_RUNG;
+    // @ts-expect-error the `queued` rung says nothing
+    const incomplete: StateOfRung = missing;
+    // @ts-expect-error not a task state
+    const invalid: StateOfRung = { ...TASK_STATE_OF_RUNG, queued: 'queued' };
+    expect(incomplete).not.toHaveProperty('queued');
+    expect(invalid.queued).toBe('queued');
+    expect(Object.keys(TASK_STATE_OF_RUNG).sort()).toEqual([...ATTENTION_RUNGS].sort());
   });
 });
 
@@ -627,10 +656,10 @@ describe('attention boundary cases', () => {
     expect(computeWaitingOn({ waits: [first, second] })).toEqual({ kind: 'subagents', count: 2 });
   });
 
-  it.each([0, 1, 2])('labels %i peer tasks and preserves the webhook catch-all', count => {
+  it.each([0, 1, 2])('labels %i peer tasks and preserves the task state catch-all', count => {
     const input: AttentionInput = { status: RUN_STATUS.waiting, waitingOn: { kind: 'peers', count } };
     expect(deriveAttention(input).label).toBe(['waiting on tasks', 'waiting on 1 task', 'waiting on 2 tasks'][count]);
-    expect(deriveWebhookState(input)).toBe('waiting-other');
+    expect(deriveTaskState(input)).toBe('waiting-other');
   });
 });
 
@@ -657,7 +686,7 @@ describe('plugin wait attention', () => {
     const input = run({ status: RUN_STATUS.waiting, waits: [makePluginWait({ ...(deadline ? { deadline } : {}), summary: 'Checking remote job' })] });
     expect(deriveAttention(input)).toMatchObject({ rung: 'monitoring', label: 'Checking remote job' });
     expect(needsYou(input)).toBe(false);
-    expect(deriveWebhookState(input)).toBe('waiting-other');
+    expect(deriveTaskState(input)).toBe('waiting-other');
   });
 
   it('uses waiting for an empty or whitespace-only plugin summary', () => {

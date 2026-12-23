@@ -1,3 +1,4 @@
+import { notifies } from './new-task-option.ts';
 import { deliveryNote, handoffEvidence } from './transcript.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { productEnv } from '../../core/product-env.ts';
@@ -205,7 +206,7 @@ export class TaskWebhook {
   }
 
   /** The hand-off delivery (`POST /runs/:id/notify` turning notify on). A run created with
-   *  `notify: true` gets the same delivery from `created`. */
+   *  the option on gets the same delivery from `created`. */
   subscribed(runId: string, message?: string): void {
     const run = this.store.getRun(runId);
     if (!run) return;
@@ -222,14 +223,14 @@ export class TaskWebhook {
   /** A run created opted in (the New task toggle, `cez task start`) announces itself once, as
    *  `POST /runs/:id/notify` does, so the bot learns the id and link while the run is queued. */
   private created(run: RunRecord): void {
-    if (!run.notify || this.disposed) return;
+    if (!notifies(run) || this.disposed) return;
     this.enqueue({ event: 'task.subscribed', run, previousStatus: null, occurredAt: new Date().toISOString() });
   }
 
   private attentionChanged({ run, before, previous, current }: RunLifecycleEvents['run.attention-changed']): void {
-    if (!run.notify || this.disposed) return;
-    const state = current.webhookState;
-    if (state !== undefined && previous.webhookState !== state) {
+    if (!notifies(run) || this.disposed) return;
+    const state = current.taskState;
+    if (state !== undefined && previous.taskState !== state) {
       // One delivery per entry: a question that parks the run is one `task.question`, not a
       // `task.status` to `waiting` beside it.
       const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
@@ -238,7 +239,7 @@ export class TaskWebhook {
     }
     // A question that opens while the run is already under Needs you (an open card, or the card
     // barrier `squawk_ask` commits before its card) is its own `task.question`.
-    if (state === 'needs-you' && previous.webhookState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
+    if (state === 'needs-you' && previous.taskState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
       this.enqueue({ event: 'task.question', run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
       return;
     }
@@ -248,8 +249,8 @@ export class TaskWebhook {
       run.delegation?.role !== 'worker' &&
       previous.openCardCount === 0 &&
       current.openCardCount > 0 &&
-      previous.webhookState !== 'needs-you' &&
-      current.webhookState !== 'needs-you'
+      previous.taskState !== 'needs-you' &&
+      current.taskState !== 'needs-you'
     ) {
       this.enqueue({ event: 'task.status', run, previousStatus: before.status, state: 'needs-you', occurredAt: new Date().toISOString() });
     }
@@ -318,7 +319,7 @@ export class TaskWebhook {
       ...(pending.message === undefined ? {} : { message: pending.message }),
       webhook: { id: target.id, name: target.name },
       // The same slim projection `cez task status` prints, so a bot parses one shape.
-      task: { ...projectStatus(run as unknown as ApiRun, url, question), notify: run.notify === true },
+      task: { ...projectStatus(run as unknown as ApiRun, url, question), notify: notifies(run) },
     };
   }
 

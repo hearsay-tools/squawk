@@ -242,13 +242,17 @@ const handoffRecordsSchema = z.object({
   })),
 });
 
-/** A stored run. A new field is optional or has a default, so a row an older version wrote still
- *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
-/** Bounded per-task boolean plugin options (`POST /runs` -> `RunRecord` -> `RunSummary`). */
-export const pluginOptionsSchema = z.custom<Record<string, boolean>>(values => values !== null && typeof values === 'object'
-  && !Array.isArray(values) && Object.keys(values).length <= 16 && !Object.hasOwn(values, '__proto__'))
+const boundedPluginOptions = (max: number) => z.custom<Record<string, boolean>>(values => values !== null && typeof values === 'object'
+  && !Array.isArray(values) && Object.keys(values).length <= max && !Object.hasOwn(values, '__proto__'))
   .pipe(z.record(cockpitItemIdSchema, z.boolean()));
 
+/** The boolean plugin options of a saved task (`RunRecord` -> `RunSummary`). A start sends at most
+ *  16; the room above them is for an option that Squawk or a plugin adds later. */
+export const pluginOptionsSchema = boundedPluginOptions(32);
+const startPluginOptionsSchema = boundedPluginOptions(16);
+
+/** A stored run. A new field is optional or has a default, so a row an older version wrote still
+ *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
 export const runRecordSchema = z.object({
   id: z.string(),
   squawkCode: squawkCodeSchema.optional(),
@@ -377,11 +381,7 @@ export const runRecordSchema = z.object({
   /** Supervisor acknowledgements of settled worker revisions, stored top-level on the family root
    *  so older binaries strip and preserve them via raw-record.ts without quarantining the row (D1). */
   workerAcknowledgements: z.array(workerAcknowledgementSchema).max(1_024).optional(),
-  /** Task webhook opt-in (#589): the project's webhook receives this run's status changes.
-   *  Absent = off. Changes after start through `POST /runs/:id/notify`, which is why it is not
-   *  part of the idempotent-start hash. */
-  notify: z.boolean().optional(),
-  /** Accepted per-task boolean plugin choices set at task start. */
+  /** Accepted per-task boolean plugin choices. Set at task start; a plugin can change its own later. */
   pluginOptions: pluginOptionsSchema.optional(),
   /** The last webhook delivery's outcome (#589). Absent until a delivery was attempted. */
   webhook: runWebhookOutcomeSchema.optional(),
@@ -659,7 +659,6 @@ export const runSummarySchema = z.object({
   runner: runRecordSchema.shape.runner,
   removedRunner: runRecordSchema.shape.removedRunner,
   model: z.string().optional(),
-  notify: z.boolean().optional(),
   pluginOptions: pluginOptionsSchema.optional(),
   diffStat: diffStatSchema.optional(),
   tokensUsed: z.number(),
@@ -715,7 +714,7 @@ const SUMMARY_OPTIONAL_KEYS = [
   'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
-  'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'pluginOptions', 'diffStat', 'inputTokens',
+  'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'pluginOptions', 'diffStat', 'inputTokens',
   'outputTokens', 'currentStepId', 'error', 'worktreePath',
 ] as const satisfies readonly (keyof RunSummary & keyof RunRecord)[];
 
@@ -947,7 +946,7 @@ export const createRunInputSchema = createRunInputBaseSchema
      *  on the base schema, so an automation's task definition cannot carry one. */
     clientRequestId: z.string().uuid().optional(),
     /** Only manual starts carry plugin choices. Hash the request, not the mutable run. */
-    pluginOptions: pluginOptionsSchema.optional(),
+    pluginOptions: startPluginOptionsSchema.optional(),
     /** Workspace mode for task-actor and operator starts (spec 2026-12-03-task-actors Decision 1). */
     workspace: z.enum(['owned', 'shared', 'project']).optional(),
     /** Baseline ref for an `owned` task-actor start (default `parent-head`). */

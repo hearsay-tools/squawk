@@ -16,6 +16,6 @@ it('marks only opted-in runs without adding a searchable label', () => {
   const resolve = notifyMark.prepare({ id: 'p', root: '/', dataDir: '/' }, {})!;
   const run = { id: 'r', status: RUN_STATUS.done, archived: true };
   expect(resolve(run)).toBeNull();
-  expect(resolve({ ...run, notify: true })).toEqual({ text: 'Notifying the task webhook', icon: 'send', sidebarMark: true, sidebarOnly: true });
-  expect(resolve({ ...run, notify: false })).toBeNull();
+  expect(resolve({ ...run, pluginOptions: { webhooks: true } })).toEqual({ text: 'Notifying the task webhook', icon: 'send', sidebarMark: true, sidebarOnly: true });
+  expect(resolve({ ...run, pluginOptions: { webhooks: false } })).toBeNull();
 });

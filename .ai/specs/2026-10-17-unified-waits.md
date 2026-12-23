@@ -1221,7 +1221,7 @@ Calls made by the agent:
   `usage limit, resumes in 12m`; `cez task` says `usage limit, resumes <ISO time>`. The sidebar
   group family keeps the word `scheduled`.
 - **Webhook.** A usage-limit hold sends no delivery, as the scheduled resume sent none
-  (`deriveWebhookState` returns `undefined`).
+  (`deriveTaskState` returns `undefined`).
 
 ### Transitions out (phase 4a)
 

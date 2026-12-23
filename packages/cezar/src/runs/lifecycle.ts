@@ -10,8 +10,8 @@
  * a listener is delivered at once, before the outer delivery continues, as `EventEmitter` does.
  * There is no replay: a listener gets no current runs when it subscribes.
  */
-import type { Attention, RunStatus, WaitingOn, WebhookTrigger } from '@open-mercato/cezar-contract';
-import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import type { Attention, RunStatus, TaskState, WaitingOn } from '@open-mercato/cezar-contract';
+import { deriveAttention, deriveTaskState } from '@open-mercato/cezar-contract/attention';
 import { hasBlockingOpenCard, openCardCountOf } from '@open-mercato/cezar-contract/cards';
 import { asksQuestion, resolveWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import type { RunExitId } from './run-exits.ts';
@@ -22,7 +22,7 @@ import type { RunEvent, RunRecord } from './store.ts';
 export interface AttentionSnapshot {
   attention: Attention;
   waitingOnKind: WaitingOn['kind'] | undefined;
-  webhookState: WebhookTrigger | undefined;
+  taskState: TaskState | undefined;
   asksQuestion: boolean;
   openCardCount: number;
   hasBlockingCard: boolean;
@@ -50,7 +50,7 @@ export interface RunLifecycleEvents {
    *  write's. */
   'run.status-changed': { run: RunRecord; exit: RunStatusCause; from: RunStatus; to: RunStatus };
   /** Follows `run.updated` (and `run.status-changed`) on an update when the attention rung,
-   *  webhook state, or `asksQuestion` changed; never on `run.created` or `live-release`. */
+   *  task state, or `asksQuestion` changed; never on `run.created` or `live-release`. */
   'run.attention-changed': {
     run: RunRecord;
     before: Readonly<RunRecord>;
@@ -130,11 +130,11 @@ export function snapshotRun(run: RunRecord | undefined): Readonly<RunRecord> | u
 export function deriveAttentionSnapshot(run: Readonly<RunRecord>): AttentionSnapshot {
   const attention = deriveAttention(run);
   const waitingOnKind = resolveWaitingOn(run)?.kind;
-  const webhookState = deriveWebhookState(run);
+  const taskState = deriveTaskState(run);
   return {
     attention,
     waitingOnKind,
-    webhookState,
+    taskState,
     asksQuestion: asksQuestion(run),
     openCardCount: openCardCountOf(run),
     hasBlockingCard: hasBlockingOpenCard(run),
@@ -143,7 +143,7 @@ export function deriveAttentionSnapshot(run: Readonly<RunRecord>): AttentionSnap
 
 function attentionSnapshotChanged(previous: AttentionSnapshot, current: AttentionSnapshot): boolean {
   return previous.attention.rung !== current.attention.rung
-    || previous.webhookState !== current.webhookState
+    || previous.taskState !== current.taskState
     || previous.asksQuestion !== current.asksQuestion
     || previous.openCardCount !== current.openCardCount
     || previous.hasBlockingCard !== current.hasBlockingCard;

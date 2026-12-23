@@ -173,7 +173,7 @@ describe('Supervisor Cards S4 question convergence', () => {
   // question, so the card's own write is the one that opens the question.
   it('sends one task.question with its content for the first squawk_ask of a running task that notifies', async () => {
     const { run, release } = await heldParent();
-    store.updateRun(run.id, { notify: true });
+    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     const probe = createMonitoringWebhookProbe(store, root);
     try {
       const questions = [{ header: 'Target', question: 'Which target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }];

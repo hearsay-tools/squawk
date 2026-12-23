@@ -201,11 +201,11 @@ describe('RunLifecycle', () => {
     expect(order).toEqual(['run.created', 'run.updated', 'run.status-changed', 'run.attention-changed']);
     expect(attentionEvents).toHaveLength(1);
     expect(attentionEvents[0]).toMatchObject({
-      previous: { attention: { rung: 'queued' }, waitingOnKind: undefined, webhookState: undefined, asksQuestion: false },
-      current: { attention: { rung: 'running' }, waitingOnKind: undefined, webhookState: 'running', asksQuestion: false },
+      previous: { attention: { rung: 'queued' }, waitingOnKind: undefined, taskState: undefined, asksQuestion: false },
+      current: { attention: { rung: 'running' }, waitingOnKind: undefined, taskState: 'running', asksQuestion: false },
     });
 
-    // Unrelated update (same rung, webhookState, asksQuestion): silent.
+    // Unrelated update (same rung, taskState, asksQuestion): silent.
     publishRunWrite(lifecycle, { ...running, title: 'renamed' }, snapshotRun(running));
     expect(attentionEvents).toHaveLength(1);
 
@@ -214,7 +214,7 @@ describe('RunLifecycle', () => {
     expect(attentionEvents).toHaveLength(1);
   });
 
-  it('publishes run.attention-changed once on same-rung webhookState and asksQuestion transitions', () => {
+  it('publishes run.attention-changed once on same-rung taskState and asksQuestion transitions', () => {
     const lifecycle = new RunLifecycle();
     const attentionEvents: RunLifecycleEvents['run.attention-changed'][] = [];
     lifecycle.subscribe({ 'run.attention-changed': (event) => { attentionEvents.push(event); } });
@@ -227,8 +227,8 @@ describe('RunLifecycle', () => {
     expect(attentionEvents).toHaveLength(1);
     expect(attentionEvents[0]!.previous.attention.rung).toBe('waiting-on-workers');
     expect(attentionEvents[0]!.current.attention.rung).toBe('waiting-on-workers');
-    expect(attentionEvents[0]!.previous.webhookState).toBe('waiting-workers');
-    expect(attentionEvents[0]!.current.webhookState).toBe('waiting-other');
+    expect(attentionEvents[0]!.previous.taskState).toBe('waiting-workers');
+    expect(attentionEvents[0]!.current.taskState).toBe('waiting-other');
     expect(attentionEvents[0]!.previous.waitingOnKind).toBe('workers');
     expect(attentionEvents[0]!.current.waitingOnKind).toBe('peers');
 
@@ -244,8 +244,8 @@ describe('RunLifecycle', () => {
     expect(attentionEvents).toHaveLength(2);
     expect(attentionEvents[1]!.previous.attention.rung).toBe('monitoring');
     expect(attentionEvents[1]!.current.attention.rung).toBe('monitoring');
-    expect(attentionEvents[1]!.previous.webhookState).toBe('waiting-timer');
-    expect(attentionEvents[1]!.current.webhookState).toBe('waiting-other');
+    expect(attentionEvents[1]!.previous.taskState).toBe('waiting-timer');
+    expect(attentionEvents[1]!.current.taskState).toBe('waiting-other');
 
     const plainWaiting = makeRunRecord({ status: RUN_STATUS.waiting, waits: [] });
     const askedWaiting = {
@@ -256,8 +256,8 @@ describe('RunLifecycle', () => {
     expect(attentionEvents).toHaveLength(3);
     expect(attentionEvents[2]!.previous.attention.rung).toBe('needs-you');
     expect(attentionEvents[2]!.current.attention.rung).toBe('needs-you');
-    expect(attentionEvents[2]!.previous.webhookState).toBe('needs-you');
-    expect(attentionEvents[2]!.current.webhookState).toBe('needs-you');
+    expect(attentionEvents[2]!.previous.taskState).toBe('needs-you');
+    expect(attentionEvents[2]!.current.taskState).toBe('needs-you');
     expect(attentionEvents[2]!.previous.asksQuestion).toBe(false);
     expect(attentionEvents[2]!.current.asksQuestion).toBe(true);
   });

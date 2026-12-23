@@ -3,14 +3,17 @@ import {
   ATTENTION_RANK,
   ATTENTION_RUNGS,
   DEFAULT_WEBHOOK_TRIGGERS,
+  TASK_STATES,
   WEBHOOK_TRIGGERS,
   type AttentionBucket,
   type AttentionRung,
+  type TaskState,
   type WebhookTrigger,
 } from './attention-constants.ts';
 import { hasBlockingOpenCard, hasOpenCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
+import type { RunStatus } from './run-status.ts';
 import type { WaitingOn } from './waits.ts';
 import { hasOpenCardWait, hasResolvedWait, resolveWaitingOn } from './waiting-on.ts';
 
@@ -19,9 +22,11 @@ export {
   ATTENTION_RANK,
   ATTENTION_RUNGS,
   DEFAULT_WEBHOOK_TRIGGERS,
+  TASK_STATES,
   WEBHOOK_TRIGGERS,
   type AttentionBucket,
   type AttentionRung,
+  type TaskState,
   type WebhookTrigger,
 };
 
@@ -207,8 +212,20 @@ function parkedRung(run: AttentionInput, waitingOn: WaitingOn | undefined): Atte
 
 type RungDecision = (run: AttentionInput, waitingOn: WaitingOn | undefined) => AttentionRung | undefined;
 
+/** The rung of a status when nothing above it on the ladder applies. Exhaustive: a new status fails
+ * to compile until it says, and `TASK_STATE_OF_RUNG` gives that rung its task state. */
+export const RUNG_OF_STATUS: Readonly<Record<RunStatus, AttentionRung>> = {
+  queued: 'queued',
+  running: 'running',
+  waiting: 'needs-you',
+  review: 'needs-review',
+  done: 'done',
+  failed: 'failed',
+  cancelled: 'cancelled',
+};
+
 /** Permission and failure short-circuit before reading waits. The remaining decisions stay
- * in ladder order, with cancelled as the final fallback. */
+ * in ladder order, with the rung of the status as the final fallback. */
 const ATTENTION_LADDER: readonly RungDecision[] = [
   // A shown question or open blocking card barrier wins at any live status; an unshown question wins only after the turn parks.
   (run, waitingOn) => (waitingOn?.kind === 'human' && (waitingOn.shown || run.status === 'waiting'))
@@ -220,8 +237,6 @@ const ATTENTION_LADDER: readonly RungDecision[] = [
   (run) => run.status === 'running' ? 'running' : undefined,
   parkedRung,
   (run) => isUnseen(run) ? 'unseen' : undefined,
-  (run) => run.status === 'queued' ? 'queued' : undefined,
-  (run) => run.status === 'done' ? 'done' : undefined,
 ];
 
 function attentionRung(run: AttentionInput, waitingOn: WaitingOn | undefined): AttentionRung {
@@ -229,7 +244,8 @@ function attentionRung(run: AttentionInput, waitingOn: WaitingOn | undefined): A
     const rung = decide(run, waitingOn);
     if (rung !== undefined) return rung;
   }
-  return 'cancelled';
+  // A newer host can send a status that this build does not know.
+  return RUNG_OF_STATUS[run.status] ?? 'cancelled';
 }
 
 /**
@@ -283,12 +299,12 @@ export function needsYou(run: AttentionInput & { archived?: boolean }): boolean 
 }
 
 /**
- * The webhook state of each rung (hearsay-tools/cezarion#1356). A run the dot shows as parked on a
- * clock or a free slot — queued, a usage limit's resume, resuming — is in no state and
- * sends nothing. A merge wait is not CI: the trigger names keep their wording
- * (hearsay-tools/cezarion#1425). Exhaustive: a new rung fails to compile until it says.
+ * The task state of each rung (hearsay-tools/cezarion#1356). A run the dot shows as parked on a
+ * clock or a free slot — queued, a usage limit's resume, resuming — is in no state. A merge wait is
+ * not CI: the state names keep their wording (hearsay-tools/cezarion#1425). Exhaustive: a new rung
+ * fails to compile until it says.
  */
-const WEBHOOK_STATE_OF_RUNG: Record<AttentionRung, WebhookTrigger | undefined> = {
+export const TASK_STATE_OF_RUNG: Readonly<Record<AttentionRung, TaskState | undefined>> = {
   'needs-permission': 'needs-you',
   failed: 'failed',
   'needs-you': 'needs-you',
@@ -296,7 +312,7 @@ const WEBHOOK_STATE_OF_RUNG: Record<AttentionRung, WebhookTrigger | undefined> =
   running: 'running',
   'usage-limit': undefined,
   'waiting-on-workers': 'waiting-workers',
-  // The owner chose the workers trigger for native subagents (hearsay-tools/cezarion#2431).
+  // The owner chose the workers state for native subagents (hearsay-tools/cezarion#2431).
   'waiting-on-subagents': 'waiting-workers',
   'waiting-for-ci': 'waiting-ci',
   'waiting-for-merge': 'waiting-other',
@@ -311,15 +327,15 @@ const WEBHOOK_STATE_OF_RUNG: Record<AttentionRung, WebhookTrigger | undefined> =
 };
 
 /**
- * `RunRecord` → the webhook state it is in, or `undefined` for none (hearsay-tools/cezarion#1356).
+ * `RunRecord` → the task state it is in, or `undefined` for none (hearsay-tools/cezarion#1356).
  *
- * Read off `deriveAttention`'s rung, so the webhook and the status dot never disagree. A waiting
+ * Read off `deriveAttention`'s rung, so the task state and the status dot never disagree. A waiting
  * run on rung 3 reads its top wait: a wait kind the dot has no rung for reads as Needs you there
  * and as `waiting-other` here, since nobody is asked anything.
  */
-export function deriveWebhookState(run: AttentionInput): WebhookTrigger | undefined {
+export function deriveTaskState(run: AttentionInput): TaskState | undefined {
   const { rung } = deriveAttention(run);
-  // A plugin wait and a PR watch share the timer's rung but not its trigger.
+  // A plugin wait and a PR watch share the timer's rung but not its state.
   if (rung === 'monitoring' && run.status === 'waiting' && resolveWaitingOn(run)?.kind !== 'timer') return 'waiting-other';
   // A peer wait shares the workers rung but has no option of its own (hearsay-tools/cezarion#1995).
   if (rung === 'waiting-on-workers' && run.status === 'waiting' && resolveWaitingOn(run)?.kind === 'peers') return 'waiting-other';
@@ -327,5 +343,5 @@ export function deriveWebhookState(run: AttentionInput): WebhookTrigger | undefi
     const kind = resolveWaitingOn(run)?.kind;
     return kind === undefined || kind === 'human' || kind === 'card' ? 'needs-you' : 'waiting-other';
   }
-  return WEBHOOK_STATE_OF_RUNG[rung];
+  return TASK_STATE_OF_RUNG[rung];
 }

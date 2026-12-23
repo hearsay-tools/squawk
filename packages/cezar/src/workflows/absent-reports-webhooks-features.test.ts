@@ -226,10 +226,10 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
       const createNotifyRes = await apiRequest(app, '/api/v1/runs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workflow: 'quick-task', task: 'notify refused', runner: 'claude', pluginOptions: { notify: true } }),
+        body: JSON.stringify({ workflow: 'quick-task', task: 'notify refused', runner: 'claude', pluginOptions: { webhooks: true } }),
       });
       expect(createNotifyRes.status).toBe(400);
-      expect(await createNotifyRes.json()).toEqual({ error: 'Unknown task option: notify' });
+      expect(await createNotifyRes.json()).toEqual({ error: 'Unknown task option: webhooks' });
 
       const existing = store.createRun({
         title: 'already subscribed',
@@ -237,14 +237,14 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         task: 'already subscribed',
         steps: [],
       });
-      store.updateRun(existing.id, { notify: true });
+      store.updateRun(existing.id, { pluginOptions: { webhooks: true } });
       const enableNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ notify: true }),
       });
       expect(enableNotifyRes.status).toBe(404);
-      expect(store.getRun(existing.id)?.notify).toBe(true);
+      expect(store.getRun(existing.id)?.pluginOptions?.webhooks).toBe(true);
 
       const clearNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
         method: 'POST',
@@ -252,7 +252,7 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         body: JSON.stringify({ notify: false }),
       });
       expect(clearNotifyRes.status).toBe(404);
-      expect(store.getRun(existing.id)?.notify).toBe(true);
+      expect(store.getRun(existing.id)?.pluginOptions?.webhooks).toBe(true);
 
       // Saved webhooks stay intact in the registry.
       const persisted = (await loadWorkspaceConfig(home.workspaceConfig)).projects.find((p) => p.id === projectId);

@@ -10,7 +10,7 @@ import {
   type RunEvent,
 } from '@open-mercato/cezar-contract/events';
 import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync, warnPluginOnce } from '../registry.ts';
-import { isLegacyWebhookEventType, replayLegacyHandoffNote } from './legacy-webhooks-compat.ts';
+import { isLegacyWebhookEventType } from './legacy-webhooks-compat.ts';
 import { COCKPIT_PLACES_BOOT_HINT, isAsyncResult, isSyncFunction, safeSchemaFailureReason } from './primitives.ts';
 
 export type TranscriptEventTranslator = (event: RunEvent) => CockpitNotePayload | null;
@@ -34,15 +34,28 @@ interface Cursor {
   translate: TranscriptEventTranslator;
 }
 
+/** The private facts of a saved note, as a line of the type that `entry` claims. */
+function claimedEvidence(entry: RegisteredTranscriptEventEntry, event: RunEvent): RunEvent | undefined {
+  if (event.type !== 'cockpit.note' || typeof event.evidence !== 'object' || event.evidence === null) return undefined;
+  const { type } = event.evidence as { type?: unknown };
+  if (typeof type !== 'string' || !entry.eventTypes.includes(type)) return undefined;
+  if (!cockpitNoteEventSchema.safeParse(event).success) return undefined;
+  return { ...event.evidence, type, seq: event.seq, ts: event.ts };
+}
+
+function translateSync(cursor: Cursor, event: RunEvent): CockpitNotePayload | null {
+  const result = cursor.translate(event);
+  if (isAsyncResult(result)) throw Error('Expected synchronous translation');
+  return result;
+}
+
+/** A note is already public text, so its evidence only moves the translator's state. */
 function advance(cursor: Cursor, entry: RegisteredTranscriptEventEntry, event: RunEvent): CockpitNotePayload | null {
   cursor.through = event.seq;
   if (event.synthetic === true) return null;
-  if (entry.eventTypes.includes(event.type)) {
-    const result = cursor.translate(event);
-    if (isAsyncResult(result)) throw Error('Expected synchronous translation');
-    return result;
-  }
-  replayLegacyHandoffNote(event, entry.eventTypes, cursor.translate);
+  if (entry.eventTypes.includes(event.type)) return translateSync(cursor, event);
+  const evidence = claimedEvidence(entry, event);
+  if (evidence) translateSync(cursor, evidence);
   return null;
 }
 

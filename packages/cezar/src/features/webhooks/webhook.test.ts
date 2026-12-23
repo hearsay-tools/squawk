@@ -80,8 +80,8 @@ function fakeRuns(dataDir: string) {
     ...store,
     lifecycle,
     /** A queued run, published as `run.created`. */
-    create(over: { notify?: boolean | undefined; steps?: RunRecord['steps'] } = {}): RunRecord {
-      const run = makeRunRecord({ status: RUN_STATUS.queued, notify: over.notify, steps: over.steps ?? [] });
+    create(over: Pick<Partial<RunRecord>, 'pluginOptions' | 'steps'> = {}): RunRecord {
+      const run = makeRunRecord({ status: RUN_STATUS.queued, pluginOptions: over.pluginOptions, steps: over.steps ?? [] });
       runs.set(run.id, run);
       publishRunWrite(lifecycle, run, undefined);
       return run;
@@ -127,12 +127,12 @@ describe('TaskWebhook', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  const create = (notify: boolean) =>
-    store.create({ notify, steps: [makeStepState({ id: 's', name: 's', kind: STEP_KIND.agent, status: STEP_STATUS.pending, iterations: 0 })] });
+  const create = (webhooks: boolean) =>
+    store.create({ pluginOptions: { webhooks }, steps: [makeStepState({ id: 's', name: 's', kind: STEP_KIND.agent, status: STEP_STATUS.pending, iterations: 0 })] });
   /** Opted in AFTER creation, so a case about transitions sees no creation-time task.subscribed. */
   const optedIn = () => {
     const run = create(false);
-    return store.updateRun(run.id, { notify: true })!;
+    return store.updateRun(run.id, { pluginOptions: { webhooks: true } })!;
   };
 
   const attach = (fetchImpl: typeof fetch, extra: Partial<TaskWebhookOptions> = {}, triggers?: WebhookTrigger[]) => {
@@ -606,7 +606,7 @@ describe('TaskWebhook', () => {
   it('does not report runs that already existed when it attached, until a write changes their state', async () => {
     const run = create(true);
     setRunStatus(store, run.id, RUN_STATUS.running);
-    const loaded = store.seed({ status: RUN_STATUS.waiting, notify: true });
+    const loaded = store.seed({ status: RUN_STATUS.waiting, pluginOptions: { webhooks: true } });
     const { calls, fetchImpl } = recorder();
     const webhook = attach(fetchImpl);
     store.updateRun(run.id, { title: 'renamed' });
@@ -625,9 +625,9 @@ describe('TaskWebhook', () => {
   it('sends task.status for an unseen run only when its first update changes the derived state', async () => {
     const { calls, fetchImpl } = recorder();
     const webhook = attach(fetchImpl);
-    const unchanged = store.seed({ status: RUN_STATUS.running, notify: true });
+    const unchanged = store.seed({ status: RUN_STATUS.running, pluginOptions: { webhooks: true } });
     store.updateRun(unchanged.id, { title: 'renamed' });
-    const changed = store.seed({ status: RUN_STATUS.running, notify: true });
+    const changed = store.seed({ status: RUN_STATUS.running, pluginOptions: { webhooks: true } });
     setRunStatus(store, changed.id, RUN_STATUS.failed);
     await webhook.idle();
     expect(calls.map((call) => [call.body.event, call.body.runId, call.body.previousStatus, call.body.state])).toEqual([
@@ -667,7 +667,7 @@ describe('TaskWebhooks', () => {
     expect(hooks.attach({ id: 'default', root, store })).toBe(hook);
 
     vi.useFakeTimers();
-    const run = store.create({ notify: true });
+    const run = store.create({ pluginOptions: { webhooks: true } });
     setRunStatus(store, run.id, RUN_STATUS.done);
     await vi.advanceTimersByTimeAsync(20);
     expect(lookup).not.toHaveBeenCalled();

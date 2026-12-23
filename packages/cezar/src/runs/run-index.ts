@@ -5,6 +5,7 @@ import { runSummarySchema, toRunSummary, type RunSummary } from '@open-mercato/c
 
 import { RUNS_DB_FILE, RUNS_IMPORT_COMPLETE_KEY, RunDatabase, type RunSummaryRow } from './run-database.ts';
 import { LEGACY_INDEX_FILE } from './legacy-index.ts';
+import { upgradeLegacyNotify } from './legacy-run-rows.ts';
 import { decodeRunRecord, parseRunRecords, type RunRecord } from './run-decode.ts';
 import type { RepoHandle } from './store.ts';
 import { LOAD_REPAIR_SQL, repoScopeStamp } from './store-open.ts';
@@ -182,7 +183,9 @@ function projectRows(db: RunDatabase, rows: readonly RunSummaryRow[], dataDir: s
 
 function parseSummary(text: string): RunSummary | undefined {
   try {
-    const parsed = runSummarySchema.safeParse(JSON.parse(text));
+    const raw: unknown = JSON.parse(text);
+    if (raw && typeof raw === 'object') upgradeLegacyNotify(raw as Record<string, unknown>);
+    const parsed = runSummarySchema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;

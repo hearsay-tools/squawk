@@ -430,7 +430,7 @@ export class RunStore {
 
   /** Build without publishing: owned creation must commit its receipt and run together. */
   private buildRun(input: Parameters<RunStore['createRun']>[0], id: string): RunRecord {
-    const initial = initialRunOptions(input.pluginOptions);
+    const pluginOptions = initialRunOptions(input.pluginOptions);
     const run: RunRecord = {
       id,
       // Scrubbed on the way in, exactly as `updateRun` scrubs it on the way
@@ -453,8 +453,7 @@ export class RunStore {
       autonomous: input.autonomous,
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
-      ...(initial.pluginOptions ? { pluginOptions: initial.pluginOptions } : {}),
-      ...(initial.notify ? { notify: true } : {}),
+      ...(pluginOptions ? { pluginOptions } : {}),
       worktree: input.worktree,
       workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
       groupId: input.groupId,

@@ -79,7 +79,7 @@ const MOVED: Record<string, string[]> = {
   'reports-constants': ['REPORTS_QUERY_MAX', 'findReportById'],
   'zoned-time': ['zonedParts'],
   attachments: ['FILE_ATTACHMENT_MEDIA_TYPES', 'isImageMediaType', 'isAttachmentMediaType', 'attachmentExtension', 'isImageAttachmentName'],
-  'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'WEBHOOK_TRIGGERS', 'DEFAULT_WEBHOOK_TRIGGERS'],
+  'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'TASK_STATES', 'WEBHOOK_TRIGGERS', 'DEFAULT_WEBHOOK_TRIGGERS'],
   'run-labels': ['runWorkflowLabel'],
   'run-limits': ['ARCHIVED_RUNS_PAGE_DEFAULT', 'ARCHIVED_RUNS_PAGE_MAX'],
   'live-limits': ['LIVE_RUN_LIMIT', 'LIVE_EVENT_LIMIT', 'LIVE_BYTE_LIMIT'],

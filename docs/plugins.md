@@ -546,8 +546,8 @@ its own browser state, for example a list of draft destinations with a test butt
   keys fail with HTTP 400. Return `{ error }` from `validate(project, value, env)`
   to refuse a choice. Accepted `pluginOptions` persist on `run.pluginOptions`,
   arrive at task start in `onRunLifecycle({ 'run.created': ({ run }) => ... })`,
-  and are exposed on frozen task summaries for other cockpit places. Only bundled
-  Webhooks owns `notify`.
+  and are exposed on frozen task summaries for other cockpit places. A start
+  accepts at most 16 choices. A saved task holds at most 32.
 - `registerCockpitTaskBadge({ id, order, describe })` supplies a header badge
   through `cockpit-items`. Return `{ icon, label, title?, tone? }` or `null`.
   For a sidebar mark without a table pill or search term, return `sidebarMark: true`
@@ -555,7 +555,11 @@ its own browser state, for example a list of draft destinations with a test butt
 - `registerCockpitTranscriptEvent({ id, eventTypes, createTranslator })` reads
   legacy log entries without rewriting them. Each translator returns a public
   `cockpit.note` payload or `null`. Use a self-contained `cockpit.note` for new
-  entries so the message remains readable after plugin removal.
+  entries so the message remains readable after plugin removal. Any plugin can
+  claim `handoff` and `webhook.*`. Core hides those lines when no plugin claims
+  them. When the `evidence.type` of a note is an event type that a plugin claims,
+  core passes that evidence to the translator of that plugin only, and ignores
+  what the translator returns.
 
 #### Component assets and remote hosts
 

@@ -1148,7 +1148,7 @@ describe('a row under width contention, in a column the user can widen', () => {
             createdAt: ago(3 * 86_400_000),
             finishedAt: ago(STABLE_AGE_MS),
             tokensUsed: 0,
-            notify: true,
+            pluginOptions: { webhooks: true },
             pullRequestUrl: 'https://github.com/open-mercato/cezar/pull/12345',
             referencedIssueUrl: 'https://github.com/open-mercato/cezar/issues/67890',
             archived: false,

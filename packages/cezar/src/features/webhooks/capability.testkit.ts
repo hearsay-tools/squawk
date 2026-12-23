@@ -12,6 +12,6 @@ import { createCockpitPlaces, prepareCockpitPlaces, sealCockpitPlaces } from '..
 import { notifyOption } from './new-task-option.ts';
 
 if (!createCockpitPlaces().sealed) {
-  prepareCockpitPlaces({ cockpitNewTaskOptions: [notifyOption] }, { bundledFeature: 'webhooks' })();
+  prepareCockpitPlaces({ cockpitNewTaskOptions: [notifyOption] })();
   sealCockpitPlaces();
 }
