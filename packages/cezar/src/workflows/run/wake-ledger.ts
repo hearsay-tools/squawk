@@ -8,7 +8,7 @@ import type { ActiveRun } from '../active-run.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitNamedInputIds } from '../waits.ts';
 import { isQuestionPending } from './human-waits.ts';
 import type { HumanAnswerBudget } from './input-delivery-decisions.ts';
-import { batchWakeSource, wakeBudgetSpent } from './wake-budget.ts';
+import { batchWakeSource, wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
 
 interface ConversationWakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
@@ -49,19 +49,29 @@ export function isUnnamedLifecycleInput(run: RunRecord, input: AgentInput): bool
   return input.source === 'lifecycle' && !waitNamedInputIds(run).has(input.id);
 }
 
+/** The count that a batch still awaiting its acknowledgement will charge for the unit it reserved. */
+function reservedWakeSource(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): WakeSource | undefined {
+  const carrier = [inputState?.agentInputFlight, inputState?.openingWake].find(batch => batch?.wakeReserved);
+  if (!carrier) return undefined;
+  return run?.wakeLimit === undefined ? 'turn' : batchWakeSource(resolvedWaits(run).filter(wait => carrier.inputIds.includes(waitInputId(wait))));
+}
+
+/** Timer wakes of a run that counts them apart, with the unit a batch in flight reserved. */
+export function timerWakes(run: RunRecord, inputState: ActiveRun['inputState']): number {
+  return (run.timerWakes ?? 0) + (reservedWakeSource(run, inputState) === 'timer' ? 1 : 0);
+}
+
 /**
  * Automatic wakes spent since the user last wrote: timer wakes and autonomous nudges, against
  * one budget of `MAX_AUTO_CONTINUES` (hearsay-tools/cezarion#1234). The count is on the run
  * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A timer batch
  * still awaiting its acknowledgement counts the unit it reserved, unless the run counts timers
- * apart (`wake-budget.ts`).
+ * apart (`timerWakes`).
  */
 export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: HumanAnswerBudget): number {
-  const inputState = active.get(runId)?.inputState;
-  const carrier = [inputState?.agentInputFlight, inputState?.openingWake].find(batch => batch?.wakeReserved);
   const run = store.getRun(runId);
-  const timerUnit = run?.wakeLimit !== undefined && !!carrier && batchWakeSource(resolvedWaits(run).filter(wait => carrier.inputIds.includes(waitInputId(wait)))) === 'timer';
-  return (beforeHumanReset?.spent ?? run?.automaticWakes ?? 0) + (carrier && !timerUnit ? 1 : 0);
+  const reserved = reservedWakeSource(run, active.get(runId)?.inputState) === 'turn' ? 1 : 0;
+  return (beforeHumanReset?.spent ?? run?.automaticWakes ?? 0) + reserved;
 }
 
 /**

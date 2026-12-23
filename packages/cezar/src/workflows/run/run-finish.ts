@@ -29,7 +29,7 @@ import { clearIdleTimer, clearAutosaveTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, hasUnansweredHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { hasOpenAgentQuestion } from './question-cards.ts';
 import { formatAgentInput } from './input-batch.ts';
-import { withFailuresCleared } from './wake-ledger.ts';
+import { timerWakes, withFailuresCleared } from './wake-ledger.ts';
 import { parentReadiness } from './supervisor-readiness.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { atContinue, atTaskHead, narrowReviewConfig } from './launch-read-resolver.ts';
@@ -355,7 +355,7 @@ export class RunFinish {
     const charging = resolvedWaits(run).filter(wait => !active.has(waitInputId(wait)) && chargesBudget(wait));
     if (!charging.length) return run;
     const turns = this.peers.wakeAdmission.automaticWakes(runId);
-    const capped = charging.filter(wait => wakeBudgetSpent(run, wakeSourceOf(wait), turns, this.maxAutoContinues));
+    const capped = charging.filter(wait => wakeBudgetSpent(run, wakeSourceOf(wait), turns, this.maxAutoContinues, timerWakes(run, state.inputState)));
     if (!capped.length) return run;
     this.peers.wakeAdmission.cancelAutomaticAtCap(runId, capped);
     return this.context.store.getRun(runId) ?? run;

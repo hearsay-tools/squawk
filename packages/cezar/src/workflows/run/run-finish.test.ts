@@ -51,6 +51,26 @@ function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?:
   return { ...f, finish, reconcileWorkerWaits, retireEmptyWake, cancelAutomaticAtCap };
 }
 
+/** A run whose timer opens a new session: the wake is reserved and not yet acknowledged. */
+function openedByTimer(f: ReturnType<typeof createFinishFixture>, ...beside: AgentInput[]) {
+  const openingTimer = resolved(makeTimerWait({ note: 'opening-wake-timer' }));
+  seedWaits(f.store, f.run.id, { waits: [openingTimer] });
+  f.store.commitAgentInputs(f.run.id, [makeInput(f.run.id, { id: openingTimer.id, source: LIFECYCLE_SOURCE }), ...beside]);
+  Object.assign(f.inputPeers, {
+    waitEngine: f.waitEngine,
+    wakeAdmission: unused<typeof f.inputPeers.wakeAdmission>('wakeAdmission', {
+      restoreWorkerWaitInputs: () => undefined,
+      routedAnswer: () => undefined,
+      pendingConversationWakes: () => f.store.getRun(f.run.id)?.agentInputs?.filter(i => !i.deliveredAt) ?? [],
+      automaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0,
+    }),
+  });
+  const prepared = f.delivery.prepareOpeningWake(f.run.id, f.state, { id: randomUUID(), origin: 'lifecycle', text: '', waitWake: true, createdAt: new Date().toISOString() }, '');
+  expect(prepared.kind).toBe('wake');
+  expect(f.state.inputState.openingWake?.wakeReserved).toBe(true);
+  return openingTimer;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('RunFinish.acceptDone report reminder (hearsay-tools/squawk#5690)', () => {
@@ -253,22 +273,8 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
 
   it('excludes openingWake inputs from direct delivery and cap cancellation on the last permitted opening wake', () => {
     const f = createFinishFixture({ automaticWakes: 4, maxAutoContinues: 5 });
-    const openingTimer = resolved(makeTimerWait({ note: 'opening-wake-timer' }));
     const openingMsg = makeInput(f.run.id, { text: 'already on turn 1', conversation: { senderRunId: randomUUID(), recipientRunId: f.run.id, kind: 'progress' } });
-    seedWaits(f.store, f.run.id, { waits: [openingTimer] });
-    f.store.commitAgentInputs(f.run.id, [makeInput(f.run.id, { id: openingTimer.id, source: LIFECYCLE_SOURCE }), openingMsg]);
-    Object.assign(f.inputPeers, {
-      waitEngine: f.waitEngine,
-      wakeAdmission: unused<typeof f.inputPeers.wakeAdmission>('wakeAdmission', {
-        restoreWorkerWaitInputs: () => undefined,
-        routedAnswer: () => undefined,
-        pendingConversationWakes: () => f.store.getRun(f.run.id)?.agentInputs?.filter(i => !i.deliveredAt) ?? [],
-        automaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0,
-      }),
-    });
-    const prepared = f.delivery.prepareOpeningWake(f.run.id, f.state, { id: randomUUID(), origin: 'lifecycle', text: '', waitWake: true, createdAt: new Date().toISOString() }, '');
-    expect(prepared.kind).toBe('wake');
-    expect(f.state.inputState.openingWake?.wakeReserved).toBe(true);
+    const openingTimer = openedByTimer(f, openingMsg);
     // Calling squawk_done during the last permitted opening wake (4 + 1 reserved = 5) neither cancels the timer nor blocks.
     expect(f.finish.acceptDone(f.run.id, 'generation', {})).toMatchObject({ ok: true, finishes: 'at_turn_end' });
     expect(f.cancelAutomaticAtCap).not.toHaveBeenCalled();
@@ -280,6 +286,18 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     expect(res).toMatchObject({ ok: false, code: 'input_pending', delivered: [{ kind: 'queued', input_id: laterMsg.id, source: AGENT_SOURCE, text: 'arrived later' }] });
     expect(res.ok === false && res.owed).toBeUndefined();
     expect(f.store.getRun(f.run.id)?.waits).toEqual([expect.objectContaining({ id: openingTimer.id, phase: WAIT_PHASE.resolved })]);
+  });
+
+  it('counts the timer that opened the turn against the timer limit (hearsay-tools/squawk#188)', () => {
+    const f = createFinishFixture();
+    f.store.updateRun(f.run.id, { wakeLimit: 1 });
+    const openingTimer = openedByTimer(f);
+    const second = resolved(makeTimerWait({ note: 'due in the same turn' }));
+    seedWaits(f.store, f.run.id, { waits: [openingTimer, second] });
+    f.store.commitAgentInputs(f.run.id, [...f.store.getRun(f.run.id)!.agentInputs!, makeInput(f.run.id, { id: second.id, source: LIFECYCLE_SOURCE })]);
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toMatchObject({ ok: true, finishes: 'at_turn_end' });
+    expect(f.store.getRun(f.run.id)?.timerWakes).toBeUndefined();
+    expect(f.store.getRun(f.run.id)?.lastWaits).toEqual([expect.objectContaining({ id: second.id, phase: WAIT_PHASE.cancelled })]);
   });
 
   it('still returns the committed delivered payload if post-commit bookkeeping throws', () => {
