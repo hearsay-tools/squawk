@@ -1,8 +1,8 @@
 'use strict';
 
 // Trusted CI control-plane helper: when a maintainer adds a label that approves
-// a failed CI gate (`baseline-growth` or `test-budget`), re-run failed jobs on
-// the PR head's latest `pull_request_target` CI run. See docs/sdlc/ci.md.
+// a failed CI gate (`baseline-growth`), re-run failed jobs on the PR head's
+// latest `pull_request_target` CI run. See docs/sdlc/ci.md.
 const { setTimeout: delay } = require('node:timers/promises');
 
 const CI_WORKFLOW = 'ci.yml';
@@ -22,9 +22,6 @@ const LABEL_GATES = Object.freeze({
   'baseline-growth': Object.freeze([
     Object.freeze({ job: 'Check baseline growth and test budget', step: 'Reject baseline growth' }),
     Object.freeze({ job: 'Check function complexity', step: 'Reject function complexity growth' }),
-  ]),
-  'test-budget': Object.freeze([
-    Object.freeze({ job: 'Check baseline growth and test budget', step: 'Check the test line budget' }),
   ]),
 });
 

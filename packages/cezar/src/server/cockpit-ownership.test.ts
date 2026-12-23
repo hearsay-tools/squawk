@@ -64,9 +64,10 @@ it('recovers a dead owner and an interrupted reclamation without an age timeout'
 it('waits for a competing startup to publish its bound URL', async () => {
   const { owner, dataDir } = fixture();
   await owner.acquire(dataDir);
-  const waiting = expect(fixture().owner.acquire(dataDir)).rejects.toThrow('http://127.0.0.1:54321');
+  const waiting = fixture().owner.acquire(dataDir);
+  waiting.catch(() => {});
   owner.publishUrl('http://127.0.0.1:54321');
-  await waiting;
+  await expect(waiting).rejects.toThrow('http://127.0.0.1:54321');
 });
 
 it('refuses a secondary project before its store opens or recovery runs', async () => {

@@ -3,7 +3,8 @@
   "plugins": [
     "typescript",
     "unicorn",
-    "oxc"
+    "oxc",
+    "vitest"
   ],
   "jsPlugins": [
     "./packages/cezar/src/lint/plugin.ts"
@@ -201,6 +202,15 @@
     "unicorn/prefer-string-starts-ends-with": "error",
     "use-isnan": "error",
     "valid-typeof": "error",
+    "vitest/no-disabled-tests": "error",
+    "vitest/no-focused-tests": "error",
+    "vitest/require-awaited-expect-poll": "error",
+    "vitest/valid-expect": [
+      "error",
+      {
+        "maxArgs": 2
+      }
+    ],
     "cez/active-run-autosave-write-outside-owner": "error",
     "cez/active-run-boundary-write-outside-owner": "error",
     "cez/active-run-children-write-outside-owner": "error",

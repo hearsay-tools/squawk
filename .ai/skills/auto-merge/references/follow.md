@@ -115,13 +115,7 @@ that has not been requested.
   the fix commit (and affected behavior) against the last reviewed SHA and does
   not restart the never-list round count unless a thread scores 5 or more.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
-- Before each push, [record both phases and check publication](../../../../docs/sdlc/worker-delivery.md#record-delivery-evidence). Review fixes can take the PR over +400
-  net test lines: prepr then reads the PR body and fails when it has no
-  `## Test budget` section. Add the section with `node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file <file>`
-  before you push (raw `gh pr edit --body-file` drops an active `pre-pr-review`
-  banner). To judge a body as CI would, run
-  `node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <file>`
-  ([Test line budget](../../../../docs/sdlc/ci.md#test-line-budget)).
+- Before each push, [record both phases and check publication](../../../../docs/sdlc/worker-delivery.md#record-delivery-evidence). When editing the PR body, use `node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file <file>` (raw `gh pr edit --body-file` drops an active `pre-pr-review` banner).
 - Fix a CI failure at its cause. When a wait or a timeout must change, give the
   reason at the site (`// bound: <reason>`) and list the change under Disclosed.
   List every re-run of a failed job there too.

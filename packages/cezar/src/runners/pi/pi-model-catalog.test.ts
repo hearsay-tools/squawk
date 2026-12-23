@@ -373,11 +373,12 @@ describe('discoverPiModels', () => {
     vi.useFakeTimers();
     try {
       const fake = fakeChild();
-      const rejected = expect(
-        discoverPiModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
-      ).rejects.toThrow('timed out');
-      await vi.advanceTimersByTimeAsync(5);
-      await rejected;
+      await Promise.all([
+        expect(
+          discoverPiModels({ cwd: '/repo', timeoutMs: 5, spawn: () => fake.child }),
+        ).rejects.toThrow('timed out'),
+        vi.advanceTimersByTimeAsync(5),
+      ]);
 
       expect(fake.signals).toEqual(['SIGTERM']);
       expect(fake.child.killed).toBe(true);
