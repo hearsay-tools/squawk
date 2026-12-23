@@ -98,7 +98,7 @@ uv run --project "$T" sdlc-tools evidence record review --base "$base" --track "
 
 Exit 3 with blockers records a blocked round. Replace the pending line with the
 returned `summaryLine`, list scores 0–4 under Left undone and update the live
-body (`gh pr edit <n> --repo hearsay-tools/squawk --body-file "$body"`). Preserve
+body (`node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file "$body"`). Preserve
 other edits and the banner. Use `pre-pr-review.cjs` below; clear only on a valid
 clean round for the live head. Invalid rounds stay open. On any new head repeat
 both phases and independent review. If the fetched base moved, rerun stale steps
@@ -174,7 +174,7 @@ A worker reviews its own committed change before it pushes: it starts one worker
    hsq worker destroy <worker-id>
    ```
 
-When a pull request is already open for the head under review, show the round on it: `node .github/scripts/pre-pr-review.cjs open --pr <n>` at the spawn, then `blocked` or `clean` with the result ([auto-merge § Show an open review round on the PR](../../.ai/skills/auto-merge/SKILL.md#show-an-open-review-round-on-the-pr)). The `pre-pr-review` label and the PR banner tell the owner not to queue the PR yet. A worker never adds a pull request to the merge queue or removes one from it; a push refused with `GH006` goes to its parent as a request.
+When a pull request is already open for the head under review, show the round on it: `node .github/scripts/pre-pr-review.cjs open --pr <n> --repo hearsay-tools/squawk` at the spawn, then `blocked` or `clean` with the result ([auto-merge § Show an open review round on the PR](../../.ai/skills/auto-merge/SKILL.md#show-an-open-review-round-on-the-pr)). The `pre-pr-review` label and the PR banner tell the owner not to queue the PR yet. A worker never adds a pull request to the merge queue or removes one from it; a push refused with `GH006` goes to its parent as a request.
 
 After blocking fixes, commit and repeat both phases. Review fixes and affected behavior against the last reviewed SHA, including the open findings in the task. For never-list paths use a fresh full-diff reviewer instead. Stop after five rounds for the owner if blockers remain. Minor findings alone do not trigger another round. After a failed round, clean up and retry the same SHA and scope with `--runner pi --model zai/glm-5.4 --effort high`. When the spawn is refused (**Allow Squawk workers** is off for the task, the limit is reached, the runner is not available) or after two failed rounds, run the same prompt in a native subagent and say in the pull request body that the round ran that way.
 

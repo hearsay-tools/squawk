@@ -4,7 +4,9 @@
 // an error exits 2, which counts as not qualifying.
 //
 // Usage: node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file <path> [--base <rev>] [--head <rev>] [--sdlc-tools <dir>]
-// The head defaults to HEAD, the base to the merge base of origin/main and the head.
+// The head defaults to HEAD, the base to origin/main, and the base resolves through
+// `git merge-base <base> <head>` before diffing (falling back to an explicit 40-char
+// base SHA in a shallow checkout when no common ancestor is present).
 //
 // Before a change exists: node .ai/skills/auto-merge/check.mjs --paths <file>...
 // Prints OWNER APPROVAL NEEDED or NO OWNER APPROVAL NEEDED, then one line per planned
@@ -605,17 +607,39 @@ export function pathReasons(diff) {
   return reasons
 }
 
-function resolveCommitPair(base, head) {
-  const resolvedBase = git('rev-parse', '--verify', `${base}^{commit}`).trim()
+const FULL_SHA = /^[0-9a-f]{40}$/i
+
+function resolveMergeBase(base, baseCommit, headCommit, explicitBase) {
+  try {
+    return git('merge-base', baseCommit, headCommit).trim()
+  } catch (error) {
+    if (error.status === 1) {
+      // Shallow CI checkouts (e.g. merge_group --depth=1 fetches) pass exact base and
+      // head SHAs without shared ancestry. Keep symbolic refs failing closed.
+      if (explicitBase && FULL_SHA.test(base)
+        && git('rev-parse', '--is-shallow-repository').trim() === 'true') {
+        return baseCommit
+      }
+      throw new Error(`no common ancestor between ${base} and ${headCommit}`, { cause: error })
+    }
+    throw error
+  }
+}
+
+function resolveCommitPair(base, head, { explicitBase = false } = {}) {
+  if (typeof base !== 'string' || !base || base.startsWith('-')) throw new Error(`invalid base revision: ${base}`)
+  if (typeof head !== 'string' || !head || head.startsWith('-')) throw new Error(`invalid head revision: ${head}`)
+  const baseCommit = git('rev-parse', '--verify', `${base}^{commit}`).trim()
   const resolvedHead = git('rev-parse', '--verify', `${head}^{commit}`).trim()
+  const resolvedBase = resolveMergeBase(base, baseCommit, resolvedHead, explicitBase)
   const baseTree = git('rev-parse', '--verify', `${resolvedBase}^{tree}`).trim()
   const headTree = git('rev-parse', '--verify', `${resolvedHead}^{tree}`).trim()
   return { resolvedBase, resolvedHead, baseTree, headTree }
 }
 
-function check({ title, body, base, head, sdlcTools }) {
+function check({ title, body, base, head, explicitBase = false, sdlcTools }) {
   const sdlcToolsDir = resolveSdlcTools(sdlcTools)
-  const { resolvedBase, resolvedHead, baseTree, headTree } = resolveCommitPair(base, head)
+  const { resolvedBase, resolvedHead, baseTree, headTree } = resolveCommitPair(base, head, { explicitBase })
   const sdlc = runSdlcCheck({ baseTree, headTree, title, body, sdlcToolsDir })
   const reasons = sdlc.reasons.map(formatSdlcReason)
 
@@ -655,8 +679,9 @@ if (import.meta.main) {
     if (values.body !== undefined && values['body-file'] !== undefined) throw new Error('pass either --body or --body-file, not both')
     const body = values['body-file'] !== undefined ? readFileSync(values['body-file'], 'utf8') : (values.body ?? '')
     const head = values.head ?? 'HEAD'
-    const base = values.base ?? git('merge-base', 'origin/main', head).trim()
-    const result = check({ title: values.title, body, base, head, sdlcTools: values['sdlc-tools'] })
+    const explicitBase = values.base !== undefined
+    const base = values.base ?? 'origin/main'
+    const result = check({ title: values.title, body, base, head, explicitBase, sdlcTools: values['sdlc-tools'] })
     console.log(result.qualifies ? 'QUALIFIES' : 'DOES NOT QUALIFY')
     console.log(`${result.files} files, ${result.lines} lines`)
     for (const reason of result.reasons) console.log(`- ${reason}`)

@@ -2,7 +2,11 @@
 
 Use this file for a PR you opened with the `auto-merge` label, right after you open
 it, before each push to it, and after each push, CI result, review round and
-draft/ready change.
+draft/ready change. For a non-qualifying PR the owner explicitly approved for
+arming without the `auto-merge` label, follow
+[Owner-approved arming of a non-qualifying PR](../SKILL.md#owner-approved-arming-of-a-non-qualifying-pr)
+and reuse the GraphQL confirmation, dequeue, and Standing PR Watch rules below
+without adding the label.
 
 ## Squash, always
 
@@ -63,9 +67,9 @@ Act on the first row that matches:
 | State | Action |
 | --- | --- |
 | `MERGED` | Finished. |
-| No `auto-merge` label | The owner took the PR back. If `autoMergeRequest` is set, turn the request off first: `gh pr merge <n> --disable-auto`. Read `isInMergeQueue` on its own, because a queued PR can have a null `autoMergeRequest`: when it is true and you armed the current head, dequeue the PR as above; an entry you did not arm stays. Then follow it as an ordinary PR. |
+| No `auto-merge` label (on a PR opened with it) | The owner took the PR back. If `autoMergeRequest` is set, turn the request off first: `gh pr merge <n> --disable-auto`. Read `isInMergeQueue` on its own, because a queued PR can have a null `autoMergeRequest`: when it is true and you armed the current head, dequeue the PR as above; an entry you did not arm stays. Then follow it as an ordinary PR. |
 | A push is about to happen | Do not arm on this visit. If auto-merge is armed, turn it off first: `gh pr merge <n> --disable-auto`; an armed request never carries across a push. When `isInMergeQueue` is true, GitHub refuses the push with `GH006`: dequeue the PR as above only when you armed its current head; otherwise the owner queued it, so do not push. Push, then act on this table again for the new head. |
-| New head, title or body since your last decision | Run the decision in [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) again, on the PR head, not on your checkout: `git fetch origin main pull/<n>/head`, then `TITLE=$(gh pr view <n> --repo hearsay-tools/squawk --json title -q .title); gh pr view <n> --repo hearsay-tools/squawk --json body -q .body > "$TMPDIR/pr-body.md"; node .ai/skills/auto-merge/check.mjs --title "$TITLE" --body-file "$TMPDIR/pr-body.md" --head <headRefOid>`. On `DOES NOT QUALIFY`, leave auto-merge. A request left armed across the new head does not carry: turn it off (`gh pr merge <n> --disable-auto`) and arm it again only as the `autoMergeRequest is null` row says. |
+| New head, title or body since your last decision | Run the decision in [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) again, on the PR head, not on your checkout: `git fetch origin main pull/<n>/head`, then `TITLE=$(gh pr view <n> --repo hearsay-tools/squawk --json title -q .title); gh pr view <n> --repo hearsay-tools/squawk --json body -q .body > "$TMPDIR/pr-body.md"; node .ai/skills/auto-merge/check.mjs --title "$TITLE" --body-file "$TMPDIR/pr-body.md" --head <headRefOid>` (`--base` defaults to `origin/main` and resolves through `git merge-base <base> <head>`). On `DOES NOT QUALIFY`, leave auto-merge. A request left armed across the new head does not carry: turn it off (`gh pr merge <n> --disable-auto`) and arm it again only as the `autoMergeRequest is null` row says. |
 | `isInMergeQueue` is true | A reviewer round on this head with a finding scored 5 or more, or a review thread that opens on this head, takes the request off (`gh pr merge <n> --disable-auto`) and dequeues the PR when you armed this head; an entry you did not arm is the owner's, as above. Then fix and push, or answer the thread, as the rows below say, and arm again only when `arm-check.mjs` prints `ARM`. Otherwise the merge is pending. Keep following it with a Standing PR Watch (`watch: { wake_on: ["merge_blocked", "feedback", "conflict"] }`); a null `autoMergeRequest` does not mean it needs another merge command. |
 | `autoMergeRequest` is null | Arm it only when the precondition of [`.ai/skills/auto-merge/SKILL.md`](../SKILL.md) holds for this head: the reviewer round has no finding scored 5 or more, and `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <headRefOid>` prints `ARM <headRefOid>`, where `<headRefOid>` is the head the reviewer round and the decision covered. On `WAIT`, a review app can still post on this head: register a 5-minute timer wait, then run the check again. On `DO NOT ARM`, answer each open thread, then run the check again. Then run `gh pr merge <n> --auto --match-head-commit <headRefOid>`: the request arms only the head the precondition was checked on. Confirm the request with the query above before you open the merge wait. When the check reports another head, start this table again for it. When the command reports the head moved, start this table again for the new head. When GitHub refuses because the PR is a draft, leave it as a draft and tell the owner it needs promotion: no workflow promotes a draft, including one a saved automation opened. When GitHub answers that the PR is in clean status, merge it now: `gh pr merge <n> --match-head-commit <headRefOid>`, then confirm it with the query above. |
 | `autoMergeRequest` is set | A later reviewer round on this head with a finding scored 5 or more takes the request off: `gh pr merge <n> --disable-auto`. Fix, push, and arm again for the new head. A review thread that opens on this head takes it off too, because queue admission would remove the PR: answer the thread, and arm again only when `arm-check.mjs` prints `ARM`. Otherwise wait for the next event. |
@@ -106,11 +110,16 @@ that has not been requested.
   ([Review apps](../../../../docs/sdlc/ci.md#review-apps)). Record the answer's link
   in the PR body. Other apps' threads and acknowledged accepted limits stay for
   the owner to resolve.
+  When a post-local review app posts threads after the local pre-PR review on
+  that head is already clean, a fix-only round for those threads reviews only
+  the fix commit (and affected behavior) against the last reviewed SHA and does
+  not restart the never-list round count unless a thread scores 5 or more.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
 - Before each push, [record both phases and check publication](../../../../docs/sdlc/worker-delivery.md#record-delivery-evidence). Review fixes can take the PR over +400
   net test lines: prepr then reads the PR body and fails when it has no
-  `## Test budget` section. Add the section with `gh pr edit <n> --repo hearsay-tools/squawk --body-file <file>`
-  before you push. To judge a body as CI would, run
+  `## Test budget` section. Add the section with `node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file <file>`
+  before you push (raw `gh pr edit --body-file` drops an active `pre-pr-review`
+  banner). To judge a body as CI would, run
   `node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <file>`
   ([Test line budget](../../../../docs/sdlc/ci.md#test-line-budget)).
 - Fix a CI failure at its cause. When a wait or a timeout must change, give the
