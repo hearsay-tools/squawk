@@ -596,30 +596,30 @@ loopback HTTP server. Both endpoint and bearer token are validated locally in
 ```sh
 node -e '
 const http = require("node:http");
-const { execFileSync } = require("node:child_process");
+const { spawn } = require("node:child_process");
 const server = http.createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
     console.log({ method: req.method, url: req.url, body });
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true }));
+    res.end(JSON.stringify({ tasks: [] }));
   });
 });
 server.listen(0, "127.0.0.1", () => {
   const { port } = server.address();
-  try {
-    execFileSync("hsq", ["message", "tasks"], {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        HSQ_DELEGATION_URL: `http://127.0.0.1:${port}/api/v1`,
-        HSQ_DELEGATION_TOKEN: "A".repeat(43),
-      },
-    });
-  } finally {
+  const child = spawn("hsq", ["message", "tasks"], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      HSQ_DELEGATION_URL: `http://127.0.0.1:${port}/api/v1`,
+      HSQ_DELEGATION_TOKEN: "A".repeat(43),
+    },
+  });
+  child.on("close", (code) => {
     server.close();
-  }
+    process.exitCode = code ?? 1;
+  });
 });
 '
 ```
