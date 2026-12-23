@@ -1,6 +1,5 @@
 import '../features/webhooks/http-routes.testkit.ts';
 import '../core/register-all-runners.testkit.ts';
-import { useWebhookFetch } from '../features/webhooks/fetch.testkit.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -23,8 +22,8 @@ import { createRunManager } from './engine-run-manager.testkit.ts';
 const HANG_GUARD_MS = 15_000;
 
 /**
- * The case of `task-webhook-api.test.ts` that needs the real run engine: recovery of a lazily built
- * project moves a seeded running row, and the task webhook reports that move.
+ * The webhook case that needs the real run engine: recovery of a lazily built project moves a seeded
+ * running row, and the task webhook reports that move.
  */
 describe('task webhook API (run engine)', () => {
   const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
@@ -33,12 +32,6 @@ describe('task webhook API (run engine)', () => {
   let store: RunStore;
   let projectId: string;
   let started: StartRunInput[];
-  let posted: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }>;
-
-  const fakeFetch = (async (url: string, init: RequestInit) => {
-    posted.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch;
 
   beforeEach(async () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhook-home-'));
@@ -49,12 +42,9 @@ describe('task webhook API (run engine)', () => {
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
-    posted = [];
-    useWebhookFetch(fakeFetch);
   });
 
   afterEach(() => {
-    useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     for (const [key, env] of [['home', 'HSQ_HOME'], ['dryRun', 'HSQ_DRY_RUN']] as const) {
@@ -86,7 +76,7 @@ describe('task webhook API (run engine)', () => {
         }]);
         const entry = await registerProject(other, undefined, testHome());
         await mergeWriteWorkspaceConfig((config) => {
-          config.projects.find((p) => p.id === entry.id)!.webhook = { url: 'https://bot.example/hook', token: 't' };
+          Object.assign(config.projects.find((p) => p.id === entry.id)!, { webhook: { url: 'https://bot.example/hook', token: 't' } });
         }, testHome());
         const app = makeApp({ createManager: createRunManager, semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
         const res = await apiRequest(app, `/api/v1/p/${entry.id}/runs/live`);

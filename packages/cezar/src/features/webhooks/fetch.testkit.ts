@@ -1,20 +1,12 @@
-import { join } from 'node:path';
-import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract/attention';
-import type { RunStore } from '../../runs/store.ts';
-import { setWebhookFetchOverride, webhookForStore } from './server-plugin.ts';
+import { TASK_STATES } from '@hearsay-tools/squawk/plugin/contract/attention-constants';
+import type { ServerProjectStoreHandle } from '@hearsay-tools/squawk/plugin';
+import { webhookForStore } from './server-plugin.ts';
 import { TaskWebhook, type TaskWebhookPayload } from './webhook.ts';
 
-/**
- * Install a test `fetch` override for bundled webhook deliveries and test endpoints.
- * Call the returned function (or pass `undefined`) in `afterEach` to restore `globalThis.fetch`.
- */
-export function useWebhookFetch(fetchImpl: typeof fetch | undefined): () => void {
-  setWebhookFetchOverride(fetchImpl);
-  return () => { setWebhookFetchOverride(undefined); };
-}
+type Store = ServerProjectStoreHandle['store'];
 
-/** Resolve once every webhook delivery currently queued for `store` has settled. */
-export async function waitForWebhookIdle(store: RunStore): Promise<void> {
+/** Resolves when every delivery queued for `store` settled. */
+export async function waitForWebhookIdle(store: Store): Promise<void> {
   await webhookForStore(store)?.idle();
 }
 
@@ -24,26 +16,20 @@ export interface MonitoringWebhookProbe {
   dispose(): void;
 }
 
-/** Attach a `TaskWebhook` recording every webhook state transition on `store` for monitoring-turn tests. */
-export function createMonitoringWebhookProbe(store: RunStore, root: string): MonitoringWebhookProbe {
+/** Records what one endpoint that takes every state receives from `store`. */
+export function createMonitoringWebhookProbe(store: Store): MonitoringWebhookProbe {
   const calls: TaskWebhookPayload[] = [];
-  const hook = new TaskWebhook(store.lifecycle, store, {
-    dataDir: join(root, '.ai/squawk'),
+  const hook = new TaskWebhook(store, {
     dryRun: false,
-    // Every state: these rows pin what a delivery says, not which states send one (#1356).
     resolveProject: async () => ({
       id: 'project',
-      webhooks: [{ id: 'hook', name: 'Hook', url: 'https://example.test/hook', triggers: WEBHOOK_TRIGGERS }],
+      webhooks: [{ id: 'hook', name: 'Hook', url: 'https://example.test/hook', triggers: TASK_STATES }],
     }),
     origin: () => 'http://localhost',
-    fetch: (async (_url, init) => {
-      calls.push(JSON.parse(String(init?.body)));
+    fetch: async (_url, init) => {
+      calls.push(JSON.parse(String(init?.body)) as TaskWebhookPayload);
       return new Response(null, { status: 204 });
-    }) as typeof fetch,
+    },
   });
-  return {
-    calls,
-    idle: () => hook.idle(),
-    dispose: () => hook.dispose(),
-  };
+  return { calls, idle: () => hook.idle(), dispose: () => hook.dispose() };
 }

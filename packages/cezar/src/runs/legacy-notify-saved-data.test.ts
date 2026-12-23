@@ -89,3 +89,13 @@ it('keeps a stop after the upgrade, while the old flag stays on disk for an olde
   expect(readPersistedRuns(dir)[0]).toMatchObject({ notify: true, pluginOptions: { webhooks: false } });
   expect(readOptions()).toEqual(everywhere({ webhooks: false }));
 });
+
+it('opens a task that holds the saved outcome of its last delivery, and drops that outcome', () => {
+  save({ notify: true, webhook: { lastDeliveredAt: '2026-12-01T10:00:00.000Z', lastError: 'HTTP 503', lastErrorWebhookId: 'team' } });
+  expect(readOptions()).toEqual(everywhere({ webhooks: true }));
+  const store = RunStore.open(dir);
+  try {
+    expect(store.getRun(ID)).toMatchObject({ id: ID, pluginOptions: { webhooks: true } });
+    expect(store.getRun(ID)).not.toHaveProperty('webhook');
+  } finally { store.close(); }
+});

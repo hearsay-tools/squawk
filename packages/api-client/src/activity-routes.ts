@@ -2,7 +2,7 @@
  * Type-only Hono route schema for the bundled Activity feature (hearsay-tools/squawk#5313).
  *
  * Composed into the cockpit typed client via
- * `createSquawkClient<AppType | ActivityAppType | AutomationsAppType | ReportsAppType | WebhooksAppType>()`
+ * `createSquawkClient<AppType | ActivityAppType | AutomationsAppType | ReportsAppType>()`
  * so the Activity route lives outside the server's `AppType` RPC chain while keeping compile-time
  * checking against `@open-mercato/cezar-contract`. Bidirectional parity against the real Hono
  * handler is enforced in `packages/cezar/src/server/contract-parity.activity.test.ts`.

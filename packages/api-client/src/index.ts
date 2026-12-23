@@ -34,7 +34,6 @@ export type { ActivityAppType, ActivityRoutesSchema } from './activity-routes.ts
 export type { AutomationsAppType, AutomationsRoutesSchema } from './automations-routes.ts'
 export type { HostsAppType, HostsRoutesSchema } from './hosts-routes.ts'
 export type { ReportsAppType, ReportsRoutesSchema } from './reports-routes.ts'
-export type { WebhooksAppType, WebhooksRoutesSchema } from './webhooks-routes.ts'
 export * from '@open-mercato/cezar-contract'
 export * from './protocol/ui-events.ts'
 export * from '@open-mercato/cezar-contract/tool-display'

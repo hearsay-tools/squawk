@@ -4,7 +4,7 @@ import {
   Badge, Button, Disclosure, DisclosureContent, DisclosureTrigger, ImplicitSubmit, sameJson, toast,
   useSavedDraft, useSettingsDraft, useUnsentDraft,
 } from '@hearsay-tools/squawk/cockpit-kit'
-import type { ProjectWebhook, TestProjectWebhookResponse } from '@hearsay-tools/squawk/plugin/contract/projects'
+import type { TestWebhookResponse, Webhook } from '../contract.ts'
 import { useWebhookAction, type Changed } from './webhook-api'
 import { createBody, draftFrom, EMPTY_DRAFT, hasDraftChanges, updateBody, type WebhookDraft } from './webhook-draft'
 import { WebhookFields } from './webhook-fields'
@@ -32,7 +32,7 @@ const notSaved = (error: Error, action: 'Save' | 'Create'): Feedback => ({
   text: `Not saved: ${error.message}. Fix the field and select ${action} again.`,
 })
 
-const testFeedback = (answer: TestProjectWebhookResponse): Feedback =>
+const testFeedback = (answer: TestWebhookResponse): Feedback =>
   answer.dryRun
     ? { tone: 'ok', text: 'Dry run: nothing was sent.' }
     : answer.ok
@@ -68,7 +68,7 @@ export function WebhookCard({
 }: {
   projectId: string
   changed: Changed
-  webhook: ProjectWebhook
+  webhook: Webhook
   defaultOpen?: boolean
 }) {
   const action = useWebhookAction(projectId, changed, webhook.id)
@@ -197,7 +197,7 @@ export function NewWebhookCard({
 }: {
   projectId: string
   changed: Changed
-  onCreated: (webhook: ProjectWebhook) => void
+  onCreated: (webhook: Webhook) => void
   onCancel: () => void
 }) {
   const action = useWebhookAction(projectId, changed)

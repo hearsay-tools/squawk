@@ -18,15 +18,12 @@ import { notifyProjectStoreOpened } from '../../server/plugin-server-hooks.ts';
 import type { RunManager, StartRunInput } from '../../workflows/run.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { clearProjectProbeCache, registerProject } from '../../workspace/projects.ts';
-import { useWebhookFetch, waitForWebhookIdle } from './fetch.testkit.ts';
+import { recordPosts } from './deliveries.testkit.ts';
+import { waitForWebhookIdle } from './fetch.testkit.ts';
+import { evidence } from './host.testkit.ts';
 import { webhooksServerHook } from './server-plugin.ts';
 
 sealTestRunners(claudeRunner);
-
-interface PostedDelivery {
-  url: string;
-  body: Record<string, unknown>;
-}
 
 describe('webhooks server hook lifecycle', () => {
   let root: string;
@@ -34,13 +31,7 @@ describe('webhooks server hook lifecycle', () => {
   let repoRoot: string;
   let store: RunStore;
   let projectId: string;
-  let posted: PostedDelivery[];
-  let restoreFetch: (() => void) | undefined;
-
-  const fakeFetch = (async (url: string, init: RequestInit) => {
-    posted.push({ url, body: JSON.parse(String(init.body)) as Record<string, unknown> });
-    return new Response(null, { status: 204 });
-  }) as unknown as typeof fetch;
+  let deliveries: ReturnType<typeof recordPosts>;
 
   beforeEach(async () => {
     root = mkdtempSync(join(realpathSync(tmpdir()), 'hsq-webhooks-hook-'));
@@ -53,14 +44,13 @@ describe('webhooks server hook lifecycle', () => {
     store = RunStore.open(projectPaths(repoRoot).write);
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     await mergeWriteWorkspaceConfig((config) => {
-      config.projects.find((p) => p.id === projectId)!.webhook = { url: 'https://bot.example/hook', token: 'secret' };
+      Object.assign(config.projects.find((p) => p.id === projectId)!, { webhook: { url: 'https://bot.example/hook', token: 'secret' } });
     }, testHome());
-    posted = [];
-    restoreFetch = useWebhookFetch(fakeFetch);
+    deliveries = recordPosts();
   });
 
   afterEach(() => {
-    restoreFetch?.();
+    deliveries.restore();
     store.close();
     rmSync(root, { recursive: true, force: true });
     vi.unstubAllEnvs();
@@ -82,7 +72,7 @@ describe('webhooks server hook lifecycle', () => {
     // Recovery transitions the opted-in run while the server has not bound yet.
     setRunStatus(store, run.id, RUN_STATUS.failed);
     await Promise.resolve();
-    expect(posted).toEqual([]);
+    expect(deliveries.posts).toEqual([]);
 
     const { startServer } = await import('../../server/start-server.ts');
     const srv = startServer({
@@ -98,8 +88,8 @@ describe('webhooks server hook lifecycle', () => {
       if (!srv.listening) await once(srv, 'listening');
       const port = (srv.address() as AddressInfo).port;
       await waitForWebhookIdle(store);
-      expect(posted).toHaveLength(1);
-      expect(posted[0]!.body).toMatchObject({
+      expect(deliveries.posts).toHaveLength(1);
+      expect(deliveries.posts[0]!.body).toMatchObject({
         event: 'task.status',
         runId: run.id,
         status: RUN_STATUS.failed,
@@ -115,7 +105,7 @@ describe('webhooks server hook lifecycle', () => {
     store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     setRunStatus(store, run.id, RUN_STATUS.done);
     await waitForWebhookIdle(store);
-    expect(posted).toEqual([]);
+    expect(deliveries.posts).toEqual([]);
   });
 });
 
@@ -174,7 +164,7 @@ describe('bundled webhooks feature present vs absent', () => {
         expect(notifyRes.status).toBe(200);
         const { waitForWebhookIdle: waitIdle } = await import('./fetch.testkit.ts');
         await waitIdle(s);
-        expect(s.eventLog.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.dry-run')).toEqual([
+        expect(evidence(s.eventLog.readEvents(run.id), 'webhook.dry-run')).toEqual([
           expect.objectContaining({ event: 'task.subscribed', payload: expect.objectContaining({ message: 'ping me' }) }),
         ]);
       } finally {
@@ -247,7 +237,3 @@ describe('bundled webhooks feature present vs absent', () => {
     }
   });
 });
-
-function localEvidence(event: { type: string; evidence?: unknown }) {
-  return event.type === 'cockpit.note' && event.evidence ? [event.evidence as Record<string, unknown>] : [];
-}

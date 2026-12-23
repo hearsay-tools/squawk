@@ -2,12 +2,14 @@
 import { randomUUID } from 'node:crypto';
 import { askRequestSchema, type AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
 import { CARD_OPEN_LIMIT, openCardCountOf } from '@open-mercato/cezar-contract/cards';
+import { initialRunOptions, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
 import type { Home } from '../home/home.ts';
 import type { CreateRunInput } from '../runs/ports.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { DEFAULT_GRANTS } from '../runs/task-rights.ts';
-import { newCardBarrier, openCardBarrierWait, settleSubmittedBlockingCard, type CardBarrierResolvePayload } from '../workflows/run/card-barrier.ts';
+import { waitCapacityAvailable } from '../runs/wait-capacity.ts';
+import { barrierRefusal, newCardBarrier, openCardBarrierWait, settleSubmittedBlockingCard, type CardBarrierResolvePayload } from '../workflows/run/card-barrier.ts';
 import { askCardKey, buildQuestionCard, closeQuestionCard } from '../workflows/run/question-cards.ts';
 import type { WaitEngine } from '../workflows/run/wait-engine.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
@@ -56,6 +58,8 @@ export function openQuestion(store: RunStore, run: RunRecord, input: AskQuestion
   const { questions, context } = askRequestSchema.parse(input);
   if (openCardCountOf(run) >= CARD_OPEN_LIMIT) throw new Error(`At most ${CARD_OPEN_LIMIT} open supervisor cards are allowed per task.`);
   const [id, askRequestId] = [randomUUID(), randomUUID()];
+  const refusal = barrierRefusal(run, { hasRoom: waitCapacityAvailable }, id);
+  if (refusal) throw new Error(refusal);
   const key = askCardKey({ questions, context });
   const waitId = joinCardWait(store, run, id);
   const { seq: askSeq } = store.eventLog.appendEvent(run.id, { type: 'ask.requested', requestId: askRequestId, cardId: id, questions, context });
@@ -73,9 +77,13 @@ export function openQuestion(store: RunStore, run: RunRecord, input: AskQuestion
   };
 }
 
-/** Creates a worker of `parent` in the project folder `path`, as a task's own spawn does. */
-export function createWorker(store: RunStore, seed: CreateRunInput, parent: RunRecord, path: string): RunRecord {
+/**
+ * Creates a worker of `parent` in the project folder `path`, as a task's own spawn does. The seed's
+ * options are checked against `taskOptions` first, so a refused worker leaves its parent unchanged.
+ */
+export function createWorker(store: RunStore, seed: CreateRunInput, parent: RunRecord, path: string, taskOptions: readonly RegisteredNewTaskOptionEntry[]): RunRecord {
   if (parent.delegation?.role === 'worker') throw new Error(`Task ${parent.id} is a worker; seed a worker of the task that started it.`);
+  initialRunOptions(seed.pluginOptions, taskOptions);
   if (!parent.delegation) store.updateRun(parent.id, { delegation: { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] } });
   return store.createOwnedRun(seed, parent.id, randomUUID(), {
     role: 'worker',

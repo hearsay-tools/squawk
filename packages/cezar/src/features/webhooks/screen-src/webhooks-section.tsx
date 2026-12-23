@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, SettingsField, PlusIcon, type PluginComponentProps } from '@hearsay-tools/squawk/cockpit-kit'
-import { PROJECT_WEBHOOKS_MAX } from '@hearsay-tools/squawk/plugin/contract/project-limits'
+import { WEBHOOKS_MAX } from '../constants.ts'
 import { useWebhooks } from './webhook-api'
 import { NewWebhookCard, WebhookCard } from './webhook-card'
 
@@ -21,7 +21,7 @@ function Editor({ projectId }: { projectId: string }) {
   if (!webhooks && !error) return <p role="status">Loading Webhooks…</p>
   const failure = error && <div role="alert">{error} <Button onClick={() => void refresh()}>Retry</Button></div>
   if (!webhooks) return failure
-  const full = webhooks.length >= PROJECT_WEBHOOKS_MAX
+  const full = webhooks.length >= WEBHOOKS_MAX
 
   return (
     <SettingsField
@@ -67,7 +67,7 @@ function Editor({ projectId }: { projectId: string }) {
               Add webhook
             </Button>
             {full ? (
-              <span className="text-xs text-soft-foreground">A project holds at most {PROJECT_WEBHOOKS_MAX} webhooks.</span>
+              <span className="text-xs text-soft-foreground">A project holds at most {WEBHOOKS_MAX} webhooks.</span>
             ) : null}
           </div>
         )}

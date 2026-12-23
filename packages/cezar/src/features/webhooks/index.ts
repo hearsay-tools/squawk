@@ -7,7 +7,8 @@ import { notifies, notifyOption, destination, summaryOf, singleLine } from './ne
  * (`webhooks`, order 20), project and workspace HTTP route bundles, server lifecycle hook, and
  * `webhooks` capability solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
-import { destinations, setNotification } from './routes.ts';
+import { setNotification } from './routes.ts';
+import { destinations } from './saved.ts';
 import type { CockpitTaskActionDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { componentAssets } from '@hearsay-tools/squawk/plugin/feature';
 import { webhooksCapability } from './capability.ts';
@@ -50,7 +51,7 @@ export default function setup(api: SquawkPluginApi): void {
     id: 'webhooks', order: 10, actions,
     handlers: {
       'stop-notify': async (project, run) => {
-        if (!await setNotification(project, run.id, false)) throw new Error('Task not found');
+        if (!(await setNotification(project, run.id, false)).ok) throw new Error('Task not found');
       },
     },
   });

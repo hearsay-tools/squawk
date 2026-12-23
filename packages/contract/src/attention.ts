@@ -2,13 +2,10 @@ import {
   ATTENTION_BUCKETS,
   ATTENTION_RANK,
   ATTENTION_RUNGS,
-  DEFAULT_WEBHOOK_TRIGGERS,
   TASK_STATES,
-  WEBHOOK_TRIGGERS,
   type AttentionBucket,
   type AttentionRung,
   type TaskState,
-  type WebhookTrigger,
 } from './attention-constants.ts';
 import { hasBlockingOpenCard, hasOpenCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
@@ -21,13 +18,10 @@ export {
   ATTENTION_BUCKETS,
   ATTENTION_RANK,
   ATTENTION_RUNGS,
-  DEFAULT_WEBHOOK_TRIGGERS,
   TASK_STATES,
-  WEBHOOK_TRIGGERS,
   type AttentionBucket,
   type AttentionRung,
   type TaskState,
-  type WebhookTrigger,
 };
 
 /**

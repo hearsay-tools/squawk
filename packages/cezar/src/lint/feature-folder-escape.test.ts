@@ -144,7 +144,17 @@ describe('screen and server imports', () => {
     });
   }
   ruleCases(featureFolderEscape, {
-    file: `${screen}nested/view.ts`, valid: ["import '../local';"], invalid: ["import '../../server';"],
+    file: `${screen}nested/view.ts`, valid: ["import '../local'; import '../../constants.ts';"], invalid: ["import '../../server';", "import '../constants.ts'; import '../../../constants.ts';"],
+  });
+  ruleCases(featureFolderEscape, {
+    file: `${screen}probe.tsx`,
+    valid: ["import { MAX } from '../constants.ts';", "import type { Item } from '../contract.ts';"],
+    invalid: ["import { schema } from '../contract.ts';", "import { type Item, schema } from '../contract.ts';", "import type { Item } from '../routes.ts';", "import '../../webhooks/constants.ts';"],
+  });
+  ruleCases(featureFolderEscape, {
+    file: 'packages/cezar/src/features/automations/constants.ts',
+    valid: ["export const MAX = 1;"],
+    invalid: ["import 'zod';", "import type { Item } from './contract.ts';", `import '${contract}/reports-constants';`, "export * from './contract.ts';"],
   });
   ruleCases(featureFolderEscape, {
     file: `${webhooks}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';", "require('../%73creen-src/view');"],

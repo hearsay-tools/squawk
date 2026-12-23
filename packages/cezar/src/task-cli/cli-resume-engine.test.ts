@@ -11,7 +11,7 @@ sealTestRunners(claudeRunner);
 // do (hearsay-tools/squawk#3937). Moved from cli-actions.test.ts and cli-results.test.ts.
 describe('cez task send --resume', () => {
   const ctx = taskCliFixture(createRunManager);
-  const { run, last, start, withWebhook } = ctx;
+  const { run, last, start } = ctx;
 
   it('reopens a closed session with --resume', async () => {
     const id = await start();
@@ -20,18 +20,16 @@ describe('cez task send --resume', () => {
     expect(last()).toMatchObject({ id, delivery: 'resumed' });
   });
 
-  it('sends the continuation text and omits a notification message', async () => {
-    await withWebhook();
+  it('sends the continuation text', async () => {
     const id = await start();
     ctx.manager.cancel(id);
     const spy = vi.spyOn(globalThis, 'fetch');
     try {
-      expect(await run(['send', id, 'continue text', '--resume', '--notify'])).toBe(0);
-      expect(last()).toEqual({ id, delivery: 'resumed', notify: true });
+      expect(await run(['send', id, 'continue text', '--resume'])).toBe(0);
+      expect(last()).toEqual({ id, delivery: 'resumed' });
       const posts = spy.mock.calls.filter(([, init]) => init?.method === 'POST')
         .map(([url, init]) => ({ url: String(url), body: JSON.parse(init!.body as string) as unknown }));
       expect(posts).toEqual([
-        { url: `${ctx.cockpit.api}/runs/${id}/notify`, body: { notify: true } },
         { url: `${ctx.cockpit.api}/runs/${id}/messages`, body: { text: 'continue text' } },
         { url: `${ctx.cockpit.api}/runs/${id}/continue`, body: { text: 'continue text' } },
       ]);

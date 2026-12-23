@@ -69,10 +69,9 @@ describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths
       sent.push({ event: body.event, state: body.state });
       return new Response('ok', { status: 200 });
     });
-    const webhook = new TaskWebhook(store.lifecycle, store, {
+    const webhook = new TaskWebhook(store, {
       resolveProject: async () => ({ id: 'p1', webhooks: [{ id: 'w1', name: 'hook', url: 'https://example.test/hook', triggers: ['needs-you', 'done'] }] }),
       origin: () => 'http://127.0.0.1:4321',
-      dataDir: dir,
       dryRun: false,
       fetch: fetchMock as unknown as typeof fetch,
     });

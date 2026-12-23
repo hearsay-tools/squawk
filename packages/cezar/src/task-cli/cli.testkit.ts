@@ -41,8 +41,7 @@ export function taskCliFixture(createManager?: RunManagerFactory) {
   const withWebhook = async () => {
     const entry = await registerProject(harness.repoRoot, undefined, testHome());
     await mergeWriteWorkspaceConfig((config) => {
-      const found = config.projects.find((p) => p.id === entry.id)!;
-      found.webhook = { url: 'https://bot.example/hook', token: 't' };
+      Object.assign(config.projects.find((p) => p.id === entry.id)!, { webhook: { url: 'https://bot.example/hook', token: 't' } });
     }, testHome());
   };
   const last = () => JSON.parse(out.at(-1) ?? 'null') as Record<string, unknown>;

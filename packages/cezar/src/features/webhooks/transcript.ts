@@ -1,6 +1,6 @@
 import type { CockpitTranscriptEventDefinition, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
-import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@hearsay-tools/squawk/plugin/contract/events';
-import { singleLine, WEBHOOKS_OPTION } from './new-task-option.ts';
+import { cockpitNoteEventSchema, setTaskOption, type CockpitNotePayload, type RunEvent } from '@hearsay-tools/squawk/plugin/feature';
+import { notifyOption, singleLine } from './new-task-option.ts';
 
 type Evidence = { type: string; [key: string]: unknown };
 const NOTE_LIMIT = 2000;
@@ -123,10 +123,13 @@ async function previousHandoff(store: Store, id: string) {
   return previous;
 }
 
+export type HandoffResult = ReturnType<typeof setTaskOption>;
+const NOT_FOUND = { ok: false, reason: 'not-found', error: 'not found' } as const;
+
 /** Stops apply immediately. Every notify arriving during a seed awaits the same
  * promise in arrival order, even after a stop has filled the completed cache. */
-export async function appendHandoff(store: Store, id: string, notify: boolean, message?: string) {
-  if (store.isClosed || !store.getRun(id)) return undefined;
+export async function appendHandoff(store: Store, id: string, notify: boolean, message?: string): Promise<HandoffResult> {
+  if (store.isClosed || !store.getRun(id)) return NOT_FOUND;
   const { pending, completed } = writer(store);
   if (!notify) return writeHandoff(store, id, false, false, message);
   const previous = completed.get(id);
@@ -139,21 +142,17 @@ export async function appendHandoff(store: Store, id: string, notify: boolean, m
   operation.readers++;
   try {
     const seed = await operation.seed;
-    if (pending.get(id) !== operation) return undefined;
+    if (pending.get(id) !== operation) return NOT_FOUND;
     return writeHandoff(store, id, true, operation.latest ?? seed, message);
   } finally {
     if (--operation.readers === 0 && pending.get(id) === operation) pending.delete(id);
   }
 }
 
-function writeHandoff(store: Store, id: string, notify: boolean, previous: boolean, message?: string) {
-  const options = store.getRun(id)?.pluginOptions;
-  // A task without the option has nothing to turn off, so its record stays as it is.
-  const run = notify || options?.[WEBHOOKS_OPTION] !== undefined
-    ? store.updateRun(id, { pluginOptions: { ...options, [WEBHOOKS_OPTION]: notify } })
-    : store.getRun(id);
-  if (!run) return undefined;
+function writeHandoff(store: Store, id: string, notify: boolean, previous: boolean, message?: string): HandoffResult {
+  const result = setTaskOption(store, id, notifyOption, notify);
+  if (!result.ok) return result;
   const evidence = { type: 'handoff', notify, ...(message === undefined ? {} : { message }) };
   store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, previous, message), evidence });
-  return run;
+  return result;
 }

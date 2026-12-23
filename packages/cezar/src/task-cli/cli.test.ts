@@ -31,8 +31,7 @@ import { createSessionRunsRouter } from '../server/session-runs-mount.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { parentReadiness } from '../workflows/run/supervisor-readiness.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
-import { runTaskCommand, taskHelp, type TaskIo } from './cli.ts';
-import { discoverCockpit } from './discovery.ts';
+import { runTaskCommand, taskHelp } from './cli.ts';
 import { cockpitForSession, TaskCliError } from './http.ts';
 import { getTaskResult, getTaskSummary } from './operations.ts';
 import { taskCliFixture } from './cli.testkit.ts';
@@ -248,44 +247,36 @@ describe('cez task', () => {
       expect(last()).toMatchObject({ code: 'invalid_input' });
     });
 
-    it('does not opt in on a project without a webhook, and prints notify:false (#589)', async () => {
-      const id = await start();
-      expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(id)?.pluginOptions?.webhooks).toBeUndefined();
+    it('turns on each named new-task option, once, and lists the ones that are on', async () => {
+      await withWebhook();
+      expect(await run(['start', 'do it'])).toBe(0);
+      expect(last()).toMatchObject({ options: [] });
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions).toBeUndefined();
+      expect(await run(['start', 'do it', '--option', 'webhooks', '--option', ' webhooks '])).toBe(0);
+      expect(last()).toMatchObject({ options: ['webhooks'] });
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions).toEqual({ webhooks: true });
     });
 
-    it('refuses an explicit --notify on a project without a webhook with the hint, exit 2', async () => {
-      expect(await run(['start', 'do it', '--notify'])).toBe(2);
-      expect(String(last().error)).toContain('no task webhook');
+    it.each([
+      ['an option that no plugin has', ['--option', 'nobody'], 'Unknown task option: nobody'],
+      ['an option that the project cannot use', ['--option', 'webhooks'], 'no task webhook'],
+    ])('refuses %s, and starts nothing', async (_name, flags, error) => {
+      expect(await run(['start', 'do it', ...flags])).toBe(2);
+      expect(last()).toMatchObject({ status: 400, error: expect.stringContaining(error) });
+      expect(ctx.store.queries.listRuns()).toEqual([]);
     });
 
-    it('replays a start after notification changes but conflicts on a changed option', async () => {
+    it('replays a start after the option changed on the task, and conflicts on other options', async () => {
       await withWebhook();
       const args = ['start', 'do it', '--request-id', '2b7e1c9a-5d4f-4a3b-8c2d-1e0f9a8b7c6d'];
-      expect(await run([...args, '--notify'])).toBe(0);
+      expect(await run([...args, '--option', 'webhooks'])).toBe(0);
       const id = last().id as string;
       ctx.store.updateRun(id, { pluginOptions: { webhooks: false } });
-      expect(await run([...args, '--notify'])).toBe(0);
-      expect(last()).toMatchObject({ id, created: false, notify: false });
-      expect(await run([...args, '--no-notify'])).toBe(2);
+      expect(await run([...args, '--option', 'webhooks'])).toBe(0);
+      expect(last()).toMatchObject({ id, created: false, options: [] });
+      expect(await run(args)).toBe(2);
       expect(last()).toMatchObject({ error: 'request id payload conflict' });
       expect(ctx.store.queries.listRuns()).toHaveLength(1);
-    });
-
-    it('does not opt in by default on a project with a webhook; only --notify opts in', async () => {
-      await withWebhook();
-      // Real discovery reads the registry, which lists this project's webhook.
-      const discovered: TaskIo = { ...io(), discover: () => discoverCockpit({ url: ctx.cockpit.origin, repoDir: ctx.harness.repoRoot }) };
-      const startWith = (flags: string[]) => runTaskCommand(['start', 'do it', ...flags], {}, discovered);
-      expect(await startWith([])).toBe(0);
-      expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBeUndefined();
-      expect(await startWith(['--notify'])).toBe(0);
-      expect(last().notify).toBe(true);
-      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBe(true);
-      expect(await startWith(['--no-notify'])).toBe(0);
-      expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBeUndefined();
     });
 
 

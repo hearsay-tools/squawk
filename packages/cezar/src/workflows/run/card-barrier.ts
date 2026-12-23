@@ -75,12 +75,20 @@ const CARD_BARRIER_IDS_MAX = CARD_OPEN_LIMIT + 1;
 /** True when the card barrier of `run` can take `cardId`: the open barrier has room for one more
  *  card ID and outcome, or a new barrier wait fits the wait list. `freesWaitSlot`: the caller
  *  cancels one of the run's open waits before it opens the barrier. */
-export function barrierCanTake(run: RunRecord, waitEngine: WaitEngine, cardId: string | undefined, freesWaitSlot = false): boolean {
+export function barrierCanTake(run: RunRecord, waitEngine: Pick<WaitEngine, 'hasRoom'>, cardId: string | undefined, freesWaitSlot = false): boolean {
   const existing = openCardBarrierWait(run);
   if (!existing) return freesWaitSlot || waitEngine.hasRoom(run);
   return (cardId !== undefined && existing.cardIds.includes(cardId))
     || (existing.cardIds.length < CARD_BARRIER_IDS_MAX
       && existing.cardIds.length + (existing.outcomes?.length ?? 0) < CARD_BARRIER_OUTCOMES_MAX);
+}
+
+/** Why the card barrier of `run` cannot take `cardId`, or undefined when it can. */
+export function barrierRefusal(run: RunRecord, waitEngine: Pick<WaitEngine, 'hasRoom'>, cardId: string): string | undefined {
+  if (barrierCanTake(run, waitEngine, cardId)) return undefined;
+  return openCardBarrierWait(run)
+    ? `At most ${CARD_BARRIER_OUTCOMES_MAX} blocking card outcomes can accumulate in one barrier wait.`
+    : 'Wait list is full; cancel an unused wait before opening a blocking card.';
 }
 
 /** Attach a blocking card to the run's single open `kind: 'card'` barrier wait (creating one if absent). */
@@ -94,21 +102,13 @@ export function attachBlockingCardToBarrier(
   const run = store.getRun(runId);
   if (!run) return { ok: false, code: 'unavailable', message: 'Task no longer exists.' };
   const existing = openCardBarrierWait(run);
+  if (existing?.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
+  const refusal = barrierRefusal(run, waitEngine, cardId);
+  if (refusal) return { ok: false, code: 'unavailable', message: refusal };
   if (existing) {
-    if (existing.cardIds.includes(cardId)) return { ok: true, waitId: existing.id };
-    if (!barrierCanTake(run, waitEngine, cardId)) {
-      return {
-        ok: false,
-        code: 'unavailable',
-        message: `At most ${CARD_BARRIER_OUTCOMES_MAX} blocking card outcomes can accumulate in one barrier wait.`,
-      };
-    }
     const updated: CardWaitEntry = { ...existing, cardIds: [...existing.cardIds, cardId] };
     store.commitWait(runId, updated);
     return { ok: true, waitId: existing.id };
-  }
-  if (!waitEngine.hasRoom(run)) {
-    return { ok: false, code: 'unavailable', message: 'Wait list is full; cancel an unused wait before opening a blocking card.' };
   }
   const barrier = newCardBarrier(run, state, cardId);
   const opened = waitEngine.open(runId, state, barrier.wait, {

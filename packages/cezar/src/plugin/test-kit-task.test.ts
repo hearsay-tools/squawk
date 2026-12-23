@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
+import { CARD_BARRIER_OUTCOMES_MAX } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import {
@@ -114,6 +115,29 @@ describe('plugin test host seeded options', () => {
     await expect(kit.seedRun({ options: { 'other-option': true } })).rejects.toThrow('Invalid task option: other-option');
   });
 
+  it.each([
+    ['that has no worker', false],
+    ['that has a worker', true],
+  ])('leaves a task %s unchanged when it refuses a worker of it', async (_case, hasWorker) => {
+    const updated: string[] = [];
+    const saved = new Map<string, RunRecord>();
+    const kit = await host(api => {
+      plugin(api);
+      api.onRunLifecycle({ 'run.created': ({ run }) => { saved.set(run.id, run); }, 'run.updated': ({ run }) => { updated.push(run.id); saved.set(run.id, run); } });
+    });
+    const parent = await kit.seedRun();
+    if (hasWorker) await kit.seedRun({ workerOf: parent.id });
+    const before = structuredClone(saved.get(parent.id));
+    updated.length = 0;
+    await expect(kit.seedRun({ workerOf: parent.id, options: { 'other-option': true } })).rejects.toThrow('Invalid task option: other-option');
+    expect(updated).toEqual([]);
+    expect(saved.get(parent.id)).toEqual(before);
+    const rows = await (await kit.request('/api/v1/p/default/runs')).json() as Array<{ id: string; delegation?: { receipts?: unknown[] } }>;
+    expect(rows).toHaveLength(hasWorker ? 2 : 1);
+    expect(rows.find(row => row.id === parent.id)?.delegation?.receipts?.length).toBe(hasWorker ? 1 : undefined);
+    await kit.seedRun({ workerOf: parent.id, options: { 'own-option': true } });
+  });
+
   it('answers with the refusal the New task form shows', async () => {
     const kit = await host(plugin);
     expect(await kit.checkNewTaskOptions({ 'own-option': true })).toBe('no address saved');
@@ -223,16 +247,42 @@ describe('plugin test host questions', () => {
     expect(kit.runEvents(run.id)).toEqual([]);
   });
 
-  it('keeps at most the open questions the product allows on one task', async () => {
+  /** A task to ask on, and what a refused question must not change. */
+  const asking = async () => {
     const kit = await host(() => undefined);
-    const run = await kit.seedRun();
-    const ask = (n: number) => kit.askQuestion(run.id, { questions: [{ header: `Q${n}`, question: `Question ${n}?` }] });
+    const { id } = await kit.seedRun();
+    return {
+      kit,
+      ask: (n: number) => kit.askQuestion(id, { questions: [{ header: `Q${n}`, question: `Question ${n}?` }] }),
+      state: async () => {
+        const { cards, waits } = await (await kit.request(`/api/v1/p/default/runs/${id}`)).json() as Pick<RunRecord, 'cards' | 'waits'>;
+        return { id, cards, waits, events: kit.runEvents(id) };
+      },
+    };
+  };
+
+  it('keeps at most the open questions the product allows on one task', async () => {
+    const { kit, ask, state } = await asking();
     const open = Array.from({ length: CARD_OPEN_LIMIT }, (_, n) => ask(n));
-    const before = kit.runEvents(run.id);
+    const before = await state();
+    expect(before.cards).toHaveLength(CARD_OPEN_LIMIT);
     expect(() => ask(CARD_OPEN_LIMIT)).toThrow(`At most ${CARD_OPEN_LIMIT} open`);
-    expect(kit.runEvents(run.id)).toEqual(before);
+    expect(await state()).toEqual(before);
     for (const question of open) question.answer('Yes');
     ask(CARD_OPEN_LIMIT).answer('Yes');
+    expect(kit.runEvents(before.id).filter(event => event.type === 'ask.requested')).toHaveLength(CARD_OPEN_LIMIT + 1);
+  });
+
+  it('refuses a question when the open wait holds as many questions and answers as the product allows', async () => {
+    const { ask, state } = await asking();
+    const first = ask(0);
+    for (let n = 1; n < CARD_BARRIER_OUTCOMES_MAX; n++) ask(n).answer('Yes');
+    const before = await state();
+    expect(before.waits).toMatchObject([{ phase: WAIT_PHASE.open, cardIds: [first.id], outcomes: { length: CARD_BARRIER_OUTCOMES_MAX - 1 } }]);
+    expect(() => ask(CARD_BARRIER_OUTCOMES_MAX)).toThrow(`At most ${CARD_BARRIER_OUTCOMES_MAX} blocking card outcomes`);
+    expect(await state()).toEqual(before);
+    first.answer('Yes');
+    ask(CARD_BARRIER_OUTCOMES_MAX).answer('Yes');
   });
 });
 

@@ -33,7 +33,7 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    it.each(['start', 'list', 'status', 'log', 'wait', 'send', 'notify', 'stop', 'remove', 'finish', 'archive', 'unarchive', 'archive-finished', 'diff', 'result', 'open'])(
+    it.each(['start', 'list', 'status', 'log', 'wait', 'send', 'stop', 'remove', 'finish', 'archive', 'unarchive', 'archive-finished', 'diff', 'result', 'open'])(
       '%s accepts help without positionals and rejects values for common flags', async (operation) => {
         expect(await run([operation, '--help'])).toBe(0);
         expect(ctx.out.at(-1)).toContain(`${productIdentity().command} task ${operation}`);
@@ -54,7 +54,6 @@ describe('cez task', () => {
       { operation: 'log', args: '<id>', max: 1 },
       { operation: 'wait', args: '<id>...', max: 32 },
       { operation: 'send', args: "<id> '<text>' | <id> --text-file <path|->", max: 2 },
-      { operation: 'notify', args: "<id> [--message '<note>' | --message-file <path|->]", max: 1 },
       { operation: 'stop', args: '<id>', max: 1 },
       { operation: 'remove', args: '<id>', max: 1 },
       { operation: 'finish', args: '<id>', max: 1 },
@@ -73,7 +72,7 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    it.each(['status', 'log', 'wait', 'send', 'notify', 'stop', 'remove', 'finish', 'archive', 'unarchive', 'diff', 'result', 'open'])(
+    it.each(['status', 'log', 'wait', 'send', 'stop', 'remove', 'finish', 'archive', 'unarchive', 'diff', 'result', 'open'])(
       '%s refuses a missing task id', async (operation) => {
         expect(await run([operation])).toBe(64);
         expect(last()).toMatchObject({ code: 'invalid_input', error: `${operation} is missing a positional` });
