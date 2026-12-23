@@ -14,7 +14,7 @@ it.each([
   ['src/a.ts', 'a.ts'], ['src/screen/a.tsx', 'screen-src/a.tsx'], ['test/a.test.ts', 'a.test.ts'], ['test/a.test.tsx', 'screen-src/a.test.tsx'],
 ])('applies to plugins/reports/%s every rule of a bundled feature, except the product layers', (file, bundled) => {
   const names = (path: string) => AST_RULES.filter(rule => rule.applies(featurePath(path), path)).map(rule => rule.name);
-  expect(names(`plugins/reports/${file}`)).toEqual(names(`packages/cezar/src/features/webhooks/${bundled}`).filter(name => name !== 'layer-import'));
+  expect(names(`plugins/reports/${file}`)).toEqual(names(`packages/cezar/src/features/automations/${bundled}`).filter(name => name !== 'layer-import'));
 });
 
 describe('a plugin package keeps to published entries', () => {
@@ -48,7 +48,7 @@ describe('a plugin package keeps to published entries', () => {
   });
 
   it('keeps the test entries out of a bundled feature folder', () => {
-    const file = 'packages/cezar/src/features/webhooks/index.ts';
+    const file = 'packages/cezar/src/features/automations/index.ts';
     for (const name of [own, 'vitest', '@hearsay-tools/squawk/plugin/test']) expect(checkRule(featureFolderEscape, file, `import '${name}';`)).toHaveLength(1);
   });
 });

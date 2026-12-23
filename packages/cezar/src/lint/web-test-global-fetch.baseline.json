@@ -2,7 +2,6 @@
   "$comment": "Web test and testkit files that stubbed or spied on global fetch when cez/web-test-global-fetch landed (hearsay-tools/squawk#5638), with their site count. Counts only shrink: migrate tests to installApiRoutes or setApiTransport, lower the count when a file loses sites, and remove the entry at 0. CI refuses a new or raised entry.",
   "files": {
     "packages/cezar/src/features/automations/screen-src/automations-route.test.tsx": 1,
-    "packages/cezar/src/features/webhooks/screen-src/webhooks-section.test.tsx": 1,
     "packages/cezar/src/features/workers/screen-src/workers-settings-section.test.tsx": 4,
     "packages/web/src/components/add-project-dialog.test.tsx": 1,
     "packages/web/src/components/app-shell-container.test.tsx": 1,

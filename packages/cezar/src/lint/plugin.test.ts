@@ -213,7 +213,7 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/k.test.ts': 'const c = process.env.HSQ_NOT_DOCUMENTED_ANYWHERE;\n',
   // capability-read-outside-owner, live-transport-outside-owner, no-json-stringify-shell, no-plugin-feature-in-cockpit, package-boundary-import
   'packages/web/src/lib/capabilities.ts': 'const a = health.capabilities.activity;\n',
-  'packages/web/src/lib/prompt-templates.ts': "const drop = 'create-automation'; const path = '/tasks/1/report/r1'; const ui = 'data-reports-dirty'; const cardPolicy = card.notify; const { notify } = card;\n",
+  'packages/web/src/lib/prompt-templates.ts': "const drop = 'create-automation'; const path = '/tasks/1/report/r1'; const ui = 'data-reports-dirty';\n",
   'packages/web/src/api/topic-socket.ts': 'const Ctor = globalThis.WebSocket;\n',
   'packages/web/src/api/global-events.tsx': 'const Ctor = globalThis.EventSource;\n',
   'packages/cezar/src/shell-stringify-approved.ts': "execSync(`echo ${shellQuote(value)}`);\n",
@@ -254,20 +254,6 @@ describe('the cez rules under oxlint', () => {
   it('passes every approved exception', () => {
     expect(problems.filter((p) => Object.keys(APPROVED).some((file) => p.startsWith(`${file}:`)))).toEqual([]);
   });
-
-  it.each(fixtureCases([
-    ['packages/web/src/webhooks-client-get.ts', "client.api.v1.projects[':projectId'].webhooks.$get({ param: { projectId } });\n"],
-    ['packages/web/src/webhooks-client-notify.ts', "client.api.v1.p[':projectId'].runs[':id'].notify.$post({ param: { id }, json: {} });\n"],
-    ['packages/web/src/webhooks-barrel-types.ts', "import type { ProjectWebhook } from '@open-mercato/cezar-api-client';\n"],
-    ['packages/web/src/webhooks-routes-schema.ts', "import type { WebhooksRoutesSchema } from '@open-mercato/cezar-api-client';\n"],
-    ['packages/web/src/webhooks-trigger-type.ts', "import type { WebhookTrigger } from '@open-mercato/cezar-api-client';\n"],
-    ['packages/web/src/webhooks-triggers-const.ts', "// oxlint-disable-next-line cez/contract-root-import\nimport { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract';\n"],
-    ['packages/web/src/webhooks-triggers-subpath.ts', "import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention-constants';\n"],
-    ['packages/web/src/webhooks-notify-body.ts', 'const body = { notify: true };\n'],
-    ['packages/web/src/webhooks-notify-read.ts', 'const enabled = task.notify;\n'],
-  ]))('oxlint refuses Webhooks typed client calls, barrel types, and notify leaks in %s', (file) => {
-    expect(findingsFor(file)).toEqual([expect.stringContaining('cez(no-plugin-feature-in-cockpit)')]);
-  }, OXLINT_TIMEOUT_MS);
 
   it.each(fixtureCases([
     ['packages/cezar/src/server/feature-reach.testkit.ts', "import { githubForge } from '../../features/github/index.ts';\n"],
@@ -430,7 +416,7 @@ describe('the cez rules under oxlint', () => {
     const ownCases = ['bundled-feature-import', 'feature-folder-escape'];
     const refused = (path: string) => AST_RULES.filter(rule => !ownCases.includes(rule.name) && rule.applies(featurePath(path), path)
       && checkRule(rule, path, VIOLATIONS[rule.name]?.[1] ?? '').length > 0).map(rule => rule.name);
-    const expected = refused(`packages/cezar/src/features/webhooks/${bundled}`);
+    const expected = refused(`packages/cezar/src/features/automations/${bundled}`);
     expect(expected.length).toBeGreaterThan(5);
     expect(refused(`plugins/reports/${file}`)).toEqual(expected);
   });
@@ -517,7 +503,7 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/feature-folder-escape/jobs.baseline.json': JSON.stringify({ entries: [] }),
-    'packages/cezar/src/features/webhooks/index.ts': 'export default {};',
+    'packages/cezar/src/features/automations/index.ts': 'export default {};',
     'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json': JSON.stringify({
       entries: [{ file: 'packages/cezar/src/runners/pi/gone.ts', kind: 'package', target: 'zod', count: 1 }],
     }),
@@ -534,7 +520,7 @@ describe('stale entries', () => {
       'packages/cezar/src/lint/contract-root-import.baseline.json cez/contract-root-import: packages/web/src/gone.ts no longer imports a contract root at runtime; remove its exemption',
       'packages/cezar/src/lint/resume-time-readers.json cez/run-fact-reader: packages/web/src/lib/stopped.ts no longer reads autoResumeAt; remove it from the list',
       'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json cez/runner-folder-escape: stale or invalid entry packages/cezar/src/runners/pi/gone.ts [package] → zod (lists 1, the file has 0); lower the count or remove the entry',
-      'packages/cezar/src/lint/feature-folder-escape/webhooks.baseline.json cez/feature-folder-escape: missing baseline file for bundled feature webhooks',
+      'packages/cezar/src/lint/feature-folder-escape/automations.baseline.json cez/feature-folder-escape: missing baseline file for bundled feature automations',
       'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json cez/test-unpinned-clock-date: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/cezar/src/lint/web-test-global-fetch.baseline.json cez/web-test-global-fetch: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/web/src/test/search-params-discipline.baseline.json cez/raw-query-setter: routes/x.tsx no longer has [query, setQuery] = useSearchParams(); remove the entry',

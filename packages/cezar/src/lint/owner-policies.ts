@@ -17,7 +17,7 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
   },
   "ask-requested-read-outside-projection": {
     "name": "ask-requested-read-outside-projection",
-    "message": "Read an `ask.requested` event through the pending-ask projection, packages/contract/src/pending-ask.ts (hearsay-tools/cezarion#1808): `pendingAskOf(events)` for the ask a run waits on, `askOf(event)` for one stored event, `askPayloadOf(event)` for a live runner event. It reads the payload once, so a field the ask gains reaches the card, the worker request, `cez task status` and the task webhook together.",
+    "message": "Read an `ask.requested` event through the pending-ask projection, packages/contract/src/pending-ask.ts (hearsay-tools/cezarion#1808): `pendingAskOf(events)` for the ask a run waits on, `askOf(event)` for one stored event, `askPayloadOf(event)` for a live runner event. It reads the payload once, so a field the ask gains reaches the card, the worker request, `cez task status` and plugins together.",
     "files": [
       "packages/*/src/**/*.ts",
       "packages/*/src/**/*.tsx"
