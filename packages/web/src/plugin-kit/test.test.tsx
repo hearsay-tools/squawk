@@ -90,7 +90,9 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 
 it('implements every published test kit declaration', () => {
   const surface: typeof import('./test-public') = testKit
-  expect(Object.keys(surface)).toEqual(expect.arrayContaining(['SettingsDraftScope', 'cssRules', 'renderWithCockpitKit', 'seedCockpitTestState']))
+  expect(Object.keys(surface)).toEqual(expect.arrayContaining(['SettingsDraftScope', 'cssRules', 'hasUnsentInput', 'renderWithCockpitKit', 'seedCockpitTestState', 'trackTyping']))
   expect(true satisfies Same<published.CockpitTestOptions, CockpitTestOptions>).toBe(true)
   expect(true satisfies Same<published.CockpitTestState, CockpitTestState>).toBe(true)
+  expect(true satisfies Same<typeof published.hasUnsentInput, typeof testKit.hasUnsentInput>).toBe(true)
+  expect(true satisfies Same<typeof published.trackTyping, typeof testKit.trackTyping>).toBe(true)
 })
