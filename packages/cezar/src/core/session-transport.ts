@@ -28,18 +28,6 @@ function normalizePrefix(prefix: string): string {
   return trimmed.length > 1 && trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed;
 }
 
-/** Validate that a session listener URL uses loopback HTTP (`127.0.0.1:<port>`) with no credentials, query or fragment. */
-export function isLoopbackSessionUrl(value: string | undefined): boolean {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && Boolean(url.port) && Number(url.port) >= 1 &&
-      !url.username && !url.password && !url.search && !url.hash;
-  } catch {
-    return false;
-  }
-}
-
 export async function startSessionTransport(): Promise<SessionTransport> {
   // Rebuild a fresh Hono router whenever mounts change so Hono's compiled matcher stays current.
   const mounts = new Map<string, Hono>();

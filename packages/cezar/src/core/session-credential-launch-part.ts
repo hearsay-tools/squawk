@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { CORE_SESSION_CREDENTIAL_PART_ID, type LaunchPartContext, type LaunchPartContribution, type LaunchPartDefinition, type LaunchRunSnapshot } from './launch-registry.ts';
 import { productEnvEntries } from './product-env.ts';
-import { isLoopbackSessionUrl } from './session-transport.ts';
+import { isLoopbackSessionUrl } from './session-http.ts';
 
 /** Whether a launching run needs a bearer session credential (worker, switches on, receipts or open requests). */
 export function needsSessionCredential(run: LaunchRunSnapshot): boolean {

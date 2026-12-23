@@ -179,13 +179,10 @@ export function normalizeProjectTags(tags: readonly string[] | null | undefined)
 
 export type ProjectStatus = 'ok' | 'missing' | 'not-git';
 
-/** `Omit` would collapse the registry's passthrough index signature and drop every known key;
- *  a key-remapped homomorphic type keeps them. */
-type WorkspaceProjectWithoutWebhook = {
-  [K in keyof WorkspaceProject as K extends 'webhook' | 'webhooks' ? never : K]: WorkspaceProject[K];
-};
+/** The saved fields a project shows. The registry keeps unknown keys, and one can hold a secret. */
+type ListedProject = Pick<WorkspaceProject, 'id' | 'root' | 'name' | 'addedAt' | 'lastOpenedAt' | 'source' | 'maxParallel' | 'tags'>;
 
-export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
+export interface ProjectListEntry extends ListedProject {
   /** `missing` = root gone/unreadable; `not-git` = exists but no `.git`. */
   status: ProjectStatus;
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
@@ -215,14 +212,20 @@ export interface RootProbe {
 }
 
 /**
- * One registry entry as it may leave the server: omit both saved destination fields
- * (#589). Every route and CLI that prints an entry goes through here — the registry is
- * `.passthrough()`, so spreading a raw entry onto the wire is how a secret would leak.
+ * One registry entry as it may leave the server. Every route and CLI that prints an entry goes
+ * through here, and it names each field: the registry keeps keys that Squawk does not know, such
+ * as a plugin's webhook with its token, and spreading a saved entry would send them (#589).
  */
 export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe): ProjectListEntry {
-  const { webhook: _legacy, webhooks: _stored, ...rest } = project;
   return defined({
-    ...rest,
+    id: project.id,
+    root: project.root,
+    name: project.name,
+    addedAt: project.addedAt,
+    lastOpenedAt: project.lastOpenedAt,
+    source: project.source,
+    maxParallel: project.maxParallel,
+    tags: project.tags,
     status: probe.status,
     branch: probe.branch,
     forge: probe.forge,

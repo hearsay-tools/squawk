@@ -217,6 +217,21 @@ describe('project webhooks API', () => {
       expect((await webhooksOf(removed.body)).map((webhook) => webhook.name)).toEqual(['Friction reports']);
       expect((removed.body.project as Record<string, unknown>).webhook).toBeUndefined();
     });
+
+    it('sends no saved project key that Squawk does not know', async () => {
+      await mergeWriteWorkspaceConfig((config) => {
+        Object.assign(config.projects.find((p) => p.id === projectId)!, { pluginHooks: [{ token: 'unknown-key-token' }] });
+      }, testHome());
+      const created = await create({ name: 'Task bot', url: 'https://bot.example/hook' });
+      const path = `/api/v1/projects/${projectId}/webhooks/${(created.body.webhook as { id: string }).id}`;
+      const answers = [created, await send(path, 'PATCH', { name: 'Renamed' }), await send(path, 'DELETE')];
+      expect(answers.map(({ status }) => status)).toEqual([201, 200, 200]);
+      for (const { body } of answers) {
+        expectCoreProject(body.project);
+        expect(JSON.stringify(body)).not.toMatch(/pluginHooks|unknown-key-token/);
+      }
+      expect(await stored()).toHaveProperty('pluginHooks');
+    });
   });
 
   describe('agent interface', () => {

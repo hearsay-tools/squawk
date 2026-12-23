@@ -137,6 +137,8 @@ const workspaceProjectSchema = z
   .passthrough();
 
 export type WorkspaceProject = z.infer<typeof workspaceProjectSchema>;
+/** The keys of a saved project that Squawk defines. `.passthrough()` keeps every other key, which a plugin may own. */
+export const CORE_PROJECT_KEYS: ReadonlySet<string> = new Set(Object.keys(workspaceProjectSchema.shape));
 export type StoredProjectWebhook = z.infer<typeof storedWebhookSchema>;
 
 function isWebhookTrigger(value: unknown): value is WebhookTrigger {

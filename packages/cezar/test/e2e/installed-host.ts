@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -16,6 +16,15 @@ export interface Host {
   cli: string;
   cwd: string;
   home: string;
+}
+
+/** `hsq <args>` with no terminal. */
+export function hsq({ cli, cwd, home }: Host, ...args: string[]): Promise<{ code: unknown; stdout: string; stderr: string }> {
+  return new Promise(resolve => {
+    const child = execFile(process.execPath, [cli, ...args], { cwd, env: cleanChildEnv(home), timeout: 60_000 },
+      (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+    child.stdin?.end();
+  });
 }
 
 /** Fill a new Git project with one finished task that published a report and a text file. */

@@ -33,6 +33,7 @@
       // to source, matching `packages/cezar/tsconfig.json`.
       "@hearsay-tools/squawk/cockpit-kit": ["./src/plugin-kit/index.ts"],
       "@hearsay-tools/squawk/plugin/feature": ["../cezar/src/plugin/feature.ts"],
+      "@hearsay-tools/squawk/plugin/cli": ["../cezar/src/plugin/cli-kit.ts"],
       "@hearsay-tools/squawk/plugin/contract": ["../contract/src/index.ts"],
       "@hearsay-tools/squawk/plugin/contract/*": ["../contract/src/*.ts"],
       "@hearsay-tools/squawk/plugin": ["../cezar/src/plugin/index.ts"],
