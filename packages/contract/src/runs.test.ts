@@ -29,7 +29,9 @@ it('saves up to 32 options on a task and its summary, twice what a start may sen
   const options = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`test-${i}`, true]));
   expect(runRecordSchema.parse({ ...base, pluginOptions: options }).pluginOptions).toEqual(options);
   expect(runSummarySchema.parse(toRunSummary({ ...base, pluginOptions: options })).pluginOptions).toEqual(options);
-  for (const schema of [runRecordSchema, runSummarySchema]) {
-    expect(schema.safeParse({ ...toRunSummary(base), pluginOptions: { ...options, extra: true } }).success).toBe(false);
+  const tooMany = { ...options, extra: true };
+  for (const [schema, saved] of [[runRecordSchema, base], [runSummarySchema, toRunSummary(base)]] as const) {
+    expect(schema.safeParse(saved).success).toBe(true);
+    expect(schema.safeParse({ ...saved, pluginOptions: tooMany }).error?.issues.map(issue => issue.path)).toEqual([['pluginOptions']]);
   }
 });

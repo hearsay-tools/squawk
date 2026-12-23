@@ -98,9 +98,13 @@ describe('POST /api/v1/runs refusals', () => {
     });
     it('400 for more than 16 options, although a saved task may hold 32', async () => {
       const pluginOptions = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`option-${i}`, false]));
-      expect((await post({ ...quickTask, pluginOptions })).status).toBe(400);
+      const { status, body } = await answer(await post({ ...quickTask, pluginOptions }));
+      expect(status).toBe(400);
+      // The body schema refuses it, before the check for unknown ids.
+      expect(body).toEqual({ error: 'pluginOptions: Invalid input' });
       expect(store.queries.listRuns()).toHaveLength(0);
     });
+
     it('400 for an inline chain the workflow rules refuse', async () => {
       const steps = [{ id: 'work', prompt: '{{task}}' }, { id: 'work', prompt: '{{task}}' }];
       expect(await answer(await post({ ...task, steps }))).toEqual({
