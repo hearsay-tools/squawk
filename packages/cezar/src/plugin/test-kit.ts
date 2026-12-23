@@ -419,7 +419,7 @@ class TestHost implements PluginTestHost {
     const { store, root } = this.#openProject();
     const task = input.task ?? 'Plugin test task';
     const seed = { title: input.title ?? task, workflow: 'quick-task', task, steps: [], ...(input.options ? { pluginOptions: { ...input.options } } : {}) };
-    const run = input.workerOf === undefined ? store.createRun(seed) : createWorker(store, seed, this.#record(input.workerOf), root);
+    const run = input.workerOf === undefined ? store.createRun(seed) : createWorker(store, seed, this.#record(input.workerOf), root, this.#staged.cockpitNewTaskOptions);
     store.persistence.flush();
     return input.status === undefined ? this.#summary(run) : this.setRunStatus(run.id, input.status);
   }

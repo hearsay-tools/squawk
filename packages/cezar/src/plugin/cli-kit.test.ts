@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import * as kit from '@hearsay-tools/squawk/plugin/cli';
@@ -8,7 +8,7 @@ import { TaskCliError } from '../task-cli/http.ts';
 
 const srcRoot = join(repoRoot, 'packages/cezar/src');
 
-/** Every source file `entry` loads, relative to `src/`, and every package it imports. */
+/** Every source file `entry` loads, relative to `src/` and with `/` on every platform, and every package it imports. */
 async function graph(entry: string) {
   const { metafile } = await build({
     entryPoints: [join(srcRoot, entry)], absWorkingDir: srcRoot, bundle: true, write: false, metafile: true,
@@ -16,7 +16,7 @@ async function graph(entry: string) {
   });
   const files = Object.keys(metafile.inputs);
   const packages = Object.values(metafile.inputs).flatMap(input => input.imports.filter(item => item.external).map(item => item.path));
-  return { files: files.map(file => relative(srcRoot, join(srcRoot, file))), packages: [...new Set(packages)] };
+  return { files: files.map(file => relative(srcRoot, join(srcRoot, file)).split(sep).join('/')), packages: [...new Set(packages)] };
 }
 const httpServers = /^(?:node:https?|hono|@hono\/.*)$/;
 
