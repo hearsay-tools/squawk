@@ -4,6 +4,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { denyTaskScope } from '../core/task-actor-policy.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedWorkers } from '../runs/supervised.ts';
+import { isFamilyRecord } from '../runs/task-rights.ts';
 import {
   toLegacyWorkerDestroyResult,
   type DestroyOptions,
@@ -58,7 +59,7 @@ export async function deleteWorkerFamily(
 ): Promise<FamilyDeletion> {
   const root = project.store.getRun(rootId);
   // A root without workers, or an active one, is left to the root's own admission.
-  if (root?.delegation?.role !== 'root' || !project.store.queries.listWorkersOf(rootId).length || project.manager.isActive(rootId)) return {};
+  if (!isFamilyRecord(root) || !project.store.queries.listWorkersOf(rootId).length || project.manager.isActive(rootId)) return {};
   // A held root may still resume: refuse before any worker goes, as the root's own admission would.
   if (isUsageLimitHold(root)) return { refusal: USAGE_HOLD_REMOVAL_REFUSAL };
   const release = project.manager.claimForPublish(rootId);

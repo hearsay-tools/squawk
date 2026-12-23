@@ -7,6 +7,7 @@ import { modelConflictsWithRunner } from '../core/model-presets.ts';
 import { type WorkerStepIdentity, WorkerIdentityError, removedRunnerStepAfter } from '../core/execution-identity.ts';
 import type { QueuedMessage, RunRecord, StepState } from '../runs/store.ts';
 import type { RunWrites } from '../runs/ports.ts';
+import { isFamilyRecord, isRootTask } from '../runs/task-rights.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { isRestartPrompt } from './run/constants.ts';
 import type { PastedContent } from './run/types.ts';
@@ -317,12 +318,12 @@ export class ContinuationChecks {
   }
 
   private activeRootRefusal(run: RunRecord): ContinuationRefusal | undefined {
-    if (run.delegation?.role === 'root') return this.activeRefusal();
+    if (isFamilyRecord(run)) return this.activeRefusal();
   }
 
   private waitingWorkflowRefusal(run: RunRecord): ContinuationRefusal | undefined {
     if (run.status === 'waiting' && !isUsageLimitHold(run) && !hasRegisteredRunProcess(this.runId) &&
-      (run.delegation === undefined || run.delegation.role === 'root') && !this.reads.active() &&
+      isRootTask(run) && !this.reads.active() &&
       this.reads.beforeFinalStep(run) && (!run.workflowDef || this.reads.waitingStepIndex(run) < 0)) {
       return { ok: false, error: 'cannot continue a waiting run before its final workflow step' };
     }
@@ -365,7 +366,7 @@ export class ContinuationChecks {
 
   private waitingRunCanContinue(run: RunRecord): boolean {
     return run.status === 'waiting' && !this.reads.active() && ((!hasRegisteredRunProcess(this.runId) &&
-      (run.delegation === undefined || run.delegation.role === 'root')) ||
+      isRootTask(run)) ||
       (this.defer && run.delegation?.role === 'worker' && (!!run.waits?.length || this.reads.ciStepIndex(run) >= 0)));
   }
 

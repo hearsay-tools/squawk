@@ -3,7 +3,7 @@ import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { workerOutcome } from '../../runs/delegation-state.ts';
 import type { RunLookup, TaskResults } from '../../runs/ports.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import { familyRecordOf } from '../../runs/task-rights.ts';
+import { familyRecordOf, receiptsOf } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded, isTerminalStatus, type TaskExecutionEndedStore } from './task-execution-ended.ts';
 import { combineTaskWaitMode, matchTaskWait, type TaskWaitMatchResult } from './task-wait-match.ts';
 
@@ -185,9 +185,8 @@ function snapshotTargetRevisions(waiter: RunRecord, entry: TaskWaitEntry, store:
 }
 
 function hasCompletedDeletionReceipt(waiter: RunRecord, taskId: string, store: TaskWaitReconcileStore): boolean {
-  const family = familyRecordOf(waiter, (id) => store.getRun(id));
-  if (family?.delegation?.role !== 'root') return false;
-  return family.delegation.receipts.some((receipt) => receipt.workerId === taskId && receipt.deletion?.phase === 'complete');
+  return receiptsOf(familyRecordOf(waiter, (id) => store.getRun(id)))
+    .some((receipt) => receipt.workerId === taskId && receipt.deletion?.phase === 'complete');
 }
 
 function evaluateTargets(

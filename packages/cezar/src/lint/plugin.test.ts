@@ -140,6 +140,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'stubborn-test-child': ['packages/cezar/src/stubborn-violation.test.ts', "spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"]);\n"],
   'github-ci-client-test-double': ['packages/cezar/src/github-double-violation.test.ts', 'class Double extends GithubCiClient {}\n'],
   'zod-schema-in-function': ['packages/cezar/src/runners/codex/zod-per-call.ts', "import { z } from '@hearsay-tools/squawk/plugin';\nexport const f = (v: unknown) => z.string().parse(v);\n"],
+  'delegation-root-role-outside-rights': ['packages/cezar/src/root-role-leak.ts', "const isRoot = run.delegation?.role === 'root';\n"],
   'use-data-primitives': ['packages/web/src/routes/primitive-violation.tsx', "export function Bad({ sha }: { sha: string }) { return <span>{sha.slice(0, 8)}</span> }\n"],
 };
 
@@ -217,6 +218,7 @@ const APPROVED: Record<string, string> = {
   'packages/web/src/api/global-events.tsx': 'const Ctor = globalThis.EventSource;\n',
   'packages/cezar/src/shell-stringify-approved.ts': "execSync(`echo ${shellQuote(value)}`);\n",
   'packages/cezar/src/pkg-boundary-approved.test.ts': "import { createSquawkClient } from '@open-mercato/cezar-api-client/client';\n",
+  'packages/cezar/src/runs/task-rights.ts': "export const isFamily = (run: any) => run?.delegation?.role === 'root';\n",
 };
 
 // Fixtures sit at invented paths that layers.json does not place. Each one's own rule is the

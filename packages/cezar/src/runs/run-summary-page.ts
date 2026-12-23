@@ -2,6 +2,7 @@ import { upgradeLegacyNotify, upgradeRemovedRunnerSummary } from './legacy-run-r
 import { toRunSummary, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunDatabase } from './run-database.ts';
 import type { RunRecord } from './store.ts';
+import { historyDeleting, isRootTask } from './task-rights.ts';
 
 type Order = { createdAt: string; seq: number };
 type Ranked = readonly [RunSummary | undefined, Order];
@@ -12,7 +13,7 @@ type PageContext = {
 };
 function heldPeers(context: PageContext, options: PeerTaskPageOptions): Ranked[] {
   return [...context.held.values()].filter(run => run.id !== options.callerId &&
-    (run.delegation === undefined || (run.delegation.role === 'root' && !run.delegation.historyDeletion)) &&
+    isRootTask(run) && !historyDeleting(run) &&
     (options.all || !run.archived) && !context.skipped.has(run.id)).map(run => [toRunSummary(run), context.order(run)]);
 }
 

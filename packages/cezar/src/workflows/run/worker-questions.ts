@@ -3,7 +3,7 @@ import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { familyWorkers, isLiveWorker, supervisedRunsOf } from '../../runs/supervised.ts';
-import { familyRecordOf, supervisedReceipts, supervisorIdOf } from '../../runs/task-rights.ts';
+import { conversationOf, familyRecordOf, isFamilyRecord, supervisedReceipts, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { RequestOutcome } from '@open-mercato/cezar-contract';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { HumanWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
@@ -629,7 +629,7 @@ export class WorkerQuestions {
         (child.delegation?.role === 'worker' && !!child.delegation.destroy);
       if (ended) this.closeOpenQuestions(child, 'worker-stopped');
     }
-    const conversation = supervisor?.delegation?.role === 'root' ? supervisor.delegation.conversation : undefined;
+    const conversation = conversationOf(supervisor);
     if (!conversation) return;
     const parentSettled = !['queued', 'running', 'waiting'].includes(supervisor!.status) || !!supervisor!.stopping;
     for (const message of conversation.messages) {
@@ -666,7 +666,7 @@ export class WorkerQuestions {
       const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
       if (!ask || ask.fallback) return cards;
       if (ask.routedMessageId !== undefined) {
-        const answered = root?.delegation?.role === 'root' && !!this.context.store.conversations.findOutcome(root.id, ask.routedMessageId);
+        const answered = isFamilyRecord(root) && !!this.context.store.conversations.findOutcome(root.id, ask.routedMessageId);
         return answered ? cards : [...cards, { workerId: run.id, askSeq: ask.seq, messageId: ask.routedMessageId }];
       }
       return [...cards, { workerId: run.id, askSeq: ask.seq }];

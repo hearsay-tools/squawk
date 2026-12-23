@@ -16,6 +16,7 @@ import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts'
 import { deletionRefusal } from './removal-slots.ts';
 import { storedWorkspaceMatchesWorker } from './task-result-transforms.ts';
 import type { RunRecord } from './store.ts';
+import { historyDeleting, isFamilyRecord } from './task-rights.ts';
 import { recordedHolders, taskResourceAuthorized } from './task-resource-holders.ts';
 import { admissibleExecution, holderRefusal, SPAWN_NEXT, TASK_NEXT, taskExecutionRunIds, WorkerAdmissionRefusal, workerExecutionSchema, workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
 
@@ -574,7 +575,7 @@ export class TaskExecutionsTopic implements TaskExecutions {
 
   private workerDeletionResult(id: string, child: RunRecord & { delegation: Extract<DelegationState, { role: 'worker' }> }): boolean {
     const parent = this.state.peek(child.delegation.parentRunId);
-    if (parent?.delegation?.role !== 'root' || parent.delegation.historyDeletion) return false;
+    if (!isFamilyRecord(parent) || historyDeleting(parent)) return false;
     const receipt = parent.delegation.receipts.find(entry => entry.workerId === id);
     const result = this.state.taskResults.read(id, { parentId: parent.id })?.result;
     if (!receipt || !result?.settled || result.cleanup !== 'complete' || result.status !== child.status ||

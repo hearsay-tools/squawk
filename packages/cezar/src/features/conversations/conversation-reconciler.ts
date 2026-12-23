@@ -8,6 +8,9 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import type { FamilyReconcileContext, FamilyReconcileParticipant } from '../../workflows/run/family-reconciler.ts';
 import {
+  conversationOf,
+  historyDeleting,
+  isFamilyRecord,
   projectConversationEvents,
   reconcileConversationState,
   rootsAwaitingPeer,
@@ -81,7 +84,8 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
   };
 
   const reconcileRoot = (root: RunRecord, ctx: FamilyReconcileContext): void => {
-    if (root.delegation?.role !== 'root' || !root.delegation.conversation) return;
+    const current = conversationOf(root);
+    if (!current) return;
     const next = reconcileConversationState(
       root,
       id => project.store.getRun(id),
@@ -89,7 +93,7 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
       ctx.isSettled,
       id => project.store.isUnreadable(id),
     );
-    if (next && next !== root.delegation.conversation) {
+    if (next && next !== current) {
       try {
         project.store.commitConversation(root.id, next);
       } catch {
@@ -111,9 +115,9 @@ export function createConversationReconciler(project: FamilyReconcileProject): F
 
   const participant: FamilyReconcileParticipant = {
     canReuseRecovery(family) {
-      const delegation = family[0]?.delegation;
-      if (delegation?.role !== 'root' || delegation.historyDeletion) return false;
-      const state = delegation.conversation;
+      const root = family[0];
+      if (!isFamilyRecord(root) || historyDeleting(root)) return false;
+      const state = conversationOf(root);
       if (!state || reservedReplies(state) || earliestOpenRequestDeadline(state) !== undefined) return false;
       // Peer participants and amendments to archived requests have dependencies outside this pass.
       const members = new Set(family.map(run => run.id));

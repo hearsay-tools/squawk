@@ -1,10 +1,10 @@
 import type { ActiveRun } from '../active-run.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunAccess, RunLookup } from '../../runs/ports.ts';
+import { familyRecordIdOf, finishing, historyDeleting } from '../../runs/task-rights.ts';
 
 export function rootFinishRequested(store: RunLookup, runId: string): boolean {
-  const delegation = store.getRun(runId)?.delegation;
-  return delegation?.role === 'root' && !!delegation.finishRequestedAt;
+  return finishing(store.getRun(runId));
 }
 
 export function executionBlockedByRootFinish(store: RunLookup, run: RunRecord): boolean {
@@ -15,7 +15,7 @@ export function executionBlockedByRootFinish(store: RunLookup, run: RunRecord): 
 export function historyDeletionPending(store: RunLookup, runId: string): boolean {
   const run = store.getRun(runId);
   const parent = run?.delegation?.role === 'worker' ? store.getRun(run.delegation.parentRunId) : run;
-  return parent?.delegation?.role === 'root' && parent.delegation.historyDeletion === 'pending';
+  return historyDeleting(parent);
 }
 
 export function workerExecutionStopped(store: RunLookup, runId: string, stopped: (id: string) => boolean): boolean {
@@ -45,8 +45,8 @@ export function claimRunFamily(store: { claims: Pick<RunAccess, 'writeRefusal'> 
 }
 
 export function isDisposedDelegatedRun(store: RunLookup, disposed: () => boolean, runId: string): boolean {
-  const role = store.getRun(runId)?.delegation?.role;
-  return disposed() && (role === 'root' || role === 'worker' || !!store.getRun(runId)?.waits?.length);
+  const run = store.getRun(runId);
+  return disposed() && (familyRecordIdOf(run) !== undefined || !!run?.waits?.length);
 }
 
 /** Shutdown is not completion. Explicit terminal controls retain their precedence. */

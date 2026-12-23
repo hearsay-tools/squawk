@@ -20,6 +20,7 @@ import {
   sameStoredTaskResult,
   writeAtomicResultSnapshot,
 } from './task-result-snapshot-io.ts';
+import { historyDeleting, isFamilyRecord } from './task-rights.ts';
 
 type RootRun = RunRecord & { delegation: Extract<DelegationState, { role: 'root' }> };
 type WorkerResultReference = NonNullable<RootRun['delegation']['results']>[number];
@@ -87,8 +88,9 @@ function withParentResultReference(parent: RootRun, reference: WorkerResultRefer
     ...parent.delegation,
     results: [...(parent.delegation.results ?? []).filter((entry) => entry.workerId !== reference.workerId), reference],
   });
-  if (delegation.role !== 'root') throw new Error('missing result ownership');
-  return { ...parent, delegation };
+  const next = { ...parent, delegation };
+  if (!isFamilyRecord(next)) throw new Error('missing result ownership');
+  return next;
 }
 
 function assertRootParent(
@@ -99,13 +101,13 @@ function assertRootParent(
 ): RootRun {
   const parent = state.peek(parentId);
   if (
-    parent?.delegation?.role !== 'root'
+    !isFamilyRecord(parent)
     || result.parentRunId !== parentId
     || !parent.delegation.receipts.some((receipt) => receipt.workerId === runId)
   ) {
     throw new Error('missing result ownership');
   }
-  return parent as RootRun;
+  return parent;
 }
 
 function assertRunRevisionMatches(run: RunRecord, result: StoredTaskResult, parentId?: string): void {
@@ -209,7 +211,7 @@ export function verifyDeletedTaskResult(
 ): TaskResultSnapshot | undefined {
   if (!snapshot || state.hasRun(runId)) return undefined;
   const parent = state.peek(parentId);
-  if (parent?.delegation?.role !== 'root' || parent.delegation.historyDeletion) return undefined;
+  if (!isFamilyRecord(parent) || historyDeleting(parent)) return undefined;
   const deletion = parent.delegation.receipts.find((receipt) => receipt.workerId === runId)?.deletion;
   if (deletion?.phase !== 'complete') return undefined;
   const { result } = snapshot;

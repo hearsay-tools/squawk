@@ -54,6 +54,7 @@ import { webTestGlobalFetch } from './web-test-global-fetch.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
 import { kebabFilenames } from './kebab-filenames.ts';
 import { zodSchemaInFunction } from './zod-schema-in-function.ts';
+import { delegationRootRoleOutsideRights } from './delegation-root-role-outside-rights.ts';
 
 /** The rules that visit oxlint's syntax tree (hearsay-tools/squawk#3774). */
 export const AST_RULES: AstRule[] = [
@@ -65,7 +66,7 @@ export const AST_RULES: AstRule[] = [
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
   liveTransportOutsideOwner, noJsonStringifyShell, noPluginFeatureInCockpit, packageBoundaryImport,
   subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, githubCiClientTestDouble, ghCommandRepository, testUnpinnedClockDate, webTestGlobalFetch,
-  activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction,
+  activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction, delegationRootRoleOutsideRights,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,
 ];
 
