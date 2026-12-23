@@ -55,7 +55,10 @@ function defaultBaseDir() {
 }
 
 function resolveReal(target) {
-  try { return fs.realpathSync(target); } catch { return path.resolve(target); }
+  try { return fs.realpathSync(target); } catch {
+    const abs = path.resolve(target);
+    try { return path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs)); } catch { return abs; }
+  }
 }
 
 /** Parse `git worktree list --porcelain` into ordered `{ path, bare }` entries. */
@@ -109,9 +112,9 @@ export function parseScratchArgs(argv) {
   };
 }
 
-function prepareTargetDir(dir, baseDir) {
+function prepareTargetDir(dir, baseDir, cwd) {
   if (!dir) return fs.mkdtempSync(path.join(baseDir, 'squawk-scratch-'));
-  const resolved = path.resolve(dir);
+  const resolved = path.resolve(cwd, dir);
   if (fs.existsSync(resolved)) {
     const stat = fs.statSync(resolved);
     if (!stat.isDirectory()) refuse(`Target path exists and is not a directory: ${resolved}`);
@@ -129,6 +132,13 @@ function rollbackWorktree(run, target, createdByUs) {
   }
 }
 
+function isRegisteredWorktree(run, target) {
+  const listRes = run('git', ['worktree', 'list', '--porcelain']);
+  if (listRes.status !== 0) return false;
+  const resolved = resolveReal(target);
+  return parseWorktreeList(listRes.stdout).some(entry => resolveReal(entry.path) === resolved);
+}
+
 /** Create a detached scratch worktree and install dependencies inside it. */
 export function createScratchWorktree({
   cwd = process.cwd(),
@@ -141,7 +151,10 @@ export function createScratchWorktree({
   const commitRes = run('git', ['rev-parse', '--verify', '--end-of-options', `${rev}^{commit}`]);
   if (commitRes.status !== 0) refuse(`Unknown revision ${rev}: ${(commitRes.stderr || commitRes.stdout).trim()}`);
   const commit = commitRes.stdout.trim();
-  const target = prepareTargetDir(dir, baseDir);
+  if (dir && isRegisteredWorktree(run, path.resolve(cwd, dir))) {
+    refuse(`Target path is already a registered git worktree: ${path.resolve(cwd, dir)}`);
+  }
+  const target = prepareTargetDir(dir, baseDir, cwd);
   const createdByUs = !dir;
   let addRes;
   try {

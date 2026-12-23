@@ -83,6 +83,21 @@ test('createScratchWorktree cleans up the worktree when pnpm install fails or th
   assert.throws(() => createScratchWorktree({ cwd: repo.dir, baseDir: scratchRoot, run: run('throw') }), /pnpm is not installed/);
   assert.deepEqual(fs.readdirSync(scratchRoot), []);
   assert.equal(parseWorktreeList(repo.git('worktree', 'list', '--porcelain')).length, 1);
+  // Partial `git worktree add` failure (e.g. post-checkout hook fails after registration) removes the registration.
+  const partialAdd = (cmd, args, options = {}) => {
+    const out = execFileSync(cmd, args, { cwd: options.cwd ?? repo.dir, encoding: 'utf8', stdio: 'pipe' });
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') return { status: 1, stdout: out, stderr: 'post-checkout failed' };
+    return { status: 0, stdout: out, stderr: '' };
+  };
+  assert.throws(() => createScratchWorktree({ cwd: repo.dir, baseDir: scratchRoot, install: false, run: partialAdd }), /git worktree add failed: post-checkout failed/);
+  assert.equal(parseWorktreeList(repo.git('worktree', 'list', '--porcelain')).length, 1);
+  // Pre-existing registered worktree path (even if missing on disk) is refused without removing its registration.
+  const existing = path.join(scratchRoot, 'preexisting');
+  repo.git('worktree', 'add', '--detach', existing, 'HEAD');
+  fs.rmSync(existing, { recursive: true, force: true });
+  assert.throws(() => createScratchWorktree({ cwd: repo.dir, dir: existing, install: false }), /already a registered git worktree/);
+  assert.equal(parseWorktreeList(repo.git('worktree', 'list', '--porcelain')).length, 2);
+  repo.git('worktree', 'remove', '--force', existing);
 });
 
 test('main supports --no-install, --json, and --remove end to end', (t) => {

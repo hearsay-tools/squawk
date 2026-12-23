@@ -1491,7 +1491,9 @@ gh pr checks <pr-number> --repo hearsay-tools/squawk --required --json name,stat
 
 Right after a push, GitHub can take up to several minutes to create the check runs on the new
 head; when no checks are reported yet (`no required checks reported` or an empty list), treat them
-as pending, not passing. Once checks are registered, `gh pr checks` exits `0` when required checks
+as pending, not passing. In `--json` mode, `gh pr checks` exits `0` once it prints the JSON even
+when checks are pending or failed, so inspect each entry's `bucket` (`pass`, `pending`, or `fail`).
+Without `--json`, `gh pr checks <pr-number> --repo hearsay-tools/squawk --required` exits `0` on
 pass, `8` while checks are pending, and `1` when a required check fails. Inside a Squawk task, wait
 on checks with `squawk_wait` (`kind: "pr"`) instead of polling `statusCheckRollup` in a shell loop
 (hearsay-tools/squawk#4825).
