@@ -9,8 +9,8 @@ import '../core-registries.testkit.ts';
  * every 50 ms, with no turn and no model work. A shared row: the bound is Squawk's.
  */
 import { expect } from 'vitest';
-import { setTimeout as realDelay } from 'node:timers/promises';
 import { STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { onFixtureHeartbeat } from '../runners/fixture/fixture-adapter.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { NO_WAIT_NUDGE_REPLY_MS } from '../workflows/run.ts';
@@ -23,8 +23,8 @@ import { driveRun } from './workflow-parity-core.testkit.ts';
 
 /** The step bound of each wait in the cell; the run's own signals end every wait. */
 const STEP_MS = 20_000;
-/** Real time that lets several of the mock's 50 ms heartbeats reach the runner while the bound is frozen. */
-const HEARTBEAT_WINDOW_MS = 300;
+/** The heartbeats the runner must read while the bound is armed. */
+const HEARTBEATS = 2;
 
 /** Drive A16 on `backend`. */
 export async function acknowledgedNudgeAnswerBound(backend: string): Promise<void> {
@@ -40,8 +40,11 @@ export async function acknowledgedNudgeAnswerBound(backend: string): Promise<voi
     beforeCleanup: () => { clock?.restore(); },
     during: async ({ store, manager, runId }) => {
       await waitForCell(manager, store, () => clock!.pending === 1, { on: [bound.on] }, STEP_MS);
-      // bound: real time for the heartbeats to flow while the answer bound waits.
-      await realDelay(HEARTBEAT_WINDOW_MS);
+      let heartbeats = 0;
+      await waitForCell(manager, store, () => heartbeats >= HEARTBEATS, {
+        on: [wake => onFixtureHeartbeat(() => { heartbeats += 1; wake(); })],
+        what: () => `the runner read ${heartbeats} of ${HEARTBEATS} heartbeats after the answer bound was armed`,
+      }, STEP_MS);
       expect(clock!.captured).toBe(1);
       expect(clock!.pending).toBe(1);
       expect(store.getRun(runId)?.status).toBe('running');

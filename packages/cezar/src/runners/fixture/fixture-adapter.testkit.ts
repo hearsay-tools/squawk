@@ -24,6 +24,15 @@ type Frame =
   | { type: 'turn-end'; consumedIds?: string[] }
   | { type: 'error'; message: string };
 
+const heartbeatListeners = new Set<() => void>();
+
+/** Call `listener` for each `progress` frame a session has read and reported as activity; the
+ *  returned function unsubscribes. */
+export function onFixtureHeartbeat(listener: () => void): () => void {
+  heartbeatListeners.add(listener);
+  return () => { heartbeatListeners.delete(listener); };
+}
+
 /**
  * The adapter of the fixture runner: a lightweight `AgentRunner` over `mock-fixture-runner.mjs`
  * used as the single fast scenario runner for runner-agnostic engine tests. It writes JSON prompt
@@ -159,6 +168,7 @@ export class FixtureAdapter implements AgentRunner {
           emitUi({ type: 'session.started', sessionId, backend: 'fixture', cwd: spec.cwd });
           return;
         case 'progress':
+          for (const listener of [...heartbeatListeners]) listener();
           return;
         case 'consumed':
           consumeIds(frame.ids);
