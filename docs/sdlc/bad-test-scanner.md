@@ -23,7 +23,7 @@ gh workflow run bad-test-scan.yml --repo hearsay-tools/squawk --ref main \
   -f dry_run=true -f max_files=15
 ```
 
-Pass `-f base_sha=<commit>` to scan a specific commit range without reading the stored cursor. Dry runs write only to `GITHUB_STEP_SUMMARY` and never modify the triage issue.
+Pass `-f base_sha=<commit>` to override the scan range start without bypassing saved-state safety checks (malformed cursor state, active overlap lease, and stale `HEAD` checks still apply). Dry runs write only to `GITHUB_STEP_SUMMARY` and never modify the triage issue.
 
 ## Pinned triage issue cursor
 

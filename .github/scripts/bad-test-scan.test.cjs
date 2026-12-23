@@ -40,10 +40,10 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
   };
 }
 
-function makeGitHub(initialIssue = null, { failComment = false } = {}) {
+function makeGitHub(initialIssue = null, { failComment = false, onComment = null } = {}) {
   let issue = initialIssue ? { ...initialIssue } : null;
   const writes = [];
-  return {
+  const api = {
     writes,
     currentIssue: () => issue,
     mutateBody: (fn) => { if (issue) issue = { ...issue, body: fn(issue.body) }; },
@@ -61,9 +61,11 @@ function makeGitHub(initialIssue = null, { failComment = false } = {}) {
     },
     async createIssueComment(number, body) {
       writes.push({ op: 'createIssueComment', number, body });
+      if (onComment) onComment(api);
       if (failComment) throw new Error('comment API 503');
     },
   };
+  return api;
 }
 
 function makeAnthropicFetch(findingsOrRaw, { status = 200 } = {}) {
@@ -128,6 +130,12 @@ test('selectNextBatch enforces maxFiles and maxBytes while guaranteeing progress
   assert.equal(oversized.batch.length, 1);
   assert.equal(oversized.batch[0].truncated, true);
   assert.deepEqual(oversized.remainingFiles, ['next.test.ts']);
+
+  const manyLines = 'a\n'.repeat(3000);
+  const byLines = selectNextBatch(['tall.test.ts'], () => ({ diff: '', content: manyLines }), { maxFiles: 5, maxBytes: 60_000, maxLines: 2500 });
+  assert.equal(byLines.batch.length, 1);
+  assert.equal(byLines.batch[0].truncated, true);
+  assert.ok(byLines.totalLines <= 2500, `expected <= 2500 lines, got ${byLines.totalLines}`);
 });
 
 test('cursor resumes across partial batches and advances lastProcessedSha only when pendingFiles empties', async () => {
@@ -281,30 +289,39 @@ test('buildAnthropicRequest frames untrusted input and parseFindings validates s
   assert.equal(fenced.findings[0].proofCommand, `squeal proof a.test.ts --base ${SHA_A}`);
 });
 
-test('malformed Anthropic output releases lease and leaves cursor unadvanced', async () => {
+test('malformed Anthropic output releases lease while preserving selected plan for retry', async () => {
   const github = makeGitHub({ number: 3, body: serializeState({ lastProcessedSha: SHA_A }) });
   const anthropic = makeAnthropicFetch('{broken');
   const result = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-bad',
-    git: makeGit({ changed: ['a.test.ts'] }), github, fetchImpl: anthropic.fetchImpl,
+    git: makeGit({ head: SHA_B, ancestors: new Set(), changed: ['a.test.ts', 'b.test.ts'] }),
+    github, fetchImpl: anthropic.fetchImpl,
   });
   assert.equal(result.status, 'error-malformed-output');
   assert.equal(result.state.lastProcessedSha, SHA_A);
   assert.equal(result.state.lease, null);
-  assert.equal(parseState(github.currentIssue().body).state.lease, null);
+  const persisted = parseState(github.currentIssue().body).state;
+  assert.equal(persisted.lease, null);
+  assert.equal(persisted.pinnedBaseSha, SHA_FALLBACK, 'failed fallback run must preserve pinnedBaseSha');
+  assert.equal(persisted.pinnedTargetSha, SHA_B, 'failed fallback run must preserve pinnedTargetSha');
+  assert.deepEqual(persisted.pendingFiles, ['a.test.ts', 'b.test.ts']);
 });
 
-test('mergeIssueBody preserves human content and splits overflow sections cleanly', () => {
+test('mergeIssueBody preserves human content, escapes $& in state, enforces headroom and hard cap', () => {
   const existing = `${serializeState({ lastProcessedSha: SHA_A })}\n\n- [x] Kept checkbox\n`;
-  const merged = mergeIssueBody(existing, { lastProcessedSha: SHA_B }, '### Run 1\nBody');
+  const merged = mergeIssueBody(existing, { lastProcessedSha: SHA_B, pendingFiles: ['packages/cezar/src/$&.test.ts'] }, '### Run 1\nBody');
   assert.equal(merged.overflowSection, null);
   assert.ok(merged.body.includes('- [x] Kept checkbox'));
   assert.ok(merged.body.includes('### Run 1'));
+  assert.deepEqual(parseState(merged.body).state.pendingFiles, ['packages/cezar/src/$&.test.ts']);
 
-  const huge = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(59_950)}`;
-  const overflow = mergeIssueBody(huge, { lastProcessedSha: SHA_B }, '### Run overflow\nDetails');
+  const headroomBody = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(47_950)}`;
+  const overflow = mergeIssueBody(headroomBody, { lastProcessedSha: SHA_B }, '### Run overflow\nDetails');
   assert.equal(overflow.overflowSection, '### Run overflow\nDetails');
   assert.ok(!overflow.body.includes('### Run overflow'));
+
+  const tooBig = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(65_000)}`;
+  assert.throws(() => mergeIssueBody(tooBig, { lastProcessedSha: SHA_B }, null), /65000-char GitHub limit/);
 });
 
 test('malformed saved cursor JSON halts without calling Anthropic or overwriting the triage issue', async () => {
@@ -321,9 +338,12 @@ test('malformed saved cursor JSON halts without calling Anthropic or overwriting
   assert.equal(github.currentIssue().body, rawBody);
 });
 
-test('re-reads live issue body before writing so mid-run human edits survive, and posts overflow before advancing cursor', async () => {
-  const hugeBody = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(59_900)}\n`;
-  const github = makeGitHub({ number: 11, body: hugeBody });
+test('re-reads live issue body before and after overflow comment, and posts overflow before advancing cursor', async () => {
+  const hugeBody = `${serializeState({ lastProcessedSha: SHA_A })}\n\n${'x'.repeat(48_500)}\n`;
+  const github = makeGitHub(
+    { number: 11, body: hugeBody },
+    { onComment: (gh) => gh.mutateBody((b) => `${b}\n- [x] Human checked during overflow comment\n`) },
+  );
   const findings = [{ file: 'a.test.ts', testName: 't1', line: 3, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Echoes mock.' }];
   const fetchImpl = async () => {
     github.mutateBody((b) => `${b}\n- [x] Human checked during Anthropic call\n`);
@@ -335,6 +355,7 @@ test('re-reads live issue body before writing so mid-run human edits survive, an
   });
   assert.equal(ok.status, 'scanned');
   assert.ok(github.currentIssue().body.includes('- [x] Human checked during Anthropic call'));
+  assert.ok(github.currentIssue().body.includes('- [x] Human checked during overflow comment'));
   const ops = github.writes.map((w) => w.op);
   assert.deepEqual(ops, ['updateIssue', 'createIssueComment', 'updateIssue']);
 
@@ -347,6 +368,51 @@ test('re-reads live issue body before writing so mid-run human edits survive, an
   const saved = parseState(failingGh.currentIssue().body).state;
   assert.equal(saved.lastProcessedSha, SHA_A, 'cursor must not advance when overflow comment fails');
   assert.equal(saved.lease, null, 'lease must be released after overflow comment failure');
+  assert.deepEqual(saved.pendingFiles, ['a.test.ts'], 'failed overflow preserves pending plan');
+});
+
+test('search fallback ignores untrusted authors, and unreadable git files are reported and omitted without stalling', async () => {
+  const untrustedClient = createGitHubClient({
+    token: 't', repo: 'hearsay-tools/squawk',
+    fetchImpl: async (url) => {
+      const payload = url.includes('/search/issues')
+        ? { items: [
+          { number: 2, title: ISSUE_TITLE, body: serializeState({ lastProcessedSha: SHA_A }), user: { login: 'outsider' }, author_association: 'NONE' },
+          { number: 9, title: ISSUE_TITLE, body: serializeState({ lastProcessedSha: SHA_B }), user: { login: 'github-actions[bot]' }, author_association: 'NONE' },
+        ] }
+        : [];
+      return { ok: true, status: 200, async json() { return payload; } };
+    },
+  });
+  const trusted = await untrustedClient.findTriageIssue();
+  assert.equal(trusted.number, 9, 'must ignore untrusted outsider issue 2 and pick github-actions[bot] issue 9');
+
+  const git = {
+    ...makeGit({ changed: ['broken.test.ts', 'good.test.ts'] }),
+    fileDiff: (_from, _to, f) => (f === 'broken.test.ts' ? null : '+expect(1).toBe(1);'),
+    showFile: (_sha, f) => (f === 'broken.test.ts' ? null : 'it("ok", () => expect(1).toBe(1));'),
+  };
+  const gh = makeGitHub({ number: 20, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const anthropic = makeAnthropicFetch([]);
+  const res = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-unreadable',
+    git, github: gh, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.deepEqual(res.scannedFiles, ['good.test.ts']);
+  assert.deepEqual(res.remainingFiles, []);
+  assert.ok(res.notes.some((n) => n.includes('Skipped unreadable test file `broken.test.ts`')));
+  assert.equal(res.state.lastProcessedSha, SHA_B);
+
+  const allUnreadableGit = { ...makeGit({ changed: ['only-broken.test.ts'] }), fileDiff: () => null, showFile: () => null };
+  const gh2 = makeGitHub({ number: 21, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const noCallFetch = makeAnthropicFetch([]);
+  const res2 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-all-unreadable',
+    git: allUnreadableGit, github: gh2, fetchImpl: noCallFetch.fetchImpl,
+  });
+  assert.equal(noCallFetch.calls.length, 0);
+  assert.equal(res2.state.lastProcessedSha, SHA_B);
+  assert.ok(res2.notes.some((n) => n.includes('only-broken.test.ts')));
 });
 
 test('stale rerun behind saved cursor skips without writes, and base_sha override range persists across resume', async () => {
@@ -419,7 +485,7 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.equal(wf.on.push, undefined);
 
   const job = wf.jobs.scan;
-  assert.equal(job.if, "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)");
+  assert.equal(job.if, "github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && !github.event.repository.fork");
   assert.deepEqual(job.permissions, { contents: 'read', issues: 'write' });
 
   const thirdParty = job.steps.map((s) => s.uses).filter((u) => typeof u === 'string' && !u.startsWith('./'));

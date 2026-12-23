@@ -28,7 +28,9 @@ const DEFAULT_MAX_SINGLE_FILE_BYTES = 20 * 1024;
 const FALLBACK_COMMIT_DEPTH = 25;
 const LEASE_TTL_MS = 45 * 60 * 1000;
 const QUIET_RUN_THRESHOLD = 3;
-const MAX_ISSUE_BODY_CHARS = 60_000;
+const INLINE_ISSUE_BODY_LIMIT = 48_000;
+const HARD_ISSUE_BODY_LIMIT = 65_000;
+const TRUSTED_AUTHOR_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 const BAD_TEST_CLASSES = Object.freeze([
   'tautological-helper-echo',
@@ -163,13 +165,61 @@ function truncateText(text, maxBytes) {
   return { text: `${out}\n[truncated to fit per-file budget]`, truncated: true };
 }
 
+function truncateLines(text, maxLines) {
+  const source = String(text ?? '');
+  if (!source) return { text: '', truncated: false };
+  if (maxLines < 1) return { text: '[truncated to fit line budget]', truncated: true };
+  const lines = source.split('\n');
+  if (lines.length <= maxLines) return { text: source, truncated: false };
+  const keep = Math.max(1, maxLines - 1);
+  return { text: `${lines.slice(0, keep).join('\n')}\n[truncated to fit line budget]`, truncated: true };
+}
+
+function boundText(text, maxBytes, maxLines) {
+  const byBytes = truncateText(text, maxBytes);
+  const byLines = truncateLines(byBytes.text, maxLines);
+  return { text: byLines.text, truncated: byBytes.truncated || byLines.truncated };
+}
+
 function countLines(text) {
   return text ? text.split('\n').length : 0;
 }
 
+function lineBudgetsFor(rawDiff, rawContent, maxLines) {
+  if (!rawDiff) return { diffLines: 0, contentLines: maxLines };
+  if (!rawContent) return { diffLines: maxLines, contentLines: 0 };
+  const diffLines = Math.max(1, Math.floor(maxLines * 0.45));
+  return { diffLines, contentLines: Math.max(1, maxLines - diffLines) };
+}
+
+function prepareBatchEntry(file, loaded, { singleCap, maxLines }) {
+  if (loaded.content === null) {
+    return { skipped: { file, reason: loaded.diff === null ? 'unreadable diff and file content' : 'unreadable file content' } };
+  }
+  const rawDiff = loaded.diff === null ? '(diff unavailable: git diff failed)' : String(loaded.diff ?? '');
+  const rawContent = String(loaded.content ?? '');
+  const diffBudget = Math.floor(singleCap * 0.45);
+  const contentBudget = Math.max(1024, singleCap - diffBudget);
+  const { diffLines, contentLines } = lineBudgetsFor(rawDiff, rawContent, maxLines);
+  const diff = boundText(rawDiff, diffBudget, diffLines);
+  const content = boundText(rawContent, contentBudget, contentLines);
+  const bytes = Buffer.byteLength(diff.text, 'utf8') + Buffer.byteLength(content.text, 'utf8');
+  const lines = countLines(diff.text) + countLines(content.text);
+  return {
+    entry: {
+      file,
+      diff: diff.text,
+      content: content.text,
+      truncated: diff.truncated || content.truncated,
+      bytes,
+      lines,
+    },
+  };
+}
+
 /**
  * Select the next bounded slice of pending test files respecting file, byte, and line budgets.
- * Always includes at least one file (truncated if oversized) so the queue cannot stall.
+ * Always includes at least one readable file (truncated if oversized) so the queue cannot stall.
  */
 function selectNextBatch(pendingFiles, readEntry, options = {}) {
   const maxFiles = clampMaxFiles(options.maxFiles);
@@ -177,36 +227,28 @@ function selectNextBatch(pendingFiles, readEntry, options = {}) {
   const maxLines = options.maxLines > 0 ? options.maxLines : DEFAULT_MAX_LINES;
   const singleCap = Math.min(options.maxSingleFileBytes > 0 ? options.maxSingleFileBytes : DEFAULT_MAX_SINGLE_FILE_BYTES, maxBytes);
   const batch = [];
+  const skippedFiles = [];
   let totalBytes = 0;
   let totalLines = 0;
   let index = 0;
 
   for (; index < pendingFiles.length && batch.length < maxFiles; index++) {
     const file = pendingFiles[index];
-    const loaded = readEntry(file) ?? {};
-    const diffBudget = Math.floor(singleCap * 0.45);
-    const contentBudget = Math.max(1024, singleCap - diffBudget);
-    const diff = truncateText(loaded.diff ?? '', diffBudget);
-    const content = truncateText(loaded.content ?? '', contentBudget);
-    const entryBytes = Buffer.byteLength(diff.text, 'utf8') + Buffer.byteLength(content.text, 'utf8');
-    const entryLines = countLines(diff.text) + countLines(content.text);
-
-    if (batch.length > 0 && (totalBytes + entryBytes > maxBytes || totalLines + entryLines > maxLines)) {
+    const prepared = prepareBatchEntry(file, readEntry(file) ?? {}, { singleCap, maxLines });
+    if (prepared.skipped) {
+      skippedFiles.push(prepared.skipped);
+      continue;
+    }
+    const { entry } = prepared;
+    if (batch.length > 0 && (totalBytes + entry.bytes > maxBytes || totalLines + entry.lines > maxLines)) {
       break;
     }
-    batch.push({
-      file,
-      diff: diff.text,
-      content: content.text,
-      truncated: diff.truncated || content.truncated,
-      bytes: entryBytes,
-      lines: entryLines,
-    });
-    totalBytes += entryBytes;
-    totalLines += entryLines;
+    batch.push(entry);
+    totalBytes += entry.bytes;
+    totalLines += entry.lines;
   }
 
-  return { batch, remainingFiles: pendingFiles.slice(index), totalBytes, totalLines };
+  return { batch, remainingFiles: pendingFiles.slice(index), skippedFiles, totalBytes, totalLines };
 }
 
 function scrubDelimiter(text, boundary) {
@@ -442,23 +484,30 @@ function initialIssueTemplate(state) {
 
 /**
  * Update the cursor comment on line 1 while preserving all existing human checkboxes and notes.
- * Appends `runSection` only when non-empty; returns `overflowSection` if body would exceed GitHub's cap.
+ * Reserves headroom for cursor state growth by spilling run sections to comments above
+ * INLINE_ISSUE_BODY_LIMIT, and enforces HARD_ISSUE_BODY_LIMIT on every write (including null sections).
  */
 function mergeIssueBody(existingBody, state, runSection) {
   const stateLine = serializeState(state);
   let base;
   if (typeof existingBody === 'string' && existingBody.trim()) {
     base = STATE_REGEX.test(existingBody)
-      ? existingBody.replace(STATE_REGEX, stateLine)
+      ? existingBody.replace(STATE_REGEX, () => stateLine)
       : `${stateLine}\n\n${existingBody}`;
   } else {
     base = initialIssueTemplate(state);
   }
   base = base.replace(/\s+$/, '');
-  if (!runSection) return { body: `${base}\n`, overflowSection: null };
+  const baseBody = `${base}\n`;
+  if (baseBody.length > HARD_ISSUE_BODY_LIMIT) {
+    throw new Error(
+      `Triage issue body (${baseBody.length} chars) exceeds the ${HARD_ISSUE_BODY_LIMIT}-char GitHub limit; archive old triage sections or narrow the scan range.`,
+    );
+  }
+  if (!runSection) return { body: baseBody, overflowSection: null };
   const candidate = `${base}\n\n${runSection}\n`;
-  if (candidate.length > MAX_ISSUE_BODY_CHARS) {
-    return { body: `${base}\n`, overflowSection: runSection };
+  if (candidate.length > INLINE_ISSUE_BODY_LIMIT) {
+    return { body: baseBody, overflowSection: runSection };
   }
   return { body: candidate, overflowSection: null };
 }
@@ -496,12 +545,17 @@ function createGitClient(cwd = process.cwd()) {
       return out.split('\0').filter(Boolean);
     },
     fileDiff(fromSha, toSha, filePath) {
-      try { return exec(['diff', '--no-color', '--no-ext-diff', fromSha, toSha, '--', filePath]); } catch { return ''; }
+      try { return exec(['diff', '--no-color', '--no-ext-diff', fromSha, toSha, '--', filePath]); } catch { return null; }
     },
     showFile(sha, filePath) {
-      try { return exec(['show', `${sha}:${filePath}`]); } catch { return ''; }
+      try { return exec(['show', `${sha}:${filePath}`]); } catch { return null; }
     },
   };
+}
+
+function isTrustedIssueAuthor(issue) {
+  if (!issue || issue.pull_request) return false;
+  return issue.user?.login === 'github-actions[bot]' || TRUSTED_AUTHOR_ASSOCIATIONS.has(issue.author_association);
 }
 
 function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase = 'https://api.github.com' }) {
@@ -535,7 +589,7 @@ function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase
       const query = encodeURIComponent(`repo:${repo} is:issue is:open in:title "${ISSUE_TITLE}"`);
       const search = await request('GET', `/search/issues?q=${query}&per_page=20`);
       const found = (search?.items ?? [])
-        .filter((issue) => issue.title === ISSUE_TITLE || STATE_REGEX.test(issue.body || ''))
+        .filter((issue) => isTrustedIssueAuthor(issue) && (issue.title === ISSUE_TITLE || STATE_REGEX.test(issue.body || '')))
         .sort((a, b) => a.number - b.number);
       return found[0] ? { number: found[0].number, body: found[0].body || '' } : null;
     },
@@ -659,14 +713,20 @@ async function persistIssueState(github, issue, state, runSection, batchMarker =
   const merged = mergeIssueBody(currentBody, state, runSection);
   let issueNumber = issue?.number ?? null;
   if (issueNumber) {
-    await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
+    if (merged.overflowSection) {
+      await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
+      const postCommentBody = await readFreshIssueBody(github, { number: issueNumber, body: currentBody });
+      const finalMerged = mergeIssueBody(postCommentBody, state, null);
+      await github.updateIssue(issueNumber, finalMerged.body);
+      return { number: issueNumber, body: finalMerged.body, overflowed: true };
+    }
     await github.updateIssue(issueNumber, merged.body);
-  } else {
-    await github.ensureLabel();
-    const created = await github.createIssue(ISSUE_TITLE, merged.body, [ISSUE_LABEL]);
-    issueNumber = created.number;
-    await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
+    return { number: issueNumber, body: merged.body, overflowed: false };
   }
+  await github.ensureLabel();
+  const created = await github.createIssue(ISSUE_TITLE, merged.body, [ISSUE_LABEL]);
+  issueNumber = created.number;
+  await postOverflowCommentOnce(github, issueNumber, merged.overflowSection, batchMarker);
   return { number: issueNumber, body: merged.body, overflowed: Boolean(merged.overflowSection) };
 }
 
@@ -764,7 +824,7 @@ async function handleEmptyBatch({ cfg, github, issue, headSha, plan, state, note
   };
 }
 
-async function executeAnthropicBatch({ cfg, github, currentIssue, state, plan, selection }) {
+async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection }) {
   const payload = buildAnthropicRequest(selection.batch, { model: cfg.model, boundary: cfg.boundary });
   try {
     const rawResponse = await callAnthropic({ apiKey: cfg.apiKey, apiUrl: cfg.apiUrl, payload, fetchImpl: cfg.fetchImpl });
@@ -775,13 +835,13 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, state, plan, s
     });
   } catch (error) {
     if (!cfg.dryRun && currentIssue) {
-      await persistIssueState(github, currentIssue, { ...state, lease: null }, null).catch(() => {});
+      await persistIssueState(github, currentIssue, releasedPlanState, null).catch(() => {});
     }
     throw error;
   }
 }
 
-async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, parsedFindings, notes }) {
+async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, parsedFindings, notes }) {
   if (parsedFindings.dropped > 0) {
     notes.push(`Dropped ${parsedFindings.dropped} invalid or out-of-batch finding(s) from model output.`);
   }
@@ -825,7 +885,7 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
       result.issueNumber = saved.number;
       if (saved.overflowed) result.notes.push('Issue body neared GitHub size limit; posted findings section as an issue comment.');
     } catch (error) {
-      if (currentIssue) await persistIssueState(github, currentIssue, { ...state, lease: null }, null).catch(() => {});
+      if (currentIssue) await persistIssueState(github, currentIssue, releasedPlanState, null).catch(() => {});
       throw error;
     }
   }
@@ -887,8 +947,7 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
   return { state };
 }
 
-async function acquireLeaseIfNeeded({ cfg, github, issue, state, plan }) {
-  if (cfg.dryRun) return issue;
+function buildLeasedPlanState(state, plan, cfg) {
   const leased = {
     ...state,
     pinnedBaseSha: plan.rangeStart,
@@ -896,6 +955,11 @@ async function acquireLeaseIfNeeded({ cfg, github, issue, state, plan }) {
     pendingFiles: plan.pendingFiles,
     lease: { runId: cfg.runId, startedAt: cfg.nowIso },
   };
+  return { leased, releasedPlanState: { ...leased, lease: null } };
+}
+
+async function acquireLeaseIfNeeded({ cfg, github, issue, leased }) {
+  if (cfg.dryRun) return issue;
   return persistIssueState(github, issue, leased, null);
 }
 
@@ -929,10 +993,21 @@ async function runScan(options = {}) {
     (file) => ({ diff: git.fileDiff(plan.rangeStart, plan.targetSha, file), content: git.showFile(plan.targetSha, file) }),
     { maxFiles: cfg.maxFiles, maxBytes: cfg.maxBytes, maxLines: cfg.maxLines },
   );
-  const currentIssue = await acquireLeaseIfNeeded({ cfg, github, issue, state, plan });
-  const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, state, plan, selection });
+  for (const skipped of selection.skippedFiles) {
+    notes.push(`Skipped unreadable test file \`${skipped.file}\` (${skipped.reason}); omitted from scan batch.`);
+  }
+  const { leased, releasedPlanState } = buildLeasedPlanState(state, plan, cfg);
+  if (selection.batch.length === 0) {
+    return finalizeBatchResult({
+      cfg, github, currentIssue: issue, headSha, plan, selection, state, releasedPlanState,
+      parsedFindings: { ok: true, findings: [], dropped: 0, error: null }, notes,
+    });
+  }
+
+  const currentIssue = await acquireLeaseIfNeeded({ cfg, github, issue, leased });
+  const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection });
   if (!parsedFindings.ok) {
-    if (!cfg.dryRun && currentIssue) await persistIssueState(github, currentIssue, { ...state, lease: null }, null);
+    if (!cfg.dryRun && currentIssue) await persistIssueState(github, currentIssue, releasedPlanState, null);
     return buildAbortResult('error-malformed-output', cfg, {
       headSha,
       rangeStart: plan.rangeStart,
@@ -940,13 +1015,13 @@ async function runScan(options = {}) {
       issueNumber: currentIssue ? currentIssue.number : null,
       scannedFiles: selection.batch.map((entry) => entry.file),
       remainingFiles: plan.pendingFiles,
-      state: { ...state, lease: null },
+      state: releasedPlanState,
       notes,
       error: parsedFindings.error,
     });
   }
 
-  return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, parsedFindings, notes });
+  return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, parsedFindings, notes });
 }
 
 async function main({ env = process.env, stdout = process.stdout } = {}) {
