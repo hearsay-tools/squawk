@@ -4,7 +4,7 @@ import { cockpitNoteEventSchema, cockpitNotePayloadSchema } from './events.ts';
 describe('cockpitNotePayloadSchema and cockpitNoteEventSchema', () => {
   it('allows LF line breaks in detail while keeping text and icon single-line', () => {
     const payload = {
-      text: 'Handed off to webhook',
+      text: 'Handed off to the pager',
       detail: 'First line\nSecond line\n\nFourth line',
       tone: 'dim' as const,
       icon: 'send',

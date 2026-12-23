@@ -1,4 +1,3 @@
-import '../features/webhooks/http-routes.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { createRunManager } from '../server/engine-run-manager.testkit.ts';

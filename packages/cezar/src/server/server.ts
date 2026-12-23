@@ -44,6 +44,7 @@ import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
 import { healthConfig } from '../config.ts';
 import { defaultWorkspaceConfig, loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
+import { savedWebhookProjects } from '../workspace/saved-webhooks-notice.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { type CloneRunner } from './checkout.ts';
 import { type CommandRunner } from './create-project.ts';
@@ -281,6 +282,7 @@ export function createApp(deps: ServerDeps): AppType {
   const workspaceSummary = async (): Promise<{
     projects: { id: string; name: string }[];
     bootProject: string | null;
+    savedWebhookProjects?: number | undefined;
   }> => {
     try {
       const registry = (await loadWorkspaceConfig(deps.home.workspaceConfig)).projects;
@@ -293,6 +295,7 @@ export function createApp(deps: ServerDeps): AppType {
           name: p.name || basename(p.root),
         })),
         bootProject,
+        savedWebhookProjects: savedWebhookProjects(deps.home, registry),
       };
     } catch {
       return { projects: [], bootProject: await resolveBootProject([]) };
@@ -584,6 +587,7 @@ export function createApp(deps: ServerDeps): AppType {
       bootProject: workspace.bootProject,
       // Same CORS-open rule as repoRoot: a hosted cockpit sends no host path.
       plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }),
+      ...(workspace.savedWebhookProjects === undefined ? {} : { savedWebhookProjects: workspace.savedWebhookProjects }),
     };
   };
   // Stale-while-revalidate cache over the snapshot; see health-cache.ts.

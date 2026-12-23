@@ -112,7 +112,6 @@
     "feature:skills": ["skills*"],
     "feature:task-cli": ["task-cli/"],
     "feature:update-check": ["update-check.ts"],
-    "feature:webhooks": ["features/webhooks/"],
     "feature:workers": ["features/workers/"]
   }
 }

@@ -6,13 +6,17 @@ import './features/pull-requests/boot.testkit.ts';
 import './features/hosts/cli-command.testkit.ts';
 import './features/jobs/jobs.testkit.ts';
 import './features/mcp/cli-command.testkit.ts';
-import './features/webhooks/boot.testkit.ts';
 import './features/workers/boot.testkit.ts';
 import './cli-boot.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { cliNeedsRuntime, defaultCliDeps, main, type CliDeps } from './cli-dispatch.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { savedWebhooksNotice } from '@open-mercato/cezar-contract/saved-webhooks-notice';
 import { testHome } from './home/test-home.testkit.ts';
-import type { Home } from './home/home.ts';
+import { Home } from './home/home.ts';
+import { mergeWriteWorkspaceConfig } from './workspace/config.ts';
 
 function fixture(args: string[] = []) {
   const home = testHome();
@@ -231,6 +235,29 @@ describe('main dispatch', () => {
     expect(unknown.deps.prepareOperatorHome).not.toHaveBeenCalled();
   });
 
+  it('answers `hsq webhook` with the saved-webhooks notice before it parses a flag, and without saved webhooks as unknown', async () => {
+    const fresh = fixture(['webhook', 'send', 'x']);
+    await fresh.run();
+    expect(fresh.deps.console.error.mock.calls).toEqual([['unknown command: webhook\n']]);
+    expect(fresh.processStub.exitCode).toBe(1);
+
+    const saved = fixture(['webhook', 'send', 'x', '--message', 'y']);
+    const home = Home.sandbox(mkdtempSync(join(tmpdir(), 'cli-saved-webhooks-')));
+    saved.deps.resolveCliHome.mockReturnValue(home);
+    await mergeWriteWorkspaceConfig(config => {
+      config.projects.push({ id: 'shop', root: '/shop', webhook: { url: 'https://bot.example/hook', token: 'secret' } } as never);
+    }, home);
+    try {
+      await saved.run();
+    } finally {
+      rmSync(home.config, { recursive: true, force: true });
+    }
+    expect(saved.deps.console.error.mock.calls).toEqual([[savedWebhooksNotice(1)]]);
+    expect(saved.deps.console.log).not.toHaveBeenCalled();
+    expect(saved.deps.parseArgs).not.toHaveBeenCalled();
+    expect(saved.processStub.exitCode).toBe(1);
+  });
+
   it('keeps parse errors rejecting after the subcommand dispatcher declines them', async () => {
     const f = fixture(['--unknown-option']);
     await expect(f.run()).rejects.toThrow('Unknown option');
@@ -285,7 +312,7 @@ describe('boot choice', () => {
     [[], true], [['--port', '5000'], true], [['run', 'task'], true], [['init'], true], [['discover'], true], [['task'], true],
     [['plugins'], true], [['message', 'inbox'], true],
     [['worker', 'list'], true], [['worker', 'inspect', 'id'], true], [['worker', 'collect'], true], [['worker', 'wait'], true], [['worker', 'spawn'], true],
-    [['backup', 'list'], true], [['automation', 'list'], true], [['job', 'start', 'x'], true], [['webhook'], true],
+    [['backup', 'list'], true], [['automation', 'list'], true], [['job', 'start', 'x'], true],
     [['my-plugin-command'], true], [['nope', '--flag'], true], [['--repo', '/r', 'nope'], true],
   ] as const)('%j boots the runtime: %s', (argv, runtime) => {
     expect(cliNeedsRuntime(argv)).toBe(runtime);

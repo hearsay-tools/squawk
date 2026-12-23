@@ -129,7 +129,6 @@ it('mounts data and component fields in General and scopes component sections on
     browser.goto(general)
     settleVisual(browser, '#notes[data-origin="remote"]')
     expect(browser.text('#notes')).toContain(`${project} · module=main data=remote`)
-    settleVisual(browser, '[data-slot="project-webhooks"]')
     browser.fill(note, 'remember')
     browser.click('[data-action="settings-save"]')
     browser.waitForFunction(`document.querySelector('[data-slot="settings-save-status"][data-state="saved"]') !== null`)

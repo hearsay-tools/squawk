@@ -1,4 +1,4 @@
-import '../features/webhooks/capability.testkit.ts';
+import { NO_PAGER_MESSAGE } from '../core/cockpit-places/pager-option.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
@@ -27,8 +27,6 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 const LOCKED_MESSAGE = 'agent models are locked — configure the model in the native coding-agent settings';
 const DISABLED_MESSAGE = 'Codex is disabled. Enable it in Settings → Agent defaults → Providers.';
 const CONFLICT_MESSAGE = 'request id payload conflict';
-const NO_WEBHOOK_MESSAGE =
-  'this project has no task webhook — add a webhook with Task notifications on in Settings → General → Webhooks, or start without notify';
 const requestId = '6f1c1b5e-2a7d-4c8e-9f3b-1d2e3f4a5b6c';
 
 const memoryWorkspaceConfig = (disabledProviders: ProviderId[]) => {
@@ -92,7 +90,7 @@ describe('POST /api/v1/runs refusals', () => {
   const quickTask = { ...task, workflow: 'quick-task' };
 
   describe('each refusal answers its status and text and starts nothing', () => {
-    it.each([{ unknown: false }, { webhooks: 1 }, { unknown: true }])('rejects %j without starting', async pluginOptions => {
+    it.each([{ unknown: false }, { pager: 1 }, { unknown: true }])('rejects %j without starting', async pluginOptions => {
       expect((await post({ ...quickTask, pluginOptions })).status).toBe(400);
       expect(store.queries.listRuns()).toHaveLength(0);
     });
@@ -170,22 +168,22 @@ describe('POST /api/v1/runs refusals', () => {
       expect((await post({ ...quickTask, agentProfile: 'default' })).status).toBe(201);
     });
 
-    it('400 for the webhooks option on a project with no task webhook', async () => {
-      expect(await answer(await post({ ...quickTask, pluginOptions: { webhooks: true } }))).toEqual({
+    it('400 with the text of the plugin that refuses its option', async () => {
+      expect(await answer(await post({ ...quickTask, pluginOptions: { pager: true } }))).toEqual({
         status: 400,
-        body: { error: NO_WEBHOOK_MESSAGE },
+        body: { error: NO_PAGER_MESSAGE },
       });
       expect(store.queries.listRuns()).toHaveLength(0);
     });
 
-    it('starts a run with the webhooks option off on a project with no task webhook', async () => {
-      expect((await post({ ...quickTask, pluginOptions: { webhooks: false } })).status).toBe(201);
+    it('starts a run with that option off', async () => {
+      expect((await post({ ...quickTask, pluginOptions: { pager: false } })).status).toBe(201);
     });
   });
 
   describe('the first refusal a body meets is the one it gets', () => {
     const dupSteps = [{ id: 'work', prompt: '{{task}}' }, { id: 'work', prompt: '{{task}}' }];
-    const everyRefusal = { model: 'some-model', runner: 'codex', agentProfile: 'ghost', pluginOptions: { webhooks: true } };
+    const everyRefusal = { model: 'some-model', runner: 'codex', agentProfile: 'ghost', pluginOptions: { pager: true } };
 
     it.each([
       ['the model lock before a bad chain', true, { ...task, steps: dupSteps, model: 'm' }, 409, LOCKED_MESSAGE],
@@ -193,9 +191,9 @@ describe('POST /api/v1/runs refusals', () => {
       ['a bad chain before the provider gate', false, { ...task, steps: dupSteps, runner: 'codex' }, 400, 'duplicate step id "work"'],
       ['an unknown workflow before the provider gate', false, { ...task, workflow: 'nope', runner: 'codex' }, 404, 'unknown workflow: nope'],
       ['the provider gate before the account check', false, { ...quickTask, runner: 'codex', agentProfile: 'ghost' }, 409, DISABLED_MESSAGE],
-      ['the account check before the webhooks check', false, { ...quickTask, agentProfile: 'ghost', pluginOptions: { webhooks: true } }, 400, 'unknown claude account: ghost'],
+      ['the account check before the option check', false, { ...quickTask, agentProfile: 'ghost', pluginOptions: { pager: true } }, 400, 'unknown claude account: ghost'],
       ['the model lock before every later refusal', true, { ...quickTask, ...everyRefusal }, 409, LOCKED_MESSAGE],
-      ['the provider gate before the account and webhooks checks', false, { ...quickTask, ...everyRefusal, model: undefined }, 409, DISABLED_MESSAGE],
+      ['the provider gate before the account and option checks', false, { ...quickTask, ...everyRefusal, model: undefined }, 409, DISABLED_MESSAGE],
     ] as const)('%s', async (_name, locked, body, status, error) => {
       if (locked) lockModels();
       expect(await answer(await post(body))).toEqual({ status, body: { error } });
@@ -278,13 +276,13 @@ describe('POST /api/v1/runs refusals', () => {
         allowWorkers: false,
         allowMessaging: true,
         wakeLimit: 100,
-        pluginOptions: { webhooks: false },
+        pluginOptions: { pager: false },
         images: [{ mediaType: 'image/png', data: 'YQ==' }, { mediaType: 'text/plain', data: 'Yg==' }],
       });
       expect(res.status).toBe(201);
       expect(startRun.mock.calls[0]![1]).toStrictEqual({
         task: 'do the thing',
-        pluginOptions: { webhooks: false },
+        pluginOptions: { pager: false },
         model: 'some-model',
         effort: 'high',
         runner: 'claude',

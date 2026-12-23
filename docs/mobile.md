@@ -53,8 +53,9 @@ nothing.
 On a task, tap **⋯** to open its actions as a sheet at the bottom of the screen:
 rename, notes, pin, mark unread, archive and delete. The sheet shows only the
 actions the task allows. **Open in…** shows on a task that has a place to open;
-without one, **Copy resume command** shows on a task that has a command. The
-webhook rows show when the project has a webhook. **Task settings** in that
+without one, **Copy resume command** shows on a task that has a command. With the
+[Webhooks plugin](https://github.com/hearsay-tools/squawk-plugin-webhooks), its
+rows show when the project has a webhook. **Task settings** in that
 sheet holds what happens after Done and what the task's agents may do.
 
 ## Limits

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { brotliCompressSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunLifecycle } from '../runs/lifecycle.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
@@ -297,4 +297,61 @@ it('keeps older notes reachable through a filtered-only page and honors wire byt
   expect(first.newerCursor).toBeTruthy();
   expect((await page(first.newerCursor)).events).toEqual([]);
   expect(store.eventLog.readEvents(runId)[0]).toHaveProperty('evidence');
+});
+
+it('draws the lines a plugin claims alike across pages, reconnects, compressed history and a restart', async () => {
+  vi.resetModules();
+  await import('../built-in-run-slots.testkit.ts');
+  const { prepareCockpitPlaces, sealCockpitPlaces } = await import('../core/cockpit-places/index.ts');
+  const { readFiniteRunFeed } = await import('./run-event-feed.ts');
+  const { compressHistory } = await import('../runs/history-file.ts');
+  const { RunStore } = await import('../runs/store.ts');
+  // The text of a line depends on the line or the note before it.
+  prepareCockpitPlaces({ cockpitTranscriptEvents: [{ id: 'pager', eventTypes: ['pager.switched'], createTranslator: () => {
+    let on = false;
+    return event => {
+      const text = event.on !== true ? 'Off' : on ? 'Still on' : 'On';
+      on = event.on === true;
+      return { text, tone: 'dim' };
+    };
+  } }] })();
+  sealCockpitPlaces();
+  store.close();
+  let feedStore = RunStore.open(dataDir);
+  const reopen = () => { feedStore.close(); feedStore = RunStore.open(dataDir); };
+  try {
+    const line = (on: boolean) => feedStore.eventLog.appendEvent(runId, { type: 'pager.switched', on, secret: 'PRIVATE' });
+    const note = (on: boolean, extra: object = {}, options?: { synthetic: true }) => feedStore.eventLog.appendEvent(runId,
+      { type: 'cockpit.note', text: `Note ${on ? 'on' : 'off'}`, tone: 'dim', evidence: { type: 'pager.switched', on }, ...extra }, options);
+    const read = async (afterSeq: number, cursor?: string) =>
+      readFiniteRunFeed({ dataDir, store: feedStore }, { ...demand(), afterSeq, cursor }, signal());
+    const texts = async (afterSeq: number, cursor?: string) => (await read(afterSeq, cursor)).events.map(event => event.text);
+    line(true);
+    const { cursor } = await read(0);
+    note(true);
+    note(false);
+    line(true);
+    feedStore.close();
+    expect(await compressHistory(dataDir, runId, () => true)).toBe('compressed');
+    feedStore = RunStore.open(dataDir);
+    expect(await texts(3)).toEqual(['On']);
+    note(true);
+    line(true);
+    expect(await texts(3)).toEqual(['On', 'Note on', 'Still on']);
+    expect(await texts(0, cursor)).toEqual(['Note on', 'Note off', 'On', 'Note on', 'Still on']);
+    const all = await read(0);
+    expect(all.events.map(event => event.text)).toEqual(['On', 'Note on', 'Note off', 'On', 'Note on', 'Still on']);
+    expect(JSON.stringify(all)).not.toMatch(/PRIVATE|evidence/);
+    for (const restart of [false, true]) {
+      note(false);
+      // A note that Squawk made up and a note that is not valid never change the state.
+      note(true, {}, { synthetic: true });
+      note(true, { text: '' });
+      if (restart) reopen();
+      expect(await texts(line(true).seq - 1)).toEqual(['On']);
+    }
+    expect(feedStore.eventLog.readEvents(runId)).toHaveLength(14);
+  } finally {
+    feedStore.close();
+  }
 });

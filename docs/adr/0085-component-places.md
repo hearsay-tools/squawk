@@ -40,7 +40,7 @@ Consistent with [ADR 0084](0084-embedded-cockpit-places.md) §1, every non-inter
 
 ## Consequences
 
-- Webhooks leaves `packages/web/src` completely, enforced with zero baseline entries by `cez/no-plugin-feature-in-cockpit` and CSS checks.
+- Webhooks leaves `packages/web/src`. The cockpit names it only in the notice for saved webhooks ([ADR 0088](0088-unbundle-webhooks.md) section 5).
 - Data-driven plugin settings sections land first (S1), unblocking per-project delegation and messaging grants without requiring plugin browser bundles.
 - Future step-6 epics (such as Preview panes) reuse `registerCockpitComponent`, `PluginComponentHost`, CSS `@scope`, and the remote-host gate without inventing a second component loader.
 - Upgrades keep opening saved `workspace.json` webhooks, saved `run.notify` rows, and historical `handoff`/`webhook.*` transcripts with zero database migrations.

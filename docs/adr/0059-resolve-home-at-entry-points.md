@@ -11,7 +11,7 @@ never derive `homedir()` elsewhere. The new layout itself remains deferred to P2
 `home/resolve.ts` resolves a `Home` object without filesystem access. CLI dispatch
 resolves it lazily once for operator commands. Server updater consumers reuse the injected
 object. Library APIs require that object or a path derived from it. Task commands (`artifact`, `message`,
-`worker`, `task`, `automation`, `webhook`, `discover`) receive no `Home` and do not
+`worker`, `task`, `automation`, `discover`) receive no `Home` and do not
 invoke the factory. The selected object passes through migrations, managed update
 services, checkout discovery, managed restart, application update boot, backup listing
 and preview lookup/download.

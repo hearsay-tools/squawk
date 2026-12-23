@@ -81,12 +81,16 @@ function specKeptExports(specPath: string): string[] {
   return names.sort()
 }
 
+/** Exports that only the screens of hearsay-tools/squawk-plugin-webhooks import. That published
+ *  first-party plugin loads on this Squawk, so removing one breaks its screens. */
+const WEBHOOKS_PLUGIN_ONLY = ['InfoIcon', 'SendIcon', 'useUnsentDraft']
+
 it('exports only symbols imported by a first-party screen and matches the spec table', () => {
   const repoRoot = resolve(import.meta.dirname, '../../../..')
   const kitExports = Object.keys(kit).sort()
   const imported = firstPartyScreenKitImports(repoRoot)
   const unused = kitExports.filter((name) => !imported.has(name))
-  expect(unused).toEqual([])
+  expect(unused).toEqual(WEBHOOKS_PLUGIN_ONLY)
   expect(specKeptExports(join(repoRoot, '.ai/specs/2026-12-15-plugin-screen-components.md'))).toEqual(kitExports)
 })
 

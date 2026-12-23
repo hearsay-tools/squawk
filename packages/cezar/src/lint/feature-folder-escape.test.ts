@@ -8,7 +8,7 @@ import { checkRule, ruleCases } from './ast-rule.testkit.ts';
 import { featureFolderEscape, featureFolders, staleFeatureFolderEscapes } from './feature-folder-escape.ts';
 
 const reports = 'plugins/reports/src/';
-const webhooks = 'packages/cezar/src/features/webhooks/';
+const automations = 'packages/cezar/src/features/automations/';
 const file = 'packages/cezar/src/features/jobs/index.ts';
 const entry = { file, kind: 'package' as const, target: 'zod', count: 1 };
 
@@ -83,13 +83,13 @@ import 'hono';`).map(result => result.line)).toEqual([2, 3]);
   it('requires a list per feature and rejects stale, duplicate and misplaced entries', () => {
     const root = tree({
       [file]: "import 'zod';",
-      [`${webhooks}index.ts`]: "import 'zod';",
-      [featureFolders.baselineFile('jobs')]: JSON.stringify({ entries: [entry, entry, { ...entry, target: 'gone' }, { ...entry, file: `${webhooks}index.ts` }] }),
+      [`${automations}index.ts`]: "import 'zod';",
+      [featureFolders.baselineFile('jobs')]: JSON.stringify({ entries: [entry, entry, { ...entry, target: 'gone' }, { ...entry, file: `${automations}index.ts` }] }),
     });
     expect(staleFeatureFolderEscapes(root)).toEqual([
-      expect.stringContaining('missing baseline file for bundled feature webhooks'),
+      expect.stringContaining('missing baseline file for bundled feature automations'),
       expect.stringContaining(`${file} [package] → zod`), expect.stringContaining('→ gone'),
-      expect.stringContaining(`${webhooks}index.ts`),
+      expect.stringContaining(`${automations}index.ts`),
     ]);
   });
 
@@ -149,7 +149,7 @@ describe('screen and server imports', () => {
   ruleCases(featureFolderEscape, {
     file: `${screen}probe.tsx`,
     valid: ["import { MAX } from '../constants.ts';", "import type { Item } from '../contract.ts';"],
-    invalid: ["import { schema } from '../contract.ts';", "import { type Item, schema } from '../contract.ts';", "import type { Item } from '../routes.ts';", "import '../../webhooks/constants.ts';"],
+    invalid: ["import { schema } from '../contract.ts';", "import { type Item, schema } from '../contract.ts';", "import type { Item } from '../routes.ts';", "import '../../jobs/constants.ts';"],
   });
   ruleCases(featureFolderEscape, {
     file: 'packages/cezar/src/features/automations/constants.ts',
@@ -157,7 +157,7 @@ describe('screen and server imports', () => {
     invalid: ["import 'zod';", "import type { Item } from './contract.ts';", `import '${contract}/reports-constants';`, "export * from './contract.ts';"],
   });
   ruleCases(featureFolderEscape, {
-    file: `${webhooks}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';", "require('../%73creen-src/view');"],
+    file: `${automations}nested/server.ts`, valid: ["import '../screen-src-other'; import 'node:fs';", "require('../%73creen-src/view');"],
     invalid: [...imports([...browser, test[2]!, '../screen-src', '../screen-src/view', '../x/../screen-src/view']),
       "import '../%73creen-src/view.mjs';", "import('../screen%2Dsrc/view?raw');", "export * from '../%73creen-src/view';",
       "import('../screen-src/view');", "require('../screen-src/view');", "export * from '../screen-src/view';"],
@@ -165,7 +165,7 @@ describe('screen and server imports', () => {
   ruleCases(featureFolderEscape, {
     file: 'packages/cezar/src/features/automations/server.test.ts',
     valid: ["import 'vitest'; import '../../shared'; new URL('../asset', import.meta.url); join(base, '..', 'asset');"],
-    invalid: ["import 'react';", "import './screen-src/view';", "import '../webhooks/screen-src/view';"],
+    invalid: ["import 'react';", "import './screen-src/view';", "import '../workers/screen-src/view';"],
   });
   it('cannot baseline even a matching screen finding', () => {
     const path = `${screen}probe.ts`;

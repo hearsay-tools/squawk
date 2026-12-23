@@ -43,6 +43,7 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "import type * as Contract from '@open-mercato/cezar-contract'; type A = Contract.Automation;",
     "import * as Api from '@open-mercato/cezar-api-client'; const fn = Api.findReportById;",
     "import * as Api from '@open-mercato/cezar-api-client'; const { ReportsResponse } = Api;",
+    "import * as Runs from '@open-mercato/cezar-api-client/contract/runs'; const id = Runs.automationIdOf(run);",
   ])('blocks plugin feature import: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
   });
@@ -128,66 +129,13 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     'const id = run["automationId"];',
     'const { automationId } = run;',
     "type Id = RunSummary['automationId'];",
+    'const el = <TaskBadge automationId={id} />;',
   ])('blocks feature run fields and identifiers: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
   });
 
-  it.each([
-    "import type { WebhooksRoutesSchema } from '@open-mercato/cezar-api-client';",
-    "import type { ProjectWebhook } from '@open-mercato/cezar-api-client';",
-    "import type { WebhookTrigger } from '@open-mercato/cezar-api-client';",
-    "import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract';",
-    "import type { ProjectWebhook } from '@open-mercato/cezar-api-client/contract/projects';",
-    "import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention-constants';",
-    "import type { NotifyRunInput } from '@open-mercato/cezar-contract';",
-    "import type * as Api from '@open-mercato/cezar-api-client'; type W = Api.ProjectWebhook;",
-    "import type * as Projects from '@open-mercato/cezar-api-client/contract/projects'; type W = Projects.ProjectWebhook;",
-    "type W = Project['webhooks'];",
-    "import { x } from '@/lib/webhook';",
-    "import { x } from '../lib/webhook.ts';",
-    "import { x } from '@/routes/settings/webhooks/editor';",
-    "import { x } from './settings/webhooks-card';",
-    "import { x } from './task-thread/handoff-action.tsx';",
-    "const cap = health.capabilities.webhooks;",
-    'const caps = health?.capabilities ?? {}; const ok = caps.webhooks;',
-    'const { webhooks: enabled } = capabilities;',
-    "const cap2 = useCapabilityAvailable('webhooks');",
-    "useCapabilityAvailability('webhooks');",
-    "const webhook = 'webhook.report';",
-    "const event = 'webhook.' + 'dry-run';",
-    "caseName('webhook.failed');",
-    "caseName('webhook.delivered');",
-    'fetch(`/projects/${id}/webhooks`);',
-    "fetch('/webhook/test');",
-    "fetch('/agent-webhooks?test');",
-    'fetch(`/runs/${id}/notify`);',
-    "client.api.v1.projects[':projectId'].webhooks.$get({ param: { projectId } });",
-    "client.api.v1.projects[':projectId']['webhooks'].$post({ param: { projectId } });",
-    "client.api.v1.projects[':projectId'].webhook.test.$post({ param: { projectId } });",
-    "client.api.v1.p[':projectId']['agent-webhooks'].$get();",
-    "client.api.v1.p[':projectId'].runs[':id'].notify.$post({ param: { id }, json: {} });",
-    'run.notify;', 'props.run?.["notify"];', 'const { notify } = run;',
-    'task.notify;', 'item?.["notify"];', 'const { notify } = task;',
-    'const body = { notify: true };', 'const body = { notify: false };', 'const body = { notify };',
-    'const el = <HandoffDialog />;',
-    ...['webhooksAvailability', 'webhooksAvailabilityQuery', 'webhooksAvailable', 'useWebhooksAvailability',
-      'useNotifyRun', 'notifyRun', 'useNotifyWebhook', 'taskWebhooks', 'webhookLabel', 'webhookNames',
-      'ProjectWebhooksField', 'NotifyingStatus', 'HandoffDialog'].map(name => `${name}();`),
-  ])('blocks Webhooks: %s', code => {
-    expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
-  });
-
-  it.each([
-    ['capabilities', 'const w = health.capabilities.webhooks;'],
-    ['prompt-templates', "const hook = 'webhook.report';"],
-  ])('rejects Webhooks even in lib/%s.ts', (file, code) => {
-    expect(checkRule(noPluginFeatureInCockpit, `packages/web/src/lib/${file}.ts`, code)).toHaveLength(1);
-  });
-
   it('allows core HTML report code, prompt-templates drop, and generic UI states', () => {
     const allowed = [
-      "const policy = card.notify; const { notify } = card; const { card: { notify: nested } } = wrapper; const draft = { notify: 'while-open' };",
-      'const github = "gh-handoff-action";',
       "import { reportTitle } from '@open-mercato/cezar-api-client/contract/report-title';",
       "import { reportTitle } from '@open-mercato/cezar-api-client';",
       "import type { HealthResponse, RunSummary, WorkerChangeReport, SendAgentReportInput } from '@open-mercato/cezar-api-client';",
@@ -200,7 +148,7 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
       'const taskReport = `/tasks/${id}/report/${reportId}`;',
       "const kind = 'report';",
       "const status = 'REPORT_MISSING';",
-      'const state = reduceWebhookReport(prev, event);',
+      'const state = reduceWorkerReport(prev, event);',
       "if (id === 'create-automation') continue;",
       "const attrs = { 'data-reports-dirty': '', reportedState: true, reportReady: true };",
       'const caps = health?.capabilities ?? {}; const { localHandoff } = caps;',
@@ -219,7 +167,6 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     'packages/web/src/routes/demo.spec.ts',
     'packages/web/src/routes/demo.testkit.ts',
     'packages/web/src/test/fixture.ts',
-    'packages/cezar/src/features/webhooks/screen-src/webhooks-section.tsx',
     'packages/cezar/src/features/automations/screen-src/index.tsx',
   ])('ignores test, testkit, and plugin screen-src file: %s', (file) => {
     const code = "import type { ReportsAppType } from '@open-mercato/cezar-api-client'; const x = run.automationId;";

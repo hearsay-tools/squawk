@@ -148,17 +148,14 @@ afterAll(async () => {
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-/** The phone header in two rows while Preview streams under it, without and with a hand-off
- *  (hearsay-tools/squawk#4581). On a phone Preview is a tab in the tab row and takes the page under
- *  the header (hearsay-tools/squawk#4695): each width goes back to Session and opens Preview again
+/** The phone header in two rows while Preview streams under it (hearsay-tools/squawk#4581). On a
+ *  phone Preview is a tab in the tab row and takes the page under the header (hearsay-tools/squawk#4695): each width goes back to Session and opens Preview again
  *  from the tab row. Ends on the Preview tab at 1440 × 900, beside Session. */
-async function phoneHeaderWhileLive() {
+function phoneHeaderWhileLive() {
   const sessionTab = `[data-slot="run-tabs"] > a[href$="/tasks/${runId}"]`
   const previewTab = `[data-slot="run-tabs"] > a[href$="/tasks/${runId}/preview"]`
   // Settled on the top bar: the streaming page below it never holds still.
-  // The project list loaded before the webhook was added, so the mark may name no webhook yet:
-  // only its presence is checked here (task-header-phone.e2e.ts checks the name).
-  const sample = (notifying: boolean) => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
+  const sample = () => waitForSettledSample<PhoneHeader | null>(browser, `(() => {
     const q = s => document.querySelector(s);
     const bar = q('[data-slot="mobile-top-bar"] > div'), header = q('[data-slot="run-header"]'), tabs = q('[data-slot="run-tabs"]'), room = q('[data-slot="mobile-status-room"]');
     const page = q('[data-slot="preview-page"]'), tab = q('${previewTab}');
@@ -169,8 +166,8 @@ async function phoneHeaderWhileLive() {
       tabsOffset: strip ? 0 : tabs.getBoundingClientRect().top - header.getBoundingClientRect().top, room: h(room),
       dot: !!tab.querySelector('[data-slot="preview-live-dot"]'), tab: Math.min(tab.getBoundingClientRect().width, h(tab)), current: tab.getAttribute('aria-current'),
       under: page.getBoundingClientRect().top >= tabs.getBoundingClientRect().bottom - 0.5,
-      notifying: q('[data-slot="notifying-status"]')?.getAttribute('aria-label') ?? null, overflow: document.documentElement.scrollWidth > innerWidth };
-  })()`, value => value !== null && value.dot && (value.notifying?.startsWith('Notifying') ?? false) === notifying, '[data-slot="mobile-top-bar"]')!
+      overflow: document.documentElement.scrollWidth > innerWidth };
+  })()`, value => value !== null && value.dot, '[data-slot="mobile-top-bar"]')!
   const expectTwoRows = (header: PhoneHeader) => {
     expect(header.header - header.tabs).toBeLessThanOrEqual(1.5)
     expect(header.tabsOffset).toBeLessThanOrEqual(0.5)
@@ -201,28 +198,13 @@ async function phoneHeaderWhileLive() {
   }
   for (const width of [390, 320]) {
     reopen(width)
-    expectTwoRows(sample(false))
+    expectTwoRows(sample())
     if (width === 390) shoot('live')
-  }
-  const project = await bootProjectId(baseUrl)
-  const saved = await fetch(`${baseUrl}/api/v1/projects/${project}/webhooks`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'Ops bot', url: 'https://bot.example/hooks/cez', token: 'e2e-token', tasks: true }),
-  })
-  expect(saved.ok).toBe(true)
-  const handed = await fetch(`${baseUrl}/api/v1/p/${project}/runs/${runId}/notify`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ notify: true }),
-  })
-  expect(handed.ok).toBe(true)
-  for (const width of [390, 320]) {
-    reopen(width)
-    expectTwoRows(sample(true))
-    if (width === 390) shoot('live-notifying')
   }
   browser.setViewport(1440, 900)
 }
 
-type PhoneHeader = { bar: number; header: number; tabs: number; tabsOffset: number; room: number; dot: boolean; tab: number; current: string | null; under: boolean; notifying: string | null; overflow: boolean }
+type PhoneHeader = { bar: number; header: number; tabs: number; tabsOffset: number; room: number; dot: boolean; tab: number; current: string | null; under: boolean; overflow: boolean }
 
 describe('live preview', () => {
   it('registers, runs, streams, takes a click and stops', async () => {
@@ -470,9 +452,8 @@ describe('live preview', () => {
       { holdMs: 500 },
     )
     // The phone header while the preview streams (hearsay-tools/squawk#4581): Preview takes the
-    // page under the top bar and the tab row, and the Preview tab carries the live dot. A hand-off
-    // adds the notifying mark beside the status, still in two rows.
-    await phoneHeaderWhileLive()
+    // page under the top bar and the tab row, and the Preview tab carries the live dot.
+    phoneHeaderWhileLive()
     browser.waitForStable(
       `document.visibilityState === 'visible' && !!document.querySelector('[data-slot="preview-pane"] [data-slot="preview-stats"]')`,
       { holdMs: 500 },

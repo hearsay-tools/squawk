@@ -105,7 +105,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(manager.finish(run.id)).toBe(false);
     expect(manager.continueRun(run.id, { text: 'go' }, false)).toMatchObject({ ok: false, error: 'run is still active' });
 
-    // Turn ends -> parks in waiting:card with parkReason: 'turn', Needs you attention + webhook + task wait match
+    // Turn ends -> parks in waiting:card with parkReason: 'turn', Needs you attention + task state + task wait match
     const barrierWaitId = store.getRun(run.id)?.waits?.find((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)?.id;
     expect(barrierWaitId).toBeTruthy();
     const cancelCardWait = await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).cancelWait({ wait_id: barrierWaitId! }, new AbortController().signal);

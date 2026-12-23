@@ -57,3 +57,67 @@ const places = `
         label: i ? 'Private review' : 'Review details', action: { kind: 'dialog', componentId: id, title: 'Review' } })),
     ],
   })`
+
+/** The task option that puts the badge, the row mark and the note action on a task. */
+export const WATCHED = { pluginOptions: { watch: true } }
+
+/** Watchers of a task: a dialog action, a request action, a header badge and a sidebar mark. Its two
+ *  routes change the watchers of the project and the option of one task, as another client would. */
+export function installWatchers(plugins: string) {
+  const dir = join(plugins, 'watchers')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.mjs'), `import { setTaskOption } from '@hearsay-tools/squawk/plugin/feature'
+  export default function setup(api) {
+    let watchers = ['Ana']
+    const watched = run => run.pluginOptions?.watch === true
+    const option = { id: 'watch', order: 40, group: 'run',
+      describe: () => ({ kind: 'toggle', defaultValue: false, label: 'Watch task', hint: 'Tell the watchers.' }) }
+    const watch = (project, id, on) => {
+      const result = setTaskOption(project.store, id, option, on)
+      if (!result.ok) throw Error(result.error)
+    }
+    const segment = (request, index) => new URL(request.url).pathname.split('/')[index]
+    api.registerCockpitNewTaskOption(option)
+    api.registerHttpRoute({ id: 'watchers', method: 'PUT', path: '/api/v1/p/:projectId/watchers', async handle(request, { server }) {
+      watchers = await request.json()
+      server.notifyCockpitTaskItemsChanged(segment(request, 4))
+      return Response.json({ ok: true })
+    } })
+    api.registerHttpRoute({ id: 'watch', method: 'PUT', path: '/api/v1/p/:projectId/runs/:id/watch', async handle(request, { server }) {
+      watch(await server.projects.resolve(segment(request, 4)), segment(request, 6), await request.json())
+      return Response.json({ ok: true })
+    } })
+    api.registerCockpitTaskBadge({ id: 'watch-status', order: 40,
+      describe: (_project, run) => watched(run) ? { label: 'Watched by ' + watchers.join(' and '), icon: 'send', tone: 'success' } : null })
+    api.registerCockpitTaskRowLabel({ id: 'watch', order: 40,
+      prepare: () => run => watched(run) ? { text: 'Watched task', icon: 'send', sidebarMark: true, sidebarOnly: true } : null })
+    api.registerCockpitComponent({ id: 'watch-dialog', place: 'task-dialog', title: 'Watch', entryPath: import.meta.dirname + '/dialog.mjs' })
+    api.registerCockpitTaskAction({ id: 'watchers', order: 40,
+      handlers: { stop: async (project, run) => watch(project, run.id, false) },
+      actions: (_project, run) => [
+        ...(watchers.length ? [{ id: watched(run) ? 'watch-note' : 'watch-start', order: 1, icon: 'send', meta: watchers.join(' and '),
+          label: watched(run) ? 'Send a note…' : 'Ask to watch…',
+          action: { kind: 'dialog', componentId: 'watch-dialog', dialogSlot: 'watch-dialog',
+            title: watched(run) ? 'Send a note to the watchers' : 'Ask to watch', payload: { names: watchers.join(' and ') } } }] : []),
+        ...(watched(run) ? [{ id: 'watch-stop', order: 2, icon: 'bell-off', label: 'Stop watching',
+          action: { kind: 'request', actionId: 'stop', successToast: 'Stopped' } }] : []),
+      ],
+    })
+  }`)
+  writeFileSync(join(dir, 'dialog.mjs'), `import { useState } from 'react'
+    import { jsx, jsxs } from 'react/jsx-runtime'
+    import { Button, Textarea, pluginApiRequest } from '@hearsay-tools/squawk/cockpit-kit'
+    export default function WatchDialog({ runId, payload, refreshing, onClose }) {
+      const [note, setNote] = useState('')
+      const send = async event => {
+        event.preventDefault()
+        await pluginApiRequest('/runs/' + runId + '/watch', { method: 'PUT', body: true })
+        onClose()
+      }
+      return jsxs('form', { className: 'grid gap-4', onSubmit: send, children: [
+        jsx('p', { id: 'watch-names', children: payload.names }),
+        jsx(Textarea, { id: 'watch-text', 'aria-label': 'Note', value: note, onChange: event => setNote(event.target.value) }),
+        jsx(Button, { id: 'watch-send', type: 'submit', disabled: refreshing, children: 'Send' }),
+      ] })
+    }`)
+}

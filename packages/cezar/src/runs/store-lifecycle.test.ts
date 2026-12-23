@@ -546,7 +546,7 @@ describe('each write path publishes its before, source and exit', () => {
     store.archive.setArchived(rootId, true);
     const updates = deliveries.filter((delivery) => delivery.type === 'run.updated' && delivery.payload.run.id === workerId)
       .map((delivery) => delivery.payload as RunLifecycleEvents['run.updated']);
-    // A comparer of `before` and `run`, as the webhook's: one transition per change, none twice.
+    // A comparer of `before` and `run`: one transition per change, none twice.
     expect(updates.map(({ before, run }) => `${before.status}->${run.status}`)).toEqual(['failed->done', 'waiting->failed']);
     const outer = updates.at(-1)!.run;
     expect(Object.isFrozen(outer)).toBe(true);

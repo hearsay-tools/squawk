@@ -7,12 +7,14 @@ import { pathToFileURL } from 'node:url'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { Home } from '../../cezar/src/home/home.ts'
+import { mergeWriteWorkspaceConfig } from '../../cezar/src/workspace/config.ts'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { applyContrastQaVariant, contrastSampleExpression, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
-import { settleVisual } from './visual-ready'
-// fixture-server starts: 1
+import { settleVisual, waitForSettledSample } from './visual-ready'
+// fixture-server starts: 2
 
 let root: string
 let server: ChildProcess
@@ -22,39 +24,24 @@ let project: string
 const seededRunId = randomUUID()
 
 beforeAll(async () => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-reports-webhooks-absent-')))
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-absent-')))
   const repoDir = join(root, 'repo')
   mkdirSync(repoDir, { recursive: true })
   const env = fixtureServeEnv(repoDir)
   execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
   mkdirSync(env.HSQ_HOME!, { recursive: true })
   const home = Home.sandbox(env.HSQ_HOME!)
-  Home.seedBytes(
-    home,
-    home.workspaceConfig,
-    Buffer.from(JSON.stringify({
-      projects: [{
-        id: 'absent-demo',
-        name: 'absent-demo',
-        root: repoDir,
-        webhooks: [{
-          id: 'w1',
-          name: 'Team bot',
-          url: 'https://bot.example/hooks/cez',
-          tokenSet: true,
-          tasks: true,
-          agent: false,
-        }],
-      }],
-    })),
-  )
+  Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({
+    projects: [{ id: 'absent-demo', name: 'absent-demo', root: repoDir }],
+  })))
   seedRuns(repoDir, [
     makeRunRecord({
       id: seededRunId,
-      title: 'Seeded notify task',
-      task: 'Seeded notify task',
+      title: 'Seeded task',
+      task: 'Seeded task',
       status: RUN_STATUS.running,
       pinned: true,
+      // An option saved by a plugin that this server does not have.
       pluginOptions: { webhooks: true },
     }),
   ])
@@ -87,15 +74,20 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-it('hides Reports nav items, renders Not Found on direct /reports with no reports requests or topic subscriptions, and hides webhook surfaces when both plugins are absent', async () => {
+/** Every place of the page that names webhooks: texts, slots, labels and links. */
+const webhookNames = () => browser.evaluate(`document.body.innerHTML.match(/.{0,40}webhook.{0,40}/gi) ?? []`)
+
+it('hides Reports nav items, renders Not Found on direct /reports with no reports requests or topic subscriptions, and names webhooks nowhere when both plugins are absent', async () => {
   const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as {
     capabilities: Record<string, boolean | undefined>
     plugins: { loaded: Array<{ name: string }> }
+    savedWebhookProjects?: number
   }
   expect(Object.hasOwn(health.capabilities, 'reports')).toBe(false)
   expect(Object.hasOwn(health.capabilities, 'webhooks')).toBe(false)
   expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('reports')
   expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('webhooks')
+  expect(health).not.toHaveProperty('savedWebhookProjects')
 
   // Desktop sidebar, view rows, command palette, and quick list.
   browser.setViewport(1440, 900)
@@ -110,7 +102,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   settleVisual(browser, `[data-run-id="${seededRunId}"]`, { idle: true })
   expect(browser.count('[data-slot="sidebar"] a[href$="/reports"]')).toBe(0)
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
-  expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
+  expect(webhookNames()).toEqual([])
 
   // With forge, automations, and reports absent, the seven remaining views (Needs you, Working, Finished, Git, Skills, Workflows, Settings) are each a labeled row.
   expect(browser.count('[data-slot="view-tabs"] a[href$="/workflows"]')).toBe(1)
@@ -233,7 +225,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
     ['/api/v1/health'],
     '[data-slot="project-facts"]',
   )
-  expect(browser.count('[data-slot="project-webhooks"]')).toBe(0)
+  expect(webhookNames()).toEqual([])
 
   // New task form: Execution settings waits for /cockpit/new-task-options and /api/v1/health before asserting absence.
   await waitForItemSource(
@@ -247,7 +239,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
       settleVisual(browser, '[data-slot="autonomous-toggle"]', { idle: true })
     },
   )
-  expect(browser.count('[data-slot="notify-webhook-toggle"]')).toBe(0)
+  expect(webhookNames()).toEqual([])
 
   // Task header: waits for /runs/:id/cockpit-items and /api/v1/health before asserting badges and actions are absent
   // (hearsay-tools/squawk#4694).
@@ -256,12 +248,63 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
     ['/api/v1/health', `/api/v1/p/${project}/runs/${seededRunId}/cockpit-items`],
     '[data-slot="run-header"]',
   )
-  expect(browser.count('[data-slot="notifying-status"]')).toBe(0)
-  expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
   browser.click('[data-slot="run-title-row"] [aria-label="Run actions"]')
   settleVisual(browser, '[data-slot="run-actions-menu"] [data-action="task-settings"]', { idle: true })
-  expect(browser.count('[data-slot="run-actions-menu"] [data-action^="handoff"]')).toBe(0)
-  // The webhook names sit on the first webhook row; with no such row the only row text is the labels.
-  expect(browser.evaluate(`document.querySelector('[data-slot="run-actions-menu"]').textContent.includes('Webhook')`)).toBe(false)
+  expect(webhookNames()).toEqual([])
   browser.press('Escape')
+}, 90_000)
+
+it('tells a phone about saved webhooks until Dismiss, and again when another project has one', async () => {
+  const repo = join(root, 'saved')
+  const roots = { first: repo, second: join(root, 'second') }
+  for (const dir of Object.values(roots)) mkdirSync(dir)
+  const env = fixtureServeEnv(repo)
+  execFileSync('git', ['init', '-q', '-b', 'main', repo], { env })
+  const home = Home.sandbox(env.HSQ_HOME!)
+  const webhooks = [{ id: 'w1', name: 'Team bot', url: 'https://bot.example/inbox', token: 'e2e-token', tasks: true, agent: false }]
+  Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({
+    projects: [{ id: 'first', root: roots.first, webhooks }, { id: 'second', root: roots.second }],
+  })))
+  const saved = spawnFixtureServer([squawkCli, 'serve', '--repo', repo, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
+  try {
+    const origin = await waitForFixtureServer(saved)
+    const page = `${origin}/p/first/`
+    const banner = '[data-slot="saved-webhooks-banner"]'
+    const dismiss = `${banner} button[aria-label^="Dismiss"]`
+    const expectNoSecret = async () => {
+      const health = await (await fetch(`${origin}/api/v1/health`)).text()
+      const html = String(browser.evaluate('document.documentElement.outerHTML'))
+      for (const text of [health, html]) expect(text).not.toMatch(/bot\.example|e2e-token/)
+    }
+    browser.setViewport(360, 640)
+    browser.goto(page)
+    for (const theme of ['light', 'dark'] as const) {
+      applyContrastQaVariant(browser, { id: `saved-webhooks-${theme}`, theme, density: 'comfortable', viewport: { width: 360, height: 640 } })
+      settleVisual(browser, banner, { theme, idle: true })
+      expect(browser.text(banner)).toContain('1 project has saved webhooks, and Squawk sends nothing to it.')
+      expect(browser.text(banner)).toContain('hsq plugins install @hearsay-tools/squawk-plugin-webhooks')
+      const facts = waitForSettledSample<{ width: number; height: number; overflow: boolean }>(browser, `(() => {
+        const { width, height } = document.querySelector('${dismiss}').getBoundingClientRect()
+        return { width, height, overflow: document.documentElement.scrollWidth > innerWidth }
+      })()`)
+      expect(facts.width).toBeGreaterThanOrEqual(44)
+      expect(facts.height).toBeGreaterThanOrEqual(44)
+      expect(facts.overflow).toBe(false)
+      const ink = browser.waitForValue(contrastSampleExpression(`${banner} p`)) as ContrastSample
+      expect(ink.ratio, `${theme} ${JSON.stringify(ink)}`).toBeGreaterThanOrEqual(4.5)
+      browser.screenshot(join(import.meta.dirname, `../../../.ai/qa/artifacts_e2e/saved-webhooks/${theme}-360.png`))
+    }
+    await expectNoSecret()
+    browser.click(dismiss)
+    browser.waitForFunction(`document.querySelector('${banner}') === null`)
+    browser.goto(page)
+    settleVisual(browser, '[data-slot="mobile-tab-bar"]', { idle: true })
+    expect(browser.count(banner)).toBe(0)
+    await mergeWriteWorkspaceConfig(config => { for (const project of config.projects) Object.assign(project, { webhooks }) }, home)
+    settleVisual(browser, banner)
+    expect(browser.text(banner)).toContain('2 projects have saved webhooks, and Squawk sends nothing to them.')
+    await expectNoSecret()
+  } finally {
+    await stopFixtureServer(saved)
+  }
 }, 90_000)

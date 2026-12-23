@@ -549,7 +549,7 @@ describe('computeWaitingOn and worker entries', () => {
   });
 });
 
-// hearsay-tools/cezarion#1356: the task state a project webhook filters on, read off the same ladder.
+// hearsay-tools/cezarion#1356: the task state a plugin filters on, read off the same ladder.
 describe('deriveTaskState', () => {
   const ci = { kind: WAIT_KIND.pr, until: 'checks' as const, waitId: '11111111-1111-4111-8111-111111111111', prUrl: 'https://github.com/o/r/pull/12', repository: 'o/r', prNumber: 12, deadline: '2026-10-17T15:40:00.000Z' };
   const timer = { kind: WAIT_KIND.timer, waitId: '22222222-2222-4222-8222-222222222222', at: '2026-10-17T15:05:00.000Z' };

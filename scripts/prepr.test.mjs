@@ -1152,10 +1152,10 @@ test('a hook the change removes still names the specs that use it', () => {
   const io = webIo({
     base: { 'packages/web/src/components/more-sheet.tsx': '<div data-slot="run-actions-sheet" />' },
     head: { 'packages/web/src/components/more-sheet.tsx': '<div data-slot="bottom-sheet" />' },
-    specs: { 'packages/web/e2e/task-handoff.e2e.ts': `el.closest('[data-slot="run-actions-sheet"]')` },
+    specs: { 'packages/web/e2e/task-actions.e2e.ts': `el.closest('[data-slot="run-actions-sheet"]')` },
   });
   const [line] = browserSpecLines(['packages/web/src/components/more-sheet.tsx'], 'origin/main', io);
-  assert.match(line.text, /task-handoff\.e2e\.ts \(1\)/);
+  assert.match(line.text, /task-actions\.e2e\.ts \(1\)/);
 });
 
 test('the squeal command holds the first ten specs and the note still names every spec', () => {

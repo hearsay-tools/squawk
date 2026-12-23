@@ -2632,19 +2632,19 @@ it('delivers a secondary-project structured ASK waiting transition to browser no
 })
 
 // #795: the stop mutation's list GET may resolve after the external re-enable SSE.
-// Render the actual glyph and thread action: cache-only assertions miss UI divergence.
+// Render the actual row mark and header badge: cache-only assertions miss UI divergence.
 describe('live run list responses overlapping newer workspace events (#795)', () => {
   it.each(['boot-alias', 'boot-scoped', 'other-project'] as const)('%s keeps the re-enabled glyph after the older off-state GET completes', async scope => {
     const project = scope === 'other-project' ? 'other' : BOOT
     setApiScope(scope === 'boot-alias' ? null : project)
     const key = [scope === 'boot-alias' ? 'default' : project, 'runs', 'list'] as const
-    const record = runRecord('desktop', { status: RUN_STATUS.review, pluginOptions: { webhooks: true } })
-    const projected = { ...toRunSummary(record), cockpitRowLabels: [{ id: 'notify', text: 'Notifying', sidebarMark: true, sidebarOnly: true }] }
+    const record = runRecord('desktop', { status: RUN_STATUS.review, pluginOptions: { watch: true } })
+    const projected = { ...toRunSummary(record), cockpitRowLabels: [{ id: 'watch', text: 'Watched', sidebarMark: true, sidebarOnly: true }] }
     let enabled = true
     const response = (input: unknown) => json(String(input).endsWith('/cockpit-items')
-      ? { lines: [], badges: enabled ? [{ id: 'notifying-status', label: 'Notifying', icon: 'send', order: 1 }] : [] }
+      ? { lines: [], badges: enabled ? [{ id: 'watch-status', label: 'Watched', icon: 'send', order: 1 }] : [] }
       : record)
-    const badge = () => document.querySelector('[data-slot="notifying-status"]')
+    const badge = () => document.querySelector('[data-slot="watch-status"]')
     const off = { ...record, pluginOptions: undefined }
     const stale = deferredResponse(), fresh = deferredResponse()
     fetchMock.mockImplementation(input => {
@@ -2657,7 +2657,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     client.setQueryData(workspaceQueryKeys.projects, {
       bootProject: BOOT, projectsDir: '/repos', projects: [{ id: project, name: project, root: '/repo', status: 'ok', source: 'local', addedAt: '', lastOpenedAt: '' }],
     })
-    function LiveHandoff() {
+    function LiveTask() {
       useGlobalEvents(usage)
       const list = useProjectRuns(scope === 'boot-alias' ? 'default' : project, true)
       const detail = useRun(record.id)
@@ -2666,8 +2666,8 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
         {detail.data && <TaskBadges id={detail.data.id} />}
       </MemoryRouter>
     }
-    render(<QueryClientProvider client={client}><LiveHandoff /></QueryClientProvider>)
-    const glyph = () => document.querySelector('[data-run-id="desktop"] [data-slot="task-row-notify"]')
+    render(<QueryClientProvider client={client}><LiveTask /></QueryClientProvider>)
+    const glyph = () => document.querySelector('[data-run-id="desktop"] [data-slot="task-row-watch"]')
     const source = FakeEventSource.last
     await waitFor(() => expect(glyph()).not.toBeNull())
     await waitFor(() => expect(badge()).not.toBeNull())
@@ -2684,8 +2684,8 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     await waitFor(() => expect(glyph()).not.toBeNull())
     await act(async () => stale.resolve(summariesJson([off])))
     // Detail cancellation already preserves its live event. The list must do the same.
-    expect(document.querySelector('[data-slot="notifying-status"]')).not.toBeNull()
-    expect(client.getQueryData<ApiRun[]>(key)?.[0]?.pluginOptions?.webhooks).toBe(true)
+    expect(document.querySelector('[data-slot="watch-status"]')).not.toBeNull()
+    expect(client.getQueryData<ApiRun[]>(key)?.[0]?.pluginOptions?.watch).toBe(true)
     expect(glyph()).not.toBeNull()
     await act(async () => fresh.resolve(json([projected])))
     await waitFor(() => expect(client.getQueryState(key)?.fetchStatus).toBe('idle'))
@@ -2722,9 +2722,9 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     client.setQueryData([BOOT, 'runs', 'list'], [record])
     setApiScope('other')
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
-    expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.[0]?.pluginOptions?.webhooks).toBe(true)
-    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.[0]?.pluginOptions?.webhooks).toBeUndefined()
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
+    expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.[0]?.pluginOptions?.watch).toBe(true)
+    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.[0]?.pluginOptions?.watch).toBeUndefined()
     source.emit('run-deleted', stampedDeleted(record.id, BOOT))
     expect(client.getQueryData([BOOT, 'runs', 'list'])).toEqual([])
     expect(client.getQueryData(['default', 'runs', 'list'])).toEqual([record])
@@ -2760,13 +2760,13 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     await act(async () => {})
     list.unmount()
     await act(async () => stale.resolve(summariesJson([record])))
     const returned = renderHook(() => useRuns(), { wrapper })
-    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true } }])))
-    await waitFor(() => expect(returned.result.current.data?.[0]?.pluginOptions?.webhooks).toBe(true))
+    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { watch: true } }])))
+    await waitFor(() => expect(returned.result.current.data?.[0]?.pluginOptions?.watch).toBe(true))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })
 })
@@ -2824,8 +2824,8 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     source.emit('ping', '') // server listeners are now attached; earlier update was not delivered
     await act(async () => {})
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    await act(async () => { stale.resolve(summariesJson([record])); preAttachment.resolve(summariesJson([record])); fresh.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true } }])) })
-    await waitFor(() => expect(list.result.current.data?.[0]?.pluginOptions?.webhooks).toBe(true))
+    await act(async () => { stale.resolve(summariesJson([record])); preAttachment.resolve(summariesJson([record])); fresh.resolve(summariesJson([{ ...record, pluginOptions: { watch: true } }])) })
+    await waitFor(() => expect(list.result.current.data?.[0]?.pluginOptions?.watch).toBe(true))
     for (let beat = 0; beat < 20; beat++) source.emit('ping', '')
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
@@ -2872,15 +2872,15 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     await waitFor(() => expect(list.result.current.fetchStatus).toBe('idle'))
     await act(async () => stale.resolve(summariesJson([record])))
-    expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.pluginOptions?.webhooks).toBe(true)
+    expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.pluginOptions?.watch).toBe(true)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
-    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true } }])))
-    await waitFor(() => expect(list.result.current.data?.[0]?.pluginOptions?.webhooks).toBe(true))
+    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { watch: true } }])))
+    await waitFor(() => expect(list.result.current.data?.[0]?.pluginOptions?.watch).toBe(true))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
@@ -2893,15 +2893,15 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     await act(async () => {})
     list.unmount()
     client.removeQueries({ queryKey: queryKeys.runs.list(), exact: true })
     client.setQueryData(queryKeys.runs.list(), [record])
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     const returned = renderHook(() => useRuns(), { wrapper })
-    await act(async () => { stale.resolve(summariesJson([record])); replacement.resolve(summariesJson([record])); fresh.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true } }])) })
-    await waitFor(() => expect(returned.result.current.data?.[0]?.pluginOptions?.webhooks).toBe(true))
+    await act(async () => { stale.resolve(summariesJson([record])); replacement.resolve(summariesJson([record])); fresh.resolve(summariesJson([{ ...record, pluginOptions: { watch: true } }])) })
+    await waitFor(() => expect(returned.result.current.data?.[0]?.pluginOptions?.watch).toBe(true))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })
 })
@@ -2983,11 +2983,11 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     const flushFrame = captureFrame()
     const list = renderHook(() => useRuns(), { wrapper })
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     source.emit('run-summary', stampedRun({ ...record, archived: true }))
     expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     // Recovery completes before the archive frame. Receipt itself must retain its obligation.
-    await act(async () => replacement.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true } }])))
+    await act(async () => replacement.resolve(summariesJson([{ ...record, pluginOptions: { watch: true } }])))
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     flushFrame() // The intervening success keeps the existing generation-conflict recovery rule.
@@ -3008,12 +3008,12 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     expect(list.result.current.data).toEqual(kind.startsWith('warm') ? [record, unrelated] : undefined)
     if (kind.startsWith('warm')) await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     await waitFor(() => expect(list.result.current.isError).toBe(true))
     await act(async () => stale.resolve(summariesJson([record, unrelated])))
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
-    const newer = { ...record, pluginOptions: { webhooks: true }, title: 'New name', archived: kind.endsWith('archive') }
+    const newer = { ...record, pluginOptions: { watch: true }, title: 'New name', archived: kind.endsWith('archive') }
     const final = (kind.endsWith('delete') ? [unrelated] : [newer, unrelated]).map(toRunSummary)
     if (kind.endsWith('delete')) source.emit('run-deleted', stampedDeleted(record.id, BOOT))
     else source.emit('run-summary', stampedRun(newer))
@@ -3038,17 +3038,17 @@ describe('failed cold recovery with no enabled reader (#795)', () => {
     const list = renderHook(({ enabled }) => useProjectRuns(BOOT, enabled), { wrapper, initialProps: { enabled: true } })
     expect(list.result.current.data).toBeUndefined() // subscribe to data as well as the error state
     const { source } = mount()
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true } }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true } }))
     await waitFor(() => expect(list.result.current.isError).toBe(true))
     list.rerender({ enabled: false })
-    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { webhooks: true }, title: 'Latest' }))
+    source.emit('run-summary', stampedRun({ ...record, pluginOptions: { watch: true }, title: 'Latest' }))
     await act(async () => stale.resolve(summariesJson([record])))
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     list.rerender({ enabled: true })
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { webhooks: true }, title: 'Latest' }])))
+    await act(async () => fresh.resolve(summariesJson([{ ...record, pluginOptions: { watch: true }, title: 'Latest' }])))
     await waitFor(() => expect(list.result.current.data?.[0]?.title).toBe('Latest'))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })

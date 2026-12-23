@@ -10,14 +10,11 @@ const groups = [
     new-task-picker-layout phone-composer phone-sheet-swipe plan-mode
     queued-stack removed-project-root repo-git-diff reports-webhooks-absent screenshot-element
     search-focus settings-monitoring skill-search-ranking task-thread-transcript worktree-setup`],
-  [['webhooks'], 'task-handoff'],
   [['reports'], 'reports html-report-cards html-report-reader artifact-project-links files-publication-link'],
   [['automations'], 'automations-disabled'],
   [['automations', 'github'], 'automations-github'],
   [['automations', 'workers', 'conversations', 'github'], 'completion-controls'],
-  [['preview'], 'preview-agent-cdp preview-density preview-graphics preview-leak-detection'],
-  [['preview', 'webhooks'], 'live-preview'],
-  [['preview', 'webhooks', 'workers', 'activity'], 'task-header-phone'],
+  [['preview'], 'live-preview preview-agent-cdp preview-density preview-graphics preview-leak-detection'],
   // Global task lists query remote hosts even when the fixture has only local tasks.
   [['automations', 'hosts'], 'task-status-groups'],
   [['hosts'], 'phone-task-list-swipe multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin'],
@@ -50,8 +47,9 @@ const groups = [
     selection-states settings-agent-config settings-agent-defaults settings-appearance
     settings-resources settings-session-context settings-sidebar settings-skills
     settings-task-archiving sidebar-project-header smoke supervisor-cards tab-coordination
-    task-actions task-list-virtualization task-list-workload task-side-pane thread-scroll
-    tools-menu touch-targets visible-transitions workers-conversations-absent workflows`],
+    task-actions task-header-phone task-list-virtualization task-list-workload task-side-pane
+    thread-scroll tools-menu touch-targets visible-transitions workers-conversations-absent
+    workflows`],
 ];
 
 // Browser scenarios exercising PR waits/cards need a registered forge. Keep

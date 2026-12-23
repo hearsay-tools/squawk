@@ -12,6 +12,7 @@ import type { Home } from './home/home.ts';
 import { runSubcommand, prepareCommandRuntime } from './subcommands.ts';
 import { getRepoInfo } from './core/git.ts';
 import { projectPaths } from './project-paths.ts';
+import { terminalWebhooksNotice } from './workspace/saved-webhooks-notice.ts';
 import { assertProjectAdmitted, projectAdmissionRefusal } from './server/cockpit-ownership.ts';
 import type { ServeCommandOptions } from './serve-command.ts';
 import type { serverCommand } from './server-command.ts';
@@ -159,6 +160,21 @@ async function admitProjectCommand(command: string, repoRoot: string): Promise<v
   assertProjectAdmitted(dataDir);
 }
 
+/**
+ * `hsq webhook …` without a plugin that gives the command: say that saved webhooks need the plugin.
+ * It runs before any flag is parsed, so `hsq webhook send x --message y` gets the notice and not an
+ * option error.
+ */
+async function refuseWebhookCommand(deps: CliDeps, command: string | undefined): Promise<boolean> {
+  if (command !== 'webhook' || cliCommand(command)) return false;
+  const { managedHome } = hostPluginRoots(deps.resolveCliHome, () => {});
+  const notice = managedHome && await terminalWebhooksNotice(managedHome);
+  if (notice === undefined) return false;
+  deps.console.error(notice);
+  deps.process.exitCode = 1;
+  return true;
+}
+
 function validateServeFlags(
   command: string,
   values: { 'no-project'?: boolean; repo?: string; 'start-claim'?: string; workers?: boolean; 'no-workers'?: boolean; messaging?: boolean; 'no-messaging'?: boolean },
@@ -192,6 +208,7 @@ function printCliMetadata(deps: CliDeps, values: { version?: boolean; help?: boo
 export async function main(deps: CliDeps): Promise<void> {
   assertStartupEnv(deps.process.env);
   await bootCli(deps, deps.process.argv.slice(2));
+  if (await refuseWebhookCommand(deps, deps.process.argv[2])) return;
   // Help reads resolved paths only. Task commands and version output never need a Home.
   const help = cliHelp;
   let resolvedHome: Home | undefined;

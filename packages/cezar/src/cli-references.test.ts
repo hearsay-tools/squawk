@@ -8,7 +8,6 @@ import { WORKER_OPERATIONS } from './features/workers/cli.ts';
 import { MESSAGE_OPERATIONS } from './features/conversations/cli.ts';
 import { OPERATIONS as TASK_OPERATIONS } from './task-cli/cli.ts';
 import { AUTOMATION_COMMANDS } from './features/automations/automation-cli.ts';
-import { WEBHOOK_COMMANDS } from './features/webhooks/cli.ts';
 import { ARTIFACT_COMMANDS } from './task-files/artifact-cli.ts';
 import { JOB_ACTIONS } from './features/jobs/cli.ts';
 import { BACKUP_COMMANDS } from './home/backup-args.ts';
@@ -22,10 +21,10 @@ import { fixture } from './features/workers/service.testkit.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
-/** Each noun with verbs, read from the tables its parser checks. */
+/** Each noun with verbs, read from the tables its parser checks. A command of an installed plugin has no table here. */
 const VERBS: Record<string, readonly string[]> = {
   worker: WORKER_OPERATIONS, message: MESSAGE_OPERATIONS, task: Object.keys(TASK_OPERATIONS),
-  automation: AUTOMATION_COMMANDS, webhook: WEBHOOK_COMMANDS, artifact: ARTIFACT_COMMANDS, job: JOB_ACTIONS,
+  automation: AUTOMATION_COMMANDS, artifact: ARTIFACT_COMMANDS, job: JOB_ACTIONS,
   backup: BACKUP_COMMANDS, projects: PROJECTS_SUBCOMMANDS, discover: DISCOVER_KINDS,
   'remote-settings': REMOTE_SETTINGS_COMMANDS,
 };

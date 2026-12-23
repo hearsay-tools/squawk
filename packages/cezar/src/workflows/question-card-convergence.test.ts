@@ -12,11 +12,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { CARD_BARRIER_OUTCOMES_MAX, type CardWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { openQuestionCardAsk } from '@open-mercato/cezar-contract/pending-ask';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
-import { createMonitoringWebhookProbe } from '../features/webhooks/fetch.testkit.ts';
 import { withUsage } from '../server/task-projections.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import { stateOf } from './run-states.ts';
@@ -171,21 +171,22 @@ describe('Supervisor Cards S4 question convergence', () => {
 
   // The barrier wait commits before the card: the first commit already enters Needs you with no
   // question, so the card's own write is the one that opens the question.
-  it('sends one task.question with its content for the first squawk_ask of a running task that notifies', async () => {
+  it('reports the first squawk_ask of a running task as one question, with its content', async () => {
     const { run, release } = await heldParent();
-    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
-    const probe = createMonitoringWebhookProbe(store);
+    const opened: Array<{ taskState: string | undefined; ask: ReturnType<typeof openQuestionCardAsk> }> = [];
+    const unsubscribe = store.lifecycle.subscribe({ 'run.attention-changed': ({ run: changed, previous, current }) => {
+      if (!previous.asksQuestion && current.asksQuestion) opened.push({ taskState: current.taskState, ask: openQuestionCardAsk(changed) });
+    } });
     try {
       const questions = [{ header: 'Target', question: 'Which target?', options: [{ label: 'Staging' }, { label: 'Prod' }] }];
       await manager.squawkToolHandlers(run.id, toolGenerationOf(run.id)).ask({ context: 'Pick a target.', questions }, new AbortController().signal);
       release();
       await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
-      await probe.idle();
-      const asked = probe.calls.filter((call) => call.event === 'task.question');
-      expect(asked).toHaveLength(1);
-      expect(asked[0]!.task).toMatchObject({ question: questions, questionContext: 'Pick a target.' });
+      expect(opened).toHaveLength(1);
+      expect(opened[0]!.taskState).toBe('needs-you');
+      expect(opened[0]!.ask).toMatchObject({ questions, context: 'Pick a target.' });
     } finally {
-      probe.dispose();
+      unsubscribe();
     }
   });
 

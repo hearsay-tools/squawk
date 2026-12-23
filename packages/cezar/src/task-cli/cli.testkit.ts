@@ -1,5 +1,4 @@
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
-import { testHome } from '../home/test-home.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
@@ -8,8 +7,6 @@ import type { ProjectRunManager, RunManagerFactory } from '../server/project-con
 import { startTestCockpit, type TestCockpit } from './cockpit.testkit.ts';
 import { runTaskCommand, type TaskIo } from './cli.ts';
 import type { Cockpit } from './http.ts';
-import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { registerProject } from '../workspace/projects.ts';
 
 /** Fresh real cockpit and output buffer for every case, including table rows. A test that needs the
  *  engine passes its manager factory; every other test runs on `FakeRunManager`. */
@@ -37,13 +34,6 @@ export function taskCliFixture(createManager?: RunManagerFactory) {
     open: () => {},
   });
   const run = (argv: string[], stdin?: string) => runTaskCommand(argv, {}, io(stdin));
-  /** Register the harness repo with a task webhook (#589); HSQ_HOME is a per-worker sandbox. */
-  const withWebhook = async () => {
-    const entry = await registerProject(harness.repoRoot, undefined, testHome());
-    await mergeWriteWorkspaceConfig((config) => {
-      Object.assign(config.projects.find((p) => p.id === entry.id)!, { webhook: { url: 'https://bot.example/hook', token: 't' } });
-    }, testHome());
-  };
   const last = () => JSON.parse(out.at(-1) ?? 'null') as Record<string, unknown>;
   const start = async (task = 'do the thing') => {
     expect(await run(['start', task])).toBe(0);
@@ -76,7 +66,7 @@ export function taskCliFixture(createManager?: RunManagerFactory) {
     get cockpit() { return cockpit; },
     get out() { return out; },
     get discoveries() { return discoveries; },
-    io, run, last, start, worker, withWebhook,
+    io, run, last, start, worker,
   };
 }
 

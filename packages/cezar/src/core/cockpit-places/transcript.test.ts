@@ -17,7 +17,7 @@ it('rejects duplicate and core claims atomically', async () => {
     await expect(runPluginSetup(api => {
       api.registerCockpitTranscriptEvent(demo);
       api.registerCockpitTranscriptEvent({ ...demo, id: 'bad', eventTypes: [type] });
-    }, { pluginName: 'webhooks' })).rejects.toThrow();
+    }, { pluginName: 'pager' })).rejects.toThrow();
   }
   await runPluginSetup(api => api.registerCockpitTranscriptEvent(demo));
   await expect(runPluginSetup(api => api.registerCockpitTranscriptEvent({ ...demo, id: 'second' }))).rejects.toThrow();

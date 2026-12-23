@@ -4,18 +4,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { runtimeHomes } from './runtime-isolation.testkit.ts';
-import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { waitForWebhookIdle } from '../features/webhooks/fetch.testkit.ts';
-import { webhooksServerHook } from '../features/webhooks/server-plugin.ts';
-import type { ServerPluginContext, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { RunStore } from '../runs/store.ts';
-import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { ProviderRuntimeAuthObserver } from '../server/provider-auth-runtime.ts';
 import { ProviderAuthService } from '../core/provider-auth.ts';
 import { createApp } from '../server/server.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from '../server/loopback-request.testkit.ts';
-import { webhooksLaunchPart } from '../features/webhooks/launch-part.ts';
 import { createAutomationService } from '../features/automations/service.ts';
 import { AutomationStore } from '../features/automations/store.ts';
 import type { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
@@ -27,34 +21,6 @@ import { codexRunner } from '../runners/codex/definition.ts';
 sealTestRunners(claudeRunner, codexRunner);
 
 // The agent-profiles route reads every provider's account data from the registry.
-
-it('delivers task webhooks from the selected registry', async () => {
-  const { root, selected } = runtimeHomes();
-  vi.stubEnv('HSQ_DRY_RUN', '0');
-  await mergeWriteWorkspaceConfig(config => { Object.assign(config.projects[0]!, { webhook: { url: 'https://selected.invalid/hook' } }); }, selected);
-  const store = RunStore.open(join(root, 'runs'));
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
-  const project = { home: selected, id: 'selected', root, dataDir: join(root, 'runs'), store };
-  webhooksServerHook.onProjectStoreOpened!(project);
-  webhooksServerHook.onProjectContextBuilt!(project as unknown as ServerProjectHandle, { cockpitOrigin: Promise.resolve('http://localhost:4321') } as ServerPluginContext);
-  try {
-    const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', steps: [] });
-    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
-    setRunStatus(store, run.id, 'done');
-    await waitForWebhookIdle(store);
-    expect(fetch).toHaveBeenCalledWith('https://selected.invalid/hook', expect.anything());
-  } finally { fetch.mockRestore(); store.close(); }
-});
-
-it('describes agent webhooks from the selected registry at launch', async () => {
-  const { root, selected } = runtimeHomes();
-  await mergeWriteWorkspaceConfig(config => {
-    Object.assign(config.projects[0]!, { webhooks: [{ id: 'selected-hook', name: 'Selected hook', url: 'https://selected.invalid/hook', tasks: false, agent: true }] });
-  }, selected);
-  const part = await webhooksLaunchPart.contribute({ runId: 'selected-run', repoRoot: root, dataDir: root, home: selected, env: {},
-    cockpit: { projectId: 'selected', origin: 'http://localhost:4321' } });
-  expect(part?.prompt).toContain('Selected hook');
-});
 
 it('validates automation models with the selected default runner', async () => {
   const { root, selected } = runtimeHomes();

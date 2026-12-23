@@ -1561,56 +1561,32 @@ describe('reduceThread — turn timestamps (#941)', () => {
   })
 })
 
-describe('reduceThread — task webhook lines (#589)', () => {
-  const send = { icon: 'send', iconSlot: 'handoff', tone: 'dim', showClock: true }
+describe('reduceThread — plugin note lines (#589)', () => {
   const notes = (events: RunEvent[]) =>
     reduceThread(events).turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'note')
 
-  it('renders the hand-off, a later note and the stop as hand-off lines', () => {
+  it('keeps the icon and joins the clock and the detail to the text', () => {
+    const sent = { icon: 'send', iconSlot: 'watch', tone: 'dim', showClock: true }
     const items = notes([
-      line(1, 'cockpit.note', { ...send, text: 'Handed off to webhook', detail: 'Take over from here' }),
-      line(2, 'cockpit.note', { ...send, text: 'Note sent to webhook', detail: 'PR is up' }),
-      line(3, 'cockpit.note', { ...send, text: 'Stopped notifying the webhook' }),
+      line(1, 'cockpit.note', { ...sent, text: 'Note sent to Ana', detail: 'PR is up' }),
+      line(2, 'cockpit.note', { ...sent, text: 'Ana stopped watching' }),
     ])
-    expect(items.map((item) => item.kind === 'note' && item.iconSlot)).toEqual(['handoff', 'handoff', 'handoff'])
+    expect(items).toMatchObject([{ tone: 'dim', icon: 'send', iconSlot: 'watch' }, { tone: 'dim', icon: 'send', iconSlot: 'watch' }])
     const texts = items.map((item) => (item.kind === 'note' ? item.text : ''))
-    expect(texts[0]).toMatch(/^Handed off to webhook · .+ — Take over from here$/)
-    expect(texts[1]).toMatch(/^Note sent to webhook · .+ — PR is up$/)
-    expect(texts[2]).toMatch(/^Stopped notifying the webhook · /)
+    expect(texts[0]).toMatch(/^Note sent to Ana · .+ — PR is up$/)
+    expect(texts[1]).toMatch(/^Ana stopped watching · /)
   })
 
-  it('renders a failed delivery as a danger line and a dry run as a dim one', () => {
+  it('renders a failure as a danger line and a line without an icon as a plain one', () => {
     const items = notes([
-      line(1, 'cockpit.note', { tone: 'danger', text: 'Webhook delivery failed (task.status) after 3 attempts: HTTP 503' }),
-      line(2, 'cockpit.note', { tone: 'dim', text: 'Webhook (dry run, nothing sent): task.status · waiting' }),
+      line(1, 'cockpit.note', { tone: 'danger', text: 'Note to Ana failed after 3 attempts: HTTP 503' }),
+      line(2, 'cockpit.note', { tone: 'dim', text: 'Note to Ana (dry run, nothing sent)', showClock: true }),
     ])
     expect(items).toMatchObject([
-      { tone: 'danger', text: 'Webhook delivery failed (task.status) after 3 attempts: HTTP 503' },
-      { tone: 'dim', text: 'Webhook (dry run, nothing sent): task.status · waiting' },
+      { tone: 'danger', text: 'Note to Ana failed after 3 attempts: HTTP 503' },
+      { tone: 'dim', text: expect.stringMatching(/^Note to Ana \(dry run, nothing sent\) · /) },
     ])
-  })
-
-  // hearsay-tools/cezarion#1576
-  it('names the webhook a delivery failed for', () => {
-    const items = notes([
-      line(1, 'cockpit.note', { tone: 'danger', text: 'Delivery to Team bot failed (task.status) after 1 attempt: HTTP 500' }),
-    ])
-    expect(items).toMatchObject([{ tone: 'danger', text: 'Delivery to Team bot failed (task.status) after 1 attempt: HTTP 500' }])
-  })
-
-  it('renders an agent report as a send line, a failed one as danger and a dry run as dim', () => {
-    const items = notes([
-      line(1, 'cockpit.note', { ...send, text: 'Sent report to Team bot', detail: 'Release 0.17 is out' }),
-      line(2, 'cockpit.note', { tone: 'danger', text: 'Report to Team bot failed: HTTP 503' }),
-      line(3, 'cockpit.note', { tone: 'dim', text: 'Report to Team bot (dry run, nothing sent)', showClock: true }),
-    ])
-    expect(items[0]).toMatchObject({ tone: 'dim', icon: 'send', iconSlot: 'handoff' })
-    expect(items[0]?.kind === 'note' && items[0].text).toMatch(/^Sent report to Team bot · .+ — Release 0\.17 is out$/)
-    expect(items[1]).toMatchObject({ tone: 'danger', text: 'Report to Team bot failed: HTTP 503' })
-    expect(items[1]).not.toHaveProperty('icon')
-    expect(items[2]).toMatchObject({ tone: 'dim' })
-    expect(items[2]).not.toHaveProperty('icon')
-    expect(items[2]?.kind === 'note' && items[2].text).toMatch(/^Report to Team bot \(dry run, nothing sent\) · /)
+    for (const item of items) expect(item).not.toHaveProperty('icon')
   })
 })
 

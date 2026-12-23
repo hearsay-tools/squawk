@@ -207,7 +207,7 @@ export function serve(overrides: {
   /** Agent accounts (spec 2026-07-29-agent-profiles). Omitted answers a 404, which is how every
    *  pre-existing test here keeps a composer with no account pill at all. */
   agentProfiles?: AgentProfilesResponse | (() => Promise<Response>)
-  /** `GET /api/v1/projects`. Omitted answers a 404 — no registry, so no task webhook (#589). */
+  /** `GET /api/v1/projects`. Omitted answers a 404 — no registry. */
   projects?: unknown
   options?: unknown
 } = {}) {

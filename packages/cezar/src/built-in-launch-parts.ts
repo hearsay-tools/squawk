@@ -1,9 +1,9 @@
 /**
  * The launch parts that ship with Squawk (spec 2026-11-26-launch-slot-and-bundled-jobs § 2,
  * spec 2026-12-03-task-supervisor § 2.3).
- * Core session credentials (`order: 1`), delegation instructions (`order: 5`), bundled features
- * (`automations` `10`, `webhooks` `20`, `jobs` `40`), and artifacts (`order: 30`) keep the default
- * system prompt byte for byte.
+ * Core session credentials (`order: 1`), bundled features (`automations` `10`, `workers` `20`,
+ * `conversations` `25`, `jobs` `40`), and artifacts (`order: 30`) keep the default system prompt
+ * byte for byte.
  */
 import { coreSessionCredentialLaunchPart } from './core/session-credential-launch-part.ts';
 import { artifactInstructions, provisionArtifactDirectory } from './task-files/lifecycle.ts';

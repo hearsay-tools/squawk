@@ -135,12 +135,6 @@ describe('design guardian CSS runner', () => {
   });
 
   it.each([
-    '[data-slot="project-webhooks"] {}',
-    "[data-slot='webhook-card'] {}",
-    '[data-slot=handoff-dialog] {}',
-    '[data-slot="notifying-status"] {}',
-    '[data-slot = "task-row-notify"] {}',
-    '[data-slot="notify-webhook-toggle"] {}',
     '.automation-editor { display: grid; }',
     '[data-route="automations"] { padding: 0; }',
     "[data-route='automations'] { padding: 0; }",
@@ -153,19 +147,17 @@ describe('design guardian CSS runner', () => {
     expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', css)).toHaveLength(1);
   });
 
-  it.each(['[data-slot=\n"task-row-notify"]', '[data-slot="WEBHOOK-CARD" i]', '[data-slot=project-webhooks s]'])(
-    'locates the opening bracket across whitespace and match flags: %s', selector => {
-      const file = 'packages/web/src/routes/demo.css';
-      expect(pluginFeatureStyleProblems(file, `main {\n  ${selector} {}\n}`)).toEqual([expect.stringContaining(`${file}:2:3 `)]);
-    },
-  );
+  it('locates the opening bracket of a selector that spans lines', () => {
+    const file = 'packages/web/src/routes/demo.css';
+    expect(pluginFeatureStyleProblems(file, 'main {\n  [data-slot=\n"run-tabs-reports"] {}\n}')).toEqual([expect.stringContaining(`${file}:2:3 `)]);
+  });
 
   it('allows commented, generic, test, and plugin screen-src selectors in CSS', () => {
     expect(pluginFeatureStyleProblems(
       'packages/web/src/routes/demo.css',
       '/* [data-route="automations"] .automation-editor */\n[data-tab-group] { display: inline-flex; }\n[data-reports-dirty] { outline: none; }',
     )).toEqual([]);
-    expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', '[data-slot="gh-handoff-dialog"] {}')).toEqual([]);
+    expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', '[data-slot="gh-task-automation-badge"] {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.test.css', '[data-route="automations"] {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/web/src/test/fixture.css', '.automation-editor {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/cezar/src/features/automations/screen-src/automations.css', '.automation-editor {}')).toEqual([]);

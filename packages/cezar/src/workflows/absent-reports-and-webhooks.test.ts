@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,12 +8,13 @@ import { promisify } from 'node:util';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
+import type { RunManager } from './run.ts';
 import type { WorkflowDef } from './types.ts';
 
 const git = promisify(execFile);
-const WORKFLOW: WorkflowDef = { name: 'absent-reports-webhooks', source: 'built-in', steps: [{ id: 's1', prompt: '{{task}}' }] };
+const WORKFLOW: WorkflowDef = { name: 'absent-reports', source: 'built-in', steps: [{ id: 's1', prompt: '{{task}}' }] };
 
-describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and webhooks absent (hearsay-tools/squawk#4571)', () => {
+describe('boot, HTTP, WebSocket, CLI and task execution without the Reports feature (hearsay-tools/squawk#4571) or a Webhooks plugin', () => {
   let root: string;
   let emptyFeatures: string;
   let emptyHost: string;
@@ -44,7 +45,7 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
     vi.restoreAllMocks();
   });
 
-  it('omits reports and webhooks from plugins/health/topics/CLI/prompts, returns 404 on their routes, refuses notify:true, and still publishes artifacts', async () => {
+  it('omits Reports from plugins, health and topics, returns 404 on its routes, and still publishes artifacts', async () => {
     const { bootRuntime } = await import('../boot.ts');
     await bootRuntime({ bundledFeaturesDir: emptyFeatures, pluginsDir: emptyHost });
 
@@ -59,60 +60,14 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
     expect(report.failed).toEqual([]);
     const loadedNames = report.loaded.map((plugin) => plugin.name);
     expect(loadedNames).not.toContain('reports');
-    expect(loadedNames).not.toContain('webhooks');
     const formatted = formatPluginReport(report);
     expect(formatted).not.toMatch(/^\s+reports\s+/m);
-    expect(formatted).not.toMatch(/^\s+webhooks\s+/m);
     expect(formatted).not.toContain('live topics: reports');
-    expect(formatted).not.toContain('commands: webhook');
-    expect(formatted).not.toContain('launch parts: webhooks');
     expect(registeredLiveTopics()).toEqual([]);
 
-    // `hsq webhook` fails with `unknown command: webhook` and help omits it.
-    const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
-    const log = vi.fn();
-    const error = vi.fn();
-    const processStub = {
-      argv: ['/bin/node', '/bin/hsq', 'webhook', 'list'],
-      env: {},
-      cwd: () => repoRoot,
-      exitCode: undefined as number | undefined,
-    };
-    await main({
-      ...defaultCliDeps,
-      process: processStub as unknown as NodeJS.Process,
-      console: { log, error, warn: vi.fn() } as unknown as Console,
-      resolveCliHome: () => home,
-      prepareOperatorHome: () => home,
-      getRepoInfo: vi.fn().mockResolvedValue(null),
-      readOwnVersion: () => '0.0.0-test',
-      serveCommand: vi.fn(),
-      serverCommand: vi.fn(),
-      runCommand: vi.fn(),
-      initCommand: vi.fn(),
-    });
-    expect(processStub.exitCode).toBe(1);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining('unknown command: webhook'));
-    expect(log).toHaveBeenCalledWith(expect.not.stringContaining('hsq webhook'));
-
-    // Register the project with a saved webhook (task + agent) to prove saved settings stay intact,
-    // no webhook launch prompt is injected, and notify:true fails before the no-webhook check.
     const { clearProjectProbeCache, registerProject } = await import('../workspace/projects.ts');
-    const { loadWorkspaceConfig, mergeWriteWorkspaceConfig } = await import('../workspace/config.ts');
     clearProjectProbeCache();
     const projectId = (await registerProject(repoRoot, undefined, home)).id;
-    await mergeWriteWorkspaceConfig((config) => {
-      const entry = config.projects.find((p) => p.id === projectId);
-      if (!entry) return;
-      entry.webhooks = [{
-        id: 'wh-saved',
-        name: 'ops',
-        url: 'http://127.0.0.1:9/hook',
-        tasks: true,
-        agent: true,
-        description: 'Send ops updates',
-      }];
-    }, home);
 
     const { RunStore } = await import('../runs/store.ts');
     const { RunManager } = await import('./run.ts');
@@ -171,7 +126,6 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         socketHub,
       });
 
-      // Health omits both capabilities and both plugins.
       const healthRes = await apiRequest(app, '/api/v1/health');
       expect(healthRes.status).toBe(200);
       const health = (await healthRes.json()) as {
@@ -179,28 +133,10 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         plugins: { loaded: Array<{ name: string }> };
       };
       expect(Object.hasOwn(health.capabilities, 'reports')).toBe(false);
-      expect(Object.hasOwn(health.capabilities, 'webhooks')).toBe(false);
       expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('reports');
-      expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('webhooks');
 
-      // Reports routes (2) and webhooks routes (7) all answer 404.
-      const absentRoutes: Array<[string, string, unknown?]> = [
-        ['GET', '/api/v1/reports'],
-        ['GET', '/api/v1/reports/state'],
-        ['GET', '/api/v1/agent-webhooks'],
-        ['POST', '/api/v1/agent-webhooks/ops', { message: 'hi' }],
-        ['POST', `/api/v1/projects/${projectId}/webhook/test`],
-        ['POST', `/api/v1/projects/${projectId}/webhooks`, { name: 'new', url: 'http://127.0.0.1:9/h' }],
-        ['PATCH', `/api/v1/projects/${projectId}/webhooks/wh-saved`, { name: 'renamed' }],
-        ['DELETE', `/api/v1/projects/${projectId}/webhooks/wh-saved`],
-        ['POST', `/api/v1/projects/${projectId}/webhooks/wh-saved/test`],
-      ];
-      for (const [method, path, body] of absentRoutes) {
-        const res = await apiRequest(app, path, {
-          method,
-          ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-        });
-        expect(res.status, `${method} ${path}`).toBe(404);
+      for (const path of ['/api/v1/reports', '/api/v1/reports/state']) {
+        expect((await apiRequest(app, path)).status, path).toBe(404);
       }
 
       // Subscribing to `reports:project:<id>` gets the hub's unknown-topic answer.
@@ -222,44 +158,8 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
       ws.close();
       await once(ws, 'close');
 
-      // New runs refuse notify:true. Without the feature, neither notify request can edit a saved run.
-      const createNotifyRes = await apiRequest(app, '/api/v1/runs', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workflow: 'quick-task', task: 'notify refused', runner: 'claude', pluginOptions: { webhooks: true } }),
-      });
-      expect(createNotifyRes.status).toBe(400);
-      expect(await createNotifyRes.json()).toEqual({ error: 'Unknown task option: webhooks' });
-
-      const existing = store.createRun({
-        title: 'already subscribed',
-        workflow: 'quick-task',
-        task: 'already subscribed',
-        steps: [],
-      });
-      store.updateRun(existing.id, { pluginOptions: { webhooks: true } });
-      const enableNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ notify: true }),
-      });
-      expect(enableNotifyRes.status).toBe(404);
-      expect(store.getRun(existing.id)?.pluginOptions?.webhooks).toBe(true);
-
-      const clearNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ notify: false }),
-      });
-      expect(clearNotifyRes.status).toBe(404);
-      expect(store.getRun(existing.id)?.pluginOptions?.webhooks).toBe(true);
-
-      // Saved webhooks stay intact in the registry.
-      const persisted = (await loadWorkspaceConfig(home.workspaceConfig)).projects.find((p) => p.id === projectId);
-      expect(persisted?.webhooks).toEqual([expect.objectContaining({ id: 'wh-saved' })]);
-
-      // A task runs with no webhook launch prompt, publishes an artifact, and completes; the artifact lists and opens.
-      const record = manager.startRun(WORKFLOW, { task: 'publish artifact without reports or webhooks', runner: 'claude', worktree: false });
+      // A task publishes an artifact and completes; the artifact lists and opens.
+      const record = manager.startRun(WORKFLOW, { task: 'publish artifact without reports', runner: 'claude', worktree: false });
       // bound: fake runner resolves after publishing the artifact; wait for run settlement.
       await vi.waitFor(() => {
         const current = store.getRun(record.id);
@@ -270,8 +170,6 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
 
       const prompt = specs[0]?.systemPrompt ?? '';
       expect(prompt).toContain('## Task artifacts');
-      expect(prompt).not.toContain('## Project webhooks');
-      expect(prompt).not.toContain('webhook send');
 
       const listRes = await apiRequest(app, `/api/v1/runs/${record.id}/artifacts`);
       expect(listRes.status).toBe(200);
@@ -299,6 +197,110 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
       }
       manager.dispose();
       store.persistence.flush();
+    }
+  });
+
+  it('knows no Webhooks in a fresh install, and only keeps the webhooks that a user saved', async () => {
+    const { bootRuntime } = await import('../boot.ts');
+    await bootRuntime({ pluginsDir: emptyHost });
+    const { Home } = await import('../home/home.ts');
+    const home = Home.sandbox(homeDir);
+
+    const { pluginLoadReport } = await import('../plugin/loader.ts');
+    const { formatPluginReport } = await import('../plugin/cli.ts');
+    const { registeredLiveTopics } = await import('../core/live-topic-registry.ts');
+    const report = pluginLoadReport();
+    expect(report.failed).toEqual([]);
+    expect(report.loaded.map((plugin) => plugin.name)).toContain('reports');
+    expect(formatPluginReport(report)).not.toContain('webhook');
+    expect(registeredLiveTopics().map((topic) => topic.id)).not.toContain('webhooks');
+
+    const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
+    const log = vi.fn();
+    const error = vi.fn();
+    const processStub = { argv: ['/bin/node', '/bin/hsq', 'webhook', 'list'], env: {}, cwd: () => repoRoot, exitCode: undefined as number | undefined };
+    await main({
+      ...defaultCliDeps,
+      process: processStub as unknown as NodeJS.Process,
+      console: { log, error, warn: vi.fn() } as unknown as Console,
+      resolveCliHome: () => home,
+      prepareOperatorHome: () => home,
+      getRepoInfo: vi.fn().mockResolvedValue(null),
+      readOwnVersion: () => '0.0.0-test',
+      serveCommand: vi.fn(),
+      serverCommand: vi.fn(),
+      runCommand: vi.fn(),
+      initCommand: vi.fn(),
+    });
+    expect(processStub.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('unknown command: webhook'));
+    expect(log).toHaveBeenCalledWith(expect.not.stringContaining('hsq webhook'));
+
+    const { clearProjectProbeCache, registerProject } = await import('../workspace/projects.ts');
+    const { mergeWriteWorkspaceConfig } = await import('../workspace/config.ts');
+    const { resolveLaunchParts } = await import('../core/launch-registry.ts');
+    const { RunStore } = await import('../runs/store.ts');
+    const { createApp } = await import('../server/server.ts');
+    const { apiRequest } = await import('../server/loopback-request.testkit.ts');
+    clearProjectProbeCache();
+    const projectId = (await registerProject(repoRoot, undefined, home)).id;
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    try {
+      const app = createApp({ home, repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', bootProjectId: projectId });
+      const send = async (method: string, path: string, body?: unknown) => {
+        const res = await apiRequest(app, `/api/v1${path}`, body === undefined ? { method }
+          : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        return { status: res.status, text: await res.text() };
+      };
+      const health = await send('GET', '/health');
+      expect(health.status).toBe(200);
+      expect(health.text).not.toMatch(/webhook/i);
+
+      // As an older Squawk saved them: the list, and the single key before it.
+      const webhooks = [{ id: 'ops', name: 'Private name', url: 'http://127.0.0.1:9/hook', token: 'saved-token', tasks: true, agent: true, description: 'Send ops updates' }];
+      const webhook = { url: 'http://127.0.0.1:9/single', token: 'saved-token' };
+      await mergeWriteWorkspaceConfig((config) => {
+        Object.assign(config.projects.find((project) => project.id === projectId)!, { webhooks, webhook });
+      }, home);
+      const file = () => readFileSync(home.workspaceConfig, 'utf8');
+      const saved = file();
+
+      const { prompts } = await resolveLaunchParts({ runId: 'fresh', dataDir: join(repoRoot, '.ai/squawk'), repoRoot, home, cockpit: { origin: 'http://127.0.0.1:4321', projectId }, env: {} });
+      expect(prompts.join('\n')).toContain('## Task artifacts');
+      expect(prompts.join('\n')).not.toMatch(/webhook|Private name/i);
+
+      const run = store.createRun({ title: 'subscribed', workflow: 'quick-task', task: 'subscribed', steps: [] });
+      store.updateRun(run.id, { pluginOptions: { webhooks: true } });
+      for (const [method, path, body] of [
+        ['GET', '/agent-webhooks'],
+        ['POST', '/agent-webhooks/ops', { message: 'hi' }],
+        ['POST', `/projects/${projectId}/webhook/test`],
+        ['POST', `/projects/${projectId}/webhooks`, { name: 'new', url: 'http://127.0.0.1:9/h' }],
+        ['PATCH', `/projects/${projectId}/webhooks/ops`, { name: 'renamed' }],
+        ['DELETE', `/projects/${projectId}/webhooks/ops`],
+        ['POST', `/projects/${projectId}/webhooks/ops/test`],
+        ['POST', `/runs/${run.id}/notify`, { notify: true }],
+        ['POST', `/runs/${run.id}/notify`, { notify: false }],
+      ] as const) {
+        expect((await send(method, path, body)).status, `${method} ${path}`).toBe(404);
+      }
+      expect(await send('POST', '/runs', { workflow: 'quick-task', task: 'notify refused', runner: 'claude', pluginOptions: { webhooks: true } }))
+        .toEqual({ status: 400, text: JSON.stringify({ error: 'Unknown task option: webhooks' }) });
+      expect(store.getRun(run.id)?.pluginOptions).toEqual({ webhooks: true });
+      for (const path of ['/projects', '/health', '/workspace/config', '/workspace/runs-index', '/workspace/activity']) {
+        const answer = await send('GET', path);
+        expect(answer.status, path).toBe(200);
+        expect(answer.text, path).not.toMatch(/Private name|saved-token|127\.0\.0\.1:9/);
+      }
+      expect(file()).toBe(saved);
+
+      // An edit of the project writes the file and keeps both keys as they were.
+      expect((await send('PATCH', `/projects/${projectId}`, { tags: ['ops'] })).status).toBe(200);
+      expect(file()).not.toBe(saved);
+      const entry = (JSON.parse(file()) as { projects: Array<Record<string, unknown>> }).projects.find((project) => project.id === projectId);
+      expect(JSON.stringify([entry?.webhooks, entry?.webhook])).toBe(JSON.stringify([webhooks, webhook]));
+    } finally {
+      store.close();
     }
   });
 });

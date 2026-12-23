@@ -86,7 +86,7 @@ export const makeHealthResponse = (bootProject: string | null, preview = false):
   repoRoot: bootProject ? `/work/${bootProject}` : null,
   repo: bootProject ? { root: `/work/${bootProject}`, branch: 'main' } : null,
   checks: [], defaultRunner: 'claude', forge: null,
-  capabilities: { localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false, automations: false, activity: true, reports: true, webhooks: true, preview, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true },
+  capabilities: { localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false, automations: false, activity: true, reports: true, preview, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true },
 })
 
 export const jsonResponse = (body: unknown, status = 200): Response =>

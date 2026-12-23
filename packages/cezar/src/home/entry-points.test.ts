@@ -6,7 +6,6 @@ import '../features/pull-requests/boot.testkit.ts';
 import '../features/hosts/cli-command.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
 import '../features/mcp/cli-command.testkit.ts';
-import '../features/webhooks/boot.testkit.ts';
 import '../features/workers/boot.testkit.ts';
 import '../cli-boot.testkit.ts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -22,7 +21,7 @@ vi.mock('../workspace/config.ts', () => ({
 }));
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllEnvs(); });
 
-it.each(['artifact', 'job', 'message', 'worker', 'task', 'automation', 'webhook', 'discover'])(
+it.each(['artifact', 'job', 'message', 'worker', 'task', 'automation', 'discover'])(
   'does not resolve or pass Home to the task command %s', async command => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});

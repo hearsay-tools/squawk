@@ -21,7 +21,7 @@ This epic adds:
 - **Project-scoped plugins (`.ai/squawk/plugins/` inside a repository).** Excluded with reasons in [Decision 5](#5-project-scoped-plugins-remote-hosts-and-hosted-mode).
 - **Cockpit UI or HTTP routes that install, update, trust, or remove plugins.** Excluded on both local and hosted cockpits (`HSQ_REMOTE=1`), even when `hsq remote-settings enable` is active ([Decision 5](#5-project-scoped-plugins-remote-hosts-and-hosted-mode)).
 - **Source-only git builds on install (`npm run build` inside an untrusted git clone).** Deferred; git installs accept prebuilt trees (plain JS or committed `dist/` on a branch or release tag) so zero untrusted scripts run before trust.
-- **Unbundling Reports or any other zero-config built-in feature.** All 6 runners and 12 built-in features stay bundled in `@hearsay-tools/squawk` by default (`VISION.md` Principle 1, ADR 0065 rule 2).
+- **Unbundling Reports or any other built-in feature.** [ADR 0088](../../docs/adr/0088-unbundle-webhooks.md) decides about Webhooks later.
 - **A plugin registry, marketplace, or automatic background plugin updates.**
 - **Stabilizing feature-owned `/plugin/contract/*` schemas or the five runner-kit subpaths**, or moving GitHub, Preview, Activity, and Workers out of `packages/web/src` (later step-6 work; Four Stations Shell hearsay-tools/squawk#5567 owns `packages/web/src` shell, GitHub, and thread files).
 
@@ -324,7 +324,7 @@ Slices with **disjoint file sets** (zero shared files between parallel slices, a
 | --- | --- | --- |
 | Default Squawk install (no installed plugins) | `hsq serve` / `hsq plugins` | Starts with zero new prompts, files, or network calls; bundled Reports loads from `dist/features/reports/` as `source: 'bundled'` |
 | Source checkout (`npm run dev` / `tsx src/index.ts`) | Default `bootRuntime()` → `loadBundledFeatures(undefined)` | `loadBundledFeatures` forwards `undefined` to `bundledFeatureFolders()`, which scans `src/features/` and `<repo>/plugins/`, loading `plugins/reports/src/index.ts` as `source: 'bundled'` |
-| Source checkout with explicit `bundledFeaturesDir: empty` | Absent-feature tests (`absent-reports-webhooks-features.test.ts`) | `loadBundledFeatures(empty)` forwards the explicit `empty` path; `bundledFeatureFolders(empty)` scans only `empty` and loads zero bundled features |
+| Source checkout with explicit `bundledFeaturesDir: empty` | Absent-feature tests (`absent-reports-and-webhooks.test.ts`) | `loadBundledFeatures(empty)` forwards the explicit `empty` path; `bundledFeatureFolders(empty)` scans only `empty` and loads zero bundled features |
 | Standalone `plugins/reports/` unit tests | `vitest` run outside repo against installed `@hearsay-tools/squawk` tarball | Server tests pass via `@hearsay-tools/squawk/plugin/test`; screen tests pass via `@hearsay-tools/squawk/cockpit-kit` + `/cockpit-kit/test` sharing one runtime chunk; zero private repo imports |
 | Host without bundled Reports installs `plugins/reports/` | `hsq plugins install <pkg> --name reports --yes` + restart | `hsq plugins --json` lists `reports` with `source: 'installed'` and version; Reports nav, screen, task tab, and live updates match bundled behavior |
 | Host removes installed Reports package | `hsq plugins remove reports` + restart | Cockpit shows no Reports nav item, `/reports` renders Not found, `/api/v1/p/:id/reports` returns 404, and published report files under `.ai/squawk/runs/<id>-artifacts/` stay intact on disk |

@@ -30,7 +30,7 @@ imports. Paths below are under `packages/cezar/` unless noted.
   `contribute(context: LaunchPartContext)` returning `{ env?, prompt? }` or `undefined`. Core knows
   no feature names.
 - Built-in parts register with orders `1` (`core:session-credential`), `5`
-  (`delegation:instructions`), `10` (`automations`), `20` (`webhooks`), `30` (`artifacts`), and
+  (`delegation:instructions`), `10` (`automations`), `30` (`artifacts`), and
   `40` (`jobs`), preserving the default install's system prompt byte-for-byte.
 - `resolveLaunchParts` runs parts sequentially in resolved order, folding returned `env` entries
   into a frozen snapshot passed to later parts. If any part throws or rejects, it catches the

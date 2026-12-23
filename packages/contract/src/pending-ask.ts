@@ -1,6 +1,6 @@
 /**
  * The pending ask, built once from a run's `ask.requested` events (hearsay-tools/cezarion#1808).
- * Worker routing, `cez task status`, the task webhook and the cockpit card all read the ask from
+ * Worker routing, `cez task status`, plugins and the cockpit card all read the ask from
  * here: a field the ask gains is named in this file and reaches every one of them. Code outside
  * this file and `ask.ts` does not read the payload of an `ask.requested` event
  * (`cez/ask-requested-read-outside-projection`).
@@ -98,7 +98,7 @@ interface QuestionCardAskFields {
 
 /**
  * The ask of the oldest open blocking `question` card, or undefined. `squawk_ask` questions live
- * only in their cards (hearsay-tools/squawk#5226), so `cez task status` and the task webhook read
+ * only in their cards (hearsay-tools/squawk#5226), so `cez task status` and plugins read
  * them here before the transcript's pending ask, which now holds only a native runner's ask.
  */
 export function openQuestionCardAsk(run: { cards?: readonly QuestionCardAskFields[] | undefined }): AskContent | undefined {
@@ -138,7 +138,7 @@ export function pinnedAskOf(run: { cards?: readonly QuestionCardAskFields[] | un
   return { seq, requestId, questions: card!.payload.questions, ...(card!.context === undefined ? {} : { context: card!.context }) };
 }
 
-/** What `cez task status` and the task webhook print: the questions as `question`, the context as `questionContext`. */
+/** What `cez task status` and the task projection for plugins hold: the questions as `question`, the context as `questionContext`. */
 export function askStatusFields(ask: AskContent | undefined): { question?: unknown; questionContext?: unknown } {
   return ask ? { question: ask.questions, questionContext: ask.context } : {};
 }

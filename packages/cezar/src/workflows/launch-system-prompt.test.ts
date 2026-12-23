@@ -2,7 +2,6 @@ import '../features/workers/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
 import '../features/automations/launch-part.testkit.ts';
 import '../features/jobs/jobs.testkit.ts';
-import '../features/webhooks/launch-part.testkit.ts';
 import '../built-in-launch-parts.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { fakeRunnerFactory } from '../core/fake-runner-factory.testkit.ts';
@@ -21,9 +20,6 @@ import { automationCliCommand, automationsPrompt } from '../features/automations
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import { sessionInstructions } from '../session-instructions.ts';
 import { RunStore } from '../runs/store.ts';
-import { agentWebhooksPrompt } from '../features/webhooks/prompt.ts';
-import { agentWebhooks, readWebhooks } from '../features/webhooks/saved.ts';
-import { squawkCommand } from '../home/squawk-command.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from './run.ts';
@@ -35,6 +31,11 @@ import { launchRunSnapshot } from './run/launch-context.ts';
 import type { WorkflowDef } from './types.ts';
 
 const run = promisify(execFile);
+/** A plugin's part with an order between two built-in ones. Hoisted: the testkits above seal the registry. */
+await vi.hoisted(async () => {
+  const { registerLaunchPart } = await import('../core/launch-registry.ts');
+  registerLaunchPart({ id: 'pager', order: 15, contribute: ({ cockpit, home }) => ({ prompt: `Pager of ${cockpit?.projectId} in ${home.root}` }) });
+});
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /** Every spec the runner seam receives, and how the stub runner treats a resumed system prompt. */
@@ -73,8 +74,8 @@ const WORKFLOW: WorkflowDef = { name: 'pinned', source: 'built-in', steps: [{ id
 
 /**
  * hearsay-tools/cezarion#1632: the whole system prompt, byte for byte, at both launch sites, with
- * every system part present: the run's extra prompt, the delegation instructions,
- * automations, project webhooks, the artifact contract and the session instructions, in that order.
+ * every system part present: the run's extra prompt, automations, a plugin's part, the delegation
+ * instructions, the artifact contract and the session instructions, in that order.
  * The expected text joins the parts directly, so it does not depend on how the sites compose them.
  */
 describe('launch system prompt at both sites (#1632)', () => {
@@ -100,12 +101,6 @@ describe('launch system prompt at both sites (#1632)', () => {
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
-    await mergeWriteWorkspaceConfig((config) => {
-      Object.assign(config.projects.find((project) => project.id === projectId)!, { webhooks: [{
-        id: 'friction', name: 'Friction reports', description: 'Friction you hit with tools.', agent: true,
-        url: 'https://friction.example/hook', token: 'never-in-a-prompt', tasks: false,
-      }] });
-    }, testHome());
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: SKILL.name, name: SKILL.name, description: SKILL.description, scope: 'repo',
@@ -170,12 +165,10 @@ describe('launch system prompt at both sites (#1632)', () => {
   }
 
   /** The system parts, as the spec's own environment and tools make them. */
-  async function tail(spec: AgentRunSpec, runId: string): Promise<string[]> {
-    const saved = await readWebhooks({ id: projectId, root: repoRoot, home: testHome() });
-    const webhooks = agentWebhooksPrompt(`${squawkCommand()} webhook`, agentWebhooks(saved!.webhooks));
+  function tail(spec: AgentRunSpec, runId: string): string[] {
     const snap = launchRunSnapshot(store, runId)!;
     return [
-      EXTRA, automationsPrompt(automationCliCommand()), workersInstructions(snap, 'claude', true), webhooks!, conversationsInstructions(snap, 'claude', true),
+      EXTRA, automationsPrompt(automationCliCommand()), `Pager of ${projectId} in ${testHome().root}`, workersInstructions(snap, 'claude', true), conversationsInstructions(snap, 'claude', true),
       artifactInstructions(spec.env?.HSQ_ARTIFACTS_DIR), jobInstructions(), sessionInstructions({ taskDir: true, nativeSubagents: true }),
     ];
   }
@@ -190,9 +183,9 @@ describe('launch system prompt at both sites (#1632)', () => {
     expect(continued.env?.HSQ_DELEGATION_TOKEN).toBe('session-token-2');
     expect(opening.restrictCrossSessionMessaging).toBe(true);
     expect(continued.restrictCrossSessionMessaging).toBe(true);
-    for (const part of await tail(opening, runId)) expect(part.trim()).not.toBe('');
-    expect(opening.systemPrompt).toBe((await tail(opening, runId)).join(DIVIDER));
-    expect(continued.systemPrompt).toBe((await tail(continued, runId)).join(DIVIDER));
+    for (const part of tail(opening, runId)) expect(part.trim()).not.toBe('');
+    expect(opening.systemPrompt).toBe(tail(opening, runId).join(DIVIDER));
+    expect(continued.systemPrompt).toBe(tail(continued, runId).join(DIVIDER));
     expect(opening.skill).toMatchObject({ id: SKILL.name, args: 'do it' });
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
@@ -205,7 +198,7 @@ describe('launch system prompt at both sites (#1632)', () => {
   it('an in-thread Continue carries the native trigger and context only as a fresh-session fallback', async () => {
     launched.resume = 'in-thread';
     const [runId, , continued] = await startAndContinue();
-    expect(continued.systemPrompt).toBe((await tail(continued, runId)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe(tail(continued, runId).join(DIVIDER));
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
