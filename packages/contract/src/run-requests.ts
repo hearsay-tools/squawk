@@ -90,17 +90,6 @@ export const pinRunInputSchema = z.object({ pinned: z.boolean().optional() });
 export type PinRunInput = z.infer<typeof pinRunInputSchema>;
 
 /**
- * `POST /runs/:id/notify` (#589) — turn the task webhook on or off for one run, in any state.
- * `message` is the hand-off note: it goes to the webhook only (never into the agent session)
- * and is recorded as a `handoff` thread event. Bounded like a session message.
- */
-export const notifyRunInputSchema = z.object({
-  notify: z.boolean(),
-  message: z.string().trim().max(100_000).optional().transform((text) => (text ? text : undefined)),
-});
-export type NotifyRunInput = z.input<typeof notifyRunInputSchema>;
-
-/**
  * `POST /runs/:id/messages` — text and/or pasted attachments for a live session. Both keys have
  * server-side defaults, so an omitted `text` is `''` and an omitted `images` is `[]`; the refine
  * is what rejects a message that is empty in both.

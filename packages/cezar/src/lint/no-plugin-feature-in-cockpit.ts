@@ -23,7 +23,7 @@ const TEST_OR_TESTKIT = /\.(?:test|spec|testkit)\.[cm]?[jt]sx?$/;
 const BLOCKED_PACKAGE_IMPORT = new RegExp(
   '^(?:'
   + '@open-mercato/cezar-(?:api-client/contract|contract)/(?:automation[^/]*|reports(?:-constants)?)'
-  + '|@open-mercato/cezar-api-client/(?:automations|reports|webhooks)-routes'
+  + '|@open-mercato/cezar-api-client/(?:automations|reports)-routes'
   + '|@/api/reports(?:-live)?'
   + ')(?:\\.[cm]?[jt]sx?)?$',
 );
@@ -33,7 +33,7 @@ const BLOCKED_RELATIVE_IMPORT = new RegExp(
   + 'packages/web/src/api/reports(?:-live)?'
   + '|packages/contract/src/(?:automation[^/]*|reports(?:-constants)?)'
   + '|packages/api-client/src/contract/(?:automation[^/]*|reports(?:-constants)?)'
-  + '|packages/api-client/src/(?:automations|reports|webhooks)-routes'
+  + '|packages/api-client/src/(?:automations|reports)-routes'
   + ')$',
 );
 
@@ -50,7 +50,6 @@ const CONTRACT_SUBPATH_RELATIVE = /^packages\/(?:api-client\/src\/contract|contr
 const BLOCKED_IMPORT_NAMES = new Set([
   'AutomationsAppType',
   'ReportsAppType',
-  'WebhooksAppType',
   'AutomationsRoutesSchema',
   'ReportsRoutesSchema',
   'WebhooksRoutesSchema',

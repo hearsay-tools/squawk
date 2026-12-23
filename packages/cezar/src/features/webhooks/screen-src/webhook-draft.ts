@@ -1,6 +1,6 @@
-import type { CreateProjectWebhookInput, ProjectWebhook, UpdateProjectWebhookInput } from '@hearsay-tools/squawk/plugin/contract/projects'
-import { type WebhookTrigger, DEFAULT_WEBHOOK_TRIGGERS, WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
-
+import { TASK_STATES, type TaskState } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import { DEFAULT_WEBHOOK_TRIGGERS } from '../constants.ts'
+import type { CreateWebhookInput, UpdateWebhookInput, Webhook } from '../contract.ts'
 import { sameTriggers } from './trigger-labels'
 
 /** What one webhook form holds. The token is write-only: empty keeps the stored one. */
@@ -10,7 +10,7 @@ export interface WebhookDraft {
   url: string
   token: string
   tasks: boolean
-  triggers: readonly WebhookTrigger[]
+  triggers: readonly TaskState[]
   agent: boolean
 }
 
@@ -24,7 +24,7 @@ export const EMPTY_DRAFT: WebhookDraft = {
   agent: false,
 }
 
-export function draftFrom(webhook: ProjectWebhook): WebhookDraft {
+export function draftFrom(webhook: Webhook): WebhookDraft {
   return {
     name: webhook.name,
     description: webhook.description ?? '',
@@ -36,11 +36,11 @@ export function draftFrom(webhook: ProjectWebhook): WebhookDraft {
   }
 }
 
-/** In `WEBHOOK_TRIGGERS` order, whatever order the boxes were ticked in. */
-const ordered = (triggers: readonly WebhookTrigger[]) => WEBHOOK_TRIGGERS.filter((trigger) => triggers.includes(trigger))
+/** In `TASK_STATES` order, whatever order the boxes were ticked in. */
+const ordered = (triggers: readonly TaskState[]) => TASK_STATES.filter((trigger) => triggers.includes(trigger))
 
 /** The create body. An omitted `triggers` stores the default selection. */
-export function createBody(draft: WebhookDraft): CreateProjectWebhookInput {
+export function createBody(draft: WebhookDraft): CreateWebhookInput {
   const description = draft.description.trim()
   return {
     name: draft.name.trim(),
@@ -67,8 +67,8 @@ export function hasDraftChanges(draft: WebhookDraft): boolean {
 }
 
 /** The edit body: only the keys the form changed. Empty when nothing changed. */
-export function updateBody(draft: WebhookDraft, stored: ProjectWebhook): UpdateProjectWebhookInput {
-  const body: UpdateProjectWebhookInput = {}
+export function updateBody(draft: WebhookDraft, stored: Webhook): UpdateWebhookInput {
+  const body: UpdateWebhookInput = {}
   const name = draft.name.trim()
   const description = draft.description.trim()
   const url = draft.url.trim()

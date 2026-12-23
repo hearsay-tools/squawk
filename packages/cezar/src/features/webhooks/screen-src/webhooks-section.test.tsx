@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ProjectWebhook } from '@hearsay-tools/squawk/plugin/contract/projects'
-import { WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import { TASK_STATES } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import type { Webhook } from '../contract.ts'
 import { hasUnsentInput, renderWithCockpitKit, SettingsDraftScope, trackTyping } from '@hearsay-tools/squawk/cockpit-kit/test'
 import { ProjectWebhooksField } from './webhooks-section'
 
@@ -12,7 +12,7 @@ import { ProjectWebhooksField } from './webhooks-section'
  * so the webhooks refetch after each write answers with what was written.
  */
 
-let webhooks: ProjectWebhook[] = []
+let webhooks: Webhook[] = []
 let requests: Array<{ method: string; url: string; body?: unknown }> = []
 /** When set, the next webhook write answers 409 with this error. */
 let refuse: string | null = null
@@ -20,7 +20,7 @@ let refuse: string | null = null
 let holdPatch: Promise<void> | null = null
 const entry = () => ({ id: 'demo', webhooks })
 
-const hook = (id: string, extra: Partial<ProjectWebhook> = {}): ProjectWebhook => ({
+const hook = (id: string, extra: Partial<Webhook> = {}): Webhook => ({
   id,
   name: id === 'w1' ? 'Team bot' : 'Release notes',
   url: `https://bot.example/${id}?key=secret`,
@@ -63,7 +63,7 @@ function serve() {
       }
       if (method === 'POST') {
         const { token, ...rest } = body as Record<string, unknown>
-        const created = { id: 'w9', tokenSet: Boolean(token), tasks: false, agent: false, ...rest } as ProjectWebhook
+        const created = { id: 'w9', tokenSet: Boolean(token), tasks: false, agent: false, ...rest } as Webhook
         webhooks = [...webhooks, created]
         return json({ project: entry(), webhook: created }, 201)
       }
@@ -72,7 +72,7 @@ function serve() {
         const { token, ...rest } = body as Record<string, unknown>
         webhooks = webhooks.map((webhook) =>
           webhook.id === id
-            ? ({ ...webhook, ...rest, tokenSet: token === undefined ? webhook.tokenSet : token !== '' } as ProjectWebhook)
+            ? ({ ...webhook, ...rest, tokenSet: token === undefined ? webhook.tokenSet : token !== '' } as Webhook)
             : webhook,
         )
         return json({ project: entry(), webhook: webhooks.find((webhook) => webhook.id === id) })
@@ -304,7 +304,7 @@ describe('Webhooks', () => {
     await renderSection()
     const first = open('Team bot')
     const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>('[data-slot="webhook-triggers"] input[type="checkbox"]'))
-    expect(boxes().map((box) => box.dataset.trigger)).toEqual([...WEBHOOK_TRIGGERS])
+    expect(boxes().map((box) => box.dataset.trigger)).toEqual([...TASK_STATES])
     expect(boxes().filter((box) => box.checked).map((box) => box.dataset.trigger)).toEqual(['needs-you', 'failed', 'done', 'cancelled'])
     fireEvent.click(first.getByRole('checkbox', { name: /Waiting on CI/ }))
     fireEvent.click(first.getByRole('checkbox', { name: /^Done/ }))

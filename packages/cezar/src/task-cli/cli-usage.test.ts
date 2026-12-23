@@ -175,17 +175,20 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
     });
 
-    it('describes the webhook flags and the notify operation (#589)', async () => {
-      expect(await run(['--help'])).toBe(0);
-      const all = ctx.out.at(-1)!;
-      expect(all).toContain(("cez task notify <id>").replace("cez", productIdentity().command));
-      expect(all).toContain('--notify');
-      expect(all).toContain('--no-notify');
-      expect(all).toContain('--off');
+    it('describes the plugin options of start', async () => {
       expect(await run(['start', '--help'])).toBe(0);
-      expect(ctx.out.at(-1)).toMatch(/--notify .*webhook/);
-      expect(ctx.out.at(-1)).toMatch(/--no-notify .*webhook/);
-      expect(ctx.out.at(-1)).toContain('notify:');
+      expect(ctx.out.at(-1)).toMatch(/--option <id> .*Repeatable/);
+    });
+
+    it.each([
+      ['the notify operation', ['notify', 'x']],
+      ['start --notify', ['start', 'x', '--notify']],
+      ['start --no-notify', ['start', 'x', '--no-notify']],
+      ['send --notify', ['send', 'x', 'more', '--notify']],
+    ])('refuses %s as unknown, before discovery', async (_name, argv) => {
+      expect(await run(argv)).toBe(64);
+      expect(last()).toMatchObject({ code: 'invalid_input' });
+      expect(ctx.discoveries).toBe(0);
     });
 
     it.each([[['start', '--bogus', 'x']]])(

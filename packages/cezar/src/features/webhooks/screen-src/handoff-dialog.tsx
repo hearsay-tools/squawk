@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import {
   Button, InfoIcon, SendIcon, Textarea, pluginApiRequest, toast, useInvalidateCockpitQueries, type PluginComponentProps,
 } from '@hearsay-tools/squawk/cockpit-kit'
+import { HANDOFF_MESSAGE_MAX_LENGTH } from '../constants.ts'
 
 /** Each opening mounts a fresh form. The task page owns the title, dismissal and focus. */
 export function HandoffDialog({ runId, payload, refreshing, onClose }: PluginComponentProps) {
@@ -43,7 +44,7 @@ export function HandoffDialog({ runId, payload, refreshing, onClose }: PluginCom
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={noteId} className="text-[13px] font-medium">Note</label>
-        <Textarea id={noteId} data-slot="handoff-note" aria-describedby={hintId} rows={4} maxLength={100_000}
+        <Textarea id={noteId} data-slot="handoff-note" aria-describedby={hintId} rows={4} maxLength={HANDOFF_MESSAGE_MAX_LENGTH}
           className="min-h-24" placeholder="e.g. Take over from here, ping me when the PR is green"
           value={note} onChange={event => setNote(event.target.value)} />
         <p id={hintId} className="flex items-center gap-1.5 text-[12px] text-muted-foreground">

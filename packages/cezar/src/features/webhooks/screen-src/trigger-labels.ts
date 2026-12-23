@@ -1,7 +1,7 @@
-import type { WebhookTrigger } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import type { TaskState } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
 
-/** The cockpit's name for each state and when a run is in it, in `WEBHOOK_TRIGGERS` order. */
-export const TRIGGER_LABELS: Record<WebhookTrigger, { label: string; hint: string }> = {
+/** The cockpit's name for each state and when a run is in it, in `TASK_STATES` order. */
+export const TRIGGER_LABELS: Record<TaskState, { label: string; hint: string }> = {
   'needs-you': { label: 'Needs you', hint: 'Asks a question, asks for permission, or waits for review' },
   failed: { label: 'Failed', hint: 'Failed, with no scheduled resume' },
   done: { label: 'Done', hint: 'Finished' },
@@ -13,5 +13,5 @@ export const TRIGGER_LABELS: Record<WebhookTrigger, { label: string; hint: strin
   'waiting-other': { label: 'Any other wait', hint: 'Waits on anything else, including wait types added later' },
 }
 
-export const sameTriggers = (a: readonly WebhookTrigger[], b: readonly WebhookTrigger[]) =>
+export const sameTriggers = (a: readonly TaskState[], b: readonly TaskState[]) =>
   a.length === b.length && a.every((trigger) => b.includes(trigger))

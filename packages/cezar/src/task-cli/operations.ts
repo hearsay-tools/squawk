@@ -84,7 +84,7 @@ export interface TransportOptions {
 
 /**
  * List registered projects from `GET /api/v1/projects`, stripping host-only paths (`root`,
- * `projectsDir`), `bootProject`, and `webhooks`.
+ * `projectsDir`) and `bootProject`.
  */
 export async function listProjects(origin: string, options: TransportOptions = {}): Promise<{ projects: ProjectSummary[] }> {
   const result = await fetchJson(`${origin}/api/v1/projects`, {
@@ -160,8 +160,7 @@ export async function listRuns(cockpit: Cockpit, signal?: AbortSignal): Promise<
 
 /**
  * Workers are steer targets of their parent, not tasks ops follows (#635): the list leaves them
- * out, and subscribing one to the webhook is refused with the parent to subscribe instead. Every
- * other id-addressed operation still reaches a worker.
+ * out. Every id-addressed operation of `hsq task` still reaches a worker.
  */
 export function workerParent(run: Pick<ApiRun, 'delegation'> | Pick<RunSummary, 'delegation'>): string | undefined {
   return run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined;
@@ -229,7 +228,8 @@ export interface StartTaskInput {
   allowMessaging?: boolean | undefined;
   archiveWhenDone?: boolean | undefined;
   autoMergePr?: boolean | undefined;
-  notify?: boolean | undefined;
+  /** The ids of new-task options to turn on. */
+  options?: readonly string[] | undefined;
   signal?: AbortSignal | undefined;
 }
 
@@ -240,7 +240,8 @@ export interface StartTaskResult {
   status: RunRecord['status'];
   created: boolean;
   requestId: string;
-  notify: boolean;
+  /** The new-task options that are on. */
+  options: string[];
   warning: string | undefined;
   branch: string | undefined;
 }
@@ -263,14 +264,13 @@ function buildStartRunBody(input: StartTaskInput, requestId: string): Record<str
     ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
     ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
     ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
-    ...(input.notify ? { pluginOptions: { webhooks: true } } : {}),
+    ...(input.options?.length ? { pluginOptions: Object.fromEntries(input.options.map((id) => [id, true])) } : {}),
     clientRequestId: requestId,
   };
 }
 
-/** Whether the task webhook receives this task's status changes. */
-export function webhooksOn(run: Pick<RunRecord, 'pluginOptions'>): boolean {
-  return run.pluginOptions?.webhooks === true;
+function optionsOn(run: Pick<RunRecord, 'pluginOptions'>): string[] {
+  return Object.entries(run.pluginOptions ?? {}).flatMap(([id, on]) => (on ? [id] : []));
 }
 
 export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promise<StartTaskResult> {
@@ -294,21 +294,10 @@ export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promis
     status: run.data.status,
     created: result.status === 201,
     requestId,
-    notify: webhooksOn(run.data),
+    options: optionsOn(run.data),
     warning,
     branch: run.data.branch,
   };
-}
-
-export async function setTaskNotify(cockpit: Cockpit, id: string, notify: boolean, message: string | undefined, signal?: AbortSignal): Promise<RunRecord> {
-  id = await resolveTaskId(cockpit, id, 'inspect', signal);
-  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/notify`, {
-    signal,
-    body: { notify, message },
-  });
-  if (result.status !== 200) refuse(result);
-  const run = runRecordSchema.safeParse(result.data);
-  return run.success ? run.data : invalidResponse('notify');
 }
 
 export interface SendTaskMessageInput {

@@ -256,7 +256,7 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
 
       // Saved webhooks stay intact in the registry.
       const persisted = (await loadWorkspaceConfig(home.workspaceConfig)).projects.find((p) => p.id === projectId);
-      expect(persisted?.webhooks?.map((w) => w.id)).toEqual(['wh-saved']);
+      expect(persisted?.webhooks).toEqual([expect.objectContaining({ id: 'wh-saved' })]);
 
       // A task runs with no webhook launch prompt, publishes an artifact, and completes; the artifact lists and opens.
       const record = manager.startRun(WORKFLOW, { task: 'publish artifact without reports or webhooks', runner: 'claude', worktree: false });

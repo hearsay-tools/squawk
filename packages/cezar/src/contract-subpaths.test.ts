@@ -79,11 +79,11 @@ const MOVED: Record<string, string[]> = {
   'reports-constants': ['REPORTS_QUERY_MAX', 'findReportById'],
   'zoned-time': ['zonedParts'],
   attachments: ['FILE_ATTACHMENT_MEDIA_TYPES', 'isImageMediaType', 'isAttachmentMediaType', 'attachmentExtension', 'isImageAttachmentName'],
-  'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'TASK_STATES', 'WEBHOOK_TRIGGERS', 'DEFAULT_WEBHOOK_TRIGGERS'],
+  'attention-constants': ['ATTENTION_RANK', 'ATTENTION_BUCKETS', 'ATTENTION_RUNGS', 'TASK_STATES'],
   'run-labels': ['runWorkflowLabel'],
   'run-limits': ['ARCHIVED_RUNS_PAGE_DEFAULT', 'ARCHIVED_RUNS_PAGE_MAX'],
   'live-limits': ['LIVE_RUN_LIMIT', 'LIVE_EVENT_LIMIT', 'LIVE_BYTE_LIMIT'],
-  'project-limits': ['PROJECT_TAG_MAX_LENGTH', 'PROJECT_TAGS_MAX', 'PROJECT_WEBHOOK_URL_MAX_LENGTH', 'PROJECT_WEBHOOK_TOKEN_MAX_LENGTH', 'PROJECT_NAME_PATTERN'],
+  'project-limits': ['PROJECT_TAG_MAX_LENGTH', 'PROJECT_TAGS_MAX', 'PROJECT_NAME_PATTERN'],
 };
 
 describe('pure helpers in their own modules', () => {
@@ -129,8 +129,11 @@ describe('pure helpers in their own modules', () => {
     ]);
   });
 
+  it('contract/projects loads no attention module', () => {
+    expect(probe('@open-mercato/cezar-contract/projects').loaded.filter(file => file.includes('attention'))).toEqual([]);
+  });
+
   it.each([
-    '@open-mercato/cezar-contract/projects',
     '@open-mercato/cezar-contract/waits',
     '@open-mercato/cezar-contract/task-wait',
     '@open-mercato/cezar-contract/activity',

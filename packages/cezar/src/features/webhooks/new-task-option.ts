@@ -1,5 +1,5 @@
 import type { CockpitNewTaskOptionDefinition } from '@hearsay-tools/squawk/plugin';
-import { destinations, NO_WEBHOOK_ERROR } from './routes.ts';
+import { destinations, NO_WEBHOOK_ERROR } from './saved.ts';
 
 export function destination(url: string) {
   try {

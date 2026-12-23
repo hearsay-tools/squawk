@@ -46,7 +46,6 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   automaticWakes: contractRunRecordSchema.shape.automaticWakes.catch(undefined),
   waitDeliveryFailures: contractRunRecordSchema.shape.waitDeliveryFailures.catch(undefined),
   runner: storedRunnerSchema.optional(),
-  webhook: contractRunRecordSchema.shape.webhook.catch(undefined),
   destroyRetry: contractRunRecordSchema.shape.destroyRetry.catch(undefined),
   result: contractRunRecordSchema.shape.result.catch(undefined),
   executionRevision: contractRunRecordSchema.shape.executionRevision.catch(undefined),

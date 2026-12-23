@@ -1,20 +1,14 @@
+import { randomUUID } from 'node:crypto';
+import { productEnv, type RunLifecycleEvents, type ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
+import { openTaskQuestion, taskStatus } from '@hearsay-tools/squawk/plugin/feature';
+import type { TaskState } from '@hearsay-tools/squawk/plugin/contract/attention-constants';
+import { DEFAULT_WEBHOOK_TRIGGERS } from './constants.ts';
 import { notifies } from './new-task-option.ts';
 import { deliveryNote, handoffEvidence } from './transcript.ts';
-import { projectPaths } from '../../project-paths.ts';
-import { productEnv } from '../../core/product-env.ts';
-import type { Home } from '../../home/home.ts';
-import { randomUUID } from 'node:crypto';
-import type { ApiRun, RunStatus, WebhookTrigger } from '@hearsay-tools/squawk/plugin/contract';
-import { DEFAULT_WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention';
-import { openQuestionCardAsk, pendingAskOf, type PendingAsk } from '@hearsay-tools/squawk/plugin/contract/pending-ask';
-import { asksQuestion } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
-import { projectStatus } from '../../task-cli/projections.ts';
-import { registryEntry } from '../../workspace/registry-entry.ts';
-import { taskWebhooks } from '../../workspace/webhooks.ts';
-import { deriveRunContextEvents } from '../../runs/event-history.ts';
-import type { RunLifecycleEvents, RunLifecycleSource } from '../../runs/lifecycle.ts';
-import type { RunAccess, RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
-import type { RunRecord } from '../../runs/store.ts';
+
+type Store = ServerProjectHandle['store'];
+type RunRecord = RunLifecycleEvents['run.created']['run'];
+type RunStatus = RunRecord['status'];
 
 /**
  * Opted-in task webhooks from selected derived-state entries. One lifecycle subscriber queues
@@ -35,7 +29,7 @@ export interface TaskWebhookTarget extends WebhookEndpoint {
   id: string;
   name: string;
   /** Absent = `DEFAULT_WEBHOOK_TRIGGERS`; `[]` = only `task.subscribed` and `task.test`. */
-  triggers?: readonly WebhookTrigger[] | undefined;
+  triggers?: readonly TaskState[] | undefined;
 }
 
 export interface TaskWebhookPayload {
@@ -48,7 +42,7 @@ export interface TaskWebhookPayload {
   status: RunStatus;
   previousStatus: RunStatus | null;
   /** The state this delivery reports the run entering; `null` on `task.subscribed`. */
-  state: WebhookTrigger | null;
+  state: TaskState | null;
   occurredAt: string;
   message?: string;
   /** Which project webhook this delivery went to (hearsay-tools/cezarion#1576). */
@@ -61,9 +55,6 @@ export interface DeliveryResult {
   status?: number;
   error?: string;
 }
-
-/** The run store methods a task webhook and `sendAgentReport` call. */
-export type TaskWebhookStore = RunLookup & { readonly claims: Pick<RunAccess, 'sourceDataDir' | 'runOwnership'> } & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Pick<RunWrites, 'updateRun'>;
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
 export const WEBHOOK_ATTEMPTS = 3;
@@ -79,8 +70,6 @@ export interface TaskWebhookOptions {
   /** Resolves once the origin is known. Recovery runs before the server listens, and its
    *  transitions queue behind this rather than going out with a path-only link. */
   ready?: () => Promise<void>;
-  /** Where the run's NDJSON lives, for the pending question. */
-  dataDir: string;
   /** `HSQ_DRY_RUN=1` by default: log the payload as a run event, send nothing. */
   dryRun?: boolean;
   fetch?: typeof fetch | undefined;
@@ -146,9 +135,14 @@ interface Pending {
   run: RunRecord;
   previousStatus: RunStatus | null;
   /** Set on `task.status` and `task.question`: what `deliver()` filters on. */
-  state?: WebhookTrigger;
+  state?: TaskState;
   occurredAt: string;
   message?: string | undefined;
+}
+
+interface Queued extends Pending {
+  /** What the task waits on when the change was queued. */
+  question: ReturnType<typeof openTaskQuestion>;
 }
 
 const sleepFor = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -182,12 +176,8 @@ export class TaskWebhook {
 
   /** The lifecycle replays nothing and a store load publishes nothing, so a webhook attached
    *  after a restart reports only the writes after it, never the runs that already exist. */
-  constructor(
-    lifecycle: RunLifecycleSource,
-    private readonly store: TaskWebhookStore,
-    private readonly options: TaskWebhookOptions,
-  ) {
-    this.unsubscribe = lifecycle.subscribe({
+  constructor(private readonly store: Store, private readonly options: TaskWebhookOptions) {
+    this.unsubscribe = store.lifecycle.subscribe({
       'run.created': ({ run }) => this.created(run),
       'run.attention-changed': (change) => this.attentionChanged(change),
       'run.event': ({ runId, event, synthetic }) => {
@@ -258,8 +248,9 @@ export class TaskWebhook {
 
   private enqueue(pending: Pending): void {
     const runId = pending.run.id;
-    // Snapshot now: the record object is live and will have moved on by the time this sends.
-    const snapshot: Pending = { ...pending, run: { ...pending.run } };
+    // Snapshot now: the task will have moved on by the time this sends.
+    const question = openTaskQuestion(this.store, runId).catch(() => undefined);
+    const snapshot: Queued = { ...pending, run: { ...pending.run }, question };
     this.chain(this.dispatches, runId, () => this.dispatch(snapshot));
   }
 
@@ -278,7 +269,7 @@ export class TaskWebhook {
   /** Resolve the webhooks as they are now, then queue one send per webhook that wants it. The
    *  per-run dispatch keeps a run's changes in order; the per-webhook queues keep one webhook's
    *  retries from holding up another. */
-  private async dispatch(pending: Pending): Promise<void> {
+  private async dispatch(pending: Queued): Promise<void> {
     await this.options.ready?.();
     const project = await this.options.resolveProject().catch(() => undefined);
     // Removed since the run opted in: nothing to send to, and nobody to tell.
@@ -298,13 +289,12 @@ export class TaskWebhook {
     return project && target && wants(target, pending) ? { projectId: project.id, target } : undefined;
   }
 
-  private async payload(pending: Pending, projectId: string, target: TaskWebhookTarget): Promise<TaskWebhookPayload> {
+  private async payload(pending: Queued, projectId: string, target: TaskWebhookTarget): Promise<TaskWebhookPayload> {
     const { run } = pending;
     const seqKey = `${run.id}\0${target.id}`;
     const seq = (this.seqs.get(seqKey) ?? 0) + 1;
     this.seqs.set(seqKey, seq);
     const url = threadUrl(this.options.origin(), projectId, run.id);
-    const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(this.store.claims.sourceDataDir(run.id), run.id) : undefined);
     return {
       event: pending.event,
       deliveryId: randomUUID(),
@@ -318,12 +308,12 @@ export class TaskWebhook {
       occurredAt: pending.occurredAt,
       ...(pending.message === undefined ? {} : { message: pending.message }),
       webhook: { id: target.id, name: target.name },
-      // The same slim projection `cez task status` prints, so a bot parses one shape.
-      task: { ...projectStatus(run as unknown as ApiRun, url, question), notify: notifies(run) },
+      // The same slim projection `hsq task status` prints, so a bot parses one shape.
+      task: { ...taskStatus(run, url, await pending.question), notify: notifies(run) },
     };
   }
 
-  private async deliver(pending: Pending, webhookId: string): Promise<void> {
+  private async deliver(pending: Queued, webhookId: string): Promise<void> {
     const current = await this.current(pending, webhookId);
     if (!current) return;
     const { projectId, target } = current;
@@ -331,11 +321,9 @@ export class TaskWebhook {
     const runId = pending.run.id;
     if (this.options.dryRun ?? productEnv('DRY_RUN') === '1') {
       this.store.eventLog.appendEvent(runId, deliveryNote({ type: 'webhook.dry-run', event: payload.event, payload: localPayload(payload, target.token) }));
-      this.recordOutcome(runId, target, { ok: true });
       return;
     }
     const { result, attempts } = await deliverWithRetries(target, payload, this.options);
-    this.recordOutcome(runId, target, result);
     if (result.ok) return;
     this.store.eventLog.appendEvent(runId, deliveryNote({
       type: 'webhook.failed',
@@ -349,46 +337,16 @@ export class TaskWebhook {
     }));
   }
 
-  /** `run.webhook`: a success clears an error only when it came from the same webhook, so one
-   *  working webhook never hides another's failure. */
-  private recordOutcome(runId: string, target: TaskWebhookTarget, result: DeliveryResult): void {
-    const previous = this.store.getRun(runId)?.webhook;
-    if (result.ok) {
-      const keepError = previous?.lastError !== undefined && previous.lastErrorWebhookId !== undefined && previous.lastErrorWebhookId !== target.id;
-      this.store.updateRun(runId, {
-        webhook: {
-          lastDeliveredAt: new Date().toISOString(),
-          ...(keepError ? { lastError: previous.lastError, lastErrorWebhookId: previous.lastErrorWebhookId } : {}),
-        },
-      });
-      return;
-    }
-    const error = `${target.name}: ${(result.error ?? 'delivery failed').slice(0, 500)}`;
-    this.store.updateRun(runId, {
-      webhook: {
-        ...(previous?.lastDeliveredAt ? { lastDeliveredAt: previous.lastDeliveredAt } : {}),
-        lastError: error,
-        lastErrorWebhookId: target.id,
-      },
-    });
-  }
 }
 
 /** A status change goes only to a webhook that selected its state; the hand-off always does. */
 function wants(target: TaskWebhookTarget, pending: Pending): boolean {
-  return pending.state === undefined || (target.triggers ?? DEFAULT_WEBHOOK_TRIGGERS).includes(pending.state);
+  const triggers: readonly TaskState[] = target.triggers ?? DEFAULT_WEBHOOK_TRIGGERS;
+  return pending.state === undefined || triggers.includes(pending.state);
 }
 
 function threadUrl(origin: string | undefined, projectId: string, runId: string): string {
   return `${origin ?? ''}/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}`;
-}
-
-async function pendingQuestion(dataDir: string, runId: string): Promise<PendingAsk | undefined> {
-  try {
-    return pendingAskOf((await deriveRunContextEvents(dataDir, runId)).contextEvents);
-  } catch {
-    return undefined;
-  }
 }
 
 /** One on-demand report from an agent (hearsay-tools/cezarion#1576): `event: "agent.report"`. */
@@ -405,7 +363,7 @@ export interface AgentReportPayload {
   /** Markdown. */
   message: string;
   data?: Record<string, unknown>;
-  /** The `cez task status` projection of the reporting task. */
+  /** The `hsq task status` projection of the reporting task. */
   task?: Record<string, unknown>;
 }
 
@@ -414,9 +372,8 @@ export interface AgentReportOptions {
   webhook: TaskWebhookTarget;
   input: { runId?: string | undefined; title?: string | undefined; message: string; data?: Record<string, unknown> | undefined };
   /** The reporting run's store, when the run is known: its thread gets a `webhook.report` line. */
-  store?: TaskWebhookStore;
+  store?: Store;
   origin?: string | undefined;
-  dataDir?: string;
   dryRun?: boolean;
   fetch?: typeof fetch | undefined;
   sleep?: (ms: number) => Promise<void>;
@@ -450,7 +407,7 @@ export async function sendAgentReport(options: AgentReportOptions): Promise<Agen
     ...(input.title === undefined ? {} : { title: input.title }),
     message: input.message,
     ...(input.data === undefined ? {} : { data: input.data }),
-    ...(run && url ? { task: projectStatus(run as unknown as ApiRun, url, undefined) as unknown as Record<string, unknown> } : {}),
+    ...(run && url ? { task: taskStatus(run, url) as unknown as Record<string, unknown> } : {}),
   };
   const dryRun = options.dryRun ?? productEnv('DRY_RUN') === '1';
   const outcome: AgentReportResult = dryRun
@@ -478,57 +435,3 @@ export async function sendAgentReport(options: AgentReportOptions): Promise<Agen
   }
   return outcome;
 }
-
-/**
- * Attach one webhook subscriber per store before recovery. Wait for setOrigin before delivering
- * so startup transitions retain a usable cockpit URL.
- */
-export class TaskWebhooks {
-  private readonly hooks = new WeakMap<TaskWebhookStore, TaskWebhook>();
-  private origin: string | undefined;
-  private markReady!: () => void;
-  private readonly ready = new Promise<void>((done) => { this.markReady = done; });
-
-  constructor(private readonly options: { fetch?: typeof fetch | undefined; origin?: string; home: Home }) {
-    if (options.origin !== undefined) this.setOrigin(options.origin);
-  }
-
-  setOrigin(origin: string): void {
-    this.origin = origin;
-    this.markReady();
-  }
-
-  /** The cockpit origin for thread links, once the server listens. */
-  currentOrigin(): string | undefined {
-    return this.origin;
-  }
-
-  /** Idempotent: a store already attached keeps its subscriber and its queue. `id` may be the
-   *  reserved `default` alias, which resolves to the registry entry holding `root`. */
-  attach(project: { id: string; root: string; store: TaskWebhookStore & { readonly lifecycle: RunLifecycleSource } }): TaskWebhook {
-    const existing = this.hooks.get(project.store);
-    if (existing) return existing;
-    const hook = new TaskWebhook(project.store.lifecycle, project.store, {
-      resolveProject: () => registryWebhooks(project.id, project.root, this.options.home),
-      origin: () => this.origin,
-      ready: () => this.ready,
-      dataDir: projectPaths(project.root).write,
-      fetch: this.options.fetch,
-    });
-    this.hooks.set(project.store, hook);
-    return hook;
-  }
-
-  get(store: TaskWebhookStore): TaskWebhook | undefined {
-    return this.hooks.get(store);
-  }
-}
-
-/** The registry entry this project is, read per delivery so a settings change applies at once. */
-async function registryWebhooks(id: string, root: string, home: Home): Promise<{ id: string; webhooks: TaskWebhookTarget[] } | undefined> {
-  const entry = await registryEntry(id, root, home);
-  return entry ? { id: entry.id, webhooks: taskWebhooks(entry) } : undefined;
-}
-
-export { registryEntry } from '../../workspace/registry-entry.ts';
-

@@ -54,7 +54,8 @@ function computedImport(node: EsNode, spec: string | undefined): boolean {
   return node.type === 'CallExpression' && (spec === undefined || !staticText(children(node, 'arguments')[0]));
 }
 
-function screenScope(file: string, folder: string): FolderScope {
+/** `root` holds the two files that a screen shares with its server: `constants.ts`, and the types of `contract.ts`. */
+function screenScope(file: string, folder: string, root: string): FolderScope {
   const own = pluginPackage(file);
   const test = own?.test ?? /\.(?:test|testkit)\.tsx?$/.test(file);
   return {
@@ -62,11 +63,11 @@ function screenScope(file: string, folder: string): FolderScope {
     classify(node, spec, mode) {
       if (computedImport(node, spec)) return { kind: 'import', target: 'computed import' };
       if (spec?.startsWith('.') && !/^\.\.?\//.test(spec)) return { kind: 'import', target: spec };
-      const escape = classifyInFolder(own?.root ?? folder, name => browser.has(name) || pureContracts.has(name)
+      const escape = classifyInFolder(own?.root ?? root, name => browser.has(name) || pureContracts.has(name)
         || (test && testOnly.has(name)) || pluginTestPackage(file, name) || (typeOnly(node) && CONTRACT_ENTRIES.has(name)), file, spec, mode);
-      if (escape || !own || !spec?.startsWith('.')) return escape;
+      if (escape || !spec?.startsWith('.')) return escape;
       const target = resolved(file, spec, mode);
-      const shared = target === `${own.root}src/constants.ts` || (typeOnly(node) && target === `${own.root}src/contract.ts`);
+      const shared = target === `${root}constants.ts` || (typeOnly(node) && target === `${root}contract.ts`);
       return shared || (target !== undefined && isScreenSource(target)) ? undefined : { kind: 'import', target: spec };
     },
   };
@@ -89,15 +90,16 @@ function importsScreen(file: string, spec: string, mode: 'esm' | 'cjs'): boolean
   return target === undefined || isScreenSource(`${target}/`); // An unknown target is not proved server-local.
 }
 
-/** A plugin's screen and server share `src/constants.ts`, so it may bring nothing into the browser bundle. */
+/** A feature's screen and server share `constants.ts`, so it may bring nothing into the browser bundle. */
 function constantsScope(folder: string): FolderScope {
   return { folder, classify: (node, spec) => spec !== undefined || computedImport(node, spec) ? { kind: 'import', target: spec ?? 'computed import' } : undefined };
 }
 
 function featureScope(file: string, featureFolder: string, allowed: (name: string) => boolean): FolderScope {
   const own = pluginPackage(file);
-  if (own && file === `${own.root}src/constants.ts`) return constantsScope(file);
-  if (isScreenSource(file)) return screenScope(file, own ? `${own.root}${own.test ? 'test/' : 'src/screen/'}` : `${featureFolder}screen-src/`);
+  const root = own ? `${own.root}src/` : featureFolder;
+  if (file === `${root}constants.ts`) return constantsScope(file);
+  if (isScreenSource(file)) return screenScope(file, own ? `${own.root}${own.test ? 'test/' : 'src/screen/'}` : `${featureFolder}screen-src/`, root);
   const folder = own ? `${own.root}${own.test ? '' : 'src/'}` : featureFolder;
   // Server tests and fixtures beside a bundled feature retain their exemptions except for the browser boundary.
   const full = productionSource(file, own !== undefined);
@@ -120,7 +122,7 @@ export const featureFolders = folderCheck({
     || CONTRACT_ENTRIES.has(specifier) || specifier === '@hearsay-tools/squawk/plugin' || specifier === '@hearsay-tools/squawk/plugin/feature'
     || specifier === '@hearsay-tools/squawk/plugin/cli',
   messageFor: (kind, target, folder) => isScreenSource(folder)
-    ? `Screen ${kind} ${target} is outside ${folder}'s browser boundary. Use local screen files, the cockpit kit, React, React Router or browser-safe contracts.`
+    ? `Screen ${kind} ${target} is outside ${folder}'s browser boundary. Use local screen files, constants.ts, the types of contract.ts, the cockpit kit, React, React Router or browser-safe contracts.`
     : `A feature folder must stay self-contained: ${kind} ${target} leaves ${folder}. Keep server files outside screen-src or use node:* or @hearsay-tools/squawk/plugin and its feature, cli or contract entries (hearsay-tools/squawk#5347).`,
 });
 
