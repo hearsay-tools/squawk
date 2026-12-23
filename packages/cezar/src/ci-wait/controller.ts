@@ -189,7 +189,8 @@ export function ciToolRoutes(capabilities: Map<string, Capability>) {
       const capability = c.get('capability');
       const tools = enabledAgentTools(capability.env).map(tool => ({ ...agentToolMetadata(tool), ...agentToolTransport(tool) }));
       const base = agentToolInstructions(tools);
-      const openAsks = capability.openAsksNotice?.();
+      let openAsks: string | undefined;
+      try { openAsks = capability.openAsksNotice?.(); } catch { openAsks = undefined; }
       return c.json({ tools, instructions: openAsks ? `${base}\n\n${openAsks}` : base });
     })
     .get('/api/v1/tools/ci-wait', c => {
