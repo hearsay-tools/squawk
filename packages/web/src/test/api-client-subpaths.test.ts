@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
 import * as root from '@open-mercato/cezar-api-client'
 import * as runLabels from '@open-mercato/cezar-api-client/contract/run-labels'

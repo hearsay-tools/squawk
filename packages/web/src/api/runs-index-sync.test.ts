@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { QueryObserver, type QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'

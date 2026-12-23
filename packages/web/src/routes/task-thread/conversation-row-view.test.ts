@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { describe, expect, it } from 'vitest'
 

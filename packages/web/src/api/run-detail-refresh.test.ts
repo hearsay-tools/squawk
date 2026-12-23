@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook
 import { waitFor } from '@testing-library/react'
 import { QueryObserver } from '@tanstack/react-query'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'

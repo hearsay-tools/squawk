@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { it, expect } from 'vitest'
 import { ARCHIVED_STATUS } from '@hearsay-tools/squawk/cockpit-kit'
 import { automationStatusPresentation } from './automation-status'

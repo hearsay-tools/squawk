@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses Testing Library renderHook
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'

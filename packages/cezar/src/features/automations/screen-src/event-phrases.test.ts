@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
 import { EVENT_CHIP_LABEL, eventsSentence } from './event-phrases'

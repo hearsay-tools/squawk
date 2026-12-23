@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { ActivityProject, ActivitySnapshot } from '@open-mercato/cezar-api-client/contract/activity'
 

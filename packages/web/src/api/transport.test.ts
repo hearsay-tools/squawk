@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { ApiError, fetchOrThrow } from './client-core'

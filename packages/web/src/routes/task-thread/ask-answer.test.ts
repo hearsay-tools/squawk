@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { describe, expect, it, vi } from 'vitest'
 

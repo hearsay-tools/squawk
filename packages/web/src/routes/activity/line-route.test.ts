@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
 import { LANE_GAP, laneOffsets, roundedPath, separateLabels } from './line-route'

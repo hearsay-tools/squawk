@@ -1,3 +1,4 @@
+// @vitest-environment jsdom -- uses document, DOM elements
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blockedStateExpression, interactableExpression } from '../../e2e/interactable'
 

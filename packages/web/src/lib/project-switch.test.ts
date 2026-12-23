@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { automationsScreen, bundledNavigation, reportsScreen } from '@/test/navigation.testkit'
 import { runAddress } from '@/api/run-address'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'

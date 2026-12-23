@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
 import { describe, expect, it } from 'vitest'
 import type { CreateAutomationInput } from '@hearsay-tools/squawk/plugin/contract/automations'

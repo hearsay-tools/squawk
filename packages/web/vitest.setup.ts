@@ -4,7 +4,6 @@ checkWorkspaceResolution()
 
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeEach } from 'vitest'
 
 import { resetApiTransport } from '@/api/transport'
@@ -54,4 +53,9 @@ afterEach(() => resetApiTransport())
 // oversubscribed to a load of ~235. 3000 ms covers that, and still ends 2 s before Vitest's
 // 5000 ms per-test timeout so a genuine miss reports its assertion, not "Test timed out". A wait
 // that asserts something does NOT happen within a window keeps its own short explicit timeout.
-configure({ asyncUtilTimeout: 3_000 })
+// Pure-Node web tests have no `document` and never call Testing Library, so skip importing
+// `@testing-library/react` (and React/DOM helpers) when running under `node` (hearsay-tools/squawk#5788).
+if (typeof document !== 'undefined') {
+  const { configure } = await import('@testing-library/react')
+  configure({ asyncUtilTimeout: 3_000 })
+}
