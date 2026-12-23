@@ -8,7 +8,6 @@ import type { Wait, WaitingOn } from '@open-mercato/cezar-contract/waits';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
@@ -257,10 +256,6 @@ export class WakeAdmission {
       const clearPendingFinish = this.context.store.getRun(runId)?.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
       this.context.store.move(runId, 'resume', clearPendingFinish);
     }
-  }
-
-  withFailuresCleared(runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {
-    return wakeLedger.withFailuresCleared(this.context.store, runId, outcomes, ids, cleared);
   }
 
   /** The failure count is on the run record, so a restart keeps it (hearsay-tools/cezarion#1234). */

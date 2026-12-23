@@ -374,7 +374,7 @@ export class RunFinish {
       { kind: 'delivered', inputIds: batch.inputIds, at },
       { kind: 'consumed', inputIds: batch.inputIds, at },
       ...chargedIf(charge),
-    ], batch.inputIds, batch.resolvedIds.length > 0);
+    ], batch.inputIds, [state.inputState.openingWake, state.inputState.agentInputFlight], batch.resolvedIds.length > 0);
     try { this.context.store.commitOutcome(runId, outcomes); }
     catch { return this.plainInputPendingRefusal(runId, owed); }
     this.finishDirectDelivery(runId, state, batch, charge);

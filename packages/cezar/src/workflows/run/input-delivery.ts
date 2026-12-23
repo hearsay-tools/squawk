@@ -551,7 +551,8 @@ export class InputDelivery {
     try {
       if (!read.length) return;
       // The read and the failure count it ends are one commit (hearsay-tools/cezarion#1805).
-      this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, [{ kind: 'consumed', inputIds: read, at: new Date().toISOString() }], read));
+      this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, [{ kind: 'consumed', inputIds: read, at: new Date().toISOString() }], read,
+        [state.inputState.openingWake, state.inputState.agentInputFlight]));
       this.facade.reconcileWorkerWaits(); // projects the consumed receipt
     } catch (error) { console.warn(`[hsq] agent input consumption checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
   }
@@ -1295,7 +1296,7 @@ export class InputDelivery {
     const outcomes = batch
       ? withFailuresCleared(this.context.store, runId,
         acknowledgedBatch({ accepted: batch.accepted, resolvedIds: batch.resolvedIds, early: batch.accepted, charge: batch.charge, observable: false, at: batch.at }),
-        batch.accepted, batch.resolvedIds.length > 0)
+        batch.accepted, [state.inputState.agentInputFlight], batch.resolvedIds.length > 0)
       : [];
     try {
       this.context.store.commitOutcome(runId, outcomes, { patch: { continuationMessage: undefined } });
@@ -1429,7 +1430,8 @@ export class InputDelivery {
           const { accepted, resolvedIds, early, charge, observable, at } = batch;
           const turnEnded = state.boundary.atTurnBoundary === session;
           // One commit (hearsay-tools/cezarion#1805): the messages, then each wait's delivery (a message a wait carries keeps its read receipt), the charge, the early reads, the cleared failure count and the resume (hearsay-tools/cezarion#1235).
-          this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, acknowledgedBatch({ accepted, resolvedIds, early, charge, observable, at }), accepted, resolvedIds.length > 0),
+          this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, acknowledgedBatch({ accepted, resolvedIds, early, charge, observable, at }), accepted,
+            [state.inputState.openingWake], resolvedIds.length > 0),
             acknowledgedExit(batch, turnEnded, state.liveSession.currentStepId));
           attemptWrites.settle(state.inputState, session, inputIds, 'acknowledged');
           this.applyAcknowledgedInput(runId, state, flight, batch, refusal, turnEnded);

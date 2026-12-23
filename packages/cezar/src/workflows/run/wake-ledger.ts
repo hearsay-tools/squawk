@@ -34,8 +34,12 @@ export function owesDelivery(store: RunLookup, runId: string, owesWake: (run: Ru
 /** `outcomes`, clearing the failure count when they deliver a wait result (`cleared`) or leave one
  *  of `ids` a message the agent received (hearsay-tools/cezarion#1235). The opening prompt of a wake
  *  continuation is not one: a session that reads it and fails has delivered nothing it owed, nor
- *  has a read reported for a message whose submission was never acknowledged. */
-export function withFailuresCleared(store: RunLookup, runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {
+ *  has a read reported for a message whose submission was never acknowledged. While one of `others`,
+ *  the batches of other deliveries, awaits its acknowledgement, the count stays: a session that
+ *  closes now fails that delivery again (hearsay-tools/squawk#188). */
+export function withFailuresCleared(store: RunLookup, runId: string, outcomes: RunOutcome[], ids: readonly string[],
+  others: readonly ({ readonly inputIds: readonly string[] } | undefined)[], cleared = false): RunOutcome[] {
+  if (others.some(batch => batch?.inputIds.length)) return outcomes;
   const run = store.getRun(runId);
   const next = run && applyOutcomes(run, outcomes).next;
   const received = !!next?.agentInputs?.some(input => ids.includes(input.id) && !!input.deliveredAt && !input.awaitingRead && (!!input.conversation || isUnnamedLifecycleInput(next, input)));
