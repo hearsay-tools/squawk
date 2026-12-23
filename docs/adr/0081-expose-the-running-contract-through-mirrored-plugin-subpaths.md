@@ -36,7 +36,7 @@ promise ([ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md))
 own schemas leave both `packages/contract` and this entry when its cockpit view moves. Reports
 keeps its local `features/reports/contract.ts` ([ADR 0080](0080-share-the-artifact-index-through-the-feature-kit.md)).
 
-Until step 6, the 12 bundled feature lists for `cez/feature-folder-escape` must contain zero
+Until step 6, every bundled feature list for `cez/feature-folder-escape` must contain zero
 kit rows and zero private contract rows. `feature-folder-escape.test.ts` caps the combined
 baseline at 433 rows. We measured 431 rows at `1a62ebb29`.
 

@@ -11,6 +11,12 @@ to be configured. A plugin comes to a host in one of two ways:
   [platform roots](migration.md#home-directories); with `HSQ_HOME` set,
   `$HSQ_HOME/config/plugins/`). See [Write a plugin](#write-a-plugin).
 
+[Webhooks](https://github.com/hearsay-tools/squawk-plugin-webhooks) is an installed package: `hsq plugins install
+@hearsay-tools/squawk-plugin-webhooks`, then restart Squawk. While a project has saved webhooks and
+the plugin is not installed, the cockpit, `hsq serve` and `hsq webhook` say so. The saved webhooks
+stay as they are, and Squawk sends nothing to them
+([ADR 0088](adr/0088-unbundle-webhooks.md)).
+
 [ADR 0070](adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) records the loader and
 runner kit design; [ADR 0071](adr/0071-keep-runner-folders-self-contained.md) records the
 self-contained runner folder rules; [ADR 0072](adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)
@@ -20,8 +26,7 @@ typed client composition, and `automations` as a bundled feature;
 [ADR 0074](adr/0074-put-the-git-forge-behind-the-plugin-api.md) records the forge registry
 (`registerForge`) and GitHub as a bundled forge;
 [ADR 0075](adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md) records
-the core task file store, live WebSocket topics (`registerLiveTopic`), and bundled `reports` and
-`webhooks`;
+the core task file store, live WebSocket topics (`registerLiveTopic`), and bundled `reports`;
 [ADR 0078](adr/0078-supervise-tasks-through-the-task-api-and-bundled-features.md) records task
 supervision over `/runs*`, the shared `task_*` / `squawk_*` tool surfaces, and bundled `workers`
 and `conversations`; and
@@ -553,7 +558,7 @@ Use data fields for ordinary controls. Use a component only when the plugin need
 its own browser state, for example a list of draft destinations with a test button.
 [ADR 0085](adr/0085-component-places.md) records the split. See the
 [host-folder example](../packages/web/e2e/component-places-plugin.testkit.ts) and
-[Webhooks](../packages/cezar/src/features/webhooks/index.ts).
+[Webhooks plugin](https://github.com/hearsay-tools/squawk-plugin-webhooks), an installable package in its own repository.
 
 - `registerCockpitSettingsSection` adds a `project` or `global` section after the
   core sections. Supply `id`, `scope`, `order`, `title`, `description` and `icon`.

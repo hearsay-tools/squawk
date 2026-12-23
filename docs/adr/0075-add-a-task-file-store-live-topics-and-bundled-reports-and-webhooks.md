@@ -83,30 +83,19 @@ Each addition extends `registerServerHook` (ADR 0073 section 3) for a concrete f
   let workspace-scoped route bundles resolve `default`, the boot project, and registered project
   slugs without opening a project context.
 
-### 4. Bundled `reports` and `webhooks` features (`src/features/reports/`, `src/features/webhooks/`)
+### 4. Bundled `reports` feature (`plugins/reports/`)
 
-- `src/features/reports/` (`feature:reports`; `feature:artifacts` removed from
-  `src/lint/layers.json`) registers solely through `SquawkPluginApi`: project HTTP route bundle
+- `reports` registers solely through `SquawkPluginApi`: project HTTP route bundle
   `reports` (`GET /reports`, `GET /reports/state`), live topic `reports`, server hook `reports`,
   and capability `reports`. `packages/api-client/src/reports-routes.ts` declares `ReportsAppType`
   with bidirectional compile-time parity (`src/server/contract-parity.reports.test.ts`).
-- `src/features/webhooks/` (`feature:webhooks`) registers solely through `SquawkPluginApi`: CLI
-  command `webhook`, launch part `webhooks` (order `20`), project HTTP route bundle
-  `agent-webhooks` (`GET /agent-webhooks`, `POST /agent-webhooks/:webhook`), workspace HTTP route
-  bundle `project-webhooks` (the five `/projects/:projectId/webhook(s)/*` routes), server hook
-  `webhooks`, and capability `webhooks`. `packages/api-client/src/webhooks-routes.ts` declares
-  `WebhooksAppType` with compile-time parity (`src/server/contract-parity.webhooks.test.ts`).
-- `POST /runs/:id/notify`, `src/workspace/webhooks.ts`, and the run's `notify` field stay core.
-  `POST /runs/:id/notify` stores `notify` and appends the `handoff` event; the webhooks feature
-  listens to `run.event` to send `task.subscribed`. When `capabilities.webhooks` is absent,
-  `POST /runs` and `POST /runs/:id/notify` refuse `notify: true` with `400`
-  (`Webhooks are not available on this cockpit`), while `notify: false` still clears `notify`.
-- Neither feature has an off-switch environment variable; `GET /api/v1/health` advertises
-  `capabilities.reports: true` and `capabilities.webhooks: true` when loaded, and
-  `packages/web/src/lib/capabilities.ts` hides the Reports navigation/route and webhook UI
-  surfaces when the matching flag is absent.
-- Zero non-test source files and zero shared testkits outside `src/features/reports/` and
-  `src/features/webhooks/` import them (`cez/bundled-feature-import`, zero baseline).
+- `reports` has no off-switch environment variable; `GET /api/v1/health` advertises
+  `capabilities.reports: true` when it is loaded, and the cockpit hides the Reports navigation and
+  route when the flag is absent.
+- Zero non-test source files and zero shared testkits outside the feature import it
+  (`cez/bundled-feature-import`, zero baseline).
+- Webhooks is not bundled. Its command, routes, launch part, server hook, capability and
+  `POST /runs/:id/notify` belong to an external plugin ([ADR 0088](0088-unbundle-webhooks.md)).
 
 ## Consequences
 
@@ -118,14 +107,12 @@ Each addition extends `registerServerHook` (ADR 0073 section 3) for a concrete f
   `webhook.ts`, and `webhooks/cli.ts` behind plugin registration cut Squeal selection from 292 to
   144, 282 to 146, and 183 to 130 test files respectively on `main` (`d331164ce`, all
   `complete: true`).
-- **Proven absent and present behavior.** Unit (`workflows/absent-reports-webhooks-features.test.ts`)
-  and browser (`packages/web/e2e/reports-webhooks-absent.e2e.ts`) specs prove clean degradation
-  when both folders are absent while artifacts continue to publish, list, and open. An isolated
-  live run on a real `claude` CLI proves webhook delivery and report indexing when both are loaded.
+- **Proven absent and present behavior.** Unit (`absent-reports-and-webhooks.test.ts`)
+  and browser (`reports-webhooks-absent.e2e.ts`) specs prove clean degradation
+  when Reports is absent while artifacts continue to publish, list, and open.
 - **Deferred work.** Moving user attachments onto the task file store as its second kind is
   tracked in hearsay-tools/squawk#4572; workspace-scoped live topics wait for their first feature
-  user; moving Reports and webhook cockpit views into plugins waits for Step 6; webhooks retains
-  its `src/task-cli/` dependency until `task-cli` moves; the plugin API remains unstable until
+  user; moving Reports cockpit views into plugins waits for Step 6; the plugin API remains unstable until
   Squawk installs plugin packages from npm or git (ADR 0070 section 7).
 
 ## Amendment (2026-12-13): Activity is the first workspace-scoped topic user

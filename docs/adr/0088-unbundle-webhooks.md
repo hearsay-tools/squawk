@@ -1,6 +1,6 @@
 # Take Webhooks out of the package and give plugins the entries it needs
 
-> **Status:** Proposed (product decisions 2026-12-22; epic hearsay-tools/squawk#5737). The rules below apply when the slice that delivers them merges.
+> **Status:** Accepted (product decisions 2026-12-22; epic hearsay-tools/squawk#5737). The compatibility job of section 6 comes with hearsay-tools/squawk#5750.
 
 Design spec: [Webhooks as an external plugin](../../.ai/specs/2026-12-22-webhooks-external-plugin.md) (spec issue hearsay-tools/squawk#5738). Amends section 5 of [ADR 0087](0087-installable-plugins.md) and section 4 of [ADR 0075](0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md). The delivery rules of [ADR 0050](0050-deliver-opted-in-webhooks-as-a-best-effort-lifecycle-subscriber.md) and the trust step of ADR 0087 do not change.
 

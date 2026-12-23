@@ -99,7 +99,7 @@ and `createSingleRegistry`. Every process-wide registry follows the same rules:
   definitions, and `home/entry.ts` reads `homeMode` metadata from the registry. Only commands whose
   `runtimeMode` is `'always'` or whose `runtimeMode(argv)` predicate returns true run
   `prepareCommandRuntime` (`subcommands.ts`), which dynamically imports, registers, and seals
-  runners, removal slots, worker executions, step kinds, agent tools, and wait kinds. Cold commands (`--help`, `--version`, `job`, `artifact`, `message`, `webhook`,
+  runners, removal slots, worker executions, step kinds, agent tools, and wait kinds. Cold commands (`--help`, `--version`, `job`, `artifact`, `message`,
   `automation`, `backup --help`, `remote-settings --help`, and `worker list|inspect|collect|wait`)
   load zero runner or store modules.
 

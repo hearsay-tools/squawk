@@ -1,6 +1,6 @@
 # Deliver opted-in webhooks as a best-effort lifecycle subscriber
 
-Task webhooks are explicit per-run subscriptions. A run with `notify` on reports to every
+Task webhooks are explicit per-run subscriptions. A run with the task option `webhooks` on reports to every
 project webhook that has task notifications on, for the states that webhook selects. A project once had one webhook target;
 hearsay-tools/cezarion#1639 replaced it with a list. A legacy single `webhook` key reads as one
 webhook in that list. One subscriber to the store's run lifecycle (`store.lifecycle`) derives
@@ -20,9 +20,7 @@ deliveries. This is best-effort notification, not a durable outbox or exactly-on
 The API exposes whether a token is set, not its value. The settings form omits an empty token
 field, so the stored token stays. In the API, an omitted token keeps the stored one and
 `token: ""` removes it. A webhook can also be exposed to agents. An agent report is a
-separate on-demand delivery through such a webhook; agents never see its URL or token. Selected-state filters and question projection remain shared with
-the contract; a raw waiting status does not alone mean a reportable human question.
+separate on-demand delivery through such a webhook; agents never see its URL or token. Selected-state filters belong to the plugin, and the question projection comes from
+core; a raw waiting status does not alone mean a reportable human question.
 
-Implementation: [webhook.ts](../../packages/cezar/src/features/webhooks/webhook.ts), [saved.ts](../../packages/cezar/src/features/webhooks/saved.ts), [webhooks-section.tsx](../../packages/cezar/src/features/webhooks/screen-src/webhooks-section.tsx), [attention.ts](../../packages/contract/src/attention.ts).
-
-Coverage: [webhook.test.ts](../../packages/cezar/src/features/webhooks/webhook.test.ts), [settings-api.test.ts](../../packages/cezar/src/features/webhooks/settings-api.test.ts).
+Webhooks is an external plugin ([ADR 0088](0088-unbundle-webhooks.md)). Implementation and coverage: [hearsay-tools/squawk-plugin-webhooks](https://github.com/hearsay-tools/squawk-plugin-webhooks), in `src/webhook.ts`, `src/saved.ts` and `src/screen/webhooks-section.tsx`, with `test/webhook.test.ts` and `test/settings-api.test.ts`. The task states that a delivery reports come from core: [attention.ts](../../packages/contract/src/attention.ts).
