@@ -12,7 +12,7 @@ The bad-test detector (`.github/workflows/bad-test-scan.yml` and `.github/script
 ## Setup
 
 1. Add the repository secret `ANTHROPIC_API_KEY` in GitHub Settings → Secrets and variables → Actions.
-2. Optionally set the repository variable `BAD_TEST_SCAN_MODEL` to override the default model (`claude-sonnet-4-5`).
+2. Optionally set the repository variable `BAD_TEST_SCAN_MODEL` to override the default model (`claude-sonnet-5-6`).
 
 ## Running a dry run
 
