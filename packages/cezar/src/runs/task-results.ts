@@ -19,6 +19,7 @@ import { taskResultsDirectory } from './project-run-sources.ts';
 import type { CommitSource } from './run-persistence.ts';
 import { commitStoreTaskResult, verifyDeletedTaskResult } from './task-result-commit.ts';
 import { readLegacyWorkerSnapshot, readTaskOwnedSnapshot } from './task-result-snapshot-io.ts';
+import { isFamilyRecord } from './task-rights.ts';
 
 /** Store capabilities required by `TaskResultsTopic`; no import of `store.ts`. */
 export interface TaskResultsState {
@@ -49,7 +50,7 @@ export class TaskResultsTopic implements TaskResults {
 
   private readLegacy(parentId: string, runId: string): TaskResultSnapshot | undefined {
     const parent = this.state.peek(parentId);
-    if (parent?.delegation?.role !== 'root' || !parent.delegation.receipts.some((receipt) => receipt.workerId === runId)) {
+    if (!isFamilyRecord(parent) || !parent.delegation.receipts.some((receipt) => receipt.workerId === runId)) {
       return undefined;
     }
     const reference = parent.delegation.results?.find((entry) => entry.workerId === runId);
@@ -60,7 +61,7 @@ export class TaskResultsTopic implements TaskResults {
   private readCurrent(runId: string, parentId?: string): TaskResultSnapshot | undefined {
     if (parentId !== undefined) {
       const parent = this.state.peek(parentId);
-      if (parent?.delegation?.role !== 'root' || !parent.delegation.receipts.some((receipt) => receipt.workerId === runId)) {
+      if (!isFamilyRecord(parent) || !parent.delegation.receipts.some((receipt) => receipt.workerId === runId)) {
         return undefined;
       }
       const run = this.state.peek(runId);

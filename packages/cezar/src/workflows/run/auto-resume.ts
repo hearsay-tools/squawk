@@ -3,6 +3,7 @@ import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError, PROVIDER_ERROR_LABELS } from '../../core/provider-error.ts';
 import { noJitter, PROVIDER_RETRY_BACKOFF, retryDelayMs } from '../../core/retry-backoff.ts';
 import type { RunRecord } from '../../runs/store.ts';
+import { finishing } from '../../runs/task-rights.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import { formatWakeInstant } from '../run-scheduling.ts';
 import type { RunModuleContext } from './types.ts';
@@ -90,7 +91,7 @@ export class AutoResumeScheduler {
     // A Stop that recorded `cancelled` before the failure settled wins: the failure takes `fail-continue`.
     if (!run || run.archived || run.status === 'cancelled' || !error || !this.context.semaphore.autoResumeOnUsageLimit()) return undefined;
     // A root that asked to Finish ends with its failure: the Finish intent retires with it.
-    if (run.delegation?.role === 'root' && run.delegation.finishRequestedAt) return undefined;
+    if (finishing(run)) return undefined;
     const limit = parseUsageLimit(error);
     const provider = limit ? undefined : classifyProviderError(error);
     // A usage limit resumes its session; no session is nothing that path can resume.

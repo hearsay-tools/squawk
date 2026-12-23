@@ -15,7 +15,7 @@ import {
 } from '../../core/launch-registry.ts';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
 import { effectiveRootSpawnGrant } from '../../core/task-grants-config.ts';
-import { grantsOf, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
+import { grantsOf, hasWorkers, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -136,7 +136,7 @@ export function launchRunSnapshot(
     hasSupervisedTasks: supervisedRunsOf(store, run.id).length > 0,
     ...(run.delegation === undefined ? {} : { delegationRole: run.delegation.role }),
     hasOpenCompletionRequests: hasOpenRequests(store, run),
-    hasReceipts: run.delegation?.role === 'root' && run.delegation.receipts.length > 0,
+    hasReceipts: hasWorkers(run),
     ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
     ...(spawnGrant === undefined ? {} : { spawnGrant }),
     maySpawn: canSpawn,

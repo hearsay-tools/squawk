@@ -23,6 +23,7 @@ import type { RunPinHolder } from './run-pins.ts';
 import { ISSUE_URL_RE } from './run-references.ts';
 import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
 import { listPeerTaskSummaries, parseStoredSummary, type PeerTaskPageOptions } from './run-summary-page.ts';
+import { conversationOf, isFamilyRecord } from './task-rights.ts';
 import type { RunRecord } from './store.ts';
 
 /** An archived root's place in the archived list, with its summary once it is known: a held run's,
@@ -344,7 +345,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    */
   listOwnedWorkers(parentId: string): RunRecord[] {
     const parent = this.getRun(parentId);
-    if (parent?.delegation?.role !== 'root') return [];
+    if (!isFamilyRecord(parent)) return [];
     const workers: RunRecord[] = [];
     for (const receipt of parent.delegation.receipts) {
       const worker = this.getRun(receipt.workerId);
@@ -481,9 +482,10 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     const ids = new Set(this.db?.listConversationRoots(naming) ?? []);
     for (const id of this.deleted) ids.delete(id);
     for (const [id, run] of this.held) {
-      if (run.delegation?.role === 'root' && run.delegation.conversation && (!naming || run.delegation.conversation.messages.some(message => [message.senderRunId, message.recipientRunId].includes(naming)))) ids.add(id);
+      const conversation = conversationOf(run);
+      if (conversation && (!naming || conversation.messages.some(message => [message.senderRunId, message.recipientRunId].includes(naming)))) ids.add(id);
       // The index is the union of row and archive members; the archive's stand for a held root too.
-      else if (run.delegation?.role !== 'root' || !this.db?.archive?.names(id, naming ?? '')) ids.delete(id);
+      else if (!isFamilyRecord(run) || !this.db?.archive?.names(id, naming ?? '')) ids.delete(id);
     }
     return [...ids];
   }

@@ -5,7 +5,7 @@ import {
 } from '../../core/completion-obligation-registry.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { holdsCompletionGate } from '../../runs/supervised.ts';
-import { familyRecordOf } from '../../runs/task-rights.ts';
+import { conversationOf, familyRecordOf } from '../../runs/task-rights.ts';
 import { openWaits } from '../../workflows/waits.ts';
 import { WAIT_KINDS } from '../../workflows/run/wait-kinds.ts';
 import { rootsAwaitingPeer } from './conversations.ts';
@@ -28,7 +28,7 @@ export function openCompletionRequests(store: RunStore, runId: string): {
   if (!family || !holdsCompletionGate(run, family, store)) return { sent: [], incoming: [] };
   const requests = (family.id === runId ? [runId, ...rootsAwaitingPeer(store, runId, { writableOnly: false })] : [family.id]).flatMap(id => {
     const root = store.getRun(id);
-    const conversation = root?.delegation?.role === 'root' ? root.delegation.conversation : undefined;
+    const conversation = conversationOf(root);
     // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
     return conversation?.messages.filter(message => message.kind === 'request' && message.state === 'accepted' &&
       !conversation.outcomes.some(outcome => outcome.requestId === message.id) &&

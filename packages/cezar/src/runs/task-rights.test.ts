@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { workerOperationSchema, type SpawnGrant } from '@open-mercato/cezar-contract/delegation';
 import { runRecordSchema, type RunRecord } from './run-decode.ts';
 import {
-  childSpawnGrant, DEFAULT_GRANTS, defaultSpawnKind, familyRecordIdOf, familyRecordOf, grantsOf, hasSpawnRoom, inspectableReceipts, mayOperate, maySpawn,
+  childSpawnGrant, DEFAULT_GRANTS, defaultSpawnKind, familyRecordIdOf, familyRecordOf, grantsOf, hasSpawnRoom, hasWorkers, inspectableReceipts, isFamilyRecord, isRootTask, mayOperate, maySpawn,
   messageRelation, relationOf, supervisedByFamilyRecord, supervisedReceipts, supervisorIdOf,
 } from './task-rights.ts';
 
@@ -94,6 +94,23 @@ describe('task relations', () => {
     expect(inspectableReceipts(W, R).map(entry => entry.workerId)).toEqual([CHILD]);
     expect(inspectableReceipts(S, R)).toEqual([]);
     expect(inspectableReceipts(W, undefined)).toEqual([]);
+  });
+
+  it('distinguishes a worker-owning root from a lone root, plain task, worker, quarantined record, or undefined', () => {
+    const loneRoot = root(ROOT, []);
+    const rootWithDeletedReceipt = root(ROOT, [], { receipts: [receipt(WORKER, { deleted: true })] });
+    const quarantined = run(OTHER, { role: 'invalid' });
+    expect(hasWorkers(R)).toBe(true);
+    expect(hasWorkers(rootWithDeletedReceipt)).toBe(true);
+    expect(hasWorkers(loneRoot)).toBe(false);
+    expect(hasWorkers(get(PLAIN))).toBe(false);
+    expect(hasWorkers(W)).toBe(false);
+    expect(hasWorkers(quarantined)).toBe(false);
+    expect(hasWorkers(undefined)).toBe(false);
+    expect([isFamilyRecord(R), isFamilyRecord(loneRoot), isFamilyRecord(get(PLAIN)), isFamilyRecord(W), isFamilyRecord(quarantined), isFamilyRecord(undefined)])
+      .toEqual([true, true, false, false, false, false]);
+    expect([isRootTask(R), isRootTask(loneRoot), isRootTask(get(PLAIN)), isRootTask(W), isRootTask(quarantined), isRootTask(undefined)])
+      .toEqual([true, true, true, false, false, false]);
   });
 });
 

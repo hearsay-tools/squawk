@@ -23,6 +23,7 @@ import { assertRunSlotsSealed, deletionRefusal, runRemovalCleanups } from './rem
 import { familyKey, rowFamily } from './run-claims.ts';
 import type { RunDatabase } from './run-database.ts';
 import { isLiveRecord, newestFirst, type ListOrder } from './run-row.ts';
+import { historyDeleting, isFamilyRecord } from './task-rights.ts';
 import { supervisedWorkers } from './supervised.ts';
 import { withArtifactsState } from './task-result-transforms.ts';
 import { recordedHolders } from './task-resource-holders.ts';
@@ -86,7 +87,7 @@ export class RunRetentionTopic implements RunRetention {
     // Pre-removal admission allows populated plain-task scopes so phase 5 (`workspaces/task-removal.ts`)
     // can stop them; final `deleteRun(id)` still requires readable complete execution and an empty scope.
     if (!opts.allowPopulatedPlainScope && !this.plainTaskSidecarsSafe(id)) return false;
-    if (run?.delegation?.role === 'root') return this.canDeleteRootRun(id, run.status, run.delegation);
+    if (isFamilyRecord(run)) return this.canDeleteRootRun(id, run.status, run.delegation);
     return this.state.listWorkersOf(id).length === 0;
   }
 
@@ -108,7 +109,7 @@ export class RunRetentionTopic implements RunRetention {
     try {
       if (run.delegation?.role === 'worker') {
         const parent = this.state.peek(run.delegation.parentRunId)!;
-        if (parent.delegation?.role !== 'root') return false;
+        if (!isFamilyRecord(parent)) return false;
         const receipt = parent.delegation.receipts.find(entry => entry.workerId === id)!;
         const current = this.state.taskResults.read(id, { parentId: parent.id })!;
         const deletion = receipt.deletion ?? { phase: 'pending' as const, revision: current.result.revision,
@@ -140,11 +141,11 @@ export class RunRetentionTopic implements RunRetention {
         );
         // Re-read after the result commits so a detached cold parent cannot restore stale `delegation.results`.
         const latestParent = this.state.peek(parent.id);
-        if (latestParent?.delegation?.role !== 'root') return false;
+        if (!isFamilyRecord(latestParent)) return false;
         this.state.commitIndex(new Map<string, RunRecord | null>([[latestParent.id, { ...latestParent, delegation: { ...latestParent.delegation,
           receipts: latestParent.delegation.receipts.map(entry => entry.workerId === id ? { ...entry, deletion: { ...deletion, phase: 'complete' as const } } : entry),
         } }], [id, null]]));
-      } else if (run.delegation?.role === 'root') {
+      } else if (isFamilyRecord(run)) {
         this.state.commitDelegation([{ id, delegation: { ...run.delegation, historyDeletion: 'pending' } }]);
         this.removeRunHistoryBytes(id);
         rmSync(join(runDataDir(this.dataDir, id), 'runs', `${id}-results`), { recursive: true, force: true });
@@ -185,7 +186,7 @@ export class RunRetentionTopic implements RunRetention {
     if (!this.canDeleteRun(id)) return false;
     const run = this.state.peek(id);
     if (run && this.state.db() && (this.state.quarantined.has(id) || !this.state.claimFamilies([familyKey(run)]).size)) return false;
-    if (run?.delegation?.role === 'worker' || run?.delegation?.role === 'root') return this.deleteDelegatedRun(id);
+    if (run?.delegation?.role === 'worker' || isFamilyRecord(run)) return this.deleteDelegatedRun(id);
     const existed = run !== undefined;
     this.state.held.delete(id);
     if (existed) {
@@ -254,7 +255,7 @@ export class RunRetentionTopic implements RunRetention {
   private archiveSettledFamily(root: RunRecord): void {
     assertRunSlotsSealed();
     const workers = this.state.listWorkersOf(root.id), family = [root, ...workers];
-    if (family.some((run) => isLiveRecord(run) || run.pinned || hasCardArchiveBlocker(run)) || (root.delegation?.role === 'root' && root.delegation.historyDeletion)) return;
+    if (family.some((run) => isLiveRecord(run) || run.pinned || hasCardArchiveBlocker(run)) || historyDeleting(root)) return;
     for (const id of family.map((run) => run.id)) {
       const member = this.state.record(id);
       if (!member || member.archived || isLiveRecord(member) || member.pinned || hasCardArchiveBlocker(member)) continue;

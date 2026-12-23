@@ -15,7 +15,7 @@ import {
 import { hasRegisteredRunProcess } from '../../core/process-usage.ts';
 import { worktreeDiff } from '../../git-worktree.ts';
 import { reviewGateEnabled } from '../../runs/review-gate.ts';
-import { familyRecordOf, finishing, isFamilyRecord, isRootTask, receiptsOf, supervisorIdOf } from '../../runs/task-rights.ts';
+import { familyRecordOf, finishing, hasWorkers, isFamilyRecord, isRootTask, supervisorIdOf } from '../../runs/task-rights.ts';
 import { completionWorkerIds, holdsCompletionGate, isLiveWorker, supervisedRunsOf } from '../../runs/supervised.ts';
 import { recordRequestRefusal, rootCompletionRefusal, startCompletionCycle, type CompletionRefusal } from '../completion-policy.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -231,7 +231,7 @@ export class RunFinish {
     // A root without workers or supervised tasks finishes like any task (hearsay-tools/cezarion#2784):
     // every task is a root once its first session is provisioned, and these rules protect supervised
     // work, not a lone task.
-    const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(this.context.store, runId).length > 0;
+    const hasSupervised = hasWorkers(parent) || supervisedRunsOf(this.context.store, runId).length > 0;
     if (hasSupervised) {
       // An open question card counts as a pending question here (spec R9).
       if (hasOpenAgentQuestion(parent) || hasPendingHumanAsk(runId, id => this.pendingAskSeq(id)) || this.facade.active.get(runId)?.boundary.pendingHumanAsk) {
@@ -429,7 +429,7 @@ export class RunFinish {
     // A late success callback has no authority to reopen a stopped/reviewing root or gated supervisor.
     if (['done', 'review', 'failed', 'cancelled'].includes(parent.status)) return gated ? 'held' : 'accept';
     const state = this.facade.active.get(runId);
-    const hasSupervised = receiptsOf(parent).length > 0 || supervisedRunsOf(this.context.store, runId).length > 0;
+    const hasSupervised = hasWorkers(parent) || supervisedRunsOf(this.context.store, runId).length > 0;
     const pendingAsk = this.familyQuestionPending(runId, hasSupervised, state);
     if (!pendingAsk && this.completionMayPass(runId, humanFinish)) return 'accept';
     if (isFamilyRecord(parent) && parent.delegation.finishRequestedAt) {

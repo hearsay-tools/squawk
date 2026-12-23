@@ -13,7 +13,7 @@ import { historyDeletionPending, executionBlockedByRootFinish, familyOf } from '
 import { repairFailedRootFinish } from '../completion-policy.ts';
 import { workerOutcomeKey } from '../../runs/transcript-facts.ts';
 import { descendantWorkers, familyWorkers, isLiveWorker } from '../../runs/supervised.ts';
-import { familyRecordIdOf, isFamilyRecord } from '../../runs/task-rights.ts';
+import { conversationOf, familyRecordIdOf, finishing, isFamilyRecord } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded } from './task-execution-ended.ts';
 import { allSupervisedTargetsDestroyed, reconcileTaskWait } from './task-wait-reconcile.ts';
 import { familyReconcileParticipantsSealed, registeredFamilyReconcileParticipants, type FamilyReconcileParticipantHandle } from '../../core/family-reconcile-registry.ts';
@@ -220,8 +220,8 @@ export class FamilyReconciler {
   private liveFamilyRootIds(): Set<string> {
     const roots = new Set<string>();
     for (const run of this.context.store.queries.listRuns()) {
-      if (run.delegation?.role === 'root') roots.add(run.id);
-      else if (run.delegation?.role === 'worker') roots.add(run.delegation.parentRunId);
+      const rootId = familyRecordIdOf(run);
+      if (rootId !== undefined) roots.add(rootId);
     }
     return roots;
   }
@@ -293,7 +293,7 @@ export class FamilyReconciler {
       if (this.host.isActive(run.id)) return;
       const proof = this.context.store.taskExecutions.readTaskExecutionState(run.id);
       if (proof === 'absent' && run.delegation?.role === 'worker') return;
-      if (run.delegation?.role === 'root' && !isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id))) return;
+      if (isFamilyRecord(run) && !isTaskExecutionEnded(run, this.context.store, id => this.host.isActive(id))) return;
       if (proof !== 'absent' && (proof === 'unknown' || proof.phase !== 'complete' || proof.interrupted || proof.abandoned)) return;
     }
     verify(family);
@@ -319,14 +319,14 @@ export class FamilyReconciler {
         }, undefined);
       }
       for (const root of family) {
-        if (root.delegation?.role === 'root' && root.delegation.conversation) {
+        if (conversationOf(root)) {
           this.host.retireSettledQuestions(root.id);
         }
       }
       for (const parent of family) {
         if (!parent.delegation || parent.delegation.role === 'invalid' || historyDeletionPending(this.context.store, parent.id)) continue;
         repairFailedRootFinish(this.context.store, parent);
-        if (parent.status === 'cancelled' && parent.delegation.role === 'root' && parent.delegation.finishRequestedAt) {
+        if (parent.status === 'cancelled' && finishing(parent)) {
           this.context.store.move(parent.id, 'cancel-root');
         }
         if (this.endStoppedParent(parent)) continue;
@@ -374,7 +374,7 @@ export class FamilyReconciler {
 
   /** The outcomes of the requests a wait names, from the family conversation: they settle request waits. */
   private requestOutcomesOf(run: RunRecord, entry: RequestWaitEntry): RequestOutcome[] {
-    const rootId = run.delegation?.role === 'root' ? run.id : run.delegation?.role === 'worker' ? run.delegation.parentRunId : undefined;
+    const rootId = familyRecordIdOf(run);
     return rootId === undefined ? [] : entry.requestIds.flatMap((id) => this.context.store.conversations.findOutcome(rootId, id) ?? []);
   }
 

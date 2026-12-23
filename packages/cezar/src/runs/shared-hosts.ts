@@ -1,6 +1,7 @@
 import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import { isLiveRecord } from './run-row.ts';
 import type { RunRecord } from './store.ts';
+import { familyRecordIdOf } from './task-rights.ts';
 
 /** What a refused removal of a hosting run's directory says. */
 export const SHARED_HOST_REFUSAL = 'a worker runs in this task\'s worktree — stop it or clean it up first';
@@ -26,8 +27,8 @@ export function recordedDirectory(run: RunRecord | undefined, repoRoot: string):
  */
 export function hostsLiveSharedWorker(run: RunRecord, workersOf: (rootId: string) => readonly RunRecord[]): boolean {
   // Only a member of a worker family can host: a task that never had a session with workers has none to list.
-  if (run.delegation?.role !== 'root' && run.delegation?.role !== 'worker') return false;
-  const rootId = run.delegation.role === 'worker' ? run.delegation.parentRunId : run.id;
+  const rootId = familyRecordIdOf(run);
+  if (rootId === undefined) return false;
   return workersOf(rootId).some(worker => worker.delegation?.role === 'worker' && !ownsDirectory(worker.delegation.workspace) &&
     directoryRunId(worker) === run.id && isLiveRecord(worker));
 }

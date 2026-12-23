@@ -24,6 +24,7 @@ import type { ConversationState, AgentInput, InboxClaim, DelegationState, TaskWo
 import { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { RunTranscriptFacts } from './transcript-facts-topic.ts';
 import { restoreHistory } from './history-file.ts';
+import { conversationOf, isFamilyRecord } from './task-rights.ts';
 // Type-only module (zod + nothing else), so this cannot cycle back into the store.
 import { workflowDefSchema } from '../workflows/types.ts';
 import { applyOutcomes, type OutcomeDependencies, type OutcomeReceipt, type RunOutcome } from './outcome-commit.ts';
@@ -518,7 +519,7 @@ export class RunStore {
   commitConversation(rootId: string, conversation: ConversationState, delivery?: { recipientRunId: string; input: AgentInput; recipientDelegation?: DelegationState },
     message?: ConversationIdentity): void {
     const root = this.rows.peek(rootId);
-    if (root?.delegation?.role !== 'root') throw new Error('missing conversation root');
+    if (!isFamilyRecord(root)) throw new Error('missing conversation root');
     assertConversationIdFree(root, message ?? delivery?.input, this.conversations, id => this.rows.peek(id), (runId, id) => this.eventLog.hasProjection(runId, id));
     const staged = new Map<string, RunRecord>();
     const compacted = this.compactLedger(rootId, conversation);
@@ -531,7 +532,7 @@ export class RunStore {
    *  write stays as it is. */
   compactConversation(rootId: string): void {
     const root = this.rows.peek(rootId);
-    const state = root?.delegation?.role === 'root' ? root.delegation.conversation : undefined;
+    const state = conversationOf(root);
     if (!root || !state) return;
     const compacted = this.compactLedger(rootId, state);
     if (!compacted.archive) return;
@@ -750,7 +751,7 @@ export class RunStore {
   /** An acknowledged inactive-root Finish must survive the async diff and restart. */
   commitRootFinishIntent(id: string): void {
     const run = this.rows.peek(id);
-    if (run?.status !== 'waiting' || run.delegation?.role !== 'root') throw new Error('root is not waiting');
+    if (run?.status !== 'waiting' || !isFamilyRecord(run)) throw new Error('root is not waiting');
     if (run.delegation.finishRequestedAt) return;
     this.commitDelegation([{ id, delegation: { ...run.delegation, finishRequestedAt: new Date().toISOString() } }]);
   }
@@ -802,7 +803,7 @@ export class RunStore {
     let compacted: ReturnType<typeof compactConversation> | undefined;
     if (conversation) {
       const root = this.rows.peek(conversation.rootId);
-      if (root?.delegation?.role !== 'root' || run.delegation.parentRunId !== root.id) throw new Error('missing conversation ownership');
+      if (!isFamilyRecord(root) || run.delegation.parentRunId !== root.id) throw new Error('missing conversation ownership');
       compacted = this.compactLedger(root.id, conversation.state);
       stageConversation(staged, root, compacted.state, { recipientRunId: id, input: conversation.input },
         runId => this.rows.peek(runId), text => this.redaction.redactText(text));

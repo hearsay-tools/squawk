@@ -1,7 +1,7 @@
 import type { RequestOutcome } from '@hearsay-tools/squawk/plugin/contract';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunStore } from '../../runs/store.ts';
-import { historyDeleting } from '../../runs/task-rights.ts';
+import { conversationOf, historyDeleting, isFamilyRecord } from '../../runs/task-rights.ts';
 import { projectConversationEvents } from './conversations.ts';
 
 /**
@@ -18,8 +18,8 @@ export function closeLegacyRoutedQuestionOutcome(
   if (run?.delegation?.role !== 'worker') return undefined;
   const rootId = run.delegation.parentRunId;
   const root = store.getRun(rootId);
-  if (root?.delegation?.role !== 'root' || historyDeleting(root)) return undefined;
-  const state = root.delegation.conversation;
+  if (!isFamilyRecord(root) || historyDeleting(root)) return undefined;
+  const state = conversationOf(root);
   if (!state) return undefined;
   const requestId = uuidFrom(`worker-question:${runId}:${askSeq}`);
   if (!state.messages.some(message => message.id === requestId && !!message.question)) return undefined;
