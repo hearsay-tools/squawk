@@ -17,8 +17,10 @@ that its patch is complete, its worktree clean and its readiness evidence
 current. On wide moves, require the release request to report the current
 affected-file verdict and pending count. Keep readiness for overlap comparison
 distinct from readiness to push: overlap comparison can run on the committed
-patch, while PR-opening release waits until affected-file verdicts pass with
-zero pending (keeping the existing wait bound). Predicted hot files are estimates, never a condition for checking:
+patch, while PR-opening release requires direct affected-file checks current
+and passing and names any remaining pending count (such as pending
+near-consumer or transitive files left for CI under `prepr`) explicitly for
+coordinator judgment, keeping the existing wait bound. Predicted hot files are estimates, never a condition for checking:
 older briefs with a `none` gate still require coordinator release. A partial diff, missing branch, dirty tree or missing confirmation
 cannot clear a hold. Record the owner, next action and matching worker/request,
 PR or human wake; unrelated eligible work can continue.
