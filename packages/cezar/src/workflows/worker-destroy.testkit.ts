@@ -8,11 +8,11 @@ import { ownedWorkspace } from '@open-mercato/cezar-contract/delegation';
 import { createFixtureManager, fixtureWorkSettled, drainFixtureManagers } from './fixture-manager.testkit.ts';
 import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { managerDisposed } from './fixture-manager.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { planOwnedWorkspace } from '../workspaces/workspace.ts';
@@ -29,6 +29,7 @@ export function gate() { let release!: () => void; const promise = new Promise<v
 // Real Git, durable fsync checkpoints and process shutdown share this outer budget.
 // Keep the separate 15s state/termination assertions and actual runner timers intact.
 export let root: string, store: RunStore, manager: RunManager, parent: RunRecord;
+let baseSha: string;
 export const releases: Array<() => void> = [];
 export function useWorkerDestroyFixture(): void {
   beforeEach(() => {
@@ -36,11 +37,9 @@ export function useWorkerDestroyFixture(): void {
     vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     // Workers ignore the no-wait nudge and reach their plain park (hearsay-tools/cezarion#1234).
     vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'plain');
+    vi.stubEnv('HSQ_MOCK_NOTES', '0');
     root = mkdtempSync(join(tmpdir(), 'cez-worker-destroy-'));
-    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
-    execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
-    execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
-    execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
+    baseSha = copyGitTemplate(root);
     store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
 
@@ -59,8 +58,8 @@ export function useWorkerDestroyFixture(): void {
   }, 30_000);
 }
 export async function worker(task = 'mock:hold') {
-    const id = randomUUID(); const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-    const workspace = await planOwnedWorkspace(root, id, sha);
+    const id = randomUUID();
+    const workspace = await planOwnedWorkspace(root, id, baseSha);
     return store.createOwnedRun({ title: 'worker', task, workflow: 'quick-task', runner: 'claude', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] }, parent.id, randomUUID(), {
       role: 'worker', permissions: [], parentRunId: parent.id, workspace,
     }, 'a'.repeat(64), spawnCapacityRefusal);

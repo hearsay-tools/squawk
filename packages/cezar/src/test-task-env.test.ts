@@ -70,6 +70,14 @@ describe('test runs never read the host home (hearsay-tools/cezarion#1361)', () 
     expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
   });
 
+  it('pins NODE_COMPILE_CACHE to a shared cache directory outside the temp sandbox (hearsay-tools/squawk#5786)', () => {
+    const cache = process.env.NODE_COMPILE_CACHE!;
+    expect(cache).toBeDefined();
+    expect(isAbsolute(cache)).toBe(true);
+    expect(existsSync(cache)).toBe(true);
+    expect(cache.startsWith(process.env.TMPDIR! + sep)).toBe(false);
+  });
+
   // hearsay-tools/cezarion#1916, hearsay-tools/cezarion#2453: a test that started a host runner CLI
   // by its default name ran the real one (omp unpacked 120 MB into every sandbox home). CI has
   // none of them, so every host now resolves them as CI does: not found. No Windows job runs these

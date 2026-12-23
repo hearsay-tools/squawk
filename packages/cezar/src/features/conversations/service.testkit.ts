@@ -10,40 +10,19 @@ import { fakeRunManager, type FakeRunManager } from '../../server/fake-run-manag
 import { registerRunner } from '../../core/runner-registry.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, vi } from 'vitest';
+import { vi } from 'vitest';
+import { copyGitTemplate } from '../../git-fixture.testkit.ts';
 import type { RunStore, RunRecord } from '../../runs/store.ts';
 import { CredentialRegistry, type Caller } from '../../core/session-credentials.ts';
 import type { TaskCleanupFactory } from '../../workspaces/task-cleanup.ts';
 import { TaskSessionClient } from '../../server/task-session-client.testkit.ts';
 
-let repositoryTemplate: { root: string; sha: string } | undefined;
-
 export function copyConversationRepository(destination: string): string {
-  if (!repositoryTemplate) {
-    const root = mkdtempSync(join(tmpdir(), 'cez-conv-service-template-'));
-    try {
-      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
-      execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
-      execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
-      execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
-      const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-      repositoryTemplate = { root, sha };
-    } catch (error) {
-      rmSync(root, { recursive: true, force: true });
-      throw error;
-    }
-  }
-  cpSync(repositoryTemplate.root, destination, { recursive: true });
-  return repositoryTemplate.sha;
+  return copyGitTemplate(destination);
 }
-
-afterAll(() => {
-  if (repositoryTemplate) rmSync(repositoryTemplate.root, { recursive: true, force: true });
-});
 
 registerRunner(claudeRunner);
 

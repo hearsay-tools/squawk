@@ -13,12 +13,11 @@ import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract
  * These are the cells that run a workflow through RunManager; the seam cells (R56 and the
  * systemPromptOnResume declaration) live in skill-resume-parity.testkit.ts.
  */
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { expect } from 'vitest';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 import { IDLE_TIMEOUT_MS } from '../workflows/run/constants.ts';
 import {
@@ -34,9 +33,6 @@ import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { waitForCell } from './workflow-cell-waits.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
-
-const execFileAsync = promisify(execFile);
-const GIT_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 const SKILL_NAME = 'probe-project';
 const SKILL_DESCRIPTION = 'Playbook for continued skill-driven tasks.';
@@ -269,12 +265,7 @@ async function withSkillResumeRun(
   let manager: RunManager | undefined;
   let releaseIdle: (() => void) | undefined;
   try {
-    await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
-    writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
-    await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
-    await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
+    copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' } });
     mkdirSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME), { recursive: true });
     writeFileSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME, 'SKILL.md'), skillMarkdown());
     store = RunStore.open(join(repoRoot, '.ai/squawk'));

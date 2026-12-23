@@ -12,7 +12,7 @@ import { strictRunExits, throwRunExitViolations } from './src/runs/run-exits.ts'
 import { installOutboundGuard, throwOutboundRefusals } from './src/test-outbound-guard.testkit.ts'
 import { installLaunchGuard, throwLaunchRefusals } from './src/test-launch-guard.testkit.ts'
 
-import { createTestSandbox, hideHostCommands, linkSharedOmpNatives, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
+import { createTestSandbox, hideHostCommands, linkSharedOmpNatives, osTempRoot, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
 
 // Squawk task worktrees pin TMPDIR under the repo (`.ai/squawk/tmp/<runId>`). That
 // makes `os.tmpdir()` land inside a git worktree, so suites that mkdtemp a
@@ -25,6 +25,26 @@ import { createTestSandbox, hideHostCommands, linkSharedOmpNatives, removeTestSa
 // before the worker ends (hearsay-tools/cezarion#1395). The name keeps its
 // length: the agent temp fallback under it must fit the unix socket budget.
 const sandboxTemp = createTestSandbox('cez-vitest-tmp-')
+// One V8 bytecode compile cache shared across server Vitest workers so spawned Node mock-runner
+// children reuse compiled scripts across files and workers instead of recompiling per spawn
+// (hearsay-tools/squawk#5786). Kept outside `sandboxTemp` so it survives per-file cleanup and
+// never triggers sandbox-process scans; falls back inside `sandboxTemp` if the OS temp root
+// refuses creation.
+const sharedCompileCache = (() => {
+  const dir = join(osTempRoot(), `cez-vitest-compile-cache-${process.getuid?.() ?? 'shared'}`)
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    return dir
+  } catch {
+    const fallback = join(sandboxTemp, 'node-compile-cache')
+    try {
+      mkdirSync(fallback, { recursive: true })
+      return fallback
+    } catch {
+      return undefined
+    }
+  }
+})()
 const sandboxGitConfig = join(sandboxTemp, 'gitconfig')
 // No automatic maintenance (hearsay-tools/cezarion#1279): Git 2.54+ repacks in a
 // detached process after a commit or fetch, and that repack deletes loose objects
@@ -122,6 +142,7 @@ const pinSandboxTemp = (): void => {
   process.env.TMPDIR = sandboxTemp
   process.env.TMP = sandboxTemp
   process.env.TEMP = sandboxTemp
+  if (sharedCompileCache) process.env.NODE_COMPILE_CACHE = sharedCompileCache
 }
 
 const pinGitEnvironment = (): void => {

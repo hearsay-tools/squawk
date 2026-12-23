@@ -9,6 +9,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
+import { copyGitTemplate } from '../../git-fixture.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { workerDestroyView } from '../../runs/delegation-state.ts';
@@ -70,10 +71,7 @@ export function fakeManager(store: RunStore, root: string): DelegationManager {
 }
 
 function initRepository(root: string): void {
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
-  execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
-  execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
-  execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
+  copyGitTemplate(root);
 }
 
 export function fixture(cleanup: WorkerCleanupFactory = workerCleanups()): HolderFixture {
