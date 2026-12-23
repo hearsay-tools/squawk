@@ -1,11 +1,11 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { createFixtureManager, drainFixtureManagers } from './fixture-manager.testkit.ts';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { shellQuote } from '../core/shell-env.ts';
 import { RunStore } from '../runs/store.ts';
 import type { WorkflowDef } from './types.ts';
@@ -14,8 +14,6 @@ import type { RunManager, PastedContent } from './run.ts';
 
 // Shared setup for pasted-attachments.test.ts and pasted-attachments-continue.test.ts (open-mercato/cezar#357, open-mercato/cezar#950).
 
-const run = promisify(execFile);
-const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 let gateSequence = 0;
 const pendingHolderReleases = new Set<() => void>();
 
@@ -156,12 +154,7 @@ export function usePastedAttachmentsFixture(): PastedAttachmentsFixture {
     process.env.HSQ_DRY_RUN = '1';
     process.env.HSQ_MOCK_ARGS_FILE = fx.argsFile;
     process.env.HSQ_MOCK_STDIN_FILE = fx.stdinFile;
-    await run('git', ['init', '-q', '-b', 'main'], { cwd: fx.repoRoot });
-    await run('git', ['config', 'gc.auto', '0'], { cwd: fx.repoRoot });
-    await run('git', ['config', 'maintenance.auto', 'false'], { cwd: fx.repoRoot });
-    writeFileSync(join(fx.repoRoot, 'a.txt'), 'one\n');
-    await run('git', ['add', '-A'], { cwd: fx.repoRoot });
-    await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: fx.repoRoot });
+    copyGitTemplate(fx.repoRoot, { files: { 'a.txt': 'one\n' } });
     mkdirSync(fx.dataDir, { recursive: true });
     writeFileSync(join(fx.dataDir, 'config.json'), JSON.stringify({ maxParallel: 1 }));
     fx.store = RunStore.open(fx.dataDir);

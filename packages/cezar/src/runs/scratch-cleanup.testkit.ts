@@ -1,10 +1,10 @@
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, onTestFinished } from 'vitest';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { RunStore } from './store.ts';
 import { RunStoreOpenError } from './store-open-error.ts';
@@ -16,6 +16,7 @@ import { planOwnedWorkspace } from '../workspaces/workspace.ts';
 export let root: string;
 /** The run store of the current test, under `root`. */
 export let store: RunStore;
+let baseSha: string;
 
 function openStore(): RunStore {
   // As `serve` boots: a store that cannot open is kept as `RunStore.unavailable` (hearsay-tools/cezarion#779).
@@ -39,8 +40,7 @@ export function useScratchCleanupFixture(): void {
   beforeEach(() => {
     onTestFinished(scopeFixtureProcesses());
     root = mkdtempSync(join(tmpdir(), 'cez-scratch-cleanup-'));
-    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
-    execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
+    baseSha = copyGitTemplate(root);
     store = openStore();
   });
   afterEach(() => {
@@ -51,8 +51,7 @@ export function useScratchCleanupFixture(): void {
 /** A worker of `parentId` with an owned isolated workspace planned under `root`. */
 export async function worker(parentId: string) {
   const id = randomUUID();
-  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const workspace = await planOwnedWorkspace(root, id, sha);
+  const workspace = await planOwnedWorkspace(root, id, baseSha);
   return store.createOwnedRun({ title: 'worker', task: 'mock:hold', workflow: 'quick-task', runner: 'claude', steps: [{ id: 'task', kind: STEP_KIND.agent, name: 'Task' }] }, parentId, randomUUID(), {
     role: 'worker', permissions: [], parentRunId: parentId, workspace,
   }, 'a'.repeat(64), spawnCapacityRefusal);

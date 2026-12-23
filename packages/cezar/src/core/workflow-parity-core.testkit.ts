@@ -9,11 +9,10 @@ import '../core-registries.testkit.ts';
  * `withSkillParentRun`, `answerAsParent`) live in `worker-parity-core.testkit.ts` so non-worker
  * parity tests do not load `delegation/service.ts` (hearsay-tools/squawk#4176).
  */
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
@@ -25,8 +24,6 @@ import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { cellSignal, waitForCell } from './workflow-cell-waits.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 
-const execFileAsync = promisify(execFile);
-const GIT_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /** The zero-config single-agent-step workflow, which is what a quick task runs. */
 const SINGLE_STEP: WorkflowDef = {
@@ -101,7 +98,7 @@ export async function driveRun(
   // The mock answers Squawk's no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a row
   // that ends a turn with no wait reaches Squawk's own wait rather than a question the mock made
   // up. `options.env` may opt back in to the card.
-  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', ...scenarioEnvironment(adapter, scenario), ...extraEnv };
+  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', HSQ_MOCK_NOTES: '0', ...scenarioEnvironment(adapter, scenario), ...extraEnv };
   const savedEnv = Object.keys(env).map(name => [name, process.env[name]] as const);
   const restoreEnvironment = () => {
     if (savedBin === undefined) delete process.env[adapter.binEnv];
@@ -121,12 +118,7 @@ export async function driveRun(
   let store: RunStore | undefined;
   let manager: RunManager | undefined;
   try {
-    await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
-    writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
-    await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
-    await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
+    copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' } });
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, optionalSemaphore(semaphore));
     beforeStart?.({ store, manager, repoRoot });

@@ -8,11 +8,10 @@ import '../built-in-run-slots.testkit.ts';
  * `delegation/provision.ts` or `delegation/service.ts` (hearsay-tools/squawk#4176).
  */
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
 
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
@@ -39,8 +38,6 @@ import { trackTurnBookkeeping } from './workflow-parity-core.testkit.ts';
 import { questionAnswerInputId, questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 import { isAgentQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 
-const execFileAsync = promisify(execFile);
-const GIT_IDENTITY = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /**
  * The supervisor answers the supervised task's pending question via the shared core
@@ -79,7 +76,7 @@ function prepareOwnedInputEnvironment(backend: string, scenario: ScenarioName, o
   const savedAutoName = process.env.HSQ_AUTONAME;
   // The worker ignores Squawk's no-wait nudge (hearsay-tools/cezarion#1234) and reaches its plain
   // park, so input delivery is what these fixtures decide. `options.env` may opt back in.
-  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', ...adapter.scenarioEnv?.[scenario], ...options.env };
+  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', HSQ_MOCK_NOTES: '0', ...adapter.scenarioEnv?.[scenario], ...options.env };
   const savedEnv = Object.keys(env).map(name => [name, process.env[name]] as const);
   Object.assign(process.env, env);
   // Naming is a separate auxiliary invocation, not part of input delivery.
@@ -102,16 +99,7 @@ function prepareOwnedInputEnvironment(backend: string, scenario: ScenarioName, o
 }
 
 async function createOwnedInputRepository(repoRoot: string): Promise<string> {
-  await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
-  await execFileAsync('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
-  await execFileAsync('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
-  await execFileAsync('git', ['config', 'user.name', 'test'], { cwd: repoRoot });
-  await execFileAsync('git', ['config', 'user.email', 'test@local'], { cwd: repoRoot });
-  writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
-  await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
-  await execFileAsync('git', ['commit', '-q', '-m', 'base'], { cwd: repoRoot });
-  const sha = (await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot })).stdout.trim();
-  return sha;
+  return copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' }, localIdentity: true });
 }
 
 function createOwnedInputParent(store: RunStore): RunRecord {
@@ -277,7 +265,7 @@ export async function withSkillParentRun(
   // Supply an empty test-owned home rather than relying on an installed host login.
   const accountHome = join(repoRoot, 'account');
   mkdirSync(accountHome);
-  const overrides = { ...env, ...profileEnv(backend, accountHome), HSQ_HOME: join(repoRoot, 'workspace-home'),
+  const overrides = { HSQ_MOCK_NOTES: '0', ...env, ...profileEnv(backend, accountHome), HSQ_HOME: join(repoRoot, 'workspace-home'),
     [adapter.binEnv]: adapter.mockBin, HSQ_AUTONAME: '0' };
   const saved = Object.keys({ ...overrides, HSQ_DRY_RUN: '' }).map(name => [name, process.env[name]] as const);
   Object.assign(process.env, overrides);
@@ -287,12 +275,7 @@ export async function withSkillParentRun(
   let controller: CoreSessionController | undefined;
   let drainBookkeeping = async () => {};
   try {
-    await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
-    await execFileAsync('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
-    writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
-    await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
-    await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
+    copyGitTemplate(repoRoot, { files: { 'a.txt': 'one\n' } });
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: 'probe-project', name: 'probe-project', scope: 'repo', path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
