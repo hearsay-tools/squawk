@@ -77,7 +77,9 @@ function defaultState() {
     lastProcessedSha: null,
     pinnedBaseSha: null,
     pinnedTargetSha: null,
-    pendingFiles: [],
+    resumeAfterPath: null,
+    remainingCount: 0,
+    activeBatchId: null,
     lease: null,
     lastRunAt: null,
     stats: { runs: 0, consecutiveEmptyRuns: 0, totalCandidates: 0 },
@@ -99,11 +101,12 @@ function normalizeLease(raw) {
   return runId && startedAt ? { runId, startedAt } : null;
 }
 
+function normalizeOptionalString(value) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
 function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return defaultState();
-  const pendingFiles = Array.isArray(raw.pendingFiles)
-    ? [...new Set(raw.pendingFiles.filter((file) => typeof file === 'string' && file.length > 0))]
-    : [];
   const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -111,7 +114,9 @@ function normalizeState(raw) {
     lastProcessedSha: normalizeSha(raw.lastProcessedSha),
     pinnedBaseSha: normalizeSha(raw.pinnedBaseSha),
     pinnedTargetSha: normalizeSha(raw.pinnedTargetSha),
-    pendingFiles,
+    resumeAfterPath: normalizeOptionalString(raw.resumeAfterPath),
+    remainingCount: normalizeCount(raw.remainingCount),
+    activeBatchId: normalizeOptionalString(raw.activeBatchId),
     lease: normalizeLease(raw.lease),
     lastRunAt: typeof raw.lastRunAt === 'string' && !Number.isNaN(Date.parse(raw.lastRunAt)) ? raw.lastRunAt : null,
     stats: {
@@ -168,11 +173,11 @@ function truncateText(text, maxBytes) {
 function truncateLines(text, maxLines) {
   const source = String(text ?? '');
   if (!source) return { text: '', truncated: false };
-  if (maxLines < 1) return { text: '[truncated to fit line budget]', truncated: true };
+  if (maxLines <= 0) return { text: '', truncated: true };
   const lines = source.split('\n');
   if (lines.length <= maxLines) return { text: source, truncated: false };
-  const keep = Math.max(1, maxLines - 1);
-  return { text: `${lines.slice(0, keep).join('\n')}\n[truncated to fit line budget]`, truncated: true };
+  if (maxLines === 1) return { text: '[truncated to fit line budget]', truncated: true };
+  return { text: `${lines.slice(0, maxLines - 1).join('\n')}\n[truncated to fit line budget]`, truncated: true };
 }
 
 function boundText(text, maxBytes, maxLines) {
@@ -188,8 +193,9 @@ function countLines(text) {
 function lineBudgetsFor(rawDiff, rawContent, maxLines) {
   if (!rawDiff) return { diffLines: 0, contentLines: maxLines };
   if (!rawContent) return { diffLines: maxLines, contentLines: 0 };
+  if (maxLines <= 1) return { diffLines: 0, contentLines: maxLines };
   const diffLines = Math.max(1, Math.floor(maxLines * 0.45));
-  return { diffLines, contentLines: Math.max(1, maxLines - diffLines) };
+  return { diffLines, contentLines: maxLines - diffLines };
 }
 
 function prepareBatchEntry(file, loaded, { singleCap, maxLines }) {
@@ -248,7 +254,14 @@ function selectNextBatch(pendingFiles, readEntry, options = {}) {
     totalLines += entry.lines;
   }
 
-  return { batch, remainingFiles: pendingFiles.slice(index), skippedFiles, totalBytes, totalLines };
+  return {
+    batch,
+    remainingFiles: pendingFiles.slice(index),
+    lastAttemptedPath: index > 0 ? pendingFiles[index - 1] : null,
+    skippedFiles,
+    totalBytes,
+    totalLines,
+  };
 }
 
 function scrubDelimiter(text, boundary) {
@@ -410,7 +423,7 @@ function renderFindingsTable(findings) {
 function batchMarkerFor(result) {
   const key = crypto
     .createHash('sha256')
-    .update(`${result.rangeStart || ''}:${result.targetSha || ''}:${(result.scannedFiles || []).join(',')}`)
+    .update(`${result.batchId || ''}:${result.rangeStart || ''}:${result.targetSha || ''}:${(result.scannedFiles || []).join(',')}`)
     .digest('hex')
     .slice(0, 16);
   return `<!-- bad-test-scan-batch: ${key} -->`;
@@ -622,7 +635,9 @@ function createGitHubClient({ token, repo, fetchImpl = globalThis.fetch, apiBase
       for (let page = 1; page <= 50; page++) {
         const comments = await request('GET', `/repos/${repo}/issues/${number}/comments?per_page=100&page=${page}`);
         if (!Array.isArray(comments) || comments.length === 0) return false;
-        if (comments.some((c) => typeof c.body === 'string' && c.body.includes(marker))) return true;
+        if (comments.some((c) => c?.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.includes(marker))) {
+          return true;
+        }
         if (comments.length < 100) return false;
       }
       return false;
@@ -650,43 +665,47 @@ function staleHeadReason(git, state, headSha) {
   return null;
 }
 
+function sortedTestFiles(git, fromSha, toSha) {
+  return [...new Set(git.changedFiles(fromSha, toSha).filter(isTestPath))].sort();
+}
+
 function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
   const notes = [];
   if (baseShaOverride) {
     const resolved = git.revParse(`${baseShaOverride}^{commit}`);
     if (resolved && git.isAncestor(resolved, headSha)) {
-      const pendingFiles = git.changedFiles(resolved, headSha).filter(isTestPath).sort();
       notes.push(`Using manual base_sha override \`${shortSha(resolved)}\`.`);
-      return { rangeStart: resolved, targetSha: headSha, pendingFiles, resumed: false, notes };
+      return { rangeStart: resolved, targetSha: headSha, pendingFiles: sortedTestFiles(git, resolved, headSha), resumeAfterPath: null, resumed: false, notes };
     }
     const fallback = git.fallbackBase(headSha);
     notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
-    return { rangeStart: fallback, targetSha: headSha, pendingFiles: git.changedFiles(fallback, headSha).filter(isTestPath).sort(), resumed: false, notes };
+    return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
   }
 
-  if (state.pendingFiles.length > 0 && state.pinnedTargetSha) {
+  if (state.pinnedTargetSha) {
     const pinnedValid = git.revParse(`${state.pinnedTargetSha}^{commit}`) && git.isAncestor(state.pinnedTargetSha, headSha);
     if (pinnedValid) {
       const start = resolveResumeBase(git, state);
-      notes.push(`Resuming ${state.pendingFiles.length} pending test file(s) for pinned target \`${shortSha(state.pinnedTargetSha)}\`.`);
-      return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles: state.pendingFiles.filter(isTestPath), resumed: true, notes };
+      const allFiles = sortedTestFiles(git, start, state.pinnedTargetSha);
+      const pendingFiles = state.resumeAfterPath ? allFiles.filter((file) => file > state.resumeAfterPath) : allFiles;
+      notes.push(`Resuming ${pendingFiles.length} pending test file(s) for pinned target \`${shortSha(state.pinnedTargetSha)}\`.`);
+      return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles, resumeAfterPath: state.resumeAfterPath, resumed: true, notes };
     }
     notes.push(`Pinned target \`${shortSha(state.pinnedTargetSha)}\` is no longer an ancestor of HEAD; restarting from fallback window.`);
   }
 
   if (state.lastProcessedSha) {
     if (git.isAncestor(state.lastProcessedSha, headSha)) {
-      const pendingFiles = git.changedFiles(state.lastProcessedSha, headSha).filter(isTestPath).sort();
-      return { rangeStart: state.lastProcessedSha, targetSha: headSha, pendingFiles, resumed: false, notes };
+      return { rangeStart: state.lastProcessedSha, targetSha: headSha, pendingFiles: sortedTestFiles(git, state.lastProcessedSha, headSha), resumeAfterPath: null, resumed: false, notes };
     }
     const fallback = git.fallbackBase(headSha);
     notes.push(`Cursor \`${shortSha(state.lastProcessedSha)}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
-    return { rangeStart: fallback, targetSha: headSha, pendingFiles: git.changedFiles(fallback, headSha).filter(isTestPath).sort(), resumed: false, notes };
+    return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
   }
 
   const fallback = git.fallbackBase(headSha);
   notes.push(`No prior cursor found; initialized scan window from \`${shortSha(fallback)}\`.`);
-  return { rangeStart: fallback, targetSha: headSha, pendingFiles: git.changedFiles(fallback, headSha).filter(isTestPath).sort(), resumed: false, notes };
+  return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
 }
 
 async function readFreshIssueBody(github, issue) {
@@ -774,6 +793,7 @@ function resolveScanConfig(options) {
     maxLines: options.maxLines ?? DEFAULT_MAX_LINES,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     boundary: options.boundary,
+    batchId: options.batchId,
   };
 }
 
@@ -786,7 +806,9 @@ function emptyBatchState(state, targetSha, nowIso) {
       lastProcessedSha: targetSha,
       pinnedBaseSha: null,
       pinnedTargetSha: null,
-      pendingFiles: [],
+      resumeAfterPath: null,
+      remainingCount: 0,
+      activeBatchId: null,
       lease: null,
       lastRunAt: nowIso,
       stats: { ...state.stats, runs: state.stats.runs + 1, consecutiveEmptyRuns },
@@ -824,6 +846,15 @@ async function handleEmptyBatch({ cfg, github, issue, headSha, plan, state, note
   };
 }
 
+async function releaseLeaseIfOwned(github, currentIssue, releasedPlanState, runId) {
+  if (!currentIssue?.number) return false;
+  const liveBody = await readFreshIssueBody(github, currentIssue);
+  const liveParsed = parseState(liveBody);
+  if (liveParsed.malformed || liveParsed.state.lease?.runId !== runId) return false;
+  await persistIssueState(github, { number: currentIssue.number, body: liveBody }, releasedPlanState, null);
+  return true;
+}
+
 async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection }) {
   const payload = buildAnthropicRequest(selection.batch, { model: cfg.model, boundary: cfg.boundary });
   try {
@@ -835,13 +866,13 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanSt
     });
   } catch (error) {
     if (!cfg.dryRun && currentIssue) {
-      await persistIssueState(github, currentIssue, releasedPlanState, null).catch(() => {});
+      await releaseLeaseIfOwned(github, currentIssue, releasedPlanState, cfg.runId).catch(() => {});
     }
     throw error;
   }
 }
 
-async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, parsedFindings, notes }) {
+async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, batchId, parsedFindings, notes }) {
   if (parsedFindings.dropped > 0) {
     notes.push(`Dropped ${parsedFindings.dropped} invalid or out-of-batch finding(s) from model output.`);
   }
@@ -851,7 +882,9 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     lastProcessedSha: batchComplete ? plan.targetSha : state.lastProcessedSha,
     pinnedBaseSha: batchComplete ? null : plan.rangeStart,
     pinnedTargetSha: batchComplete ? null : plan.targetSha,
-    pendingFiles: selection.remainingFiles,
+    resumeAfterPath: batchComplete ? null : selection.lastAttemptedPath,
+    remainingCount: selection.remainingFiles.length,
+    activeBatchId: null,
     lease: null,
     lastRunAt: cfg.nowIso,
     stats: {
@@ -865,6 +898,7 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     dryRun: cfg.dryRun,
     repo: cfg.repo,
     headSha,
+    batchId,
     rangeStart: plan.rangeStart,
     targetSha: plan.targetSha,
     model: cfg.model,
@@ -885,7 +919,7 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
       result.issueNumber = saved.number;
       if (saved.overflowed) result.notes.push('Issue body neared GitHub size limit; posted findings section as an issue comment.');
     } catch (error) {
-      if (currentIssue) await persistIssueState(github, currentIssue, releasedPlanState, null).catch(() => {});
+      if (currentIssue) await releaseLeaseIfOwned(github, currentIssue, releasedPlanState, cfg.runId).catch(() => {});
       throw error;
     }
   }
@@ -926,7 +960,6 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
       abort: buildAbortResult('skipped-lease', cfg, {
         headSha,
         issueNumber,
-        remainingFiles: state.pendingFiles,
         state,
         notes: [`Active overlap lease held by run ${state.lease.runId} since ${state.lease.startedAt}; exiting cleanly.`],
       }),
@@ -938,7 +971,6 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
       abort: buildAbortResult('skipped-stale-head', cfg, {
         headSha,
         issueNumber,
-        remainingFiles: state.pendingFiles,
         state,
         notes: [staleReason],
       }),
@@ -948,14 +980,17 @@ function checkScanGuards({ cfg, git, issue, headSha }) {
 }
 
 function buildLeasedPlanState(state, plan, cfg) {
+  const batchId = (plan.resumed && state.activeBatchId) ? state.activeBatchId : (cfg.batchId || crypto.randomUUID());
   const leased = {
     ...state,
     pinnedBaseSha: plan.rangeStart,
     pinnedTargetSha: plan.targetSha,
-    pendingFiles: plan.pendingFiles,
+    resumeAfterPath: plan.resumeAfterPath,
+    remainingCount: plan.pendingFiles.length,
+    activeBatchId: batchId,
     lease: { runId: cfg.runId, startedAt: cfg.nowIso },
   };
-  return { leased, releasedPlanState: { ...leased, lease: null } };
+  return { batchId, leased, releasedPlanState: { ...leased, lease: null } };
 }
 
 async function acquireLeaseIfNeeded({ cfg, github, issue, leased }) {
@@ -996,10 +1031,10 @@ async function runScan(options = {}) {
   for (const skipped of selection.skippedFiles) {
     notes.push(`Skipped unreadable test file \`${skipped.file}\` (${skipped.reason}); omitted from scan batch.`);
   }
-  const { leased, releasedPlanState } = buildLeasedPlanState(state, plan, cfg);
+  const { batchId, leased, releasedPlanState } = buildLeasedPlanState(state, plan, cfg);
   if (selection.batch.length === 0) {
     return finalizeBatchResult({
-      cfg, github, currentIssue: issue, headSha, plan, selection, state, releasedPlanState,
+      cfg, github, currentIssue: issue, headSha, plan, selection, state, releasedPlanState, batchId,
       parsedFindings: { ok: true, findings: [], dropped: 0, error: null }, notes,
     });
   }
@@ -1007,9 +1042,10 @@ async function runScan(options = {}) {
   const currentIssue = await acquireLeaseIfNeeded({ cfg, github, issue, leased });
   const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection });
   if (!parsedFindings.ok) {
-    if (!cfg.dryRun && currentIssue) await persistIssueState(github, currentIssue, releasedPlanState, null);
+    if (!cfg.dryRun && currentIssue) await releaseLeaseIfOwned(github, currentIssue, releasedPlanState, cfg.runId);
     return buildAbortResult('error-malformed-output', cfg, {
       headSha,
+      batchId,
       rangeStart: plan.rangeStart,
       targetSha: plan.targetSha,
       issueNumber: currentIssue ? currentIssue.number : null,
@@ -1021,7 +1057,7 @@ async function runScan(options = {}) {
     });
   }
 
-  return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, parsedFindings, notes });
+  return finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, selection, state, releasedPlanState, batchId, parsedFindings, notes });
 }
 
 async function main({ env = process.env, stdout = process.stdout } = {}) {

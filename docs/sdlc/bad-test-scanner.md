@@ -27,9 +27,9 @@ Pass `-f base_sha=<commit>` to override the scan range start without bypassing s
 
 ## Pinned triage issue cursor
 
-The detector maintains one open issue titled `Bad-test detector triage` (labeled `bad-test-scan`) with a JSON state comment on line 1 (`<!-- bad-test-scan-state: {...} -->`):
+The detector maintains one open issue titled `Bad-test detector triage` (labeled `bad-test-scan`) with a constant-size O(1) JSON state comment on line 1 (`<!-- bad-test-scan-state: {"schemaVersion":1,"rubricVersion":1,"lastProcessedSha":...,"pinnedBaseSha":...,"pinnedTargetSha":...,"resumeAfterPath":...,"remainingCount":...,"activeBatchId":...,"lease":...,"lastRunAt":...,"stats":{...}} -->`):
 
-- **Bounded batching and resume:** Each run scans at most `max_files` (default `15`) and `60 KiB` / `2500` lines of diffs and file content. Remaining paths stay in `pendingFiles` alongside `pinnedBaseSha` and `pinnedTargetSha`, and `lastProcessedSha` advances only when `pendingFiles` is empty.
+- **Bounded batching and O(1) resume:** Each run scans at most `max_files` (default `15`) and `60 KiB` / `2500` lines of diffs and file content. Unfinished ranges persist only `pinnedBaseSha`, `pinnedTargetSha`, `resumeAfterPath` (lexicographically last attempted path), `remainingCount`, and `activeBatchId`—keeping the cursor O(1) regardless of diff size—and `lastProcessedSha` advances only when no paths remain after `resumeAfterPath`.
 - **Overlap lease and stale-head guard:** A non-dry-run records a lease (`runId`, `startedAt`). Another run that starts within 45 minutes exits cleanly without colliding. A rerun checked out at an older commit behind the saved cursor or pinned target exits cleanly without overwriting state.
 - **Ancestor fallback:** If `lastProcessedSha` is missing or no longer an ancestor of `HEAD`, the script falls back to `HEAD~25` (or the root commit) and logs a note.
 - **Early exit:** If zero test files changed and `pendingFiles` is empty, the script updates `lastRunAt` and `consecutiveEmptyRuns` without calling Anthropic. After 3 consecutive empty runs, it adds a quiet-corpus advisory note.
