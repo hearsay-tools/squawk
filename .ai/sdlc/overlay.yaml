@@ -9,6 +9,7 @@ protected:
   - path: ".github/actionlint.yaml"
   - path: ".github/scripts/auto-merge-check.*"
   - path: ".github/scripts/baseline-growth*.*"
+  - path: ".github/scripts/test-budget*.*"
   - path: ".github/scripts/rerun-label-gates*.*"
   - path: ".github/scripts/change-surface.*"
   - path: ".github/scripts/change-surface-readers.*"
