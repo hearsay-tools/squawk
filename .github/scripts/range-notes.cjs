@@ -1,5 +1,5 @@
-// What a local gate run judged (hearsay-tools/squawk#4546). check-citations, check-clones and
-// test-budget read committed Git objects only. These lines name the commit range they read,
+// What a local gate run judged (hearsay-tools/squawk#4546). check-citations and check-clones
+// read committed Git objects only. These lines name the commit range they read,
 // say when that range is empty, and list the uncommitted or untracked files they did not read.
 const { execFileSync } = require('node:child_process');
 

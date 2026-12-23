@@ -31,11 +31,14 @@ Closes hearsay-tools/squawk#<number>
 
 ## Verification
 
-<!-- Exact command → actual result lines. Disclose failing, skipped or incomplete checks.
-     Test budget: when `npm run prepr` reports over +400 net test lines, add a `## Test budget`
-     section that names each new test file, the behavior it protects and why no existing test
-     covers it. N/A does not apply: the section exists only over +400, and CI's test budget check
-     fails without it. Rules: docs/sdlc/ci.md § Test line budget. -->
+<!-- Exact command → actual result lines. Disclose failing, skipped or incomplete checks. -->
+
+### New tests
+
+No new tests needed.
+
+<!-- Or, for each new long-lived test: name the behavior it protects and why existing tests do not cover it.
+     Prefer extending an existing test for the same capability. Pre-PR review checks this list against CODE_REVIEW.md. -->
 
 ## Merge danger & rollback
 

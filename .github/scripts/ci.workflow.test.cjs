@@ -872,39 +872,13 @@ test('baseline growth is required through trusted pr-label-gates with default PR
   assert.equal(ci.on.pull_request.types, undefined, 'label changes must not cancel and restart CI');
 });
 
-test('the test line budget runs next to the baseline check from the same trusted commit', async () => {
-  const { runInNewContext } = require('node:vm');
-  const job = workflow().jobs['pr-label-gates'];
-  const baselineIndex = job.steps.findIndex(step => step.name === 'Reject baseline growth');
-  const check = job.steps[baselineIndex + 1];
-  assert.equal(check.name, 'Check the test line budget');
-  const evalIf = (event, valid, checkout, history, cancelled = false) => runInNewContext(check.if, {
-    cancelled: () => cancelled,
-    github: { event_name: event },
-    steps: {
-      checkout: { outcome: checkout },
-      history: { outcome: history },
-      'resolve-dispatch': { outputs: { valid } },
-    },
-  });
-  assert.equal(evalIf('pull_request', '', 'success', 'success'), true);
-  assert.equal(evalIf('workflow_dispatch', 'true', 'success', 'success'), true);
-  assert.equal(evalIf('workflow_dispatch', '', 'skipped', 'skipped'), false);
-  assert.equal(evalIf('pull_request', '', 'failure', 'skipped'), false);
-  assert.equal(evalIf('pull_request', '', 'success', 'failure'), false);
-  assert.equal(evalIf('pull_request', '', 'success', 'success', true), false);
-  const sources = ['.github/scripts/baseline-growth.cjs', '.github/scripts/test-budget.cjs'];
-  assert.deepEqual(await baselineGateSources(check.with.script, 'pull_request'), sources.map(s => `refs/remotes/origin/main:${s}`));
-  assert.deepEqual(await baselineGateSources(check.with.script, 'workflow_dispatch'), sources.map(s => `HEAD:${s}`));
-});
-
-test('the auto-merge qualification gate runs next to the test line budget from the same trusted commit with a pinned SDLC evaluator', async () => {
+test('the auto-merge qualification gate runs next to the baseline check from the same trusted commit with a pinned SDLC evaluator', async () => {
   const { runInNewContext } = require('node:vm');
   const ci = workflow();
   const job = ci.jobs['pr-label-gates'];
-  const budgetIndex = job.steps.findIndex(step => step.name === 'Check the test line budget');
-  const sdlcCheckout = job.steps[budgetIndex + 1];
-  const check = job.steps[budgetIndex + 2];
+  const baselineIndex = job.steps.findIndex(step => step.name === 'Reject baseline growth');
+  const sdlcCheckout = job.steps[baselineIndex + 1];
+  const check = job.steps[baselineIndex + 2];
   assert.equal(sdlcCheckout.name, 'Check out pinned SDLC evaluator');
   assert.equal(check.name, 'Check auto-merge qualification');
   const { PINNED_SDLC_COMMIT, PINNED_SDLC_VERSION } = await import(require('node:url').pathToFileURL(path.join(repoRoot, '.ai/skills/auto-merge/check.mjs')).href);

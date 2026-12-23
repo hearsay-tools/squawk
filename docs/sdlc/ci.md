@@ -186,16 +186,14 @@ It reads Squeal's results for the changed files and for
 oxlint, and always runs the lint runner’s repository-only checks (design CSS,
 wait discipline and stale entries). It also runs typecheck (not for a docs-only change), `npm run typecheck:package:source` (only when a non-docs file under `packages/cezar/`, `packages/contract/` or `packages/web/src/plugin-kit/`, or the root `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` changed), citations, clones,
 spec statuses (`check-spec-status.cjs`), Markdown links (`check-markdown-links.cjs`), the policy and anchor guards, CI's function complexity ratchet and the
-[GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget);
-over +400 it reads the branch's open PR. Its exit code
+[GitHub patch limits](#github-patch-limits). Its exit code
 is non-zero on a failing test, a missing direct test result (below), a lint finding, a type error, a bare citation, a new clone,
 a spec without a valid status, a relative Markdown link to a missing file or anchor, a failing policy or anchor guard, a changed function that grew over the complexity limit,
-a committed file diff over the per-file patch limit or with a NUL byte,
-or an open PR over +400 net test lines whose body has no `## Test budget` section.
+or a committed file diff over the per-file patch limit or with a NUL byte.
 
 To overlap the local pre-PR review with the Squeal test wait, run the gate in two phases on the committed head:
 
-1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, test budget, the browser-spec note and the packaged-spec note without waiting on Squeal. The packaged-spec note names the `packages/cezar/test/e2e/*.test.ts` specs the change edits, that import a changed helper beside them, or that load a changed `packages/cezar/src/<path>.ts` as `dist/<path>.js`, with the `npm run test:package -- <specs>` command. It never fails the gate and does not see specs that reach the change only through CLI arguments. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
+1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, the browser-spec note and the packaged-spec note without waiting on Squeal. The packaged-spec note names the `packages/cezar/test/e2e/*.test.ts` specs the change edits, that import a changed helper beside them, or that load a changed `packages/cezar/src/<path>.ts` as `dist/<path>.js`, with the `npm run test:package -- <specs>` command. It never fails the gate and does not see specs that reach the change only through CLI arguments. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
 2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. With a Squeal daemon running, `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. Without a daemon it fails: run `squeal start` and record the phase again. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop, wait for settlement, collect and destroy a shared-workspace reviewer before editing ([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)). Passing both `--static` and a daemon-backed `--tests-only` on the same head SHA satisfies the local gate.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
@@ -934,7 +932,7 @@ It reads commits only. It prints the range it read with its commit count, warns 
 stderr about uncommitted or untracked files it would read, and notes an empty range.
 The warning and the note never change the exit code. After work is integrated on
 `main`, `--base origin/main` gives an empty range: pass `--base <phase start SHA>`.
-`check-clones.cjs` and `test-budget.cjs` print the same lines, and warn only when
+`check-clones.cjs` prints the same lines, and warns only when
 `--head` is `HEAD`, the default. `npm run prepr` shows this output only on a failure,
 so commit before it runs.
 
@@ -994,73 +992,13 @@ A PR that edits `ci.yml` does not run its own definition (see § Proving a `ci.y
 `workflow_dispatch` runs `complexity-gate` on the dispatched branch against `main`, so the
 dispatch proves the job too.
 
-### Test line budget
+### PR label gates
 
-<a id="test-line-budget"></a>
+<a id="pr-label-gates"></a>
 
-Each pull request has a budget for the test code it adds (hearsay-tools/squawk#3810). Tests are
-about 61% of this repository's source lines, and a few large pull requests make most of their
-growth. The budget asks for a reason when a pull request adds much test code. It leaves small
-changes alone.
+The `pr-label-gates` job (`Check baseline growth and test budget`) runs `Reject baseline growth` and `Check auto-merge qualification` on pull requests and dispatched release PRs, separate from `classify-pr` so re-running a label gate does not re-run the eight Vitest shards. Both steps run the trusted base branch's scripts (`.github/scripts/baseline-growth.cjs`, `.github/scripts/auto-merge-check.cjs`, `.ai/skills/auto-merge/check.mjs`, and `.ai/sdlc/`), evaluate standard auto-merge policy rules with a pinned checkout of `apptension/apptension-sdlc`'s `sdlc-tools pr auto-merge check --policy-only`, and read the head from Git objects, so no head code runs and a pull request cannot change its own gate. For pull requests carrying the `auto-merge` label, the qualification step prints the `check.mjs` result (including `Merge danger & rollback` tier checks under `ceiling: extends`) and fails with `check.mjs`'s reasons on anything other than `QUALIFIES` (pull requests without `auto-merge` skip that step). `preflight` and `verify` require `pr-label-gates` on pull requests. The body, title, and labels are read live. Adding `baseline-growth`, adding or removing `auto-merge`, or editing the title of an open `auto-merge` pull request triggers `.github/workflows/rerun-label-gates.yml`, which re-runs the failed jobs (or the `pr-label-gates` job for `auto-merge` label and title changes) on the PR head's latest native CI run automatically (waiting up to 20 minutes if that run is still in progress). Editing the PR body alone does not trigger a rerun: after editing `## Merge danger & rollback` without adding a label, re-run the failed `pr-label-gates` job manually.
 
-**What counts.** The net change, added minus removed lines, in test code between the merge base
-and the head. Test code is a `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` or `.cjs` file
-(not `.d.ts`, not under `dist/` or `node_modules/`) that is one of these:
-
-- a unit test or browser spec: `*.test.*`, `*.spec.*` or `*.e2e.*`;
-- a test builder: `*.testkit.*`, in any directory (hearsay-tools/squawk#4662);
-- test-support code: a file under an `e2e/`, `test/` or `fixtures/` directory, or a file named
-  `mock-*`, `*-harness` or `test-helpers`.
-
-Unit tests, integration tests (`*.integration.test.*`), browser specs and test builders share one
-count and one set of thresholds. Where a file sits or which kind of test it holds does not change
-the count, so moving a builder out of a test file into a `*.testkit.*` file does not lower it.
-
-Rename detection is off, so a moved or split file nets to 0. Test lines deleted elsewhere in the
-same pull request offset new ones. JSON baselines and snapshots never count. The count is in raw
-diff lines, the unit `git diff --numstat` prints.
-
-| Net test lines | The pull request needs |
-| --- | --- |
-| At or under +400 | Nothing |
-| +401 to +1,000 | A non-empty `## Test budget` section in its body |
-| Over +1,000 | The section and the owner's `test-budget` label |
-
-The `## Test budget` section names each new test file, the behavior that file protects and why no
-existing test covers it. The section ends at the next `#` or `##` heading; HTML comments do not
-count as content. **Never delete tests to meet the test-line budget:** removing coverage to stay
-under +400 or +1,000 creates coverage gaps (hearsay-tools/squawk#3929). When a fix needs coverage,
-extend an existing test where it fits, or keep the new tests, write the `## Test budget` section,
-and leave the `test-budget` label above +1,000 to the owner. The pre-PR review reads the section: a
-reason that does not name the behavior, or a behavior an existing test already covers, is a
-finding. An agent never adds the `test-budget` label.
-
-**In CI.** The `pr-label-gates` job (`Check baseline growth and test budget`) runs `Reject baseline growth`, `Check the test line budget`, and `Check auto-merge qualification` on pull requests and dispatched release PRs, separate from `classify-pr` so re-running a label gate does not re-run the eight Vitest shards. All three steps run the trusted base branch's scripts (`.github/scripts/baseline-growth.cjs`, `.github/scripts/test-budget.cjs`, `.github/scripts/auto-merge-check.cjs`, `.ai/skills/auto-merge/check.mjs`, and `.ai/sdlc/`), evaluate standard auto-merge policy rules with a pinned checkout of `apptension/apptension-sdlc`'s `sdlc-tools pr auto-merge check --policy-only`, and read the head from Git objects, so no head code runs and a pull request cannot change its own gate. The step summary prints the net test-line count, the threshold that applies, and each counted file with its added and removed lines; for pull requests carrying the `auto-merge` label, it also prints the `check.mjs` qualification result (including `Merge danger & rollback` tier checks under `ceiling: extends`) and fails with `check.mjs`'s reasons on anything other than `QUALIFIES` (pull requests without `auto-merge` skip that step). `preflight` and `verify` require `pr-label-gates` on pull requests. The body, title, and labels are read live. Adding `test-budget` or `baseline-growth`, adding or removing `auto-merge`, or editing the title of an open `auto-merge` pull request triggers `.github/workflows/rerun-label-gates.yml`, which re-runs the failed jobs (or the `pr-label-gates` job for `auto-merge` label and title changes) on the PR head's latest native CI run automatically (waiting up to 20 minutes if that run is still in progress). Editing the PR body alone does not trigger a rerun: after adding or editing `## Test budget` or `## Merge danger & rollback` without adding a label, re-run the failed `pr-label-gates` job manually.
-
-**Locally and on stacked branches.** `npm run prepr` prints the base ref it diffed against
-(`against <base>`, default `origin/main`) and names both the `+400` `## Test budget` section rule
-and the `+1,000` owner `test-budget` label rule as soon as net test lines pass `+400`. Over +400
-it reads the branch's open pull request with `gh pr list --head <branch> --state open`. When that
-body has no non-empty `## Test budget` section, prepr fails, as CI would; a missing `test-budget`
-label stays a note, because only the owner adds it. With no open pull request, or no readable `gh`
-answer, it reports a note. Review-fix commits can take an open pull request over +400, so run
-`npm run prepr` before each push to it (hearsay-tools/squawk#5227).
-
-Every stacked PR targets `main` ([Stacked and overlapping branches](worker-delivery.md#stacked-and-overlapping-branches)),
-so CI counts the full diff from `main` — including unmerged base-PR test lines — until the base PR
-squash-merges and the stacked branch is restacked (`npm run restack -- <base PR>`). To measure only
-a stacked slice's own test lines locally, pass `--base <base-PR-head>` to `npm run prepr` or
-`test-budget.cjs`:
-
-```bash
-npm run prepr -- --static --base <base-PR-head>
-node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <body.md> [--label test-budget]
-```
-
-When `--base` differs from the open PR's target branch (`baseRefName`), `prepr` notes the PR's
-actual CI target branch. Without `--body-file`, `test-budget.cjs` prints the count only. It counts
-commits only, and warns about uncommitted or untracked test files it did not count. With
-`--body-file`, it exits 1 when CI would fail.
+There is no per-PR test-line budget; test quality and duplicate coverage are checked in [CODE_REVIEW.md § Test evidence](../../CODE_REVIEW.md#checklist) using the non-blocking `### New tests` note in the PR template. `.github/scripts/test-budget.cjs` remains temporarily as a no-op `checkPullRequest` drain shim so reruns of pre-merge PR CI runs do not fail on a missing file lookup from `origin/main`.
 
 ### Vitest coverage artifact
 
@@ -1506,9 +1444,9 @@ owner label** on a healthy pull request (verified against `.github/workflows/`):
 | `Review signal` (`review-signal.yml`) | `signal` | `CANCELLED` | `concurrency: cancel-in-progress: true` per PR cancels earlier runs during a multi-comment review burst; only the last run finishes `SUCCESS`. |
 | `PR Readiness` (`pr-readiness.yml`) | `discover`, `sync` | `SKIPPED` or `CANCELLED` | `discover` skips non-`pre-pr-review` label events; `sync` skips when `discover` emits `[]`, and queued `sync` runs are cancelled by GitHub when superseded in the per-PR concurrency group. |
 | `Mutation report` (`mutation-report.yml`) | `Surviving mutants in changed lines` | `SKIPPED` | Opt-in; runs only while the PR carries the `mutants` label. |
-| `Rerun label-gated CI checks` (`rerun-label-gates.yml`) | `Rerun failed label-gated CI checks` | `SKIPPED` | Runs only on `baseline-growth`, `test-budget`, or `auto-merge` label/title events. |
+| `Rerun label-gated CI checks` (`rerun-label-gates.yml`) | `Rerun failed label-gated CI checks` | `SKIPPED` | Runs only on `baseline-growth` or `auto-merge` label/title events. |
 | `CI` (`ci.yml`) | `Validate reviewed queue entry`, `Publish npm snapshot`, `Record node:test for Squeal`, `Export and publish Squeal shared results`, `Check the Squeal shared results ref` (plus Vitest/browser shards, coverage, and CRAP on docs-only, infra-only, or bump PRs) | `SKIPPED` | Merge-group-only, `main`-push-only, or surface-skipped jobs; `verify` accepts these skips. |
-| `CI` (`ci.yml`) | `Check baseline growth and test budget` (`pr-label-gates`), `Check function complexity` (`complexity-gate`), and downstream `Review preflight` / `Unit, build, E2E, and package` | `FAILURE` (label-gated) | Expected until the owner adds `test-budget` (over +1,000 net test lines) or `baseline-growth` (approved baseline or complexity growth). Adding the label triggers `Rerun label-gated CI checks` automatically. |
+| `CI` (`ci.yml`) | `Check baseline growth and test budget` (`pr-label-gates`), `Check function complexity` (`complexity-gate`), and downstream `Review preflight` / `Unit, build, E2E, and package` | `FAILURE` (label-gated) | Expected until the owner adds `baseline-growth` (approved baseline or complexity growth). Adding the label triggers `Rerun label-gated CI checks` automatically. |
 | Review apps (outside CI) | `CodeRabbit`, `Macroscope - Approvability Check` | `NEUTRAL` / `SKIPPED` | Non-required GitHub Apps; check settled status with `node .github/scripts/review-apps.cjs --pr <n>`. |
 
 ### Investigating a CI or load failure
