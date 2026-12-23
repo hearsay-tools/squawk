@@ -192,7 +192,7 @@ Squawk follows semver (`0.x` minor bumps may contain breaking changes; `>=1.0.0`
 | Entrypoint | Status | Notes |
 | --- | --- | --- |
 | `@hearsay-tools/squawk/plugin` | **Stable** | `SquawkPlugin`, `SquawkPluginApi`, `z`, core registration/lifecycle/forge/cockpit-place types. |
-| `@hearsay-tools/squawk/plugin/feature` | **Stable** | `createProjectRoutes`, `createWorkspaceRoutes`, `createSessionRoutes`, route context types, `jsonZodValidator`, `paramZodValidator`, `queryZodValidator`, `artifactIndex`, `matchesRunSearch`, `RUN_SEARCH_FIELDS`, `RunSummary`, `IndexedArtifact`, `ArtifactVersionGroup`, `ArtifactCursor`. (`componentAssets` moves to an internal helper or stays documented as bundled-only.) |
+| `@hearsay-tools/squawk/plugin/feature` | **Stable** | `createProjectRoutes`, `createWorkspaceRoutes`, `createSessionRoutes`, route context types, `jsonZodValidator`, `paramZodValidator`, `queryZodValidator`, `artifactIndex`, `matchesRunSearch`, `RUN_SEARCH_FIELDS`, `RunSummary`, `IndexedArtifact`, `ArtifactVersionGroup`, `ArtifactCursor`, `componentAssets`. |
 | `@hearsay-tools/squawk/cockpit-kit` | **Stable** | Browser UI kit types (`dist/cockpit-kit.d.ts`), shared Node/jsdom test runtime (`dist/cockpit-kit.js`), and the 4-name browser import map (`react`, `react/jsx-runtime`, `react-router`, `@hearsay-tools/squawk/cockpit-kit`). |
 | `@hearsay-tools/squawk/plugin/test` | **Stable (new)** | Public server-side plugin test harness for external plugins. |
 | `@hearsay-tools/squawk/cockpit-kit/test` | **Stable (promoted)** | Public browser screen/component test helper (`renderWithCockpitKit`, `seedCockpitTestState`, `SettingsDraftScope`, `cssRules`). |
