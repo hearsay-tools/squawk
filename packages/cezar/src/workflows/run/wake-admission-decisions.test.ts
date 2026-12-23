@@ -5,7 +5,7 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA, makeTimerWait } from '@op
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { createActiveRun } from '../active-run.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { WakeAdmission, cleanCloseFailsDelivery, shouldReparkWithoutWaits } from './wake-admission.ts';
+import { WakeAdmission, cleanCloseFailsDelivery, reparkTarget } from './wake-admission.ts';
 
 function stateAtBoundary(boundary: boolean) {
   const state = createActiveRun({ cwd: '.', autonomous: false, pendingHumanAsk: false });
@@ -19,24 +19,24 @@ function stateAtBoundary(boundary: boolean) {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('shouldReparkWithoutWaits', () => {
+describe('reparkTarget', () => {
   it.each([
     { name: 'missing record', run: undefined, parked: true, boundary: true },
     { name: 'running record', run: makeRunRecord({ status: RUN_STATUS.running }), parked: true, boundary: true },
     { name: 'not parked', run: makeRunRecord({ status: RUN_STATUS.waiting }), parked: false, boundary: true },
     { name: 'not at boundary', run: makeRunRecord({ status: RUN_STATUS.waiting }), parked: true, boundary: false },
   ])('does not repark: $name', ({ run, parked, boundary }) => {
-    expect(shouldReparkWithoutWaits(run, () => parked, stateAtBoundary(boundary))).toBe(false);
+    expect(reparkTarget(run, () => parked, stateAtBoundary(boundary))).toBeUndefined();
   });
 
-  it.each([{ waits: undefined }, { waits: [] }, { waits: [makeTimerWait()] }])('reparks at the boundary only with no waits: %j', ({ waits }) => {
+  it.each([{ waits: undefined }, { waits: [] }, { waits: [makeTimerWait()] }])('reparks at the boundary on the waits left, else for the user: %j', ({ waits }) => {
     const run = makeRunRecord({ status: RUN_STATUS.waiting, waits });
-    expect(shouldReparkWithoutWaits(run, () => true, stateAtBoundary(true))).toBe(!waits?.length);
+    expect(reparkTarget(run, () => true, stateAtBoundary(true))).toBe(waits?.length ? 'waits' : 'user');
   });
 
   it('preserves equality when both session references are absent', () => {
     const state = createActiveRun({ cwd: '.', autonomous: false, pendingHumanAsk: false });
-    expect(shouldReparkWithoutWaits(makeRunRecord({ status: RUN_STATUS.waiting }), () => true, state)).toBe(true);
+    expect(reparkTarget(makeRunRecord({ status: RUN_STATUS.waiting }), () => true, state)).toBe('user');
   });
 });
 

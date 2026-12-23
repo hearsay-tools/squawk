@@ -722,6 +722,7 @@ export function useNewTaskSubmit(input: {
     autoMergePr: draft.autoMergePr,
     allowWorkers: draft.allowWorkers,
     allowMessaging: draft.allowMessaging,
+    wakeLimit: draft.wakeLimit,
   }
 
   const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number) => {

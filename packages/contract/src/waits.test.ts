@@ -176,7 +176,9 @@ describe('waitSchema', () => {
 
   it('bounds timer seconds and the note', () => {
     expect(waitSchema.safeParse(openTimer({ seconds: 59 })).success).toBe(false);
-    expect(waitSchema.safeParse(openTimer({ seconds: 7201 })).success).toBe(false);
+    expect(waitSchema.safeParse(openTimer({ seconds: 604_800, closeSession: true })).success).toBe(true);
+    expect(waitSchema.safeParse(openTimer({ seconds: 604_801 })).success).toBe(false);
+    expect(waitSchema.safeParse({ ...openTimer(), closeSession: false }).success).toBe(false);
     expect(waitSchema.safeParse(openTimer({ note: 'x'.repeat(513) })).success).toBe(false);
     expect(waitSchema.safeParse(openTimer({ note: 'x'.repeat(512) })).success).toBe(true);
   });
@@ -278,7 +280,8 @@ describe('squawk_wait request', () => {
   it('accepts the ci and timer request shapes and refuses the rest', () => {
     expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.pr, pr: 'https://github.com/o/r/pull/1' })).toMatchObject({ timeout_seconds: 1800 });
     expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 59 }).success).toBe(false);
-    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 7201 }).success).toBe(false);
+    expect(squawkWaitRequestSchema.safeParse({ kind: WAIT_KIND.timer, seconds: 604_801 }).success).toBe(false);
+    expect(squawkWaitRequestSchema.parse({ kind: WAIT_KIND.timer, seconds: 604_800, close_session: true })).toEqual({ kind: WAIT_KIND.timer, seconds: 604_800, close_session: true });
   });
 
   it('keeps the ci bounds of cezar_wait_for_ci and refuses stray keys', () => {

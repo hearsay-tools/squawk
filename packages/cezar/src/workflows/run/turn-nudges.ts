@@ -10,6 +10,7 @@ import { clearIdleTimer, clearNoWaitNudgeReplyTimer, harnessOwesInput } from './
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { executionBlockedByRootFinish, workerExecutionStopped } from './run-guards.ts';
 import type { HumanWaits } from './human-waits.ts';
+import { budgetSpentNote, runBudgetSpent, timerLimitReached } from './wake-budget.ts';
 import type { RunLine } from './run-line.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import { LivenessTimers } from './liveness-timers.ts';
@@ -86,10 +87,11 @@ export function completionRefusalQueueDecision(runId: string, reads: {
   holdsAgentWaits(id: string): boolean;
   owesCompletionRefusal(id: string): boolean;
   countAutomaticWakes(id: string): number;
+  timerLimitReached?(id: string): boolean;
 }, maxAutoContinues: number): 'held' | 'owed' | 'budget' | 'enqueue' {
   if (reads.holdsAgentWaits(runId)) return 'held';
   if (reads.owesCompletionRefusal(runId)) return 'owed';
-  if (reads.countAutomaticWakes(runId) >= maxAutoContinues) return 'budget';
+  if (reads.countAutomaticWakes(runId) >= maxAutoContinues || reads.timerLimitReached?.(runId)) return 'budget';
   return 'enqueue';
 }
 
@@ -135,6 +137,7 @@ export class TurnNudges {
       holdsAgentWaits: id => this.peers.humanWaits.holdsAgentWaits(id),
       owesCompletionRefusal: id => this.peers.runFinish.owesCompletionRefusal(id),
       countAutomaticWakes: id => this.peers.wakeAdmission.automaticWakes(id),
+      timerLimitReached: id => timerLimitReached(this.context.store.getRun(id)),
     }, this.maxAutoContinues);
     if (decision === 'held') return true;
     // One refusal owed at a time: the copy already queued reopens the run (hearsay-tools/cezarion#1301).
@@ -206,8 +209,9 @@ export class TurnNudges {
     retireNudge(state);
     clearIdleTimer(state);
     // One budget with the timer wakes (hearsay-tools/cezarion#1234).
-    if (this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused` });
+    const run = this.context.store.getRun(runId);
+    if (runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, 'turn', this.maxAutoContinues)) {
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: timerLimitReached(run) ? budgetSpentNote(run, this.maxAutoContinues) : `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused` });
       return false;
     }
     const content: ContentBlock[] = [{ type: 'text', text }];

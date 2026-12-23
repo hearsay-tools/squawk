@@ -182,6 +182,7 @@ export function startRunInput(body: StartRunOptions): StartRunInput {
     autoMergePr: body.autoMergePr,
     allowWorkers: body.allowWorkers,
     allowMessaging: body.allowMessaging,
+    wakeLimit: body.wakeLimit,
   };
 }
 

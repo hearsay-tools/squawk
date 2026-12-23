@@ -101,11 +101,12 @@ function emptyDraft(): Draft {
   return { name: 'my-workflow', description: '', steps: [] }
 }
 
-function delegationOf(source: Pick<Draft, 'allowWorkers' | 'allowMessaging' | 'spawnGrant'> | undefined) {
+function delegationOf(source: Pick<Draft, 'allowWorkers' | 'allowMessaging' | 'wakeLimit' | 'spawnGrant'> | undefined) {
   if (!source) return undefined
   return {
     ...(source.allowWorkers !== undefined ? { allowWorkers: source.allowWorkers } : {}),
     ...(source.allowMessaging !== undefined ? { allowMessaging: source.allowMessaging } : {}),
+    ...(source.wakeLimit !== undefined ? { wakeLimit: source.wakeLimit } : {}),
     ...(source.spawnGrant !== undefined ? { spawnGrant: structuredClone(source.spawnGrant) } : {}),
   }
 }
@@ -530,6 +531,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
                 grantErrors={delegation.grantErrors}
                 onAllowWorkersChange={(value) => delegation.setAllowWorkers(setDraft, value)}
                 onAllowMessagingChange={(value) => delegation.setAllowMessaging(setDraft, value)}
+                onWakeLimitChange={(value) => delegation.setWakeLimit(setDraft, value)}
                 onGrantModeChange={(mode, projectGrant) => delegation.setGrantMode(draft, setDraft, mode, projectGrant)}
                 onGrantDraftChange={(next) => delegation.setGrantDraft(setDraft, next)}
               />

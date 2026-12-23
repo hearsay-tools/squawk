@@ -33,6 +33,12 @@ it('retains task access choices when starting an approved plan', () => {
   expect(buildPlannedRunBody({ ...input, allowWorkers: false, allowMessaging: false })).toMatchObject({ allowWorkers: false, allowMessaging: false })
 })
 
+it('retains the wake-up limit when starting an approved plan', () => {
+  const input = { task: 'Ship', steps: STEPS, model: '', runner: 'claude' as const, images: [] }
+  expect(buildPlannedRunBody({ ...input, wakeLimit: null })).not.toHaveProperty('wakeLimit')
+  expect(buildPlannedRunBody({ ...input, wakeLimit: 'none' })).toMatchObject({ wakeLimit: 'none' })
+})
+
 describe('removeStep', () => {
   it.each([
     { name: 'first', index: 0, expected: ['verify', 'review'] },

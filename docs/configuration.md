@@ -17,6 +17,7 @@ JSON:
   "worktreeTeardown": { "commands": ["docker compose down"] }, // stop a task worktree's own services before removal (below)
   "allowWorkers": true,      // project default for new tasks' "Allow Squawk workers" switch (overridable per workflow or task)
   "allowMessaging": true,    // project default for new tasks' "Allow task messaging" switch (overridable per workflow or task)
+  "wakeLimit": 100,          // project default for new tasks' timer wake-up limit: 1 to 10000, or "none" (overridable per workflow or task; unset = 40 automatic turns, shared with timers)
   "spawnGrant": {            // project root spawn grant tree (up to 3 delegation hops / 4 task layers; overridable per workflow)
     "kinds": ["owned-isolated", "shared"],
     "live": 32,

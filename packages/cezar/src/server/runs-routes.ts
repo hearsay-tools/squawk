@@ -295,6 +295,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const id = c.req.param('id');
       if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
       const parsed = { data: c.req.valid('json') };
+      if (parsed.data.wakeLimit !== undefined && store.getRun(id)?.delegation?.role === 'worker') {
+        return c.json({ error: 'a worker keeps the default wake-up limit' }, 400);
+      }
       if (parsed.data.task !== undefined) {
         const foldedChars = foldedLength(parsed.data.task, store.getRun(id)?.queuedMessages ?? []);
         if (foldedChars > MAX_FOLDED_TASK_CHARS) {

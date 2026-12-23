@@ -13,5 +13,14 @@ export const taskAccessShape = {
   allowMessaging: z.boolean().optional(),
 };
 
+export const WAKE_LIMIT_DEFAULT = 40;
+export const WAKE_LIMIT_MAX = 10_000;
+/** How many timer wake-ups a task may spend before it waits for the user, or `none`
+ *  (hearsay-tools/squawk#188). */
+export const wakeLimitSchema = z.union([z.number().int().min(1).max(WAKE_LIMIT_MAX), z.literal('none')]);
+export type WakeLimit = z.infer<typeof wakeLimitSchema>;
+/** Without a value, timers share the budget of every automatic turn (`WAKE_LIMIT_DEFAULT`). */
+export const wakeLimitShape = { wakeLimit: wakeLimitSchema.optional() };
+
 export const workersAllowed = (run: { allowWorkers?: boolean | undefined }): boolean => run.allowWorkers !== false;
 export const messagingAllowed = (run: { allowMessaging?: boolean | undefined }): boolean => run.allowMessaging !== false;

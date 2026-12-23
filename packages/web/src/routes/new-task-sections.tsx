@@ -10,9 +10,11 @@ import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { queryKeys } from '@/api/queries'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
 import { effectiveDepthSummary } from '@/components/spawn-grant-draft'
 import { TaskAccessControls } from '@/components/task-access-controls'
+import { WakeLimitControl } from '@/components/wake-limit-control'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
 import { DisclosureSummary } from '@/components/ui/disclosure'
 import { SwitchRow } from '@/components/switch-row'
@@ -164,6 +166,7 @@ export function ExecutionSettings({
   hasGit,
   runMode,
   taskAccess,
+  inheritedWakeLimit,
   selectedWorkflow,
   options,
   completionDisabled,
@@ -175,6 +178,7 @@ export function ExecutionSettings({
   hasGit: boolean
   runMode: { worktree: boolean; autonomous: boolean }
   taskAccess: { allowWorkers: boolean; allowMessaging: boolean }
+  inheritedWakeLimit: WakeLimit
   selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
   completionDisabled: boolean
@@ -232,6 +236,7 @@ export function ExecutionSettings({
           ) : null}
           {optionRows(options, 'access')}
         </TaskAccessControls>
+        <WakeLimitControl embedded value={draft.wakeLimit} inherited={inheritedWakeLimit} onChange={(wakeLimit) => update({ wakeLimit })} disabled={completionDisabled} />
       </div>
     </details>
   )

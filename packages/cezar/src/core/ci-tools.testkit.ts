@@ -34,13 +34,13 @@ describe('wait tool definitions', () => {
     // hearsay-tools/cezarion#1425: kind "pr" replaced kind "ci" and takes a target and a conflict switch.
     // hearsay-tools/squawk#4808: kind "task" moved to task_wait; squawk_wait keeps pr, request, timer, process.
     expect(schema.properties).toMatchObject({ kind: { enum: ['pr', 'request', 'timer', 'process'] }, until: { enum: ['checks', 'merge'], default: 'checks' }, wake_on_conflict: { type: 'boolean', default: true }, checks: { enum: ['required', 'all'], default: 'required' }, watch: { type: 'object', required: ['wake_on'] } });
-    expect(Object.keys(schema.properties ?? {}).sort()).toEqual(['checks', 'exit_file', 'head_sha', 'kind', 'mode', 'note', 'operation_id', 'pid', 'pr', 'request_ids', 'seconds', 'timeout_seconds', 'until', 'wake_on_conflict', 'watch']);
+    expect(Object.keys(schema.properties ?? {}).sort()).toEqual(['checks', 'close_session', 'exit_file', 'head_sha', 'kind', 'mode', 'note', 'operation_id', 'pid', 'pr', 'request_ids', 'seconds', 'timeout_seconds', 'until', 'wake_on_conflict', 'watch']);
     expect((schema.properties as Record<string, { description: string }>).wake_on_conflict!.description).toContain('your work depends on another PR merging');
     expect((schema.properties as Record<string, { description: string }>).until!.description).toContain('"merge"');
     expect(waitToolDefinition.description).toContain('kind "pr"');
     expect(waitToolDefinition.description).toContain('To wait for the user, call squawk_ask.');
     expect(schema).toMatchObject({ required: ['kind'], additionalProperties: false });
-    expect(schema.properties).toMatchObject({ seconds: { minimum: 60, maximum: 7200 }, timeout_seconds: { minimum: 1, maximum: 7200, default: 1800 }, note: { maxLength: 512 } });
+    expect(schema.properties).toMatchObject({ seconds: { minimum: 60, maximum: 604800 }, timeout_seconds: { minimum: 1, maximum: 7200, default: 1800 }, note: { maxLength: 512 } });
     expect(JSON.stringify(schema)).not.toMatch(/"(?:oneOf|anyOf|allOf)"/);
     expect(cancelWaitToolDefinition.inputSchema).toMatchObject({ type: 'object', required: ['wait_id'], additionalProperties: false });
     expect(Object.keys(cancelWaitToolDefinition.inputSchema.properties ?? {})).toEqual(['wait_id']);

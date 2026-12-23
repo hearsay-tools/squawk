@@ -17,7 +17,7 @@ import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 import { relativeIn } from '@/lib/format-relative'
 import { useNow } from '@/lib/use-now'
-import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
+import { deadlineClockOf, fullTimeOf } from '@/routes/activity/activity-format'
 
 import { ActivityRow } from './run-activity-row'
 import { listsWorkers as recordListsWorkers, ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
@@ -301,7 +301,7 @@ export function workerStatusTone(status?: ShownWorkerStatus): string {
 function formatWaitDeadline(deadline: string, now: number): string {
   const at = Date.parse(deadline)
   if (Number.isNaN(at)) return deadline
-  return `${clockOf(deadline)} (${at > now ? relativeIn(now, at) : 'overdue'})`
+  return `${deadlineClockOf(deadline, now)} (${at > now ? relativeIn(now, at) : 'overdue'})`
 }
 
 /** A wait's deadline, rendered with a machine-readable `dateTime` and full local tooltip, ticking

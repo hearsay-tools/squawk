@@ -221,6 +221,16 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
     expect(run(explicitOverride.id)).toMatchObject({ allowWorkers: false, allowMessaging: false });
   });
 
+  it('takes the timer wake-up limit from the task, then the workflow, then the project, and stores none without one', () => {
+    const workflow: WorkflowDef = { ...QUICK_TASK_WORKFLOW, name: 'polling', source: 'file', wakeLimit: 100 };
+    const started = (definition: WorkflowDef, wakeLimit?: number | 'none') => run(f.manager.startRun(definition, { task: 'poll', worktree: false, wakeLimit }).id);
+    expect(started(QUICK_TASK_WORKFLOW).wakeLimit).toBeUndefined();
+    writeSquawkConfig({ wakeLimit: 500 });
+    expect(started(QUICK_TASK_WORKFLOW).wakeLimit).toBe(500);
+    expect(started(workflow).wakeLimit).toBe(100);
+    expect(started(workflow, 'none').wakeLimit).toBe('none');
+  });
+
   it('uses workflow spawnGrant on turn-1 system prompt and root delegation init even when project config is tighter', async () => {
     writeSquawkConfig({ spawnGrant: { kinds: ['shared'], live: 1 } });
     const threeHop: SpawnGrant = {
@@ -304,6 +314,7 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
       'name: epic-campaign',
       'allowWorkers: true',
       'allowMessaging: true',
+      'wakeLimit: none',
       'spawnGrant:',
       '  kinds: [owned-isolated, shared]',
       '  live: 32',
@@ -318,6 +329,7 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
       '    prompt: "{{task}}"',
     ].join('\n'), 'utf8');
 
+    writeSquawkConfig({ wakeLimit: 'none' });
     // f.parent has default root grant (children get { kinds: ['shared'], live: 1 }).
     const { workerId } = await f.service.spawn(f.caller, {
       task: 'spawned with privileged workflow',
@@ -330,5 +342,7 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
     expect(worker.workflowDef?.spawnGrant).toBeUndefined();
     expect(worker.workflowDef?.allowWorkers).toBeUndefined();
     expect(worker.workflowDef?.allowMessaging).toBeUndefined();
+    expect(worker.workflowDef?.wakeLimit).toBeUndefined();
+    expect(worker.wakeLimit).toBeUndefined();
   });
 });

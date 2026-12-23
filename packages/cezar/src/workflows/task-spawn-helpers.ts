@@ -107,7 +107,7 @@ export async function resolveSpawnSteps(
  * model, effort and the narrowed grants — so public definition and private identity agree.
  */
 export function boundSpawnWorkflow(catalog: WorkflowDef, resolvedSteps: ResolvedSpawnStep[]): WorkflowDef {
-  const { allowWorkers: _allowWorkers, allowMessaging: _allowMessaging, spawnGrant: _spawnGrant, ...workflow } = catalog;
+  const { allowWorkers: _allowWorkers, allowMessaging: _allowMessaging, wakeLimit: _wakeLimit, spawnGrant: _spawnGrant, ...workflow } = catalog;
   return {
     ...workflow,
     steps: catalog.steps.map(step => {

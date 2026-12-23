@@ -19,7 +19,7 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
-import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
+import { clockOf, deadlineClockOf, fullTimeOf } from '@/routes/activity/activity-format'
 import { WorkerActivitySection, WorkerWaitDetails, hasWorkerWaitDetails, shownWorkerStatus, useWorkersVerdict, workerStatusLabel, workerStatusTone } from './run-relationships'
 
 const parentId = '10000000-0000-4000-8000-000000000001'
@@ -208,19 +208,19 @@ it('formats wait deadlines as local time + countdown, marks overdue deadlines, a
     const view = setup({ ...root, status: RUN_STATUS.waiting, waits: [waitEntry({ deadline: futureDeadline })] })
     const futureNote = screen.getByText(/^Waiting for 1 worker\. Deadline:/)
     const futureTime = futureNote.querySelector('time')
-    expect(futureTime?.textContent).toBe(`${clockOf(futureDeadline)} (in 15m)`)
+    expect(futureTime?.textContent).toBe(`${deadlineClockOf(futureDeadline, Date.now())} (in 15m)`)
     expect(futureTime?.getAttribute('datetime')).toBe(futureDeadline)
     expect(futureTime?.getAttribute('title')).toBe(fullTimeOf(futureDeadline))
     // Advancing past the deadline flips the countdown to overdue on the slow clock.
     act(() => { vi.advanceTimersByTime(16 * 60_000) })
-    expect(futureTime?.textContent).toBe(`${clockOf(futureDeadline)} (overdue)`)
+    expect(futureTime?.textContent).toBe(`${deadlineClockOf(futureDeadline, Date.now())} (overdue)`)
     view.unmount()
 
     const pastDeadline = '2026-09-05T23:55:00.000Z'
     const pastView = setup({ ...root, status: RUN_STATUS.waiting, waits: [requestWaitEntry({ deadline: pastDeadline })] })
     const pastNote = screen.getByText(/^Waiting for worker replies\. Deadline:/)
     const pastTime = pastNote.querySelector('time')
-    expect(pastTime?.textContent).toBe(`${clockOf(pastDeadline)} (overdue)`)
+    expect(pastTime?.textContent).toBe(`${deadlineClockOf(pastDeadline, Date.now())} (overdue)`)
     expect(pastTime?.getAttribute('datetime')).toBe(pastDeadline)
     expect(pastTime?.getAttribute('title')).toBe(fullTimeOf(pastDeadline))
     pastView.unmount()
@@ -572,7 +572,7 @@ it.each([
   try {
     setup({ ...root, status, waits: [requests ? requestWaitEntry({ phase }) : waitEntry({ phase })] })
     const note = screen.getByText(new RegExp(text))
-    expect(note.textContent).toBe(`${text}. Deadline: ${clockOf(at)} (in 10m)`)
+    expect(note.textContent).toBe(`${text}. Deadline: ${deadlineClockOf(at, Date.now())} (in 10m)`)
     const time = note.querySelector('time')
     expect(time?.getAttribute('datetime')).toBe(at)
     expect(time?.getAttribute('title')).toBe(fullTimeOf(at))
@@ -588,7 +588,7 @@ it.each([
     const run = { ...record, waits: phase ? [waitEntry({ phase })] : [] }
     expect(hasWorkerWaitDetails(run)).toBe(visible)
     const { container } = render(<WorkerWaitDetails run={run} />)
-    expect(container.textContent).toBe(visible ? `Worker update queued for the parent. Deadline: ${clockOf(at)} (in 10m)` : '')
+    expect(container.textContent).toBe(visible ? `Worker update queued for the parent. Deadline: ${deadlineClockOf(at, Date.now())} (in 10m)` : '')
   } finally { vi.useRealTimers() }
 })
 

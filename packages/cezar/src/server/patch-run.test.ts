@@ -110,6 +110,20 @@ describe('PATCH /api/v1/runs/:id', () => {
     expect(await (await patch(run.id, { allowWorkers: true })).json()).toMatchObject({ allowWorkers: true, allowMessaging: false });
   });
 
+  it('sets the timer wake-up limit at once, and refuses it on a worker', async () => {
+    setRunStatus(store, run.id, 'running');
+    for (const wakeLimit of [100, 'none'] as const) expect(await (await patch(run.id, { wakeLimit })).json()).toMatchObject({ wakeLimit });
+    expect(RunStore.open(join(repoRoot, '.ai/squawk')).getRun(run.id)).toMatchObject({ wakeLimit: 'none' });
+    expect((await patch(run.id, { wakeLimit: 0 })).status).toBe(400);
+    const worker = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'work', steps: [] });
+    store.updateRun(worker.id, { delegation: { role: 'worker', parentRunId: run.id, permissions: [],
+      workspace: { ownerRunId: worker.id, resourceId: worker.id, kind: 'owned-isolated', path: repoRoot, branch: 'b', baselineSha: 'a'.repeat(40) } } });
+    const refused = await patch(worker.id, { title: 'renamed', wakeLimit: 100 });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'a worker keeps the default wake-up limit' });
+    expect(store.getRun(worker.id)).toMatchObject({ title: 'worker' });
+  });
+
   it('refuses a non-boolean task access value', async () => {
     expect((await patch(run.id, { allowWorkers: 'no' })).status).toBe(400);
     expect(store.getRun(run.id)?.allowWorkers).toBeUndefined();

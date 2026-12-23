@@ -3,6 +3,7 @@ import { createQueryClient } from '@/api/query-client'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { useComposerOptions } from './new-task-controller'
 import { ACCOUNTS, HEALTH, HEALTH_MULTI, PROVIDERS_CONNECTED, PROVIDERS_MULTI, PROVIDERS_NONE, WORKFLOWS, WORKSPACE_CONFIG, PLAN, FALLBACK_PLAN, requests, deferredJson, serve, renderNewTask, textarea, sourcePill, location, draftSource, pillReady, startTask, postedBody, planToggle, startToggle, stepIds, planTask } from './new-task.testkit'
+import { chooseOption } from '@/test/option-select.testkit'
 
 import { act, renderHook, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -105,7 +106,7 @@ describe('submit', () => {
     // lands in its errored state immediately and the test stays deterministic.
     writeDraft({
       text: '', source: { source: 'skill', ref: 'om-fix' }, runner: null, agentProfile: null, model: null, effort: null,
-      planFirst: false, worktree: null, autonomous: null, archiveWhenDone: false, autoMergePr: false, allowWorkers: true, allowMessaging: true,
+      planFirst: false, worktree: null, autonomous: null, archiveWhenDone: false, autoMergePr: false, allowWorkers: true, allowMessaging: true, wakeLimit: null,
     })
     serve({ createRun: { id: 'run-9' }, uiStateStatus: 404 })
     renderNewTask()
@@ -467,6 +468,34 @@ describe('prefill links', () => {
     serve()
     renderNewTask('/new?ref=hello')
     await waitFor(() => expect(location()).toBe('/new'))
+  })
+})
+
+describe('the timer wake-up limit (hearsay-tools/squawk#188)', () => {
+  const limit = () => screen.findByRole('combobox', { name: 'Timer wake-up limit' })
+  const start = async () => {
+    fireEvent.change(textarea(), { target: { value: 'Ship it' } })
+    const button = screen.getByRole('button', { name: 'Start task' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
+    await waitFor(() => expect(postedBody()).toBeTruthy())
+  }
+
+  it('shows the project value and sends nothing while it is inherited', async () => {
+    serve({ config: { wakeLimit: 100 } })
+    renderNewTask()
+    await waitFor(async () => expect((await limit()).textContent).toBe('Default (100)'))
+    await start()
+    expect(postedBody()).not.toHaveProperty('wakeLimit')
+  })
+
+  it('warns for No limit, keeps Start enabled and sends the choice', async () => {
+    serve({})
+    renderNewTask()
+    await chooseOption(await limit(), 'No limit')
+    expect(document.querySelector('[data-slot="wake-limit-warning"]')).not.toBeNull()
+    await start()
+    expect(postedBody()).toMatchObject({ wakeLimit: 'none' })
   })
 })
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
+import { chargeWake, runBudgetSpent, wakeSourceOf } from './wake-budget.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -32,7 +33,7 @@ import { pendingConversationBatch, reservesAutomaticWake, formatAgentInput } fro
 import { clearHeldHumanInputTimer, clearUnreadInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, hasUnansweredHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { canProceedWithRun, executionBlockedByRootFinish, historyDeletionPending, workerExecutionStopped } from './run-guards.ts';
-import { withFailuresCleared } from './wake-ledger.ts';
+import { commitTurnStart, withFailuresCleared } from './wake-ledger.ts';
 import { RunMemory } from './run-memory.ts';
 import { resolvedWaitInputBatch } from './resolved-wait-input-batch.ts';
 import { atContinue, atLiveInput } from './launch-read-resolver.ts';
@@ -370,7 +371,7 @@ export interface InputDeliveryPeers {
   readonly subagentWaits: Pick<SubagentWaits, 'endParkHold'>;
   readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'settleTurn' | 'boundaryTurn'>;
   readonly turnNudges: Pick<TurnNudges, 'canAutoContinue' | 'armNoWaitNudgeReplyTimer' | 'awaitCompletionNudgeReply' | 'acknowledgeNudge' | 'noteNudgeActivity' | 'noteNoWaitNudgeContent'>;
-  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds' | 'pendingConversationWakes' | 'routedAnswer' | 'spendWakeAdmission' | 'cancelAutomaticAtCap' | 'restoreWorkerWaitInputs' | 'reparkWithoutWaits' | 'holdPeerWakesAtCap'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds' | 'pendingConversationWakes' | 'routedAnswer' | 'spendWakeAdmission' | 'cancelAutomaticAtCap' | 'restoreWorkerWaitInputs' | 'reparkAfterCancel' | 'holdPeerWakesAtCap'>;
   readonly queuedInput: Pick<QueuedInput, 'flushDeferred'>;
 }
 
@@ -550,7 +551,8 @@ export class InputDelivery {
     try {
       if (!read.length) return;
       // The read and the failure count it ends are one commit (hearsay-tools/cezarion#1805).
-      this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, [{ kind: 'consumed', inputIds: read, at: new Date().toISOString() }], read));
+      this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, [{ kind: 'consumed', inputIds: read, at: new Date().toISOString() }], read,
+        [state.inputState.openingWake, state.inputState.agentInputFlight]));
       this.facade.reconcileWorkerWaits(); // projects the consumed receipt
     } catch (error) { console.warn(`[hsq] agent input consumption checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
   }
@@ -692,9 +694,9 @@ export class InputDelivery {
   /** The fallback reply's charge, the question it answers and the reply it delivers are one commit
    *  (hearsay-tools/cezarion#1805): no restart reads the charge without the reply. */
   private commitRoutedAnswer(runId: string, state: ActiveRun, answer: { askSeq: number; delivered: readonly string[] }, fallback: boolean): void {
-    const spent = fallback ? (this.context.store.getRun(runId)?.automaticWakes ?? 0) + 1 : undefined;
-    commitBundledDelivery(this.context, runId, state, answer.delivered, [{ kind: 'answered', askSeq: answer.askSeq }, ...chargedIf(spent)]);
-    if (spent !== undefined) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `${WORKER_FALLBACK_REPLY_NOTE} (${spent}/${this.maxAutoContinues})` });
+    const charge = fallback ? chargeWake(this.context.store.getRun(runId), 'turn', this.maxAutoContinues) : undefined;
+    commitBundledDelivery(this.context, runId, state, answer.delivered, [{ kind: 'answered', askSeq: answer.askSeq }, ...chargedIf(charge)]);
+    if (charge) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `${WORKER_FALLBACK_REPLY_NOTE} (${charge.label})` });
   }
 
   /** One commit (hearsay-tools/cezarion#1805): the human waits a message answers, the messages bundled
@@ -704,7 +706,7 @@ export class InputDelivery {
     const { askSeq, bundle } = answer;
     const current = this.context.store.getRun(runId);
     const clearPendingFinish = current?.pendingFinish !== undefined;
-    const refused = commitBundledDelivery(this.context, runId, state, bundle?.inputs.map(input => input.id) ?? [], answerOutcomes(messageId, current?.automaticWakes, askSeq), clearPendingFinish);
+    const refused = commitBundledDelivery(this.context, runId, state, bundle?.inputs.map(input => input.id) ?? [], answerOutcomes(messageId, current, askSeq), clearPendingFinish);
     if (!refused || !messageId) return;
     state.inputState.recordInputError(`human input delivery checkpoint failed: ${refused}`);
     state.liveSession.session?.interrupt();
@@ -767,12 +769,17 @@ export class InputDelivery {
     return accepted ? { status: 'delivered' } : { status: 'stale' };
   }
 
+  private budgetBeforeReset(runId: string, atTurnBoundary: boolean): HumanAnswerBudget {
+    const run = this.context.store.getRun(runId);
+    return { spent: run?.automaticWakes ?? 0, timersSpent: run?.timerWakes, atTurnBoundary };
+  }
+
   /** Post-commit lifecycle transition after a live native question card is submitted and detached. */
   afterNativeQuestionAnswered(runId: string): void {
     const state = this.facade.active.get(runId);
     const session = state?.liveSession.session;
     if (!state || !session?.open || state.liveSession.cancelled) return;
-    const beforeHumanReset = { spent: this.context.store.getRun(runId)?.automaticWakes ?? 0, atTurnBoundary: state.boundary.atTurnBoundary === session };
+    const beforeHumanReset = this.budgetBeforeReset(runId, state.boundary.atTurnBoundary === session);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'human-delivered', session });
     startCompletionCycle(state);
     transitionTurnBoundary(state, {
@@ -1221,12 +1228,12 @@ export class InputDelivery {
     const refusal = (run.agentInputs ?? []).some(input => input.purpose === 'completion-refusal' && selected.batch!.inputIds.includes(input.id));
     const wakeReserved = done !== 'free' && reservesAutomaticWake(run, { admittedWake: true }, selected.batch.inputIds, () => this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
     openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal });
+    if (wakeReserved) commitTurnStart(this.context.store, runId, selected.batch.inputIds);
     return { kind: 'wake', text };
   }
 
   private cancelCappedOpeningWaits(runId: string, run: RunRecord): boolean {
-    if (this.peers.wakeAdmission.automaticWakes(runId) < this.maxAutoContinues) return false;
-    const owedTimers = resolvedWaits(run).filter(chargesBudget);
+    const owedTimers = resolvedWaits(run).filter(wait => chargesBudget(wait) && runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, wakeSourceOf(wait), this.maxAutoContinues));
     if (!owedTimers.length) return false;
     this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
     return true;
@@ -1239,7 +1246,7 @@ export class InputDelivery {
     const owed = new Set(allResolved.map(waitInputId));
     const routedId = this.peers.wakeAdmission.routedAnswer(runId)?.id;
     const beside = new Set(this.peers.wakeAdmission.pendingConversationWakes(run).map(input => input.id));
-    const atCap = this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues;
+    const atCap = runBudgetSpent(this.context.store, this.peers.wakeAdmission, runId, 'turn', this.maxAutoContinues);
     const format = (input: AgentInput) => formatAgentInput(input, this.context.store.conversations);
     const queue = (run.agentInputs ?? []).filter(input => !owed.has(input.id) && input.id !== routedId &&
       (!askPending || beside.has(input.id)) && (resolved.length > 0 || !atCap || !chargesBudgetMessage(input)));
@@ -1285,11 +1292,11 @@ export class InputDelivery {
     const wake = state.inputState.openingWake;
     if (!wake) return true;
     const batch = analyseAcknowledgedInput(runId, state, { admittedWake: true, wakeReserved: wake.wakeReserved },
-      wake.inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run));
+      wake.inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run), this.maxAutoContinues);
     const outcomes = batch
       ? withFailuresCleared(this.context.store, runId,
-        acknowledgedBatch({ accepted: batch.accepted, resolvedIds: batch.resolvedIds, early: batch.accepted, spent: batch.spent, observable: false, at: batch.at }),
-        batch.accepted, batch.resolvedIds.length > 0)
+        acknowledgedBatch({ accepted: batch.accepted, resolvedIds: batch.resolvedIds, early: batch.accepted, charge: batch.charge, observable: false, at: batch.at }),
+        batch.accepted, [state.inputState.agentInputFlight], batch.resolvedIds.length > 0)
       : [];
     try {
       this.context.store.commitOutcome(runId, outcomes, { patch: { continuationMessage: undefined } });
@@ -1304,9 +1311,9 @@ export class InputDelivery {
   }
 
   private applyAcknowledgedOpeningWake(runId: string, state: ActiveRun, batch: AcknowledgedInput | undefined): void {
-    if (batch?.spent !== undefined) {
+    if (batch?.charge) {
       const kind = !batch.timers.length && batch.peers.length ? 'peer message' : waitDeliveryLabel(batch.timers);
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${batch.spent}/${this.maxAutoContinues})` });
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${batch.charge.label})` });
     }
     this.peers.line.removeWake(runId, false);
     this.peers.line.retireAdmission(runId);
@@ -1346,6 +1353,7 @@ export class InputDelivery {
     state.inputState.attachFlight(flight);
     const settled = this.sendAgentInput(runId, state, flight, content, refusal, added);
     if (!settled) return false;
+    if (flight.wakeReserved) commitTurnStart(this.context.store, runId, inputIds);
     added?.sent(session);
     // Only a send the transport accepted at a boundary opens the turn after it (hearsay-tools/squawk#2587).
     state.inputState.markTurnOpeners(inputIds, atBoundary);
@@ -1417,12 +1425,13 @@ export class InputDelivery {
       if (!current()) return;
       try {
         if (inputIds.length) {
-          const batch = analyseAcknowledgedInput(runId, state, flight, inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run));
+          const batch = analyseAcknowledgedInput(runId, state, flight, inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run), this.maxAutoContinues);
           if (!batch) return;
-          const { accepted, resolvedIds, early, spent, observable, at } = batch;
+          const { accepted, resolvedIds, early, charge, observable, at } = batch;
           const turnEnded = state.boundary.atTurnBoundary === session;
           // One commit (hearsay-tools/cezarion#1805): the messages, then each wait's delivery (a message a wait carries keeps its read receipt), the charge, the early reads, the cleared failure count and the resume (hearsay-tools/cezarion#1235).
-          this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, acknowledgedBatch({ accepted, resolvedIds, early, spent, observable, at }), accepted, resolvedIds.length > 0),
+          this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, acknowledgedBatch({ accepted, resolvedIds, early, charge, observable, at }), accepted,
+            [state.inputState.openingWake], resolvedIds.length > 0),
             acknowledgedExit(batch, turnEnded, state.liveSession.currentStepId));
           attemptWrites.settle(state.inputState, session, inputIds, 'acknowledged');
           this.applyAcknowledgedInput(runId, state, flight, batch, refusal, turnEnded);
@@ -1462,12 +1471,12 @@ export class InputDelivery {
 
   /** Apply the acknowledgement's effects only after its outcome commit succeeds. */
   private applyAcknowledgedInput(runId: string, state: ActiveRun, flight: NonNullable<ActiveRun['inputState']['agentInputFlight']>, batch: AcknowledgedInput, refusal: boolean, turnEnded: boolean): void {
-    const { accepted, resolvedIds, early, spent, observable, timers, peers, resumes, owedBefore } = batch;
+    const { accepted, resolvedIds, early, charge, observable, timers, peers, resumes, owedBefore } = batch;
     const { session } = flight;
-    if (spent !== undefined) {
+    if (charge) {
       flightWrites.reserve(flight, false);
       const kind = !timers.length && peers.length ? 'peer message' : waitDeliveryLabel(timers);
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${spent}/${this.maxAutoContinues})` });
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${charge.label})` });
     }
     // A wake of results always spends its admission; a wake of messages alone, only one it holds.
     if (resumes && (this.peers.line.retireAdmission(runId) || resolvedIds.length > 0)) {
@@ -1541,7 +1550,7 @@ export class InputDelivery {
       this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
       run = this.context.store.getRun(runId)!;
       // Nothing left to wake for: the admission ends here, and a parked run becomes a plain park.
-      if (!resolvedWaits(run).length) { this.peers.line.retireAdmission(runId); this.peers.wakeAdmission.reparkWithoutWaits(runId, state); }
+      if (!resolvedWaits(run).length) { this.peers.line.retireAdmission(runId); this.peers.wakeAdmission.reparkAfterCancel(runId, state); }
     }
     return run;
   }
@@ -1667,7 +1676,7 @@ export class InputDelivery {
 
   private applyHumanMessageDelivery(runId: string, state: ActiveRun, prepared: ReturnType<InputDelivery['prepareMessageContent']>, messageId: string | undefined, atTurnBoundary: boolean): void {
     const { answeringAskSeq, bundle } = prepared;
-    const beforeHumanReset = { spent: this.context.store.getRun(runId)?.automaticWakes ?? 0, atTurnBoundary };
+    const beforeHumanReset = this.budgetBeforeReset(runId, atTurnBoundary);
     // The turn that would have finished now answers the user (hearsay-tools/cezarion#1234).
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'human-delivered', session: state.liveSession.session });
     // A human message starts a fresh completion cycle (hearsay-tools/cezarion#1301).

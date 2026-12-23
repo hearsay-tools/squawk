@@ -110,6 +110,7 @@ describe('the config API', () => {
       effectiveAllowWorkers: true,
       allowMessaging: null,
       effectiveAllowMessaging: true,
+      wakeLimit: null,
       spawnGrant: null,
       effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     });
@@ -156,12 +157,23 @@ describe('the config API', () => {
       effectiveAllowWorkers: true,
       allowMessaging: null,
       effectiveAllowMessaging: true,
+      wakeLimit: null,
       spawnGrant: null,
       effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     });
     expect(rawFile()).not.toHaveProperty('allowWorkers');
     expect(rawFile()).not.toHaveProperty('allowMessaging');
     expect(rawFile()).not.toHaveProperty('spawnGrant');
+  });
+
+  it('saves the timer wake-up limit, clears it with null, and refuses a value out of range', async () => {
+    for (const wakeLimit of [250, 'none'] as const) {
+      expect(await (await put({ wakeLimit })).json()).toMatchObject({ wakeLimit });
+      expect(rawFile()).toMatchObject({ wakeLimit });
+    }
+    for (const wakeLimit of [0, 10_001, 'unlimited']) expect((await put({ wakeLimit })).status).toBe(400);
+    expect(await (await put({ wakeLimit: null })).json()).toMatchObject({ wakeLimit: null });
+    expect(rawFile()).not.toHaveProperty('wakeLimit');
   });
 
   it('persists archive-on-merge overrides, inherits the workspace and clears back to defaults', async () => {
@@ -300,6 +312,7 @@ describe('the config API', () => {
       effectiveAllowWorkers: true,
       allowMessaging: null,
       effectiveAllowMessaging: true,
+      wakeLimit: null,
       spawnGrant: null,
       effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     });

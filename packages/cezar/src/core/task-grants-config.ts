@@ -5,6 +5,7 @@ import {
   type ConfiguredSpawnGrant,
   type SpawnGrant,
 } from '@open-mercato/cezar-contract/spawn-grant';
+import { wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import { z } from 'zod';
 import { readProjectPath } from '../project-paths.ts';
 
@@ -14,6 +15,8 @@ export interface ProjectTaskGrants {
   readonly allowMessaging: boolean;
   /** Explicit project spawn grant when configured and valid; undefined when using the built-in default. */
   readonly spawnGrant: ConfiguredSpawnGrant | undefined;
+  /** Project default for new tasks' timer wake-up limit; undefined when unset or invalid. */
+  readonly wakeLimit: WakeLimit | undefined;
 }
 
 const rawBooleanSchema = z.boolean();
@@ -37,9 +40,9 @@ function parseRawObject(repoRoot: string): Record<string, unknown> | undefined {
  * an invalid key degrades only itself without affecting sibling keys.
  */
 export function readProjectTaskGrantsSync(repoRoot: string | undefined): ProjectTaskGrants {
-  if (!repoRoot) return { allowWorkers: true, allowMessaging: true, spawnGrant: undefined };
+  if (!repoRoot) return { allowWorkers: true, allowMessaging: true, spawnGrant: undefined, wakeLimit: undefined };
   const raw = parseRawObject(repoRoot);
-  if (!raw) return { allowWorkers: true, allowMessaging: true, spawnGrant: undefined };
+  if (!raw) return { allowWorkers: true, allowMessaging: true, spawnGrant: undefined, wakeLimit: undefined };
   const allowWorkers = rawBooleanSchema.safeParse(raw.allowWorkers);
   const allowMessaging = rawBooleanSchema.safeParse(raw.allowMessaging);
   const spawnGrant = raw.spawnGrant === undefined ? undefined : configuredSpawnGrantSchema.safeParse(raw.spawnGrant);
@@ -47,6 +50,7 @@ export function readProjectTaskGrantsSync(repoRoot: string | undefined): Project
     allowWorkers: allowWorkers.success ? allowWorkers.data : true,
     allowMessaging: allowMessaging.success ? allowMessaging.data : true,
     spawnGrant: spawnGrant?.success ? spawnGrant.data : undefined,
+    wakeLimit: wakeLimitSchema.safeParse(raw.wakeLimit).data,
   };
 }
 

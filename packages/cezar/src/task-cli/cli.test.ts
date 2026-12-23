@@ -72,6 +72,16 @@ describe('cez task', () => {
       expect(ctx.store.getRun(last().id as string)).toMatchObject(expected);
     });
 
+    it.each([['none', 'none'], ['250', 250]] as const)('saves --wake-limit %s', async (flag, expected) => {
+      expect(await run(['start', 'poll', '--wake-limit', flag])).toBe(0);
+      expect(ctx.store.getRun(last().id as string)).toMatchObject({ wakeLimit: expected });
+    });
+
+    it.each(['0', '10001', 'forever', '1.5'])('refuses --wake-limit %s', async (flag) => {
+      expect(await run(['start', 'poll', '--wake-limit', flag])).toBe(64);
+      expect(last()).toMatchObject({ error: '--wake-limit must be none or an integer between 1 and 10000' });
+    });
+
     it.each(['positional', 'file', 'stdin', 'workflow', 'skill'] as const)('preserves %s task input with both completion controls', async (source) => {
       const text = 'multi\nline "quoted" `code` $HOME';
       const taskPath = join(ctx.harness.repoRoot, 'task.md');

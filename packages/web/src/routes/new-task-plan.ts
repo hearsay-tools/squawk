@@ -6,6 +6,7 @@ import type {
   WorkflowStepDef,
 } from '@open-mercato/cezar-api-client'
 
+import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { runnerOverride, taskOptionFields } from './new-task-form'
 
 /**
@@ -99,8 +100,9 @@ export function buildPlannedRunBody(opts: {
   autoMergePr?: boolean
   allowWorkers?: boolean | null
   allowMessaging?: boolean | null
+  wakeLimit?: WakeLimit | null
 }): CreateRunInput {
-  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging } =
+  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, wakeLimit } =
     opts
   return {
     task,
@@ -110,6 +112,6 @@ export function buildPlannedRunBody(opts: {
     effort: modelsLocked ? undefined : effort || undefined,
     runner: runnerOverride(runner, defaultRunner, runnerExplicit),
     images: images.length > 0 ? [...images] : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, wakeLimit }),
   }
 }

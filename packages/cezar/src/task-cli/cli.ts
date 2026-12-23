@@ -2,6 +2,7 @@ import { hasNonEmptyProductEnv, inTaskContext, productEnv } from '../core/produc
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { WAKE_LIMIT_DEFAULT, WAKE_LIMIT_MAX, wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import { TASK_ADDRESS_HELP } from '@open-mercato/cezar-contract/run-requests';
 import { runStatusSchema } from '@open-mercato/cezar-contract/runs';
 import { taskWorkspaceKindSchema, type TaskWorkspaceKind } from '@open-mercato/cezar-contract/task-workspace';
@@ -109,6 +110,7 @@ export const OPERATIONS: Record<string, Operation> = {
       'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default from project config, or on).` },
       messaging: { type: 'boolean', help: '        Allow new peer-task messages (overrides project default).' },
       'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default from project config, or on).' },
+      'wake-limit': { type: 'string', help: `<n|none>  Timer wake-ups before the task waits for you, 1-${WAKE_LIMIT_MAX} or none (default from the workflow or project, or ${WAKE_LIMIT_DEFAULT}). For you only: a task cannot set it.` },
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
       for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
@@ -524,6 +526,7 @@ function validateStartFlags(values: Values): void {
     usageError('start cannot read both --task-file and --context-file from stdin');
   }
   validateConflictingToggleFlags(values);
+  if (values['wake-limit'] !== undefined) wakeLimitFlag(values['wake-limit'] as string);
   startOptions(values);
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
@@ -561,7 +564,12 @@ function validateFlags(name: string, values: Values, positionals: string[], inSe
 
 type Values = Record<string, string | boolean | string[] | undefined>;
 
-/** The boolean start flags, each sent only when given, so an absent flag keeps the server default. */
+function wakeLimitFlag(value: string): WakeLimit {
+  const parsed = wakeLimitSchema.safeParse(value === 'none' ? value : /^\d+$/.test(value) ? Number(value) : undefined);
+  return parsed.success ? parsed.data : usageError(`--wake-limit must be none or an integer between 1 and ${WAKE_LIMIT_MAX}`);
+}
+
+/** The start flags that set a task option, each sent only when given, so an absent flag keeps the server default. */
 function startToggles(values: Values) {
   return {
     ...(values.autonomous ? { autonomous: true } : {}),
@@ -570,6 +578,7 @@ function startToggles(values: Values) {
     ...(values['no-worktree'] ? { worktree: false } : {}),
     ...(values['no-workers'] ? { allowWorkers: false } : values.workers ? { allowWorkers: true } : {}),
     ...(values['no-messaging'] ? { allowMessaging: false } : values.messaging ? { allowMessaging: true } : {}),
+    ...(values['wake-limit'] === undefined ? {} : { wakeLimit: wakeLimitFlag(values['wake-limit'] as string) }),
   };
 }
 /** Text is printed as it is, anything else as JSON. */

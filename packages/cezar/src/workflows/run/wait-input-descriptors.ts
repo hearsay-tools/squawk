@@ -14,7 +14,8 @@ const descriptions: Record<string, string> = {
   get timeout_seconds() {
     return prLifecycle()?.guidance.timeout ?? 'The deadline in seconds. kind "request": 1–7200, default 600. kind "process": 1–7200, default 1800.';
   },
-  seconds: 'kind "timer": seconds until the wake (60–7200).',
+  seconds: 'kind "timer": seconds until the wake (60–604800, 7 days). Over 7200 the session closes while the timer runs, and the wake reopens the same conversation.',
+  close_session: 'kind "timer": true lets the session close during a timer of up to 7200 seconds, which frees its agent slot. Leave it out while a command you started in this session still runs.',
   get pid() {
     return jobs() ? 'kind "process": the PID of the background command: the `pid` the job start command printed.'
       : 'kind "process": the PID of the background command.';

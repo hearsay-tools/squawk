@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { configuredSpawnGrantSchema } from './spawn-grant.ts';
+import { wakeLimitShape } from './task-options.ts';
 import { workflowStepDefSchema as workflowStepSchema } from './workflows.ts';
 
 /**
@@ -13,6 +14,7 @@ export const workflowFileSchema = z
     description: z.string().optional(),
     allowWorkers: z.boolean().optional(),
     allowMessaging: z.boolean().optional(),
+    ...wakeLimitShape,
     spawnGrant: configuredSpawnGrantSchema.optional(),
     steps: z.array(workflowStepSchema).min(1).optional(),
     skills: z.array(z.string().trim().min(1)).min(1).optional(),

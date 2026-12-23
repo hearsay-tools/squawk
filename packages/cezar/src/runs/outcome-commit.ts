@@ -49,8 +49,9 @@ export type RunOutcome =
   | { kind: 'cancelled'; waitIds: readonly string[]; superseded?: true; successor?: Wait; clearPendingFinishWatchId?: string }
   /** A deferred human message reached the session: its persisted queue entry goes. */
   | { kind: 'message-delivered'; messageId: string }
-  /** The automatic-wake budget spent so far: a charge, or 0 when the user restarts it. */
-  | { kind: 'charged'; automaticWakes: number }
+  /** The automatic-wake budget spent so far: a charge, or 0 when the user restarts it. `timerWakes`
+   *  is the separate count of a run with a `wakeLimit` (`workflows/run/wake-budget.ts`). */
+  | { kind: 'charged'; automaticWakes: number; timerWakes?: number }
   /** The failed wake-delivery count; `undefined` clears it. */
   | { kind: 'counted'; waitDeliveryFailures: number | undefined }
   /** An accepted `squawk_done` (ADR 0064, hearsay-tools/squawk#2587): only `recordDoneAccepted` in
@@ -85,7 +86,7 @@ export type RunOutcome =
   | { kind: 'done-retired'; as: 'completed' | 'reconsidered'; reason: string };
 
 /** The record fields only an outcome writes. */
-type OutcomeField = 'agentInputs' | 'waits' | 'lastWaits' | 'queuedMessages' | 'automaticWakes' | 'waitDeliveryFailures' | 'doneAccepted';
+type OutcomeField = 'agentInputs' | 'waits' | 'lastWaits' | 'queuedMessages' | 'automaticWakes' | 'timerWakes' | 'waitDeliveryFailures' | 'doneAccepted';
 
 /** What an outcome depends on, committed with it. */
 export interface OutcomeDependencies {
@@ -276,7 +277,9 @@ const APPLY: { [K in RunOutcome['kind']]: Handler<K> } = {
     return queuedMessages.length === (run.queuedMessages ?? []).length ? unchanged(run) : { run: { ...run, queuedMessages }, changed: true };
   },
   charged(run, outcome) {
-    return run.automaticWakes === outcome.automaticWakes ? unchanged(run) : { run: { ...run, automaticWakes: outcome.automaticWakes }, changed: true };
+    const { automaticWakes, timerWakes = run.timerWakes } = outcome;
+    return run.automaticWakes === automaticWakes && run.timerWakes === timerWakes ? unchanged(run)
+      : { run: { ...run, automaticWakes, ...(timerWakes === undefined ? {} : { timerWakes }) }, changed: true };
   },
   counted(run, outcome) {
     return run.waitDeliveryFailures === outcome.waitDeliveryFailures ? unchanged(run)

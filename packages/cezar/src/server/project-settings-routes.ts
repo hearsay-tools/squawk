@@ -99,6 +99,7 @@ export function createWorkflowsRoutes() {
         ...(parsed.data.description ? { description: parsed.data.description } : {}),
         ...(parsed.data.allowWorkers !== undefined ? { allowWorkers: parsed.data.allowWorkers } : {}),
         ...(parsed.data.allowMessaging !== undefined ? { allowMessaging: parsed.data.allowMessaging } : {}),
+        ...(parsed.data.wakeLimit !== undefined ? { wakeLimit: parsed.data.wakeLimit } : {}),
         ...(parsed.data.spawnGrant !== undefined ? { spawnGrant: parsed.data.spawnGrant } : {}),
         ...(stack ? { skills: stack } : { steps }),
       };
@@ -209,6 +210,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps) {
       effectiveAllowWorkers: access.allowWorkers,
       allowMessaging: config.allowMessaging ?? null,
       effectiveAllowMessaging: access.allowMessaging,
+      wakeLimit: config.wakeLimit ?? null,
       spawnGrant: config.spawnGrant ?? null,
       effectiveSpawnGrant,
     };

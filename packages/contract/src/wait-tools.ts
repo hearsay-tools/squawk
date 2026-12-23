@@ -37,6 +37,7 @@ export const builtInSquawkWaitRequestSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('timer'), ...registrationFields,
     seconds: z.number().int().min(TIMER_MIN_SECONDS).max(TIMER_MAX_SECONDS),
+    close_session: z.boolean().optional(),
     note: z.string().max(NOTE_MAX).optional(),
   }).strict(),
   z.object({
@@ -102,6 +103,8 @@ export const squawkWaitAnswerSchema = z.discriminatedUnion('ok', [
     /** The kind the call asked for: a `request` wait is stored as a `worker` entry. */
     kind: z.string().min(1).max(64),
     deadline: z.iso.datetime().optional(),
+    /** What to do about work still running in a session that this wait lets close. */
+    reminder: message.optional(),
     open_waits: z.array(openWaitSchema).max(WAIT_LIMIT),
   }).strict().superRefine((answer, ctx) => {
     if (deadlineRequiredAnswerKinds.has(answer.kind) && answer.deadline === undefined) {

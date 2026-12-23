@@ -34,6 +34,7 @@ function makeConfig(overrides: Partial<ConfigResponse> = {}): ConfigResponse {
     effectiveAllowMessaging: true,
     spawnGrant: null,
     effectiveSpawnGrant: DEFAULT_SPAWN_GRANT,
+    wakeLimit: null,
     ...overrides,
   }
 }

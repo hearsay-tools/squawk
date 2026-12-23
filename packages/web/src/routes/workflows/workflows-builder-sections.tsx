@@ -62,6 +62,7 @@ export type Draft = {
   description: string
   allowWorkers?: boolean | undefined
   allowMessaging?: boolean | undefined
+  wakeLimit?: WorkflowDef['wakeLimit'] | undefined
   spawnGrant?: WorkflowDef['spawnGrant'] | undefined
   steps: WorkflowStepDef[]
 }

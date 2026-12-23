@@ -243,7 +243,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     countAutomaticWakes: id => wakeAdmissionRef.get().automaticWakes(id),
     wakeCapReached: (id, waits, state) => {
       wakeAdmissionRef.get().cancelAutomaticAtCap(id, waits);
-      if (state) wakeAdmissionRef.get().reparkWithoutWaits(id, state);
+      if (state) wakeAdmissionRef.get().reparkAfterCancel(id, state);
       else wakeAdmissionRef.get().waitOnUserWithoutSession(id);
     },
     queueWaitWake: id => wakeAdmissionRef.get().queueWaitWake(id),

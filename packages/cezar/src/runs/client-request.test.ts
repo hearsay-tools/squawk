@@ -18,7 +18,7 @@ describe('clientRequestHash', () => {
 
   it.each([
     ['task', 'b'], ['workflow', 'review'], ['steps', [{ id: 'x', prompt: '{{task}}' }]], ['runner', 'codex'],
-    ['model', 'm'], ['effort', 'high'], ['agentProfile', 'p'], ['autonomous', true], ['worktree', false],
+    ['model', 'm'], ['effort', 'high'], ['agentProfile', 'p'], ['autonomous', true], ['worktree', false], ['wakeLimit', 100],
     ['systemPrompt', 's'], ['images', [{ mediaType: 'image/png', data: 'x' }]],
   ])('changes with %s', (key, value) => {
     expect(clientRequestHash({ ...base, [key]: value })).not.toBe(clientRequestHash(base));

@@ -258,7 +258,7 @@ describe('POST /api/v1/runs refusals', () => {
       expect(rest).toEqual([]);
       expect(Object.keys(input).sort()).toEqual([
         'agentProfile', 'allowMessaging', 'allowWorkers', 'archiveWhenDone', 'autoMergePr', 'autonomous', 'effort', 'images',
-        'model', 'pluginOptions', 'runner', 'systemPrompt', 'task', 'worktree',
+        'model', 'pluginOptions', 'runner', 'systemPrompt', 'task', 'wakeLimit', 'worktree',
       ]);
     });
 
@@ -277,6 +277,7 @@ describe('POST /api/v1/runs refusals', () => {
         autoMergePr: false,
         allowWorkers: false,
         allowMessaging: true,
+        wakeLimit: 100,
         pluginOptions: { webhooks: false },
         images: [{ mediaType: 'image/png', data: 'YQ==' }, { mediaType: 'text/plain', data: 'Yg==' }],
       });
@@ -299,6 +300,7 @@ describe('POST /api/v1/runs refusals', () => {
         autoMergePr: false,
         allowWorkers: false,
         allowMessaging: true,
+        wakeLimit: 100,
       });
     });
 

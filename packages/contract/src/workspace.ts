@@ -3,6 +3,7 @@ import { configuredSpawnGrantSchema } from './spawn-grant.ts';
 import { perRunnerOptionalStrings } from './per-runner-optional-strings.ts';
 import { runnerModelOptionSchema } from './model-choices.ts';
 import { type Runner, runnerSchema } from './runner.ts';
+import { wakeLimitSchema } from './task-options.ts';
 
 /**
  * The workspace + settings families: `~/.cezar/config.json`'s settings slice, both GUI-pref bags
@@ -383,6 +384,8 @@ export const configResponseSchema = z.object({
   allowMessaging: z.boolean().nullable(),
   /** Resolved project default for new tasks' `allowMessaging` switch. */
   effectiveAllowMessaging: z.boolean(),
+  /** Project default for new root tasks' `wakeLimit`; null = unset (timers share the budget of 40). */
+  wakeLimit: wakeLimitSchema.nullable(),
   /** Project root spawn grant tree (up to 4 layers / 3 delegation hops); null = built-in default. */
   spawnGrant: configuredSpawnGrantSchema.nullable(),
   /** Resolved root spawn grant tree for new root tasks in this project. */
@@ -427,6 +430,8 @@ export const setConfigInputSchema = z.object({
   allowWorkers: z.boolean().nullable().optional(),
   /** Project default for new tasks' `allowMessaging`; null clears back to default (true). */
   allowMessaging: z.boolean().nullable().optional(),
+  /** Project default for new root tasks' `wakeLimit`; null clears it. */
+  wakeLimit: wakeLimitSchema.nullable().optional(),
   /** Project root spawn grant tree (up to 4 layers / 3 delegation hops); null clears back to default. */
   spawnGrant: configuredSpawnGrantSchema.nullable().optional(),
 });

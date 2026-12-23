@@ -1,5 +1,6 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
+import { budgetSpentNote } from './wake-budget.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { retireNudge } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
@@ -183,7 +184,7 @@ export class HumanWaits {
     const stepId = state?.liveSession.currentStepId ?? run?.currentStepId ?? run?.steps.at(-1)?.id;
     const shown = this.context.store.eventLog.appendEvent(runId, { type: 'note', ...(stepId ? { stepId } : {}),
       message: note ?? (wait.via === 'no-wait' ? NO_WAIT_NOTE : wait.via === 'completion' ? 'completion blocked; waiting for you'
-        : `automatic-wake budget spent (${this.maxAutoContinues}); waiting for you`) });
+        : budgetSpentNote(run, this.maxAutoContinues)) });
     const latest = WAIT_KINDS.human.select(run?.waits ?? []).find(entry => entry.id === wait.id);
     if (!latest || latest.phase !== 'open' || latest.askSeq !== undefined) return;
     try { this.context.store.commitWait(runId, { ...latest, askSeq: shown.seq }); }
