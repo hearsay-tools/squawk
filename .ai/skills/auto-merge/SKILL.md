@@ -214,10 +214,10 @@ When a reviewer round runs on an open PR, mark it on GitHub, auto-merge or
 not. The owner then sees that the PR is not ready to queue:
 
 ```bash
-node .github/scripts/pre-pr-review.cjs open --pr <n>     # the round starts
-node .github/scripts/pre-pr-review.cjs blocked --pr <n>  # a finding scored 5 or more
-node .github/scripts/pre-pr-review.cjs clean --pr <n>    # no finding scored 5 or more
-node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path>  # update PR body without dropping an active banner
+node .github/scripts/pre-pr-review.cjs open --pr <n> --repo hearsay-tools/squawk     # the round starts
+node .github/scripts/pre-pr-review.cjs blocked --pr <n> --repo hearsay-tools/squawk  # a finding scored 5 or more
+node .github/scripts/pre-pr-review.cjs clean --pr <n> --repo hearsay-tools/squawk    # no finding scored 5 or more
+node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file <path>  # update PR body without dropping an active banner
 ```
 
 `open` and `blocked` add the `pre-pr-review` label and write the matching
@@ -228,7 +228,7 @@ place until a round marks the PR `clean`. A round that ends without a result
 still needs `clean` or `blocked`, or the card stays In progress.
 
 While a round is open or blocked, update the PR body with
-`node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path>` (or
+`node .github/scripts/pre-pr-review.cjs body --pr <n> --repo hearsay-tools/squawk --file <path>` (or
 `--file -` for stdin). Raw `gh pr edit --body-file` overwrites the whole body
 and drops an active `<!-- pre-pr-review:start -->...<!-- pre-pr-review:end -->`
 banner while leaving the `pre-pr-review` label in place. When no banner is

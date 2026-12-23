@@ -3,8 +3,8 @@
 
 // Shows an open pre-PR review round on GitHub (hearsay-tools/squawk#4394).
 //
-//   node .github/scripts/pre-pr-review.cjs <open|clean|blocked> --pr <n> [--repo <owner/name>]
-//   node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path> [--repo <owner/name>]
+//   node .github/scripts/pre-pr-review.cjs <open|clean|blocked> --pr <n> --repo <owner/name>
+//   node .github/scripts/pre-pr-review.cjs body --pr <n> --repo <owner/name> --file <path>
 //
 // `open` and `blocked` add the `pre-pr-review` PR label and write the matching
 // banner at the top of the PR body; `clean` removes both. `body` writes an updated
@@ -25,11 +25,23 @@ const BANNERS = {
   open: '> [!WARNING]\n> ⏳ **Review open.** A pre-PR review round runs on this head. Do not queue this PR until the round is clean.',
   blocked: '> [!CAUTION]\n> ⛔ **Review found a finding scored 5 or more.** Do not queue this PR until a fix passes its round.',
 };
+const REPO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+$/;
 const USAGE = [
   'Usage:',
-  '  node .github/scripts/pre-pr-review.cjs <open|clean|blocked> --pr <n> [--repo <owner/name>]',
-  '  node .github/scripts/pre-pr-review.cjs body --pr <n> --file <path> [--repo <owner/name>]',
+  '  node .github/scripts/pre-pr-review.cjs <open|clean|blocked> --pr <n> --repo <owner/name>',
+  '  node .github/scripts/pre-pr-review.cjs body --pr <n> --repo <owner/name> --file <path>',
 ].join('\n');
+
+function validateRepo(repo) {
+  if (typeof repo !== 'string' || !REPO_PATTERN.test(repo)) {
+    throw new Error('--repo takes <owner/name>');
+  }
+  const [owner, name] = repo.split('/');
+  if (owner === '.' || owner === '..' || name === '.' || name === '..') {
+    throw new Error('--repo takes <owner/name>');
+  }
+  return repo;
+}
 
 function stripBanners(body) {
   let rest = String(body ?? '');
@@ -82,12 +94,13 @@ function parse(argv) {
   }
   const pr = Number(values.pr);
   if (!Number.isSafeInteger(pr) || pr <= 0) throw new Error('--pr takes a pull request number');
+  const repo = validateRepo(values.repo);
   if (action === 'body') {
     if (!values.file || !values.file.trim()) throw new Error('--file takes a body file path');
-    return { action, pr, repo: values.repo ?? null, file: values.file };
+    return { action, pr, repo, file: values.file };
   }
   if (values.file !== undefined) throw new Error('--file is only valid with the body action');
-  return { action, pr, repo: values.repo ?? null };
+  return { action, pr, repo };
 }
 
 function readBodyFile(file) {
@@ -95,8 +108,8 @@ function readBodyFile(file) {
 }
 
 function updateBody({ pr, repo, file, readFile = readBodyFile, gh, log }) {
+  const fullName = validateRepo(repo);
   const nextBody = readFile(file);
-  const fullName = repo ?? gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
   const live = JSON.parse(gh(['pr', 'view', String(pr), '--repo', fullName, '--json', 'body,labels']));
   const hasLabel = Array.isArray(live.labels) && live.labels.some(label => label?.name === REVIEW_LABEL);
   const current = String(live.body ?? '');
@@ -120,7 +133,7 @@ function updateBody({ pr, repo, file, readFile = readBodyFile, gh, log }) {
 function run(options) {
   if (options.action === 'body') return updateBody(options);
   const { action, pr, repo, gh, log } = options;
-  const fullName = repo ?? gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+  const fullName = validateRepo(repo);
   const live = JSON.parse(gh(['pr', 'view', String(pr), '--repo', fullName, '--json', 'body,labels']));
   const hasLabel = Array.isArray(live.labels) && live.labels.some(label => label?.name === REVIEW_LABEL);
   const current = String(live.body ?? '');

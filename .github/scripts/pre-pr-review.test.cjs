@@ -13,7 +13,7 @@ function fakeGh(pull = { body: 'Closes #1', labels: [] }) {
   const calls = [];
   const gh = (args, input) => {
     calls.push({ args, input });
-    if (args[0] === 'repo') return 'o/r\n';
+    if (args[0] === 'repo') throw new Error('unexpected gh repo fallback call');
     if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(pull);
     return '';
   };
@@ -25,7 +25,7 @@ const edits = calls => calls.filter(({ args }) => args[0] === 'pr' && args[1] ==
 test('open adds the pre-pr-review label, writes the open banner, and sets no commit status', () => {
   const { calls, gh } = fakeGh();
   const logs = [];
-  const result = run({ action: 'open', pr: 7, repo: null, gh, log: line => logs.push(line) });
+  const result = run({ action: 'open', pr: 7, repo: 'o/r', gh, log: line => logs.push(line) });
   assert.deepEqual(result, { label: 'added', banner: 'written' });
   const apis = apiCalls(calls);
   assert.equal(apis.length, 1);
@@ -135,20 +135,34 @@ test('body skips gh pr edit when the rendered body is unchanged and warns if lab
   assert.match(logs[0], /warning: pre-pr-review label is set without a banner/);
 });
 
-test('parse requires --pr and refuses unknown actions, flags or bad PR numbers', () => {
-  assert.deepEqual(parse(['open', '--pr', '7']), { action: 'open', pr: 7, repo: null });
-  assert.deepEqual(parse(['clean', '--pr', '7', '--repo', 'o/r']), { action: 'clean', pr: 7, repo: 'o/r' });
-  assert.deepEqual(parse(['body', '--pr', '7', '--file', 'pr.md']), { action: 'body', pr: 7, repo: null, file: 'pr.md' });
+test('parse requires --pr and valid --repo and refuses unknown actions, flags or bad PR numbers', () => {
+  assert.deepEqual(parse(['open', '--pr', '7', '--repo', 'o/r']), { action: 'open', pr: 7, repo: 'o/r' });
+  assert.deepEqual(parse(['clean', '--pr', '7', '--repo', 'hearsay-tools/squawk']), { action: 'clean', pr: 7, repo: 'hearsay-tools/squawk' });
+  assert.deepEqual(parse(['body', '--pr', '7', '--repo', 'o/r', '--file', 'pr.md']), { action: 'body', pr: 7, repo: 'o/r', file: 'pr.md' });
   assert.deepEqual(parse(['body', '--pr', '7', '--file', '-', '--repo', 'o/r']), { action: 'body', pr: 7, repo: 'o/r', file: '-' });
   assert.deepEqual(parse(['--help']), { help: true });
   assert.deepEqual(parse(['body', '-h']), { help: true });
-  assert.throws(() => parse(['start', '--pr', '7']), /open, clean, blocked or body/);
-  assert.throws(() => parse(['open', 'clean', '--pr', '7']), /open, clean, blocked or body/);
-  assert.throws(() => parse(['open']), /--pr/);
-  assert.throws(() => parse(['open', '--pr', '0']), /--pr/);
-  assert.throws(() => parse(['body', '--pr', '7']), /--file takes a body file path/);
-  assert.throws(() => parse(['open', '--pr', '7', '--file', 'pr.md']), /--file is only valid with the body action/);
-  assert.throws(() => parse(['open', '--pr', '7', '--head', 'a'.repeat(40)]), /Unknown option/);
+  assert.throws(() => parse(['start', '--pr', '7', '--repo', 'o/r']), /open, clean, blocked or body/);
+  assert.throws(() => parse(['open', 'clean', '--pr', '7', '--repo', 'o/r']), /open, clean, blocked or body/);
+  assert.throws(() => parse(['open', '--repo', 'o/r']), /--pr/);
+  assert.throws(() => parse(['open', '--pr', '0', '--repo', 'o/r']), /--pr/);
+  for (const action of ['open', 'clean', 'blocked', 'body']) {
+    const args = action === 'body' ? [action, '--pr', '7', '--file', 'pr.md'] : [action, '--pr', '7'];
+    assert.throws(() => parse(args), /--repo takes <owner\/name>/, `${action} must require --repo`);
+  }
+  for (const badRepo of ['', '   ', 'squawk', '/squawk', 'hearsay-tools/', 'a/b/c', 'o/.', 'o/..', '-bad/r', 'o/r?x=1', 'o/r name']) {
+    assert.throws(() => parse(['open', '--pr', '7', `--repo=${badRepo}`]), /--repo takes <owner\/name>/, `reject ${JSON.stringify(badRepo)}`);
+  }
+  assert.throws(() => parse(['body', '--pr', '7', '--repo', 'o/r']), /--file takes a body file path/);
+  assert.throws(() => parse(['open', '--pr', '7', '--repo', 'o/r', '--file', 'pr.md']), /--file is only valid with the body action/);
+  assert.throws(() => parse(['open', '--pr', '7', '--repo', 'o/r', '--head', 'a'.repeat(40)]), /Unknown option/);
+});
+
+test('run rejects missing or invalid repo without invoking gh', () => {
+  const { calls, gh } = fakeGh();
+  assert.throws(() => run({ action: 'open', pr: 7, repo: null, gh, log: () => {} }), /--repo takes <owner\/name>/);
+  assert.throws(() => run({ action: 'body', pr: 7, repo: 'bad', file: 'x', readFile: () => 'x', gh, log: () => {} }), /--repo takes <owner\/name>/);
+  assert.equal(calls.length, 0);
 });
 
 test('the command prints clean usage on --help and exits 2 with one line on bad arguments', () => {
@@ -159,4 +173,8 @@ test('the command prints clean usage on --help and exits 2 with one line on bad 
   const result = spawnSync(process.execPath, [path.join(__dirname, 'pre-pr-review.cjs'), 'open'], { encoding: 'utf8' });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /^pre-pr-review: --pr takes a pull request number/);
+
+  const missingRepo = spawnSync(process.execPath, [path.join(__dirname, 'pre-pr-review.cjs'), 'open', '--pr', '7'], { encoding: 'utf8' });
+  assert.equal(missingRepo.status, 2);
+  assert.match(missingRepo.stderr, /^pre-pr-review: --repo takes <owner\/name>/);
 });
