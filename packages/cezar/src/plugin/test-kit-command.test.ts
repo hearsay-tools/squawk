@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resolveHome } from '../home/resolve.ts'; // test-home-read: resolves the environment the kit gives a command
+import { loadWorkspaceConfig } from '../workspace/config.ts';
 import type { SquawkPlugin } from './api.ts';
 import { EXIT, refuse, request, resolveCockpit, resolveTaskId, workerParent } from './cli-kit.ts';
 import { createPluginTestHost, type PluginTestHost } from './test-kit.ts';
@@ -84,7 +86,9 @@ describe('plugin test host command run', () => {
     expect(Object.values(seen)).not.toContain('real-session');
     expect(seen).toMatchObject({ HSQ_COCKPIT_URL: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/), HSQ_PROJECT_ID: project.id, HSQ_TASK_ID: run.id, OWN: '1' });
     expect(seen).not.toHaveProperty('NOTES_FLAG');
-    expect(seen.HSQ_HOME).not.toBe(process.env.HSQ_HOME);
+    await kit.setProjectKeys({ notes: 'saved' });
+    const { projects } = await loadWorkspaceConfig(resolveHome({ purpose: 'cli', env: seen }).workspaceConfig); // test-home-read: the kit's own temp home
+    expect(projects).toMatchObject([{ id: project.id, notes: 'saved' }]);
     expect(process.env.HSQ_TASK_ID).toBe('real-session');
 
     await kit.runCommand(['notes'], { env: { HSQ_COCKPIT_URL: undefined } });

@@ -659,7 +659,7 @@ class TestHost implements PluginTestHost {
       this.#assertOpen();
       return await runCapturedCommand(command, argv.slice(1), this.#home, commandEnv({
         ...this.#address(listener.origin, projectId),
-        ...productEnvEntries('HOME', this.#home.root),
+        ...productEnvEntries('HOME', this.#home.rootOverride ?? this.#home.root),
         ...(runId === undefined ? {} : productEnvEntries('TASK_ID', runId)),
       }, env));
     } finally {
