@@ -385,7 +385,11 @@ smallest command that shows the current state. A probe never runs a test runner
 (`squeal status`, `squeal why`) instead. When the remedy depends on how an
 outside service or tool behaves, such as a runner's answer format, a review
 app's reply, or a GitHub API event or field, the task probes that behaviour live
-too and records it with the failure probe.
+too and records it with the failure probe. For flaky-workflow or setup-step
+friction issues, measure `run_attempt > 1` attempt-1 failure rates or failed
+steps in a date window with `node .github/scripts/count-test-ci-failures.cjs --reruns`
+or `--step <regex>` (see
+[Investigating a CI or load failure](ci.md#investigating-a-ci-or-load-failure)).
 
 The design names the repository or tool that owns each cause: this repository,
 `hearsay-tools/squeal`, the SDLC repository, a runner CLI or GitHub. Only causes

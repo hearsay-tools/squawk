@@ -942,14 +942,33 @@ const prList = (prs = [], code = 0, err = '') => async (...call) => {
 };
 const openPr = (body, labels = [], headRefName = 'topic', isCrossRepository = false) => ({ number: 7, headRefName, isCrossRepository, body, labels: labels.map(name => ({ name })) });
 
-test('the test budget counts as CI counts and reports the requirement', async t => {
+test('the test budget counts as CI counts and reports the base ref and requirement', async t => {
   const small = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'a.test.ts'), LINE.repeat(400)));
   const unread = { ...small, run: async () => assert.fail('at or under +400 reads no PR') };
-  assert.deepEqual(await testBudgetLines('main', unread), [{ ok: true, text: '- pass: test budget: +400 net test lines (+400/-0) in 1 file(s). At or under +400: no PR-body section or label needed. New test files: a.test.ts.' }]);
+  assert.deepEqual(await testBudgetLines('main', unread), [{ ok: true, text: '- pass: test budget: +400 net test lines (+400/-0) in 1 file(s) against main. At or under +400: no PR-body section or label needed. New test files: a.test.ts.' }]);
   const large = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(1001)));
   const [line] = await testBudgetLines('main', { ...large, run: prList([]) });
   assert.equal(line.ok, true);
-  assert.match(line.text, /^- note: test budget: \+1001 net test lines .*`## Test budget` section.*`test-budget` label.*This branch has no open PR.*`node \.github\/scripts\/test-budget\.cjs --base main --head HEAD --body-file <file>`/);
+  assert.match(line.text, /^- note: test budget: \+1001 net test lines \(\+1001\/-0\) in 1 file\(s\) against main\. .*`## Test budget` section.*`test-budget` label.*This branch has no open PR.*`node \.github\/scripts\/test-budget\.cjs --base main --head HEAD --body-file <file>`/);
+});
+
+test('testBudgetLines notes when the diffed base ref differs from the open PR target branch', async t => {
+  const repo = fixtureRepo(t, cwd => fs.writeFileSync(path.join(cwd, 'b.spec.ts'), LINE.repeat(401)));
+  const pr = { ...openPr('## Test budget\nb.spec.ts protects stacked base reporting.'), baseRefName: 'main' };
+  const [stacked] = await testBudgetLines('stacked-base', {
+    ...repo,
+    git: (...a) => (a[0] === 'merge-base' ? repo.git('merge-base', 'main', 'HEAD') : repo.git(...a)),
+    run: prList(pr),
+  });
+  assert.equal(stacked.ok, true);
+  assert.match(stacked.text, /against stacked-base\./);
+  assert.match(stacked.text, /hearsay-tools\/squawk#7 targets `main`; CI diffs against that base, pass `--base origin\/main` to match CI/);
+  const [matching] = await testBudgetLines('origin/main', {
+    ...repo,
+    git: (...a) => (a[0] === 'merge-base' ? repo.git('merge-base', 'main', 'HEAD') : repo.git(...a)),
+    run: prList(pr),
+  });
+  assert.doesNotMatch(matching.text, /targets `main`/);
 });
 
 // hearsay-tools/squawk#5227: a review-fix push took open PRs over +400 without the section, and CI failed.

@@ -61,8 +61,8 @@ function budgetSection(body) {
 function requirement(net) {
   if (net <= SECTION_LIMIT) return `At or under +${SECTION_LIMIT}: no PR-body section or label needed.`;
   const section = `the PR body needs a \`## ${SECTION}\` section that names, for each new test file, the behavior it protects and why no existing test covers it`;
-  if (net <= LABEL_LIMIT) return `Over +${SECTION_LIMIT}: ${section}. Deleting or merging tests elsewhere to reach +${SECTION_LIMIT} also passes.`;
-  return `Over +${LABEL_LIMIT}: ${section}, and the owner's \`${LABEL}\` label. An agent never adds the label.`;
+  if (net <= LABEL_LIMIT) return `Over +${SECTION_LIMIT} (up to +${LABEL_LIMIT}): ${section}. Over +${LABEL_LIMIT} also needs the owner's \`${LABEL}\` label (an agent never adds it); never delete tests to meet the budget.`;
+  return `Over +${LABEL_LIMIT}: ${section}, and the owner's \`${LABEL}\` label. An agent never adds the label; never delete tests to meet the budget.`;
 }
 
 /** Failure reasons for a net count, a PR body and its label names. */
