@@ -60,6 +60,7 @@
       "plugin/managed-cli.ts",
       "plugin/pi-rpc.ts",
       "plugin/feature.ts",
+      "plugin/cli-kit.ts",
       "plugin/acp.ts",
       "task-files/artifact-cli.ts",
       "built-in-launch-parts.ts",

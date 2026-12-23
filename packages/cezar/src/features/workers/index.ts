@@ -9,7 +9,7 @@
  * Registers solely through `SquawkPluginApi`; nothing outside this folder imports it.
  */
 import type { CliCommandDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
-import { bundledComponentAssets } from '@hearsay-tools/squawk/plugin/feature';
+import { componentAssets } from '@hearsay-tools/squawk/plugin/feature';
 import { sessionTaskStartAgentTool } from '../../task-cli/task-tools.ts';
 import { workersLaunchPart } from './launch-part.ts';
 import { workersCapability, workersTaskSpawnGate } from './task-spawn.ts';
@@ -35,7 +35,7 @@ export default function setup(api: SquawkPluginApi): void {
     place: 'settings-section',
     title: 'Workers',
     exportName: 'WorkersSettingsSection',
-    ...bundledComponentAssets(import.meta.url),
+    ...componentAssets(import.meta.url),
   });
   api.registerCockpitSettingsSection({
     id: 'workers',

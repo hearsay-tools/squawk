@@ -34,7 +34,7 @@ describe('feature-folder-escape', () => {
 
   ruleCases(featureFolderEscape, {
     file: `${reports}nested/a.ts`,
-    valid: ["import '../local.ts'; import 'node:fs';", "import '@hearsay-tools/squawk/plugin'; export * from '@hearsay-tools/squawk/plugin/feature';"],
+    valid: ["import '../local.ts'; import 'node:fs';", "import '@hearsay-tools/squawk/plugin'; export * from '@hearsay-tools/squawk/plugin/feature'; import '@hearsay-tools/squawk/plugin/cli';"],
     invalid: [
       "import '../../jobs/index.ts';", "export * from '../../../private.ts';", "export { z } from 'zod';",
       "type T = import('../../../private.ts').T;", 'import(`../../${id}.js`);', "require('../../' + id);",

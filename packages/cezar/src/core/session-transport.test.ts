@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isLoopbackSessionUrl, startSessionTransport, type SessionTransport } from './session-transport.ts';
+import { isLoopbackSessionUrl } from './session-http.ts';
+import { startSessionTransport, type SessionTransport } from './session-transport.ts';
 
 describe('session-transport', () => {
   const transports: SessionTransport[] = [];
