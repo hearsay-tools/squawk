@@ -27,6 +27,8 @@ Pass `-f base_sha=<commit>` to override the scan range start without bypassing s
 
 For historical positive-control calibration, pass `-f dry_run=true -f target_sha=<commit>` (optionally paired with `-f base_sha=<ancestor-commit>`). The script validates `target_sha` as a commit, scans `base_sha..target_sha` (or `target_sha~25..target_sha` when `base_sha` is omitted or not an ancestor of `target_sha`), and skips reading or editing the triage issue. Passing `target_sha` with `dry_run=false` fails closed immediately before touching GitHub.
 
+To paginate across large dry-run ranges (with `target_sha`, `base_sha`, or the default dry-run window), pass `-f dry_run=true -f resume_after=<path>` to scan only sorted test files strictly after `<path>`. When a dry run leaves remaining files in the range, the step summary prints `- **Next \`resume_after\`:** \`<path>\`` for the next dispatch. Passing `resume_after` with `dry_run=false` fails closed immediately before touching GitHub.
+
 Dry runs write only to `GITHUB_STEP_SUMMARY` and stdout and never modify the triage issue.
 
 ## Report observability

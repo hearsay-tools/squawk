@@ -28,6 +28,11 @@ on:
         required: false
         type: string
         default: ''
+      resume_after:
+        description: Optional path cursor to resume a dry-run batch after this path (dry_run must be true)
+        required: false
+        type: string
+        default: ''
   schedule:
     # Weekdays at 02:17 UTC (off the hour).
     - cron: '17 2 * * 1-5'
@@ -177,6 +182,7 @@ jobs:
           MAX_FILES: ${{ github.event_name == 'workflow_dispatch' && inputs.max_files || '15' }}
           BASE_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.base_sha || '' }}
           TARGET_SHA_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.target_sha || '' }}
+          RESUME_AFTER_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_after || '' }}
           SQUEAL_IMPORTED_SHA: ${{ steps['squeal-import'].outputs.imported_sha }}
         run: |
           set -euo pipefail

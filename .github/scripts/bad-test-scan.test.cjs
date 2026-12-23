@@ -617,6 +617,8 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.equal(wf.on.workflow_dispatch.inputs.base_sha.default, '');
   assert.equal(wf.on.workflow_dispatch.inputs.target_sha.type, 'string');
   assert.equal(wf.on.workflow_dispatch.inputs.target_sha.default, '');
+  assert.equal(wf.on.workflow_dispatch.inputs.resume_after.type, 'string');
+  assert.equal(wf.on.workflow_dispatch.inputs.resume_after.default, '');
   assert.deepEqual(wf.on.schedule, [{ cron: '17 2 * * 1-5' }]);
   assert.equal(wf.on.pull_request, undefined);
   assert.equal(wf.on.pull_request_target, undefined);
@@ -637,6 +639,7 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.ok(rawWf.includes('vars.BAD_TEST_SCAN_MODEL'));
   assert.ok(rawWf.includes('secrets.ANTHROPIC_API_KEY'));
   assert.ok(rawWf.includes('TARGET_SHA_OVERRIDE'));
+  assert.ok(rawWf.includes('RESUME_AFTER_OVERRIDE'));
   assert.equal(ISSUE_TITLE, 'Bad-test detector triage');
 });
 
@@ -860,4 +863,66 @@ test('target_sha override is strictly dry-run-only, validates commits, and never
   assert.equal(withoutBase.status, 'scanned');
   assert.equal(withoutBase.rangeStart, SHA_FALLBACK);
   assert.equal(withoutBase.targetSha, SHA_B);
+});
+
+test('resume_after override is strictly dry-run-only and paginates multi-batch dry runs cleanly', async () => {
+  let githubTouched = false;
+  const spyGithub = {
+    async findTriageIssue() { githubTouched = true; throw new Error('must not touch GitHub'); },
+  };
+  const anthropic = makeAnthropicFetch([]);
+
+  // dry_run: false + resume_after fails closed immediately before touching GitHub.
+  await assert.rejects(() => runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', resumeAfterOverride: 'a.test.ts',
+    git: makeGit(), github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  }), /resume_after override is only allowed when dry_run is true/);
+  assert.equal(githubTouched, false);
+  assert.equal(anthropic.calls.length, 0);
+
+  // Paginate a 3-file historical target_sha dry run with maxFiles: 2 -> batch 1 prints Next resume_after, batch 2 finishes.
+  const multiGit = makeGit({
+    head: SHA_C,
+    knownCommits: { [SHA_A]: SHA_A, [SHA_B]: SHA_B, [SHA_C]: SHA_C },
+    ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
+    changedByRange: {
+      [`${SHA_A}:${SHA_B}`]: ['a.test.ts', 'b.test.ts', 'c.test.ts'],
+    },
+  });
+  const batch1 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    targetShaOverride: SHA_B, baseShaOverride: SHA_A,
+    git: multiGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(batch1.status, 'scanned');
+  assert.deepEqual(batch1.scannedFiles, ['a.test.ts', 'b.test.ts']);
+  assert.deepEqual(batch1.remainingFiles, ['c.test.ts']);
+  assert.equal(batch1.lastAttemptedPath, 'b.test.ts');
+  const report1 = renderReport(batch1);
+  assert.match(report1, /- \*\*Next `resume_after`:\*\* `b\.test\.ts`/);
+
+  const batch2 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    targetShaOverride: SHA_B, baseShaOverride: SHA_A, resumeAfterOverride: batch1.lastAttemptedPath,
+    git: multiGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(batch2.status, 'scanned');
+  assert.deepEqual(batch2.scannedFiles, ['c.test.ts']);
+  assert.deepEqual(batch2.remainingFiles, []);
+  const report2 = renderReport(batch2);
+  assert.doesNotMatch(report2, /Next `resume_after`/);
+
+  // Also works for default dry-run window (without target_sha).
+  const defaultGh = makeGitHub({ number: 60, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const defaultDry = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    resumeAfterOverride: 'a.test.ts',
+    git: makeGit({ head: SHA_B, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed: ['a.test.ts', 'b.test.ts', 'c.test.ts'] }),
+    github: defaultGh, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.deepEqual(defaultDry.scannedFiles, ['b.test.ts', 'c.test.ts']);
+  assert.deepEqual(defaultDry.remainingFiles, []);
+  assert.equal(defaultGh.writes.length, 0);
 });

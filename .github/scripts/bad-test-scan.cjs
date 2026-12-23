@@ -620,6 +620,9 @@ function renderReport(result) {
   if (Array.isArray(result.scannedFiles)) {
     lines.push(`- **Batch:** ${result.scannedFiles.length} file(s) scanned, ${(result.remainingFiles ?? []).length} remaining`);
   }
+  if (result.dryRun && Array.isArray(result.remainingFiles) && result.remainingFiles.length > 0 && result.lastAttemptedPath) {
+    lines.push(`- **Next \`resume_after\`:** \`${sanitizeCell(result.lastAttemptedPath)}\``);
+  }
   const callStats = formatAnthropicCallStats(result);
   if (callStats) lines.push(`- **Anthropic call:** ${callStats}`);
   lines.push(
@@ -838,34 +841,50 @@ function resolveCommit(git, ref) {
   return normalizeSha(git.revParse(`${value}^{commit}`));
 }
 
-function resolveTargetOverridePlan({ git, targetSha, baseShaOverride }) {
+function filterAfterCursor(files, resumeAfterOverride, notes) {
+  if (!resumeAfterOverride) return { pendingFiles: files, resumeAfterPath: null };
+  const cursor = resumeAfterOverride.replace(/\\/g, '/');
+  const pendingFiles = files.filter((file) => file > cursor);
+  notes.push(`Resuming dry-run batch after \`${cursor}\` (${pendingFiles.length} pending test file(s)).`);
+  return { pendingFiles, resumeAfterPath: cursor };
+}
+
+function resolveTargetOverridePlan({ git, targetSha, baseShaOverride, resumeAfterOverride = '' }) {
   const notes = [];
+  let rangeStart;
   if (baseShaOverride) {
     const resolvedBase = resolveCommit(git, baseShaOverride);
     if (resolvedBase && git.isAncestor(resolvedBase, targetSha)) {
+      rangeStart = resolvedBase;
       notes.push(`Using dry-run target_sha override \`${shortSha(targetSha)}\` with base_sha \`${shortSha(resolvedBase)}\`.`);
-      return { rangeStart: resolvedBase, targetSha, pendingFiles: sortedTestFiles(git, resolvedBase, targetSha), resumeAfterPath: null, resumed: false, notes };
+    } else {
+      rangeStart = git.fallbackBase(targetSha);
+      notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of target \`${shortSha(targetSha)}\`; fell back to \`${shortSha(rangeStart)}\`.`);
     }
-    const fallback = git.fallbackBase(targetSha);
-    notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of target \`${shortSha(targetSha)}\`; fell back to \`${shortSha(fallback)}\`.`);
-    return { rangeStart: fallback, targetSha, pendingFiles: sortedTestFiles(git, fallback, targetSha), resumeAfterPath: null, resumed: false, notes };
+  } else {
+    rangeStart = git.fallbackBase(targetSha);
+    notes.push(`Using dry-run target_sha override \`${shortSha(targetSha)}\` with fallback window from \`${shortSha(rangeStart)}\`.`);
   }
-  const fallback = git.fallbackBase(targetSha);
-  notes.push(`Using dry-run target_sha override \`${shortSha(targetSha)}\` with fallback window from \`${shortSha(fallback)}\`.`);
-  return { rangeStart: fallback, targetSha, pendingFiles: sortedTestFiles(git, fallback, targetSha), resumeAfterPath: null, resumed: false, notes };
+  const allFiles = sortedTestFiles(git, rangeStart, targetSha);
+  const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+  return { rangeStart, targetSha, pendingFiles, resumeAfterPath, resumed: false, notes };
 }
 
-function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
+function resolveBatchPlan({ git, state, headSha, baseShaOverride, resumeAfterOverride = '' }) {
   const notes = [];
   if (baseShaOverride) {
     const resolved = resolveCommit(git, baseShaOverride);
+    let rangeStart;
     if (resolved && git.isAncestor(resolved, headSha)) {
+      rangeStart = resolved;
       notes.push(`Using manual base_sha override \`${shortSha(resolved)}\`.`);
-      return { rangeStart: resolved, targetSha: headSha, pendingFiles: sortedTestFiles(git, resolved, headSha), resumeAfterPath: null, resumed: false, notes };
+    } else {
+      rangeStart = git.fallbackBase(headSha);
+      notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of HEAD; fell back to \`${shortSha(rangeStart)}\`.`);
     }
-    const fallback = git.fallbackBase(headSha);
-    notes.push(`Manual base_sha \`${baseShaOverride}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
-    return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
+    const allFiles = sortedTestFiles(git, rangeStart, headSha);
+    const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+    return { rangeStart, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
   }
 
   if (state.pinnedTargetSha) {
@@ -873,6 +892,10 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
     if (pinnedValid) {
       const start = resolveResumeBase(git, state);
       const allFiles = sortedTestFiles(git, start, state.pinnedTargetSha);
+      if (resumeAfterOverride) {
+        const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+        return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles, resumeAfterPath, resumed: true, notes };
+      }
       const pendingFiles = state.resumeAfterPath ? allFiles.filter((file) => file > state.resumeAfterPath) : allFiles;
       notes.push(`Resuming ${pendingFiles.length} pending test file(s) for pinned target \`${shortSha(state.pinnedTargetSha)}\`.`);
       return { rangeStart: start, targetSha: state.pinnedTargetSha, pendingFiles, resumeAfterPath: state.resumeAfterPath, resumed: true, notes };
@@ -882,16 +905,22 @@ function resolveBatchPlan({ git, state, headSha, baseShaOverride }) {
 
   if (state.lastProcessedSha) {
     if (git.isAncestor(state.lastProcessedSha, headSha)) {
-      return { rangeStart: state.lastProcessedSha, targetSha: headSha, pendingFiles: sortedTestFiles(git, state.lastProcessedSha, headSha), resumeAfterPath: null, resumed: false, notes };
+      const allFiles = sortedTestFiles(git, state.lastProcessedSha, headSha);
+      const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+      return { rangeStart: state.lastProcessedSha, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
     }
     const fallback = git.fallbackBase(headSha);
     notes.push(`Cursor \`${shortSha(state.lastProcessedSha)}\` is not an ancestor of HEAD; fell back to \`${shortSha(fallback)}\`.`);
-    return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
+    const allFiles = sortedTestFiles(git, fallback, headSha);
+    const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+    return { rangeStart: fallback, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
   }
 
   const fallback = git.fallbackBase(headSha);
   notes.push(`No prior cursor found; initialized scan window from \`${shortSha(fallback)}\`.`);
-  return { rangeStart: fallback, targetSha: headSha, pendingFiles: sortedTestFiles(git, fallback, headSha), resumeAfterPath: null, resumed: false, notes };
+  const allFiles = sortedTestFiles(git, fallback, headSha);
+  const { pendingFiles, resumeAfterPath } = filterAfterCursor(allFiles, resumeAfterOverride, notes);
+  return { rangeStart: fallback, targetSha: headSha, pendingFiles, resumeAfterPath, resumed: false, notes };
 }
 
 async function readFreshIssueBody(github, issue) {
@@ -975,6 +1004,7 @@ function resolveScanConfig(options) {
     runId: String(pick(options.runId, env.GITHUB_RUN_ID, `local-${nowDate.getTime()}`)),
     baseShaOverride: trimmed(pick(options.baseShaOverride, env.BASE_SHA_OVERRIDE, '')),
     targetShaOverride: trimmed(pick(options.targetShaOverride, env.TARGET_SHA_OVERRIDE, '')),
+    resumeAfterOverride: trimmed(pick(options.resumeAfterOverride, env.RESUME_AFTER_OVERRIDE, '')),
     squealImportedSha: normalizeSha(pick(options.squealImportedSha, env.SQUEAL_IMPORTED_SHA, '')),
     maxFiles: clampMaxFiles(pick(options.maxFiles, env.MAX_FILES, DEFAULT_MAX_FILES)),
     maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
@@ -1117,6 +1147,7 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     scannedFiles: selection.batch.map((entry) => entry.file),
     scannedEntries: summarizeBatchEntries(selection.batch),
     remainingFiles: selection.remainingFiles,
+    lastAttemptedPath: selection.lastAttemptedPath ?? null,
     anthropic: parsedFindings.anthropic ?? null,
     state: nextState,
     notes,
@@ -1218,7 +1249,9 @@ async function loadScanContext({ cfg, git, options, headSha }) {
       github: null,
       issue: null,
       state: defaultState(),
-      plan: resolveTargetOverridePlan({ git, targetSha: resolvedTarget, baseShaOverride: cfg.baseShaOverride }),
+      plan: resolveTargetOverridePlan({
+        git, targetSha: resolvedTarget, baseShaOverride: cfg.baseShaOverride, resumeAfterOverride: cfg.resumeAfterOverride,
+      }),
     };
   }
   const github = options.github ?? createGitHubClient({ token: cfg.env.GH_TOKEN ?? '', repo: cfg.repo, fetchImpl: cfg.fetchImpl });
@@ -1226,7 +1259,9 @@ async function loadScanContext({ cfg, git, options, headSha }) {
   const guarded = checkScanGuards({ cfg, git, issue, headSha });
   if (guarded.abort) return { abort: guarded.abort };
   const state = guarded.state;
-  const plan = resolveBatchPlan({ git, state, headSha, baseShaOverride: cfg.baseShaOverride });
+  const plan = resolveBatchPlan({
+    git, state, headSha, baseShaOverride: cfg.baseShaOverride, resumeAfterOverride: cfg.resumeAfterOverride,
+  });
   return { github, issue, state, plan };
 }
 
@@ -1235,6 +1270,9 @@ async function runScan(options = {}) {
   const cfg = resolveScanConfig(options);
   if (cfg.targetShaOverride && !cfg.dryRun) {
     throw new Error('target_sha override is only allowed when dry_run is true');
+  }
+  if (cfg.resumeAfterOverride && !cfg.dryRun) {
+    throw new Error('resume_after override is only allowed when dry_run is true');
   }
   if (!cfg.apiKey) {
     return buildAbortResult('skipped-no-api-key', cfg, {
