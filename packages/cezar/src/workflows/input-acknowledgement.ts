@@ -1,13 +1,14 @@
 import type { ActiveRun } from './active-run.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { RunLookup } from '../runs/ports.ts';
+import { batchWakeSource, chargeWake } from './run/wake-budget.ts';
 import { chargesBudget, chargesBudgetMessage, resolvedWaits, waitInputId } from './waits.ts';
 
 /** Facts read when the harness acknowledges its current flight, before its single commit.
  *  Retired markers are cleared here in the same order as the original acknowledgement path. */
 export function analyseAcknowledgedInput(runId: string, state: ActiveRun,
   flight: { admittedWake?: boolean | undefined; wakeReserved?: boolean | undefined }, inputIds: readonly string[],
-  store: RunLookup, admitted: ReadonlySet<string>, owesWake: (run: RunRecord) => boolean) {
+  store: RunLookup, admitted: ReadonlySet<string>, owesWake: (run: RunRecord) => boolean, turnLimit: number) {
   const queue = store.getRun(runId)?.agentInputs ?? [];
   if (!queue.some(input => inputIds.includes(input.id) && !input.deliveredAt)) return undefined;
   // One checkpoint per wake batch: every resolved wait it carries is delivered together
@@ -33,14 +34,14 @@ export function analyseAcknowledgedInput(runId: string, state: ActiveRun,
   // A peer message that opens an admitted wake turn spends the unit it reserved the same way
   // (spec 2026-10-27-task-communication-protocol § 8); taken mid-turn, as steering, it reserved none.
   const peers = flight.admittedWake ? queue.filter(input => inputIds.includes(input.id) && chargesBudgetMessage(input)) : [];
-  const spent = (timers.length || peers.length) && flight.wakeReserved ? (store.getRun(runId)?.automaticWakes ?? 0) + 1 : undefined;
+  const charge = (timers.length || peers.length) && flight.wakeReserved ? chargeWake(store.getRun(runId), batchWakeSource(timers), turnLimit) : undefined;
   // A wake of messages alone (hearsay-tools/cezarion#1235) spends its admission the same way;
   // what it still owes is read before its messages are delivered.
   const messageWake = !resolvedIds.length && !!flight.admittedWake && admitted.has(runId);
   const owedBefore = messageWake && owesWake(store.getRun(runId)!);
   const at = new Date().toISOString();
   const resumes = resolvedIds.length > 0 || messageWake;
-  return { accepted, resolvedIds, early, spent, observable, at, timers, peers, resumes, owedBefore };
+  return { accepted, resolvedIds, early, charge, observable, at, timers, peers, resumes, owedBefore };
 }
 
 export type AcknowledgedInput = NonNullable<ReturnType<typeof analyseAcknowledgedInput>>;

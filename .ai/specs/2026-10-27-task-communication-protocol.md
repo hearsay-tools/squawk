@@ -492,6 +492,9 @@ can start a turn. So peer messages charge the existing automatic-wake budget:
   Empty peer and process deadline observations spend no budget. Explicit timers and
   native-subagent safety deadlines remain charged. `chargesBudget` in
   `packages/cezar/src/workflows/waits.ts` reads the resolved wait-kind policy.
+- On a recipient with a `wakeLimit`, a timer charges its own count and restarts the count of
+  40 ([ADR 0089](../../docs/adr/0089-count-timer-wakes-against-their-own-limit.md)). Peer messages
+  past 40 stay queued for the next timer wake, or for the human.
 - A message taken inside a running turn, as steering, charges nothing.
 - With the budget spent, peer messages stay `queued` and wake nothing. Cezar opens its
   `budget` human wait, as it does today, and the run reads Needs you. A human message

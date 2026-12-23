@@ -163,6 +163,8 @@ steps:
       max: 2
 ```
 
+**Periodic work in one session:** An agent can set a timer, do its work at each wake-up, and set the next one. Timers can wait up to 7 days. Set `wakeLimit` in the workflow, the project or the task to choose [how many times timers may wake it](docs/waits.md#timer-wake-up-limit).
+
 **Runner-native skills:** Squawk does not invent a separate skill format or copy skills behind your back. It reads the native skill catalog reported by the selected runner and account, lets you pick a skill for a task or workflow step (or trigger it with `/skill-name`), and displays a read-only inventory in the **Skills** view.
 
 ### 3. Interactive questions, smart waits, and long jobs

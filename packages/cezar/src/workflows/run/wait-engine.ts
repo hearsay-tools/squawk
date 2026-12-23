@@ -4,6 +4,7 @@ import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { WaitRowActionRequest } from '@open-mercato/cezar-contract/run-requests';
 import type { Wait, WaitErrorCode, AskErrorCode, RequestWaitEntry, TaskWaitEntry } from '@open-mercato/cezar-contract/waits';
+import { TIMER_SESSION_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -17,6 +18,8 @@ import { AgentTempDirSettingError, resolveAgentTmpDir } from '../../runs/agent-t
 import { agentTmpDirEnabled } from '../../runs/agent-tmpdir-setting.ts';
 import { chargesBudget, openWaits, waitInputId, waitResultText, settledWaitEntry, type WaitResult } from '../waits.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
+import { wakeBudgetSpent, wakeSourceOf } from './wake-budget.ts';
+import { timerWakes } from './wake-ledger.ts';
 import { registrationReceipt, type RegistrationIdentity } from './wait-registration.ts';
 import { watchDeadline } from './wait-watches.ts';
 import { openRowsOfWait } from './wait-display.ts';
@@ -28,6 +31,8 @@ export function warnRegistrationRefused(code: WaitErrorCode | AskErrorCode): voi
 
 // Deadline timers stop through clearTimeout on waitTimers (disarm and dispose); this signal never fires.
 const deadlineSignal = new AbortController().signal;
+/** How often a timer over `TIMER_SESSION_MAX_SECONDS` compares its deadline with the wall clock. */
+const DEADLINE_RECHECK_MS = 3_600_000;
 
 /** What the engine asks the rest of the run manager (ADR 0053): wake admission, the run line,
  *  the family reconcile, human waits and the subagent session. Feature wait kinds add their own
@@ -286,7 +291,10 @@ export class WaitEngine {
     };
     const delay = Date.parse(wait.deadline) - Date.now();
     if (delay <= 0) { fire(); return; }
-    this.armTimer(runId, wait, delay, fire);
+    // The process clock stops while the computer sleeps, so a long timer is read again from the wall clock.
+    const recheck = 'seconds' in wait && wait.seconds > TIMER_SESSION_MAX_SECONDS && delay > DEADLINE_RECHECK_MS;
+    if (recheck) this.armTimer(runId, wait, DEADLINE_RECHECK_MS, () => { this.armDeadline(runId, wait, due); });
+    else this.armTimer(runId, wait, delay, fire);
   }
 
   /** Stop everything that could still resolve this wait. */
@@ -385,7 +393,7 @@ export class WaitEngine {
     const state = this.host.active(runId);
     // The count includes a batch still awaiting acknowledgement. The kind row reads the durable
     // result so an empty dependency deadline is free, including at a spent budget.
-    if (chargesBudget(settled) && this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) {
+    if (chargesBudget(settled) && this.budgetSpentFor(run, settled, state)) {
       this.host.wakeCapReached(runId, [latest], state);
       return;
     }
@@ -406,6 +414,10 @@ export class WaitEngine {
     if (opts?.queueWake === false) return;
     try { this.host.queueWaitWake(runId); }
     catch { this.host.retryWaitAdmission(runId); }
+  }
+
+  private budgetSpentFor(run: RunRecord, wait: Wait, state: ActiveRun | undefined): boolean {
+    return wakeBudgetSpent(run, wakeSourceOf(wait), this.host.countAutomaticWakes(run.id), this.maxAutoContinues, timerWakes(run, state?.inputState));
   }
 
   /** Step in before `queueWaitWake` when a Pending Finish run's watched PR merges (spec §6–§7).

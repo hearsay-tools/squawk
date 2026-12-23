@@ -1407,13 +1407,36 @@ describe('workflow delegation & access section', () => {
     steps: [{ id: 'campaign', name: 'campaign', skill: 'campaign', prompt: '{{task}}' }],
   }
 
-  it('stays hidden when workers and conversations capabilities are absent', async () => {
-    stubFetch({
+  it('holds only the wake-up limit when workers and conversations capabilities are absent', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const sent = stubFetch({
       'GET /api/v1/health': [() => jsonResponse(BASE_HEALTH)],
+      'GET /api/v1/config': [() => jsonResponse({ ...CONFIG_DEFAULT, wakeLimit: 100 })],
+      'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/squawk/workflows/ship-it.yaml', name: 'ship-it' }, 201)],
     })
     renderAt('/workflows')
     await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
-    expect(document.querySelector('[data-slot="wb-delegation"]')).toBeNull()
+    const summary = () => document.querySelector('[data-slot="wb-delegation-summary"]')?.textContent
+    fireEvent.click(document.querySelector('[data-slot="wb-delegation-toggle"]')!)
+    expect(document.querySelector('[data-slot="wb-allow-workers"]')).toBeNull()
+    expect(screen.queryByText('Delegation layers')).toBeNull()
+
+    const limit = screen.getByRole('combobox', { name: 'Timer wake-up limit' })
+    await waitFor(() => expect(limit.textContent).toBe('Default (100)'))
+    await chooseOption(limit, 'No limit')
+    expect(summary()).toBe('No timer limit')
+    expect(yamlText()).toContain('wakeLimit: none')
+    expect(document.querySelector('[data-slot="wake-limit-warning"]')).not.toBeNull()
+    expect((document.querySelector('[data-slot="wb-save"]') as HTMLButtonElement).disabled).toBe(false)
+
+    await chooseOption(limit, /^Default/)
+    expect(summary()).toBe('Inherits project defaults')
+    expect(yamlText()).not.toContain('wakeLimit')
+
+    await chooseOption(limit, '500')
+    expect(summary()).toBe('Timer limit 500')
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await waitFor(() => expect(sent.find((request) => request.method === 'POST' && request.path === '/api/v1/workflows')?.body).toMatchObject({ wakeLimit: 500 }))
   })
 
   it('edits custom delegation layers, blocks Save on invalid caps, and saves spawnGrant', async () => {

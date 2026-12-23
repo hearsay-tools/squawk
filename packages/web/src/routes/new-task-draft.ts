@@ -1,4 +1,5 @@
 import type { Runner } from '@open-mercato/cezar-api-client'
+import { WAKE_LIMIT_DEFAULT, wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { hostScopedStorageKey, hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import type { DraftTaskSource as TaskSource } from './new-task-form'
 
@@ -40,6 +41,8 @@ export interface NewTaskDraft {
   /** Task access (hearsay-tools/cezarion#2784): null follows the project default. */
   allowWorkers: boolean | null
   allowMessaging: boolean | null
+  /** Timer wake-up limit (hearsay-tools/squawk#188): null follows the workflow or project. */
+  wakeLimit: WakeLimit | null
 }
 
 /** Plan-first runs execute inline steps with no named workflow, so they inherit project defaults. */
@@ -66,6 +69,14 @@ export function resolveComposerTaskAccess(
     defaultAllowWorkers,
     defaultAllowMessaging,
   }
+}
+
+/** The wake-up limit a start gets when the draft inherits. */
+export function resolveComposerWakeLimit(
+  config?: { wakeLimit?: WakeLimit | null | undefined } | null,
+  workflow?: { wakeLimit?: WakeLimit | undefined } | null,
+): WakeLimit {
+  return workflow?.wakeLimit ?? config?.wakeLimit ?? WAKE_LIMIT_DEFAULT
 }
 
 export interface ComposerRunModeInput {
@@ -131,6 +142,7 @@ const EMPTY: NewTaskDraft = {
   autoMergePr: false,
   allowWorkers: null,
   allowMessaging: null,
+  wakeLimit: null,
 }
 
 const STORAGE_KEY = 'cez-new-task-draft'
@@ -420,6 +432,7 @@ function normalize(raw: unknown): NewTaskDraft {
     autoMergePr: obj.autoMergePr === true,
     allowWorkers: normalizeAccessOverride(obj.allowWorkers, versionedAccess),
     allowMessaging: normalizeAccessOverride(obj.allowMessaging, versionedAccess),
+    wakeLimit: wakeLimitSchema.safeParse(obj.wakeLimit).data ?? null,
   }
 }
 

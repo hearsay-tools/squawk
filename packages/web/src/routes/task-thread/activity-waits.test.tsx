@@ -9,6 +9,7 @@ import type { ApiRun, WaitDisplay, WaitDisplayRow } from '@open-mercato/cezar-ap
 import * as apiClient from '@/api/client'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 
+import { clockOf } from '@/routes/activity/activity-format'
 import { ActivityWaits, WAIT_FOLD, WaitList, hasWaitRows } from './activity-waits'
 
 /**
@@ -155,6 +156,18 @@ describe('ActivityWaits', () => {
     expect(owedLine!.textContent).toContain('CI result ready — resuming')
     expect(owedLine!.querySelector('time')).toBeNull()
     expect(noDeadlineLine!.textContent).toContain('no deadline')
+  })
+
+  it('shows the date of a deadline on another day (hearsay-tools/squawk#188)', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(minute(1)) })
+    try {
+      const inSevenDays = '2026-09-29T12:05:00.000Z'
+      renderWaits(run({ open: [timerRow(5, { at: inSevenDays }), timerRow(6, { at: minute(5) })], settled: [] }))
+      const [far, near] = lines(groups()[0]!).map(line => line.querySelector('time')!.textContent)
+      const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(Date.parse(inSevenDays))
+      expect(far!.startsWith(`${date}, ${clockOf(inSevenDays)} (`)).toBe(true)
+      expect(near!.startsWith(`${clockOf(minute(5))} (`)).toBe(true)
+    } finally { vi.useRealTimers() }
   })
 
   it('folds open waits after WAIT_FOLD behind one toggle button', () => {

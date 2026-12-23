@@ -48,6 +48,14 @@ export function fullTimeOf(at: number | string): string {
   return Number.isNaN(ms) ? String(at) : `${DAY.format(ms)}, ${SECONDS.format(ms)} ${timeZoneName()}`
 }
 
+/** `clockOf` for a deadline: the date too when it falls on another day than `now`, because a timer
+ *  can be days away. */
+export function deadlineClockOf(iso: string, now: number): string {
+  const at = Date.parse(iso)
+  const today = Number.isNaN(at) || new Date(at).toDateString() === new Date(now).toDateString()
+  return today ? clockOf(iso) : `${DAY.format(at)}, ${clockOf(iso)}`
+}
+
 /** A relative age for prose: `just now` under a minute, then `3m ago`, `2h ago`, `5d ago`. */
 export function agoOf(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000))

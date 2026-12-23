@@ -1,23 +1,25 @@
 import { WAIT_KINDS } from './wait-kinds.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunLookup } from '../../runs/ports.ts';
+import type { RunLookup, RunWrites } from '../../runs/ports.ts';
 import { applyOutcomes, type RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitNamedInputIds } from '../waits.ts';
 import { isQuestionPending } from './human-waits.ts';
+import type { HumanAnswerBudget } from './input-delivery-decisions.ts';
+import { batchWakeSource, turnsAtStart, wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
 
 interface ConversationWakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
-  countAutomaticWakes(runId: string, beforeHumanReset?: { spent: number }): number;
+  countAutomaticWakes(runId: string, beforeHumanReset?: HumanAnswerBudget): number;
   providerOwnsInboxInput(runId: string, inputId: string): boolean;
   questionAnswerState?: (runId: string, input: AgentInput) => 'open' | 'closed' | undefined;
 }
 
 interface WakeReads {
   routedAnswer(runId: string): AgentInput | undefined;
-  pendingConversationWakes(run: RunRecord, beforeHumanReset?: { spent: number }): AgentInput[];
+  pendingConversationWakes(run: RunRecord, beforeHumanReset?: HumanAnswerBudget): AgentInput[];
   hasLiveNativeAsk?(run: RunRecord): boolean;
 }
 
@@ -32,8 +34,12 @@ export function owesDelivery(store: RunLookup, runId: string, owesWake: (run: Ru
 /** `outcomes`, clearing the failure count when they deliver a wait result (`cleared`) or leave one
  *  of `ids` a message the agent received (hearsay-tools/cezarion#1235). The opening prompt of a wake
  *  continuation is not one: a session that reads it and fails has delivered nothing it owed, nor
- *  has a read reported for a message whose submission was never acknowledged. */
-export function withFailuresCleared(store: RunLookup, runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {
+ *  has a read reported for a message whose submission was never acknowledged. While one of `others`,
+ *  the batches of other deliveries, awaits its acknowledgement, the count stays: a session that
+ *  closes now fails that delivery again (hearsay-tools/squawk#188). */
+export function withFailuresCleared(store: RunLookup, runId: string, outcomes: RunOutcome[], ids: readonly string[],
+  others: readonly ({ readonly inputIds: readonly string[] } | undefined)[], cleared = false): RunOutcome[] {
+  if (others.some(batch => batch?.inputIds.length)) return outcomes;
   const run = store.getRun(runId);
   const next = run && applyOutcomes(run, outcomes).next;
   const received = !!next?.agentInputs?.some(input => ids.includes(input.id) && !!input.deliveredAt && !input.awaitingRead && (!!input.conversation || isUnnamedLifecycleInput(next, input)));
@@ -47,16 +53,42 @@ export function isUnnamedLifecycleInput(run: RunRecord, input: AgentInput): bool
   return input.source === 'lifecycle' && !waitNamedInputIds(run).has(input.id);
 }
 
+/** The counts that the batches still awaiting their acknowledgement will charge, one for each unit
+ *  they reserved. */
+function reservedWakeSources(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): WakeSource[] {
+  const carriers = [inputState?.agentInputFlight, inputState?.openingWake].filter(batch => !!batch?.wakeReserved);
+  if (run?.wakeLimit === undefined) return carriers.length ? ['turn'] : [];
+  return carriers.map(carrier => carriedWakeSource(run, carrier?.inputIds ?? []));
+}
+
+function carriedWakeSource(run: RunRecord, inputIds: readonly string[]): WakeSource {
+  return batchWakeSource(resolvedWaits(run).filter(wait => inputIds.includes(waitInputId(wait))));
+}
+
+/** A batch that reserved its unit starts a turn: commit the count it starts with (`turnsAtStart`). */
+export function commitTurnStart(store: RunLookup & Pick<RunWrites, 'commitOutcome'>, runId: string, inputIds: readonly string[]): void {
+  const run = store.getRun(runId);
+  if (!run?.automaticWakes) return;
+  // Best-effort: a refused write never stops the turn that starts.
+  store.commitOutcome(runId, { kind: 'charged', automaticWakes: turnsAtStart(run, carriedWakeSource(run, inputIds)) }, {}, { bestEffort: true });
+}
+
+/** Timer wakes of a run that counts them apart, with each unit a batch in flight reserved. */
+export function timerWakes(run: RunRecord | undefined, inputState: ActiveRun['inputState'] | undefined): number {
+  return (run?.timerWakes ?? 0) + reservedWakeSources(run, inputState).filter(source => source === 'timer').length;
+}
+
 /**
  * Automatic wakes spent since the user last wrote: timer wakes and autonomous nudges, against
  * one budget of `MAX_AUTO_CONTINUES` (hearsay-tools/cezarion#1234). The count is on the run
- * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A timer batch
- * still awaiting its acknowledgement counts the unit it reserved.
+ * record, so a restart, a scheduler continuation and a usage-limit resume keep it. A batch still
+ * awaiting its acknowledgement counts the unit it reserved, unless that is a timer's unit and the
+ * run counts timers apart (`timerWakes`).
  */
-export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: { spent: number }): number {
-  const inputState = active.get(runId)?.inputState;
-  const reserved = inputState?.agentInputFlight?.wakeReserved || inputState?.openingWake?.wakeReserved ? 1 : 0;
-  return (beforeHumanReset?.spent ?? store.getRun(runId)?.automaticWakes ?? 0) + reserved;
+export function automaticWakes(store: RunLookup, active: Pick<Map<string, ActiveRun>, 'get'>, runId: string, beforeHumanReset?: HumanAnswerBudget): number {
+  const run = store.getRun(runId);
+  const reserved = reservedWakeSources(run, active.get(runId)?.inputState);
+  return (beforeHumanReset?.spent ?? run?.automaticWakes ?? 0) + reserved.filter(source => source === 'turn').length;
 }
 
 /**
@@ -70,13 +102,13 @@ export function automaticWakes(store: RunLookup, active: Pick<Map<string, Active
  * (hearsay-tools/cezarion#1301). One a listed wait or a delivered one names is that wait's, never
  * owed again.
  */
-export function pendingConversationWakes(run: RunRecord, reads: ConversationWakeReads, MAX_AUTO_CONTINUES: number, beforeHumanReset?: { spent: number }): AgentInput[] {
+export function pendingConversationWakes(run: RunRecord, reads: ConversationWakeReads, MAX_AUTO_CONTINUES: number, beforeHumanReset?: HumanAnswerBudget): AgentInput[] {
   const owed = new Set(resolvedWaits(run).map(waitInputId));
   const named = waitNamedInputIds(run);
   const answer = reads.routedAnswer(run.id);
   // Past the automatic-wake budget a peer message wakes nothing: it stays queued for the next
   // turn (spec 2026-10-27-task-communication-protocol § 8, `holdPeerWakesAtCap`).
-  const spent = reads.countAutomaticWakes(run.id, beforeHumanReset) >= MAX_AUTO_CONTINUES;
+  const spent = wakeBudgetSpent(run, 'turn', reads.countAutomaticWakes(run.id, beforeHumanReset), MAX_AUTO_CONTINUES, beforeHumanReset?.timersSpent);
   return (run.agentInputs ?? []).filter(input => {
     if (input.deliveredAt || owed.has(input.id) || input.id === answer?.id || hasLiveInboxClaim(input) || (spent && chargesBudgetMessage(input))) return false;
     // An answer to the open ask goes through the answer seam; one to a closed ask (replayed after
@@ -92,7 +124,7 @@ export function pendingConversationWakes(run: RunRecord, reads: ConversationWake
  *  question takes nothing but its answer: results and messages wait for the answer's turn end,
  *  and a run with no session is not reopened for them, where its provider would ask again
  *  (hearsay-tools/cezarion#1235, parent spec § Wakes beside questions). */
-function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): (() => string[])[] {
+function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: HumanAnswerBudget): (() => string[])[] {
   const answer = () => { const id = reads.routedAnswer(run.id)?.id; return id === undefined ? [] : [id]; };
   if (reads.hasLiveNativeAsk?.(run) || WAIT_KINDS.human.select(openWaits(run)).some(wait => wait.via === 'native-ask')) return [answer];
   // Open blocking cards hold nothing: results and messages are delivered beside them, and the
@@ -107,13 +139,13 @@ function owedWakeSources(run: RunRecord, reads: WakeReads, beforeHumanReset?: { 
 
 /** The inputs a wake owes, from every owed-wake source. A wake's opening prompt is an attempt to
  *  deliver exactly these (hearsay-tools/squawk#1289). */
-export function owedWakeInputIds(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): string[] {
+export function owedWakeInputIds(run: RunRecord, reads: WakeReads, beforeHumanReset?: HumanAnswerBudget): string[] {
   return owedWakeSources(run, reads, beforeHumanReset).flatMap(source => source());
 }
 
 /** A wake is owed: some owed-wake source lists an input. It reads the sources `owedWakeInputIds`
  *  lists, and stops at the first one that owes. */
-export function owesWake(run: RunRecord, reads: WakeReads, beforeHumanReset?: { spent: number }): boolean {
+export function owesWake(run: RunRecord, reads: WakeReads, beforeHumanReset?: HumanAnswerBudget): boolean {
   return owedWakeSources(run, reads, beforeHumanReset).some(source => source().length > 0);
 }
 

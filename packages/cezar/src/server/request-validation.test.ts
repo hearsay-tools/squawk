@@ -153,6 +153,8 @@ describe('request validation bounds (#429)', () => {
     { name: 'empty attachment data', body: { ...inlineBody, images: [{ mediaType: 'text/plain', data: '' }] }, status: 400 },
     { name: 'too many attachments', body: { ...inlineBody, images: Array.from({ length: 5 }, () => ({ mediaType: 'text/plain', data: 'eA==' })) }, status: 400 },
     { name: 'unknown keys stripped', body: { ...inlineBody, unknown: true }, status: 201 },
+    { name: 'a timer wake-up limit', body: { ...inlineBody, wakeLimit: 'none' }, status: 201 },
+    { name: 'timer wake-up limit over the maximum', body: { ...inlineBody, wakeLimit: 10_001 }, status: 400 },
     { name: 'invalid option value type', body: { ...inlineBody, pluginOptions: { webhooks: 1 } }, status: 400 },
     ...['model', 'worktree', 'autonomous', 'archiveWhenDone', 'autoMergePr', 'allowWorkers', 'allowMessaging', 'pluginOptions'].map((key) => ({
       name: `invalid ${key} type`, body: { ...inlineBody, [key]: 1 }, status: 400,
@@ -247,6 +249,7 @@ describe('request validation bounds (#429)', () => {
       description: 'Three-hop campaign',
       allowWorkers: true,
       allowMessaging: false,
+      wakeLimit: 'none',
       spawnGrant,
       skills: ['campaign'],
     });
@@ -258,6 +261,7 @@ describe('request validation bounds (#429)', () => {
       name: 'campaign-flow',
       allowWorkers: true,
       allowMessaging: false,
+      wakeLimit: 'none',
       spawnGrant,
     });
 
@@ -266,6 +270,7 @@ describe('request validation bounds (#429)', () => {
         'name: parsed-campaign',
         'allowWorkers: false',
         'allowMessaging: true',
+        'wakeLimit: 250',
         'spawnGrant:',
         '  kinds: [shared]',
         '  live: 2',
@@ -278,6 +283,7 @@ describe('request validation bounds (#429)', () => {
       name: 'parsed-campaign',
       allowWorkers: false,
       allowMessaging: true,
+      wakeLimit: 250,
       spawnGrant: { kinds: ['shared'], live: 2 },
     });
 

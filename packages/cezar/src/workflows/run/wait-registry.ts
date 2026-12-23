@@ -2,6 +2,8 @@ import { waitKindRow, parsePluginWaitRequest, type WaitRegistryPort, type WaitRe
 import { pluginWaitEntrySchema, type Wait } from '@open-mercato/cezar-contract/waits';
 import { warnRegistrationRefused, type WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, routeRegistration, waitPolicyForWait, waitRequestRow } from './wait-kinds.ts';
+import { wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
+import { timerWakes } from './wake-ledger.ts';
 import { openRegistered, registrationIdentity, replayRegistration, repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
 import { workerWaitRequestSchema, type WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { requestWaitRequestSchema, type RequestWaitRequest } from '@open-mercato/cezar-contract/conversations';
@@ -167,7 +169,7 @@ export class WaitRegistry {
     const { refuse, assertCanRegister } = this.registrationGate(runId, generation, capabilitySignal);
     const { state: active } = assertCanRegister();
     active.waitIdentity.ensureCiTurn();
-    if (active.boundary.autonomous && this.host.countAutomaticWakes(runId) < this.maxAutoContinues) refuse('autonomous_run');
+    if (active.boundary.autonomous && !this.budgetSpent(runId, 'turn')) refuse('autonomous_run');
     if (ask.attachments?.length && !openAskCardOf(this.context.store.getRun(runId), ask)) {
       const refused = await cardAttachmentRefusal(this.context.store, runId, ask.attachments);
       if (refused) throw new AskAttachmentRefusal(refused);
@@ -262,7 +264,7 @@ export class WaitRegistry {
     if (repeated) return repeatRegistration(this.context.store, runId, repeated, undefined, registration) as Extract<RegisteredWait, { kind: 'plugin' }>;
     if (!this.host.waitEngine.hasRoom(run)) refuse('capacity');
     if (row.timersDisabled && this.context.semaphore.monitoringWakeIntervalMinutes() === null) refuse('timers_disabled');
-    if (row.refusesSpentBudget && this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) refuse('wake_budget_spent');
+    if (row.refusesSpentBudget && this.budgetSpent(runId, 'turn')) refuse('wake_budget_spent');
     const wait = pluginWaitEntrySchema.parse(await row.register(parsed, { runId, turnId, via, now: Date.now(), signal: capabilitySignal }));
     const { run: latest } = assertCanRegister();
     if (state.waitIdentity.ciTurnId !== turnId) refuse('turn_changed');
@@ -287,7 +289,12 @@ export class WaitRegistry {
   private checkAutomaticWaitAdmission(kind: 'timer' | 'process', runId: string, refuse: (code: WaitErrorCode) => never): void {
     const row = WAIT_KINDS[kind];
     if (row.timersDisabled && this.context.semaphore.monitoringWakeIntervalMinutes() === null) refuse('timers_disabled');
-    if (row.refusesSpentBudget && this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) refuse('wake_budget_spent');
+    if (row.refusesSpentBudget && this.budgetSpent(runId, row === WAIT_KINDS.timer ? 'timer' : 'turn')) refuse('wake_budget_spent');
+  }
+
+  private budgetSpent(runId: string, source: WakeSource): boolean {
+    const run = this.context.store.getRun(runId);
+    return wakeBudgetSpent(run, source, this.host.countAutomaticWakes(runId), this.maxAutoContinues, timerWakes(run, this.host.active(runId)?.inputState));
   }
 
   /**

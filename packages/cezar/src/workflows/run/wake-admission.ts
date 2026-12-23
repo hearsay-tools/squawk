@@ -1,5 +1,6 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
+import { restartWakeBudget, timerLimitReached, wakeBudgetSpent, wakeLimitOf, wakeSourceOf } from './wake-budget.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -7,7 +8,6 @@ import type { Wait, WaitingOn } from '@open-mercato/cezar-contract/waits';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
@@ -61,9 +61,11 @@ export function cleanCloseFailsDelivery(attempt: DeliveryAttempt | undefined, re
   return owesDelivery();
 }
 
-/** A cancelled last wait reparks only a run already parked at its session boundary. */
-export function shouldReparkWithoutWaits(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): boolean {
-  return !!run && run.status === 'waiting' && isParked() && state.boundary.atTurnBoundary === state.liveSession.session && !run.waits?.length;
+/** A cancelled wait reparks only a run already parked at its session boundary: on the waits it
+ *  still has, else for the user. */
+export function reparkTarget(run: RunRecord | undefined, isParked: () => boolean, state: ActiveRun): 'waits' | 'user' | undefined {
+  if (run?.status !== 'waiting' || !isParked() || state.boundary.atTurnBoundary !== state.liveSession.session) return undefined;
+  return run.waits?.length ? 'waits' : 'user';
 }
 
 export interface PendingFinishPark {
@@ -145,9 +147,11 @@ export class WakeAdmission {
    *  (hearsay-tools/cezarion#1233, hearsay-tools/cezarion#1446, hearsay-tools/cezarion#1995). */
   cancelAutomaticAtCap(runId: string, waits: readonly Wait[]): void {
     if (!waits.length) return;
+    const run = this.context.store.getRun(runId);
+    const timers = wakeLedger.timerWakes(run, this.facade.active.get(runId)?.inputState);
     this.peers.waitEngine.cancel(runId, waits.map(wait => wait.id));
     for (const wait of waits) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: waitPolicyForWait(wait).capNote(wait, this.maxAutoContinues) });
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: waitPolicyForWait(wait).capNote(wait, wakeLimitOf(run, wakeSourceOf(wait), this.maxAutoContinues, timers)) });
     }
   }
 
@@ -155,20 +159,26 @@ export class WakeAdmission {
    *  delivery count, as a human message does (unified waits). */
   resetBudgetForHumanAnswer(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run?.automaticWakes && run?.waitDeliveryFailures === undefined) return;
+    const restarted = restartWakeBudget(run);
+    if (!restarted.length && run?.waitDeliveryFailures === undefined) return;
     this.context.store.commitOutcome(runId, [
-      ...(run.automaticWakes ? [{ kind: 'charged' as const, automaticWakes: 0 }] : []),
+      ...restarted,
       { kind: 'counted', waitDeliveryFailures: undefined },
     ], {}, { bestEffort: true });
   }
 
   /** A parked run whose last wait was cancelled at the budget without a wake waits on the user: a
    *  `budget` human wait opens and is shown (hearsay-tools/cezarion#1234), and the run leaves the
-   *  monitoring pool and its slot, as `parkForUser` does. A turn in progress is left to its own
-   *  turn end. */
-  reparkWithoutWaits(runId: string, state: ActiveRun): void {
-    const run = this.context.store.getRun(runId);
-    if (!shouldReparkWithoutWaits(run, () => this.peers.line.isParked(runId), state)) return;
+   *  monitoring pool and its slot, as `parkForUser` does. One with other waits left parks on those,
+   *  which may keep no slot (hearsay-tools/squawk#188). A turn in progress or an admitted wake is
+   *  left to its own turn end. */
+  reparkAfterCancel(runId: string, state: ActiveRun): void {
+    const target = reparkTarget(this.context.store.getRun(runId), () => this.peers.line.isParked(runId), state);
+    if (!target) return;
+    if (target === 'waits') {
+      if (this.peers.line.inPool(runId) && !this.peers.line.isAdmitted(runId)) this.parkOnWaits(runId, state);
+      return;
+    }
     this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
     this.leaveMonitoringPool(runId);
     this.peers.turnSettler.armIdleTimer(runId, state);
@@ -248,10 +258,6 @@ export class WakeAdmission {
     }
   }
 
-  withFailuresCleared(runId: string, outcomes: RunOutcome[], ids: readonly string[], cleared = false): RunOutcome[] {
-    return wakeLedger.withFailuresCleared(this.context.store, runId, outcomes, ids, cleared);
-  }
-
   /** The failure count is on the run record, so a restart keeps it (hearsay-tools/cezarion#1234). */
   clearWakeDeliveryFailures(runId: string): void {
     this.context.store.commitOutcome(runId, { kind: 'counted', waitDeliveryFailures: undefined }, {}, { bestEffort: true });
@@ -271,7 +277,7 @@ export class WakeAdmission {
 
   /**
    * Park a session on its waits (hearsay-tools/cezarion#1233): `waiting`. A CI or
-   * timer park keeps its slot in the monitoring pool, so its wake starts at once, and needs no idle
+   * short timer park keeps its slot in the monitoring pool, so its wake starts at once, and needs no idle
    * timer; a resolved wait with nothing left open is a wake due now and keeps it too. Worker waits
    * rank above CI and timers (hearsay-tools/cezarion#1235): a park on them holds no slot and arms
    * the idle timer, so the session closes after `IDLE_TIMEOUT_MS` and the run stays `waiting` for
@@ -321,7 +327,7 @@ export class WakeAdmission {
     else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
   }
 
-  /** Parked with a slotless top wait (`workers`, `peers`, `card`, or slotless standing PR watch;
+  /** Parked with a slotless top wait (`workers`, `peers`, `card`, a slotless standing PR watch or timer;
    *  hearsay-tools/cezarion#1235, hearsay-tools/cezarion#1995, hearsay-tools/squawk#5039, hearsay-tools/squawk#5189): the park holds no slot,
    *  so spontaneous runner activity resumes it as it resumes a monitoring park while keeping the wait. */
   parkedOnWorkers(runId: string): boolean {
@@ -330,8 +336,7 @@ export class WakeAdmission {
     if (!top) return false;
     if (run?.pendingFinish || ['workers', 'peers', 'card'].includes(top.kind)) return true;
     if ('waitId' in top) {
-      const wait = openWaits(run!).find(entry => entry.id === top.waitId);
-      return wait !== undefined && !waitKeepsSlot(wait);
+      return shownWaitKeepsSlot(run!, top.waitId) === false;
     }
     return false;
   }
@@ -461,10 +466,12 @@ export class WakeAdmission {
    *  `budget` human wait opens and is shown, and a human message resets the budget. */
   holdPeerWakesAtCap(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run || this.automaticWakes(runId) < this.maxAutoContinues ||
+    if (!run || !wakeBudgetSpent(run, 'turn', this.automaticWakes(runId), this.maxAutoContinues) ||
       !run.agentInputs?.some(input => !input.deliveredAt && !hasLiveInboxClaim(input) && chargesBudgetMessage(input))) return;
     const state = this.facade.active.get(runId);
     if (state?.liveSession.session?.open && state.boundary.atTurnBoundary !== state.liveSession.session) { if (!this.peers.recoveryGate.recoveringRun(runId)) this.peers.inputDelivery.flushAgentInputs(runId); return; }
+    // A timer with its own count still wakes the run, and its turn takes the messages.
+    if (run.wakeLimit !== undefined && !timerLimitReached(run) && WAIT_KINDS.timer.selectOpen(run.waits ?? []).length) return;
     if (run.status === 'waiting') this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
   }
 
@@ -552,7 +559,7 @@ export class WakeAdmission {
 
 function shouldArmIdleAfterPark(holdsSubagents: boolean, keepsSlot: boolean, top: string | undefined, pendingFinish: boolean, hasLiveSubagents: boolean): boolean {
   if (pendingFinish) return !hasLiveSubagents;
-  return !holdsSubagents && (top === 'workers' || top === 'peers' || (top === 'pr' && !keepsSlot));
+  return !holdsSubagents && (top === 'workers' || top === 'peers' || ((top === 'pr' || top === 'timer') && !keepsSlot));
 }
 
 /** Native subagents live in the session, so any park with a subagent wait open keeps the session
@@ -572,13 +579,22 @@ function parkHold(run: RunRecord, state: ActiveRun, top: WaitingOn['kind'] | und
   return { holdsSubagents, keepsSlot: holdsSubagents || topKeepsSlot };
 }
 
-/** A CI, process or timer park keeps its slot, and so does a wake due now with nothing open. */
+/** Whether the wait the park shows keeps its slot; undefined when it is not open. The park shows the
+ *  earliest timer, and any open timer that keeps the session keeps it for all of them. */
+function shownWaitKeepsSlot(run: RunRecord, waitId: string): boolean | undefined {
+  const open = openWaits(run);
+  const shown = open.find(wait => wait.id === waitId);
+  if (!shown) return undefined;
+  return WAIT_KINDS.timer.is(shown) ? WAIT_KINDS.timer.select(open).some(waitKeepsSlot) : waitKeepsSlot(shown);
+}
+
+/** A CI, process or short timer park keeps its slot, and so does a wake due now with nothing open. */
 function parkTopKeepsSlot(run: RunRecord, top: WaitingOn['kind'] | undefined): boolean {
   if (top === undefined) return resolvedWaits(run).length > 0;
   if (top === 'human' || top === 'card' || top === 'usage-limit') return false;
   const selected = computeWaitingOn(run);
-  const selectedWait = selected && 'waitId' in selected ? openWaits(run).find(wait => wait.id === selected.waitId) : undefined;
-  if (selectedWait) return waitKeepsSlot(selectedWait);
+  const shownKeeps = selected && 'waitId' in selected ? shownWaitKeepsSlot(run, selected.waitId) : undefined;
+  if (shownKeeps !== undefined) return shownKeeps;
   const kind = top === 'workers' || top === 'peers' ? 'task' : top === 'subagents' ? 'subagent' : top;
   const keeps = WAIT_KINDS[kind].keepsSlot;
   return typeof keeps === 'function' ? false : keeps;

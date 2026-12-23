@@ -251,8 +251,8 @@ describe('private wait routes', () => {
     expect(below.status).toBe(200);
     const answer = squawkWaitAnswerSchema.parse(JSON.parse(below.body));
     expect(answer).toMatchObject({ ok: false, code: 'invalid_request' });
-    expect(answer.ok === false && answer.message).toMatch(/seconds.*60.*7200/);
-    for (const body of [{ kind: WAIT_KIND.timer, seconds: 7201 }, { kind: WAIT_KIND.task }, { kind: WAIT_KIND.pr, pr: wait.prUrl, runId: 'injected' }, { pr: wait.prUrl }]) {
+    expect(answer.ok === false && answer.message).toMatch(/seconds.*60.*604800/);
+    for (const body of [{ kind: WAIT_KIND.timer, seconds: 604801 }, { kind: WAIT_KIND.task }, { kind: WAIT_KIND.pr, pr: wait.prUrl, runId: 'injected' }, { pr: wait.prUrl }]) {
       expect(await callSquawkWait(body, session.env)).toMatchObject({ ok: false, code: 'invalid_request' });
     }
     expect(JSON.parse((await raw(session.env, '{', undefined, 'wait')).body)).toMatchObject({ ok: false, code: 'invalid_request' });

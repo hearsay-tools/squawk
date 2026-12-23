@@ -1,5 +1,6 @@
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
+import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import type {
   BackendCheck,
   CreateRunInput,
@@ -267,6 +268,7 @@ export function buildCreateRunBody(opts: {
   /** Task access: sent only when it differs from the project default. */
   allowWorkers?: boolean | null
   allowMessaging?: boolean | null
+  wakeLimit?: WakeLimit | null
 }): CreateRunInput {
   const {
     task,
@@ -285,6 +287,7 @@ export function buildCreateRunBody(opts: {
     autoMergePr,
     allowWorkers,
     allowMessaging,
+    wakeLimit,
   } = opts
   return {
     task,
@@ -300,11 +303,11 @@ export function buildCreateRunBody(opts: {
     images: images.length > 0 ? [...images] : undefined,
     worktree: worktree === false ? false : undefined,
     autonomous: autonomous === true ? true : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, wakeLimit }),
   }
 }
 
-/** The completion and task access keys of a start body (hearsay-tools/cezarion#2784). Untouched
+/** The completion, task access and wake-up limit keys of a start body (hearsay-tools/cezarion#2784). Untouched
  *  (`null`/omitted) access choices are omitted so the server applies live project defaults;
  *  explicit booleans are always sent so stale browser config never drops a user choice. */
 export function taskOptionFields(options: {
@@ -312,12 +315,14 @@ export function taskOptionFields(options: {
   autoMergePr?: boolean | undefined
   allowWorkers?: boolean | null | undefined
   allowMessaging?: boolean | null | undefined
+  wakeLimit?: WakeLimit | null | undefined
 }) {
   return {
     ...(options.archiveWhenDone ? { archiveWhenDone: true } : {}),
     ...(options.autoMergePr ? { autoMergePr: true } : {}),
     ...(typeof options.allowWorkers === 'boolean' ? { allowWorkers: options.allowWorkers } : {}),
     ...(typeof options.allowMessaging === 'boolean' ? { allowMessaging: options.allowMessaging } : {}),
+    ...(options.wakeLimit != null ? { wakeLimit: options.wakeLimit } : {}),
   }
 }
 

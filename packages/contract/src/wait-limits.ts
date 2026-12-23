@@ -6,7 +6,10 @@
 export const WAIT_LIMIT = 16;
 export const LAST_WAITS_LIMIT = 16;
 export const TIMER_MIN_SECONDS = 60;
-export const TIMER_MAX_SECONDS = 7200;
+export const TIMER_MAX_SECONDS = 7 * 24 * 3600;
+/** A timer up to this length keeps its session and slot unless the agent releases them; a longer
+ *  one always releases both (hearsay-tools/squawk#188). */
+export const TIMER_SESSION_MAX_SECONDS = 7200;
 /** A process wait's bounds (hearsay-tools/cezarion#1446): the CI wait's timeout range. */
 export const PROCESS_TIMEOUT_DEFAULT_SECONDS = 1800;
 export const PROCESS_TIMEOUT_MAX_SECONDS = 7200;

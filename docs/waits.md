@@ -41,15 +41,46 @@ makes no forge request.
 
 ## Timers
 
-With `kind: "timer"`, set `seconds` (60–7,200) and an optional `note`. Squawk
+With `kind: "timer"`, set `seconds` (60–604,800, which is 7 days) and an optional `note`. Squawk
 wakes the agent after that interval and returns the note. No configuration or
-worker permission is needed.
+worker permission is needed. A timer whose time passed while Squawk was stopped or the computer
+slept fires once: after a restart, or at the next check. Squawk checks timers over 2 hours every hour.
+
+A timer of up to 2 hours keeps the agent's session and its slot. Pass `close_session: true` to
+release both. A timer over 2 hours always releases them. The session then closes after 15 minutes
+without activity, and the wake-up reopens the same conversation. Another open wait or timer that
+keeps the session, or a native subagent that still runs, keeps it open. A command that the agent
+left running in a session that closes may stop, so the answer to such a timer tells the agent to
+start it with `hsq job start`.
+
+This lets one task do periodic work in one conversation, for example "check the error log every
+morning and report what is new". For a new task at each occurrence, use an automation instead.
 
 With **Monitoring wake-up** turned off in **Settings → Resources**,
-`squawk_wait` refuses a timer (`timers_disabled`); once the automatic-wake budget of 40 is spent,
+`squawk_wait` refuses a timer (`timers_disabled`). Once the automatic-wake budget is spent,
 it refuses one with `wake_budget_spent`, and a run with nothing else to wait on waits for you.
 The budget is kept on the task, so a cockpit restart keeps it; a message from you or a Continue
 starts it again.
+
+### Timer wake-up limit
+
+A task gets 40 automatic turns, and timers share them with the other
+[automatic turns](#wait-limits). To let timers wake a task more often, set its timer wake-up limit:
+a number from 1 to 10,000, or no limit. Squawk uses the first value it finds:
+
+1. The task: **New task**, **Task settings**, or `hsq task start --wake-limit <n|none>`.
+2. The workflow: the **Workflows** builder, or `wakeLimit: 100` or `wakeLimit: none` in its file.
+3. The project: **Settings → Agent defaults**, or `wakeLimit` in `.ai/squawk/config.json`. Tasks that
+   automations start use it too.
+
+With a limit set, timers have their own count. The other automatic turns keep their limit of 40,
+and each timer wake-up starts that count again. When a task reaches its timer limit, it waits for
+you. Your message starts the count again. A higher limit applies from the next timer, and does not
+restart a task that already waits.
+
+With no limit, timers can wake the task again and again until the agent finishes or you stop it,
+and each wake-up uses tokens. Only you can set the limit: an agent cannot change its own or set one
+for a task it starts, and workers always keep the 40 shared automatic turns.
 
 ## GitHub Actions without a PR
 
@@ -374,7 +405,8 @@ The automatic-wake budget is separate from the open-wait limit:
 - Supervised-worker waits, request waits, one-shot PR waits, GitHub Actions waits and unmatched
   peer or process deadlines cost no automatic wakes.
 - A peer match, a peer message that starts a turn, a non-deadline process result,
-  a timer, a no-wait nudge or a native subagent safety timeout costs one wake.
+  a timer, a no-wait nudge or a native subagent safety timeout costs one wake. With a
+  [timer wake-up limit](#timer-wake-up-limit) on the task, a timer costs one timer wake-up instead.
 - [Standing PR Watch](#standing-pr-watch) counts repeat deliveries per head.
 
 `squawk_wait` returns the wait ID, deadline and open waits. Use

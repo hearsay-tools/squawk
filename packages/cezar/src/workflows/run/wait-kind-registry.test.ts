@@ -57,7 +57,7 @@ it('imports the tool catalog before registration, then builds its schema lazily 
   expect(schema.properties.kind).toMatchObject({ enum: ['pr', 'timer', 'process', 'fixture'] });
   expect(schema.properties.target).toEqual({ type: 'string', description: 'The fixture target.' });
   expect(schema.properties.timeout_seconds).toMatchObject({ minimum: 1, maximum: 7200, default: 1800 });
-  expect(schema.properties.seconds).toMatchObject({ minimum: 60, maximum: 7200 });
+  expect(schema.properties.seconds).toMatchObject({ minimum: 60, maximum: 604800 });
 });
 
 it('keeps the first shared field schema and the last supplied description', async () => {

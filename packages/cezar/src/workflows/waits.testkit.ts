@@ -5,6 +5,7 @@ import { afterEach, expect, vi } from 'vitest';
 import type { RunStore } from '../runs/store.ts';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import type { TimerWaitEntry, Wait } from '@open-mercato/cezar-contract';
+import { TIMER_SESSION_MAX_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { isMonitoringTimer } from './waits.ts';
 
 // hearsay-tools/cezarion#1233: a monitoring park's re-check is an open timer on the wait list.
@@ -56,7 +57,7 @@ export function observeWaitTimers(manager: RunManager, store: RunStore): void {
   vi.spyOn(manager, 'registerWait').mockImplementation(async (...args) => {
     if (args[1].kind !== 'timer' || typeof args[1].seconds !== 'number') return register(...args);
     registrationClock();
-    const capture: TimerCapture = { active: true, now: Date.now(), delay: args[1].seconds * 1000, indices: [] };
+    const capture: TimerCapture = { active: true, now: Date.now(), delay: args[1].seconds > TIMER_SESSION_MAX_SECONDS ? 3_600_000 : args[1].seconds * 1000, indices: [] };
     const wait = await registering.run([capture], () => register(...args)).finally(() => { capture.active = false; });
     if (capture.indices.length > 1) throw new Error('ambiguous wait timer');
     if (!capturedTimers.has(wait.id)) {

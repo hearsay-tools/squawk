@@ -1,5 +1,6 @@
 import type { OutcomeDependencies, RunOutcome } from '../runs/outcome-commit.ts';
 import type { RunWrites } from '../runs/ports.ts';
+import { restartWakeBudget, type WakeCharge, type WakeCounts } from './run/wake-budget.ts';
 
 /**
  * The outcome lists `workflows/run.ts` commits through `RunStore.commitOutcome`
@@ -7,29 +8,29 @@ import type { RunWrites } from '../runs/ports.ts';
  */
 
 /** A spent automatic wake, when there is one. */
-export function chargedIf(spent: number | undefined): RunOutcome[] {
-  return spent === undefined ? [] : [{ kind: 'charged', automaticWakes: spent }];
+export function chargedIf(charge: WakeCharge | undefined): RunOutcome[] {
+  return charge === undefined ? [] : [charge.outcome];
 }
 
 /** An acknowledged input batch: its messages first, so a message a wait carries keeps its read
  *  receipt (`awaitingRead` on an observable harness, #505); then each resolved wait's delivery; the
  *  charge; and the reads the harness reported before the acknowledgement. */
 export function acknowledgedBatch(batch: { accepted: readonly string[]; resolvedIds: readonly string[]; early: readonly string[];
-  spent: number | undefined; observable: boolean; at: string }): RunOutcome[] {
+  charge: WakeCharge | undefined; observable: boolean; at: string }): RunOutcome[] {
   const { accepted, resolvedIds, early, at } = batch;
   return [
     ...(accepted.length ? [{ kind: 'delivered' as const, inputIds: accepted, at, ...(batch.observable ? { awaitingRead: true as const } : {}) }] : []),
     ...(resolvedIds.length ? [{ kind: 'delivered' as const, inputIds: resolvedIds, at }] : []),
-    ...chargedIf(batch.spent),
+    ...chargedIf(batch.charge),
     ...(early.length ? [{ kind: 'consumed' as const, inputIds: early, at }] : []),
   ];
 }
 
 /** A human message: its answered waits, deferred queue entry and restarted wake accounting. It
  *  answers the question pending at `askSeq`, when one is. */
-export function answerOutcomes(messageId: string | undefined, automaticWakes: number | undefined, askSeq: number | undefined): RunOutcome[] {
+export function answerOutcomes(messageId: string | undefined, spent: WakeCounts | undefined, askSeq: number | undefined): RunOutcome[] {
   return [{ kind: 'answered', ...(askSeq === undefined ? {} : { askSeq }) }, ...(messageId ? [{ kind: 'message-delivered' as const, messageId }] : []),
-    ...chargedIf(automaticWakes ? 0 : undefined), { kind: 'counted', waitDeliveryFailures: undefined }];
+    ...restartWakeBudget(spent), { kind: 'counted', waitDeliveryFailures: undefined }];
 }
 
 /** A refused charged delivery retries atomically. Without an old charge, a deferred answer

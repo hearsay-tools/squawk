@@ -1,0 +1,6 @@
+[data-slot='wake-limit-control'][data-embedded] {
+  padding-block: 8px;
+  border-block-start: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 500;
+}

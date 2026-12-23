@@ -68,7 +68,7 @@ function serve(config: Partial<ConfigResponse> = {}) {
     allowMessaging: null,
     effectiveAllowMessaging: true,
     spawnGrant: null,
-    effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+    effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } }, wakeLimit: null,
     ...config,
   }
   const json = (payload: unknown, status = 200) =>

@@ -1,9 +1,11 @@
 import '../../built-in-wait-kinds.testkit.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeHumanWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeHumanWait, makeProcessWait, makeTimerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
-import { owedWakeInputIds, owesWake } from './wake-ledger.ts';
+import { createActiveRun } from '../active-run.ts';
+import { openedByWake } from '../opened-by-wake.testkit.ts';
+import { automaticWakes, owedWakeInputIds, owesWake, timerWakes } from './wake-ledger.ts';
 
 // The native-question gate must also hold after recovery, when no session exists.
 describe('wake precedence', () => {
@@ -35,5 +37,20 @@ describe('owedWakeInputIds', () => {
     const reads = { routedAnswer: () => answer === undefined ? undefined : input(answer), pendingConversationWakes: () => messages.map(input) };
     expect(owedWakeInputIds(run, reads)).toEqual(ids);
     expect(owesWake(run, reads)).toBe(ids.length > 0);
+  });
+});
+
+describe('counts while a wake is reserved', () => {
+  const timer = makeTimerWait({ phase: WAIT_PHASE.resolved });
+  const process = makeProcessWait({ phase: WAIT_PHASE.resolved });
+  it.each([
+    { name: 'a timer of a run with a limit', wakeLimit: 100, opener: timer, turns: 40, timers: 6 },
+    { name: 'a process of a run with a limit', wakeLimit: 100, opener: process, turns: 41, timers: 5 },
+    { name: 'a timer of a run without a limit', wakeLimit: undefined, opener: timer, turns: 41, timers: 5 },
+  ])('$name', ({ wakeLimit, opener, turns, timers }) => {
+    const run = makeRunRecord({ wakeLimit, automaticWakes: 40, timerWakes: 5, waits: [timer, process] });
+    const state = openedByWake(createActiveRun({ cwd: '.', autonomous: false, pendingHumanAsk: false }), [opener.id]);
+    expect(automaticWakes({ getRun: () => run }, new Map([[run.id, state]]), run.id)).toBe(turns);
+    expect(timerWakes(run, state.inputState)).toBe(timers);
   });
 });

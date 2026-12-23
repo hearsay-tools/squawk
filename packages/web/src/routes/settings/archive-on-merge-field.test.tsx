@@ -17,7 +17,7 @@ const config = {
   maxParallel: 2, memoryLimitMb: null, worktreeRetention: 10, liveTitleUpdates: null,
   reviewGate: null, worktreeSetup: null, worktreeSetupIssue: null, worktreeTeardown: null, worktreeTeardownIssue: null, configPath: '/repo/.ai/squawk/config.json',
   allowWorkers: null, effectiveAllowWorkers: true, allowMessaging: null, effectiveAllowMessaging: true,
-  spawnGrant: null, effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+  spawnGrant: null, effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } }, wakeLimit: null,
 } satisfies Awaited<ReturnType<typeof putConfig>>
 function mount(global = false) {
   vi.mocked(useConfig).mockReturnValue({ isPending: false, isError: false, data: config } as ReturnType<typeof useConfig>)

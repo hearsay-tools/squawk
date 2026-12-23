@@ -1,8 +1,10 @@
 import { OptionSelect } from '@/components/option-select'
+import { WAKE_LIMIT_HELP, WAKE_LIMIT_TITLE, WakeLimitSelect } from '@/components/wake-limit-control'
+import { WAKE_LIMIT_DEFAULT } from '@open-mercato/cezar-api-client/contract/task-options'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BotIcon } from '@/components/design-icons'
 
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link as GlobalLink } from 'react-router'
 
 import { putConfig } from '@/api/client'
@@ -158,6 +160,7 @@ function AgentsForm({
   const liveTitleCue = useSavedCue()
   const reviewGateCue = useSavedCue()
   const baseBranchCue = useSavedCue()
+  const wakeLimitCue = useSavedCue()
   const saveNow = (patch: SetConfigInput, flash: () => void) => save.mutate(patch, { onSuccess: flash })
 
   const renderModel = (runner: RunnerEntry) => {
@@ -283,10 +286,11 @@ function AgentsForm({
           hint="Refresh a task's short title as the run progresses."
           more="The namer model writes the title. A manual rename always wins and stops updates for that task."
           saved={liveTitleCue.saved}
-          toggle={
+          toggle={(hintId) => (
             <label className="flex w-fit items-center gap-3">
               <Switch
                 aria-label="Live title updates"
+                aria-describedby={hintId}
                 data-slot="agents-live-title-updates"
                 checked={config.liveTitleUpdates ?? true}
                 disabled={save.isPending}
@@ -299,17 +303,18 @@ function AgentsForm({
                 {config.liveTitleUpdates === null && ' (default)'}
               </span>
             </label>
-          }
+          )}
         />
         <OptionRow
           title="Review changes before finishing"
           hint="A task with changes pauses so you can Accept, Send back, or open a Draft PR."
           more="Autonomous tasks always skip this and finish on their own. Default: off — tasks finish without asking."
           saved={reviewGateCue.saved}
-          toggle={
+          toggle={(hintId) => (
             <label className="flex w-fit items-center gap-3">
               <Switch
                 aria-label="Review changes before finishing"
+                aria-describedby={hintId}
                 data-slot="agents-review-gate"
                 checked={config.reviewGate ?? false}
                 disabled={save.isPending}
@@ -322,7 +327,7 @@ function AgentsForm({
                 {config.reviewGate === null && ' (default)'}
               </span>
             </label>
-          }
+          )}
         />
         <OptionRow
           title="Base branch"
@@ -330,9 +335,10 @@ function AgentsForm({
           more="You can also set it from the Git view."
           saved={baseBranchCue.saved}
         >
-          {repo.data?.info ? (
+          {(hintId) => repo.data?.info ? (
             <OptionSelect
               aria-label="Base branch"
+              aria-describedby={hintId}
               data-slot="agents-base-branch"
               value={config.baseBranch ?? ''}
               disabled={save.isPending}
@@ -347,6 +353,21 @@ function AgentsForm({
             <p data-slot="agents-base-branch-unavailable" className="text-[13px] text-soft-foreground">
               {repo.isPending ? 'Loading branches…' : 'Not a git repository — tasks run in place, no branching.'}
             </p>
+          )}
+        </OptionRow>
+        <OptionRow title={WAKE_LIMIT_TITLE} hint={WAKE_LIMIT_HELP} saved={wakeLimitCue.saved}>
+          {(hintId) => (
+            <div data-slot="wake-limit-control" className="grid min-w-0 gap-y-2">
+              <WakeLimitSelect
+                help={{ id: hintId }}
+                value={config.wakeLimit}
+                inherited={WAKE_LIMIT_DEFAULT}
+                disabled={save.isPending}
+                onChange={(wakeLimit) => saveNow({ wakeLimit }, wakeLimitCue.flash)}
+                warningNote="Tasks that automations start use this default too."
+                triggerClassName="settings-select bg-card"
+              />
+            </div>
           )}
         </OptionRow>
       </section>
@@ -546,24 +567,26 @@ function OptionRow({ title, hint, more, saved, toggle, children }: {
   /** Secondary guidance, folded under `Learn more`. */
   more?: string
   saved: boolean
-  /** The row's switch, at the row's right edge like every Settings switch. */
-  toggle?: ReactNode
-  children?: ReactNode
+  /** The row's switch, at the row's right edge like every Settings switch. Like `children`, it gets
+   *  the hint's ID for the control's `aria-describedby`. */
+  toggle?: (hintId: string) => ReactNode
+  children?: (hintId: string) => ReactNode
 }) {
+  const hintId = useId()
   return (
     <section className={cn('settings-option-row flex flex-col gap-3', toggle === undefined ? SETTINGS_GRID_CLASS : SETTINGS_TOGGLE_GRID_CLASS)}>
       <div className={toggle === undefined ? undefined : SETTINGS_TOGGLE_HEAD_CLASS}>
         <h3>{title}</h3>
         <p className="text-[13px] text-muted-foreground">
-          {hint} <SavedCue saved={saved} />
+          <span id={hintId}>{hint}</span> <SavedCue saved={saved} />
         </p>
         {more === undefined ? null : <LearnMore>{more}</LearnMore>}
       </div>
       {toggle === undefined ? (
         // A flex cell, so a fit-width select keeps its own width instead of filling the column.
-        <div className="flex min-w-0 items-start">{children}</div>
+        <div className="flex min-w-0 items-start">{children?.(hintId)}</div>
       ) : (
-        <div data-slot="settings-field-toggle" className={SETTINGS_TOGGLE_CELL_CLASS}>{toggle}</div>
+        <div data-slot="settings-field-toggle" className={SETTINGS_TOGGLE_CELL_CLASS}>{toggle(hintId)}</div>
       )}
     </section>
   )

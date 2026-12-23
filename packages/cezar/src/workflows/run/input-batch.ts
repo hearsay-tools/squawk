@@ -5,6 +5,7 @@ import type { ConversationLedger } from '../../runs/ports.ts';
 import { agentInputBatch } from '../../core/agent-input-queue.ts';
 import { conversationHeader, inputRequestDeadline } from '../../runs/conversation-ledger.ts';
 import type { ActiveRun } from '../active-run.ts';
+import { wakeBudgetSpent } from './wake-budget.ts';
 import { chargesBudget, chargesBudgetMessage, resolvedWaits } from '../waits.ts';
 
 /** The conversation messages the next submission would carry, if nothing but
@@ -24,7 +25,7 @@ export function pendingConversationBatch(run: RunRecord | undefined, state: Acti
  *  no turn (`pendingConversationWakes`), so one carried by another wake is free. */
 export function reservesAutomaticWake(run: RunRecord | undefined, flight: { admittedWake?: boolean | undefined }, inputIds: readonly string[], automaticWakes: () => number, MAX_AUTO_CONTINUES: number): boolean {
   if (resolvedWaits(run ?? {}).some(wait => chargesBudget(wait) && inputIds.includes(wait.id))) return true;
-  return !!flight.admittedWake && automaticWakes() < MAX_AUTO_CONTINUES &&
+  return !!flight.admittedWake && !wakeBudgetSpent(run, 'turn', automaticWakes(), MAX_AUTO_CONTINUES) &&
     !!run?.agentInputs?.some(input => inputIds.includes(input.id) && chargesBudgetMessage(input));
 }
 

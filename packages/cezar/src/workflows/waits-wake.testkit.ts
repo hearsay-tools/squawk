@@ -69,7 +69,7 @@ export async function openWait(id: string, request: SquawkWaitRequestInput): Pro
 /** A Claude run parked on the timers its first turn registered through `squawk_wait`, in order.
  *  Nothing human is open, so a baseline turn's no-wait nudge never interferes (hearsay-tools/cezarion#1234).
  *  Live sessions only: a scheduler continuation quotes the task, and the mock would call the tools again. */
-export async function parkedOnTimers<const T extends readonly { seconds: number; note: string }[]>(...timers: T) {
+export async function parkedOnTimers<const T extends readonly { seconds: number; note: string; close_session?: boolean }[]>(...timers: T) {
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: timers.map(timer => toolCall('squawk_wait', { kind: WAIT_KIND.timer, ...timer })).join(' '), runner: 'claude' });
   await until(() => store.getRun(run.id)?.status === 'waiting' && store.getRun(run.id)?.waits?.length === timers.length);
   const waits = timers.map(timer => structuredClone(store.getRun(run.id)!.waits!.find(wait => wait.kind === 'timer' && wait.note === timer.note)!)) as { [K in keyof T]: Wait };
