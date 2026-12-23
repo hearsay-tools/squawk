@@ -64,8 +64,31 @@ links the passing run, and closes as completed. The comment carries the marker
 record causes, and a passing run does not resolve a cause. A legacy report without the
 summary marker, or a summary labeled `do-not-close`, is never closed this way.
 
+Before closing those summaries, the workflow notifies open non-draft pull requests
+targeting `main` whose latest `ci.yml` PR run (`pull_request` or `pull_request_target`)
+failed during the red window (started at or before the green main push run and no more
+than 6 hours before the earliest closing summary). Each notified PR receives at most one
+comment for that recovery commit, guarded by the durable marker
+`<!-- cez-main-ci-recovered:v1:<green-head-sha> -->`. The comment links the passing main
+run and commit, links the merged repair PR when discoverable from the green commit
+(falling back cleanly to the passing run and commit), and gives the branch-update
+commands:
+
+```sh
+gh api -X PUT repos/hearsay-tools/squawk/pulls/<n>/update-branch
+# or locally:
+git fetch origin main && git rebase origin/main
+```
+
+Because notifications run before closing the summaries, a transient failure on one PR
+leaves the summaries open for the next scheduled run to retry without duplicating
+comments already posted. Locked PRs and permanent per-PR HTTP refusals (403, 404, 410,
+422) are skipped without blocking closure. Pagination and writes stay bounded (at most
+100 open PRs fetched, 50 inspected, and 20 notified per run) so the job finishes well
+inside its 5-minute timeout.
+
 For each summary still open
-open 60 minutes or longer, it posts one comment that mentions the repository's admins
+60 minutes or longer, it posts one comment that mentions the repository's admins
 (the collaborators with the admin role, read from the API) and carries the marker
 `<!-- cez-main-ci-escalation:v1 -->`. A later run finds the marker and writes nothing, so a
 summary is mentioned once. A closed summary is not listed and gets no mention. A pull
@@ -74,10 +97,66 @@ request never gets one.
 - The 60 minutes count from the summary's creation, not from the label.
 - With no admin to mention, the run fails before any write, and the next run tries again.
 - It changes no label, closes only summaries of attempts a passing run follows, and starts no task. The repair automation runs as before.
-- It holds `issues: write`, `actions: read` and `contents: read`, and it runs trusted default-branch code only.
+- It holds `issues: write`, `actions: read`, `contents: read`, and `pull-requests: read`, and it runs trusted default-branch code only.
   The concurrency group `main-ci-escalation` is the write lock.
 
 `.github/scripts/main-ci-escalation.test.cjs` pins these rules.
+
+## Priority merge-queue path for main-CI repairs
+
+When `main` is red, a verified main-CI repair PR can jump to the front of the `main`
+merge queue instead of waiting behind unrelated queued PRs
+(hearsay-tools/squawk#5761).
+
+`.github/scripts/main-ci-repair-queue.cjs` validates the repair PR and calls GitHub's
+GraphQL `enqueuePullRequest` mutation with `jump: true` and `expectedHeadOid`:
+
+```sh
+node .github/scripts/main-ci-repair-queue.cjs \
+  --pr <number> \
+  --head <40-char-sha> \
+  --repo hearsay-tools/squawk \
+  [--issue <summary-issue-number>] \
+  [--dry-run]
+```
+
+Before sending the mutation, the helper verifies all of the following:
+
+1. The PR is open, non-draft, targets `main` on the repository, and its current head
+   matches `--head` (`expectedHeadOid`).
+2. The `main` merge queue is active (if the PR is already queued, the helper exits 0
+   without mutating the queue).
+3. The PR body references an open non-PR issue with the `main-ci-failure` label (and,
+   when a `cez-main-ci-attempt:v1` marker is present, that marker matches the same
+   repository).
+4. The latest completed native PR CI run (`ci.yml` on `pull_request` or
+   `pull_request_target`) for that exact head passed the required `Unit, build, E2E, and package` gate.
+5. All review threads on the PR are resolved.
+
+### Authority boundary and fallback
+
+GitHub's GraphQL `EnqueuePullRequestInput.jump` field moves the PR to the front of the
+queue and forces subsequent queued entries to rebuild. GitHub restricts `jump: true` to
+actors with repository admin access (or a custom role granted merge-queue jump
+permission). On `hearsay-tools/squawk`, ruleset `Protect main` (22473654) enforces the
+`merge_queue` rule (`SQUASH`, `ALLGREEN`, `max_entries_to_build: 2`,
+`max_entries_to_merge: 1`, required check `Unit, build, E2E, and package`, required
+review-thread resolution) with no bypass actors; `jump: true` does not bypass required
+checks or review threads.
+
+- **Who can jump:** A repository admin (the owner) running `main-ci-repair-queue.cjs`
+  with an admin-authorized `gh` session. Standard write tokens and workflow
+  `GITHUB_TOKEN` credentials cannot pass `jump: true`.
+- **On denial:** The helper never retries a mutation and never silently downgrades to a
+  non-jump enqueue. On HTTP 403 or a GraphQL permission/FORBIDDEN error, it exits with
+  code `3` and prints an explicit authority-boundary error naming the fallback.
+- **Fallback:** Ask a repository admin to run the jump command, or enqueue the PR at the
+  back of the normal merge queue (`gh pr merge <number> --repo hearsay-tools/squawk` or
+  the GitHub UI). Repair workers and automations never unilaterally enqueue PRs into the
+  merge queue.
+
+`.github/scripts/main-ci-repair-queue.test.cjs` pins these validations, the mutation
+payload, and the authority-boundary error handling.
 
 ## Local automation and repair ownership
 
