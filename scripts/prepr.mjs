@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { PR_REPO, readOpenPullRequest } from './branch-pr.mjs';
+import { DEFAULT_PR_FIELDS, PR_REPO, readOpenPullRequest } from './branch-pr.mjs';
 import { directImporters, nearConsumers } from './direct-importers.mjs';
 import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
@@ -453,12 +453,14 @@ async function growthApproved(io) {
 // One `gh pr list` read per io, shared by the complexity ratchet and the test budget.
 const prReads = new WeakMap();
 
+const PREPR_PR_FIELDS = Object.freeze([...DEFAULT_PR_FIELDS, 'baseRefName']);
+
 /**
  * The open PR for the checked-out branch as `{ pr }`; `{ none: true }` when the branch has no open PR;
  * or `{ failed }` with the cause when `gh` cannot answer.
  */
 function openPullRequest(io) {
-  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io));
+  if (!prReads.has(io)) prReads.set(io, readOpenPullRequest(io, { fields: PREPR_PR_FIELDS }));
   return prReads.get(io);
 }
 
@@ -501,6 +503,14 @@ export function patchLimitLines(base, io = realIo) {
   return [entry(true, `patch limits: every non-deletion file diff is at most ${limit} bytes with no NUL byte; ${total}`)];
 }
 
+const DEFAULT_BUDGET_BASES = new Set(['origin/main', 'main']);
+
+function baseNoteForPr(base, pr) {
+  if (!pr?.baseRefName) return '';
+  if (base === pr.baseRefName || base === `origin/${pr.baseRefName}`) return '';
+  return ` (${PR_REPO}#${pr.number} targets \`${pr.baseRefName}\`; CI diffs against that base, pass \`--base ${shellWord(`origin/${pr.baseRefName}`)}\` to match CI).`;
+}
+
 /**
  * The test line budget on the committed branch, counted as CI counts it. Over +400 it reads the open
  * PR for this branch: a body without the `## Test budget` section fails, as CI would. No PR, or a
@@ -509,18 +519,24 @@ export function patchLimitLines(base, io = realIo) {
 export async function testBudgetLines(base, io = realIo) {
   const { net, added, removed, files, newFiles } = countTestLines((...a) => io.gitBytes(...a).toString('utf8'), mergeBaseOf(base, io), 'HEAD');
   const created = newFiles.length ? ` New test files: ${newFiles.join(', ')}.` : '';
-  const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s). ${requirement(net)}${created}`;
-  if (net <= SECTION_LIMIT) return [{ ok: true, text: `- pass: ${counted}` }];
+  const counted = `test budget: ${net > 0 ? '+' : ''}${net} net test lines (+${added}/-${removed}) in ${files.length} file(s) against ${base}. ${requirement(net)}${created}`;
+  if (net <= SECTION_LIMIT) {
+    if (DEFAULT_BUDGET_BASES.has(base)) return [{ ok: true, text: `- pass: ${counted}` }];
+    const { pr } = await openPullRequest(io);
+    const baseNote = baseNoteForPr(base, pr) || ` (slice-only against \`${base}\`; CI diffs against the PR's target branch).`;
+    return [{ ok: true, text: `- pass: ${counted}${baseNote}` }];
+  }
   const { pr, none, failed } = await openPullRequest(io);
-  const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${base} --head HEAD --body-file <file>\`.`;
+  const check = `Judge a body as CI would: \`node .github/scripts/test-budget.cjs --base ${shellWord(base)} --head HEAD --body-file <file>\`.`;
   if (none) return [{ ok: true, text: `- note: ${counted} This branch has no open PR: write the section into the PR body you open. ${check}` }];
   if (failed) return [{ ok: true, text: `- note: ${counted} The open PR's body was not checked: ${failed}. ${check}` }];
+  const baseNote = baseNoteForPr(base, pr);
   const labels = pr.labels.map(label => label.name);
   if (!budgetSection(pr.body)) {
-    return [entry(false, `${counted} ${PR_REPO}#${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
+    return [entry(false, `${counted}${baseNote} ${PR_REPO}#${pr.number}'s body has no non-empty \`## Test budget\` section, so CI's test budget check fails. Add it with \`gh pr edit ${pr.number} --repo ${PR_REPO} --body-file <file>\` before you push. ${check}`)];
   }
-  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted} ${PR_REPO}#${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
-  return [entry(true, `${counted} ${PR_REPO}#${pr.number}'s body has the section.`)];
+  if (net > LABEL_LIMIT && !labels.includes(LABEL)) return [{ ok: true, text: `- note: ${counted}${baseNote} ${PR_REPO}#${pr.number} has the section but no \`${LABEL}\` label; only the owner adds it.` }];
+  return [entry(true, `${counted}${baseNote} ${PR_REPO}#${pr.number}'s body has the section.`)];
 }
 
 /** How many matched browser specs the printed `squeal run browser` command holds. */

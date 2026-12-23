@@ -357,6 +357,28 @@ re-runs only because the change edited a document it reads, for example
 `AGENT_PROTOCOL.md` prose, which re-runs
 `packages/cezar/src/core/harness-parity.test.ts`.
 
+#### Browser slot batching
+
+<a id="browser-slot-batching"></a>
+
+In `squeal.config.json`, the manual `browser` check sets
+`"limits": { "maxParallel": 1, "maxWorkers": 1, "priority": "low" }`. Only one browser spec runs
+at a time per Squeal pool or host, shared across every worktree, with single-worker Vitest and
+low priority behind unit tests (in addition to the per-checkout test-environment lease).
+
+- **Batch once, late.** Do not run browser specs one by one during early iteration. Finish edits,
+  static checks, and unit verdicts first, use the `browserSpecLines` note from
+  `npm run prepr -- --static` to identify affected specs, and pass all relevant specs in one
+  batched `squeal run browser <spec1> <spec2> ... --wait 60000` call.
+- **Plan for shared-host queueing.** When several workers share a host or remote pool, a
+  multi-spec browser request can wait tens of minutes behind active unit and browser work (for
+  example, eight specs waited about 40 minutes across four active workers in
+  hearsay-tools/squawk#4600). Do not run the full browser suite locally through Squeal; PR CI's
+  eight parallel browser shards are the full-suite gate.
+- **Slot sizing.** Raising `maxParallel` in `squeal.config.json` increases concurrent Chrome and
+  server CPU/memory pressure against unit tests and requires explicit owner approval
+  (`squeal.config.json` is a protected path).
+
 #### Temp directories in tasks
 
 <a id="task-temp-directories"></a>
@@ -388,6 +410,40 @@ again.
 `HSQ_AGENT_TMPDIR=/absolute/path` moves task temp directories to a base outside the checkout
 ([configuration](../configuration.md)). Then none of the lookups in this section reaches a
 checkout, and no boundary is needed.
+
+#### Scratch worktrees for live probes
+
+<a id="scratch-worktree"></a>
+
+When a live lint, workspace, or script probe needs a disposable checkout without editing a
+Squeal-watched worktree, create a detached worktree under `/tmp` with
+[`scripts/scratch-worktree.mjs`](../../scripts/scratch-worktree.mjs):
+
+```bash
+node scripts/scratch-worktree.mjs [HEAD]
+# Run probes inside the printed /tmp/squawk-scratch-* directory, then remove it:
+node scripts/scratch-worktree.mjs --remove <path>
+# Or remove directly with Git:
+git worktree remove --force <path>
+```
+
+The underlying verified recipe is `git worktree add --detach <tmp-dir> <rev>` followed by
+`pnpm install --frozen-lockfile --ignore-scripts` inside `<tmp-dir>` (hard-linking from pnpm's
+store in under a second), then `git worktree remove --force <tmp-dir>` on cleanup.
+
+- **Never symlink `node_modules` from another checkout.**
+  [`scripts/check-workspace-resolution.mjs`](../../scripts/check-workspace-resolution.mjs) resolves
+  `realpathSync` and refuses dependencies outside the worktree root
+  (`Workspace dependencies must resolve inside <worktree>`; hearsay-tools/squawk#4360).
+- **Do not rely on `.git/info/exclude` for symlinks.** Root `.gitignore` ignores `node_modules/`
+  (directories only, not symlinks), so symlinked `node_modules` is staged by `git add -N .` and
+  deleted by `git clean -fd packages` (hearsay-tools/squawk#5062). Moreover,
+  `git rev-parse --git-path info/exclude` resolves to the shared common `.git/info/exclude`, so
+  editing it mutates the live repository. A real `pnpm install --frozen-lockfile --ignore-scripts`
+  avoids both traps: workspace resolution passes, `git add -N .` ignores `node_modules/`, and
+  `git clean -fd packages` preserves it.
+- Bug-fix regression proofs still use `squeal proof` ([Regression proofs](regression-proof.md));
+  use scratch worktrees only for live probes that `squeal proof` does not run.
 
 #### Git version differences and pseudoref rules
 
@@ -972,27 +1028,39 @@ diff lines, the unit `git diff --numstat` prints.
 
 The `## Test budget` section names each new test file, the behavior that file protects and why no
 existing test covers it. The section ends at the next `#` or `##` heading; HTML comments do not
-count as content. Instead of a section, a pull request can delete or merge tests elsewhere until it
-is at or under +400. The pre-PR review reads the section: a reason that does not name the behavior,
-or a behavior an existing test already covers, is a finding. An agent never adds the `test-budget`
-label.
+count as content. **Never delete tests to meet the test-line budget:** removing coverage to stay
+under +400 or +1,000 creates coverage gaps (hearsay-tools/squawk#3929). When a fix needs coverage,
+extend an existing test where it fits, or keep the new tests, write the `## Test budget` section,
+and leave the `test-budget` label above +1,000 to the owner. The pre-PR review reads the section: a
+reason that does not name the behavior, or a behavior an existing test already covers, is a
+finding. An agent never adds the `test-budget` label.
 
 **In CI.** The `pr-label-gates` job (`Check baseline growth and test budget`) runs `Reject baseline growth`, `Check the test line budget`, and `Check auto-merge qualification` on pull requests and dispatched release PRs, separate from `classify-pr` so re-running a label gate does not re-run the eight Vitest shards. All three steps run the trusted base branch's scripts (`.github/scripts/baseline-growth.cjs`, `.github/scripts/test-budget.cjs`, `.github/scripts/auto-merge-check.cjs`, `.ai/skills/auto-merge/check.mjs`, and `.ai/sdlc/`), evaluate standard auto-merge policy rules with a pinned checkout of `apptension/apptension-sdlc`'s `sdlc-tools pr auto-merge check --policy-only`, and read the head from Git objects, so no head code runs and a pull request cannot change its own gate. The step summary prints the net test-line count, the threshold that applies, and each counted file with its added and removed lines; for pull requests carrying the `auto-merge` label, it also prints the `check.mjs` qualification result (including `Merge danger & rollback` tier checks under `ceiling: extends`) and fails with `check.mjs`'s reasons on anything other than `QUALIFIES` (pull requests without `auto-merge` skip that step). `preflight` and `verify` require `pr-label-gates` on pull requests. The body, title, and labels are read live. Adding `test-budget` or `baseline-growth`, adding or removing `auto-merge`, or editing the title of an open `auto-merge` pull request triggers `.github/workflows/rerun-label-gates.yml`, which re-runs the failed jobs (or the `pr-label-gates` job for `auto-merge` label and title changes) on the PR head's latest native CI run automatically (waiting up to 20 minutes if that run is still in progress). Editing the PR body alone does not trigger a rerun: after adding or editing `## Test budget` or `## Merge danger & rollback` without adding a label, re-run the failed `pr-label-gates` job manually.
 
-**Locally.** `npm run prepr` prints the same count for the committed branch against `origin/main`.
-Over +400 it reads the branch's open pull request with `gh pr list --head <branch> --state open`. When that body has no
-non-empty `## Test budget` section, prepr fails, as CI would; a missing `test-budget` label stays a
-note, because only the owner adds it. With no open pull request, or no readable `gh` answer, it
-reports a note. Review-fix commits can take an open pull request over +400, so run `npm run prepr`
-before each push to it (hearsay-tools/squawk#5227). To judge a draft body as CI would:
+**Locally and on stacked branches.** `npm run prepr` prints the base ref it diffed against
+(`against <base>`, default `origin/main`) and names both the `+400` `## Test budget` section rule
+and the `+1,000` owner `test-budget` label rule as soon as net test lines pass `+400`. Over +400
+it reads the branch's open pull request with `gh pr list --head <branch> --state open`. When that
+body has no non-empty `## Test budget` section, prepr fails, as CI would; a missing `test-budget`
+label stays a note, because only the owner adds it. With no open pull request, or no readable `gh`
+answer, it reports a note. Review-fix commits can take an open pull request over +400, so run
+`npm run prepr` before each push to it (hearsay-tools/squawk#5227).
+
+Every stacked PR targets `main` ([Stacked and overlapping branches](worker-delivery.md#stacked-and-overlapping-branches)),
+so CI counts the full diff from `main` — including unmerged base-PR test lines — until the base PR
+squash-merges and the stacked branch is restacked (`npm run restack -- <base PR>`). To measure only
+a stacked slice's own test lines locally, pass `--base <base-PR-head>` to `npm run prepr` or
+`test-budget.cjs`:
 
 ```bash
+npm run prepr -- --static --base <base-PR-head>
 node .github/scripts/test-budget.cjs --base origin/main --head HEAD --body-file <body.md> [--label test-budget]
 ```
 
-Without `--body-file` the command prints the count only. It counts commits only, and warns
-about uncommitted or untracked test files it did not count. With it, the command exits 1 when CI
-would fail.
+When `--base` differs from the open PR's target branch (`baseRefName`), `prepr` notes the PR's
+actual CI target branch. Without `--body-file`, `test-budget.cjs` prints the count only. It counts
+commits only, and warns about uncommitted or untracked test files it did not count. With
+`--body-file`, it exits 1 when CI would fail.
 
 ### Vitest coverage artifact
 
@@ -1410,6 +1478,39 @@ GitHub returns at most 1,000 results per query.
   the evidence `queue-ci-proof.cjs` reads. It prints the URL of each run it cannot
   explain.
 
+### Reading PR check states
+
+<a id="reading-pr-check-states"></a>
+
+`Unit, build, E2E, and package` (`verify` in `CI`) is the only required check on `main`. To read
+required check status in one command without tripping over non-required or cancelled checks:
+
+```bash
+gh pr checks <pr-number> --repo hearsay-tools/squawk --required --json name,state,bucket,workflow,link
+```
+
+Right after a push, GitHub can take up to several minutes to create the check runs on the new
+head; when no checks are reported yet (`no required checks reported` or an empty list), treat them
+as pending, not passing. In `--json` mode, `gh pr checks` exits `0` once it prints the JSON even
+when checks are pending or failed, so inspect each entry's `bucket` (`pass`, `pending`, or `fail`).
+Without `--json`, `gh pr checks <pr-number> --repo hearsay-tools/squawk --required` exits `0` on
+pass, `8` while checks are pending, and `1` when a required check fails. Inside a Squawk task, wait
+on checks with `squawk_wait` (`kind: "pr"`) instead of polling `statusCheckRollup` in a shell loop
+(hearsay-tools/squawk#4825).
+
+The following checks normally end **cancelled**, **skipped**, **neutral**, or **failed awaiting an
+owner label** on a healthy pull request (verified against `.github/workflows/`):
+
+| Workflow | Check / job | Normal non-green state on a healthy PR | Why |
+| --- | --- | --- | --- |
+| `Review signal` (`review-signal.yml`) | `signal` | `CANCELLED` | `concurrency: cancel-in-progress: true` per PR cancels earlier runs during a multi-comment review burst; only the last run finishes `SUCCESS`. |
+| `PR Readiness` (`pr-readiness.yml`) | `discover`, `sync` | `SKIPPED` or `CANCELLED` | `discover` skips non-`pre-pr-review` label events; `sync` skips when `discover` emits `[]`, and queued `sync` runs are cancelled by GitHub when superseded in the per-PR concurrency group. |
+| `Mutation report` (`mutation-report.yml`) | `Surviving mutants in changed lines` | `SKIPPED` | Opt-in; runs only while the PR carries the `mutants` label. |
+| `Rerun label-gated CI checks` (`rerun-label-gates.yml`) | `Rerun failed label-gated CI checks` | `SKIPPED` | Runs only on `baseline-growth`, `test-budget`, or `auto-merge` label/title events. |
+| `CI` (`ci.yml`) | `Validate reviewed queue entry`, `Publish npm snapshot`, `Record node:test for Squeal`, `Export and publish Squeal shared results`, `Check the Squeal shared results ref` (plus Vitest/browser shards, coverage, and CRAP on docs-only, infra-only, or bump PRs) | `SKIPPED` | Merge-group-only, `main`-push-only, or surface-skipped jobs; `verify` accepts these skips. |
+| `CI` (`ci.yml`) | `Check baseline growth and test budget` (`pr-label-gates`), `Check function complexity` (`complexity-gate`), and downstream `Review preflight` / `Unit, build, E2E, and package` | `FAILURE` (label-gated) | Expected until the owner adds `test-budget` (over +1,000 net test lines) or `baseline-growth` (approved baseline or complexity growth). Adding the label triggers `Rerun label-gated CI checks` automatically. |
+| Review apps (outside CI) | `CodeRabbit`, `Macroscope - Approvability Check` | `NEUTRAL` / `SKIPPED` | Non-required GitHub Apps; check settled status with `node .github/scripts/review-apps.cjs --pr <n>`. |
+
 ### Investigating a CI or load failure
 
 A Squeal or CI failure that happens only under host load can still back a PR. Record
@@ -1419,26 +1520,43 @@ Verification, and let CI's Vitest shards decide. `squeal why <check>` output is 
 same evidence. The retry is not a full pass;
 green CI shards are. A failure in a file the branch touches never qualifies: fix it.
 
-Count a test file's observed CI failure annotations across rerun attempts with:
+Inspect CI failure history across rerun attempts with
+[`.github/scripts/count-test-ci-failures.cjs`](../../.github/scripts/count-test-ci-failures.cjs).
+It supports three mutually exclusive modes, all using read-only authenticated `gh` GET requests,
+bounded concurrent fetches (`--concurrency N`, 1..10, default 6), and progress updates on stderr
+(`--no-progress` suppresses them):
 
 ```bash
+# 1. Literal test-file failure annotations (default: latest 20 ci.yml runs):
 node .github/scripts/count-test-ci-failures.cjs live-preview.e2e.ts --repo hearsay-tools/squawk --runs 20
-# Or select runs by creation time (inclusive UTC timestamps):
-
 node .github/scripts/count-test-ci-failures.cjs live-preview.e2e.ts --repo hearsay-tools/squawk --since 2026-10-22T00:00:00Z --until 2026-10-23T00:00:00Z
+
+# 2. Failed or cancelled step names matching a regex across all attempts (skips annotation reads):
+node .github/scripts/count-test-ci-failures.cjs --step 'Install pnpm|Set up pnpm' --repo hearsay-tools/squawk --since 2026-10-22T00:00:00Z --until 2026-10-23T00:00:00Z
+
+# 3. Attempt-1 flaky-workflow & rerun (`run_attempt > 1`) measurement for any workflow:
+node .github/scripts/count-test-ci-failures.cjs --reruns --workflow ci.yml --repo hearsay-tools/squawk --since 2026-10-22T00:00:00Z --until 2026-10-23T00:00:00Z
 ```
 
-The command uses authenticated `gh` reads and defaults to the current repository's
-latest 20 `ci.yml` runs. It scans every attempt, including runs whose latest
-conclusion is success. Use a literal file name or path; matching uses annotation
-paths and titles, not stack references in messages. It prints each matching
-failure and separate totals for failing runs, failing attempts and runs scanned.
-These are observed annotated failures: no matching annotation does not prove a
-test ran or passed, and the count is not a pass rate. Missing data, unfinished
-attempts, changed run metadata, GitHub's date-query cap, or the 1,500-request /
-12-minute limits produce an incomplete report and exit 1. Narrow the range and
-repeat an incomplete scan. This evidence does not replace the reproduction or
-before/after verification required for a changed wait.
+- **Test-file mode** scans every attempt (including runs whose latest conclusion is `success`). Use
+  a literal file name or path; matching uses annotation paths and titles, not stack references in
+  messages. It prints each matching failure and separate totals for failing runs, failing attempts,
+  and runs scanned. No matching annotation does not prove a test ran or passed, and the count is
+  not a pass rate.
+- **`--step <regex>` mode** inspects job `steps[]` across every attempt for `failure`, `cancelled`,
+  or `timed_out` steps without fetching check-runs or annotations (hearsay-tools/squawk#4725).
+- **`--reruns` mode** measures `run_attempt > 1`, attempt-1 failure rate, and flaky recoveries
+  (attempt 1 failed, later attempt succeeded) for any `--workflow <file|id>` (default `ci.yml`),
+  fetching attempt-1 job details only for rerun or failed runs (hearsay-tools/squawk#5224).
+- **Expected runtime and rate limits:** At default `--concurrency 6`, test-file annotation mode
+  issues roughly 25–35 API calls per multi-shard `ci.yml` run (~10–25 s for `--runs 20`, ~25–60 s
+  for `--runs 40`; bounded at 1,500 requests / 12 minutes). `--step <regex>` issues ~2–4 calls per
+  run (~15–45 s for 100–150 runs). `--reruns` skips job reads for clean single-attempt passes
+  (~5–20 s for 100+ runs). Progress lines print to stderr as runs finish. On a rate-limit response,
+  missing data, unfinished attempts, changed run metadata, GitHub's 1,000-run date-query cap, or
+  budget expiry, the script stops cleanly, marks the report `INCOMPLETE`, and exits 1; lower
+  `--concurrency` or narrow `--since`/`--until` and repeat. This evidence does not replace the
+  reproduction or before/after verification required for a changed wait.
 
 **Cite a CI failure by run, attempt and job ID**, for example
 `run 39253390769 attempt 1, job 118062500873`. "Re-run failed jobs" adds an

@@ -15,6 +15,11 @@ A proof's evidence is the red line, the green line and the task-worktree Squeal 
 the same test file (`squeal status --json <test file>`, `.selection.testFiles`). Put all
 three in one place: the PR body, or the one reply that answers a review thread.
 
+For live lint, workspace, or script probes that cannot run through `squeal proof` and must not
+dirty a Squeal-watched worktree, use `node scripts/scratch-worktree.mjs` (see
+[Scratch worktrees for live probes](ci.md#scratch-worktree)); never symlink `node_modules` from
+another checkout.
+
 ## Source fix
 
 Run the new regression test over the code from before the fix:

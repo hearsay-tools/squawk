@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { isTestFile, countTestLines, budgetSection, judgeBudget, report, checkPullRequest } = require('./test-budget.cjs');
+const { isTestFile, countTestLines, budgetSection, requirement, judgeBudget, report, checkPullRequest } = require('./test-budget.cjs');
 
 const lines = (n, prefix = 'line') => Array.from({ length: n }, (_, i) => `${prefix} ${i}\n`).join('');
 
@@ -119,9 +119,13 @@ test('the report names the net count, the threshold that applies and the counted
   r.write('src/new.test.ts', lines(1200));
   const text = report(r.count(r.base, r.commit()));
   assert.match(text, /\+1200 net test lines/);
-  assert.match(text, /Over \+1000: .*`test-budget` label/);
+  assert.match(text, /Over \+1000: .*`test-budget` label.*never delete tests to meet the budget/);
   assert.match(text, /\| `src\/new\.test\.ts` \| \+1200 \| -0 \| yes \|/);
   assert.match(report({ net: 0, added: 0, removed: 0, files: [], newFiles: [] }), /At or under \+400/);
+  const mid = requirement(401);
+  assert.match(mid, /Over \+400 \(up to \+1000\): .*`## Test budget` section/);
+  assert.match(mid, /Over \+1000 also needs the owner's `test-budget` label/);
+  assert.match(mid, /never delete tests to meet the budget/);
 });
 
 function pullRequest(t, write) {
