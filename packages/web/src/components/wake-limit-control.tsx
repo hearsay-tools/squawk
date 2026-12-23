@@ -45,7 +45,7 @@ interface WakeLimitSelectProps {
 }
 
 /** The select and its No limit warning, for a host that shows `WAKE_LIMIT_TITLE` and
- *  `WAKE_LIMIT_HELP` itself. `help` renders between the two. */
+ *  `WAKE_LIMIT_HELP` itself. `help.id` names that help text; `help.node` renders between the two. */
 export function WakeLimitSelect({
   value,
   inherited,
@@ -55,7 +55,7 @@ export function WakeLimitSelect({
   triggerClassName,
   id,
   help,
-}: WakeLimitSelectProps & { id?: string; help?: { id: string; node: ReactNode } }) {
+}: WakeLimitSelectProps & { id?: string; help?: { id: string; node?: ReactNode } }) {
   const warningId = useId()
   const warns = (value ?? inherited) === 'none'
   return (

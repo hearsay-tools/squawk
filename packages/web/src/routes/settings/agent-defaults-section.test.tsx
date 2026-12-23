@@ -338,6 +338,19 @@ describe('the agent defaults form', () => {
     await waitFor(() => expect(puts().at(-1)?.body).toEqual({ wakeLimit: null }))
   })
 
+  it.each([
+    ['switch', 'Live title updates', "Refresh a task's short title as the run progresses."],
+    ['switch', 'Review changes before finishing', 'A task with changes pauses so you can Accept, Send back, or open a Draft PR.'],
+    ['combobox', 'Base branch', 'New task worktrees branch from this and draft PRs target it.'],
+    ['combobox', 'Timer wake-up limit', 'How many times a timer can wake the task before it waits for you. Your message starts the count again.'],
+  ])('describes the %s "%s" with the help text of its row', async (role, name, hint) => {
+    serve()
+    renderAt('/p/boot/settings/agent-defaults')
+    const control = await screen.findByRole(role, { name })
+    const description = control.getAttribute('aria-describedby') ?? ''
+    expect(document.getElementById(description)?.textContent).toBe(hint)
+  })
+
   it('keeps the anchored Providers section in an explicit disclosure', async () => {
     serve()
     renderAt('/p/boot/settings/agent-defaults')
