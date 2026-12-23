@@ -26,13 +26,18 @@ export const newTaskOptionProviders = createKeyedRegistry<string, RegisteredNewT
   bootHint: COCKPIT_PLACES_BOOT_HINT,
 });
 
+export const registeredNewTaskOptions = (): readonly RegisteredNewTaskOptionEntry[] => newTaskOptionProviders.isSealed() ? newTaskOptionProviders.values() : [];
+
 export class TaskOptionError extends Error {}
 
 /** Called only for a fresh row. Never expose the row or merge arbitrary plugin data into it. */
-export function initialRunOptions(options: Record<string, boolean> | undefined): Record<string, boolean> | undefined {
+export function initialRunOptions(
+  options: Record<string, boolean> | undefined,
+  providers: readonly Pick<RegisteredNewTaskOptionEntry, 'id'>[] = registeredNewTaskOptions(),
+): Record<string, boolean> | undefined {
   const entries = Object.entries(options ?? {});
   entries.forEach(([id, value], index) => {
-    const known = newTaskOptionProviders.isSealed() && newTaskOptionProviders.get(id);
+    const known = providers.some(provider => provider.id === id);
     if (!known || typeof value !== 'boolean' || index >= MAX_PLUGIN_OPTIONS) throw new TaskOptionError(`Invalid task option: ${id}`);
   });
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;

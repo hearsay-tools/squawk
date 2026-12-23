@@ -212,10 +212,11 @@ function projectRowLabelOutput(
   return sidebarMark ? { ...rest, sidebarMark: true } : rest;
 }
 
-function prepareResolvers(project: CockpitTaskRowLabelProject, env: NodeJS.ProcessEnv): readonly PreparedRowLabelResolver[] {
-  if (!cockpitTaskRowLabelsRegistry.isSealed()) return [];
+const registeredRowLabels = (): readonly TaskRowLabelEntry[] => cockpitTaskRowLabelsRegistry.isSealed() ? cockpitTaskRowLabelsRegistry.values() : [];
+
+function prepareResolvers(project: CockpitTaskRowLabelProject, env: NodeJS.ProcessEnv, entries: readonly TaskRowLabelEntry[]): readonly PreparedRowLabelResolver[] {
   const active: TaskRowLabelEntry[] = [];
-  for (const entry of cockpitTaskRowLabelsRegistry.values()) {
+  for (const entry of entries) {
     if (isPlaceEnabled('Cockpit task row label', entry.definition.id, entry.definition.enabled, env, entry.pluginName)) active.push(entry);
   }
   if (active.length === 0) return [];
@@ -240,6 +241,30 @@ function prepareResolvers(project: CockpitTaskRowLabelProject, env: NodeJS.Proce
   return resolvers;
 }
 
+function resolveRowLabels(resolvers: readonly PreparedRowLabelResolver[], run: CockpitTaskInput): CockpitTaskRowLabel[] | undefined {
+  if (resolvers.length === 0) return undefined;
+  const summary = freezeTaskSummary(run);
+  const labels: CockpitTaskRowLabel[] = [];
+  for (const { id, pluginName, resolve } of resolvers) {
+    if (labels.length >= MAX_COCKPIT_TASK_ROW_LABELS) break;
+    runPluginSeam('Cockpit task row label', id, () => {
+      const label = projectRowLabelOutput(id, pluginName, resolve(summary));
+      if (label) labels.push(label);
+    }, undefined, pluginName ?? id);
+  }
+  return labels.length > 0 ? labels : undefined;
+}
+
+/** One task's row labels from `definitions` alone, for the plugin test kit. */
+export function evaluateTaskRowLabels(
+  definitions: readonly CockpitTaskRowLabelDefinition[],
+  project: CockpitTaskRowLabelProject,
+  run: CockpitTaskInput,
+  env: NodeJS.ProcessEnv,
+): CockpitTaskRowLabel[] {
+  return resolveRowLabels(prepareResolvers(project, env, definitions.map(definition => ({ definition }))), run) ?? [];
+}
+
 const RESOLVERS_SYM = Symbol('cockpit-task-list-resolvers');
 
 type InternalTaskListBatch = CockpitTaskListBatch & {
@@ -258,22 +283,10 @@ export function createTaskListBatch(
   const customBatch = isTaskListBatch(target) && !(RESOLVERS_SYM in target) ? target : undefined;
   const resolvers = isTaskListBatch(target)
     ? ((target as Partial<InternalTaskListBatch>)[RESOLVERS_SYM] ?? [])
-    : (target ? prepareResolvers(target, env) : []);
+    : (target ? prepareResolvers(target, env, registeredRowLabels()) : []);
 
-  const projectRowLabels = (run: CockpitTaskInput): CockpitTaskRowLabel[] | undefined => {
-    if (customBatch) return customBatch.projectRowLabels(run);
-    if (resolvers.length === 0) return undefined;
-    const summary = freezeTaskSummary(run);
-    const labels: CockpitTaskRowLabel[] = [];
-    for (const { id, pluginName, resolve } of resolvers) {
-      if (labels.length >= MAX_COCKPIT_TASK_ROW_LABELS) break;
-      runPluginSeam('Cockpit task row label', id, () => {
-        const label = projectRowLabelOutput(id, pluginName, resolve(summary));
-        if (label) labels.push(label);
-      }, undefined, pluginName ?? id);
-    }
-    return labels.length > 0 ? labels : undefined;
-  };
+  const projectRowLabels = (run: CockpitTaskInput): CockpitTaskRowLabel[] | undefined =>
+    customBatch ? customBatch.projectRowLabels(run) : resolveRowLabels(resolvers, run);
 
   const projectFilters = (summary: Readonly<CockpitTaskSummary>): { cockpitFilters?: string[]; cockpitFilterUnknown?: true } => {
     if (active.length === 0) return {};

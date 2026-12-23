@@ -94,11 +94,12 @@ export type TaskTabEntry = {
   pages: readonly string[];
   pluginName?: string | undefined;
 };
-type TaskActionEntry = CockpitTaskActionDefinition & {
+/** One task action provider as the cockpit evaluates it, with the check for the dialogs its plugin owns. */
+export type TaskActionEntry = CockpitTaskActionDefinition & {
   ownsDialog: (id: string) => boolean;
   pluginName?: string | undefined;
 };
-type TaskBadgeEntry = CockpitTaskBadgeDefinition & {
+export type TaskBadgeEntry = CockpitTaskBadgeDefinition & {
   pluginName?: string | undefined;
 };
 
@@ -353,14 +354,17 @@ function ownedActionItem(entry: TaskActionEntry, raw: unknown): CockpitTaskActio
   return parsed.data;
 }
 
+const registeredTaskActions = (): readonly TaskActionEntry[] => cockpitTaskActionsRegistry.isSealed() ? cockpitTaskActionsRegistry.values() : [];
+
+/** The actions of `providers` for one task. The plugin test kit passes one plugin's providers. */
 export async function evaluateTaskActions(
   project: ServerProjectHandle,
   summary: Readonly<CockpitTaskSummary>,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  providers = registeredTaskActions(),
 ): Promise<CockpitTaskAction[]> {
-  if (!cockpitTaskActionsRegistry.isSealed()) return [];
-  const entries = cockpitTaskActionsRegistry.values()
+  const entries = providers
     .filter(entry => isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName))
     .sort(byOrderAndId);
   const groups = await Promise.all(entries.map(entry => {
@@ -394,8 +398,9 @@ export async function dispatchTaskAction(
   request: CockpitTaskRequest,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  providers = registeredTaskActions(),
 ): Promise<'ok' | 'missing' | 'failed'> {
-  const entry = cockpitTaskActionsRegistry.isSealed() && cockpitTaskActionsRegistry.get(request.providerId);
+  const entry = providers.find(provider => provider.id === request.providerId);
   if (!entry || !isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName)) return 'missing';
   const execute = actionHandler(entry, actionId);
   if (!execute) return 'missing';
@@ -424,15 +429,17 @@ function parseTaskBadgeOutput(entry: TaskBadgeEntry, value: unknown): CockpitTas
   return parsed.data;
 }
 
-/** One result per provider; completion order cannot displace an earlier badge. */
+const registeredTaskBadges = (): readonly TaskBadgeEntry[] => cockpitTaskBadgesRegistry.isSealed() ? cockpitTaskBadgesRegistry.values() : [];
+
+/** One result per provider; completion order cannot displace an earlier badge. The plugin test kit passes one plugin's providers. */
 export async function evaluateTaskBadges(
   project: ServerProjectHandle,
   summary: Readonly<CockpitTaskSummary>,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  providers = registeredTaskBadges(),
 ): Promise<CockpitTaskBadge[]> {
-  if (!cockpitTaskBadgesRegistry.isSealed()) return [];
-  const entries = cockpitTaskBadgesRegistry.values().sort(byOrderAndId);
+  const entries = [...providers].sort(byOrderAndId);
   const rows = await Promise.all(entries.map(entry => runPluginSeamAsync(TASK_BADGES_SEAM, entry.id, async () => {
     if (!isPlaceEnabled(TASK_BADGES_SEAM, entry.id, entry.enabled, env, entry.pluginName)) return null;
     const value = await withPluginTimeout(Promise.resolve(entry.describe(project, summary, env)), timeoutMs);

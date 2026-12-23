@@ -27,13 +27,13 @@ async function install(dir: string, dependencies: Record<string, string>): Promi
   assert.equal(realpathSync(join(dir, installed)), join(realpathSync(dir), installed), 'the package must be a copy, not a workspace link');
 }
 
-/** Install the compiled `kit.ts` in the Squawk of `user`, and use each of its parts as its user does. */
+/** Install the compiled `kit.ts` of the folder `compiled` in the Squawk of `user`, and use each of its parts as its user does. */
 async function useKitPlugin(root: string, user: string, compiled: string): Promise<void> {
   const source = join(root, 'kit');
   await mkdir(source);
   const { version } = await readManifest(join(repo, RELEASE_MANIFEST_DIRS.cezar));
-  await cp(compiled, join(source, 'index.js'));
-  await writeFile(join(source, 'components.mjs'), 'export default () => null;\n');
+  await cp(join(compiled, 'kit.js'), join(source, 'index.js'));
+  await cp(join(compiled, 'components.mjs'), join(source, 'components.mjs'));
   await writeFile(join(source, 'package.json'), JSON.stringify({ name: 'kit', version: '1.0.0', type: 'module', main: './index.js', engines: { squawk: `^${version}` } }));
 
   const host = { cli: join(user, 'node_modules', PACKAGE, 'dist/hsq.js'), cwd: join(root, 'project'), home: join(root, 'kit-home') };
@@ -105,11 +105,13 @@ test('an external plugin typechecks and tests itself with the packed kits', { ti
     }));
     const run = (...args: string[]) => runNode(args, author, cleanChildEnv(join(author, 'home')));
     await run(join(author, 'node_modules/typescript/bin/tsc'), '-p', '.');
+    // `componentAssets` in kit.ts expects the browser module beside the compiled entry.
+    await writeFile(join(author, 'out/components.mjs'), 'export default () => null;\n');
     await together([
       run('--test', 'out/plugin.check.js'),
       // React's scheduler and jsdom keep handles open after the last test.
       run('--import', './dom.mjs', '--test', '--test-force-exit', 'out/screen.check.js'),
-      useKitPlugin(root, user, join(author, 'out/kit.js')),
+      useKitPlugin(root, user, join(author, 'out')),
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

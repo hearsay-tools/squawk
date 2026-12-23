@@ -112,7 +112,9 @@ export function agentEnvForStep(
 }
 
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
-export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: string): LaunchRunSnapshot | undefined {
+export function launchRunSnapshot(
+  store: RunStore, runId: string, repoRoot?: string, hasOpenRequests = hasPendingCompletionObligations,
+): LaunchRunSnapshot | undefined {
   const run = store.getRun(runId);
   if (!run) return undefined;
   const supervisorRunId = supervisorIdOf(run);
@@ -133,7 +135,7 @@ export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: str
     allowMessaging: messagingAllowed(run),
     hasSupervisedTasks: supervisedRunsOf(store, run.id).length > 0,
     ...(run.delegation === undefined ? {} : { delegationRole: run.delegation.role }),
-    hasOpenCompletionRequests: hasPendingCompletionObligations(store, run),
+    hasOpenCompletionRequests: hasOpenRequests(store, run),
     hasReceipts: run.delegation?.role === 'root' && run.delegation.receipts.length > 0,
     ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
     ...(spawnGrant === undefined ? {} : { spawnGrant }),

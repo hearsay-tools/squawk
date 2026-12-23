@@ -1,4 +1,4 @@
-import { TranscriptProjection } from '../core/cockpit-places/transcript.ts';
+import { TranscriptProjection, type RegisteredTranscriptEventEntry } from '../core/cockpit-places/transcript.ts';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -86,7 +86,7 @@ function parseLine(line: string): RunHistoryEvent | null {
 }
 
 /** Only a legacy hit asks for this prefix. Stop decoding as soon as the translator catches up. */
-export function transcriptFor(sourceDir: (id: string) => string) {
+export function transcriptFor(sourceDir: (id: string) => string, entries?: readonly RegisteredTranscriptEventEntry[]) {
   return new TranscriptProjection(async function* (id) {
     const { streamHistoryAfter } = await import('./history-stream.ts');
     const chunks = streamHistoryAfter(sourceDir(id), id, 0, new AbortController().signal);
@@ -97,7 +97,7 @@ export function transcriptFor(sourceDir: (id: string) => string) {
         if (event) yield event;
       }
     } finally { input.destroy(); }
-  });
+  }, entries);
 }
 
 interface ReverseLine {
