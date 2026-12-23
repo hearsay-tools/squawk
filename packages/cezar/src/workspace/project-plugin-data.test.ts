@@ -112,6 +112,16 @@ describe('projectPluginData', () => {
     }
   });
 
+  it('keeps the keys it checked when the caller changes its array later', async () => {
+    const keys = ['hooks'];
+    const own = projectPluginData(project, keys);
+    keys.push('name');
+    const { name } = saved();
+    await own.update(() => ({ hooks: [1] }));
+    expect(saved()).toMatchObject({ name, hooks: [1] });
+    expect(await own.read()).toEqual({ projectId: project.id, values: { hooks: [1] } });
+  });
+
   it('refuses an empty list and a key that no saved object can own', () => {
     expect(() => projectPluginData(project, [])).toThrow('at least one key');
     for (const key of ['', '__proto__']) expect(() => projectPluginData(project, [key])).toThrow('Invalid project key');

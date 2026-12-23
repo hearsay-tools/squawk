@@ -1,6 +1,9 @@
 import { pluginOptionsSchema } from '@open-mercato/cezar-contract/runs';
 import { newTaskOptionProviders, TaskOptionError, type RegisteredNewTaskOptionEntry } from '../core/cockpit-places/run-options.ts';
-import type { RunRecord, RunStore } from './store.ts';
+import type { RunLookup, RunWrites } from './ports.ts';
+import type { RunRecord } from './store.ts';
+
+type OptionWrites = Pick<RunWrites, 'updateRun'>;
 
 /** A new-task option as its plugin registered it. `describe` proves the owner: another plugin does not have that function. */
 export type OwnedTaskOption = Pick<RegisteredNewTaskOptionEntry, 'id' | 'describe'>;
@@ -17,11 +20,11 @@ const optionsOfStore = new WeakMap<object, ReadonlyMap<string, OwnedTaskOption>>
  * registered in this process. For a host that keeps a plugin's registrations out of the
  * process-wide registries, as the plugin test kit does.
  */
-export function acceptTaskOptions(store: Pick<RunStore, 'updateRun'>, options: readonly OwnedTaskOption[]): void {
+export function acceptTaskOptions(store: OptionWrites, options: readonly OwnedTaskOption[]): void {
   optionsOfStore.set(store, new Map(options.map(option => [option.id, option])));
 }
 
-function assertOwned(store: Pick<RunStore, 'updateRun'>, option: OwnedTaskOption): void {
+function assertOwned(store: OptionWrites, option: OwnedTaskOption): void {
   const accepted = optionsOfStore.get(store);
   const registered = accepted ? accepted.get(option.id) : newTaskOptionProviders.get(option.id);
   if (!registered) throw new TaskOptionError(`Task option '${option.id}' is not registered.`);
@@ -35,11 +38,11 @@ function assertOwned(store: Pick<RunStore, 'updateRun'>, option: OwnedTaskOption
  *
  * It writes only that option. A task can hold 32 options: one that the task already has still
  * changes, and one more is refused with `full`. Turning off an option that the task does not have
- * succeeds and writes nothing. The call is synchronous, so the limit is checked on the record it
- * writes: do every asynchronous check of your own before it.
+ * succeeds and writes nothing. The call is synchronous, so no other change in this process comes
+ * between the check of the limit and the write: do every asynchronous check of your own before it.
  */
 export function setTaskOption(
-  store: Pick<RunStore, 'getRun' | 'updateRun' | 'isClosed'>,
+  store: RunLookup & OptionWrites & { readonly isClosed: boolean },
   runId: string,
   option: OwnedTaskOption,
   value: boolean,

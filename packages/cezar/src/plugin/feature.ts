@@ -7,7 +7,8 @@ import type { ApiRun } from '@open-mercato/cezar-contract/runs';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import type { SessionRouteEnv } from '../core/session-route-registry.ts';
 import { deriveRunContextEvents } from '../runs/event-history.ts';
-import type { RunRecord, RunStore } from '../runs/store.ts';
+import type { RunAccess, RunLookup } from '../runs/ports.ts';
+import type { RunRecord } from '../runs/store.ts';
 import type { ProjectApiEnv } from '../server/server-types.ts';
 import { projectStatus } from '../task-cli/projections.ts';
 
@@ -63,7 +64,7 @@ export function taskStatus(run: RunRecord, url: string, question?: AskContent) {
  * transcript that cannot be read answers undefined.
  */
 export async function openTaskQuestion(
-  store: Pick<RunStore, 'getRun'> & { readonly claims: Pick<RunStore['claims'], 'sourceDataDir'> },
+  store: RunLookup & { readonly claims: Pick<RunAccess, 'sourceDataDir'> },
   runId: string,
 ): Promise<AskContent | undefined> {
   const run = store.getRun(runId);

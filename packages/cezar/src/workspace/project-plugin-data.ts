@@ -61,8 +61,9 @@ function replace(entry: WorkspaceProject, keys: readonly string[], next: Readonl
  */
 export function projectPluginData<const K extends string>(
   project: Pick<ServerProjectStoreHandle, 'id' | 'root' | 'home'>,
-  keys: readonly K[],
+  namedKeys: readonly K[],
 ): ProjectPluginData<K> {
+  const keys = [...namedKeys]; // The caller can change its own array after the check.
   checkKeys(keys);
   const { id, root, home } = project;
   return {
