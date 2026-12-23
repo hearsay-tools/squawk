@@ -132,11 +132,17 @@ before replying, fetch main and query current worker/PR heads and readiness
 again. Changed base, head, plan or readiness invalidates the evidence: recheck,
 do not send the stale release. When a coordinator-requested edit alters a shared
 contract after a peer branch has already been released, invalidate that peer's
-release and grep the peer branch's tests for the old contract before the
-contract-changing edit lands. Hold or update the peer until it matches the new
-contract so the edit cannot break the peer in the merge queue. Reply explicitly with the authorized candidate
-head, base and evidence; the worker rechecks these identities before PR opening
-and requests a new release if they changed. Retain superseded evidence as history.
+release by sending a revocation request that the peer worker acknowledges (or
+confirming live PR and queue state if the peer already opened its PR) and grep
+the peer branch's tests for the old contract before the contract-changing edit
+lands. Check the peer PR's live GitHub merge-queue state before landing the
+contract-changing edit: if the peer is already queued, hold the
+contract-changing PR until the peer lands or the authorized owner confirms the
+peer is out of the queue, and hold or update any unqueued peer until it matches
+the new contract before it enters the queue. Reply explicitly with the
+authorized candidate head, base and evidence; the worker rechecks these
+identities and confirms no revocation has arrived before PR opening, requesting
+a new release if any changed. Retain superseded evidence as history.
 On coordinator restart, reconcile live facts and recompute before reusing a saved
 release. Older ledger entries without comparison evidence remain unverified.
 
@@ -155,7 +161,7 @@ release. Older ledger entries without comparison evidence remain unverified.
 | Main deleted earlier lines | Use rebased old-side coordinates, never pre-rebase line numbers |
 | Shared binary, rename, file deletion or mode change | Hold for explicit resolution |
 | Clean rebase but shared contract changes | Hold for semantic prerequisite |
-| Coordinator-requested edit alters a shared contract after a peer's release | Invalidate the peer's release and grep its tests for the old contract before the edit lands |
+| Coordinator-requested edit alters a shared contract after a peer's release | Revoke the peer's release (with worker acknowledgment or live PR/queue check), grep its tests for the old contract, and hold until queued peers settle or unqueued peers update |
 | Missing/unfinished branch, rebase conflict, stale head/base | Hold with owner and next action |
 
 ## Transitions out
