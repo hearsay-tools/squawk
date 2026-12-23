@@ -98,7 +98,42 @@ test('sufficient evidence writes changed manifests and an identical next refresh
   assert.deepEqual((await refresh(options)).changes, []);
 });
 
-test('bounded updates prioritize inventory, preserve other weights and trace each batch to its baseline', async () => {
+test('changedFiles sorts duration drift by largest absolute delta descending with deterministic tie-breaking ahead of inventory', async () => {
+  const { changedFiles } = await load();
+  const previous = {
+    durationsMs: {
+      'a-small-drift.test.ts': 10000,
+      'b-tied-drop.test.ts': 30000,
+      'c-tied-rise.test.ts': 10000,
+      'd-invalid.test.ts': 0,
+      'e-removed.test.ts': 100,
+      'z-huge-drop.test.ts': 212000,
+      'm-unchanged.test.ts': 10000,
+    },
+  };
+  const next = {
+    durationsMs: {
+      'a-small-drift.test.ts': 16000, // +6,000ms
+      'b-tied-drop.test.ts': 10000, // -20,000ms
+      'c-tied-rise.test.ts': 30000, // +20,000ms
+      'd-invalid.test.ts': 500, // invalid old weight
+      'a-added.test.ts': 100,
+      'z-huge-drop.test.ts': 40, // -211,960ms
+      'm-unchanged.test.ts': 11000, // below threshold
+    },
+  };
+  assert.deepEqual(changedFiles(previous, next), [
+    'd-invalid.test.ts',
+    'z-huge-drop.test.ts',
+    'b-tied-drop.test.ts',
+    'c-tied-rise.test.ts',
+    'a-small-drift.test.ts',
+    'a-added.test.ts',
+    'e-removed.test.ts',
+  ]);
+});
+
+test('bounded updates prioritize duration drift ahead of small inventory, preserve other weights and trace each batch to its baseline', async () => {
   const { boundedManifest } = await load();
   const previous = { durationsMs: { retained: 20000, removed: 50 }, _provenance: { estimatedFiles: ['removed'] } };
   const durationsMs = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`new-${i}`, 100]));
@@ -106,7 +141,8 @@ test('bounded updates prioritize inventory, preserve other weights and trace eac
   const first = boundedManifest(previous, next, 'a'.repeat(40));
   assert.equal(first._provenance.updatedFiles.length, 100);
   assert.equal(first._provenance.baselineCommit, 'a'.repeat(40));
-  assert.equal(first.durationsMs.retained, 20000, 'inventory goes before duration drift');
+  assert.equal(first.durationsMs.retained, 30000, 'large duration drift updates ahead of small inventory');
+  assert.equal(first.durationsMs.removed, 50, 'deferred removal waits for a later batch');
   assert.equal(first._provenance.remainingChanges, 52);
   assert.deepEqual(first._provenance.runs, [1, 2, 3]);
   const second = boundedManifest(first, next, 'b'.repeat(40));
@@ -115,6 +151,81 @@ test('bounded updates prioritize inventory, preserve other weights and trace eac
   assert.equal(second.durationsMs.removed, undefined);
   assert.deepEqual(second._provenance.estimatedFiles, ['new-0']);
   assert.deepEqual(second.durationsMs, next.durationsMs);
+});
+
+test('budget overflow writes largest late-alphabet drift first and lands added and removed files across subsequent refreshes', async () => {
+  const { boundedManifest, changedFiles, manifestPatchBytes } = await load();
+  const prevDurations = {};
+  const nextDurations = {};
+  const pad = 'segment-'.repeat(18);
+
+  // 80 early-alphabet small drifts (6s delta each) plus interleaved stable anchors
+  // so git diff hunks do not coalesce and exceed the 40,000-byte patch budget.
+  for (let i = 0; i < 80; i += 1) {
+    const key = `packages/aaa/${pad}${String(i).padStart(3, '0')}.test.ts`;
+    prevDurations[key] = 10000;
+    nextDurations[key] = 16000;
+    const anchor = `packages/aaa/${pad}${String(i).padStart(3, '0')}-stable.test.ts`;
+    prevDurations[anchor] = 500;
+    nextDurations[anchor] = 500;
+  }
+
+  // 20 large late-alphabet drifts (100s..119s delta) that previously waited behind early paths and inventory.
+  const largeLatePaths = [];
+  for (let i = 0; i < 20; i += 1) {
+    const key = `packages/zzz/workflows/${pad}${String(i).padStart(3, '0')}.test.ts`;
+    largeLatePaths.push(key);
+    prevDurations[key] = 120000 + i * 1000;
+    nextDurations[key] = 50;
+    const anchor = `packages/zzz/workflows/${pad}${String(i).padStart(3, '0')}-stable.test.ts`;
+    prevDurations[anchor] = 500;
+    nextDurations[anchor] = 500;
+  }
+
+  // Small added and removed inventory entries that must not displace large drift, yet must still land.
+  const addedPaths = Array.from({ length: 15 }, (_, i) => `packages/aaa/new-${pad}${String(i).padStart(2, '0')}.test.ts`);
+  const removedPaths = Array.from({ length: 15 }, (_, i) => `packages/aaa/old-${pad}${String(i).padStart(2, '0')}.test.ts`);
+  for (const key of addedPaths) nextDurations[key] = 100;
+  for (const key of removedPaths) prevDurations[key] = 100;
+
+  const sortKeys = entries => Object.fromEntries(Object.entries(entries).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  const previous = { durationsMs: sortKeys(prevDurations), _provenance: { estimatedFiles: [removedPaths[0]] } };
+  const next = { durationsMs: sortKeys(nextDurations), _provenance: { runs: [1, 2, 3], estimatedFiles: [addedPaths[0]] } };
+
+  assert.ok(manifestPatchBytes(previous, next) > 40000, 'full diff must overflow the 40,000-byte patch budget');
+
+  const first = boundedManifest(previous, next, 'a'.repeat(40));
+  assert.ok(first, 'first bounded refresh should fit');
+  assert.ok(first._provenance.updatedFiles.length < 100, '40,000-byte patch budget should shrink batch below 100');
+  assert.ok(manifestPatchBytes(previous, first) <= 40000, 'first refresh must stay within 40,000 bytes');
+  assert.ok(first._provenance.remainingChanges > 0, 'overflow should leave changes for later refreshes');
+  for (const key of largeLatePaths) {
+    assert.equal(first.durationsMs[key], 50, `largest late-alphabet drift ${key} must land in first refresh`);
+  }
+  assert.equal(first._provenance.updatedFiles[0], largeLatePaths[largeLatePaths.length - 1], 'largest delta comes first');
+  for (const key of addedPaths) {
+    assert.equal(Object.hasOwn(first.durationsMs, key), false, `small added file ${key} must not displace large drift`);
+  }
+  for (const key of removedPaths) {
+    assert.equal(Object.hasOwn(first.durationsMs, key), true, `small removed file ${key} must not displace large drift`);
+  }
+
+  // Subsequent bounded refreshes must enforce the 40,000-byte limit and converge all additions and removals.
+  let current = first;
+  let rounds = 1;
+  while (changedFiles(current, next).length > 0 && rounds < 20) {
+    const updated = boundedManifest(current, next, String(rounds).padStart(40, '0'));
+    assert.ok(updated, `round ${rounds + 1} should fit within budget`);
+    assert.ok(manifestPatchBytes(current, updated) <= 40000, `round ${rounds + 1} must stay within 40,000 bytes`);
+    current = updated;
+    rounds += 1;
+  }
+  assert.equal(changedFiles(current, next).length, 0, 'subsequent bounded refreshes should converge completely');
+  assert.ok(rounds > 1, 'overflow fixture should require multiple bounded refreshes');
+  for (const key of addedPaths) assert.equal(current.durationsMs[key], 100);
+  for (const key of removedPaths) assert.equal(Object.hasOwn(current.durationsMs, key), false);
+  assert.deepEqual(current._provenance.estimatedFiles, [addedPaths[0]]);
+  assert.deepEqual(current.durationsMs, next.durationsMs);
 });
 
 test('the actual Git patch byte budget shrinks a batch and refuses an entry that cannot fit', async () => {

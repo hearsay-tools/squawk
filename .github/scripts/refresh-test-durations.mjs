@@ -57,16 +57,33 @@ export function makeManifest(inventory, samples, kind) {
   };
 }
 
+function comparePaths(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function driftDelta(previousDuration, nextDuration) {
+  if (!Number.isFinite(previousDuration) || previousDuration <= 0) return Number.POSITIVE_INFINITY;
+  return Math.abs(nextDuration - previousDuration);
+}
+
 export function changedFiles(previous, next) {
   const old = previous.durationsMs;
   const fresh = next.durationsMs;
+  const drift = Object.keys(fresh)
+    .filter(file => Object.hasOwn(old, file)
+      && (!Number.isFinite(old[file]) || old[file] <= 0
+        || (Math.abs(fresh[file] - old[file]) >= 5000 && Math.abs(fresh[file] - old[file]) / old[file] >= 0.25)))
+    .sort((left, right) => {
+      const leftDelta = driftDelta(old[left], fresh[left]);
+      const rightDelta = driftDelta(old[right], fresh[right]);
+      if (rightDelta !== leftDelta) return rightDelta > leftDelta ? 1 : -1;
+      return comparePaths(left, right);
+    });
   const inventory = [...new Set([...Object.keys(old), ...Object.keys(fresh)])]
-    .filter(file => !Object.hasOwn(old, file) || !Object.hasOwn(fresh, file)).sort();
-  const drift = Object.keys(fresh).filter(file => Object.hasOwn(old, file)
-    && (!Number.isFinite(old[file]) || old[file] <= 0
-      || (Math.abs(fresh[file] - old[file]) >= 5000 && Math.abs(fresh[file] - old[file]) / old[file] >= 0.25))).sort();
-  // Inventory changes go first so small fluctuations cannot starve new files.
-  return [...inventory, ...drift];
+    .filter(file => !Object.hasOwn(old, file) || !Object.hasOwn(fresh, file))
+    .sort(comparePaths);
+  // Largest duration errors go first so small inventory entries cannot consume the patch budget ahead of shard rebalancing.
+  return [...drift, ...inventory];
 }
 
 export function needsRefresh(previous, next) {
