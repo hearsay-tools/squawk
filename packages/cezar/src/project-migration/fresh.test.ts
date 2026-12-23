@@ -60,7 +60,7 @@ it.each([
   rmSync(root, { recursive: true });
   recreate();
   expect(projectMoveMarked(root)).toBe(false);
-  markFreshProject(root);
+  expect(() => { markFreshProject(root); }).not.toThrow();
   expect(projectMoveMarked(root)).toBe(true);
   expect(dirname(dirname(projectMovedMarker(root)!.path))).toBe(commonDir());
 });
