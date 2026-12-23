@@ -99,7 +99,9 @@ themselves. A dated note alone preserves old rules only in a superseded spec.
 Find every construction site of a shared in-memory
 object by grepping its type, not its field, and give it one factory where a new
 required field fails to compile. For saved data and user-facing messages, search both
-the old and new form.
+the old and new form. When changing a control's HTML element type or ARIA role, also
+grep browser specs in `packages/web/e2e/` for its visible labels and role or tag
+selectors.
 
 Changes to a run state or how a run leaves an existing state (an exit trigger or
 recovery path), a hold, park or resume, cross-run relationship, ToolGrant mapping,
@@ -143,3 +145,13 @@ explicit repository verification requirements still apply.
 Request changes for material unresolved defects or unmet required verification.
 A review approval does not grant merge authority; follow
 [SDLC.md](SDLC.md#merge-authority) for landing.
+
+## Answering a reviewer
+
+Before overruling a review finding with a spec decision, compare the trust
+boundaries in two sentences:
+
+1. Name what the finding moves and between which two parties.
+2. Name what the spec decision forbids.
+
+Ask the owner whenever the two sentences do not clearly match.
