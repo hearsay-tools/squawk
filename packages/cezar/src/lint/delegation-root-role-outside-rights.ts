@@ -22,6 +22,7 @@ export const DELEGATION_ROOT_ROLE_EXEMPT_FILES: readonly string[] = [
   'packages/cezar/src/runs/legacy-waits.ts', // Upgrades raw unparsed JSON rows from store schemas 6 and 7.
   'packages/cezar/src/runs/owned-run-create.ts', // Narrows delegationStateSchema.safeParse output before creating a worker.
   'packages/cezar/src/runs/project-run-connection.ts', // Reads raw JSON.parse row data from SQLite to extract retained worker IDs.
+  'packages/cezar/src/runs/run-exits.ts', // Pinned vitest.setup.ts leaf module (vitest-setup-closure.test.ts); cannot import task-rights.ts at runtime.
   'packages/cezar/src/features/activity/read-model.ts', // Bundled feature outside feature-folder-escape baseline for runs/task-rights.ts.
 ];
 

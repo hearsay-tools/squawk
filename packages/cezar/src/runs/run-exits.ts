@@ -17,7 +17,6 @@
  */
 import type { RunRecord, RunStatus, StepState, WorkflowCursor } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
-import { finishing, isFamilyRecord } from './task-rights.ts';
 
 /** The fields a write that applies a run exit patches beside it: never the status, which the exit
  *  writes (`RunStore.move`). */
@@ -70,12 +69,12 @@ export type RunExitSpec = {
 type WithLegacyActivity = RunRecord & { activity?: undefined };
 
 /** A root that holds a pending Finish intent. */
-const rootFinishPending = (run: RunRecord) => finishing(run);
+const rootFinishPending = (run: RunRecord) => run.delegation?.role === 'root' && !!run.delegation.finishRequestedAt;
 
 /** The root's pending Finish intent and Pending Finish on merge, retired as a patch (SRF): nothing when the run holds neither. */
 export function retiredFinishPatch(run: Pick<RunRecord, 'delegation' | 'pendingFinish'>): Pick<RunPatch, 'delegation' | 'pendingFinish'> {
   const patch: Pick<RunPatch, 'delegation' | 'pendingFinish'> = {};
-  if (isFamilyRecord(run) && run.delegation.finishRequestedAt) {
+  if (run.delegation?.role === 'root' && run.delegation.finishRequestedAt) {
     const { finishRequestedAt: _intent, ...delegation } = run.delegation;
     patch.delegation = delegation;
   }
