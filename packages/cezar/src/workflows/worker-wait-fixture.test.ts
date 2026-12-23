@@ -68,14 +68,16 @@ describe('service-ready worker-wait fixture (hearsay-tools/cezarion#1752)', () =
   it('fails a start that stalls, naming its step and its events', async () => {
     const load = gateRunnerLoad();
     const started = parent();
-    const failure = expect(started).rejects.toThrow(/made no progress for 15000 ms before its session started, at step task:\nevents of run/);
+    started.catch(() => {});
     await load.reached;
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       // The guard counts from the run's latest write or event.
       store.eventLog.appendEvent(startingRun(), { type: 'note', message: 'last progress' });
-      await vi.advanceTimersByTimeAsync(STARTUP_STALL_MS);
-      await failure;
+      await Promise.all([
+        expect(started).rejects.toThrow(/made no progress for 15000 ms before its session started, at step task:\nevents of run/),
+        vi.advanceTimersByTimeAsync(STARTUP_STALL_MS),
+      ]);
     } finally { vi.useRealTimers(); load.fail(new Error('released after the stall')); }
   });
 

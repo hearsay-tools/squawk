@@ -42,9 +42,8 @@ describe('root probe cache', () => {
     const first = cache.get('repo');
     const joined = cache.get('repo');
     const error = new Error('failed');
-    const failures = Promise.all([expect(first).rejects.toBe(error), expect(joined).rejects.toBe(error)]);
     work.reject(error);
-    await failures;
+    await Promise.all([expect(first).rejects.toBe(error), expect(joined).rejects.toBe(error)]);
     expect(await cache.get('repo')).toBe('retry');
     expect(compute).toHaveBeenCalledTimes(2);
   });

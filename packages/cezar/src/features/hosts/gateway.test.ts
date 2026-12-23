@@ -728,11 +728,12 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         method: 'POST', headers: { host: '127.0.0.1:4321', 'content-type': 'application/octet-stream' }, body: stalledWithOpenRes, duplex: 'half',
       } as RequestInit);
       expect(earlyOpen.status).toBe(200);
-      const truncated = expect(earlyOpen.text()).rejects.toThrow(/timed out/i);
+      const body = earlyOpen.text();
+      body.catch(() => {});
       vi.advanceTimersByTime(120);
       // bound: the expired idle deadline cancels the upload and errors the truncated stream well within 2 s.
       await Promise.race([
-        Promise.all([openCancelled, truncated]),
+        Promise.all([openCancelled, expect(body).rejects.toThrow(/timed out/i)]),
         realDelay(2_000).then(() => { throw new Error('stalled upload after early headers did not time out'); }),
       ]);
       expect(stalledWithOpenRes.locked).toBe(false);

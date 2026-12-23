@@ -5,13 +5,11 @@ import { squawkCommand } from './squawk-command.ts';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-/** Windows has no `/bin/sh` to split the words. */
-const posixIt = it.skipIf(process.platform === 'win32');
-
 /** What a POSIX shell passes to a program for `command`: one line per word. */
 const words = (command: string) => execFileSync('/bin/sh', ['-c', `printf '%s\\n' ${command}`], { encoding: 'utf8' }).trimEnd().split('\n');
 
-posixIt('starts the running Squawk by its absolute entry, also when the shell has no hsq', () => {
+/** Windows has no `/bin/sh` to split the words. */
+it.skipIf(process.platform === 'win32')('starts the running Squawk by its absolute entry, also when the shell has no hsq', () => {
   const [node, ...args] = words(squawkCommand());
   expect(node).toBe(process.execPath);
   expect(args.at(-1)).toBe(fileURLToPath(new URL('../index.ts', import.meta.url)));
@@ -19,7 +17,7 @@ posixIt('starts the running Squawk by its absolute entry, also when the shell ha
   expect(args.slice(0, -1)).toEqual(['--import', import.meta.resolve('tsx')]);
 });
 
-posixIt('keeps a path with a space, a quote and shell syntax as one word', () => {
+it.skipIf(process.platform === 'win32')('keeps a path with a space, a quote and shell syntax as one word', () => {
   const execPath = "/opt/my node's/$(touch x)/node";
   vi.stubGlobal('process', Object.create(process, { execPath: { value: execPath } }));
   const command = squawkCommand();

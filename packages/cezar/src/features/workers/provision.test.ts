@@ -182,7 +182,7 @@ describe('session provisioning', () => {
     expect(worker.instructions).not.toContain(`Squawk sends you a notice`);
     const root = (await provision())!;
     expect(root.instructions).toContain(`Squawk sends you a notice from it naming what it waits on, at most one per wait; like any message it wakes you and closes no wait`);
-    expect(root.instructions).not.toContain('Cezar tells your parent');
+    expect(root.instructions).not.toContain('Squawk tells your parent');
     expect(root.instructions).toContain('Supervised task questions arrive as inbox notices naming the task ID and ask sequence');
     expect(root.instructions).toContain("answer <worker-id> --ask <askSeq> '<answer>'");
     expect(root.instructions).toContain('Legacy routed questions still accept');

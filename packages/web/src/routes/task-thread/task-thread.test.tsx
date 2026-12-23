@@ -1745,7 +1745,7 @@ it('keeps a visible human ask above parked worker context in the header and dock
   const dock = document.querySelector<HTMLElement>('[data-slot="thread-dock"]')
   expect(dock?.dataset.decisionMode).toBe('ask')
   expect(dock?.textContent).toContain('Needs your answer')
-  expect(dock?.textContent).not.toContain('Waiting on 1 worker')
+  expect(dock?.textContent).not.toContain('Waiting for 1 worker')
   expect(document.querySelector('[data-slot="pill"]')?.textContent?.toLowerCase()).toContain('needs you')
   expect(screen.getByText('Choose a path')).toBeTruthy()
 })

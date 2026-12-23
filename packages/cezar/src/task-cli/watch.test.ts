@@ -816,12 +816,12 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       hangUntilAbort(init, () => { requestAborted = true; }, new DOMException('aborted', 'AbortError')));
 
     const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000, signal: controller.signal });
-    const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
-      error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'cancelled' && error.body.error === 'wait cancelled');
+    promise.catch(() => {});
 
     controller.abort();
     expect(requestAborted).toBe(true);
-    await rejection;
+    await expect(promise).rejects.toSatisfy((error: unknown) =>
+      error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'cancelled' && error.body.error === 'wait cancelled');
   });
 
   it('retries up to 3 transient 503 responses with 500 -> 1_000 -> 2_000 ms backoff and resets after success', async () => {
@@ -866,11 +866,11 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       });
 
       const promise = waitForRuns(cockpit, ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
-      const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
-        error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'unavailable');
-
-      await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000);
-      await rejection;
+      await Promise.all([
+        expect(promise).rejects.toSatisfy((error: unknown) =>
+          error instanceof TaskCliError && error.exitCode === 2 && error.body.code === 'unavailable'),
+        vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000),
+      ]);
       expect(attempts).toBe(4);
     }
   });
@@ -913,10 +913,11 @@ describe('waitForRuns over POST /runs/wait (fake timers)', () => {
       jsonAttempts += 1;
       return new Response('{bad-json', { status: 200, headers: { 'content-type': 'application/json' } });
     }), ['r1'], { mode: 'one', for: ['attention'], timeoutMs: 60_000 });
-    const rejection = expect(promise).rejects.toSatisfy((error: unknown) =>
-      error instanceof TaskCliError && error.exitCode === 2 && error.body.error === 'cockpit returned invalid JSON');
-    await vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000);
-    await rejection;
+    await Promise.all([
+      expect(promise).rejects.toSatisfy((error: unknown) =>
+        error instanceof TaskCliError && error.exitCode === 2 && error.body.error === 'cockpit returned invalid JSON'),
+      vi.advanceTimersByTimeAsync(500 + 1_000 + 2_000),
+    ]);
     expect(jsonAttempts).toBe(1);
   });
 

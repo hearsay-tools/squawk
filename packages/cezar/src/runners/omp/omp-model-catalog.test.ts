@@ -228,9 +228,10 @@ describe('discoverOmpModels', () => {
   it('reports a hung child as timed out and kills it', async () => {
     vi.useFakeTimers();
     const { promise, fake } = discover(() => undefined, { timeoutMs: 100 });
-    const settled = expect(promise).rejects.toThrow('OMP model discovery timed out');
-    await vi.advanceTimersByTimeAsync(100);
-    await settled;
+    await Promise.all([
+      expect(promise).rejects.toThrow('OMP model discovery timed out'),
+      vi.advanceTimersByTimeAsync(100),
+    ]);
     expect(fake.signals).toEqual(['SIGTERM']);
     await vi.advanceTimersByTimeAsync(KILL_GRACE_MS);
     expect(fake.signals).toEqual(['SIGTERM', 'SIGKILL']);

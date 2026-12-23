@@ -65,11 +65,11 @@ describe('CI registration guards before and after metadata lookup', () => {
     const generation = code === 'generation_mismatch' && !duringLookup ? 'different' : GENERATION;
     const call = () => f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, 'squawk_wait', generation, capability.signal);
     const pending = duringLookup ? call() : undefined;
-    const assertion = pending ? expect(pending).rejects.toMatchObject({ code }) : undefined;
+    pending?.catch(() => {});
     // The lookup starts synchronously inside the call.
     if (duringLookup) expect(finish).toBeDefined();
     trigger[code](f, capability, duringLookup);
-    if (pending) { finish(); await assertion; }
+    if (pending) { finish(); await expect(pending).rejects.toMatchObject({ code }); }
     else await expect(call()).rejects.toMatchObject({ code });
     if (!duringLookup) expect(f.github.supervisor.resolve).not.toHaveBeenCalled();
     vi.restoreAllMocks();
@@ -119,12 +119,12 @@ describe('CI metadata lookup interruption', () => {
     let fail!: (reason: Error) => void;
     f.github.supervisor.resolve.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
     const pending = f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr }, 'squawk_wait', GENERATION, capability.signal);
-    const assertion = expect(pending).rejects.toMatchObject({ code });
+    pending.catch(() => {});
     if (code === 'registration_aborted') f.registry.abortRegistrations(f.run.id);
     else if (code === 'turn_changed') f.state.waitIdentity.rotateCiTurn('next-turn');
     else capability.abort();
     fail(new Error('lookup aborted'));
-    await assertion;
+    await expect(pending).rejects.toMatchObject({ code });
     expect(ciWaitOf(f)).toBeUndefined();
   });
 });
