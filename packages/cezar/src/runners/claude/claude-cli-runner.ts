@@ -179,7 +179,7 @@ export class ClaudeCliRunner implements AgentRunner {
     };
     const permissions = new ClaudePermissions({
       write: frame => {
-        if (!stdinOpen) return false;
+        if (!stdinOpen || !child.stdin.writable) return false;
         child.stdin.write(`${JSON.stringify(frame)}\n`);
         return true;
       },

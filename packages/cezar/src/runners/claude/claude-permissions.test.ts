@@ -73,7 +73,7 @@ function pipeSession(opts: SessionOptions = {}, ui = true) {
     send({ type: 'assistant', parent_tool_use_id: 'toolu_drain', message: { role: 'assistant', content: [{ type: 'tool_use', id: marker, name: 'Read', input: {} }] } });
     await log.until(() => log.events.some(event => event.type === 'tool-call' && event.id === marker));
   };
-  return { session, uiEvents, written, log, send, cards, resolved, answers, count, card, drain, inputEnded: () => ended };
+  return { session, uiEvents, written, log, send, cards, resolved, answers, count, card, drain, inputEnded: () => ended, breakInput: () => { stdin.destroy(); } };
 }
 
 const input = { command: 'git push origin HEAD', description: 'Push the branch' };
@@ -180,6 +180,25 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
     await s.log.until(() => s.answers().length === 1);
     expect(s.answers()[0]).toEqual({ subtype: 'error', request_id: 'native-1', error: expect.any(String) });
     expect(s.cards()).toEqual([]);
+  });
+
+  it('refuses a request whose card the cockpit failed to take, and the turn goes on', async () => {
+    const s = pipeSession({ onUiEvent: event => { if (event.type === 'permission.requested') throw new Error('store closed'); } }, false);
+    s.send(ask('native-1'), result);
+    await s.log.until(() => s.log.events.some(event => event.type === 'turn-end'));
+    expect(s.answers()).toEqual([{ subtype: 'success', request_id: 'native-1', response: { behavior: 'deny', message: expect.any(String) } }]);
+    expect(s.session.open).toBe(true);
+  });
+
+  it('keeps the card when its answer cannot reach Claude, and retires it with the session', async () => {
+    const s = pipeSession();
+    s.send(ask('native-1'));
+    const card = await s.card();
+    s.breakInput();
+    expect(s.session.respondPermission!(card.requestId, option(card, 'Allow once'))).toBe(false);
+    expect(s.resolved()).toEqual([]);
+    s.session.interrupt();
+    expect(s.resolved()).toEqual([{ type: 'permission.resolved', requestId: card.requestId, reason: 'session ended' }]);
   });
 
   it('refuses a request when no cockpit is attached', async () => {

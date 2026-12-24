@@ -1,4 +1,4 @@
-import { type RunnerMock, COMMON_MOCK_SCENARIOS, NATIVE_APPROVAL_MOCK_SCENARIOS, STDIO_ASK_MOCK_SCENARIOS } from '@hearsay-tools/squawk/plugin';
+import { type RunnerMock, COMMON_MOCK_SCENARIOS, STDIO_ASK_MOCK_SCENARIOS } from '@hearsay-tools/squawk/plugin';
 
 /** Why the A13 and A14 cells cannot run on this wire. */
 const PROMPT_ACK_REASON = 'Claude acknowledges input with its own stdin write, so no prompt acknowledgement is outstanding at a turn end, and it refuses agent input only while its own agent write is pending.';
@@ -25,7 +25,9 @@ export const CLAUDE_MOCK = {
   scenarios: {
     ...COMMON_MOCK_SCENARIOS,
     ...STDIO_ASK_MOCK_SCENARIOS,
-    ...NATIVE_APPROVAL_MOCK_SCENARIOS,
+    approval: 'mock:approval',
+    'approval-resolved': 'mock:approval-resolved',
+    'approval-turn-end': 'mock:approval-turn-end',
     'approval-malformed': 'mock:approval-malformed',
     'permission-late': 'mock:permission-late',
     // `mock:auth-error` is a gated failure-control prompt; the control's provider failure is a 400.

@@ -87,7 +87,7 @@ function pendingPermission(nativeId: string, request: PermissionRequest): Pendin
 }
 
 export interface ClaudePermissionHost {
-  /** Write one stream-json frame to Claude; false when stdin is closed. */
+  /** Write one stream-json frame to Claude; false when stdin takes no more. */
   write(frame: Record<string, unknown>): boolean;
   /** The cockpit's channel; absent when no one can answer a card. */
   emit: SessionOptions['onUiEvent'];
@@ -133,7 +133,12 @@ export class ClaudePermissions {
     }
     this.host.working();
     this.pending.set(entry.event.requestId, entry);
-    this.host.emit(entry.event);
+    try {
+      this.host.emit(entry.event);
+    } catch {
+      this.pending.delete(entry.event.requestId);
+      this.respond(entry, { behavior: 'deny', message: 'Squawk could not show this permission request.' });
+    }
   }
 
   private respond(entry: PendingPermission, response: Record<string, unknown>): boolean {
@@ -171,6 +176,8 @@ export class ClaudePermissions {
 
   private resolve(entry: PendingPermission, resolution: { optionId?: string; reason?: string }): void {
     this.pending.delete(entry.event.requestId);
-    this.host.emit?.({ type: 'permission.resolved', requestId: entry.event.requestId, ...resolution });
+    try {
+      this.host.emit?.({ type: 'permission.resolved', requestId: entry.event.requestId, ...resolution });
+    } catch { /* The other cards still resolve. */ }
   }
 }
