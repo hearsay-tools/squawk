@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { RunEvent, RunHistoryContext, RunHistoryPage } from '@open-mercato/cezar-api-client'
 import { TOOL_STATUSES } from '@open-mercato/cezar-api-client/protocol/ui-events'
@@ -586,6 +586,91 @@ describe('useRunHistory', () => {
     expect(result.current.retainedPages).toBe(1)
     expect(FakeEventSource.instances.length).toBeGreaterThanOrEqual(2)
     vi.unstubAllGlobals()
+  })
+
+  describe('a window with older pages has no hole after the newest page is read again', () => {
+    /** A transcript of notes that grows, served in pages of 100 as the history route does. */
+    function growingTranscript(end: number) {
+      const transcript = { end }
+      const read = (cursor?: string): RunHistoryPage => {
+        const last = cursor === undefined ? transcript.end : Number(cursor) - 1
+        const first = Math.max(1, last - 99)
+        return {
+          ...tail(first, last),
+          hasOlder: first > 1,
+          ...(first > 1 ? { olderCursor: String(first) } : {}),
+          ...(cursor === undefined ? {} : { newerCursor: `newer-${last}` }),
+        }
+      }
+      mockHistory.mockImplementation(async (_id, cursor) => read(cursor))
+      mockContext.mockImplementation(async () => ({ ...context(), asOfSeq: transcript.end }))
+      return { transcript, read }
+    }
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
+    const seqs = (state: { visibleEvents: RunEvent[] }) => state.visibleEvents.map(({ seq }) => seq)
+
+    async function openWithOlderPage(end: number) {
+      FakeEventSource.instances = []
+      vi.stubGlobal('EventSource', FakeEventSource)
+      const server = growingTranscript(end)
+      const { wrapper } = harness()
+      const hook = renderHook(() => useRunHistory('run-1'), { wrapper })
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      await act(() => hook.result.current.loadOlder())
+      await waitFor(() => expect(seqs(hook.result.current)).toEqual(range(end - 199, end)))
+      /** 200 live frames start a compaction; the transcript can be further ahead than the stream. */
+      const compact = (nextEnd: number) => {
+        server.transcript.end = nextEnd
+        act(() => {
+          for (let seq = end + 1; seq <= end + 200; seq += 1) FakeEventSource.instances[0]!.emit('run-event', note(seq))
+        })
+      }
+      return { ...hook, ...server, compact }
+    }
+
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('reads the pages between the window and the new page', async () => {
+      const { result, compact } = await openWithOlderPage(1_000)
+      compact(1_250)
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(801, 1_250)))
+      expect(result.current.hasOlder).toBe(true)
+    })
+
+    it('starts again from the newest pages when the distance is too long', async () => {
+      const { result, compact } = await openWithOlderPage(1_000)
+      compact(3_000)
+      await waitFor(() => expect(seqs(result.current).at(-1)).toBe(3_000))
+      const first = seqs(result.current)[0]!
+      expect(first).toBeGreaterThan(1_000)
+      expect(seqs(result.current)).toEqual(range(first, 3_000))
+      await act(() => result.current.loadOlder())
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(first - 100, 3_000)))
+    })
+
+    it('waits for an older page that is still loading', async () => {
+      const { result, compact, read } = await openWithOlderPage(1_000)
+      const older = deferred<RunHistoryPage>()
+      mockHistory.mockImplementation(async (_id, cursor) => cursor === '801' ? older.promise : read(cursor))
+      let loading!: Promise<void>
+      act(() => { loading = result.current.loadOlder() })
+      const contextReads = mockContext.mock.calls.length
+      compact(1_250)
+      await waitFor(() => expect(mockContext.mock.calls.length).toBeGreaterThan(contextReads))
+      await act(async () => { older.resolve(read('801')); await loading })
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(701, 1_250)))
+    })
+
+    it('does not take the opening of an old turn for a connection', async () => {
+      const { result, compact, read } = await openWithOlderPage(1_000)
+      const opening = { ...JSON.parse(note(1_000)), type: 'turn.started' }
+      mockHistory.mockImplementation(async (_id, cursor) => {
+        const page = read(cursor)
+        return cursor === undefined ? { ...page, events: [opening, ...page.events] } : page
+      })
+      compact(1_250)
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(801, 1_250)))
+    })
   })
 
   // hearsay-tools/cezarion#2588: until the context lands, the current state is the newest page
