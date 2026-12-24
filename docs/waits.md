@@ -370,8 +370,16 @@ When the work is done and verified, the agent calls `squawk_done` with an option
 applies, the task finishes at the end of that turn: its open waits are cancelled and the summary is
 written as a note. In a workflow step that is not the last, `squawk_done` finishes that step
 and Squawk starts the next one. `squawk_done` refuses while owned workers are live or uncollected,
-a worker question is unanswered or a question to you is still pending, and says what to do first. It
-also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
+a worker question is unanswered or a question to you is still pending, and says what to do first.
+
+It also refuses with `process_wait_active` while a command the agent waits for (`kind: "process"`) is
+still running, in every workflow step and each time the agent calls it (hearsay-tools/squawk#5846). To
+get the result, the agent ends its turn, and Squawk wakes it when the command ends. If the agent does
+not need the result, it cancels the wait with `squawk_cancel_wait` and calls `squawk_done` again. Your
+own **Finish** still works, and cancels the wait. Open timers and
+one-shot PR waits do not refuse it.
+
+It also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
 A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
 task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a
 new request from another task, a failed result, or a wait or question the agent opens withdraws the

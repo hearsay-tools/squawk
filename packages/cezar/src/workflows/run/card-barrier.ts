@@ -15,6 +15,7 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { cardWaitEntry, formatCardBarrierResultText, waitSelectors } from './wait-kinds.ts';
+import { processWaitCompletionObligation } from './process-wait-obligation.ts';
 import { cardKind } from '../../core/card-kind-registry.ts';
 
 export { formatCardBarrierResultText };
@@ -340,4 +341,5 @@ export const blockingCardsCompletionObligation: CompletionObligationDefinition =
 
 export function registerCoreCompletionObligations(): void {
   registerCompletionObligation(blockingCardsCompletionObligation);
+  registerCompletionObligation(processWaitCompletionObligation);
 }

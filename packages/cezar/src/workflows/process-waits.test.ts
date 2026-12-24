@@ -1,11 +1,14 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { WAIT_KIND } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProcessWaitEntry, ProcessWaitResult, Wait } from '@open-mercato/cezar-contract';
 import { ProcessWaitSupervisor, type ProcessWatchRequest } from '../process-wait/supervisor.ts';
-import { manager, parent, restart, semaphore, store, toolGenerationOf, until, useWorkerWaitFixture, work } from './worker-wait-claude.testkit.ts';
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { collect, controlledWire, fixtureUpdateRun, manager, parent, restart, root, semaphore, store, terminal, toolGenerationOf, until, useWorkerWaitFixture, work, worker } from './worker-wait-claude.testkit.ts';
 import { waitResultText } from './waits.ts';
 
 sealTestRunners();
@@ -172,5 +175,113 @@ describe('process waits through RunManager (hearsay-tools/cezarion#1446)', { tim
     external.settle({ outcome: 'exited' });
     await until(() => settledById(run.id, wait.id)?.phase === 'delivered');
     expect(inputsFor(run.id, wait.id).map(input => input.text)).toEqual([expect.stringContaining('(after restart): exited, code unknown')]);
+  });
+});
+
+// hearsay-tools/squawk#5846: an accepted done closes the session and cancels the wait, so nothing
+// would wake the agent when its command ends.
+describe('squawk_done while a process wait is open (hearsay-tools/squawk#5846)', { timeout: 30_000 }, () => {
+  useWorkerWaitFixture();
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const proc of children.splice(0)) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+  });
+
+  const REFUSED = {
+    ok: false,
+    code: 'process_wait_active',
+    message: 'A command you wait for is still running. If you need its result, do not call squawk_done: end your turn, and Squawk wakes you when it ends. If you do not need it, cancel the wait with squawk_cancel_wait, then call squawk_done again.',
+  };
+  const done = (id: string) => manager.acceptDone(id, toolGenerationOf(id), {});
+  const cancelWait = (id: string, waitId: string) =>
+    manager.squawkToolHandlers(id, toolGenerationOf(id)).cancelWait({ wait_id: waitId }, new AbortController().signal);
+  const settledRun = (id: string) => terminal.includes(store.getRun(id)?.status ?? '') && !manager.isActive(id);
+
+  /** A run whose first turn holds until `release`. */
+  async function heldTurn(start: () => Promise<{ id: string }> | { id: string } = () => parent()) {
+    const gate = join(root, `release-${randomUUID()}`);
+    const wire = controlledWire({ firstResultGate: gate });
+    const run = await start();
+    await until(wire.initialReceived);
+    return { run, release: () => writeFileSync(gate, 'release') };
+  }
+
+  it('refuses each call, and the run then parks on the wait and gets the result', async () => {
+    const external = processes();
+    const { run, release } = await heldTurn();
+    const wait = await register(run.id, { pid: sleeper() });
+    expect(done(run.id)).toMatchObject({ ...REFUSED, open_waits: [{ wait_id: wait.id }] });
+    expect(done(run.id)).toMatchObject(REFUSED);
+    expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    expect(waitById(run.id, wait.id)?.phase).toBe('open');
+    expect(external.watches[0]!.signal.aborted).toBe(false);
+    external.settle({ outcome: 'exit_file', exitCode: 0 });
+    await until(() => settledById(run.id, wait.id)?.phase === 'delivered');
+  });
+
+  it('accepts the done once the wait is cancelled, also beside an open timer', async () => {
+    processes();
+    const { run, release } = await heldTurn();
+    const wait = await register(run.id, { pid: sleeper() });
+    const timer = await manager.registerWait(run.id, { kind: WAIT_KIND.timer, seconds: 600 }, 'squawk_wait', toolGenerationOf(run.id)) as Wait;
+    expect(done(run.id)).toMatchObject(REFUSED);
+    expect(await cancelWait(run.id, wait.id)).toMatchObject({ cancelled: true });
+    expect(done(run.id)).toMatchObject({ ok: true, completes: 'task', open_waits: [{ wait_id: timer.id }] });
+    release();
+    await until(() => settledRun(run.id));
+    expect(settledById(run.id, timer.id)?.phase).toBe('cancelled');
+  });
+
+  it('delivers the result of a command that already ended as input_pending, then accepts the done', async () => {
+    const external = processes();
+    const { run } = await heldTurn();
+    const wait = await register(run.id, { pid: sleeper() });
+    external.settle({ outcome: 'exit_file', exitCode: 0 });
+    await until(() => waitById(run.id, wait.id)?.phase === 'resolved');
+    expect(done(run.id)).toMatchObject({ ok: false, code: 'input_pending', delivered: [{ wait_id: wait.id, text: expect.stringContaining('exited with code 0') }] });
+    expect(done(run.id)).toMatchObject({ ok: true });
+  });
+
+  it('refuses the done of a workflow step that is not the last', async () => {
+    processes();
+    const chain = { name: 'two-step', source: 'built-in' as const, steps: [
+      { id: 'step-1', name: 'Step 1', prompt: '{{task}}' }, { id: 'step-2', name: 'Step 2', prompt: 'finish {{task}}' },
+    ] };
+    const { run, release } = await heldTurn(() => manager.startRun(chain, { task: 'two-step task', worktree: false, runner: 'claude' }));
+    const wait = await register(run.id, { pid: sleeper() });
+    expect(done(run.id)).toMatchObject(REFUSED);
+    expect(await cancelWait(run.id, wait.id)).toMatchObject({ cancelled: true });
+    expect(done(run.id)).toMatchObject({ ok: true, completes: 'step', next_step: 'Step 2' });
+    release();
+    await until(() => store.getRun(run.id)?.steps[0]?.status === STEP_STATUS.done);
+  });
+
+  it('refuses again after the uncollected worker it named first is collected', async () => {
+    processes();
+    const { run } = await heldTurn();
+    await register(run.id, { pid: sleeper() });
+    const child = await worker(run.id);
+    fixtureUpdateRun(child.id, { status: RUN_STATUS.done });
+    expect(done(run.id)).toMatchObject({ ok: false, code: 'workers_uncollected' });
+    await collect(child.id);
+    expect(done(run.id)).toMatchObject(REFUSED);
+    expect(done(run.id)).toMatchObject(REFUSED);
+  });
+
+  it.each(['live', 'closed'] as const)('lets the user Finish a run with a %s session and cancels the wait', async session => {
+    const external = processes();
+    const run = await waitingParent();
+    const wait = await register(run.id, { pid: sleeper() });
+    if (session === 'closed') {
+      [...work.liveSessions][0]!.end();
+      await until(() => !manager.isActive(run.id));
+    }
+    expect(manager.finishBlockedReason(run.id)).toBeUndefined();
+    expect(manager.finish(run.id)).toBe(true);
+    await until(() => settledRun(run.id));
+    expect(settledById(run.id, wait.id)?.phase).toBe('cancelled');
+    expect(external.watches[0]!.signal.aborted).toBe(true);
   });
 });
