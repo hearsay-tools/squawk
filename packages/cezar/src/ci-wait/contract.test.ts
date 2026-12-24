@@ -398,3 +398,9 @@ it('advertises squawk_ask context limit with artifact fallback and start_task pa
   }
   expect(actionToolDefinition.description).toContain('"workflow" and "skill" are mutually exclusive');
 });
+
+it('sends work that continues the request to a worker and names the three uses of a start_task card', () => {
+  const { description } = actionToolDefinition;
+  expect(description).toContain('goes to a supervised worker (task_start), not to a card');
+  expect(description).toContain('Use start_task only when the user asked for a separate task, when you found unrelated work this task does not need (set blocking to false), or when you cannot start the workers the work needs.');
+});
