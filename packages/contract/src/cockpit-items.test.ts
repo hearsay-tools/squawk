@@ -3,6 +3,7 @@ import {
   cockpitNewTaskOptionsSchema,
   cockpitNavigationItemSchema,
   cockpitScreenSchema,
+  cockpitSettingsSectionSchema,
   cockpitTaskFilterIdSchema,
   cockpitTaskItemsSchema,
   cockpitTaskLineSchema,
@@ -46,6 +47,18 @@ it('lets plugins own the Reports and Automations pages and reserves core routes'
     expect(cockpitScreenSchema.shape.route.safeParse(segment).success).toBe(false);
     expect(cockpitScreenSchema.shape.route.safeParse(`${segment}/sub`).success).toBe(false);
     expect(cockpitScreenSchema.shape.route.safeParse(`${segment}-extra`).success).toBe(true);
+  }
+});
+
+it('lets no plugin settings section read or write a core API root', () => {
+  const accepts = (readRoute: string, writeRoute: string) => cockpitSettingsSectionSchema.safeParse({
+    id: 'notes', order: 1, scope: 'global', title: 'Notes', description: 'Notes', icon: 'note', kind: 'fields', readRoute, writeRoute, writeMethod: 'PUT',
+    fields: [{ id: 'on', type: 'toggle', label: 'On', hint: 'Use notes.' }],
+  }).success;
+  expect(accepts('/api/v1/notes/read', '/api/v1/notes/write')).toBe(true);
+  for (const root of ['plugins', 'Plugins', 'runner-install']) {
+    expect(accepts('/api/v1/notes/read', `/api/v1/${root}/operations`)).toBe(false);
+    expect(accepts(`/api/v1/${root}/installed`, '/api/v1/notes/write')).toBe(false);
   }
 });
 
