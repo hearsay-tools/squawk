@@ -98,12 +98,14 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
+/** Idle: the badge (`cockpit-items`) and the Preview tab (`health`) come from their own requests,
+ *  and the trigger shows before either answers. */
 const open = (id: string, width: number, theme: 'dark' | 'light' = 'dark') => {
   browser.setViewport(width, 844)
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
   browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
   browser.goto(`${baseUrl}/p/${project}/tasks/${id}`)
-  browser.waitForFunction(`document.querySelector('${TRIGGER}') !== null && document.documentElement.classList.contains('light') === ${theme === 'light'}`)
+  browser.waitForFunction(`document.querySelector('${TRIGGER}') !== null && document.documentElement.classList.contains('light') === ${theme === 'light'} && window.__cezIdle === true`)
 }
 
 type Box = { top: number; bottom: number; left: number; right: number; width: number; height: number }
