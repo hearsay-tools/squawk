@@ -194,7 +194,9 @@ its next launch, which then fails.
 Autosave gets the author only, so a token failure never blocks a save.
 
 **Settings.** The project's GitHub settings show the login of each setting. "Add a login" takes a folder path
-and shows the name that GitHub returns. Writes need `settingsAdmin`. A task shows its login when it is not the host login.
+and shows the name that GitHub returns. The token must be in the folder's `hosts.yml`. By default `gh auth login` puts it in
+the keyring of the system, which all folders share, so Squawk refuses a folder without a token and shows the command that
+works: `GH_CONFIG_DIR=<folder> gh auth login --insecure-storage`. Writes need `settingsAdmin`. A task shows its login when it is not the host login.
 
 **Redaction.** `core/secret-redaction.ts` matches the new App token. This change can merge first.
 
@@ -214,7 +216,7 @@ and shows the name that GitHub returns. Writes need `settingsAdmin`. A task show
 ### Slice 3: GitHub App logins
 
 This slice adds the login kind `github-app` to the bundled GitHub feature. Slices 1 and 2 already work with a
-folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login`.
+folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login --insecure-storage`.
 
 - **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
   clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
@@ -232,6 +234,9 @@ folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login`.
   action, poll and auto-merge calls it before `gh`, so it works with no session and after a restart. The process
   that runs a session also calls it on a timer until the session ends. It writes `hosts.yml` with a rename. Two
   processes can do this at the same time: a new token does not end an earlier one.
+- **When GitHub refuses a saved token.** After HTTP 401, Squawk drops that token, gets a new one and repeats its own call
+  once. A second HTTP 401, or no new token, is an error for that login. The timer of a session tests the saved token
+  every 10 minutes, because Squawk does not see the calls of an agent.
 - **Cache key.** An App token changes each hour, so its hash would empty the cache each hour. The key holds the
   login id, the repository and the permissions that GitHub granted with the token. A changed level or a
   permission removed on GitHub starts a new cache.
@@ -250,12 +255,13 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | GitHub returns the right login | The session starts | The action runs |
 | GitHub returns another login on both routes | The launch fails and names both | The action fails and names both |
 | A remote [chooses its own login](#out-of-scope) | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, the action fails and names the remote |
-| HTTP 401, folder missing or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
+| HTTP 401, folder missing, no token in the folder's `hosts.yml`, or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
 | GitHub unreachable, rate limited or HTTP 5xx, and this token passed the check in the last hour | The session starts on the route of that check | As today: cached data or an error |
 | The same, with no check of this token in the last hour | The launch fails and names the login and the reason | Cached data for the same token, or an error. No write runs |
 | The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
 | Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
 | Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401. Another account is found at the next launch | Squawk checks the new token first. Another account, or an expired token, stops the action |
+| GitHub refuses a saved App token before it expires (slice 3) | The agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |
 | An App token cannot be renewed (slice 3) | The session keeps the saved token, tries again each minute and shows a warning. After the token expires, GitHub calls fail with HTTP 401 | The saved token works until it expires. Then the action fails and names the login |
 | Remote host | Each host reads its own store (ADR 0077) | Same |
 | Dry run (`HSQ_DRY_RUN=1`) | No request to GitHub | No request to GitHub |
