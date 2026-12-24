@@ -35,9 +35,9 @@ project with no settings works as today.
 - **Plugin installs and the plugin marketplace.** Their own task decides them.
 - **A login for each person who uses one cockpit.** The Cockpit login belongs to the project.
 - **Forges other than GitHub.** The forge definition gets the optional members; only GitHub fills them.
-- **Logins for SSH remotes with a host alias** (`git@github-work:`). The SSH key of the alias decides the login
-  there, so Squawk cannot apply another one. Such a project works only with both settings at the host login.
-  Squawk refuses a login for it and names the remote.
+- **Logins for a remote that chooses its own login:** an SSH host alias (`git@github-work:`), or an HTTPS fetch or
+  push URL with a user name or password in it. Such a project works only with both settings at the host login.
+  Squawk refuses a login for it and names the remote, without the password.
 
 ## Done when
 
@@ -77,7 +77,9 @@ A request for a permission that the App does not have is refused.
 3. `GIT_AUTHOR_NAME` overrides `git -c user.name` and breaks tests that make commits. An
    `includeIf.gitdir:<git dir>.path` entry in `GIT_CONFIG_*` sets the author for the checkout and its
    worktrees only.
-4. `gh api user` answers HTTP 403 for an App. The GraphQL query `viewer { login }` works. The `permissions`
+4. A password in the URL of a remote wins over `gh auth git-credential`. A user name alone in the URL stops it
+   from giving a password.
+5. `gh api user` answers HTTP 403 for an App. The GraphQL query `viewer { login }` works. The `permissions`
    field of the repository is all `false` for an App, so it cannot show what the login may do.
 
 Current code (`0554cde5c`, paths under `packages/cezar/src/`):
@@ -133,23 +135,29 @@ The run and the automation record who turned on `autoMergePr`: the user or an ag
 | An agent that starts a task or a worker (`task_start`) | Agents |
 | The user, in an automation | Cockpit, for each task that the automation starts |
 | An agent, in an automation | Agents, for each task that the automation starts |
-| A saved run or automation without the record | Agents, the login with fewer rights |
+| A saved run or automation without the record | The login of the project when both settings are the same. When they differ, Squawk does not merge |
 | `gh pr merge --auto` in a session | Agents, because the session runs it |
 
 Only a change of `autoMergePr` from off to on writes the record. Another edit, such as a new schedule or prompt,
 keeps it, and so does pausing or enabling the automation. To take over from an agent, the user turns the
 switch off and on in the cockpit.
 
+Without a record Squawk cannot know which login to use, and either one can have more rights than the other. The task
+then says that it waits for the user, who can merge it or turn the switch off and on.
+
 ## Plan
 
 ### Slice 1: the Agents login
 
-**Store.** `<config>/github-logins.json`, mode 0600, through `HomeStore`. It holds paths, never a token:
+**Store.** `<config>/github-logins.json`, mode 0600, through `HomeStore`. It holds paths and the GitHub account
+that answered when the user added the login, never a token:
 
 ```json
 {
   "version": 1,
-  "logins": [{ "id": "acme-agent", "kind": "folder", "configDir": "~/.config/gh-acme-agent" }],
+  "logins": [
+    { "id": "acme-agent", "kind": "folder", "configDir": "~/.config/gh-acme-agent", "account": { "login": "acme-bot", "id": 1234 } }
+  ],
   "projects": { "/repos/acme": { "agents": { "login": "acme-agent" } } }
 }
 ```
@@ -166,14 +174,21 @@ that names a missing login, is an error for that login. It does not mean "host l
 | --- | --- |
 | `GH_CONFIG_DIR` | The login's folder |
 | `GH_TOKEN`, `GITHUB_TOKEN` | Empty, which `gh` reads as not set |
-| `GIT_CONFIG_*`, added after any that the host sets | An empty `credential.helper`, then `!gh auth git-credential`; `credential.https://github.com.username`; HTTPS in place of `git@github.com:` and `ssh://git@github.com/`; the `includeIf` entries for the author, with commit signing off |
+| `GIT_CONFIG_*`, added after any that the host sets | An empty `credential.helper`, then `!gh auth git-credential`; `credential.https://github.com.username`; an empty `http.https://github.com/.extraheader`, which removes a saved `Authorization` header; HTTPS in place of `git@github.com:` and `ssh://git@github.com/`; the `includeIf` entries for the author, with commit signing off |
+| `GIT_AUTHOR_*`, `GIT_COMMITTER_*` | Removed, because they win over the `includeIf` entries. This also applies to the Commit button and to host variables that a project passes to its sessions |
 | `NO_PROXY`, `no_proxy` | The host value plus the GitHub hosts, only for the `direct` route |
 
 The commit author is `<login> <id+login@users.noreply.github.com>`, from `whoAmI`.
 
 **Check and route.** Squawk calls `whoAmI` with the host's network settings. If GitHub answers with
-another login than the folder names, Squawk tries again on the `direct` route and keeps the route that
-gives the right login. The result stays in memory for one hour.
+another account than the store names, Squawk tries again on the `direct` route and keeps the route that
+gives the right account. The result stays in memory for one hour and belongs to one token: Squawk keeps a hash of the
+token with it, and checks again when the folder holds another token. With no result for the token, a launch or
+an action does not start.
+
+Squawk checks at launch and before each of its own actions. It cannot check each `gh` or `git` call that an agent
+makes. If someone puts the token of another account in the folder while a session runs, the session uses it until
+its next launch, which then fails.
 
 **Callers.** `launchParts` resolves the login before `resolveLaunchParts` and adds its variables last.
 Autosave gets the author only, so a token failure never blocks a save.
@@ -234,12 +249,13 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | Not set | Host login, no extra request | Host login, no extra request |
 | GitHub returns the right login | The session starts | The action runs |
 | GitHub returns another login on both routes | The launch fails and names both | The action fails and names both |
-| A remote uses an SSH host alias | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, the action fails and names the remote |
+| A remote [chooses its own login](#out-of-scope) | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, the action fails and names the remote |
 | HTTP 401, folder missing or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
-| GitHub unreachable, rate limited or HTTP 5xx | The session starts on the `direct` route with a warning, so no proxy can replace the login | As today: cached data or an error |
+| GitHub unreachable, rate limited or HTTP 5xx, and this token passed the check in the last hour | The session starts on the route of that check | As today: cached data or an error |
+| The same, with no check of this token in the last hour | The launch fails and names the login and the reason | Cached data for the same token, or an error. No write runs |
 | The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
 | Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
-| Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401 | The next call uses the new token, or fails |
+| Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401. Another account is found at the next launch | Squawk checks the new token first. Another account, or an expired token, stops the action |
 | An App token cannot be renewed (slice 3) | The session keeps the saved token, tries again each minute and shows a warning. After the token expires, GitHub calls fail with HTTP 401 | The saved token works until it expires. Then the action fails and names the login |
 | Remote host | Each host reads its own store (ADR 0077) | Same |
 | Dry run (`HSQ_DRY_RUN=1`) | No request to GitHub | No request to GitHub |
