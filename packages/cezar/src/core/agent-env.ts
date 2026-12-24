@@ -278,6 +278,15 @@ export interface BuildChildEnvOptions {
 /** Home locators belong to the cockpit, never to a child process. */
 export const HOME_LOCATING_ENV: readonly string[] = ['HSQ_HOME'];
 
+/** The `extraEnv` key that removes `name` from the child. An overlay can set a variable but not
+ *  remove one, and an empty `GIT_AUTHOR_NAME` makes `git commit` fail. */
+export function unsetEnvKey(name: string): string { return `-${name}`; }
+
+function withoutUnset(env: NodeJS.ProcessEnv, extra: Record<string, string>): NodeJS.ProcessEnv {
+  const removed = upperSet(Object.keys(extra).filter(key => key.startsWith('-')).flatMap(key => [key, key.slice(1)]));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !removed.has(name.toUpperCase())));
+}
+
 /** Preserve every other name, including host command credentials and escape hatches. */
 export function withoutHomeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !/^CEZ_/i.test(name) && !HOME_LOCATING_ENV.includes(name.toUpperCase())));
@@ -354,7 +363,7 @@ function curateEnv(
     for (const [name, value] of Object.entries(source)) {
       if (!overridden.has(name.toUpperCase())) full[name] = value;
     }
-    return withoutHomeEnv({ ...full, ...extra });
+    return withoutUnset(withoutHomeEnv({ ...full, ...extra }), extra);
   }
 
   const { backendPrefixes } = grants;
@@ -386,7 +395,7 @@ function curateEnv(
   }
   // Per-run env last — it is Squawk's own, never a host secret, and must win.
   for (const [name, value] of Object.entries(extra)) out[name] = value;
-  return withoutHomeEnv(out);
+  return withoutUnset(withoutHomeEnv(out), extra);
 
   /** `name` is matched normalized; the caller keeps the original spelling. */
   function allow(name: string): boolean {

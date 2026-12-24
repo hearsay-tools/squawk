@@ -1,24 +1,56 @@
 #!/usr/bin/env node
-/** Structural proof for GitHub execution routing (Slice 1). */
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+/**
+ * Lists the source files that start `gh` themselves, and compares them with the two lists below
+ * (hearsay-tools/squawk#5815). The epic's end state: each `gh` call of the cockpit that belongs to a project goes
+ * through one helper that needs a login. Slice 2 empties KNOWN_GAPS. A new file, and a file that no
+ * longer starts `gh`, both fail.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-async function sources(dir) {
-  const out = []
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...await sources(path))
-    else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) out.push(path)
-  }
-  return out
+/** `gh` with no project, or before one exists: the host login, by the spec's table of actions. */
+export const HOST_LOGIN = [
+  'packages/cezar/src/core/backend-detect.ts',
+  'packages/cezar/src/server-install/steps.ts',
+  'packages/cezar/src/server/checkout.ts',
+  'packages/cezar/src/server/create-project.ts',
+];
+/** `gh` for a project with the host login. They need the project's Cockpit login (slice 2). */
+export const KNOWN_GAPS = [
+  'packages/cezar/src/features/automations/github-poller.ts',
+  'packages/cezar/src/features/github/ci-wait/github.ts',
+  'packages/cezar/src/features/github/github-branch-forge.ts',
+  // The future helper. Its callers do not give it a login yet.
+  'packages/cezar/src/features/github/github-cli.ts',
+  'packages/cezar/src/features/github/github-create-pr.ts',
+];
+
+const STARTS_GH = /(?:\(\s*|\b(?:file|command|bin)\s*:\s*)(['"`])gh\1\s*[,)}]/;
+
+function sources(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    const path = join(dir, entry.name);
+    // Lint rules name commands to match them; they start none.
+    if (entry.isDirectory()) return entry.name === 'lint' ? [] : sources(path);
+    return /\.ts$/.test(entry.name) && !/\.(?:test|testkit|d)\.ts$/.test(entry.name) ? [path] : [];
+  });
 }
-const files = await sources('packages/cezar/src')
-const allowed = new Set(['packages/cezar/src/features/github/github-create-pr.ts', 'packages/cezar/src/server/checkout.ts'])
-const violations = []
-for (const file of files) {
-  const source = await readFile(file, 'utf8')
-  if (file.endsWith('/git-command.ts') || file.endsWith('/github-cli.ts') || file.endsWith('.testkit.ts')) continue
-  if (!allowed.has(file) && /\b(?:execFile|spawn|execFileSync)\s*\(\s*['"](?:git|gh)['"]/.test(source)) violations.push(`${file}: direct git/gh child process; use an approved executor`)
+
+export function checkGithubExecutionSites(root, listed = [...HOST_LOGIN, ...KNOWN_GAPS]) {
+  const found = sources(join(root, 'packages/cezar/src'))
+    .filter(path => STARTS_GH.test(readFileSync(path, 'utf8')))
+    .map(path => relative(root, path).replaceAll('\\', '/'));
+  return {
+    unlisted: found.filter(path => !listed.includes(path)),
+    stale: listed.filter(path => !found.includes(path)),
+  };
 }
-if (violations.length) { console.error(violations.join('\n')); process.exitCode = 1 }
-else console.log(`GitHub execution-site inventory passed (${files.length} production files classified).`)
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { unlisted, stale } = checkGithubExecutionSites(fileURLToPath(new URL('..', import.meta.url)));
+  for (const path of unlisted) console.error(`${path} starts gh itself. Use the gh() helper of features/github/github-cli.ts with the project's login.`);
+  for (const path of stale) console.error(`${path} no longer starts gh. Remove it from the lists in scripts/check-github-execution-sites.mjs.`);
+  if (unlisted.length || stale.length) process.exitCode = 1;
+  else console.log(`gh is started in ${HOST_LOGIN.length} files with no project and in ${KNOWN_GAPS.length} known gaps:\n${KNOWN_GAPS.map(path => `  ${path}`).join('\n')}`);
+}

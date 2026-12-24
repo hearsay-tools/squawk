@@ -39,7 +39,9 @@ project with no settings works as today.
 - **Forges other than GitHub.** The forge definition gets the optional members; only GitHub fills them.
 - **Logins for a remote that chooses its own login:** an SSH host alias (`git@github-work:`), or an HTTPS fetch or
   push URL with a user name or password in it. Such a project works only with both settings at the host login.
-  Squawk refuses a login for it and names the remote, without the password.
+  Squawk refuses a login for it and names the remote, without the password. The same applies when the host's Git
+  config sends the address to SSH (`insteadOf`, `pushInsteadOf`), and when `~/.netrc` has a login for GitHub: `git`
+  uses that one before it asks the login's credential helper.
 
 ## Done when
 
@@ -149,14 +151,15 @@ that names a missing login, is an error for that login. It does not mean "host l
 
 **Forge members.** `ForgeDefinition` gets an optional `login` member, which the GitHub feature implements:
 
-- `environment(configDir, gitDir, route)` returns the variables below.
+- `environment(configDir, route, base)` returns the variables and the Git config entries below. Core adds the author
+  entries, puts all entries after those of `base`, and removes variables.
 - `whoAmI(environment)` returns the login and the numeric id.
 
 | Variable | Value |
 | --- | --- |
 | `GH_CONFIG_DIR` | The login's folder |
-| `GH_TOKEN`, `GITHUB_TOKEN` | Empty, which `gh` reads as not set |
-| `GIT_CONFIG_*`, added after any that the host sets | An empty `credential.helper`, then `!gh auth git-credential`; `credential.https://github.com.username`; an empty `http.https://github.com/.extraheader`, which removes a saved `Authorization` header; HTTPS in place of `git@github.com:` and `ssh://git@github.com/`; the `includeIf` entries for the author, with commit signing off |
+| `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST` | Empty, which `gh` reads as not set |
+| `GIT_CONFIG_*`, added after any that the session has | An empty `credential.helper`, then `!gh auth git-credential`; `credential.https://github.com.username`; an empty `http.https://github.com/.extraheader`, which removes a saved `Authorization` header; HTTPS in place of `git@github.com:` and `ssh://git@github.com/`; the `includeIf` entries for the author, with commit signing off |
 | `GIT_AUTHOR_*`, `GIT_COMMITTER_*` | Removed, because they win over the `includeIf` entries. This also applies to the Commit button and to host variables that a project passes to its sessions |
 | `NO_PROXY`, `no_proxy` | The host value plus the GitHub hosts, only for the `direct` route |
 
@@ -173,10 +176,12 @@ makes. If someone puts the token of another account in the folder while a sessio
 its next launch, which then fails.
 
 **Callers.** `launchParts` resolves the login before `resolveLaunchParts` and adds its variables last.
-Autosave gets the author only, so a token failure never blocks a save.
+Autosave gets the author only, so a token failure never blocks a save. When a launch stops on its login, the save has the
+author of the task's last launch, or else the account that the setting names.
 
 **Settings.** The project's GitHub settings show the login of each setting. "Add a login" takes a folder path
-and shows the name that GitHub returns. Writes need `settingsAdmin`. A task shows its login when it is not the
+and shows the name that GitHub returns. When that name is not the user in the folder's `hosts.yml`, a proxy can have
+replaced the token, so Squawk saves the account of the `direct` route or refuses the folder. Writes need `settingsAdmin`. A task shows its login when it is not the
 host login.
 
 **The command that makes a login folder.** The token must be in the folder's `hosts.yml`. By default `gh auth login`

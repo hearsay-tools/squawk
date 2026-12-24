@@ -1,24 +1,174 @@
-import { describe, expect, it } from 'vitest'
-import { githubRemoteUsesSelfAuth, redactGithubRemote } from './github-login-runtime.ts'
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../features/github/built-in-forges.testkit.ts';
+import { BOT, githubLoginFixture, HOST_USER } from './github-login.testkit.ts';
+import { resolveGithubAgentsLogin } from './github-login-runtime.ts';
 
-describe('GitHub Agents remote safety', () => {
+let f: ReturnType<typeof githubLoginFixture>;
+beforeEach(() => { f = githubLoginFixture(); f.answers('proxied', BOT); });
+afterEach(() => { vi.useRealTimers(); f.dispose(); });
+
+const resolve = () => resolveGithubAgentsLogin(f.repo, f.dataDir, f.home);
+async function session(base: Record<string, string> = {}): Promise<NodeJS.ProcessEnv> {
+  const login = await resolve();
+  return f.child({ ...base, ...login!.overlay(base, 'claude') });
+}
+const AUTHOR = `${BOT.login} <${BOT.id}+${BOT.login}@users.noreply.github.com>`;
+const commit = (cwd: string, env: NodeJS.ProcessEnv): string => {
+  f.git(['commit', '-q', '--allow-empty', '-m', 'work'], cwd, env);
+  return f.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>'], cwd);
+};
+
+describe('the check of an Agents login', () => {
+  it('asks nothing when the project has no login, and in a dry run', async () => {
+    await expect(resolve()).resolves.toBeUndefined();
+    f.select();
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    await expect(resolve()).resolves.toBeUndefined();
+    expect(f.calls()).toEqual([]);
+  });
+
+  it('asks GitHub once per token and hour, never with the host token', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-25T10:00:00Z'), toFake: ['Date'] });
+    f.select();
+    await resolve();
+    await expect(resolve()).resolves.toMatchObject({ identity: BOT });
+    expect(f.calls()).toEqual(['proxied token=[]']);
+    f.token('ghs_1_second');
+    await resolve();
+    expect(f.calls()).toHaveLength(2);
+    vi.setSystemTime(Date.parse('2026-12-25T11:00:01Z'));
+    await resolve();
+    expect(f.calls()).toHaveLength(3);
+  });
+
+  it('starts from the check of the last hour when GitHub does not answer, and not without one', async () => {
+    f.select();
+    await resolve();
+    f.answers('proxied', null);
+    await expect(resolve()).resolves.toMatchObject({ identity: BOT });
+    f.token('ghs_1_second');
+    await expect(resolve()).rejects.toThrow(/did not start.*acme-bot\[bot\].*HTTP 401/);
+  });
+
+  it('uses the direct route when a proxy replaces the token', async () => {
+    f.select();
+    f.answers('proxied', HOST_USER);
+    f.answers('direct', BOT);
+    vi.stubEnv('NO_PROXY', 'localhost');
+    const env = await session();
+    expect(env.NO_PROXY).toBe('localhost,github.com,.github.com');
+    expect(env.no_proxy).toBe(env.NO_PROXY);
+  });
+
+  it('names both accounts when GitHub answers with another one', async () => {
+    f.select();
+    f.answers('proxied', HOST_USER);
+    f.answers('direct', HOST_USER);
+    await expect(resolve()).rejects.toThrow(/acme-bot\[bot\].*answered as host-user/);
+    f.answers('direct', null);
+    await expect(resolve()).rejects.toThrow(/answered as host-user.*HTTP 401/);
+  });
+
+  it('fails on a missing folder and on a corrupt store', async () => {
+    f.select();
+    writeFileSync(join(f.configDir, 'hosts.yml'), 'github.com:\n    user: acme-bot\n');
+    await expect(resolve()).rejects.toThrow(/acme-bot\[bot\].*no token/);
+    writeFileSync(f.home.githubLogins, '{');
+    await expect(resolve()).rejects.toThrow(/corrupt/);
+  });
+});
+
+describe('the environment of a session with an Agents login', () => {
+  beforeEach(() => f.select());
+
+  it('makes git and gh use the token of the folder', async () => {
+    f.git(['config', '--global', 'credential.https://github.com.username', 'host-user']);
+    f.git(['config', '--global', 'credential.helper', '!printf "username=host-user\\npassword=host\\n"; true']);
+    vi.stubEnv('GH_HOST', 'git.example.com');
+    const env = await session();
+    expect(env).toMatchObject({ GH_CONFIG_DIR: f.configDir, GH_TOKEN: '', GITHUB_TOKEN: '', GH_HOST: '' });
+    expect(f.git(['-c', 'core.askPass=true', 'ls-remote', '--get-url', 'origin'], f.repo, env)).toBe('https://github.com/acme/demo.git');
+    expect(f.git(['config', '--get-all', 'credential.helper'], f.repo, env).split('\n').slice(-2)).toEqual(['', '!gh auth git-credential']);
+  });
+
+  it('is the author in the main checkout and in a worktree, and not in a repository that a test makes', async () => {
+    const worktree = join(f.root, 'wt');
+    f.git(['worktree', 'add', '-q', worktree]);
+    const other = join(f.repo, 'tmp-test-repo');
+    mkdirSync(other);
+    f.git(['init', '-q'], other);
+    f.git(['config', 'user.name', 'Test'], other);
+    f.git(['config', 'user.email', 'test@example.com'], other);
+    f.git(['config', 'commit.gpgsign', 'true']);
+    const env = await session();
+    expect(commit(f.repo, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+    expect(commit(worktree, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+    expect(commit(other, env)).toBe('Test <test@example.com>|Test <test@example.com>');
+  });
+
+  it('removes a host author that the session would inherit', async () => {
+    vi.stubEnv('GIT_AUTHOR_NAME', 'Host User');
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'GIT_AUTHOR_NAME');
+    const env = await session({ GIT_COMMITTER_NAME: 'Project' });
+    expect(env).not.toHaveProperty('GIT_AUTHOR_NAME');
+    expect(env).not.toHaveProperty('GIT_COMMITTER_NAME');
+    expect(Object.keys(env).filter(name => name.startsWith('-'))).toEqual([]);
+    expect(commit(f.repo, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+  });
+
+  it('adds its Git config after the entries that the session has, and copies none from the host', async () => {
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', 'http.https://example.com/.extraheader');
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'Authorization: host-secret');
+    expect(Object.values(await session())).not.toContain('Authorization: host-secret');
+    const env = await session({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'less' });
+    expect(env).toMatchObject({ GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_KEY_1: 'credential.helper' });
+    expect(f.git(['config', 'core.pager'], f.repo, env)).toBe('less');
+  });
+});
+
+describe('a remote that chooses its own login', () => {
+  beforeEach(() => f.select());
+
+  it.each(['git@github.com:acme/demo.git', 'ssh://git@github.com/acme/demo.git', 'ssh://git@github.com:22/acme/demo.git'])('sends %s over HTTPS with the login', async remote => {
+    f.git(['remote', 'set-url', 'origin', remote]);
+    const env = await session();
+    expect(f.git(['remote', 'get-url', '--push', 'origin'], f.repo, env)).toBe('https://github.com/acme/demo.git');
+  });
+
   it.each([
-    'https://user:secret@github.com/acme/demo.git',
-    'git@github-work:acme/demo.git',
-    'ssh://git@github-work/acme/demo.git',
-    'ssh://deploy@github.com/acme/demo.git',
-    'ssh://github.com/acme/demo.git',
-    'ssh://git:secret@github.com/acme/demo.git',
-  ])('rejects self-auth remote %s', remote => expect(githubRemoteUsesSelfAuth(remote)).toBe(true))
+    'git@github-work:acme/demo.git', 'git@GitHub.com:acme/demo.git', 'ssh://deploy@github.com/acme/demo.git',
+    'https://user:secret@github.com/acme/demo.git', 'https://user@github.com/acme/demo.git', 'https://git.example.com/acme/demo.git', '/srv/demo.git',
+  ])('refuses %s and does not show a password', async remote => {
+    f.git(['remote', 'set-url', 'origin', remote]);
+    const refusal = await resolve().then(() => '', (error: Error) => error.message);
+    expect(refusal).toContain('acme/demo.git'.slice(remote.startsWith('/srv') ? 5 : 0));
+    expect(refusal).toMatch(/chooses its own login/);
+    expect(refusal).not.toContain('secret');
+    expect(f.calls()).toEqual([]);
+  });
 
-  it.each([
-    'https://github.com/acme/demo.git',
-    'git@github.com:acme/demo.git',
-    'ssh://git@github.com/acme/demo.git',
-  ])('allows remotes Squawk can rewrite %s', remote => expect(githubRemoteUsesSelfAuth(remote)).toBe(false))
+  it('refuses a push address with a password', async () => {
+    f.git(['remote', 'set-url', '--push', 'origin', 'https://user:secret@github.com/acme/demo.git']);
+    await expect(resolve()).rejects.toThrow(/https:\/\/\*\*\*@github\.com\/acme\/demo\.git/);
+  });
 
-  it('redacts URL and SCP credentials', () => {
-    expect(redactGithubRemote('https://user:secret@github.com/acme/demo.git')).not.toContain('secret')
-    expect(redactGithubRemote('git@github-work:acme/demo.git')).toBe('[credentials]@github-work:acme/demo.git')
-  })
-})
+  it.each(['insteadOf', 'pushInsteadOf'])('refuses a host %s rule that sends HTTPS to the SSH key of the host', async rule => {
+    f.git(['config', '--global', `url.git@github.com:.${rule}`, 'https://github.com/']);
+    await expect(resolve()).rejects.toThrow(/git uses git@github\.com:acme\/demo\.git/);
+  });
+
+  it('refuses a ~/.netrc login for GitHub, and no other one', async () => {
+    writeFileSync(join(f.root, 'user', '.netrc'), 'machine example.com login a password b\n');
+    await expect(resolve()).resolves.toBeDefined();
+    writeFileSync(join(f.root, 'user', '.netrc'), 'machine github.com\n  login a\n  password b\n');
+    await expect(resolve()).rejects.toThrow(/\.netrc has a login for github\.com/);
+  });
+
+  it('refuses a project without origin', async () => {
+    f.git(['remote', 'remove', 'origin']);
+    await expect(resolve()).rejects.toThrow(/remote named origin/);
+  });
+});

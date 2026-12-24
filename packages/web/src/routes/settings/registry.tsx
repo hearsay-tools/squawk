@@ -58,8 +58,8 @@ export interface SettingsSection {
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  // ---- project scope (`/p/<projectId>/settings/...`) - settings that describe THIS repo -------
-  { id: 'github-login', title: 'GitHub login', description: 'Choose the GitHub identity used by agents and autosave.', icon: KeyRoundIcon, component: GithubLoginSection, scope: 'project' },
+  // ---- project scope (`/p/<projectId>/settings/…`) — settings that describe THIS repo -------
+  { id: 'github-login', title: 'GitHub login', description: 'The GitHub login that the agents of this project use.', icon: KeyRoundIcon, component: GithubLoginSection, scope: 'project' },
   {
     id: 'agent-defaults',
     title: 'Agent defaults',

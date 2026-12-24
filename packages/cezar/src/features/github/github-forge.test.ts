@@ -111,17 +111,12 @@ esac
 });
 
 describe('GitHub login environment', () => {
-  it('clears host credentials and sets a checkout author from the verified identity', () => {
-    const environment = githubForge.login!.environment('/tmp/gh-agent', '/repo', 'direct')
-    expect(environment.env.GH_CONFIG_DIR).toBe('/tmp/gh-agent')
-    expect(environment.env.GH_HOST).toBeUndefined()
-    expect(environment.env.GH_TOKEN).toBe('')
-    expect(environment.env.GIT_AUTHOR_NAME).toBeUndefined()
-    const keys = Object.keys(environment.env).filter(key => key.startsWith('GIT_CONFIG_KEY_')).map(key => environment.env[key])
-    expect(keys).toContain('credential.helper')
-    expect(keys).toContain('credential.https://github.com.username')
-    expect(keys).toContain('url.https://github.com/.insteadOf')
-    const values = Object.keys(environment.env).filter(key => key.startsWith('GIT_CONFIG_VALUE_')).map(key => environment.env[key]);
-    expect(values).toContain('ssh://git@github.com:22/');
-  })
+  it('uses only the token of the login folder, and adds GitHub to NO_PROXY on the direct route', () => {
+    const base = { NO_PROXY: 'localhost', GH_TOKEN: 'host' };
+    const host = githubForge.login!.environment('/tmp/gh-agent', 'host', base);
+    expect(host.env).toEqual({ GH_CONFIG_DIR: '/tmp/gh-agent', GH_TOKEN: '', GITHUB_TOKEN: '', GH_HOST: '' });
+    const direct = githubForge.login!.environment('/tmp/gh-agent', 'direct', base);
+    expect(direct.env).toEqual({ ...host.env, NO_PROXY: 'localhost,github.com,.github.com', no_proxy: 'localhost,github.com,.github.com' });
+    expect(direct.gitConfig).toEqual(host.gitConfig);
+  });
 })

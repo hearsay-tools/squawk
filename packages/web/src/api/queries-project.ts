@@ -3,9 +3,11 @@ import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
 import { queryKeys } from './query-keys'
+import type { SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   getAgentConfig,
   getAgentConfigFile,
+  getGithubLogin,
   getSessionContext,
   postSessionContextPreview,
   putSessionContext,
@@ -18,6 +20,7 @@ import {
   getWorkflows,
   getWorktrees,
   putAgentConfigFile,
+  putGithubLogin,
 } from './client'
 
 export function useWorkflows() {
@@ -136,6 +139,24 @@ export function useProjectUiState(projectId: string, enabled = true) {
 
 export function useUiState(enabled = true, projectId?: string) {
   return useProjectUiState(projectId ?? queryScope(), enabled)
+}
+
+/** The selected project's Agents login (Settings → GitHub login). */
+export function useGithubLogin() {
+  return useQuery({
+    queryKey: queryKeys.githubLogin,
+    queryFn: ({ signal }) => getGithubLogin({ signal }),
+  })
+}
+
+export function usePutGithubLogin() {
+  const queryClient = useQueryClient()
+  // The scope at render time: the check can end after a project switch.
+  const key = queryKeys.githubLogin
+  return useMutation({
+    mutationFn: (body: SetGithubLoginInput) => putGithubLogin(body),
+    onSuccess: (result) => queryClient.setQueryData(key, result),
+  })
 }
 
 /** The selected project's agent-owned config files and precedence metadata. */

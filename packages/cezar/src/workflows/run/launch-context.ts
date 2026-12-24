@@ -2,7 +2,8 @@ import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
-import { resolveGithubAgentsEnv } from '../../core/github-login-runtime.ts';
+import { resolveGithubAgentsLogin } from '../../core/github-login-runtime.ts';
+import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
@@ -109,10 +110,7 @@ export function agentEnvForStep(
     ? cockpitOrBaseEnv
     : (id: string) => agentEnv(context, cockpitOrBaseEnv, id);
   const reads = options.phase === 'continue' ? atContinue : atStepOpen;
-  return reads.agentEnvForStep(context, baseEnv, runId, backend, options).then(async resolved => {
-    const checked = await resolveGithubAgentsEnv(context.repoRoot, context.home, resolved.env);
-    return { ...resolved, env: checked.env };
-  });
+  return reads.agentEnvForStep(context, baseEnv, runId, backend, options);
 }
 
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
@@ -212,7 +210,8 @@ export async function launchParts(
   const ensureRootDelegation = attachment?.ensureRootDelegation
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;
-  const checkedEnv = await resolveGithubAgentsEnv(repoRoot, home, { ...env });
+  // Before the parts: a launch part that throws is skipped, and a login that fails must stop the launch.
+  const agentsLogin = await resolveGithubAgentsLogin(repoRoot, dataDir, home);
   const resolved = await resolveLaunchParts({
     runId,
     dataDir,
@@ -220,16 +219,19 @@ export async function launchParts(
     home,
     store,
     cockpit: address,
-    env: checkedEnv.env,
+    env,
     ...(runner === undefined ? {} : { runner }),
     ...(projectId === undefined ? {} : { projectId }),
     ...(attachment ? { session: attachment.session } : {}),
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
-  const withLogin = checkedEnv.identity && checkedEnv.loginEnvironment
-    ? { ...resolved, agentsLogin: { identity: checkedEnv.identity, env: checkedEnv.loginEnvironment } }
-    : resolved;
+  const withLogin = agentsLogin ? {
+    ...resolved,
+    // Last, so that no part can put the host login back.
+    env: { ...resolved.env, ...agentsLogin.overlay({ ...env, ...resolved.env }, runner ?? DEFAULT_RUNNER_ID) },
+    agentsLogin: agentsLogin.identity,
+  } : resolved;
   const guidance = run?.autoMergePr && prLifecycle()?.guidance.autoMerge;
   if (!guidance) return withLogin;
   return { ...withLogin, prompts: [...withLogin.prompts, guidance] };

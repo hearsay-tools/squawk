@@ -188,6 +188,24 @@ on the host, so a hosted cockpit (`HSQ_REMOTE=1`) is read-only and never serves 
 contents until the host operator runs `hsq remote-settings enable`
 ([Remote settings administration](server-install/remote-settings.md)).
 
+### GitHub logins
+
+By default a project uses the GitHub login of the host for everything. In a project's **Settings → GitHub login** you can give its agents another one. `git` and `gh` in a session and in its workers then use that login, and it is the author of the agent's commits and of autosaves. The cockpit itself keeps the host login: Commit, Push, Draft PR, Merge and all lists.
+
+A login is a `gh` config folder with its own token. Make one on the host with this command, then add the folder in the settings:
+
+```sh
+GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=~/.config/gh-agent gh auth login --insecure-storage
+```
+
+`--insecure-storage` puts the token in the folder. Without it, `gh` uses the keyring of the system, which all folders share. Squawk saves the folder and the account name in `<config>/github-logins.json`, not the token.
+
+- **Check.** Before a launch, Squawk asks GitHub which account the token belongs to, at most once an hour for one token. When a proxy puts its own token in place of the folder's, Squawk goes around the proxy for `github.com`. When the account is another one, or the token is missing or refused, the session does not start and the error says why. Squawk never uses the host login in its place.
+- **Remotes.** `origin` must be a plain `github.com` address. Squawk refuses an address with a user name or password, an SSH host alias, an `insteadOf` rule that changes the address, and a `~/.netrc` login for `github.com`, because `git` would use that login first.
+- **Limits.** GitHub enforces the permissions of the login. The login does not lock an agent in: agents run as the same system user as Squawk and can find the host login, and they can use the cockpit.
+
+A change needs settings access to the host and applies at the next launch, Continue or worker. A task shows the login of its last launch when it was not the host login.
+
 ### Remote hosts
 
 A remote host needs no setting in `config.json` and no environment variable of its own. Add one with `hsq host add <ssh-alias>` (saved in `<config>/hosts.json`). See [Remote access](remote-access.md#remote-execution-hosts-hsq-host).

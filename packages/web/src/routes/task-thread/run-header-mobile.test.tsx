@@ -108,6 +108,14 @@ describe('pushed task screen top bar', () => {
     expect(copy.nextElementSibling?.contains(bar.getByRole('heading', { name: 'Reviewer agent presets' }))).toBe(true)
   })
 
+  it('shows the login of the agent when it is not the host login', () => {
+    renderScreen('/p/demo/tasks/r1', { ...record, agentsLogin: { login: 'acme-bot[bot]', id: 1234 } })
+    expect(topBar().querySelector('[data-slot="agents-login-pill"]')?.textContent).toBe('acme-bot[bot]')
+    cleanup()
+    renderScreen()
+    expect(document.querySelector('[data-slot="agents-login-pill"]')).toBeNull()
+  })
+
   it('shows back, the title, its compact status pill and the run actions', () => {
     renderScreen()
     const bar = topBar()

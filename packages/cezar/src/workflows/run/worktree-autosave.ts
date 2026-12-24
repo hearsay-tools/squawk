@@ -1,4 +1,5 @@
 import { productEnv } from '../../core/product-env.ts';
+import { githubAuthorEnv, selectedGithubAccount } from '../../core/github-login-runtime.ts';
 import { autosaveCleanupBlocker, autosaveCleanupIds, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
 import { autosaveCommit, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -83,6 +84,16 @@ export class WorktreeAutosave {
     return this.context.work.track('saveWorktree', this.saveWorktreeWork(runId, state, reason));
   }
 
+  /** Whose work a save holds: the account of this session's launch, or the host (undefined). When
+   *  this launch stopped on its login, the tree holds the work of the launch before it. */
+  private autosaveAuthor(runId: string, state: ActiveRun): { login: string; id: number } | undefined {
+    const launched = state.liveSession.agentsLogin;
+    if (launched !== undefined) return launched ?? undefined;
+    try {
+      return this.context.store.getRun(runId)?.agentsLogin ?? selectedGithubAccount(this.context.home, this.context.repoRoot);
+    } catch { return undefined; }
+  }
+
   private async saveWorktreeWork(runId: string, state: ActiveRun, reason: AutosaveReason): Promise<void> {
     if (state.liveSession.cwd === this.context.repoRoot || state.liveSession.sharesDirectory) return;
     for (;;) {
@@ -104,10 +115,11 @@ export class WorktreeAutosave {
     let cleanupConfirmed = false;
     let taskBranch: string | undefined;
     try { taskBranch = this.context.store.getRun(runId)?.branch; } catch { /* A closed store keeps the old rule. */ }
+    const author = this.autosaveAuthor(runId, state);
     let outcome: AutosaveOutcome | undefined;
     const task = autosaveCommit(state.liveSession.cwd, reason, {
       ...(taskBranch ? { taskBranch } : {}),
-      ...(state.liveSession.agentsLogin ? { env: state.liveSession.agentsLogin.env } : {}),
+      ...(author ? { env: githubAuthorEnv(author) } : {}),
       onOutcome: reported => { outcome = reported; },
       onWarning: note,
       onBlocked: (message, proof) => {

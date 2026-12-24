@@ -1,71 +1,53 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../features/github/built-in-forges.testkit.ts';
+import { BOT, githubLoginFixture, HOST_USER } from '../../core/github-login.testkit.ts';
 
-const state = vi.hoisted(() => ({
-  checked: vi.fn(),
-  launches: [] as Array<{ runId: string; runner: string | undefined; role: string | undefined; workspaceKind: string | undefined; env: Record<string, string> }>,
+/** A launch part that puts the host login back and adds a Git config entry of its own. */
+const part = { GH_TOKEN: 'host-token', GH_CONFIG_DIR: '/host', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'less' };
+const resolveLaunchParts = vi.hoisted(() => vi.fn());
+vi.mock('../../core/launch-registry.ts', async () => ({
+  ...await vi.importActual<typeof import('../../core/launch-registry.ts')>('../../core/launch-registry.ts'), resolveLaunchParts,
 }));
-
-vi.mock('../../core/github-login-runtime.ts', () => ({
-  resolveGithubAgentsEnv: state.checked,
+vi.mock('../../core/completion-obligation-registry.ts', async () => ({
+  ...await vi.importActual<typeof import('../../core/completion-obligation-registry.ts')>('../../core/completion-obligation-registry.ts'),
+  hasPendingCompletionObligations: () => false, completionObligationsSealed: () => true,
 }));
-vi.mock('../../core/completion-obligation-registry.ts', async () => {
-  const actual = await vi.importActual<typeof import('../../core/completion-obligation-registry.ts')>('../../core/completion-obligation-registry.ts');
-  return { ...actual, hasPendingCompletionObligations: () => false, completionObligationsSealed: () => true };
-});
-vi.mock('../../core/launch-registry.ts', async () => {
-  const actual = await vi.importActual<typeof import('../../core/launch-registry.ts')>('../../core/launch-registry.ts');
-  return {
-    ...actual,
-    resolveLaunchParts: vi.fn(async (context: { runId: string; runner?: string; run?: { delegationRole?: string; workspace?: { kind?: string }; }; env: Record<string, string> }) => {
-      state.launches.push({
-        runId: context.runId,
-        runner: context.runner,
-        role: context.run?.delegationRole,
-        workspaceKind: context.run?.workspace?.kind,
-        env: context.env,
-      });
-      return { env: { 'LOGIN_ENV': 'applied' }, prompts: [], restrictCrossSessionMessaging: false, revokeAll: () => undefined, revokeSession: () => undefined };
-    }),
-  };
-});
-
 const { launchParts } = await import('./launch-context.ts');
 
-describe('Agents login launch integration', () => {
+let f: ReturnType<typeof githubLoginFixture>;
+beforeEach(() => {
+  f = githubLoginFixture();
+  resolveLaunchParts.mockReset().mockImplementation(async () => ({ env: { ...part }, prompts: [], restrictCrossSessionMessaging: false, revokeAll() {}, revokeSession() {} }));
+});
+afterEach(() => f.dispose());
+
+const launch = (run: { id: string; delegation?: unknown } = { id: 'root' }) => launchParts(
+  { repoRoot: f.repo, dataDir: f.dataDir, home: f.home, store: { getRun: () => run, queries: { listWorkersOf: () => [] } } as never }, {}, run.id, { BASE: 'yes' }, 'codex');
+
+describe('a launch with an Agents login', () => {
   it.each([
-    ['fresh root launch', { id: 'root', delegation: undefined }, 'root', undefined],
-    ['Continue in an isolated worker', { id: 'isolated', delegation: { role: 'worker', permissions: [], parentRunId: 'root', workspace: { kind: 'owned-isolated', path: '/tmp/isolated', baselineSha: 'a'.repeat(40) } } }, 'worker', 'owned-isolated'],
-    ['Continue in a shared worker', { id: 'shared', delegation: { role: 'worker', permissions: [], parentRunId: 'root', workspace: { kind: 'shared', path: '/repo' } } }, 'worker', 'shared'],
-  ] as const)('passes the verified login through %s', async (_label, run, role, workspaceKind) => {
-    state.checked.mockResolvedValue({
-      env: { ...({ BASE: 'yes' } as Record<string, string>), LOGIN: 'agents' },
-      identity: { login: 'alice', id: 7 },
-      login: { id: 'agent', kind: 'folder', configDir: '/tmp/gh-agent', account: { login: 'alice', id: 7 } },
-      loginEnvironment: { GH_CONFIG_DIR: '/tmp/gh-agent', GH_HOST: undefined },
-    });
-    state.launches.length = 0;
-    const result = await launchParts(
-      {
-        repoRoot: '/repo', dataDir: '/data', home: {} as never,
-        store: { getRun: () => run, queries: { listWorkersOf: () => [] } } as never,
-      },
-      {},
-      run.id,
-      { BASE: 'yes' },
-      'codex',
-    );
-    expect(state.checked).toHaveBeenCalledWith('/repo', expect.anything(), { BASE: 'yes' });
-    expect(result.env).toEqual({ LOGIN_ENV: 'applied' });
-    expect(result.agentsLogin).toEqual({ identity: { login: 'alice', id: 7 }, env: { GH_CONFIG_DIR: '/tmp/gh-agent', GH_HOST: undefined } });
-    expect(state.launches).toEqual([{ runId: run.id, runner: 'codex', role: role === 'root' ? undefined : role, workspaceKind, env: { BASE: 'yes', LOGIN: 'agents' } }]);
+    ['a root task', { id: 'root' }],
+    ['an isolated worker', { id: 'isolated', delegation: { role: 'worker', permissions: [], parentRunId: 'root', workspace: { kind: 'owned-isolated', path: '/tmp/isolated', baselineSha: 'a'.repeat(40) } } }],
+    ['a shared worker', { id: 'shared', delegation: { role: 'worker', permissions: [], parentRunId: 'root', workspace: { kind: 'shared', path: '/repo' } } }],
+  ])('puts the login over every launch part of %s', async (_label, run) => {
+    f.select();
+    f.answers('proxied', BOT);
+    const launched = await launch(run);
+    expect(launched.agentsLogin).toEqual(BOT);
+    expect(f.child({ BASE: 'yes', ...launched.env })).toMatchObject({ GH_TOKEN: '', GH_CONFIG_DIR: f.configDir, GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_KEY_1: 'credential.helper' });
   });
 
-  it('keeps the host environment unchanged when no Agents login is selected', async () => {
-    state.checked.mockResolvedValue({ env: { PATH: '/bin' } });
-    const result = await launchParts(
-      { repoRoot: '/repo', dataDir: '/data', home: {} as never, store: { getRun: () => ({ id: 'root' }), queries: { listWorkersOf: () => [] } } as never },
-      {}, 'root', { PATH: '/bin' }, 'codex',
-    );
-    expect(result.agentsLogin).toBeUndefined();
+  it('stops before the launch parts when the login fails', async () => {
+    f.select();
+    f.answers('proxied', HOST_USER);
+    await expect(launch()).rejects.toThrow(/The session did not start/);
+    expect(resolveLaunchParts).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing without a login', async () => {
+    const launched = await launch();
+    expect(launched.env).toEqual(part);
+    expect(launched).not.toHaveProperty('agentsLogin');
+    expect(f.calls()).toEqual([]);
   });
 });

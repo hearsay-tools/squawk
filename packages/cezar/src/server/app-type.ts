@@ -5,11 +5,11 @@ import type { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import type { createForgeRoutes } from './forge-routes.ts';
 import type { createHomeRecoveryRoutes } from './home-recovery-routes.ts';
 import type { createLiveRoutes } from './live-routes.ts';
+import type { createGithubLoginRoutes } from './github-login-routes.ts';
 import type { createModelsRoutes } from './models-routes.ts';
 import type {
   createAgentConfigRoutes,
   createConfigRoutes,
-  createGithubLoginRoutes,
   createPlanRoutes,
   createSkillsRoutes,
   createSseRoutes,

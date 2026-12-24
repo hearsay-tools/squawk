@@ -1,35 +1,113 @@
-import { useEffect, useState } from 'react'
-import { KeyRoundIcon } from '@/components/design-icons'
-import { useProjectScope } from '@/api/project-scope-context'
+import { useId, useState } from 'react'
+import { CopyIcon, KeyRoundIcon } from '@/components/design-icons'
+import { githubLoginCommand, type GithubLoginResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+
+import { useGithubLogin, useHealth, usePutGithubLogin } from '@/api/queries'
+import { CenteredState } from '@/components/centered-state'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/components/ui/toaster'
+import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
 
-interface GithubLoginResponse { login: { id: string; account: { login: string; id: number } } | null; command: string }
+const HOST = 'host'
+/** The folder in the shown command until the user types one. */
+const EXAMPLE_FOLDER = '~/.config/gh-agent'
 
+/** Project settings → GitHub login: the login that the project's agents use (spec 2026-12-23-github-logins). */
 export function GithubLoginSection() {
-  const { apiBase } = useProjectScope()
-  const [data, setData] = useState<GithubLoginResponse | null>(null)
-  const [folder, setFolder] = useState('')
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { void fetch(`${apiBase}/github/login`).then(async response => { const body = await response.json() as GithubLoginResponse; if (response.ok) setData(body); else toast((body as unknown as { error?: string }).error ?? 'GitHub login settings could not be loaded', { tone: 'danger' }) }) }, [apiBase])
-  const save = async (value = folder.trim(), clear = false) => {
-    setBusy(true)
-    try {
-      const response = await fetch(`${apiBase}/github/login`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(clear ? { clear: true } : { configDir: value }) })
-      const body = await response.json() as GithubLoginResponse & { error?: string }
-      if (!response.ok) throw new Error(body.error ?? 'GitHub login could not be saved')
-      setData(body); setFolder(''); toast('Agents login saved')
-    } catch (error) { toast(error instanceof Error ? error.message : String(error), { tone: 'danger' }) } finally { setBusy(false) }
+  const logins = useGithubLogin()
+  if (logins.isPending) {
+    return <p data-slot="github-login-loading" className="p-4 text-[13px] text-soft-foreground md:p-6">Loading GitHub login…</p>
   }
-  return <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
-    <SettingsField title="Agents GitHub login" hint="Used by sessions, workers and autosave. Cockpit actions keep using the host login in this release." more="The login is checked before each new launch. A changed setting applies to the next launch or Continue.">
-      <div className="flex flex-col gap-3">
-        <p data-slot="github-login-current" className="text-sm text-soft-foreground">{data?.login ? `Current: ${data.login.account.login}` : 'Host login (not set)'}</p>
-        <input aria-label="GitHub login folder" value={folder} onChange={event => setFolder(event.target.value)} placeholder="~/.config/gh-agent" className="rounded-md border border-input bg-card px-3 py-2 text-sm" />
-        <p className="text-xs text-muted-foreground">Create a folder with:</p><code className="break-all rounded bg-muted p-2 text-xs">{data?.command ?? 'GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=&lt;folder&gt; gh auth login --insecure-storage'}</code>
-        <div className="flex flex-wrap gap-2"><button type="button" disabled={busy || !folder.trim()} onClick={() => void save()} className="w-fit rounded-md bg-foreground px-3 py-2 text-sm text-background disabled:opacity-50">{busy ? 'Checking…' : 'Save login'}</button><button type="button" disabled={busy || !data?.login} onClick={() => { setFolder(''); void save('', true) }} className="w-fit rounded-md border border-input px-3 py-2 text-sm disabled:opacity-50">Use host login</button></div>
-      </div>
+  if (logins.isError) {
+    return <CenteredState icon={<KeyRoundIcon />} tone="danger" title="GitHub login did not load" subtitle={logins.error.message} heading="h2" />
+  }
+  return <GithubLoginForm data={logins.data} />
+}
+
+function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
+  const admin = useHealth().data?.capabilities?.settingsAdmin === true
+  return (
+    <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
+      <AgentsLoginField data={data} admin={admin} />
+      {admin
+        ? <AddLoginField />
+        : <p className="text-[13px] text-muted-foreground">You can change this login only on the host, or with settings access to it.</p>}
+    </div>
+  )
+}
+
+function AgentsLoginField({ data, admin }: { data: GithubLoginResponse; admin: boolean }) {
+  const save = usePutGithubLogin()
+  const cue = useSavedCue()
+  const id = useId()
+  return (
+    <SettingsField
+      title="Agents login"
+      hint="Agents use this login for git and gh. A change applies at the next launch."
+      controlId={id}
+      saved={cue.saved}
+      more={
+        <div className="flex flex-col gap-2">
+          <p>GitHub enforces the permissions of this login on what an agent does with it. It also becomes the author of the agent’s commits and of autosaves.</p>
+          <p>It does not lock the agent in. Agents run as the same system user as Squawk, so they can find the host login. They can also use the cockpit, which acts with the host login.</p>
+          <p>The cockpit itself keeps the host login: Commit, Push, Draft PR, Merge, and the lists of issues and pull requests.</p>
+        </div>
+      }
+    >
+      <Select
+        value={data.agents?.id ?? HOST}
+        disabled={!admin || save.isPending}
+        onValueChange={value => save.mutate(value === HOST ? { clear: true } : { loginId: value }, { onSuccess: cue.flash })}
+      >
+        <SelectTrigger id={id} data-slot="github-login-agents" className="w-full"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={HOST}>Host login</SelectItem>
+          {data.logins.map(login => <SelectItem key={login.id} value={login.id}>{login.account.login}{login.configDir ? ` · ${login.configDir}` : ''}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
+      {save.isError ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
     </SettingsField>
-    <p className="text-xs text-muted-foreground"><KeyRoundIcon className="mr-1 inline size-3" />Squawk stores the folder and verified account name, never the token.</p>
-  </div>
+  )
+}
+
+async function copy(command: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(command)
+    toast('Command copied')
+  } catch { toast('Could not copy the command', { tone: 'danger' }) }
+}
+
+function AddLoginField() {
+  const add = usePutGithubLogin()
+  const [folder, setFolder] = useState('')
+  const id = useId()
+  const command = githubLoginCommand(folder.trim() || EXAMPLE_FOLDER)
+  return (
+    <SettingsField
+      title="Add a login"
+      hint="A login is a gh config folder with its own token. Squawk saves the folder and the account name, not the token."
+      controlId={id}
+      reportsDirty={folder.trim() !== ''}
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={event => { event.preventDefault(); add.mutate({ configDir: folder.trim() }, { onSuccess: () => setFolder('') }) }}
+      >
+        <Input id={id} data-slot="github-login-folder" value={folder} placeholder={EXAMPLE_FOLDER} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={add.isPending} onChange={event => setFolder(event.target.value)} />
+        <div className="flex flex-col gap-1">
+          <p className="text-xs text-muted-foreground">To make the folder, run this on the host:</p>
+          <div className="flex items-start gap-1 rounded-md bg-muted p-2">
+            <code data-slot="github-login-command" className="min-w-0 flex-1 text-xs break-words">{command}</code>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Copy command" onClick={() => void copy(command)}><CopyIcon /></Button>
+          </div>
+        </div>
+        {add.isError ? <p role="alert" className="text-xs break-words text-danger">{add.error.message}</p> : null}
+        <Button type="submit" className="self-start" disabled={add.isPending || !folder.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add and use for agents'}</Button>
+      </form>
+    </SettingsField>
+  )
 }

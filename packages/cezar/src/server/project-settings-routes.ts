@@ -1,9 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { githubLoginSettingsSchema } from '@open-mercato/cezar-contract/github-login-requests';
 import type { ConfigResponse } from '@open-mercato/cezar-contract';
 import { setAgentConfigSchema, setConfigSchema } from '@open-mercato/cezar-contract/config-requests';
 import { runEventsQuerySchema, runIdParamSchema } from '@open-mercato/cezar-contract/events';
@@ -20,23 +19,18 @@ import { loadConfig, type CezConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { resolveProjectSpawnGrant, resolveProjectTaskAccess } from '../core/task-grants-config.ts';
 import { onUsage } from '../core/process-usage.ts';
-import { productEnv } from '../core/product-env.ts';
 import { resolveRunnerId } from '../core/runner-registry.ts';
 import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { Home } from '../home/home.ts';
 import { productIdentity } from '../home/identity.ts';
 import { planChain, slugify } from '../planner.ts';
 import { projectConfigFile, projectPaths } from '../project-paths.ts';
-import { expandTilde } from '../paths.ts';
 import { HistoryCursorError, validateLiveCursor } from '../runs/event-history.ts';
 import { isV2WireEventType } from '../runs/ui-event-sink.ts';
 import { mergeWriteProjectUiState, readUiState } from '../ui-state.ts';
 import { loadWorkflows } from '../workflows/load.ts';
 import { normalizeWorkflowDoc, skillStackOf, skillsToSteps, stepsIssue, workflowFileSchema } from '../workflows/types.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
-import { forgeForRemote } from '../core/forge-registry.ts';
-import { githubAgentsLogin, githubLoginToken, loadGithubLogins, mergeWriteGithubLogins } from '../core/github-logins.ts';
-import { githubRemoteUrls, githubRemoteUsesSelfAuth, redactGithubRemote } from '../core/github-login-runtime.ts';
 import { reportWorktreeCommands } from '../worktree-setup.ts';
 import { writeMergedConfig } from './config-merge.ts';
 import { subscribeRunFeed } from './run-event-feed.ts';
@@ -380,51 +374,5 @@ export function createSseRoutes(options?: {
           await stream.sleep(15_000);
         }
       });
-    });
-}
-
-/** GitHub Agents login settings. Reads are safe everywhere; writes require settingsAdmin. */
-export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabilitiesFn) {
-  return new Hono<ProjectApiEnv>()
-    .get('/github/login', async c => {
-      try {
-        const selected = githubAgentsLogin(home, c.get('project').root);
-        const store = loadGithubLogins(home);
-        return c.json({
-          login: selected ? { id: selected.id, kind: selected.kind, account: selected.account } : null,
-          logins: store.logins.map(item => ({ id: item.id, kind: item.kind, account: item.account })),
-          command: 'GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage',
-        });
-      } catch (error) { return c.json({ error: error instanceof Error ? error.message : String(error) }, 409); }
-    })
-    .put('/github/login', jsonZodValidator(githubLoginSettingsSchema), async c => {
-      if (!capabilities().settingsAdmin) return c.json({ error: 'settingsAdmin is required' }, 403);
-      const root = c.get('project').root;
-      const input = c.req.valid('json');
-      if (input.clear || !input.configDir) {
-        await mergeWriteGithubLogins(home, store => { const projects = { ...store.projects }; delete projects[root]; return { ...store, projects }; });
-        return c.json({ login: null });
-      }
-      if (productEnv('DRY_RUN') === '1') return c.json({ error: 'GitHub login cannot be verified while HSQ_DRY_RUN=1.' }, 400);
-      try {
-        const remotes = githubRemoteUrls(root);
-        const selfAuthRemote = remotes.find(githubRemoteUsesSelfAuth);
-        if (selfAuthRemote) return c.json({ error: `GitHub Agents login cannot be used with a self-authenticating remote: ${redactGithubRemote(selfAuthRemote)}` }, 400);
-        const remote = remotes[0] ?? '';
-        const matched = forgeForRemote(remote);
-        if (!matched?.forge.login) return c.json({ error: 'This project has no forge login support.' }, 400);
-        const configDir = expandTilde(input.configDir);
-        if (!isAbsolute(configDir)) return c.json({ error: 'GitHub login folder must be absolute after tilde expansion.' }, 400);
-        githubLoginToken(configDir);
-        const environment = matched.forge.login.environment(configDir, root, 'host');
-        const identity = await matched.forge.login.whoAmI(environment);
-        const id = input.loginId ?? `${identity.login.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-agent`.replace(/^-+|-+$/g, '').slice(0, 64);
-        await mergeWriteGithubLogins(home, store => {
-          const logins = store.logins.filter(item => item.id !== id);
-          logins.push({ id, kind: 'folder', configDir, account: identity });
-          return { ...store, logins, projects: { ...store.projects, [root]: { ...store.projects[root], agents: { login: id } } } };
-        });
-        return c.json({ login: { id, kind: 'folder', account: identity } });
-      } catch (error) { return c.json({ error: error instanceof Error ? error.message : String(error) }, 400); }
     });
 }

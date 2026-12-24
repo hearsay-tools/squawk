@@ -37,6 +37,7 @@ import type {
   WorktreesResponse,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import type { GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   repoPullBranchesResponseSchema,
   repoPullConfirmationSchema,
@@ -263,6 +264,22 @@ export async function putConfig(
       json: patch,
     }),
     '/config',
+  )
+}
+
+/** The selected project's Agents login and the logins saved on this host. */
+export async function getGithubLogin(opts: ReadOptions = {}): Promise<GithubLoginResponse> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].github.login.$get({ param: { projectId: queryScope() } }, init(opts)),
+    '/github/login',
+  )
+}
+
+/** Check a login with GitHub and use it for the project's agents, or go back to the host login. */
+export async function putGithubLogin(body: SetGithubLoginInput): Promise<GithubLoginResponse> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].github.login.$put({ param: { projectId: queryScope() }, json: body }),
+    '/github/login',
   )
 }
 

@@ -359,8 +359,15 @@ export class SessionRuntime {
       toolGrant, profile: stepProfile, model, launchParts, ciTools, scope,
     }), onEvent, turn, sink);
     if (typeof session === 'string') return session;
-    this.context.store.updateRun(runId, { agentsLogin: launchParts.agentsLogin?.identity });
+    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
+  }
+
+  /** The login of the last launch that started a session. Later settings do not change it. */
+  private recordAgentsLogin(runId: string, agentsLogin: { login: string; id: number } | undefined): void {
+    const recorded = this.context.store.getRun(runId)?.agentsLogin;
+    if (recorded?.id === agentsLogin?.id && recorded?.login === agentsLogin?.login) return;
+    this.context.store.updateRun(runId, { agentsLogin });
   }
 
   private async prepareFreshStepLaunch(
@@ -968,7 +975,7 @@ export class SessionRuntime {
     const session = this.startContinuationSession(runId, state, runner, {
       stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, scope, brief: launch.brief,
     }, onEvent, turn, sink);
-    this.context.store.updateRun(runId, { agentsLogin: launchParts.agentsLogin?.identity });
+    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
   }
 

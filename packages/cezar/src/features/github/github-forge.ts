@@ -20,53 +20,28 @@ const NAME = '[A-Za-z0-9_.-]+';
 const PULL_PATH = new RegExp(`^/(${NAME})/(${NAME})/pull/([1-9][0-9]*)/?$`);
 const READ_TIMEOUT_MS = 15_000;
 
-function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'direct'): ForgeLoginEnvironment {
-  const entries: Array<[string, string]> = [
-    ['credential.helper', ''],
-    ['credential.helper', '!gh auth git-credential'],
-    ['credential.https://github.com.username', ''],
-    ['http.https://github.com/.extraheader', ''],
-    ['url.https://github.com/.insteadOf', 'git@github.com:'],
-    ['url.https://github.com/.insteadOf', 'ssh://git@github.com/'],
-    ['url.https://github.com/.insteadOf', 'ssh://git@github.com:22/'],
-    ['commit.gpgsign', 'false'],
-  ];
-  const env: Record<string, string | undefined> = {
-    GH_CONFIG_DIR: configDir,
-    GH_HOST: undefined,
-    GH_TOKEN: '',
-    GITHUB_TOKEN: '',
-    GIT_AUTHOR_NAME: undefined,
-    GIT_AUTHOR_EMAIL: undefined,
-    GIT_COMMITTER_NAME: undefined,
-    GIT_COMMITTER_EMAIL: undefined,
+function loginEnvironment(configDir: string, route: 'host' | 'direct', base: Readonly<NodeJS.ProcessEnv>): ForgeLoginEnvironment {
+  const hosts = [GITHUB_HOST, `.${GITHUB_HOST}`].join(',');
+  const noProxy = [base.NO_PROXY ?? base.no_proxy, hosts].filter(Boolean).join(',');
+  return {
+    env: {
+      GH_CONFIG_DIR: configDir,
+      // gh reads an empty token or host as not set.
+      GH_TOKEN: '',
+      GITHUB_TOKEN: '',
+      GH_HOST: '',
+      ...(route === 'direct' ? { NO_PROXY: noProxy, no_proxy: noProxy } : {}),
+    },
+    gitConfig: [
+      ['credential.helper', ''],
+      ['credential.helper', '!gh auth git-credential'],
+      ['credential.https://github.com.username', ''],
+      ['http.https://github.com/.extraheader', ''],
+      ['url.https://github.com/.insteadOf', 'git@github.com:'],
+      ['url.https://github.com/.insteadOf', 'ssh://git@github.com/'],
+      ['url.https://github.com/.insteadOf', 'ssh://git@github.com:22/'],
+    ],
   };
-  if (route === 'direct') {
-    const noProxy = [process.env.NO_PROXY, process.env.no_proxy, 'github.com', 'api.github.com', 'raw.githubusercontent.com']
-      .filter(Boolean).join(',');
-    env.NO_PROXY = noProxy;
-    env.no_proxy = noProxy;
-  }
-  // Preserve the host's config entries. Git applies later entries last, so the
-  // login must append its overrides instead of replacing the host configuration.
-  const hostEnv = globalThis.process.env;
-  const hostCount = Number(hostEnv.GIT_CONFIG_COUNT ?? 0);
-  if (Number.isInteger(hostCount) && hostCount > 0) {
-    env.GIT_CONFIG_COUNT = String(hostCount);
-    for (let index = 0; index < hostCount; index += 1) {
-      const key = Reflect.get(hostEnv, `GIT_CONFIG_KEY_${index}`) as string | undefined;
-      const value = Reflect.get(hostEnv, `GIT_CONFIG_VALUE_${index}`) as string | undefined;
-      if (key !== undefined) env[`GIT_CONFIG_KEY_${index}`] = key;
-      if (value !== undefined) env[`GIT_CONFIG_VALUE_${index}`] = value;
-    }
-  }
-  for (const [key, value] of entries) {
-    const index = Number(env.GIT_CONFIG_COUNT ?? 0);
-    env.GIT_CONFIG_COUNT = String(index + 1);
-    env[`GIT_CONFIG_KEY_${index}`] = key;
-    env[`GIT_CONFIG_VALUE_${index}`] = value;
-  }
-  return { env };
 }
 
 const githubLogin: ForgeLogin = {

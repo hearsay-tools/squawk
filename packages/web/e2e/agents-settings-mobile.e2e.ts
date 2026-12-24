@@ -92,35 +92,27 @@ describe('runner setup at 360 px', () => {
     }
   })
 
-  it('shows the Agents GitHub login settings and task launch identity in both themes at phone width', async () => {
-    const login = { login: { id: 'acme-agent', kind: 'folder', account: { login: 'acme-bot', id: 1234 } }, command: 'GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage' }
-    browser.routeJson('*/github/login', login)
+  it('the GitHub login settings and the login of a task fit the phone in both themes', async () => {
+    const logins = [{ id: 'acme-bot', account: { login: 'acme-bot[bot]', id: 1234 }, configDir: '/home/me/.config/gh-acme-agent-with-a-long-name' }]
+    const runs = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs`)).json() as Array<{ id: string }>
+    const run = runs[0]
+    if (!run) throw new Error('the e2e server returned no task')
+    const detail = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs/${run.id}`)).json() as Record<string, unknown>
+    browser.routeJson('*/github/login', { agents: logins[0], logins })
+    browser.routeJson(`*/runs/${run.id}`, { ...detail, agentsLogin: logins[0]!.account })
     try {
       for (const theme of ['light', 'dark'] as const) {
-        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
+        browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
         browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
-        browser.waitForFunction(`document.querySelector('[data-slot="github-login-section"]') !== null && document.querySelector('[data-slot="github-login-current"]')?.textContent?.includes('acme-bot')`)
-        fitsPhone(`github-login-${theme}`, '[data-slot="github-login-section"]')
-      }
-    } finally {
-      browser.unroute('*/github/login')
-    }
-
-    const runs = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs`)).json() as Array<Record<string, unknown>>
-    const source = runs[0]
-    if (!source?.id) throw new Error('the e2e server returned no task for identity display')
-    const task = { ...source, agentsLogin: { login: 'acme-bot', id: 1234 } }
-    browser.routeJson(`*/runs/${String(source.id)}`, task)
-    try {
-      for (const theme of ['light', 'dark'] as const) {
-        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
-        browser.goto(`${baseUrl}/p/${project}/tasks/${String(source.id)}`)
-        browser.waitForFunction(`document.querySelector('[data-slot="agents-login-pill"]')?.textContent?.includes('acme-bot')`)
+        browser.waitForFunction(`document.documentElement.classList.contains('dark') === ${theme === 'dark'} && document.querySelector('[data-slot="github-login-agents"]')?.textContent?.includes('acme-bot[bot]')`)
+        fitsPhone(`github-login-${theme}`, '[data-slot="github-login-command"]')
+        browser.goto(`${baseUrl}/p/${project}/tasks/${run.id}`)
+        browser.waitForFunction(`[...document.querySelectorAll('[data-slot="agents-login-pill"]')].some(el => el.getBoundingClientRect().width > 0 && el.textContent === 'acme-bot[bot]')`)
         fitsPhone(`task-agents-login-${theme}`, '[data-slot="agents-login-pill"]')
       }
     } finally {
-      browser.unroute(`*/runs/${String(source.id)}`)
+      browser.unroute('*/github/login')
+      browser.unroute(`*/runs/${run.id}`)
     }
   })
-
 })

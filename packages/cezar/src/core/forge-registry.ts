@@ -45,12 +45,14 @@ export interface ForgeLoginIdentity {
 export interface ForgeLoginEnvironment {
   /** Environment overrides. Undefined values remove an inherited variable. */
   readonly env: Readonly<Record<string, string | undefined>>;
-  readonly fingerprint?: string;
+  /** Git config entries in order, to add after the entries that the environment already has. */
+  readonly gitConfig: ReadonlyArray<readonly [key: string, value: string]>;
 }
 
 export interface ForgeLogin {
-  /** Build the environment for a login folder and checkout. */
-  environment(configDir: string, gitDir: string, route: 'host' | 'direct'): ForgeLoginEnvironment;
+  /** The environment that uses a login folder. `base` is the environment it goes over; the `direct`
+   *  route adds the forge's hosts to its `NO_PROXY`. */
+  environment(configDir: string, route: 'host' | 'direct', base: Readonly<NodeJS.ProcessEnv>): ForgeLoginEnvironment;
   /** Verify which GitHub account the environment authenticates as. */
   whoAmI(environment: ForgeLoginEnvironment): Promise<ForgeLoginIdentity>;
 }

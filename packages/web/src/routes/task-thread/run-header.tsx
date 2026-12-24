@@ -2,7 +2,7 @@ import { SquawkCode } from '@/components/squawk-code'
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, ExternalLinkIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
-import { ArchiveIcon, CopyIcon, PinIcon, Trash2Icon } from '@/components/design-icons'
+import { ArchiveIcon, CopyIcon, GithubIcon, PinIcon, Trash2Icon } from '@/components/design-icons'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
@@ -235,9 +235,15 @@ export function TaskBadges({ id, className }: { id: string; className?: string }
   })
 }
 
+/** The login of the last launch, when it was not the host login. */
 function AgentsLoginPill({ run, className }: { run: ApiRun; className?: string }) {
   if (!run.agentsLogin) return null
-  return <Pill data-slot="agents-login-pill" title="Agents login used at the last successful launch" className={cn('shrink-0 px-2 py-px leading-4', className)}>Agents: {run.agentsLogin.login}</Pill>
+  return (
+    <Pill data-slot="agents-login-pill" title={`The agent uses the GitHub login ${run.agentsLogin.login}`} className={cn('min-w-0 px-2 py-px leading-4', className)}>
+      <GithubIcon aria-label="GitHub login" className="size-3 shrink-0" />
+      <span className="truncate">{run.agentsLogin.login}</span>
+    </Pill>
+  )
 }
 
 function ArchivedPill({ archived, className }: { archived?: boolean | undefined; className?: string | undefined }) {
@@ -276,6 +282,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
+        <AgentsLoginPill run={run} className="text-xs" />
         <TaskBadges id={run.id} />
       </span>
     </span>
