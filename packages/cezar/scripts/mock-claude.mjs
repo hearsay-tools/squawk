@@ -703,6 +703,10 @@ function nativeScenarioTool(call) {
   };
 }
 
+/** A resumed run repeats its prompt only in `--append-system-prompt`. */
+const systemPromptAt = process.argv.indexOf('--append-system-prompt') + 1;
+const withSystemPrompt = userText => systemPromptAt ? `${userText}\n${process.argv[systemPromptAt]}` : userText;
+
 // Ordered matchers preserve scenario priority and the silent-tail fall-through.
 const earlyReplies = [
   'ack-only', 'autonomous', 'silent-tail', 'steer-tool',
@@ -710,7 +714,7 @@ const earlyReplies = [
   'subagent-after-park',
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:forked-skill'), replyWithForkedSkill],
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:subagent-background'), async userText => (await import('./mock-claude-subagents.mjs')).replyWithBackgroundSubagents(userText, { emit, afterParityPark })],
-  [userText => !userText.includes('[cez-namer]') && /mock:(approval|permission-late)\b/.test(userText), async userText => (await import('./mock-claude-permissions.mjs')).replyWithPermission(userText, { emit, lifecycle })],
+  [userText => !userText.includes('[cez-namer]') && /mock:(approval|permission-late)\b/.test(withSystemPrompt(userText)), async userText => (await import('./mock-claude-permissions.mjs')).replyWithPermission(withSystemPrompt(userText), { emit, lifecycle })],
   'multi-pr-refs', 'turn-messages', 'cezar-tool', 'ci-wait',
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:preview-serve'), replyWithPreview],
 ];
