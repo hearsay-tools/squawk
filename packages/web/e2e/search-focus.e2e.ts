@@ -56,6 +56,7 @@ for (const picker of [
           browser.waitForFunction(`document.querySelector('${settings}')?.open === false`)
           revealControl(browser, `${settings} > summary`)
           browser.click(`${settings} > summary`)
+          browser.waitForFunction(`document.querySelector('${settings}').open === true`)
         }
         browser.waitForFunction(`document.querySelector('${picker.trigger}')?.checkVisibility() === true`)
         browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)

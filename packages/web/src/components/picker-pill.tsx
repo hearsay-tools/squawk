@@ -75,8 +75,6 @@ function naturalWidth({ pill, box, full }: GroupMember): number {
 /** The row layout containing the pills: the nearest grid or flex ancestor. */
 function rowContainer(pill: HTMLElement): HTMLElement {
   for (let node = pill.parentElement; node; node = node.parentElement) {
-    // Grid/flex items blockify inline-flex; the tooltip wrapper is not the shared row.
-    if (node.dataset.slot === 'picker-pill-disabled-wrapper') continue
     const display = getComputedStyle(node).display
     if (display === 'grid' || display === 'flex') return node
   }
@@ -135,6 +133,7 @@ export function PickerPillGroup({ children, fill }: {
   const members = useRef(new Map<string, GroupMember>())
   const observer = useRef<ResizeObserver | null>(null)
   const [showPrefixes, setShowPrefixes] = useState(true)
+  const [departures, setDepartures] = useState(0)
   const fillSlot = useRef(fill)
   const evaluate = useCallback(() => setShowPrefixes(allRowsFit([...members.current.values()], fillSlot.current)), [])
   const register = useCallback((id: string, member: GroupMember) => {
@@ -149,9 +148,12 @@ export function PickerPillGroup({ children, fill }: {
       if (typeof ResizeObserver !== 'undefined') {
         for (const element of [member.box, member.full]) observer.current?.unobserve(element)
       }
-      evaluate()
+      setDepartures((count) => count + 1)
     }
   }, [evaluate])
+  // React runs a leaving pill's cleanup while the row is half replaced. A measurement there makes the
+  // browser lay out that state and move the scroll position, so the row is measured afterwards.
+  useLayoutEffect(evaluate, [departures, evaluate])
   useLayoutEffect(() => {
     if (fillSlot.current === fill) return
     fillSlot.current = fill
@@ -312,6 +314,16 @@ export function PickerPill({
     return () => window.clearTimeout(timeout)
   }, [open, searchPlaceholder])
 
+  const changeOpen = useCallback((next: boolean) => {
+    setOpen(next)
+    if (!next) setSearch('')
+    onOpenChange?.(next)
+  }, [onOpenChange])
+  // A menu whose pill becomes disabled closes for good: it must not reopen by itself later.
+  useEffect(() => {
+    if (disabled && open) changeOpen(false)
+  }, [disabled, open, changeOpen])
+
   const retainSearchFocus = (event: PointerEvent<HTMLElement>) => {
     if (searchRef.current && document.activeElement === searchRef.current) event.preventDefault()
   }
@@ -334,39 +346,26 @@ export function PickerPill({
       </span>
     )
   }
-  const trigger = (
-    <button
-      type="button"
-      data-slot={slot}
-      aria-label={fullLabel}
-      disabled={disabled}
-      title={title}
-      className={cn(chipClass, presentation)}
-    >
-      {contents}
-      {icon ? <ChevronDownIcon aria-hidden="true" className="size-[13px] shrink-0 text-muted-foreground" /> : chevron}
-    </button>
-  )
-  // Radix never opens a disabled trigger, but `disabled:pointer-events-none` would also kill
-  // the explanatory title tooltip — so the disabled pill renders bare, in a plain span wrapper
-  // that still receives hover.
-  if (disabled) {
-    return (
-      <span data-slot="picker-pill-disabled-wrapper" title={title} className="inline-flex min-w-0 max-w-full">
-        {trigger}
-      </span>
-    )
-  }
+  // One button for every state: a pill that becomes enabled while its page loads must keep its DOM
+  // node, or the browser loses its scroll anchor and moves the page under a tap. A disabled button
+  // keeps pointer events so its title still explains why it cannot be picked.
   return (
     <DropdownMenu
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) setSearch('')
-        onOpenChange?.(next)
-      }}
+      open={open && !disabled}
+      onOpenChange={changeOpen}
     >
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <button
+          type="button"
+          data-slot={slot}
+          aria-label={fullLabel}
+          title={title}
+          className={cn(chipClass, presentation, 'disabled:pointer-events-auto disabled:cursor-default disabled:hover:text-muted-foreground')}
+        >
+          {contents}
+          {icon ? <ChevronDownIcon aria-hidden="true" className="size-[13px] shrink-0 text-muted-foreground" /> : chevron}
+        </button>
+      </DropdownMenuTrigger>
       <DropdownMenuContent ref={contentRef} align="start" data-testid={`${slot}-menu`}>
         {searchPlaceholder ? (
           <div data-slot="picker-search" className="mbe-1 flex min-h-tap min-w-56 items-center gap-2 border-b border-border px-2">
