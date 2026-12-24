@@ -189,14 +189,15 @@ It writes JSON to stdout and a summary to stderr. Each thread gets one group:
 
 | Group | When |
 | --- | --- |
-| `verified-fix` | The last agent reply says "Fixed in `<commit>`", the commit is on the head and comes after the reviewed commit, and the app has no open objection |
+| `verified-fix` | The last agent reply says "Fixed in `<commit>`", the commit is on the head and comes after the reviewed commit, the reply names no unfinished part, and the app has no open objection |
 | `deferred-small` | The last agent reply leaves the finding undone, and the app rated it Minor, Trivial, P2 or P3 |
 | `invalid` | The last agent reply declines the finding, and the app withdraws it or resolves the thread |
-| `human-or-unknown` | A person, or an app that is not CodeRabbit, Cubic, Greptile or Codex, takes part |
+| `human-or-unknown` | A person opened the thread or replied, or an app that is not CodeRabbit, Cubic, Greptile or Codex opened it, replied or resolved it |
 | `insufficient-evidence` | Everything else. `reason` says what is missing |
 
 A reply counts as an agent reply only with the note `🤖 … responding on behalf of <login>`.
-Without the note it counts as a person's reply. The note is text, not proof of identity, so
+Without the note it counts as a person's reply. The one exception is the exact question that
+`resolve-codex-thread.cjs --question` prints. The note is text, not proof of identity, so
 no command that changes GitHub may trust these groups. GitHub does not say when a thread was
 resolved, so the output has no blocking time.
 

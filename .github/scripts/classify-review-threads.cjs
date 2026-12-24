@@ -17,6 +17,7 @@
 const { parseArgs } = require('node:util');
 const { listReviewThreads } = require('./review-threads.cjs');
 const { splitRepo, graphqlClient } = require('./review-apps.cjs');
+const { QUESTION } = require('./resolve-codex-thread.cjs');
 
 const BUCKETS = ['verified-fix', 'deferred-small', 'invalid', 'human-or-unknown', 'insufficient-evidence'];
 // The review apps that review-apps.cjs tracks, by their GitHub login.
@@ -70,8 +71,7 @@ function appLogin(actor) {
 // The note an agent puts above a comment that it posts with a person's account.
 const AGENT_NOTE = /^\s*>\s*\[!NOTE\]\s*\n>\s*🤖[^\n]*\bresponding on behalf of ([\w-]+)[^\n]*(?:\n|$)/;
 // resolve-codex-thread.cjs needs this question with nothing around it, so it has no note.
-const BARE_QUESTION = /^@codex,?\s+is this addressed\??$/i;
-const isBareQuestion = (comment) => BARE_QUESTION.test(comment.body.trim());
+const isBareQuestion = (comment) => comment.body.trim() === QUESTION;
 const isAgentReply = (comment) => comment.author.__typename === 'User'
   && (isBareQuestion(comment) || AGENT_NOTE.exec(comment.body)?.[1] === comment.author.login);
 
@@ -88,13 +88,24 @@ const LEAD_IN = String.raw`^(?:(?:confirmed|correct|valid|agreed)\W+(?:and\s+)?)
 const SHA = '`?[0-9a-f]{7,40}\\b`?';
 const FIX = new RegExp(`${LEAD_IN}(?:fixed|addressed|resolved) in (${SHA}(?:(?:,? and |, )${SHA})*)`, 'i');
 const DEFER = /\bnot (?:changed|fixed|addressed)\b|\bleft undone\b|\bout of scope\b|^deferr(?:ed|ing)\b|^moved to\b/i;
+// Words anywhere in a reply that take back a claim that the finding is done or wrong.
+const DONE = 'fix(?:ed)?|addressed|covered|handled|done|tested|solved|resolved';
+const UNFINISHED = new RegExp([
+  String.raw`\b(?:is|are|was|were) deferred\b|\bfollow-?up\b|\bstill (?:broken|fails?|open|missing|wrong|happens|possible)\b`,
+  String.raw`\b(?:partial(?:ly)?|incomplete) (?:${DONE})\b|\b(?:not|n['’]t|cannot) (?:be |been |yet |fully |completely |entirely )*(?:${DONE})\b`,
+  String.raw`\b(?:finding|issue|bug|part|gap|case|path)s?\b[^.\n]*\bremains?\b`,
+].join('|'), 'i');
 const DECLINE = /^no (?:further )?change (?:is )?needed\b|^(?:this )?no longer applies\b|^intentional(?:ly)?\b|^by design\b/i;
 
-/** What an agent reply says about the finding, from its first paragraph. Mixed words give no stance. */
+/** What an agent reply says about the finding. The first paragraph makes the claim; mixed words anywhere give no stance. */
 function stance(body) {
-  const lead = body.replace(AGENT_NOTE, '').trim().split(/\n\s*\n/)[0];
+  const text = body.replace(AGENT_NOTE, '').trim();
+  const [lead] = text.split(/\n\s*\n/);
   const fix = FIX.exec(lead);
-  const kinds = [fix && 'fix', DEFER.test(lead) && 'defer', DECLINE.test(lead) && 'decline'].filter(Boolean);
+  const decline = DECLINE.test(lead);
+  const words = text.replace(/`[^`]*`/g, '');
+  const mixed = (fix || decline) && (DEFER.test(words) || UNFINISHED.test(words));
+  const kinds = [fix && 'fix', decline && 'decline', (mixed || DEFER.test(lead)) && 'defer'].filter(Boolean);
   return {
     kind: kinds.length === 1 ? kinds[0] : null,
     commits: fix ? fix[1].match(/[0-9a-f]{7,40}/gi).map((name) => name.toLowerCase()) : [],
@@ -137,7 +148,9 @@ function fixEvidence(names, reviewed, history) {
   return { reason: null, commits };
 }
 
-const CONCEDES = /\bwithdraw(?:ing|n)?\b|\byou['’]re (?:right|correct)\b/i;
+const CONCEDES = /\bI(?:['’]m| am|['’]ve| have)? withdr(?:aw|awing|awn|ew)\b|\bfinding (?:is|has been) withdrawn\b|\byou['’]re (?:right|correct)\b/i;
+// Words that make a concession conditional or only partial.
+const HEDGES = /\b(?:if|unless|once|until|but|although|would|could|cannot)\b|n['’]t\b/i;
 const OBJECTS = /\b(?:finding|issue|concern|part|gap|case)s?\b[^.\n]*\bremains?\b|\b(?:still|however|unaddressed)\b|(?:\bnot|n['’]t) (?:marking|mark|withdraw(?:ing)?)\b/i;
 
 /** How the app that opened the thread answered the last agent reply. */
@@ -150,7 +163,7 @@ function appAnswer(thread, app, replyIndex, reactions) {
   // apps react within seconds, before they read it, or not at all.
   const read = app === CODERABBIT && contents.includes('ROCKET');
   const response = resolved ? 'resolved' : replied ? 'replied' : read ? 'no-objection' : contents.length > 0 ? 'receipt' : 'none';
-  return { response, agrees: !OBJECTS.test(text) && (resolved || CONCEDES.test(text)) };
+  return { response, agrees: !OBJECTS.test(text) && (resolved || (CONCEDES.test(text) && !HEDGES.test(text))) };
 }
 
 const insufficient = (reason) => ({ bucket: 'insufficient-evidence', reason });
@@ -179,6 +192,9 @@ function unjudged(thread) {
   if (comments.length === 0 || comments.some((item) => !item.author?.login)) return insufficient('a comment has no author');
   const app = appLogin(comments[0].author);
   if (!APPS.has(app)) return { bucket: 'human-or-unknown', reason: 'a person or an unknown app opened the thread' };
+  if (thread.isResolved && !thread.resolvedBy?.login) return insufficient('GitHub does not say who resolved the thread');
+  const resolver = appLogin(thread.resolvedBy);
+  if (resolver && !APPS.has(resolver)) return { bucket: 'human-or-unknown', reason: 'an unknown app resolved the thread' };
   const others = comments.slice(1).filter((item) => appLogin(item.author) !== app && !isAgentReply(item));
   return others.length > 0 ? { bucket: 'human-or-unknown', reason: 'a person, another app or a reply without the agent note is in the thread' } : null;
 }
@@ -221,6 +237,7 @@ function describeThread(thread, context) {
   };
 }
 
+const headMoved = (from, to) => new Error(`the head moved from ${from} to ${to} during the read: run it again`);
 async function readHead(github, variables) {
   const head = (await github.graphql(HEAD_QUERY, variables))?.repository?.pullRequest?.headRefOid;
   if (typeof head !== 'string') throw new Error('Malformed pull request response');
@@ -229,15 +246,17 @@ async function readHead(github, variables) {
 /** The head and the parents of each commit. `complete` is false when a commit may be missing. */
 async function readHistory(github, variables) {
   const parents = new Map();
-  let cursor = null;
+  let cursor = null, head = null;
   for (;;) {
     const pull = (await github.graphql(COMMITS_QUERY, { ...variables, cursor }))?.repository?.pullRequest;
     const page = pull?.commits;
     if (typeof pull?.headRefOid !== 'string' || !Array.isArray(page?.nodes)) throw new Error('Malformed pull request commits');
+    head ??= pull.headRefOid;
+    if (pull.headRefOid !== head) throw headMoved(head, pull.headRefOid);
     const before = parents.size;
     for (const { commit } of page.nodes) parents.set(commit.oid, commit.parents.nodes.map((parent) => parent.oid));
     if (!page.pageInfo.hasNextPage || parents.size === before) {
-      return { head: pull.headRefOid, parents, complete: parents.size === page.totalCount && parents.has(pull.headRefOid) };
+      return { head, parents, complete: parents.size === page.totalCount && parents.has(head) };
     }
     cursor = page.pageInfo.endCursor;
   }
@@ -259,7 +278,7 @@ async function classifyPullRequest({ github, owner, repo, pullNumber, now = Date
   const replies = threads.map((thread) => thread.comments.nodes[lastReply(thread)]?.id).filter(Boolean);
   const reactions = await readReactions(github, replies);
   const after = await readHead(github, variables);
-  if (after !== history.head) throw new Error(`the head moved from ${history.head} to ${after} during the read: run it again`);
+  if (after !== history.head) throw headMoved(history.head, after);
   const classified = threads.map((thread) => describeThread(thread, { history, reactions }));
   const counts = Object.fromEntries(BUCKETS.map((name) => [name, classified.filter((item) => item.bucket === name).length]));
   return { repository: `${owner}/${repo}`, pullRequest: pullNumber, head: history.head, readAt: new Date(now).toISOString(), counts, threads: classified };

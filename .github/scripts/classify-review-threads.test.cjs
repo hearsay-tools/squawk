@@ -126,7 +126,11 @@ test('invalid: the agent says no change is needed and the app agrees', async () 
   assert.equal(await declined(null, { resolvedBy: OWNER }), 'insufficient-evidence');
   assert.equal(await declined("You're right about the first case, but the finding remains."), 'insufficient-evidence');
   assert.equal(await declined("You're right. The script remains as a shim. I’m withdrawing the finding."), 'invalid');
-  assert.equal(await declined('I will not withdraw this finding.'), 'insufficient-evidence');
+  for (const refusal of ['I will not withdraw this finding.', 'I cannot withdraw this finding because the bug is reproducible.',
+    'I can’t withdraw this.', 'I will withdraw this once a test covers it.', 'If a test covers it, I withdraw the finding.',
+    'You asked me to withdraw this. The bug is reproducible.', "You're right about the default, but the bug is reproducible."]) {
+    assert.equal(await declined(refusal), 'insufficient-evidence', refusal);
+  }
   const folded = (text) => `<details>\nAnalysis <details>inner</details> of what remains\n</details>\n\n${text}\n\n<details>It still holds.</details>`;
   assert.equal(await declined(folded('I withdraw this finding.')), 'invalid');
   assert.equal(await declined(folded('Noted.')), 'insufficient-evidence');
@@ -155,12 +159,28 @@ test('a missing author or a cut comment page is insufficient, also under a fix t
   assert.equal(await bucket([comment(RABBIT, MINOR)]), 'insufficient-evidence');
 });
 
+test('an unknown app or nobody named as the resolver never leaves a trusted group', async () => {
+  const copilot = { __typename: 'User', login: 'copilot-pull-request-reviewer[bot]' };
+  const replies = { fix: FIXED, defer: note('Left undone here.'), decline: note('No change needed.') };
+  for (const [kind, body] of Object.entries(replies)) {
+    const comments = () => [comment(RABBIT, MINOR), comment(OWNER, body, ROCKET), comment(RABBIT, 'I withdraw this finding.')].slice(0, kind === 'decline' ? 3 : 2);
+    assert.equal(await bucket(comments(), { resolvedBy: copilot }), 'human-or-unknown', kind);
+    const unnamed = thread(comments());
+    unnamed.isResolved = true;
+    assert.equal((await classify({ threads: [unnamed] })).threads[0].bucket, 'insufficient-evidence', kind);
+    assert.notEqual(await bucket(comments(), { resolvedBy: OWNER }), 'insufficient-evidence', kind);
+  }
+});
+
 test('the last agent reply decides, and the bare Codex question is not a reply', async () => {
   const undone = () => comment(OWNER, note('Left undone in this pull request.'));
   assert.equal(await bucket([comment(RABBIT, MINOR), undone(), comment(OWNER, FIXED, ROCKET)]), 'verified-fix');
   assert.equal(await bucket([comment(RABBIT, MINOR), comment(OWNER, FIXED, ROCKET), undone()]), 'deferred-small');
   const codex = { __typename: 'Bot', login: 'chatgpt-codex-connector' };
   assert.equal(await bucket([comment(codex, MINOR), comment(OWNER, FIXED), comment(OWNER, '@codex, is this addressed?')]), 'verified-fix');
+  for (const variant of ['@codex is this addressed', '@codex, is this addressed? I doubt it.']) {
+    assert.equal(await bucket([comment(codex, MINOR), comment(OWNER, FIXED), comment(OWNER, variant)]), 'human-or-unknown', variant);
+  }
 });
 
 test('the words of a reply give one stance, or none when they are mixed', () => {
@@ -172,12 +192,31 @@ test('the words of a reply give one stance, or none when they are mixed', () => 
     [`Fixed in ${FIX}. The Windows case is left undone.`, null], ['Intentionally kept, and documented as out of scope.', null],
     ['No change here. The mismatch is real.', null], ['Thanks!', null], ['', null],
     ['This was fixed in an older release.', null],
+    [`Fixed in ${FIX}. The error path is still broken.`, null], [`Fixed in ${FIX}.\n\nLeft undone: the Windows case.`, null],
+    [`Fixed in ${FIX}. This is only a partial fix.`, null], [`Fixed in ${FIX}.\n\nThe second case is deferred to a follow-up.`, null],
+    [`Fixed in ${FIX}. The retry case is not covered yet.`, null], ['No change needed.\n\nThe Windows case is left undone.', null],
+    [`Fixed in ${FIX}. \`partial\` is now a valid value.`, 'fix'],
   ]) assert.equal(stance(note(text)).kind, kind, text);
   assert.deepEqual(stance(note(`Fixed in \`${FIX.slice(0, 7)}\` and ${HEAD}: the test fails on ${BEFORE}.`)).commits, [FIX.slice(0, 7), HEAD]);
 });
 
 test('a head that moves during the read is an error, and no groups come out', async () => {
   await assert.rejects(classify({ threads: [], heads: [HEAD, FIX] }), /the head moved/);
+});
+
+test('a head that moves between two commit pages is an error, also when the last head read agrees', async () => {
+  const github = fakeGithub({ threads: [], heads: [FIX, HEAD] });
+  const paged = { graphql: async (query, variables) => {
+    const data = await github.graphql(query, variables);
+    const commits = data.repository?.pullRequest?.commits;
+    if (commits) {
+      const first = variables.cursor === null;
+      commits.nodes = first ? commits.nodes.slice(0, 2) : commits.nodes.slice(2);
+      commits.pageInfo = { hasNextPage: first, endCursor: first ? 'p2' : null };
+    }
+    return data;
+  } };
+  await assert.rejects(classifyPullRequest({ github: paged, owner: 'o', repo: 'r', pullNumber: 7 }), /the head moved/);
 });
 
 test('a thread page that GitHub cut is an error', async () => {
