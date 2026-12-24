@@ -407,7 +407,7 @@ export function fixtureUpdateRun(id: string, patch: NonNullable<Parameters<typeo
   const run = store.getRun(id);
   const generation = run?.delegation?.role === 'worker' && patch.status && terminal.includes(patch.status)
     ? store.taskExecutions.commitTaskExecutionStart(id, { subject: 'worker' }) : undefined;
-  const { status, ...extras } = patch;
+  const { status, executionPolicy: _executionPolicy, ...extras } = patch;
   if (status === undefined) store.updateRun(id, extras);
   else setRunStatus(store, id, status, extras);
   if (generation) expect(store.taskExecutions.commitTaskExecutionComplete(id, generation)).toBe(true);

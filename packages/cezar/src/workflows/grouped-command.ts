@@ -1,6 +1,6 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { spawn } from 'node:child_process';
-import type { SpawnScope } from '../core/spawn-scope.ts';
+import { scopedCommand, type ScopedCommand, type SpawnPurpose, type SpawnScope } from '../core/spawn-scope.ts';
 
 /** Stop on a workflow check: SIGTERM first, SIGKILL to its process group after this grace. */
 export const CHECK_KILL_GRACE_MS = 3_000;
@@ -21,6 +21,8 @@ export interface GroupedCommandOptions {
   cap: number;
   /** A worker's scope: the command starts inside it (ADR 0032). */
   scope?: SpawnScope | undefined;
+  /** What the task's execution policy is told the command is for. Default: `workflow-check`. */
+  purpose?: SpawnPurpose | undefined;
 }
 
 export interface GroupedCommandResult {
@@ -38,15 +40,15 @@ export interface GroupedCommandResult {
  * confirmed gone or the confirmation bound passes, which the output then says.
  */
 export function runGroupedCommand(opts: GroupedCommandOptions): Promise<GroupedCommandResult> {
-  const { command, cwd, env, setInterrupt, timeoutMs, keep, cap, scope } = opts;
+  const { command, cwd, env, setInterrupt, timeoutMs, keep, cap, scope, purpose = 'workflow-check' } = opts;
   const refusal = fallbackProjectWriteError(cwd);
   if (refusal) return Promise.resolve({ exitCode: null, output: '', timedOut: false, spawnError: refusal });
-  let argv: [string, string[]];
-  try { argv = scope ? scope.command('bash', ['-lc', command]) : ['bash', ['-lc', command]]; }
+  let launch: ScopedCommand;
+  try { launch = scopedCommand(scope, 'bash', ['-lc', command], { cwd, env, purpose }); }
   catch (error) { const message = (error as Error).message; return Promise.resolve({ exitCode: null, output: `failed to start: ${message}`, timedOut: false, spawnError: message }); }
   return new Promise((resolve) => {
     const grouped = process.platform !== 'win32';
-    const child = spawn(argv[0], argv[1], { cwd, env, detached: grouped });
+    const child = spawn(launch.file, launch.argv, { cwd, env: launch.env, detached: grouped });
     const pid = child.pid;
     if (pid !== undefined) {
       try { scope?.started(pid); } catch (error) {

@@ -66,7 +66,7 @@ export function createStoreOwnedRun<TInput extends { worktree?: false | undefine
   const refusal = spawnCapacityRefusal(parent, supervisor, (id) => state.peek(id));
   if (refusal) throw new Error(refusal);
   assertWorkerResourceFree(state, metadata.workspace);
-  return publishOwnedRun(state, parentId, parent, authority, identity, metadata, input, executionIdentity);
+  return publishOwnedRun(state, parentId, parent, authority, identity, metadata, input, executionIdentity, supervisor.executionPolicy);
 }
 
 /** The task that starts the worker: the family's root, or a worker of this family that still runs,
@@ -173,6 +173,7 @@ function publishOwnedRun<TInput extends { worktree?: false | undefined }>(
   metadata: WorkerDelegation,
   input: TInput,
   executionIdentity: unknown,
+  executionPolicy: RunRecord['executionPolicy'],
 ): RunRecord {
   const workspace = metadata.workspace;
   const delegation = delegationStateSchema.parse({
@@ -185,6 +186,8 @@ function publishOwnedRun<TInput extends { worktree?: false | undefined }>(
     delegation: metadata,
     supervisorRunId: metadata.supervisorRunId ?? parentId,
     workspace: taskWorkspaceFromWorker(workspace),
+    // The supervisor's policy, whatever the input names (ADR 0090).
+    executionPolicy: structuredClone(executionPolicy),
   };
   // This transaction precedes materialization. Every launch must rotate this
   // generation to starting before touching the workspace or a session.

@@ -13,6 +13,8 @@ import { CLAUDE_ENV } from './env.ts';
 import { CLAUDE_MOCK } from './mock.ts';
 import { CLAUDE_DISPLAY } from './display.ts';
 
+const claudeHome = (env: NodeJS.ProcessEnv, home: string): string => env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude');
+
 /** The Claude runner. */
 export const claudeRunner = defineRunner({
   id: 'claude',
@@ -33,7 +35,11 @@ export const claudeRunner = defineRunner({
   accounts: {
     ...CLAUDE_ACCOUNTS,
     // `$CLAUDE_CONFIG_DIR` relocates Claude Code's home; a blank value is ignored.
-    homeDir: (env, home) => env.CLAUDE_CONFIG_DIR?.trim() || join(home, '.claude'),
+    homeDir: claudeHome,
+    // The state file sits beside the default home, and inside a relocated one.
+    sandboxPaths: (env, home) => ({
+      readOnly: [], readWrite: [claudeHome(env, home), ...(env.CLAUDE_CONFIG_DIR?.trim() ? [] : [join(home, '.claude.json')])],
+    }),
   },
   env: CLAUDE_ENV,
   mock: CLAUDE_MOCK,

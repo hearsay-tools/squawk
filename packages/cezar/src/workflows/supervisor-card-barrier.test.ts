@@ -368,6 +368,26 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     release();
   });
 
+  it('gives a task launched from a start_task card the execution policy of the task that proposed it', async () => {
+    const { run, release } = await heldParent();
+    const executionPolicy = { provider: 'box', config: { network: 'off' } };
+    const created = await manager.handleCardAction(
+      run.id,
+      { action: 'set', kind: 'start_task', title: 'Boxed work', payload: { task: 'Boxed work', worktree: false } },
+      toolGenerationOf(run.id),
+    );
+    if (!created.ok) throw new Error(created.message);
+    const read = store.getRun.bind(store);
+    const getRun = vi.spyOn(store, 'getRun').mockImplementation((id) => {
+      const record = read(id);
+      return record && id === run.id ? { ...record, executionPolicy } : record;
+    });
+    const submitted = await submitAsShown(manager, store, run.id, created.card.id, { task: 'Boxed work', worktree: false }, OPERATOR_ACTOR);
+    getRun.mockRestore();
+    expect(store.getRun(String(submitted.card.outcomeData?.taskId))?.executionPolicy).toEqual(executionPolicy);
+    release();
+  });
+
   it('retains submitToken on failed start_task reconciliation and aborts blocking launch raced with Stop', async () => {
     const { run } = await heldParent();
     const lookupFail = await manager.handleCardAction(

@@ -18,6 +18,7 @@ import {
   agentHomePaths,
   claudeStateFilePath,
   instanceSlug,
+  runnerSandboxPaths,
   serverLockPath,
   serverStatePath,
 } from './paths.ts';
@@ -35,6 +36,35 @@ describe('paths', () => {
     env.HSQ_HOME = '/tmp/cez-home-test';
     expect(serverStatePath(DEFAULT_SERVER_INSTANCE, testHome())).toBe('/tmp/cez-home-test/server.json');
     expect(serverLockPath(DEFAULT_SERVER_INSTANCE, testHome())).toBe('/tmp/cez-home-test/server.install.lock');
+  });
+});
+
+describe('runnerSandboxPaths', () => {
+  const skills = '/home/u/.agents/skills';
+  it.each<[string, Record<string, string>, { readOnly: string[]; readWrite: string[] }]>([
+    ['claude', {}, { readOnly: [], readWrite: ['/home/u/.claude', '/home/u/.claude.json'] }],
+    ['claude', { CLAUDE_CONFIG_DIR: '/o/claude' }, { readOnly: [], readWrite: ['/o/claude'] }],
+    ['codex', {}, { readOnly: [skills], readWrite: ['/home/u/.codex'] }],
+    ['codex', { CODEX_HOME: '/o/codex' }, { readOnly: [skills], readWrite: ['/o/codex'] }],
+    ['opencode', {}, { readOnly: [skills], readWrite: ['/home/u/.config/opencode', '/home/u/.local/share/opencode', '/home/u/.cache/opencode', '/home/u/.local/state/opencode'] }],
+    ['opencode', { XDG_CONFIG_HOME: '/x/c', XDG_DATA_HOME: '/x/d', XDG_CACHE_HOME: '/x/k', XDG_STATE_HOME: '/x/s' },
+      { readOnly: [skills], readWrite: ['/x/c/opencode', '/x/d/opencode', '/x/k/opencode', '/x/s/opencode'] }],
+    ['pi', { PI_CODING_AGENT_DIR: '/o/pi' }, { readOnly: [skills], readWrite: ['/o/pi'] }],
+    ['omp', { OMP_PROFILE: 'work' }, { readOnly: [skills, '/home/u/.claude/plugins'], readWrite: [
+      '/home/u/.omp/profiles/work/agent', '/home/u/.omp/cache', '/home/u/.omp/logs', '/home/u/.omp/natives', '/home/u/.omp/puppeteer', '/home/u/.omp/run',
+    ] }],
+  ])('%s under %j', (runner, overrides, expected) => {
+    expect(runnerSandboxPaths(runner, { HOME: '/home/u', ...overrides })).toEqual(expected);
+  });
+
+  it('gives write access to the agent home of a runner that declares no paths', async () => {
+    vi.resetModules();
+    const { registerRunner: register, sealRunners } = await import('./core/runner-registry.ts');
+    register(fixtureRunner);
+    sealRunners();
+    const paths = await import('./paths.ts');
+    const fixtureEnv = { HOME: '/home/u' };
+    expect(paths.runnerSandboxPaths('fixture', fixtureEnv)).toEqual({ readOnly: [], readWrite: [paths.agentHomeDir('fixture', fixtureEnv)] });
   });
 });
 

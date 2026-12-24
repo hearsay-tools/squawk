@@ -106,6 +106,7 @@ async function sealRuntime({ pluginsDir, managedHome, bundledRunnersDir, bundled
   const { sealServerHooks } = await import('./core/server-hook-registry.ts');
   const { sealCapabilities } = await import('./core/capability-registry.ts');
   const { sealForges } = await import('./core/forge-registry.ts');
+  const { sealExecutionProviders } = await import('./core/execution-policy-registry.ts');
   const { sealCompletionObligations } = await import('./core/completion-obligation-registry.ts');
   const { sealTaskSpawnGates } = await import('./core/task-spawn-registry.ts');
   const { sealActivityRequestReaders } = await import('./core/activity-requests-registry.ts');
@@ -142,6 +143,7 @@ async function sealRuntime({ pluginsDir, managedHome, bundledRunnersDir, bundled
   sealBuiltInWaitKinds();
   sealCardKinds();
   sealRunLifecycleListeners();
+  sealExecutionProviders();
   sealCompletionObligations();
   sealTaskSpawnGates();
   sealActivityRequestReaders();

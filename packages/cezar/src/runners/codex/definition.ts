@@ -13,6 +13,8 @@ import { CODEX_ENV } from './env.ts';
 import { CODEX_MOCK } from './mock.ts';
 import { CODEX_DISPLAY } from './display.ts';
 
+const codexHome = (env: NodeJS.ProcessEnv, home: string): string => env.CODEX_HOME?.trim() || join(home, '.codex');
+
 /** The Codex runner. */
 export const codexRunner = defineRunner({
   id: 'codex',
@@ -33,7 +35,8 @@ export const codexRunner = defineRunner({
   accounts: {
     ...CODEX_ACCOUNTS,
     // `$CODEX_HOME` relocates Codex's home; a blank value is ignored.
-    homeDir: (env, home) => env.CODEX_HOME?.trim() || join(home, '.codex'),
+    homeDir: codexHome,
+    sandboxPaths: (env, home) => ({ readOnly: [join(home, '.agents', 'skills')], readWrite: [codexHome(env, home)] }),
   },
   env: CODEX_ENV,
   mock: CODEX_MOCK,

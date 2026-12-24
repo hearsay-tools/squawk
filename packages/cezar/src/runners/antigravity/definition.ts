@@ -1,5 +1,5 @@
-import { join } from 'node:path';
 import { defineRunner, productEnv } from '@hearsay-tools/squawk/plugin';
+import { antigravityHome, antigravitySandboxPaths } from './account-home.ts';
 import { antigravityStatusExecutable } from './executable.ts';
 import { ANTIGRAVITY_FACTS } from './facts.ts';
 import { ANTIGRAVITY_SPEC_SUPPORT } from './spec-support.ts';
@@ -17,7 +17,7 @@ export const antigravityRunner = defineRunner({
   id: 'antigravity', facts: ANTIGRAVITY_FACTS, specSupport: ANTIGRAVITY_SPEC_SUPPORT,
   detection: ANTIGRAVITY_DETECTION, cli: ANTIGRAVITY_CLI,
   models: { ...ANTIGRAVITY_MODELS, loadSettings: async () => (await import('./model-settings.ts')).antigravityModelSettings },
-  accounts: { ...ANTIGRAVITY_ACCOUNTS, homeDir: (env, home) => env.GEMINI_HOME?.trim() || join(home, '.gemini') },
+  accounts: { ...ANTIGRAVITY_ACCOUNTS, homeDir: antigravityHome, sandboxPaths: antigravitySandboxPaths },
   env: ANTIGRAVITY_ENV, mock: ANTIGRAVITY_MOCK, display: ANTIGRAVITY_DISPLAY,
   login: { ...ANTIGRAVITY_LOGIN, executable: () => productEnv('ANTIGRAVITY_BIN') || antigravityStatusExecutable() },
   configFiles: ANTIGRAVITY_CONFIG_FILES, extraTools: ANTIGRAVITY_EXTRA_TOOLS,

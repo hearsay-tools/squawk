@@ -12,7 +12,7 @@ export { z } from 'zod';
 export { defineRunner } from '../core/runner-definition.ts';
 export type {
   RunnerAccountsData, RunnerBrowserSignIn, RunnerCli, RunnerConfigFiles, RunnerDetection, RunnerDisplay, RunnerEnv,
-  RunnerLoginData, RunnerLoginStatus, RunnerMock, RunnerModelData,
+  RunnerLoginData, RunnerLoginStatus, RunnerMock, RunnerModelData, RunnerSandboxPaths,
 } from '../core/runner-definition.ts';
 export type { RunnerFacts } from '../core/runner-facts.ts';
 export type {
@@ -26,10 +26,10 @@ export type { RunnerAgentConfig } from '@open-mercato/cezar-contract/runners';
 // Environment and paths needed by definitions and metadata.
 export { MULTI_PROVIDER_PREFIXES } from '../core/agent-env.ts';
 export { productEnv } from '../core/product-env.ts';
-export { agentHomeDir, agentUserHome } from '../paths.ts';
+export { agentHomeDir, agentUserHome, runnerSandboxPaths } from '../paths.ts';
 export type { LeaderState } from '../core/session-process.ts';
 export type { RunnerTimings } from '../core/runner-runtime.ts';
-export type { SpawnScope } from '../core/spawn-scope.ts';
+export type { SpawnPurpose, SpawnScope, SpawnWrapContext, WrappedCommand } from '../core/spawn-scope.ts';
 
 // Cockpit events, hooks, skills, models, config files, and managed-CLI types.
 export type {

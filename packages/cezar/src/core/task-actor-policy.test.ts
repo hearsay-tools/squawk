@@ -80,6 +80,7 @@ interface SessionHarness {
 
 async function createSessionHarness(options: {
   conversationsAvailable?: boolean;
+  executionPolicy?: RunRecord['executionPolicy'];
   modelCatalog?: Pick<import('./runner-model-catalog.ts').RunnerModelCatalog, 'get'>;
   providerStatus?: import('../server/server-types.ts').ProviderStatusBundle['providerStatus'];
 } = {}): Promise<SessionHarness> {
@@ -104,6 +105,7 @@ async function createSessionHarness(options: {
     runner: 'claude',
     model: 'opus',
     effort: 'high',
+    executionPolicy: options.executionPolicy,
     steps: [],
   });
   setRunStatus(store, parent.id, RUN_STATUS.running, {
@@ -251,6 +253,24 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     }));
     expect(badHost.status).toBe(403);
     expect(await badHost.json()).toMatchObject({ code: 'denied_scope' });
+  });
+
+  it('gives a worker the execution policy of its supervisor, and refuses a task actor that names one', async () => {
+    const policy = { provider: 'any-provider', config: { network: 'off' } };
+    const bound = await createSessionHarness({ executionPolicy: policy });
+    extraClosers.push(bound.close);
+    const child = await bound.spawnChild();
+    expect(child.executionPolicy).toEqual(policy);
+    expect(bound.store.getRun(child.id)?.executionPolicy).toEqual(policy);
+    for (const executionPolicy of [policy, { provider: 'other' }]) {
+      const res = await bound.request('POST', '/api/v1/runs', {
+        body: { workflow: 'quick-task', task: 'child work', clientRequestId: randomUUID(), baseline: 'HEAD', executionPolicy },
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Task actors cannot set the execution policy' });
+    }
+    expect(bound.store.queries.listRuns()).toHaveLength(2);
+    expect(await harness.spawnChild()).not.toHaveProperty('executionPolicy');
   });
 
   it('denies every non-allowlisted /runs* and /run-summaries* route with uniform 403 denied_scope', async () => {

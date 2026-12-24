@@ -22,6 +22,7 @@ import type { WorkerExecution } from './worker-execution.ts';
 import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
+import type { ExecutionLaunch } from '../core/execution-policy-registry.ts';
 import type { SpawnScope } from '../core/spawn-scope.ts';
 import type { ScopeBackend, ScopeGuarantee, ScopeRecord } from '../task-scope/scope.ts';
 import type { ScopeStop } from '../task-scope/task-scopes.ts';
@@ -184,8 +185,18 @@ export interface TaskScopeControl {
   stopped(workerId: string): boolean;
   kill(workerId: string): void;
   releaseKeeperIfIdle(workerId: string, timeoutMs?: number): Promise<void>;
-  spawnScope(taskId: string): SpawnScope;
+  /** `teardown`: the scope still starts processes once the removal of the workspace has begun. */
+  spawnScope(taskId: string, opts?: { teardown?: boolean }): SpawnScope;
   stop(taskId: string, timeoutMs: number): Promise<ScopeStop>;
+}
+
+export interface TaskSpawnScopeOptions {
+  /** false: a long-lived service, which stays out of `.processes.json`. */
+  recordExecutionProcess?: boolean;
+  /** The scope is for the `worktreeTeardown` commands, which run after the removal has begun. */
+  teardown?: boolean;
+  /** The agent launch whose facts the task's execution provider reads. */
+  launch?: ExecutionLaunch;
 }
 
 /** A task's execution, identity, scope and process records (`runs/task-executions.ts`, `store.taskExecutions`). */
@@ -210,7 +221,7 @@ export interface TaskExecutions {
   workerIdentityState(id: string): 'present' | 'absent' | 'unknown';
   readTaskScope(id: string): ScopeRecord | 'absent' | 'unknown';
   writeTaskScope(id: string, record: ScopeRecord): void;
-  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
+  spawnScope(id: string, opts?: TaskSpawnScopeOptions): AgentRunSpec['scope'];
   taskResourcesSafe(id: string, generation: string, resourceId?: string): boolean;
   taskResourceHolders(id: string, generation: string, resourceId?: string, opts?: { admittingQueued?: boolean }): 'safe' | number[];
   retainTaskScratchCleanup(id: string): void;
