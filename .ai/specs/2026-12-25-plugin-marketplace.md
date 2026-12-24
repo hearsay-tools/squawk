@@ -30,7 +30,8 @@ An operator finds a plugin, sees who made it, reviews it and installs it in the 
   `squawk-plugin`. A local cockpit, or a hosted one with `settingsAdmin`, installs, updates and removes a
   plugin. Another hosted cockpit shows the same list and the exact CLI command.
 - **Proof:** an e2e test installs, updates and removes a plugin from a fixture registry in a real browser, and a live
-  run installs `@hearsay-tools/squawk-plugin-webhooks`. The [structural checks](#structural-checks) pass on main.
+  run installs `@hearsay-tools/squawk-plugin-webhooks`. Each command under [structural checks](#structural-checks) exits 0
+  on main.
 - **Failure:** a package whose files changed after the review is refused with `digest-mismatch`, and
   `plugins.json` stays as it was. A change request without `settingsAdmin` gets HTTP 409.
 
@@ -203,6 +204,9 @@ CREATE TABLE entries (
 ) STRICT;
 ```
 
+A search answer has no `ETag`, so only its age decides when Squawk reads it again. The `etag` column serves the
+`package.json` of a GitHub repository: after its 24 hours, the read sends `If-None-Match`, and a 304 renews the entry.
+
 A search without a query is fresh for 15 minutes, one with a query for 5 minutes. An older answer is sent at once and refreshed in the
 background. Without an answer, the request waits up to 10 seconds and sends what it has. `refresh=1` reads again,
 but not during a pause. The cache keeps at most 500 entries and 8 MiB, oldest access out first. A damaged file or an unknown schema version is
@@ -315,7 +319,21 @@ running operation is announced in a live region.
 
 ## Structural checks
 
-Each criterion that says "zero", "never" or "every" has a check. The first two test files land in Phase 1.
+Each criterion that says "zero", "never" or "every" has a check. None of the new files exists yet: S2 creates the
+first two and extends the gateway test, and S4 creates the third. Paths are under `packages/cezar/src/`.
+
+Run each check on main at every phase exit, and save the command, the SHA and the output with the phase evidence. Exit
+code 0 means a current pass:
+
+```sh
+squeal status --wait 60000 packages/cezar/src/plugin-marketplace/no-boot-network.test.ts
+squeal status --wait 60000 packages/cezar/src/plugin-marketplace/boundaries.test.ts
+squeal status --wait 60000 packages/cezar/src/server/plugin-marketplace-routes.test.ts   # from Phase 2
+squeal status --wait 60000 packages/cezar/src/features/hosts/gateway.test.ts
+```
+
+CI runs the same files in `npm test`. No check has a known gap now. A gap found later goes into the last column, with the slice
+that closes it.
 
 | Criterion | Check | Known gaps |
 | --- | --- | --- |
