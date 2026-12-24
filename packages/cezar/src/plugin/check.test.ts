@@ -1,10 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as esbuild from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bundleInputProblem, checkPackedPlugin, quotedSquawkEntries, readImports, shippedImportProblem, squawkImportProblem, type CheckOptions } from './check.ts';
 import { runPluginsCommand } from './cli.ts';
-import { cleanPluginProjects, pluginProject, PLUGIN_SOURCES, SCREEN_SOURCES } from './plugin-project.testkit.ts';
+import { cleanPluginProjects, pluginProject, PLUGIN_SOURCES, SCREEN_SOURCES, tempFolder } from './plugin-project.testkit.ts';
 import { readPluginProject } from './plugin-project.ts';
 
 afterEach(cleanPluginProjects);
@@ -186,6 +186,11 @@ describe('hsq plugins check: the package', () => {
     })).toEqual(['src/screen/part.ts:2: Could not resolve "zod" (bundle-source)']);
   });
 
+  it('names the screen folder when it has no entry, or two of the same', async () => {
+    expect(await problems({ source: { 'src/screen/other.tsx': '' } })).toEqual([expect.stringMatching(/^src\/screen: .* requires an index or components entry \(package-files\)$/)]);
+    expect(await problems({ source: { 'src/screen/index.tsx': '', 'src/screen/index.ts': '' } })).toEqual([expect.stringMatching(/^src\/screen: .* has two index entries \(package-files\)$/)]);
+  });
+
   it('names a source, a test and a shipped file that has a syntax error', async () => {
     const broken = 'const a = ;\n';
     expect(await problems({ source: { 'src/index.ts': broken, 'test/index.test.ts': broken }, packed: { 'dist/index.js': broken } })).toEqual(
@@ -225,11 +230,46 @@ describe('hsq plugins check on the command line', () => {
     expect(JSON.parse(json.log.mock.calls[0]![0] as string)).toEqual({ problems: [{ file: 'dist/index.js', rule: 'shipped-import', message: 'imports zod, which an install does not have' }] });
   });
 
+  it('accepts a plugin whose folder is a link, with files that npm leaves out', async () => {
+    const root = pluginProject({
+      ...PLUGIN_SOURCES, 'src/screen/index.tsx': 'export default () => null;\n', 'dist/index.js': '', 'dist/screen.mjs': '', 'AGENTS.md': '',
+    }, ['esbuild']);
+    symlinkSync('AGENTS.md', join(root, 'CLAUDE.md'));
+    const link = join(tempFolder('link'), 'plugin');
+    symlinkSync(root, link);
+    const out = console();
+    expect(await runPluginsCommand(['check', link], task, out)).toBe(0);
+    expect(out.error.mock.calls).toEqual([]);
+  });
+
+  it.each([
+    ['package.json is missing', {}, /^package\.json: .*is missing or not JSON \(ENOENT\) \(manifest\)$/],
+    ['package.json is not JSON', { 'package.json': '{' }, /^package\.json: .*is missing or not JSON \(parse error\) \(manifest\)$/],
+    ['engines.squawk is missing', { 'package.json': '{"name":"x","version":"1.0.0"}' }, /^package\.json: .*has no engines\.squawk.* \(manifest\)$/],
+  ])('reports a problem when %s', async (_case, files, line) => {
+    const out = console();
+    expect(await runPluginsCommand(['check', pluginProject(files, ['esbuild'])], task, out)).toBe(1);
+    expect(out.error.mock.calls).toEqual([[expect.stringMatching(line)]]);
+  });
+
+  it('accepts a file with the name of a source folder', async () => {
+    const root = pluginProject({ ...PLUGIN_SOURCES, 'dist/index.js': '', test: '#!/bin/sh\n' }, ['esbuild']);
+    const out = console();
+    expect(await runPluginsCommand(['check', root], task, out)).toBe(0);
+    expect(out.error.mock.calls).toEqual([]);
+  });
+
+  it('fails without a rule when it has no esbuild', async () => {
+    const out = console();
+    expect(await runPluginsCommand(['check', pluginProject({ ...PLUGIN_SOURCES, 'dist/index.js': '' })], task, out)).toBe(1);
+    expect(out.error.mock.calls).toEqual([['hsq plugins needs esbuild, which @fixture/notes does not install. Run: npm install --save-dev esbuild']]);
+  });
+
   it('names the field when npm cannot pack the plugin, and prints the usage for a wrong argument', async () => {
     const root = pluginProject({ ...PLUGIN_SOURCES, 'package.json': '{"engines":{"squawk":"*"}}' }, ['esbuild']);
     const unnamed = console();
     expect(await runPluginsCommand(['check', root], task, unnamed)).toBe(1);
-    expect(unnamed.error.mock.calls).toEqual([['name missing is not a valid npm package name']]);
+    expect(unnamed.error.mock.calls).toEqual([['package.json: name missing is not a valid npm package name (manifest)']]);
     for (const argv of [['check', root, 'extra'], ['check', '--yes'], ['build', '--json']]) {
       const wrong = console();
       expect(await runPluginsCommand(argv, task, wrong), argv.join(' ')).toBe(1);

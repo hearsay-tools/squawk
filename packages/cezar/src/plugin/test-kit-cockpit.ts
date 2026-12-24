@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 import { productEnv } from '../core/product-env.ts';
 import { squawkInvocation } from '../home/squawk-command.ts';
 import { runningSquawkVersion } from './loader.ts';
+import { packPlugin } from './plugin-project.ts';
+import { PluginSourceError, type CommandRunner } from './sources.ts';
 
 export interface PluginTestCockpitOptions {
   /** The folder of the built plugin. Default: `HSQ_PLUGIN_DIR`, which `hsq plugins compat` sets, or the current folder. */
@@ -21,7 +23,7 @@ export interface PluginTestCockpit {
   readonly origin: string;
   /** The id of the one project. It is a Git repository with one commit. */
   readonly project: string;
-  /** The folder that the plugin was installed from. */
+  /** The installed package: what npm publishes from the plugin's folder, unpacked in a temporary folder. */
   readonly pluginDir: string;
   /** The version of the Squawk that runs the cockpit. */
   readonly squawkVersion: string;
@@ -60,14 +62,14 @@ function cockpitEnv(home: string, agent: string): NodeJS.ProcessEnv {
   };
 }
 
-async function run([command, ...args]: readonly [string, ...string[]], cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
+const run: CommandRunner = async (command, args, { cwd, env }) => {
   try {
-    await promisify(execFile)(command, args, { cwd, env, timeout: STEP_LIMIT_MS });
+    return await promisify(execFile)(command, [...args], { cwd, env, timeout: STEP_LIMIT_MS });
   } catch (error) {
     const { message, stdout = '', stderr = '' } = error as Error & { stdout?: string; stderr?: string };
-    throw new Error(`${message}\n${stdout}${stderr}`.trim(), { cause: error });
+    throw new PluginSourceError(`${message}\n${stdout}${stderr}`.trim());
   }
-}
+};
 
 /** The address that `hsq serve` prints when it listens. */
 function address(server: ChildProcess): Promise<string> {
@@ -100,13 +102,13 @@ async function stop(server: ChildProcess): Promise<void> {
 }
 
 /**
- * Start a cockpit on a free port of this computer, with a temporary home, the plugin installed as
- * `hsq plugins install` does it, one project and an agent that fails each turn. It never uses the
- * home, the task or a login of the caller, so it also works inside a Squawk task (ADR 0091). Call
- * `close()` at the end. It runs on Linux and macOS.
+ * Start a cockpit on a free port of this computer, with a temporary home, the plugin packed as npm
+ * publishes it and installed as `hsq plugins install` does it, one project and an agent that fails
+ * each turn. It never uses the home, the task or a login of the caller, so it also works inside a
+ * Squawk task (ADR 0091). Call `close()` at the end. It runs on Linux and macOS.
  */
 export async function startPluginTestCockpit(options: PluginTestCockpitOptions = {}): Promise<PluginTestCockpit> {
-  const pluginDir = resolve(options.plugin ?? (productEnv('PLUGIN_DIR') || '.'));
+  const plugin = resolve(options.plugin ?? (productEnv('PLUGIN_DIR') || '.'));
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'hsq-plugin-cockpit-'));
   const [home, project, agent] = [join(dir, 'home'), join(dir, 'project'), join(dir, 'claude')];
   let server: ChildProcess | undefined;
@@ -120,9 +122,10 @@ export async function startPluginTestCockpit(options: PluginTestCockpitOptions =
     chmodSync(agent, 0o755);
     const env = cockpitEnv(home, agent);
     const [node, ...hsq] = squawkInvocation();
-    await run(['git', 'init', '-q', '-b', 'main'], project, env);
-    await run(['git', 'commit', '-q', '--allow-empty', '-m', 'Start'], project, env);
-    await run([node, ...hsq, 'plugins', 'install', pluginDir, '--yes'], dir, env);
+    await run('git', ['init', '-q', '-b', 'main'], { cwd: project, env });
+    await run('git', ['commit', '-q', '--allow-empty', '-m', 'Start'], { cwd: project, env });
+    const pluginDir = await packPlugin(plugin, join(dir, 'plugin'), { run, env });
+    await run(node, [...hsq, 'plugins', 'install', pluginDir, '--yes'], { cwd: dir, env });
     server = spawn(node, ['--import', STOP_WITH_PARENT, ...hsq, 'serve', '--repo', project, '--port', '0', '--no-open'], { cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const origin = await address(server);
     const get = async (path: string): Promise<unknown> => {

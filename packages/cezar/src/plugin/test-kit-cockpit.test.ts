@@ -1,6 +1,6 @@
 // real-clock: starts the real `hsq serve` as a child process.
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,8 @@ describe('startPluginTestCockpit', () => {
   it('installs the plugin of HSQ_PLUGIN_DIR in an empty home, and nothing of the calling session reaches it', async () => {
     const realHome = tempFolder('real-home');
     const plugin = pluginProject(WITNESS);
+    // npm leaves out a link, which an install of the folder refuses.
+    symlinkSync('index.js', join(plugin, 'CLAUDE.md'));
     const temp = tempFolder('cockpit-temp');
     const session = {
       HSQ_HOME: realHome, CEZ_HOME: realHome, HOME: realHome, HSQ_TASK_ID: 'task-123', CEZ_TASK_ID: 'task-123', HSQ_COCKPIT_URL: 'http://127.0.0.1:1',
@@ -35,7 +37,9 @@ describe('startPluginTestCockpit', () => {
     const cockpit = await startPluginTestCockpit();
     cockpits.push(cockpit);
 
-    expect(cockpit).toMatchObject({ pluginDir: plugin, origin: expect.stringMatching(/^http:\/\/\S+:\d+$/), squawkVersion: expect.stringMatching(/^\d+\.\d+\.\d+/) });
+    expect(cockpit).toMatchObject({ origin: expect.stringMatching(/^http:\/\/\S+:\d+$/), squawkVersion: expect.stringMatching(/^\d+\.\d+\.\d+/) });
+    expect(cockpit.pluginDir.startsWith(temp)).toBe(true);
+    expect(readFileSync(join(cockpit.pluginDir, 'package.json'), 'utf8')).toBe(WITNESS['package.json']);
     const env = await cockpit.get('/env') as Record<string, string>;
     expect(Object.keys(env).filter(name => name in session).sort()).toEqual(['CEZ_HOME', 'HOME', 'HSQ_HOME']);
     expect(Object.values(env)).not.toContain('secret');
@@ -50,14 +54,19 @@ describe('startPluginTestCockpit', () => {
     await expect(fetch(cockpit.origin)).rejects.toThrow();
   }, 90_000);
 
-  it('removes its files when the plugin cannot be installed or loaded, and shows why', async () => {
+  it('removes its files when the plugin cannot be installed or loaded, or its package has no part of it, and shows why', async () => {
     const temp = tempFolder('cockpit-temp');
     vi.stubEnv('TMPDIR', temp);
     await expect(startPluginTestCockpit({ plugin: pluginProject({ 'package.json': '{}' }) })).rejects.toThrow('name missing is not a valid npm package name');
     const broken = pluginProject({ ...WITNESS, 'index.js': "throw new Error('no setup');\n" });
     await expect(startPluginTestCockpit({ plugin: broken })).rejects.toThrow(/did not load the plugin:[\s\S]*no setup/);
+    const partial = pluginProject({
+      'package.json': JSON.stringify({ ...JSON.parse(WITNESS['package.json']) as object, files: ['index.js'] }),
+      'index.js': "import './part.js';\nexport default () => {};\n", 'part.js': '',
+    });
+    await expect(startPluginTestCockpit({ plugin: partial })).rejects.toThrow(/did not load the plugin:[\s\S]*part\.js/);
     expect(cockpitFolders(temp)).toEqual([]);
-  }, 60_000);
+  }, 90_000);
 
   it('ends when the test process is killed, so no cockpit stays', async () => {
     const module = pathToFileURL(join(import.meta.dirname, 'test-kit-cockpit.ts')).href;

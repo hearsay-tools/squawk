@@ -24,6 +24,7 @@ describe('hsq plugins build', () => {
     const root = withOldDist(pluginProject({ ...PLUGIN_SOURCES, ...SCREEN_SOURCES }, ALL_TOOLS));
     expect(await buildPlugin(root, cockpitTheme)).toEqual(['screen.mjs', 'style.css']);
     expect(dist(root)).toEqual(['index.js', 'screen.mjs', 'store', 'store/notes.js', 'style.css']);
+    expect(readdirSync(root).filter(name => name.startsWith('.'))).toEqual([]);
     expect(readFileSync(join(root, 'dist/index.js'), 'utf8')).toContain("from './store/notes.js'");
     const screen = readFileSync(join(root, 'dist/screen.mjs'), 'utf8');
     expect(screen).toContain('"react"');
@@ -31,6 +32,16 @@ describe('hsq plugins build', () => {
     const style = readFileSync(join(root, 'dist/style.css'), 'utf8');
     expect(style).toMatch(/^@scope \(\[data-slot="plugin-screen-host"\]/);
     expect(style).toContain('.bg-card{background-color:');
+  });
+
+  it('gives source maps the paths from dist/, and removes what a killed build left', async () => {
+    const config = JSON.parse(PLUGIN_SOURCES['tsconfig.build.json']) as { compilerOptions: object };
+    const root = pluginProject({
+      ...PLUGIN_SOURCES, 'tsconfig.build.json': JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, sourceMap: true } }), '.hsq-build/left.js': '',
+    }, ['typescript']);
+    await buildPlugin(root);
+    expect(dist(root)).not.toContain('left.js');
+    expect(JSON.parse(readFileSync(join(root, 'dist/store/notes.js.map'), 'utf8'))).toMatchObject({ sources: ['../../src/store/notes.ts'] });
   });
 
   it('builds a server-only plugin without esbuild, tailwindcss or a theme', async () => {
@@ -59,9 +70,14 @@ describe('hsq plugins build', () => {
     expect(dist(root)).toEqual(['old.js']);
   });
 
-  it('fails when tsc finds an error in the server code', async () => {
-    const root = pluginProject({ ...PLUGIN_SOURCES, 'src/index.ts': "export const wrong: number = 'text';\n" }, ['typescript']);
+  it.each([
+    ['the server code has an error', { 'src/index.ts': "export const wrong: number = 'text';\n" }],
+    ['tsconfig.build.json names a missing file', { 'tsconfig.build.json': '{"files":["src/gone.ts"]}' }],
+  ])('keeps dist/ and leaves no other folder when %s', async (_case, change) => {
+    const root = withOldDist(pluginProject({ ...PLUGIN_SOURCES, ...change }, ['typescript']));
     await expect(buildPlugin(root)).rejects.toThrow(/^tsc -p tsconfig\.build\.json ended with code [12]$/);
+    expect(dist(root)).toEqual(['old.js']);
+    expect(readdirSync(root).filter(name => name.startsWith('.'))).toEqual([]);
   });
 
   it('gives a plugin the same styles as the build of a bundled screen', async () => {

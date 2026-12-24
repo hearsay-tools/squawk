@@ -360,17 +360,19 @@ Squawk installs no build tool. Add them as development dependencies: `typescript
 **`build`** runs your TypeScript, which writes one module for each server file. Folders are kept:
 `src/store/notes.ts` becomes `dist/store/notes.js`. `src/screen/index.tsx` becomes `dist/screen.mjs` and
 `dist/style.css`; `src/screen/components.tsx` becomes `dist/components.mjs` and `dist/components.css`. A
-screen without styles has no stylesheet. The theme is the one of the Squawk that runs the command.
+screen without styles has no stylesheet. A build that fails keeps the old `dist/`. The theme is the one of
+the Squawk that runs the command.
 
-**`check`** prints each problem as `<file>:<line>: <message> (<rule>)`; the line is there when it is known.
-Run it after `build`.
+**`check`** looks at the package that npm publishes. An install of the plugin's folder copies every file, so
+it also refuses a symlink that npm leaves out, such as `CLAUDE.md`. `check` prints each problem as
+`<file>:<line>: <message> (<rule>)`; the line is there when it is known. Run it after `build`.
 
 | Rule | Refuses |
 | --- | --- |
-| `manifest` | What `hsq plugins install` refuses. Both use the same code |
+| `manifest` | What `hsq plugins install` refuses in the npm package. Both use the same code |
 | `syntax` | A file in `src/`, `test/` or `dist/` that cannot be parsed |
 | `peer-dependency`, `lifecycle-script` | A peer dependency; a script that npm runs when it installs or packs |
-| `package-files` | A file outside `package.json`, `README*`, `LICENSE*`, `CHANGELOG*`, `dist/` and `node_modules/`; a missing README, LICENSE, screen module or stylesheet. `dist/` may have folders |
+| `package-files` | A file outside `package.json`, `README*`, `LICENSE*`, `CHANGELOG*`, `dist/` and `node_modules/`; a missing README, LICENSE, screen module or stylesheet; a `src/screen/` without an entry. `dist/` may have folders |
 | `squawk-entry` | A private Squawk path in `src/`, `test/` or `dist/`; an [unstable entry](#stable-and-unstable-entries) without `--allow-unstable` |
 | `computed-import` | `import(name)`, which no check can read |
 | `shipped-import` | A server file that imports a file or a library that is not in the package; a screen that imports a module that the cockpit does not supply |
@@ -465,13 +467,15 @@ await cockpit.close();
 ```
 
 - It uses the Squawk in your `node_modules` and the built plugin in `HSQ_PLUGIN_DIR`, or in the current
-  folder. `{ plugin }` names another folder.
+  folder. `{ plugin }` names another folder. It packs that folder as npm does and installs the package,
+  so you test what a user gets. No script of the plugin runs.
 - It has a new home, one Git project with one commit, and a Claude Code agent that has a login and fails
   each turn. So a task starts, ends and changes its status without a model.
 - It copies only `PATH` from your environment. Your Squawk home, your logins and the task that you work
   in never reach it. There is no option for another home.
 - It fails when the plugin cannot be installed or loaded, and shows why.
-- `get(path)` reads `/api/v1<path>` as JSON. `pluginDir` and `squawkVersion` say what it runs.
+- `get(path)` reads `/api/v1<path>` as JSON. `pluginDir` is the folder of the installed package, and
+  `squawkVersion` is the version that runs.
 - `close()` stops the cockpit and removes its files. When the test process is killed, the cockpit stops
   too, but its folder `hsq-plugin-cockpit-*` stays in the temporary directory.
 - It runs on Linux and macOS.

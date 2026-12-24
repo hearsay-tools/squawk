@@ -20,8 +20,9 @@ plugin's screens use the same functions. The Squawk build cuts the theme from th
 cockpit's import map and the list in the Reports package must stay separate, and a test compares them
 with the list.
 
-**`check` and `install` use the same function for the package.** So the check cannot accept a package that
-the install refuses.
+**`check` and `install` use the same function for the npm package.** So they agree on a package that npm
+publishes. An install of a folder copies every file, so it also refuses a symlink that npm leaves out. The
+test cockpit packs the plugin first, and so tests what a user gets.
 
 **The author commands also run inside a Squawk task; `install`, `update` and `remove` still do not.** The
 author commands load no plugin and use no Squawk home. The test cockpit installs a plugin and runs its

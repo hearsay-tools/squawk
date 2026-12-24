@@ -53,7 +53,7 @@ export function screenAssetNames(entry: string): { module: string; style: string
 
 /** One browser module, and the files in it relative to `root`. */
 export async function bundleScreen(
-  esbuild: ScreenTools['esbuild'], entry: string, root: string, options: Pick<Esbuild.BuildOptions, 'alias'> = {},
+  esbuild: ScreenTools['esbuild'], entry: string, root: string, options: Pick<Esbuild.BuildOptions, 'alias' | 'logLevel'> = {},
 ): Promise<{ code: string; inputs: string[] }> {
   const { metafile, outputFiles } = await esbuild.build({
     absWorkingDir: root, entryPoints: [entry], write: false, metafile: true, bundle: true, minify: true, platform: 'browser',

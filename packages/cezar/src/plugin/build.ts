@@ -1,15 +1,17 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PluginProjectError, pluginEsbuild, pluginTailwind, pluginTsc, readPluginProject, runningCockpitTheme, SCREEN_FOLDER } from './plugin-project.ts';
 import { bundleScreen, compileScreenStyle, screenAssetNames, screenEntries } from './screen-build.ts';
 
 const SERVER_CONFIG = 'tsconfig.build.json';
+/** The new files until the build is done. It is beside dist/, so that the paths in source maps are the same there. */
+const BUILD_FOLDER = '.hsq-build';
 
 /**
  * `hsq plugins build`: write `dist/` of the plugin in `folder` and return the names of its screen
- * files. `tsc` writes one module for each server file. It finds every input and tool before it
- * deletes the old `dist/`.
+ * files. `tsc` writes one module for each server file. The new files replace the old `dist/` only
+ * when every step is done.
  */
 export async function buildPlugin(folder: string, theme: () => string = runningCockpitTheme): Promise<string[]> {
   const project = readPluginProject(folder);
@@ -20,13 +22,25 @@ export async function buildPlugin(folder: string, theme: () => string = runningC
   const tsc = pluginTsc(project);
   const screens = await compileScreens(project, theme);
 
-  const dist = join(root, 'dist');
-  rmSync(dist, { recursive: true, force: true });
-  mkdirSync(dist);
-  const { status, signal, error } = spawnSync(process.execPath, [tsc, '-p', SERVER_CONFIG, '--rootDir', 'src', '--outDir', 'dist'], { cwd: root, stdio: 'inherit' });
-  if (error) throw error;
-  if (status !== 0) throw new PluginProjectError(`tsc -p ${SERVER_CONFIG} ended with ${signal ?? `code ${status}`}`);
-  for (const [name, text] of screens) writeFileSync(join(dist, name), text);
+  const output = join(root, BUILD_FOLDER);
+  // A killed build leaves its folder.
+  rmSync(output, { recursive: true, force: true });
+  try {
+    mkdirSync(output);
+    const ignore = join(output, '.gitignore');
+    writeFileSync(ignore, '*\n');
+    const { status, signal, error } = spawnSync(process.execPath, [tsc, '-p', SERVER_CONFIG, '--rootDir', 'src', '--outDir', BUILD_FOLDER], { cwd: root, stdio: 'inherit' });
+    if (error) throw error;
+    if (status !== 0) throw new PluginProjectError(`tsc -p ${SERVER_CONFIG} ended with ${signal ?? `code ${status}`}`);
+    for (const [name, text] of screens) writeFileSync(join(output, name), text);
+    // npm also reads this file, and would leave out all of dist/.
+    rmSync(ignore);
+    const dist = join(root, 'dist');
+    rmSync(dist, { recursive: true, force: true });
+    renameSync(output, dist);
+  } finally {
+    rmSync(output, { recursive: true, force: true });
+  }
   return [...screens.keys()];
 }
 

@@ -34,7 +34,7 @@ const cockpit = await startPluginTestCockpit();
 try {
   const { note } = await cockpit.get('/notes');
   const { cockpitScreens } = await cockpit.get('/health');
-  console.log(JSON.stringify({ tested: { note, screens: cockpitScreens.map(screen => screen.id).filter(id => id === 'notes'), pluginDir: cockpit.pluginDir } }));
+  console.log(JSON.stringify({ tested: { note, screens: cockpitScreens.map(screen => screen.id).filter(id => id === 'notes'), tested: process.env.HSQ_PLUGIN_DIR } }));
 } finally { await cockpit.close(); }
 `,
 };
@@ -77,13 +77,13 @@ test('a plugin author builds, checks and tests a plugin with the packed Squawk, 
 
     // The test cockpit installs the plugin, so a package that the check accepts also installs.
     const built = await command(author, 'compat', '--squawk', tarball);
-    assert.deepEqual(tested(built), { note: 'a note', screens: ['notes'], pluginDir: author });
+    assert.deepEqual(tested(built), { note: 'a note', screens: ['notes'] });
     assert.match(built, /Run npm ci to go back/);
 
     const packed = join(author, npmPack(author, author).filename);
     await rm(join(author, 'dist'), { recursive: true });
     const published = await command(author, 'compat', '--squawk', tarball, '--plugin', packed);
-    assert.deepEqual(tested(published), { note: 'a note', screens: ['notes'], pluginDir: join(author, '.hsq-compat/package') });
+    assert.deepEqual(tested(published), { note: 'a note', screens: ['notes'], tested: join(author, '.hsq-compat/package') });
     assert.equal(existsSync(join(author, '.hsq-compat')), false);
     assert.deepEqual(await readdir(join(author, 'home')).catch(() => []), [], 'the author commands use no Squawk home');
   } finally {

@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -6,11 +6,11 @@ import type { ImportKind, Message } from 'esbuild';
 import { COCKPIT_MODULES } from './cockpit-modules.ts';
 import { assertAcceptedPackage } from './installer.ts';
 import { runningSquawkVersion } from './loader.ts';
-import { readPluginManifest, SQUAWK_PACKAGE_NAMES } from './manifest.ts';
-import { pluginEsbuild, readPluginProject, SCREEN_FOLDER, type PluginProject } from './plugin-project.ts';
+import { PluginManifestError, SQUAWK_PACKAGE_NAMES } from './manifest.ts';
+import { packPlugin, pluginEsbuild, PluginProjectError, readPluginProject, SCREEN_FOLDER, type PluginProject } from './plugin-project.ts';
 import { ENTRY_STABILITY } from './public-entries.ts';
 import { bundleScreen, screenAssetNames, screenEntries, type ScreenTools } from './screen-build.ts';
-import { PluginSourceError, runCommand, stagePluginSource } from './sources.ts';
+import { runCommand } from './sources.ts';
 
 /** The rules of `hsq plugins check`. A name is stable: a plugin's own scripts can read it from `--json`. */
 export type PackageRule =
@@ -59,7 +59,7 @@ const slashes = (path: string) => path.split(sep).join('/');
 
 function filesBelow(root: string, folder = ''): string[] {
   const dir = join(root, folder);
-  if (!existsSync(dir)) return [];
+  if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile()).map(entry => slashes(relative(root, join(entry.parentPath, entry.name)))).sort();
 }
@@ -272,34 +272,51 @@ async function shippedProblems({ packed, files, screens, esbuild, options }: Che
 
 async function bundleProblems({ project: { root }, screens, esbuild }: Checked): Promise<PackageProblem[]> {
   const found = await Promise.all(screens.map(entry => orEsbuildProblems(slashes(relative(root, entry)), 'bundle-source', async () => {
-    const { inputs } = await bundleScreen(esbuild, entry, root);
+    const { inputs } = await bundleScreen(esbuild, entry, root, { logLevel: 'silent' });
     return inputs.map(bundleInputProblem).filter(problem => problem !== undefined)
       .map(problem => ({ file: `dist/${screenAssetNames(entry).module}`, rule: 'bundle-source' as const, message: problem }));
   })));
   return found.flat();
 }
 
+function readScreens({ root }: PluginProject): { screens: string[]; problems: PackageProblem[] } {
+  try {
+    return { screens: screenEntries(join(root, SCREEN_FOLDER)), problems: [] };
+  } catch (error) {
+    return { screens: [], problems: [{ file: SCREEN_FOLDER, rule: 'package-files', message: message(error) }] };
+  }
+}
+
 /** Check the package that is unpacked in `packed` against the sources of its project. */
 export async function checkPackedPlugin(project: PluginProject, packed: string, options: CheckOptions = {}): Promise<PackageProblem[]> {
-  const checked: Checked = {
-    project, packed, options, files: filesBelow(packed), screens: screenEntries(join(project.root, SCREEN_FOLDER)), esbuild: await pluginEsbuild(project),
-  };
+  const { screens, problems } = readScreens(project);
+  const checked: Checked = { project, packed, options, files: filesBelow(packed), screens, esbuild: await pluginEsbuild(project) };
   return [
+    ...problems,
     ...manifestProblems(checked), ...fileProblems(checked),
     ...(await Promise.all([sourceProblems(checked), shippedProblems(checked), bundleProblems(checked)])).flat(),
   ];
 }
 
-/** `hsq plugins check`: pack the plugin in `folder` as npm publishes it, and return every problem of that package. */
+const manifestProblem = (error: Error): PackageProblem[] => [{ file: 'package.json', rule: 'manifest', message: error.message }];
+
+/**
+ * `hsq plugins check`: pack the plugin in `folder` as npm publishes it, and return every problem of
+ * that package. It throws only when it cannot check: npm, esbuild or the file system fails.
+ */
 export async function checkPlugin(folder: string, options: CheckOptions = {}): Promise<PackageProblem[]> {
-  const project = readPluginProject(folder);
-  const stage = mkdtempSync(join(tmpdir(), 'hsq-plugin-check-'));
+  let project: PluginProject;
   try {
-    const { root } = await stagePluginSource({ kind: 'npm', spec: project.root }, stage, { run: runCommand, env: process.env });
-    return await checkPackedPlugin(project, root, options);
+    project = readPluginProject(folder);
   } catch (error) {
-    // npm does not pack a package without a valid name or version, and does not name the field.
-    if (error instanceof PluginSourceError) readPluginManifest(project.root);
+    if (error instanceof PluginProjectError) return manifestProblem(error);
+    throw error;
+  }
+  const stage = mkdtempSync(join(realpathSync(tmpdir()), 'hsq-plugin-check-'));
+  try {
+    return await checkPackedPlugin(project, await packPlugin(project.root, stage, { run: runCommand, env: process.env }), options);
+  } catch (error) {
+    if (error instanceof PluginManifestError) return manifestProblem(error);
     throw error;
   } finally {
     rmSync(stage, { recursive: true, force: true });

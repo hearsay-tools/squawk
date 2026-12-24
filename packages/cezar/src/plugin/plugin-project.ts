@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { readPluginManifest } from './manifest.ts';
 import type { ScreenTools } from './screen-build.ts';
+import { PluginSourceError, stagePluginSource, type StageOptions } from './sources.ts';
 
 /** The source folder of a plugin, for the author commands `hsq plugins build`, `check` and `compat` (ADR 0091). */
 export interface PluginProject {
@@ -22,7 +24,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** Read the plugin in `folder`. A folder whose package.json names no `engines.squawk` is no plugin, so no command changes it. */
 export function readPluginProject(folder: string): PluginProject {
-  const root = resolve(folder);
+  // esbuild names the real path of each file.
+  const root = existsSync(folder) ? realpathSync(folder) : resolve(folder);
   const file = join(root, 'package.json');
   let manifest: unknown;
   try {
@@ -35,6 +38,20 @@ export function readPluginProject(folder: string): PluginProject {
     throw new PluginProjectError(`${file} has no engines.squawk, so ${root} is not a Squawk plugin`);
   }
   return { root, manifest };
+}
+
+/**
+ * The package that npm publishes from the folder `root`, unpacked in `stage`. No script of the plugin
+ * runs. A package that no install accepts throws `PluginManifestError`.
+ */
+export async function packPlugin(root: string, stage: string, options: StageOptions): Promise<string> {
+  try {
+    return (await stagePluginSource({ kind: 'npm', spec: root }, stage, options)).root;
+  } catch (error) {
+    // npm does not pack a package without a valid name or version, and does not name the field.
+    if (error instanceof PluginSourceError) readPluginManifest(root);
+    throw error;
+  }
 }
 
 export type PluginTool = 'esbuild' | 'tailwindcss' | 'typescript';
