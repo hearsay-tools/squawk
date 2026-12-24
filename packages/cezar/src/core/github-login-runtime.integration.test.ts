@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   remote: 'https://github.com/acme/demo.git',
@@ -29,6 +32,8 @@ vi.mock('./forge-registry.ts', () => ({
 }));
 
 const { resolveGithubAgentsEnv, clearGithubLoginVerificationCache } = await import('./github-login-runtime.ts');
+const roots: string[] = [];
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe('resolveGithubAgentsEnv', () => {
   it('verifies once and reuses the same-token cache with author environment', async () => {
@@ -36,12 +41,15 @@ describe('resolveGithubAgentsEnv', () => {
     state.calls.length = 0;
     state.actions = ['success'];
     const home = {} as Parameters<typeof resolveGithubAgentsEnv>[1];
-    const first = await resolveGithubAgentsEnv('/repo', home, { PATH: '/bin' });
-    const second = await resolveGithubAgentsEnv('/repo', home, { PATH: '/bin' });
+    const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-github-login-runtime-'));
+    roots.push(repoRoot);
+    const first = await resolveGithubAgentsEnv(repoRoot, home, { PATH: '/bin' });
+    const second = await resolveGithubAgentsEnv(repoRoot, home, { PATH: '/bin' });
     expect(state.calls).toEqual(['host']);
     expect(first.identity).toEqual({ login: 'alice', id: 7 });
-    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: 'includeIf.gitdir:/repo/.path' });
+    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: `includeIf.gitdir:${repoRoot}/.path` });
     expect(second.login?.account.login).toBe('alice');
+    expect(first.loginEnvironment?.GIT_CONFIG_VALUE_0).toBe(join(repoRoot, '.ai', 'squawk', 'github-login', 'author.gitconfig'));
   });
 
   it.each([
@@ -52,7 +60,9 @@ describe('resolveGithubAgentsEnv', () => {
     clearGithubLoginVerificationCache();
     state.calls.length = 0;
     state.actions = [action, 'success'];
-    const result = await resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], {});
+    const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-github-login-runtime-'));
+    roots.push(repoRoot);
+    const result = await resolveGithubAgentsEnv(repoRoot, {} as Parameters<typeof resolveGithubAgentsEnv>[1], {});
     expect(state.calls).toEqual(['host', route]);
     expect(result.identity).toEqual({ login: 'alice', id: 7 });
     expect(result.loginEnvironment).toMatchObject({ ROUTE: 'direct' });
@@ -62,7 +72,9 @@ describe('resolveGithubAgentsEnv', () => {
     clearGithubLoginVerificationCache();
     state.calls.length = 0;
     state.actions = ['mismatch', 'mismatch'];
-    await expect(resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], {})).rejects.toThrow(/configured for alice/);
+    const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-github-login-runtime-'));
+    roots.push(repoRoot);
+    await expect(resolveGithubAgentsEnv(repoRoot, {} as Parameters<typeof resolveGithubAgentsEnv>[1], {})).rejects.toThrow(/configured for alice/);
     expect(state.calls).toEqual(['host', 'direct']);
   });
 

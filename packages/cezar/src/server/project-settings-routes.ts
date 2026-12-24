@@ -20,6 +20,7 @@ import { loadConfig, type CezConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { resolveProjectSpawnGrant, resolveProjectTaskAccess } from '../core/task-grants-config.ts';
 import { onUsage } from '../core/process-usage.ts';
+import { productEnv } from '../core/product-env.ts';
 import { resolveRunnerId } from '../core/runner-registry.ts';
 import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { Home } from '../home/home.ts';
@@ -404,6 +405,7 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
         await mergeWriteGithubLogins(home, store => { const projects = { ...store.projects }; delete projects[root]; return { ...store, projects }; });
         return c.json({ login: null });
       }
+      if (productEnv('DRY_RUN') === '1') return c.json({ error: 'GitHub login cannot be verified while HSQ_DRY_RUN=1.' }, 400);
       try {
         const remotes = githubRemoteUrls(root);
         const selfAuthRemote = remotes.find(githubRemoteUsesSelfAuth);

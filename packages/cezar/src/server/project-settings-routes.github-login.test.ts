@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { resolveCapabilities } from './capabilities.ts';
 import { createGithubLoginRoutes } from './project-settings-routes.ts';
@@ -34,6 +34,25 @@ describe('GitHub login settings remote safety', () => {
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ login: null });
+  });
+
+  it('does not verify a login in dry-run mode', async () => {
+    const root = repo();
+    execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git']);
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    try {
+      const routes = createGithubLoginRoutes(Home.sandbox(join(root, '.home')), () => ({ ...resolveCapabilities({}, '0.0.0-test'), settingsAdmin: true }));
+      const app = new Hono<ProjectApiEnv>();
+      app.use('*', async (c, next) => { c.set('project', { root } as never); await next(); });
+      app.route('/', routes);
+      const response = await app.request('/github/login', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ configDir: '/tmp/gh-agent' }),
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: 'GitHub login cannot be verified while HSQ_DRY_RUN=1.' });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('rejects credential-bearing push URLs even when the fetch URL is safe', async () => {

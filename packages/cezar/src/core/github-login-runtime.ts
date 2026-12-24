@@ -1,5 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
@@ -65,7 +64,8 @@ function withEnvironment(base: Record<string, string>, environment: ForgeLoginEn
 
 function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }, gitDir: string): ForgeLoginEnvironment {
   const env = { ...environment.env };
-  const configDir = mkdtempSync(join(tmpdir(), 'hsq-github-login-'));
+  const configDir = join(gitDir, '.ai', 'squawk', 'github-login');
+  mkdirSync(configDir, { recursive: true, mode: 0o700 });
   const authorConfig = join(configDir, 'author.gitconfig');
   writeFileSync(authorConfig, `[user]\n\tname = ${identity.login}\n\temail = ${identity.id}+${identity.login}@users.noreply.github.com\n`, { mode: 0o600 });
   const count = Number(env.GIT_CONFIG_COUNT ?? 0);
