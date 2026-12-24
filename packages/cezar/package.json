@@ -1,6 +1,6 @@
 {
   "name": "@wjarka/cezarion",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Local cockpit for running and tracking AI agent tasks in your repo. Uses your logged-in `claude` CLI and `gh` — zero config, zero database.",
   "license": "MIT",
   "type": "module",
@@ -9,8 +9,14 @@
   },
   "exports": {
     ".": "./dist/index.js",
-    "./cockpit-kit": { "types": "./dist/cockpit-kit.d.ts", "default": "./dist/cockpit-kit.js" },
-    "./cockpit-kit/test": { "types": "./dist/cockpit-kit-test.d.ts", "default": "./dist/cockpit-kit-test.js" },
+    "./cockpit-kit": {
+      "types": "./dist/cockpit-kit.d.ts",
+      "default": "./dist/cockpit-kit.js"
+    },
+    "./cockpit-kit/test": {
+      "types": "./dist/cockpit-kit-test.d.ts",
+      "default": "./dist/cockpit-kit-test.js"
+    },
     "./app-type": "./dist/server/app-type.js",
     "./plugin": "./dist/plugin/index.js",
     "./plugin/runtime": "./dist/plugin/runtime.js",
@@ -21,103 +27,394 @@
     "./plugin/cli": "./dist/plugin/cli-kit.js",
     "./plugin/acp": "./dist/plugin/acp.js",
     "./plugin/test": "./dist/plugin/test-kit.js",
-    "./plugin/contract": { "types": "./dist/contract/index.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/active-provider": { "types": "./dist/contract/active-provider.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/activity": { "types": "./dist/contract/activity.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/agent-config": { "types": "./dist/contract/agent-config.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/agent-input": { "types": "./dist/contract/agent-input.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/agent-profiles": { "types": "./dist/contract/agent-profiles.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/agent-tools": { "types": "./dist/contract/agent-tools.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/artifacts": { "types": "./dist/contract/artifacts.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/ask": { "types": "./dist/contract/ask.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/attachments": { "types": "./dist/contract/attachments.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/attention": { "types": "./dist/contract/attention.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/attention-constants": { "types": "./dist/contract/pure/attention-constants.d.ts", "default": "./dist/contract/pure/attention-constants.js" },
-    "./plugin/contract/automation-requests": { "types": "./dist/contract/automation-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/automation-schedule": { "types": "./dist/contract/automation-schedule.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/automation-storage": { "types": "./dist/contract/automation-storage.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/automation-tool": { "types": "./dist/contract/automation-tool.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/automations": { "types": "./dist/contract/automations.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/card-attachments": { "types": "./dist/contract/card-attachments.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/cards": { "types": "./dist/contract/cards.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/ci-wait": { "types": "./dist/contract/ci-wait.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/cockpit-items": { "types": "./dist/contract/cockpit-items.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/config-requests": { "types": "./dist/contract/config-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/control-locations": { "types": "./dist/contract/control-locations.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/conversations": { "types": "./dist/contract/conversations.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/create-run-input": { "types": "./dist/contract/create-run-input.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/defined": { "types": "./dist/contract/defined.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/delegation": { "types": "./dist/contract/delegation.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/discovery": { "types": "./dist/contract/discovery.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/effort": { "types": "./dist/contract/effort.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/events": { "types": "./dist/contract/events.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/github": { "types": "./dist/contract/github.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/github-requests": { "types": "./dist/contract/github-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/health": { "types": "./dist/contract/health.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/home-recovery": { "types": "./dist/contract/home-recovery.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/hosts": { "types": "./dist/contract/hosts.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/image-path": { "types": "./dist/contract/image-path.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/live": { "types": "./dist/contract/live.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/live-coordination": { "types": "./dist/contract/live-coordination.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/live-limits": { "types": "./dist/contract/live-limits.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/model-choices": { "types": "./dist/contract/model-choices.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/own-lookup": { "types": "./dist/contract/own-lookup.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/pending-ask": { "types": "./dist/contract/pending-ask.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/permissions": { "types": "./dist/contract/permissions.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/preview": { "types": "./dist/contract/preview.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/project-limits": { "types": "./dist/contract/pure/project-limits.d.ts", "default": "./dist/contract/pure/project-limits.js" },
-    "./plugin/contract/project-signal": { "types": "./dist/contract/project-signal.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/projects": { "types": "./dist/contract/projects.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/provider-requests": { "types": "./dist/contract/provider-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/pull-request-urls": { "types": "./dist/contract/pull-request-urls.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/query-requests": { "types": "./dist/contract/query-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/queued-messages": { "types": "./dist/contract/queued-messages.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/reference-status": { "types": "./dist/contract/reference-status.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/repo": { "types": "./dist/contract/repo.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/repo-info": { "types": "./dist/contract/repo-info.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/repo-requests": { "types": "./dist/contract/repo-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/report-title": { "types": "./dist/contract/report-title.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/reports": { "types": "./dist/contract/reports.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/review-threads": { "types": "./dist/contract/review-threads.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-git": { "types": "./dist/contract/run-git.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-labels": { "types": "./dist/contract/run-labels.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-limits": { "types": "./dist/contract/run-limits.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-predicates": { "types": "./dist/contract/run-predicates.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-requests": { "types": "./dist/contract/run-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-search": { "types": "./dist/contract/run-search.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/run-status": { "types": "./dist/contract/run-status.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/runner": { "types": "./dist/contract/runner.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/runner-install": { "types": "./dist/contract/runner-install.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/runner-skills": { "types": "./dist/contract/runner-skills.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/runners": { "types": "./dist/contract/runners.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/runs": { "types": "./dist/contract/runs.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/scheduled-tasks": { "types": "./dist/contract/scheduled-tasks.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/session-context": { "types": "./dist/contract/session-context.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/skills": { "types": "./dist/contract/skills.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/spawn-grant": { "types": "./dist/contract/spawn-grant.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/task-options": { "types": "./dist/contract/task-options.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/task-report": { "types": "./dist/contract/task-report.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/task-result": { "types": "./dist/contract/task-result.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/task-wait": { "types": "./dist/contract/task-wait.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/task-workspace": { "types": "./dist/contract/task-workspace.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/tool-display": { "types": "./dist/contract/tool-display.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/ui-state-requests": { "types": "./dist/contract/ui-state-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/usage-limit-hold": { "types": "./dist/contract/usage-limit-hold.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/version": { "types": "./dist/contract/version.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/wait-limits": { "types": "./dist/contract/wait-limits.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/wait-tools": { "types": "./dist/contract/wait-tools.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/waiting-on": { "types": "./dist/contract/waiting-on.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/waits": { "types": "./dist/contract/waits.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/worker-outcome": { "types": "./dist/contract/worker-outcome.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/workflow-file": { "types": "./dist/contract/workflow-file.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/workflow-requests": { "types": "./dist/contract/workflow-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/workflows": { "types": "./dist/contract/workflows.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/workspace": { "types": "./dist/contract/workspace.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/workspace-events": { "types": "./dist/contract/workspace-events.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/automation-constants": { "types": "./dist/contract/pure/automation-constants.d.ts", "default": "./dist/contract/pure/automation-constants.js" },
-    "./plugin/contract/automation-schedule-math": { "types": "./dist/contract/pure/automation-schedule-math.d.ts", "default": "./dist/contract/pure/automation-schedule-math.js" },
-    "./plugin/contract/reports-constants": { "types": "./dist/contract/pure/reports-constants.d.ts", "default": "./dist/contract/pure/reports-constants.js" },
-    "./plugin/contract/zoned-time": { "types": "./dist/contract/pure/zoned-time.d.ts", "default": "./dist/contract/pure/zoned-time.js" },
+    "./plugin/contract": {
+      "types": "./dist/contract/index.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/active-provider": {
+      "types": "./dist/contract/active-provider.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/activity": {
+      "types": "./dist/contract/activity.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/agent-config": {
+      "types": "./dist/contract/agent-config.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/agent-input": {
+      "types": "./dist/contract/agent-input.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/agent-profiles": {
+      "types": "./dist/contract/agent-profiles.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/agent-tools": {
+      "types": "./dist/contract/agent-tools.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/artifacts": {
+      "types": "./dist/contract/artifacts.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/ask": {
+      "types": "./dist/contract/ask.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/attachments": {
+      "types": "./dist/contract/attachments.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/attention": {
+      "types": "./dist/contract/attention.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/attention-constants": {
+      "types": "./dist/contract/pure/attention-constants.d.ts",
+      "default": "./dist/contract/pure/attention-constants.js"
+    },
+    "./plugin/contract/automation-requests": {
+      "types": "./dist/contract/automation-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/automation-schedule": {
+      "types": "./dist/contract/automation-schedule.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/automation-storage": {
+      "types": "./dist/contract/automation-storage.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/automation-tool": {
+      "types": "./dist/contract/automation-tool.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/automations": {
+      "types": "./dist/contract/automations.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/card-attachments": {
+      "types": "./dist/contract/card-attachments.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/cards": {
+      "types": "./dist/contract/cards.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/ci-wait": {
+      "types": "./dist/contract/ci-wait.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/cockpit-items": {
+      "types": "./dist/contract/cockpit-items.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/config-requests": {
+      "types": "./dist/contract/config-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/control-locations": {
+      "types": "./dist/contract/control-locations.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/conversations": {
+      "types": "./dist/contract/conversations.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/create-run-input": {
+      "types": "./dist/contract/create-run-input.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/defined": {
+      "types": "./dist/contract/defined.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/delegation": {
+      "types": "./dist/contract/delegation.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/discovery": {
+      "types": "./dist/contract/discovery.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/effort": {
+      "types": "./dist/contract/effort.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/events": {
+      "types": "./dist/contract/events.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/github": {
+      "types": "./dist/contract/github.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/github-requests": {
+      "types": "./dist/contract/github-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/health": {
+      "types": "./dist/contract/health.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/home-recovery": {
+      "types": "./dist/contract/home-recovery.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/hosts": {
+      "types": "./dist/contract/hosts.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/image-path": {
+      "types": "./dist/contract/image-path.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/live": {
+      "types": "./dist/contract/live.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/live-coordination": {
+      "types": "./dist/contract/live-coordination.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/live-limits": {
+      "types": "./dist/contract/live-limits.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/model-choices": {
+      "types": "./dist/contract/model-choices.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/own-lookup": {
+      "types": "./dist/contract/own-lookup.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/pending-ask": {
+      "types": "./dist/contract/pending-ask.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/permissions": {
+      "types": "./dist/contract/permissions.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/preview": {
+      "types": "./dist/contract/preview.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/project-limits": {
+      "types": "./dist/contract/pure/project-limits.d.ts",
+      "default": "./dist/contract/pure/project-limits.js"
+    },
+    "./plugin/contract/project-signal": {
+      "types": "./dist/contract/project-signal.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/projects": {
+      "types": "./dist/contract/projects.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/provider-requests": {
+      "types": "./dist/contract/provider-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/pull-request-urls": {
+      "types": "./dist/contract/pull-request-urls.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/query-requests": {
+      "types": "./dist/contract/query-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/queued-messages": {
+      "types": "./dist/contract/queued-messages.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/reference-status": {
+      "types": "./dist/contract/reference-status.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/repo": {
+      "types": "./dist/contract/repo.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/repo-info": {
+      "types": "./dist/contract/repo-info.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/repo-requests": {
+      "types": "./dist/contract/repo-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/report-title": {
+      "types": "./dist/contract/report-title.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/reports": {
+      "types": "./dist/contract/reports.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/review-threads": {
+      "types": "./dist/contract/review-threads.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-git": {
+      "types": "./dist/contract/run-git.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-labels": {
+      "types": "./dist/contract/run-labels.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-limits": {
+      "types": "./dist/contract/run-limits.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-predicates": {
+      "types": "./dist/contract/run-predicates.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-requests": {
+      "types": "./dist/contract/run-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-search": {
+      "types": "./dist/contract/run-search.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/run-status": {
+      "types": "./dist/contract/run-status.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/runner": {
+      "types": "./dist/contract/runner.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/runner-install": {
+      "types": "./dist/contract/runner-install.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/runner-skills": {
+      "types": "./dist/contract/runner-skills.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/runners": {
+      "types": "./dist/contract/runners.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/runs": {
+      "types": "./dist/contract/runs.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/scheduled-tasks": {
+      "types": "./dist/contract/scheduled-tasks.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/session-context": {
+      "types": "./dist/contract/session-context.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/skills": {
+      "types": "./dist/contract/skills.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/spawn-grant": {
+      "types": "./dist/contract/spawn-grant.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/task-options": {
+      "types": "./dist/contract/task-options.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/task-report": {
+      "types": "./dist/contract/task-report.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/task-result": {
+      "types": "./dist/contract/task-result.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/task-wait": {
+      "types": "./dist/contract/task-wait.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/task-workspace": {
+      "types": "./dist/contract/task-workspace.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/tool-display": {
+      "types": "./dist/contract/tool-display.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/ui-state-requests": {
+      "types": "./dist/contract/ui-state-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/usage-limit-hold": {
+      "types": "./dist/contract/usage-limit-hold.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/version": {
+      "types": "./dist/contract/version.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/wait-limits": {
+      "types": "./dist/contract/wait-limits.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/wait-tools": {
+      "types": "./dist/contract/wait-tools.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/waiting-on": {
+      "types": "./dist/contract/waiting-on.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/waits": {
+      "types": "./dist/contract/waits.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/worker-outcome": {
+      "types": "./dist/contract/worker-outcome.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/workflow-file": {
+      "types": "./dist/contract/workflow-file.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/workflow-requests": {
+      "types": "./dist/contract/workflow-requests.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/workflows": {
+      "types": "./dist/contract/workflows.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/workspace": {
+      "types": "./dist/contract/workspace.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/workspace-events": {
+      "types": "./dist/contract/workspace-events.d.ts",
+      "default": "./dist/contract/index.js"
+    },
+    "./plugin/contract/automation-constants": {
+      "types": "./dist/contract/pure/automation-constants.d.ts",
+      "default": "./dist/contract/pure/automation-constants.js"
+    },
+    "./plugin/contract/automation-schedule-math": {
+      "types": "./dist/contract/pure/automation-schedule-math.d.ts",
+      "default": "./dist/contract/pure/automation-schedule-math.js"
+    },
+    "./plugin/contract/reports-constants": {
+      "types": "./dist/contract/pure/reports-constants.d.ts",
+      "default": "./dist/contract/pure/reports-constants.js"
+    },
+    "./plugin/contract/zoned-time": {
+      "types": "./dist/contract/pure/zoned-time.d.ts",
+      "default": "./dist/contract/pure/zoned-time.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -170,8 +467,8 @@
   "devDependencies": {
     "@babel/parser": "^8.0.8",
     "@babel/types": "^8.0.8",
-    "@open-mercato/cezar-api-client": "^0.19.0",
-    "@open-mercato/cezar-contract": "^0.19.0",
+    "@open-mercato/cezar-api-client": "^0.20.0",
+    "@open-mercato/cezar-contract": "^0.20.0",
     "@types/node": "^24.19.1",
     "@types/ws": "^8.18.1",
     "esbuild": "^0.28.1",
