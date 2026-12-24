@@ -11,14 +11,37 @@ export class GithubAgentsLoginError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
 }
 
-function rawOrigin(repoRoot: string): string | undefined {
-  try { return gitSync(['remote', 'get-url', 'origin'], { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined; }
-  catch { return undefined; }
+function rawRemoteUrls(repoRoot: string): string[] {
+  const urls = new Set<string>();
+  for (const args of [['remote', 'get-url', '--all', 'origin'], ['remote', 'get-url', '--push', '--all', 'origin']]) {
+    try {
+      for (const url of gitSync(args, { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/)) {
+        if (url.trim()) urls.add(url.trim());
+      }
+    } catch { /* A missing push remote is valid. */ }
+  }
+  return [...urls];
 }
 
-function hasCredentials(remote: string): boolean {
-  try { const url = new URL(remote); return Boolean(url.username || url.password); }
-  catch { return false; }
+export function githubRemoteUsesSelfAuth(remote: string): boolean {
+  try {
+    const url = new URL(remote);
+    return Boolean(url.username || url.password) || (url.protocol === 'ssh:' && url.hostname.toLowerCase() !== 'github.com');
+  } catch {
+    // SCP-style remotes (`git@github-work:owner/repo`) do not parse as URLs.
+    const match = /^(?:[^@/:]+@)?([^:/]+):/.exec(remote);
+    return match !== null && match[1]!.toLowerCase() !== 'github.com';
+  }
+}
+
+export function redactGithubRemote(remote: string): string {
+  try {
+    const url = new URL(remote);
+    if (url.username || url.password) { url.username = '[credentials]'; url.password = ''; }
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return remote.replace(/^([^@/:]+)@([^:]+):/, '[credentials]@$2:');
+  }
 }
 
 function withEnvironment(base: Record<string, string>, environment: ForgeLoginEnvironment): Record<string, string> {
@@ -53,8 +76,10 @@ export async function resolveGithubAgentsEnv(
 ): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number }; loginEnvironment?: Record<string, string | undefined> }> {
   const login = githubAgentsLogin(home, repoRoot);
   if (!login) return { env: baseEnv };
-  const remote = rawOrigin(repoRoot);
-  if (remote && hasCredentials(remote)) throw new GithubAgentsLoginError(`GitHub Agents login cannot be used with a credential-bearing origin remote: ${remote.replace(/:\/\/[^/@]+@/, '://[credentials]@')}`);
+  const remotes = rawRemoteUrls(repoRoot);
+  const selfAuthRemote = remotes.find(githubRemoteUsesSelfAuth);
+  if (selfAuthRemote) throw new GithubAgentsLoginError(`GitHub Agents login cannot be used with a self-authenticating remote: ${redactGithubRemote(selfAuthRemote)}`);
+  const remote = remotes[0];
   const matched = remote ? forgeForRemote(remote) : null;
   if (!matched || !matched.forge.login) throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' is unavailable for this project remote`);
   const token = githubLoginToken(githubLoginPath(login));

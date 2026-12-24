@@ -91,4 +91,36 @@ describe('runner setup at 360 px', () => {
       browser.unroute(PROVIDER_STATUS_ROUTE)
     }
   })
+
+  it('shows the Agents GitHub login settings and task launch identity in both themes at phone width', async () => {
+    const login = { login: { id: 'acme-agent', kind: 'folder', account: { login: 'acme-bot', id: 1234 } }, command: 'GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage' }
+    browser.routeJson('*/github/login', login)
+    try {
+      for (const theme of ['light', 'dark'] as const) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
+        browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
+        browser.waitForFunction(`document.querySelector('[data-slot="github-login-section"]') !== null && document.querySelector('[data-slot="github-login-current"]')?.textContent?.includes('acme-bot')`)
+        fitsPhone(`github-login-${theme}`, '[data-slot="github-login-section"]')
+      }
+    } finally {
+      browser.unroute('*/github/login')
+    }
+
+    const runs = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs`)).json() as Array<Record<string, unknown>>
+    const source = runs[0]
+    if (!source?.id) throw new Error('the e2e server returned no task for identity display')
+    const task = { ...source, agentsLogin: { login: 'acme-bot', id: 1234 } }
+    browser.routeJson(`*/runs/${String(source.id)}`, task)
+    try {
+      for (const theme of ['light', 'dark'] as const) {
+        browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
+        browser.goto(`${baseUrl}/p/${project}/tasks/${String(source.id)}`)
+        browser.waitForFunction(`document.querySelector('[data-slot="agents-login-pill"]')?.textContent?.includes('acme-bot')`)
+        fitsPhone(`task-agents-login-${theme}`, '[data-slot="agents-login-pill"]')
+      }
+    } finally {
+      browser.unroute(`*/runs/${String(source.id)}`)
+    }
+  })
+
 })
