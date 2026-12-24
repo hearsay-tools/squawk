@@ -6,6 +6,7 @@ import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
 import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
 import { forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity } from './forge-registry.ts';
+import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
 
 const CHECK_TTL_MS = 60 * 60 * 1000;
@@ -139,9 +140,9 @@ async function verify(support: ForgeLogin, login: GithubLogin, configDir: string
   try {
     const identity = await whoAmI(support, configDir, 'direct');
     if (sameAccount(identity, login.account)) return passed('direct', identity);
-    direct = `as ${identity.login}`;
-  } catch (error) { direct = `with an error (${reasonOf(error)})`; }
-  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}, and ${direct} without the proxy`);
+    direct = `GitHub answered as ${identity.login}`;
+  } catch (error) { direct = reasonOf(error); }
+  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`);
 }
 
 /** A Git config file for the author of one account. The content is fixed, so launches can share it. */
@@ -192,7 +193,7 @@ export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string
       },
     };
   } catch (error) {
-    throw new GithubAgentsLoginError(`The session did not start. The Agents login ${login.account.login} ('${login.id}') cannot be used: ${reasonOf(error)}`, { cause: error });
+    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${login.account.login} ('${login.id}') cannot be used: ${reasonOf(error)}`, { cause: error });
   }
 }
 

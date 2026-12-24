@@ -2,6 +2,7 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { waitForStatus } from './poll'
 import { waitForSettledSample } from './visual-ready'
 
 /**
@@ -94,17 +95,24 @@ describe('runner setup at 360 px', () => {
 
   it('the GitHub login settings and the login of a task fit the phone in both themes', async () => {
     const logins = [{ id: 'acme-bot', account: { login: 'acme-bot[bot]', id: 1234 }, configDir: '/home/me/.config/gh-acme-agent-with-a-long-name' }]
-    const runs = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs`)).json() as Array<{ id: string }>
-    const run = runs[0]
-    if (!run) throw new Error('the e2e server returned no task')
+    const created = await fetch(`${baseUrl}/api/v1/p/${project}/runs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ task: `mock:cezar-tool squawk_done ${Buffer.from('{}').toString('base64')}`, workflow: 'quick-task' }),
+    })
+    if (!created.ok) throw new Error(`POST /runs answered ${created.status}: ${await created.text()}`)
+    const run = await created.json() as { id: string }
+    await waitForStatus(baseUrl, run.id, ['done', 'review'])
     const detail = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs/${run.id}`)).json() as Record<string, unknown>
     browser.routeJson('*/github/login', { agents: logins[0], logins })
     browser.routeJson(`*/runs/${run.id}`, { ...detail, agentsLogin: logins[0]!.account })
     try {
       for (const theme of ['light', 'dark'] as const) {
+        // Storage needs the cockpit's origin; the next goto applies the theme.
+        browser.goto(`${baseUrl}/p/${project}/settings`)
         browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
         browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
-        browser.waitForFunction(`document.documentElement.classList.contains('dark') === ${theme === 'dark'} && document.querySelector('[data-slot="github-login-agents"]')?.textContent?.includes('acme-bot[bot]')`)
+        browser.waitForFunction(`document.documentElement.classList.contains('light') === ${theme === 'light'} && document.querySelector('[data-slot="github-login-agents"]')?.textContent?.includes('acme-bot[bot]')`)
         fitsPhone(`github-login-${theme}`, '[data-slot="github-login-command"]')
         browser.goto(`${baseUrl}/p/${project}/tasks/${run.id}`)
         browser.waitForFunction(`[...document.querySelectorAll('[data-slot="agents-login-pill"]')].some(el => el.getBoundingClientRect().width > 0 && el.textContent === 'acme-bot[bot]')`)
@@ -114,5 +122,5 @@ describe('runner setup at 360 px', () => {
       browser.unroute('*/github/login')
       browser.unroute(`*/runs/${run.id}`)
     }
-  })
+  }, 120_000)
 })

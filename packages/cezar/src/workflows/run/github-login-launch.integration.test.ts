@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../features/github/built-in-forges.testkit.ts';
+import { classifyProviderError } from '../../core/provider-error.ts';
+import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { BOT, githubLoginFixture, HOST_USER } from '../../core/github-login.testkit.ts';
 
 /** A launch part that puts the host login back and adds a Git config entry of its own. */
@@ -13,6 +15,8 @@ vi.mock('../../core/completion-obligation-registry.ts', async () => ({
   hasPendingCompletionObligations: () => false, completionObligationsSealed: () => true,
 }));
 const { launchParts } = await import('./launch-context.ts');
+const { launchPreamble } = await import('./session-events.ts');
+const { createActiveRun } = await import('../active-run.ts');
 
 let f: ReturnType<typeof githubLoginFixture>;
 beforeEach(() => {
@@ -42,6 +46,20 @@ describe('a launch with an Agents login', () => {
     f.answers('proxied', HOST_USER);
     await expect(launch()).rejects.toThrow(/The session did not start/);
     expect(resolveLaunchParts).not.toHaveBeenCalled();
+  });
+
+  it('fails the step with the reason, not as a crash', async () => {
+    f.select();
+    f.answers('proxied', HOST_USER);
+    const state = createActiveRun({ cwd: f.repo, pendingHumanAsk: false, autonomous: false });
+    const context = { repoRoot: f.repo, dataDir: f.dataDir, home: f.home, store: { getRun: () => ({ id: 'root' }), queries: { listWorkersOf: () => [] } } } as never;
+    const launched = await launchPreamble(context, { launchSettings: {} } as never, 'root', state, {}, 'codex');
+    expect(launched).toMatchObject({ stale: false, refusal: expect.stringMatching(/^The session did not start.*answered as host-user\. Without a proxy: .*HTTP 401/) });
+    expect(state.liveSession.revokeLaunch).toBeUndefined();
+    expect(state.liveSession.agentsLogin).toBeUndefined();
+    // GitHub's answer in the message is not a model provider error, so nothing retries the launch.
+    expect(classifyProviderError(`step "task" failed: ${launched.refusal}`)).toBeNull();
+    expect(parseUsageLimit(`${launched.refusal}: usage limit reached, resets at 2099-01-01T00:00:00Z`)).toBeNull();
   });
 
   it('changes nothing without a login', async () => {

@@ -1,8 +1,8 @@
 import { isAbsolute } from 'node:path';
 import { Hono } from 'hono';
-import { githubLoginCommand, setGithubLoginSchema, type GithubLoginResponse } from '@open-mercato/cezar-contract/github-login-requests';
+import { setGithubLoginSchema, type GithubLoginResponse } from '@open-mercato/cezar-contract/github-login-requests';
 import { identifyGithubLoginFolder, projectForgeLogin } from '../core/github-login-runtime.ts';
-import { githubAgentsLogin, githubLoginPath, githubLoginToken, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginStore } from '../core/github-logins.ts';
+import { githubAgentsLogin, githubLoginPath, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginStore } from '../core/github-logins.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
@@ -36,8 +36,6 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
     const folder = saved ? githubLoginPath(saved) : expandTilde(configDir);
     if (!isAbsolute(folder)) throw new Error('The folder of a GitHub login must be an absolute path or start with ~/');
     const support = projectForgeLogin(root, folder);
-    try { githubLoginToken(folder); }
-    catch (error) { throw new Error(`${messageOf(error)}. To make the login, run: ${githubLoginCommand(configDir)}`, { cause: error }); }
     const account = await identifyGithubLoginFolder(support, folder);
     if (saved && account.id !== saved.account.id) throw new Error(`The login '${saved.id}' is saved for ${saved.account.login}, but GitHub answered as ${account.login}`);
     return { configDir, account };

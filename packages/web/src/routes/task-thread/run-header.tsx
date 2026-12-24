@@ -235,11 +235,13 @@ export function TaskBadges({ id, className }: { id: string; className?: string }
   })
 }
 
-/** The login of the last launch, when it was not the host login. */
+/** The login of the last launch, when it was not the host login. On the phone it takes all of the
+ *  shrinking down to a readable width, because the status shows an ellipsis when it loses part of a
+ *  pixel; then the facts leave. */
 function AgentsLoginPill({ run, className }: { run: ApiRun; className?: string }) {
   if (!run.agentsLogin) return null
   return (
-    <Pill data-slot="agents-login-pill" title={`The agent uses the GitHub login ${run.agentsLogin.login}`} className={cn('min-w-0 px-2 py-px leading-4', className)}>
+    <Pill data-slot="agents-login-pill" title={`The agent uses the GitHub login ${run.agentsLogin.login}`} className={cn('px-2 py-px leading-4', className)}>
       <GithubIcon aria-label="GitHub login" className="size-3 shrink-0" />
       <span className="truncate">{run.agentsLogin.login}</span>
     </Pill>
@@ -282,7 +284,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
-        <AgentsLoginPill run={run} className="text-xs" />
+        <AgentsLoginPill run={run} className="min-w-20 shrink-[9999] text-xs" />
         <TaskBadges id={run.id} />
       </span>
     </span>
@@ -633,7 +635,7 @@ export function RunHeader({
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
             <WatchingPrPill run={run} className="shrink-0 max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
-            <AgentsLoginPill run={run} className="max-md:hidden" />
+            <AgentsLoginPill run={run} className="max-w-48 shrink-0 max-md:hidden" />
             <TaskBadges id={run.id} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}

@@ -11,6 +11,8 @@
  *
  * Never throws: it runs on the failure path of every run.
  */
+import { isAgentsLoginRefusal } from './launch-refusal.ts';
+
 export type ProviderErrorKind = 'rate-limit' | 'credit' | 'overloaded' | 'server' | 'proxy-not-found' | 'access';
 export type ProviderError = { kind: ProviderErrorKind; detail: string };
 
@@ -31,7 +33,7 @@ const RULES: [ProviderErrorKind, RegExp][] = [
 const DETAIL_MAX = 200;
 
 export function classifyProviderError(message: string | undefined): ProviderError | null {
-  if (!message?.trim()) return null;
+  if (!message?.trim() || isAgentsLoginRefusal(message)) return null;
   const detail = message.replace(/\s+/g, ' ').trim().slice(0, DETAIL_MAX);
   if (CREDIT_RE.test(message)) return { kind: 'credit', detail };
   if (REQUEST_ERROR_RE.test(message)) return null;

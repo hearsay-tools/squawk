@@ -58,9 +58,9 @@ describe('GitHub login settings', () => {
     expect(body.error).toMatch(/acme-bot\[bot\].*answered as host-user.*HTTP 401/);
   });
 
-  it('refuses a folder without a token and gives the command', async () => {
+  it('refuses a folder without a token before it asks GitHub', async () => {
     const empty = join(f.root, 'my folder');
-    expect((await put({ configDir: empty })).body.error).toContain(`GH_CONFIG_DIR='${empty}' gh auth login --insecure-storage`);
+    expect((await put({ configDir: empty })).body.error).toContain(`no hosts.yml: ${empty}`);
     expect((await put({ configDir: 'relative' })).body.error).toMatch(/absolute/);
     expect(f.calls()).toEqual([]);
   });
