@@ -308,7 +308,7 @@ test('squealChecks waits on edited test files before direct importers, and stops
     'status --wait 120000 --json src/edited.test.ts',
     'status --json src/a.ts src/edited.test.ts',
   ]);
-  // hearsay-tools/squawk#4658 + #5820: the post-early-stop snapshot keeps the remaining wait plus path-scaled grace as its process bound.
+  // hearsay-tools/squawk#4658 + hearsay-tools/squawk#5820: the post-early-stop snapshot keeps the remaining wait plus path-scaled grace as its process bound.
   assert.deepEqual(failing.bounds, [130_500, 130_000, 125_500]);
   const missingLine = squealLines(verdict, 120_000).find(l => l.text.includes('src/imp-a.test.ts'));
   assert.ok(missingLine, 'names unpromoted direct readers');
