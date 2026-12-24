@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -63,7 +63,7 @@ describe('hsq plugins build', () => {
       await expect(buildPlugin(root)).rejects.toThrow(/EACCES/);
       expect(dist(root)).toEqual(['index.js', 'store', 'store/notes.js']);
     } finally {
-      chmodSync(join(root, '.hsq-build-old/locked'), 0o755);
+      for (const folder of ['dist', '.hsq-build-old']) if (existsSync(join(root, folder, 'locked'))) chmodSync(join(root, folder, 'locked'), 0o755);
     }
   });
 
