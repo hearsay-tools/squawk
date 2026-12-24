@@ -4,7 +4,7 @@ import { type RunnerMock, COMMON_MOCK_SCENARIOS, STDIO_ASK_MOCK_SCENARIOS } from
 const PROMPT_ACK_REASON = 'Claude acknowledges input with its own stdin write, so no prompt acknowledgement is outstanding at a turn end, and it refuses agent input only while its own agent write is pending.';
 
 /** `dontAsk`, the default mode, sends no permission request. */
-const ASKING_MODE = { HSQ_APPROVAL_GATE: '1' };
+const ASKING_MODE = { HSQ_CLAUDE_PERMISSION_MODE: 'acceptEdits' };
 
 /** The claude runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const CLAUDE_MOCK = {

@@ -13,6 +13,7 @@ import { UNSET_TOOL_GRANT } from '../../core/tool-grant.testkit.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { buildClaudeArgs, ClaudeCliRunner } from './claude-cli-runner.ts';
 import { claudeRunner } from './definition.ts';
+import { CLAUDE_MOCK } from './mock.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -226,7 +227,6 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
     expect(s.session.sendMessage([{ type: 'text', text: 'next' }])).toBe(true);
   });
 
-  it.each(['end', 'interrupt'] as const)('retires the card on %s() and refuses its late answer', async close => {
   it.each(['end', 'interrupt'] as const)('shows no card for a request still in the pipe at %s()', async close => {
     const s = pipeSession();
     await s.drain();
@@ -236,6 +236,7 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
     expect(s.cards()).toEqual([]);
   });
 
+  it.each(['end', 'interrupt'] as const)('retires the card on %s() and refuses its late answer', async close => {
     const s = pipeSession();
     s.send(ask('native-1'));
     const card = await s.card();
@@ -353,6 +354,10 @@ describe('Claude host permission prompts at launch (hearsay-tools/squawk#5656)',
     [{ HSQ_CLAUDE_PERMISSION_MODE: 'dontAsk' }, NONE],
     [{ HSQ_CLAUDE_PERMISSION_MODE: 'dontAsk', HSQ_APPROVAL_GATE: '1' }, NONE],
   ])('with %j passes %j', (env, expected) => { expect(flags(env)).toEqual(expected); });
+
+  it.each(Object.entries(CLAUDE_MOCK.scenarioEnv))('asks in the mock scenario %s under an inherited dontAsk', (_scenario, env: NodeJS.ProcessEnv) => {
+    expect(flags({ HSQ_CLAUDE_PERMISSION_MODE: 'dontAsk', ...env })).toEqual(HOST);
+  });
 
   it('passes nothing to a CLI without the flag', () => {
     expect(flags({ HSQ_CLAUDE_PERMISSION_MODE: 'bypass' }, {}, { permissionPromptTool: false })).toEqual(NONE);
