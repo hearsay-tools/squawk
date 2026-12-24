@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { parse as parseYaml } from 'yaml';
-import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
+import type { ForgeLoginEnvironment, ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
@@ -242,10 +242,13 @@ export function assertInteractiveGithubGateReady(): void {
   if (until !== undefined) throw new GithubRateLimitedError(until);
 }
 
-export async function gh(repoRoot: string, args: string[], timeout = 15_000, signal?: AbortSignal, context?: GithubContext): Promise<string> {
+export async function gh(repoRoot: string, args: string[], timeout = 15_000, signal?: AbortSignal, context?: GithubContext | ForgeLoginEnvironment): Promise<string> {
+  const overrides: Record<string, string | undefined> = context ? context.env : {};
+  const mergedEnv = context ? { ...process.env, ...overrides } : undefined;
+  if (mergedEnv) for (const [key, value] of Object.entries(mergedEnv)) if (value === undefined) delete mergedEnv[key];
   const { stdout } = await exec('gh', args, {
     cwd: repoRoot,
-    ...(context ? { env: { ...process.env, ...context.env } } : {}),
+    ...(mergedEnv ? { env: mergedEnv } : {}),
     timeout,
     maxBuffer: 50 * 1024 * 1024,
     ...(signal ? { signal } : {}),

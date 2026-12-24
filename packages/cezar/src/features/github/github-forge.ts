@@ -9,6 +9,7 @@ import {
   type ForgePullRequestIdentity,
 } from '@hearsay-tools/squawk/plugin';
 import { githubRequestGate } from '../../core/github-request-gate.ts';
+import type { ForgeLogin, ForgeLoginEnvironment, ForgeLoginIdentity } from '@hearsay-tools/squawk/plugin';
 import { gh } from './github-cli.ts';
 import { createGithubProjectClient } from './github.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
@@ -18,6 +19,56 @@ const GITHUB_HOST = 'github.com';
 const NAME = '[A-Za-z0-9_.-]+';
 const PULL_PATH = new RegExp(`^/(${NAME})/(${NAME})/pull/([1-9][0-9]*)/?$`);
 const READ_TIMEOUT_MS = 15_000;
+
+function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'direct'): ForgeLoginEnvironment {
+  const entries: Array<[string, string]> = [
+    ['credential.helper', ''],
+    ['credential.helper', '!gh auth git-credential'],
+    ['http.https://github.com/.extraheader', ''],
+    ['url.https://github.com/.insteadOf', 'git@github.com:'],
+    ['url.https://github.com/.insteadOf', 'ssh://git@github.com/'],
+    ['commit.gpgsign', 'false'],
+  ];
+  const env: Record<string, string | undefined> = {
+    GH_CONFIG_DIR: configDir,
+    GH_TOKEN: '',
+    GITHUB_TOKEN: '',
+    GIT_AUTHOR_NAME: undefined,
+    GIT_AUTHOR_EMAIL: undefined,
+    GIT_COMMITTER_NAME: undefined,
+    GIT_COMMITTER_EMAIL: undefined,
+  };
+  if (route === 'direct') {
+    const noProxy = [process.env.NO_PROXY, process.env.no_proxy, 'github.com', 'api.github.com', 'raw.githubusercontent.com']
+      .filter(Boolean).join(',');
+    env.NO_PROXY = noProxy;
+    env.no_proxy = noProxy;
+  }
+  for (const [key, value] of entries) {
+    const index = Number(env.GIT_CONFIG_COUNT ?? 0);
+    env.GIT_CONFIG_COUNT = String(index + 1);
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = value;
+  }
+  // Keep the checkout-specific author available to git without writing into the repository.
+  env.GIT_CONFIG_SYSTEM = '/dev/null';
+  env.GIT_CONFIG_GLOBAL = '/dev/null';
+  return { env };
+}
+
+const githubLogin: ForgeLogin = {
+  environment: loginEnvironment,
+  async whoAmI(environment): Promise<ForgeLoginIdentity> {
+    const raw = await gh(process.cwd(), ['api', 'graphql', '-f', 'query=query { viewer { login databaseId } }'], READ_TIMEOUT_MS, undefined, environment);
+    const payload = JSON.parse(raw) as { data?: { viewer?: { login?: unknown; databaseId?: unknown } } };
+    const login = payload.data?.viewer?.login;
+    const id = payload.data?.viewer?.databaseId;
+    if (typeof login !== 'string' || typeof id !== 'number' || !Number.isInteger(id) || id < 1) {
+      throw new Error('GitHub login verification returned no account identity');
+    }
+    return { login, id };
+  },
+};
 
 const pullRequestViewSchema = z.object({
   state: z.string(),
@@ -64,6 +115,7 @@ export function createGithubForge(open: GithubProjectClientFactory = createGithu
   return {
     id: 'github',
     label: 'GitHub',
+    login: githubLogin,
     matchRemote: ({ host }) => host === GITHUB_HOST,
     parsePullRequestUrl: parseGithubPullRequestUrl,
     pullRequestUrl,

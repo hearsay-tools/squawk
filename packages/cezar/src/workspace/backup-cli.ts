@@ -5,6 +5,7 @@ import { HomeStore } from '../home/store.ts';
 import { isBackupCommand, type BackupCommand } from '../home/backup-args.ts';
 import { isBackupFile, listBackups, parseBackupArgs, restoreLimit, restoreRequest, type BackupFile } from './backups.ts';
 import { storeSchema } from './agent-accounts.ts';
+import { githubLoginStoreSchema } from '../core/github-logins.ts';
 import { workspaceConfigSchema } from './config.ts';
 import { resolveLegacyRecovery } from '../home/legacy-recovery.ts';
 
@@ -77,7 +78,7 @@ function refreshSnapshot(store: HomeStore, home: Home): void {
 }
 
 function restoreBytes(file: BackupFile, bytes: Buffer): Buffer {
-  if (file !== 'config.json' && file !== 'agent-accounts.json') return bytes;
+  if (file !== 'config.json' && file !== 'agent-accounts.json' && file !== 'github-logins.json') return bytes;
   const raw: unknown = JSON.parse(bytes.toString('utf8'));
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Backup must contain a JSON object');
   let restored: unknown;
@@ -85,10 +86,12 @@ function restoreBytes(file: BackupFile, bytes: Buffer): Buffer {
     const config = workspaceConfigSchema.parse(raw);
     warnDroppedEntries(raw, 'projects', config.projects.length);
     restored = config;
-  } else {
+  } else if (file === 'agent-accounts.json') {
     const accounts = storeSchema.parse(raw);
     warnDroppedEntries(raw, 'accounts', accounts.accounts.length);
     restored = accounts;
+  } else {
+    restored = githubLoginStoreSchema.parse(raw);
   }
   return Buffer.from(`${JSON.stringify(restored, null, 2)}\n`);
 }

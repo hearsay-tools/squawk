@@ -37,6 +37,24 @@ export interface ForgePullRequestIdentity extends ForgeRemote {
   number: number;
 }
 
+export interface ForgeLoginIdentity {
+  readonly login: string;
+  readonly id: number;
+}
+
+export interface ForgeLoginEnvironment {
+  /** Environment overrides. Undefined values remove an inherited variable. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly fingerprint?: string;
+}
+
+export interface ForgeLogin {
+  /** Build the environment for a login folder and checkout. */
+  environment(configDir: string, gitDir: string, route: 'host' | 'direct'): ForgeLoginEnvironment;
+  /** Verify which GitHub account the environment authenticates as. */
+  whoAmI(environment: ForgeLoginEnvironment): Promise<ForgeLoginIdentity>;
+}
+
 export interface ForgeAvailability {
   available: boolean;
   /** Human-readable hint when unavailable. */
@@ -346,6 +364,8 @@ export interface ForgeDefinition extends ForgePrWaitMethods {
   readonly id: string;
   /** Display name. */
   readonly label: string;
+  /** Optional login implementation. The host login remains the default when absent. */
+  readonly login?: ForgeLogin;
   /** True when this forge serves the remote. Synchronous; a throw counts as no match. */
   matchRemote(remote: ForgeRemote): boolean;
   /** A PR web URL on this forge to its identity, or null. */
