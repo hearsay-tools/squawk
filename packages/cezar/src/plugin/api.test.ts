@@ -11,6 +11,7 @@ import type {
   CapabilityDefinition,
   CliCommandDefinition,
   CompletionObligationDefinition,
+  ExecutionProviderDefinition,
   FamilyReconcileParticipantDefinition,
   ForgeDefinition,
   HttpRouteDefinition,
@@ -55,6 +56,7 @@ async function fresh() {
   const lifecycle = await import('../runs/lifecycle-registry.ts');
   const launch = await import('../core/launch-registry.ts');
   const completionObligations = await import('../core/completion-obligation-registry.ts');
+  const executionProviders = await import('../core/execution-policy-registry.ts');
   const taskSpawnGates = await import('../core/task-spawn-registry.ts');
   const activityRequestReaders = await import('../core/activity-requests-registry.ts');
   const sessionRoutes = await import('../core/session-route-registry.ts');
@@ -73,6 +75,7 @@ async function fresh() {
     runners.sealRunners(); tools.sealAgentTools(); waits.sealWaitKinds(); steps.sealStepKinds();
     cli.sealCliCommands(); httpRoutes.sealHttpRoutes(); liveTopics.sealLiveTopics(); serverHooks.sealServerHooks();
     capabilities.sealCapabilities(); forges.sealForges(); slots.sealRunSlots(); lifecycle.sealRunLifecycleListeners();
+    executionProviders.sealExecutionProviders();
     launch.sealLaunchParts(); completionObligations.sealCompletionObligations(); taskSpawnGates.sealTaskSpawnGates();
     activityRequestReaders.sealActivityRequestReaders(); sessionRoutes.sealSessionRoutes();
     familyReconcileParticipants.sealFamilyReconcileParticipants(); cardKinds.sealCardKinds();
@@ -105,6 +108,7 @@ async function fresh() {
       gates: slots.deletionRefusal('run', 'history', '/data'),
       lifecycle: lifecycle.registeredRunLifecycleListeners().length,
       launch: launch.registeredLaunchParts().map(part => part.id),
+      executionProviders: executionProviders.hasExecutionProvider('fixture-provider') ? ['fixture-provider'] : [],
       completionObligations: completionObligations.registeredCompletionObligations().map(obligation => obligation.id),
       taskSpawnGates: taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id),
       activityRequestReaders: activityRequestReaders.registeredActivityRequestReaders().map(reader => reader.id),
@@ -116,12 +120,13 @@ async function fresh() {
   return {
     ...api,
     runners, tools, waits, steps, cli, httpRoutes, liveTopics, serverHooks, capabilities, forges,
-    slots, lifecycle, launch, completionObligations, taskSpawnGates,
+    slots, lifecycle, launch, executionProviders, completionObligations, taskSpawnGates,
     activityRequestReaders, sessionRoutes, familyReconcileParticipants, cardKinds,
     committed,
   };
 }
 
+const executionProvider = (id: string): ExecutionProviderDefinition => ({ id, wrap: (file, args) => ({ file, argv: [...args] }) });
 const emptyCardSchema = zod.object({});
 const runner = (id: string) => ({ id }) as unknown as RunnerDefinition;
 const tool = (name: string) => ({ name }) as unknown as AgentToolDefinition;
@@ -192,6 +197,7 @@ function everywhere(last: (api: SquawkPluginApi) => void | Promise<void> = () =>
     api.registerRemovalSlots({ gates: [gate] });
     api.onRunLifecycle({ 'store.closed': () => {} });
     api.registerLaunchPart(launchPart('fixture-part'));
+    api.registerExecutionProvider(executionProvider('fixture-provider'));
     api.registerCompletionObligation(completionObligation('fixture-obligation'));
     api.registerTaskSpawnGate(taskSpawnGate('fixture-spawn-gate'));
     api.registerActivityRequestReader(activityRequestReader('fixture-reader'));
@@ -209,12 +215,12 @@ const empty = {
   cockpitTaskActions: [], cockpitNewTaskOptions: [], cockpitTaskTabs: [], cockpitTaskFilters: [],
   cockpitTaskRowLabels: [], cockpitPageActions: [],
   liveTopics: [], serverHooks: [], capabilities: [], forges: [], gates: undefined, lifecycle: 0,
-  launch: [], completionObligations: [], taskSpawnGates: [],
+  launch: [], executionProviders: [], completionObligations: [], taskSpawnGates: [],
   activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [],
 };
 
 describe('runPluginSetup', () => {
-  it('commits every staged entry across all 33 methods once setup ends cleanly', async () => {
+  it('commits every staged entry across all 34 methods once setup ends cleanly', async () => {
     const env = await fresh();
     // A different definition under a live id would conflict; during setup nothing is live yet.
     const liveDuringSetup = () => {
@@ -227,6 +233,7 @@ describe('runPluginSetup', () => {
       env.capabilities.checkCapabilityRegistration(capability('fixture-cap'));
       env.forges.checkForgeRegistration(forge('fixture-forge'));
       env.launch.checkLaunchPartRegistration(launchPart('fixture-part'));
+      env.executionProviders.checkExecutionProviderRegistration(executionProvider('fixture-provider'));
       env.completionObligations.checkCompletionObligationRegistration(completionObligation('fixture-obligation'));
       env.taskSpawnGates.checkTaskSpawnGateRegistration(taskSpawnGate('fixture-spawn-gate'));
       env.activityRequestReaders.checkActivityRequestReaderRegistration(activityRequestReader('fixture-reader'));
@@ -247,7 +254,7 @@ describe('runPluginSetup', () => {
       cockpitTaskRowLabels: ['fixture-row-label'], cockpitPageActions: ['fixture-page-action'],
       liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'],
       forges: ['fixture-forge'], gates: 'held by the plugin', lifecycle: 1, launch: ['fixture-part'],
-      completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
+      executionProviders: ['fixture-provider'], completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
       activityRequestReaders: ['fixture-reader'], sessionRoutes: ['fixture-session-route'],
       familyReconcileParticipants: ['fixture-participant'], cardKinds: ['fixture-card'],
     });
@@ -263,7 +270,7 @@ describe('runPluginSetup', () => {
       cockpitTaskRowLabels: ['fixture-row-label'], cockpitPageActions: ['fixture-page-action'],
       liveTopics: ['fixture-topic'], serverHooks: ['fixture-hook'], capabilities: ['fixture-cap'],
       forges: ['fixture-forge'], removalSlots: 1, runLifecycleListeners: 1, launchParts: ['fixture-part'],
-      completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
+      executionProviders: ['fixture-provider'], completionObligations: ['fixture-obligation'], taskSpawnGates: ['fixture-spawn-gate'],
       activityRequestReaders: ['fixture-reader'], sessionRoutes: ['fixture-session-route'],
       familyReconcileParticipants: ['fixture-participant'], cardKinds: ['fixture-card'],
     });
@@ -287,6 +294,9 @@ describe('runPluginSetup', () => {
     ['a plugin wait kind with a built-in name', api => api.registerWaitKind(wait('timer')), /reserved or invalid kind 'timer'/],
     ['an empty tool name', api => api.registerAgentTool(tool('')), /invalid key/],
     ['a duplicate launch part id in the plugin', api => api.registerLaunchPart(launchPart('fixture-part')), /registers 'fixture-part' twice/],
+    ['a duplicate execution provider id in the plugin', api => api.registerExecutionProvider(executionProvider('fixture-provider')), /registers 'fixture-provider' twice/],
+    ['an execution provider id with a control character', api => api.registerExecutionProvider(executionProvider('bad\u0007id')), /Execution providers: invalid id/],
+    ['an execution provider without wrap', api => api.registerExecutionProvider({ id: 'no-wrap' } as unknown as ExecutionProviderDefinition), /needs a wrap function/],
     ['a duplicate completion obligation id in the plugin', api => api.registerCompletionObligation(completionObligation('fixture-obligation')), /registers 'fixture-obligation' twice/],
     ['an empty completion obligation id', api => api.registerCompletionObligation(completionObligation('')), /Completion obligations: invalid id/],
     ['a completion obligation without evaluate', api => api.registerCompletionObligation({ id: 'no-eval' } as unknown as CompletionObligationDefinition), /evaluate function/],
@@ -349,7 +359,7 @@ describe('runPluginSetup', () => {
       cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [],
       cockpitTaskRowLabels: [], cockpitPageActions: [],
       liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0,
-      launchParts: [], completionObligations: [], taskSpawnGates: [],
+      launchParts: [], executionProviders: [], completionObligations: [], taskSpawnGates: [],
       activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [],
     });
   });

@@ -131,6 +131,9 @@
     "packages/cezar/src/plugin/external-acp-runner-plugin.test.ts": [
       "packages/cezar/src/plugin/__fixtures__/external-acp-runner/**"
     ],
+    "packages/cezar/src/plugin/external-execution-plugin.test.ts": [
+      "packages/cezar/src/plugin/__fixtures__/{external-execution,external-runner}/**"
+    ],
     "packages/cezar/src/plugin/external-forge-plugin.test.ts": [
       "packages/cezar/src/plugin/__fixtures__/external-forge/**"
     ],

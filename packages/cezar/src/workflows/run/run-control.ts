@@ -141,7 +141,10 @@ export class RunControl {
     if (!activeClaim || (activeClaim.blocking && (proposingRun?.stopping || proposingRun?.status === 'cancelled'))) {
       throw new Error('Card submission was cancelled before task creation.');
     }
+    // A card is the agent's proposal: the new task keeps the policy of the task that made it (ADR 0090).
+    const executionPolicy = proposingRun?.executionPolicy;
     const hash = clientRequestHash({
+      executionPolicy,
       task: startInput.task,
       workflow: workflow.name,
       ...(input.skill?.trim() ? { steps: workflow.steps } : {}),
@@ -151,7 +154,7 @@ export class RunControl {
       worktree: startInput.worktree,
       autonomous: startInput.autonomous,
     });
-    const outcome = this.startRunIdempotent(workflow, startInput, { id: input.clientRequestId, hash });
+    const outcome = this.startRunIdempotent(workflow, { ...startInput, executionPolicy }, { id: input.clientRequestId, hash });
     if ('conflict' in outcome) {
       throw new Error('Client request conflict for start_task submission.');
     }

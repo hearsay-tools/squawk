@@ -11,7 +11,7 @@ const mcpFrameSchema = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.numb
 export async function antigravityMcp(spec: AgentRunSpec, env: NodeJS.ProcessEnv) {
   if (!spec.squawkTools) return undefined;
   const command = spec.squawkTools;
-  const child = spawnSessionLeader(command.command, command.args, { cwd: spec.cwd, env, scope: spec.scope, timings: spec.timings });
+  const child = spawnSessionLeader(command.command, command.args, { cwd: spec.cwd, env, scope: spec.scope, purpose: 'agent-mcp', timings: spec.timings });
   boundOutputDrainAfterExit(child);
   const exited = new Promise<void>(resolve => child.once('close', () => resolve()));
   child.stderr.resume();

@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentHomePaths } from './core/runner-config-files.ts';
 import type { ProviderId } from './core/provider-auth.ts';
-import type { RunnerAccounts } from './core/runner-definition.ts';
+import type { RunnerAccounts, RunnerSandboxPaths } from './core/runner-definition.ts';
 import { registeredRunners, runnerDefinition } from './core/runner-registry.ts';
 
 import { assertOutsideAccountHome } from './home/protected-roots.ts';
@@ -142,6 +142,13 @@ export function agentHomePaths(env: NodeJS.ProcessEnv = process.env): AgentHomeP
 export function agentHomeDir(provider: ProviderId, env: NodeJS.ProcessEnv = process.env): string {
   const { accounts } = runnerDefinition(provider);
   return resolveRunnerHome(provider, accounts, env, agentUserHome(env));
+}
+
+/** The host paths a runner's CLI uses under `env` (`RunnerAccounts.sandboxPaths`). */
+export function runnerSandboxPaths(runnerId: string, env: NodeJS.ProcessEnv = process.env): RunnerSandboxPaths {
+  const { accounts } = runnerDefinition(runnerId);
+  const userHome = agentUserHome(env);
+  return accounts.sandboxPaths?.(env, userHome) ?? { readOnly: [], readWrite: [resolveRunnerHome(runnerId, accounts, env, userHome)] };
 }
 
 export function agentUserHome(env: NodeJS.ProcessEnv = process.env): string {

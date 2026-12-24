@@ -17,6 +17,7 @@ import {
   workerDestroyRetrySchema,
 } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema, inboxClaimSchema } from '@open-mercato/cezar-contract/agent-input';
+import { executionPolicySchema } from '@open-mercato/cezar-contract/execution-policy';
 import { queuedMessageSchema } from '@open-mercato/cezar-contract/queued-messages';
 import type { WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
@@ -407,6 +408,8 @@ export class RunStore {
     archiveWhenDone?: boolean | undefined;
     autoMergePr?: boolean | undefined;
     pluginOptions?: Record<string, boolean> | undefined;
+    /** Ignored by `createOwnedRun`: a worker takes its supervisor's (ADR 0090). */
+    executionPolicy?: RunRecord['executionPolicy'];
     worktree?: false | undefined;
     workspace?: TaskWorkspace | undefined;
     groupId?: string;
@@ -464,6 +467,7 @@ export class RunStore {
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
       ...(input.wakeLimit === undefined ? {} : { wakeLimit: input.wakeLimit }),
       ...(pluginOptions ? { pluginOptions } : {}),
+      ...(input.executionPolicy ? { executionPolicy: executionPolicySchema.parse(structuredClone(input.executionPolicy)) } : {}),
       worktree: input.worktree,
       workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
       groupId: input.groupId,

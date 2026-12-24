@@ -166,7 +166,8 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 `registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
 `registerCockpitScreen`, `registerCockpitNavigation`, `registerCockpitTaskLine`,
 `registerCockpitTaskTab`, `registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`,
-`registerCockpitPageAction`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`,
+`registerCockpitPageAction`, `registerForge`, `registerExecutionProvider`, `registerRemovalSlots`,
+`registerLaunchPart`,
 `registerCompletionObligation`,
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
@@ -177,6 +178,74 @@ A server plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and
 its own running copy, so a plugin needs no installed copy of Squawk. Any other `@hearsay-tools/squawk` import
 fails. `packages/cezar/src/plugin/__fixtures__/external-runner/` is a complete runner plugin in
 plain JavaScript.
+
+### Execution providers
+
+An execution provider wraps the commands of a task, for example to run them in a sandbox. Squawk
+ships none. A plugin registers one with `registerExecutionProvider`:
+
+```js
+export default function setup(api) {
+  api.registerExecutionProvider({
+    id: 'my-box',
+    // Optional. Before each agent launch: compute mounts, start a proxy.
+    async prepare({ runId, repoRoot, runner, cwd, env, additionalDirectories, config }) {
+      const proxy = await startProxy(config.network);
+      return { state: { port: proxy.port }, dispose: () => proxy.stop() };
+    },
+    // At each spawn, synchronous.
+    wrap(file, args, { runId, cwd, env, purpose, config, runner, additionalDirectories, prepared }) {
+      return { file: 'my-box', argv: ['--workdir', cwd, '--', file, ...args], env: { MY_BOX: '1' } };
+    },
+  });
+}
+```
+
+An operator selects the provider for one task when it starts, with `executionPolicy` on
+`POST /api/v1/runs`: `{ "provider": "my-box", "config": { … } }`. A task has one provider or none.
+`config` belongs to the provider: at most 16 KiB of JSON, stored with the task and readable through
+the API, so put no secret in it. The policy of a task never changes. Its workers and the tasks it
+starts from a card have the same one. A task cannot name a policy itself.
+
+`purpose` says what the process is for:
+
+| `purpose` | Process |
+| --- | --- |
+| `agent-session` | The runner's CLI, for a step or Continue |
+| `agent-mcp` | A tool server that a runner's adapter starts beside the CLI |
+| `worktree-setup`, `worktree-teardown` | The project's `worktreeSetup` and `worktreeTeardown` commands |
+| `workflow-check` | A `check` step |
+| `preview` | The task's preview server |
+
+`runner`, `additionalDirectories` and `prepared` are set for the two agent purposes only. Squawk puts
+the wrapper in the task's cgroup or Windows job, so it stops with the task. The entries of the
+returned `env` replace those of the process.
+
+A failure never runs a command without the wrapper. Squawk refuses the launch or the command when no
+loaded plugin registers the provider, when `prepare` or `wrap` throws, when `wrap` returns no valid
+command, and when the task has no process scope. A refused agent launch fails the run and shows the
+reason. A refused `worktreeSetup` command is recorded as a failed setup. A refused
+`worktreeTeardown` command gives a warning, and the removal goes on.
+
+`runnerSandboxPaths(runnerId, env)` returns the host paths that a runner's CLI uses, as `readOnly` and
+`readWrite` lists. A path may be absent on the host. The lists do not hold the CLI's own program
+files, the worktree, or the repository's Git directory.
+
+Know these limits before you write a sandbox:
+
+- Block the sandbox from the cockpit's API. A process that reaches it as the operator can start a task
+  without a policy.
+- The agent needs the socket in `HSQ_TOOL_SOCKET`, and the folders in `HSQ_TASK_DIR` and `TMPDIR`.
+- `prepare` sees the environment before the runner's adapter adds its own entries; `wrap` sees all.
+- These processes serve no task and are not wrapped: checks for installed CLIs, logins and models,
+  automatic task names, and the browser that takes preview pictures. Also not wrapped is a plugin
+  that runs inside Squawk: a step kind, or a runner that does not pass `spec.scope` to
+  `spawnSessionLeader`.
+- A task that an automation starts has no policy. A task under a policy cannot create, change or
+  enable an automation or a schedule.
+
+[ADR 0090](adr/0090-execution-policy-plugin-seam.md) has the reasons.
+`packages/cezar/src/plugin/__fixtures__/external-execution/` is a complete example.
 
 ### Browser screens
 

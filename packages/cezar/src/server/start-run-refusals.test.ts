@@ -1,3 +1,4 @@
+import { TEST_PROVIDER } from '../core/execution-policy.testkit.ts';
 import { NO_PAGER_MESSAGE } from '../core/cockpit-places/pager-option.testkit.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -168,6 +169,36 @@ describe('POST /api/v1/runs refusals', () => {
       expect((await post({ ...quickTask, agentProfile: 'default' })).status).toBe(201);
     });
 
+    it('400 for an execution provider that no plugin registers', async () => {
+      expect(await answer(await post({ ...quickTask, executionPolicy: { provider: 'gone' } }))).toEqual({
+        status: 400,
+        body: { error: 'Unknown execution provider "gone".' },
+      });
+      expect(store.queries.listRuns()).toHaveLength(0);
+    });
+
+    it.each([
+      ['no provider', { config: {} }],
+      ['a blank provider', { provider: ' ' }],
+      ['an unknown key', { provider: TEST_PROVIDER, confg: {} }],
+      ['a config that is no object', { provider: TEST_PROVIDER, config: ['a'] }],
+      ['a config over 16 KiB', { provider: TEST_PROVIDER, config: { text: 'x'.repeat(16 * 1024) } }],
+    ])('400 for an execution policy with %s', async (_name, executionPolicy) => {
+      expect((await post({ ...quickTask, executionPolicy })).status).toBe(400);
+      expect(store.queries.listRuns()).toHaveLength(0);
+    });
+
+    it('starts a run under a registered execution provider, and answers a retry with another policy as a conflict', async () => {
+      const executionPolicy = { provider: TEST_PROVIDER, config: { network: 'off' } };
+      const request = { ...quickTask, clientRequestId: requestId, executionPolicy };
+      expect(await answer(await post(request))).toMatchObject({ status: 201, body: { executionPolicy } });
+      expect(store.queries.listRuns().map(run => run.executionPolicy)).toEqual([executionPolicy]);
+      expect((await post(request)).status).toBe(200);
+      for (const changed of [undefined, { provider: TEST_PROVIDER }]) {
+        expect(await answer(await post({ ...request, executionPolicy: changed }))).toEqual({ status: 409, body: { error: CONFLICT_MESSAGE } });
+      }
+    });
+
     it('400 with the text of the plugin that refuses its option', async () => {
       expect(await answer(await post({ ...quickTask, pluginOptions: { pager: true } }))).toEqual({
         status: 400,
@@ -255,7 +286,7 @@ describe('POST /api/v1/runs refusals', () => {
       expect(workflow.name).toBe('quick-task');
       expect(rest).toEqual([]);
       expect(Object.keys(input).sort()).toEqual([
-        'agentProfile', 'allowMessaging', 'allowWorkers', 'archiveWhenDone', 'autoMergePr', 'autonomous', 'effort', 'images',
+        'agentProfile', 'allowMessaging', 'allowWorkers', 'archiveWhenDone', 'autoMergePr', 'autonomous', 'effort', 'executionPolicy', 'images',
         'model', 'pluginOptions', 'runner', 'systemPrompt', 'task', 'wakeLimit', 'worktree',
       ]);
     });
@@ -277,12 +308,14 @@ describe('POST /api/v1/runs refusals', () => {
         allowMessaging: true,
         wakeLimit: 100,
         pluginOptions: { pager: false },
+        executionPolicy: { provider: TEST_PROVIDER },
         images: [{ mediaType: 'image/png', data: 'YQ==' }, { mediaType: 'text/plain', data: 'Yg==' }],
       });
       expect(res.status).toBe(201);
       expect(startRun.mock.calls[0]![1]).toStrictEqual({
         task: 'do the thing',
         pluginOptions: { pager: false },
+        executionPolicy: { provider: TEST_PROVIDER },
         model: 'some-model',
         effort: 'high',
         runner: 'claude',

@@ -106,6 +106,8 @@ const hasOwn = (patch: object, key: string) => Object.prototype.hasOwnProperty.c
 
 /** The rules, in the order every path runs them. */
 export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
+  // The row that creates a run sets its policy for good (ADR 0090).
+  rule('execution-policy', UPDATES, ({ patch }) => { if (hasOwn(patch, 'executionPolicy')) throw new Error('The execution policy of a task cannot change.'); }),
   // A patched issue number is its writer's, no longer the number reference resolution seeded.
   rule('issue-seed', UPDATES, ({ run, patch }) => { if (hasOwn(patch, 'issueNumber')) delete run.referencedIssueNumberSeeded; }),
   rule('pull-requests', UPDATES, ({ run, patch, hooks }) => {

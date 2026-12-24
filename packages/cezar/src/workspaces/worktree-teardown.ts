@@ -5,6 +5,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
+import type { SpawnScope } from '../core/spawn-scope.ts';
 import { ownedCleanupProtection } from '../git-worktree.ts';
 import { projectPaths, runDataDir } from '../project-paths.ts';
 import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupEnv, worktreeSetupRecordError } from '../worktree-setup.ts';
@@ -64,12 +65,12 @@ export async function legacyWorktreePresent(repoRoot: string, runId: string, wor
 }
 
 /** Runs `raw`, the project's `worktreeTeardown` value, in a worktree whose ownership `prove`
- *  verifies before each command. Stops at the first failure; returns undefined when nothing failed
+ *  verifies before each command. `scope` is the task's, taken for teardown. Stops at the first failure; returns undefined when nothing failed
  *  or when the worktree is not present/proven on the first command. */
 export async function runVerifiedWorktreeTeardown(
   root: string,
   raw: unknown,
-  target: { runId: string; path: string; prove: () => Promise<boolean> },
+  target: { runId: string; path: string; prove: () => Promise<boolean>; scope?: SpawnScope | undefined },
 ): Promise<string | undefined> {
   const plan = resolveWorktreeSetup(raw);
   if (plan.kind === 'none') return undefined;
@@ -78,7 +79,7 @@ export async function runVerifiedWorktreeTeardown(
   for (const [index, command] of plan.commands.entries()) {
     if (!await target.prove()) return index === 0 ? undefined : `the worktree's ownership is no longer proven before \`${command.slice(0, 120)}\``;
     const outcome = await runWorktreeSetup({ plan: { ...plan, commands: [command] }, cwd: target.path, env,
-      setInterrupt: () => {}, isCancelled: () => false, onCommandResult: () => {} });
+      setInterrupt: () => {}, isCancelled: () => false, onCommandResult: () => {}, scope: target.scope, purpose: 'worktree-teardown' });
     const error = worktreeSetupRecordError(outcome);
     if (error) return error;
   }
@@ -87,20 +88,22 @@ export async function runVerifiedWorktreeTeardown(
 
 /** Runs `raw`, the project's `worktreeTeardown` value, in a receipted owned worktree, proving
  *  receipt and marker ownership at the worktree's own real path before each command. */
-export async function runWorktreeTeardown(root: string, raw: unknown, workspace: OwnedWorkerWorkspace): Promise<string | undefined> {
+export async function runWorktreeTeardown(root: string, raw: unknown, workspace: OwnedWorkerWorkspace, scope?: SpawnScope): Promise<string | undefined> {
   return runVerifiedWorktreeTeardown(root, raw, {
     runId: workspace.ownerRunId,
     path: workspace.path,
     prove: () => proven(root, workspace),
+    scope,
   });
 }
 
 /** Runs `raw`, the project's `worktreeTeardown` value, in a pre-E4 legacy plain task worktree
  *  after proving bounded legacy ownership before each command (E4 Decision 2). */
-export async function runLegacyWorktreeTeardown(root: string, raw: unknown, runId: string, worktreePath: string): Promise<string | undefined> {
+export async function runLegacyWorktreeTeardown(root: string, raw: unknown, runId: string, worktreePath: string, scope?: SpawnScope): Promise<string | undefined> {
   return runVerifiedWorktreeTeardown(root, raw, {
     runId,
     path: worktreePath,
     prove: () => legacyWorktreePresent(root, runId, worktreePath),
+    scope,
   });
 }

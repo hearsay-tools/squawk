@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { DelegationState } from '@open-mercato/cezar-contract';
+import { executionWrap, refusingScope } from '../core/execution-policy-registry.ts';
 import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from '../core/execution-identity.ts';
 import { isCurrentProcess, pidExists, processStartToken, recordedProcessGone, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { sessionGroupOf } from '../core/session-process.ts';
@@ -11,7 +12,7 @@ import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
 import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
-import type { TaskExecutions, TaskResults } from './ports.ts';
+import type { TaskExecutions, TaskResults, TaskSpawnScopeOptions } from './ports.ts';
 import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import { storedWorkspaceMatchesWorker } from './task-result-transforms.ts';
@@ -434,16 +435,21 @@ export class TaskExecutionsTopic implements TaskExecutions {
   /** The scope every task's processes start in (E4 S5, ADR 0032). Legacy non-UUID IDs cannot own
    *  `.scope.json`. Execution-bound spawns (`worktreeSetup`, `check`, sessions) record started PIDs
    *  into `.processes.json` while a generation is `starting`; long-lived services (previews) pass
-   *  `recordExecutionProcess: false` so they stay in `.scope.json` without blocking Continue (E4 B1/B4). */
-  spawnScope(id: string, opts: { recordExecutionProcess?: boolean } = {}): SpawnScope | undefined {
-    if (!isUuid(id)) return undefined;
+   *  `recordExecutionProcess: false` so they stay in `.scope.json` without blocking Continue (E4 B1/B4).
+   *  The scope of a task with an execution policy wraps every command; without a scope to wrap in,
+   *  it refuses every spawn (ADR 0090). */
+  spawnScope(id: string, opts: TaskSpawnScopeOptions = {}): SpawnScope | undefined {
     const run = this.state.peek(id);
-    if (!run || run.delegation?.role === 'invalid') return undefined;
+    const policy = run?.executionPolicy;
+    if (!run || !isUuid(id) || run.delegation?.role === 'invalid') {
+      return policy ? refusingScope(policy, `task ${id} has no process scope`) : undefined;
+    }
     const isWorker = run.delegation?.role === 'worker';
-    const inner = this.scopes.spawnScope(id);
-    if (opts.recordExecutionProcess === false) return inner;
+    const inner = this.scopes.spawnScope(id, { teardown: opts.teardown === true });
+    const scope = policy ? { ...inner, wrap: executionWrap(id, policy, opts.launch) } : inner;
+    if (opts.recordExecutionProcess === false) return scope;
     return {
-      ...inner,
+      ...scope,
       started: (pid: number) => {
         inner.started(pid);
         this.recordSpawnedExecutionProcess(id, isWorker, pid);

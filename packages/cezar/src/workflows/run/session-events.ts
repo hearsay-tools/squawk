@@ -1,12 +1,15 @@
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { nudgeAwaitsAcknowledgement, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { askPayloadOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
+import { runDataDir } from '../../legacy-runs.ts';
 import { hasNonEmptyProductEnv } from '../../core/product-env.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
-import { createLaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
+import { disposeExecution, ExecutionPolicyError, prepareExecution } from '../../core/execution-policy-registry.ts';
+import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { sessionInstructions } from '../../session-instructions.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { runOpenWaitsFooter } from '../waits.ts';
@@ -97,9 +100,10 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
 
 /** A launch's provisioning. Installs the mutable launch cleanup owner on `state.liveSession`
  *  synchronously before awaiting any launch part so mid-launch Stop revokes every token issued so
- *  far (spec 2026-12-03 P5). `toolsError` (hearsay-tools/cezarion#2397): the lifecycle tools could
- *  not start, so this launch spawns nothing; its launch parts are already revoked and the caller
- *  settles the run with the message. */
+ *  far (spec 2026-12-03 P5). `refusal`: the lifecycle tools could not start
+ *  (hearsay-tools/cezarion#2397) or the task's execution policy refused (ADR 0090), so this launch
+ *  spawns nothing; its launch parts are already revoked and the caller settles the run with the
+ *  message. `scope` is the one every process of the session starts in. */
 export async function launchPreamble(
   context: RunModuleContext,
   deps: LaunchPreambleDeps,
@@ -108,7 +112,7 @@ export async function launchPreamble(
   profileEnv: Readonly<Record<string, string>>,
   runner?: string,
   opening: LaunchTarget = { resume: false },
-): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string; brief?: string | undefined }> {
+): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; scope?: AgentRunSpec['scope']; stale: boolean; refusal?: string; brief?: string | undefined }> {
   state.liveSession.revokeLaunch?.();
   state.liveSession.clearLaunchRevoker();
   const cleanup = createLaunchCleanup();
@@ -128,23 +132,48 @@ export async function launchPreamble(
     return { launchParts, ciTools: undefined, stale: true };
   }
   let ciTools: LaunchCiTools;
-  let toolsError: string | undefined;
+  let scope: AgentRunSpec['scope'];
+  let refusal: string | undefined;
   try {
     ciTools = await squawkTools.provisionCiSession(context, deps.facade, runId, state, { ...profileEnv, ...launchParts.env }, launchParts.revokeSession);
+    scope = await launchScope(context, runId, state, runner, { profileEnv, launchParts, ciTools }, cleanup);
   } catch (error) {
-    if (!(error instanceof ToolsUnavailableError)) {
+    revokeCiTools(state, ciTools);
+    if (!(error instanceof ToolsUnavailableError || error instanceof ExecutionPolicyError)) {
       launchParts.revokeAll();
       if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
       throw error;
     }
-    toolsError = error.message;
+    refusal = error.message;
   }
   const stale = launchStale(context, deps, runId, state, launchParts, ciTools);
-  if (stale || toolsError === undefined) return { launchParts, ciTools, stale, brief };
+  if (stale || refusal === undefined) return { launchParts, ciTools, scope, stale, brief };
   launchParts.revokeAll();
   if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
-  return { launchParts, ciTools: undefined, stale: false, toolsError };
+  return { launchParts, ciTools: undefined, stale: false, refusal };
 }
+
+function revokeCiTools(state: ActiveRun, ciTools: LaunchCiTools): void {
+  ciTools?.revoke();
+  if (state.liveSession.revokeCiTools === ciTools?.revoke) state.liveSession.clearCiRevoker();
+}
+
+/** The scope of one agent launch. For a task with an execution policy, the provider prepares the
+ *  launch first, from the environment and the directories the session gets (ADR 0090). */
+async function launchScope(
+  context: RunModuleContext, runId: string, state: ActiveRun, runner: string | undefined,
+  launch: Parameters<typeof launchSessionEnvironment>[1], cleanup: LaunchCleanup,
+): Promise<AgentRunSpec['scope']> {
+  const policy = context.store.getRun(runId)?.executionPolicy;
+  if (!policy || state.liveSession.cancelled) return context.store.taskExecutions.spawnScope(runId);
+  const { env, additionalDirectories } = launchSessionEnvironment(sessionRunsDir(context, runId), launch);
+  const facts = { runner: resolveRunnerId(runner), additionalDirectories };
+  const prepared = await prepareExecution(policy, { ...facts, runId, repoRoot: context.repoRoot, cwd: state.liveSession.cwd, env });
+  cleanup.add(() => disposeExecution(prepared));
+  return context.store.taskExecutions.spawnScope(runId, { launch: { ...facts, prepared } });
+}
+
+export const sessionRunsDir = (context: Pick<RunModuleContext, 'dataDir'>, runId: string): string => join(runDataDir(context.dataDir, runId), 'runs');
 
 /** Whether a launch resumes a native session, and the operator message that it sends. */
 export interface LaunchTarget { resume: boolean; message?: RunEvent | undefined }
@@ -257,8 +286,7 @@ export function launchStale(
     || workerExecutionStopped(context.store, runId, id => deps.workerExecutions.isStopped(id))
     || deps.facade.active.get(runId) !== state
     || (launchRun && executionBlockedByRootFinish(context.store, launchRun)))) return false;
-  ciTools?.revoke();
-  if (state.liveSession.revokeCiTools === ciTools?.revoke) state.liveSession.clearCiRevoker();
+  revokeCiTools(state, ciTools);
   launchParts.revokeAll();
   if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
   return true;
