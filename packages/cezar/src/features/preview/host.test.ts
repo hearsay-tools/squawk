@@ -996,7 +996,7 @@ describe('PreviewHost', () => {
     await host.open(ctx, fakeViewer(), { port: 5173 });
     await host.run('run-1', 5173);
     await host.close();
-    expect(devServers[0]!.stop).toHaveBeenCalledWith('release');
+    expect(devServers[0]!.stop).toHaveBeenCalledWith('shutdown');
   });
 
   it('reports a missing Chromium with the OS command, and opens the page once a download lands', async () => {
