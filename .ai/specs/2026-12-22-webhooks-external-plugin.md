@@ -392,6 +392,8 @@ The upgrade proof is on hearsay-tools/squawk#5751, with the commands and picture
 
 The proof found one defect. With the plugin 1.0.0 a question gave two deliveries, `task.status` and then `task.question`, where 0.19.0 gives only `task.question`. The bundled Webhooks did the same since hearsay-tools/squawk#5246, before this epic, because Squawk saves the wait of a card before the card. The plugin 1.0.1 sends one `task.question` (hearsay-tools/squawk-plugin-webhooks#4).
 
+The compatibility job is proven both ways. In the [nightly of 2026-12-24](https://github.com/hearsay-tools/squawk/actions/runs/51563900497/job/159372306553) it passed with Squawk 0.19.0-nightly.20261224.123 and the plugin 1.0.1: 199 server and screen tests and 5 browser tests. A candidate without the entry `./plugin/cli` fails it. That run and its output are in hearsay-tools/squawk#5796, section Evidence.
+
 ## Risks
 
 - **A stable entry is a promise.** W1 adds one entry and several exports. Each has one user today. Keep them small, and add none that the table does not name.

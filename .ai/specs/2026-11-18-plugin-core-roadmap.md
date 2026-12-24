@@ -972,7 +972,7 @@ the first plugin in a repository of its own, and users install it from npm. It n
 external service, so `VISION.md` principle 1 puts it outside the package. A user with saved
 webhooks gets a notice with the install command, and the saved webhooks work after the install.
 The tests of each release candidate run the newest released plugin, so a Squawk change that breaks
-it stops the release.
+it stops the release. A rollback to a version with its own Webhooks runs no plugin test.
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
