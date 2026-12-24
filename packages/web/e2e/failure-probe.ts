@@ -63,6 +63,9 @@ export function probeScript(reason: FailureReason): string {
       url: location.href,
       title: document.title,
       readyState: document.readyState,
+      timeOrigin: performance.timeOrigin,
+      onLine: navigator.onLine,
+      idle: window.__cezIdle ?? null,
       viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY },
       activeElement: document.activeElement && document.activeElement !== document.body
         ? describe(document.activeElement)

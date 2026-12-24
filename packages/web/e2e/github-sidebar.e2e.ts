@@ -57,7 +57,6 @@ let base: string
 let project: string
 let server: ChildProcess
 let browser: AgentBrowser
-const extraBrowsers: AgentBrowser[] = []
 
 const scoped = (path: string) => `/p/${project}${path}`
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
@@ -107,11 +106,19 @@ function route(target: AgentBrowser, over: { list?: unknown; review?: unknown; f
   target.routeJson(FAILING_QUERY, over.failing ?? searchPayload(FAILING_HITS, { truncated: true }))
 }
 
-function session(name: string, viewport = DESKTOP): AgentBrowser {
+/** Run one case in its own browser. A plain `expect` failure is captured here, before the close
+ *  hands `onTestFailed` back to the main browser, which shows another page. */
+function withSession(name: string, viewport: { width: number; height: number }, run: (target: AgentBrowser) => void): void {
   const target = AgentBrowser.open(`gh-sidebar-${name}-${process.pid}`)
-  extraBrowsers.push(target)
-  target.setViewport(viewport.width, viewport.height)
-  return target
+  try {
+    target.setViewport(viewport.width, viewport.height)
+    run(target)
+  } catch (error) {
+    target.captureTestFailure([error])
+    throw error
+  } finally {
+    target.close()
+  }
 }
 
 /** Deep equality that ignores object key order (the page builds records in DOM order). */
@@ -203,7 +210,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   browser?.close()
-  for (const extra of extraBrowsers) extra.close()
   await stopFixtureServer(server)
   if (root) rmSync(root, { recursive: true, force: true })
 })
@@ -439,64 +445,68 @@ describe('GitHub desktop sidebar (#622)', () => {
 
 describe('GitHub counts that cannot be known (#622)', () => {
   it('says N+ for a preset while pages remain, and the exact total for all (#1183)', () => {
-    const capped = session('capped')
-    // One loaded page of a longer list: the route answers a cursor and the repository's total.
-    const items = Array.from({ length: 50 }, (_, index) => issue(1001 + index, { assignees: index % 4 === 0 ? [VIEWER] : [] }))
-    route(capped, {
-      list: listPayload({ issues: items, prs: [], issuesTotal: 1234, prsTotal: 0, issuesNextCursor: 'c1', prsNextCursor: null }),
-      review: searchPayload([]),
-      failing: searchPayload([]),
+    withSession('capped', DESKTOP, (capped) => {
+      // One loaded page of a longer list: the route answers a cursor and the repository's total.
+      const items = Array.from({ length: 50 }, (_, index) => issue(1001 + index, { assignees: index % 4 === 0 ? [VIEWER] : [] }))
+      route(capped, {
+        list: listPayload({ issues: items, prs: [], issuesTotal: 1234, prsTotal: 0, issuesNextCursor: 'c1', prsNextCursor: null }),
+        review: searchPayload([]),
+        failing: searchPayload([]),
+      })
+      capped.goto(`${base}${scoped('/github?filter=all')}`)
+      capped.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="all"]') !== null`)
+      const counts = capped.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.all && /\d/.test(value.all)))
+      // `all` is the total GitHub reports; a preset counts the loaded pages only, so it says so.
+      expect(counts.all).toBe('1234')
+      expect(counts.assigned).toBe('13+')
+      // Search-backed counts with zero hits are a real, complete zero; the open PR list is empty.
+      expect(counts['all-prs']).toBe('0')
+      capped.screenshot(`${artifactsDir}/github-sidebar-capped.png`, { viewport: true })
     })
-    capped.goto(`${base}${scoped('/github?filter=all')}`)
-    capped.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="all"]') !== null`)
-    const counts = capped.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.all && /\d/.test(value.all)))
-    // `all` is the total GitHub reports; a preset counts the loaded pages only, so it says so.
-    expect(counts.all).toBe('1234')
-    expect(counts.assigned).toBe('13+')
-    // Search-backed counts with zero hits are a real, complete zero; the open PR list is empty.
-    expect(counts['all-prs']).toBe('0')
-    capped.screenshot(`${artifactsDir}/github-sidebar-capped.png`, { viewport: true })
   }, 90_000)
 
   it('shows no number for an unavailable search or an unknown viewer, and explains why', () => {
-    const unknown = session('unknown')
-    route(unknown, {
-      list: listPayload({ viewerLogin: undefined }),
-      review: { available: false, reason: 'GitHub search is rate limited', items: [] },
+    withSession('unknown', DESKTOP, (unknown) => {
+      route(unknown, {
+        list: listPayload({ viewerLogin: undefined }),
+        review: { available: false, reason: 'GitHub search is rate limited', items: [] },
+      })
+      unknown.goto(`${base}${scoped('/github/prs?filter=review')}`)
+      unknown.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="failing"] ${COUNT}') !== null`)
+      const counts = unknown.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.failing))
+      // Not 0, not blank-as-zero: unknown counts render nothing numeric at all.
+      for (const filter of ['review', 'assigned', 'mine']) expect(counts[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
+      // The neighbours that ARE known keep their numbers.
+      expect(counts.all).toBe('6')
+      expect(counts.failing).toBe(`${SEARCH_MAX}+`)
+      // The unavailable search says why, where the rows would be.
+      expect(unknown.waitForValue(`document.querySelector('[data-route="github"]')?.textContent.includes('rate limited') ? true : null`)).toBe(true)
+      unknown.screenshot(`${artifactsDir}/github-sidebar-unknown.png`, { viewport: true })
     })
-    unknown.goto(`${base}${scoped('/github/prs?filter=review')}`)
-    unknown.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter="failing"] ${COUNT}') !== null`)
-    const counts = unknown.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && value.failing))
-    // Not 0, not blank-as-zero: unknown counts render nothing numeric at all.
-    for (const filter of ['review', 'assigned', 'mine']) expect(counts[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
-    // The neighbours that ARE known keep their numbers.
-    expect(counts.all).toBe('6')
-    expect(counts.failing).toBe(`${SEARCH_MAX}+`)
-    // The unavailable search says why, where the rows would be.
-    expect(unknown.waitForValue(`document.querySelector('[data-route="github"]')?.textContent.includes('rate limited') ? true : null`)).toBe(true)
-    unknown.screenshot(`${artifactsDir}/github-sidebar-unknown.png`, { viewport: true })
   }, 90_000)
 
   it('keeps the sidebar with no number when GitHub itself is unavailable, and shows real zeros when it is simply empty', () => {
-    const offline = session('offline')
-    route(offline, {
-      list: { available: false, reason: 'gh is not installed', issues: [], prs: [] },
-      review: { available: false, reason: 'gh is not installed', items: [] },
-      failing: { available: false, reason: 'gh is not installed', items: [] },
+    withSession('offline', DESKTOP, (offline) => {
+      route(offline, {
+        list: { available: false, reason: 'gh is not installed', issues: [], prs: [] },
+        review: { available: false, reason: 'gh is not installed', items: [] },
+        failing: { available: false, reason: 'gh is not installed', items: [] },
+      })
+      offline.goto(`${base}${scoped('/github?filter=all')}`)
+      // Wait for the answer that says GitHub is unavailable, not just for the static rows: the rows
+      // exist before any response, and "no digits yet" would pass for a still-pending count.
+      offline.waitForFunction(`document.body.textContent.includes('gh is not installed')`)
+      offline.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter]') !== null`)
+      const unavailable = offline.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && Object.keys(value).length === ALL_FILTERS.length))
+      for (const filter of ALL_FILTERS) expect(unavailable[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
     })
-    offline.goto(`${base}${scoped('/github?filter=all')}`)
-    // Wait for the answer that says GitHub is unavailable, not just for the static rows: the rows
-    // exist before any response, and "no digits yet" would pass for a still-pending count.
-    offline.waitForFunction(`document.body.textContent.includes('gh is not installed')`)
-    offline.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)} + ' [data-gh-filter]') !== null`)
-    const unavailable = offline.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), (value) => Boolean(value && Object.keys(value).length === ALL_FILTERS.length))
-    for (const filter of ALL_FILTERS) expect(unavailable[filter] ?? '', `${filter} must not show a number`).not.toMatch(/\d/)
 
-    const empty = session('empty')
-    route(empty, { list: listPayload({ issues: [], prs: [] }), review: searchPayload([]), failing: searchPayload([]) })
-    empty.goto(`${base}${scoped('/github?filter=all')}`)
-    const zeros = empty.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), sameJson(EXPECTED_ZEROS))
-    expect(zeros).toEqual(EXPECTED_ZEROS)
+    withSession('empty', DESKTOP, (empty) => {
+      route(empty, { list: listPayload({ issues: [], prs: [] }), review: searchPayload([]), failing: searchPayload([]) })
+      empty.goto(`${base}${scoped('/github?filter=all')}`)
+      const zeros = empty.waitForValue<Record<string, string | null>>(countsJs(SIDEBAR), sameJson(EXPECTED_ZEROS))
+      expect(zeros).toEqual(EXPECTED_ZEROS)
+    })
   }, 90_000)
 })
 
@@ -683,23 +693,24 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
 
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
   it('runs no animation or transition on the filter pills under reduced motion', () => {
-    const calm = session('reduced', PHONE)
-    route(calm)
-    calm.setReducedMotion()
-    calm.goto(`${base}${scoped('/github')}`)
-    calm.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
-    expect(calm.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
-    const facts = calm.waitForValue<Record<string, unknown>>(`(() => {
-      const box = document.querySelector('${PILLS}');
-      if (!box) return null;
-      const nodes = [box, ...box.querySelectorAll('*')];
-      return {
-        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
-        animations: nodes.flatMap((node) => node.getAnimations()).length,
-        transitions: [...new Set(nodes.map((node) => getComputedStyle(node).transitionDuration))].filter((d) => d.split(',').some((part) => parseFloat(part) > 0.001)),
-      };
-    })()`)
-    expect(facts).toEqual({ reduced: true, animations: 0, transitions: [] })
+    withSession('reduced', PHONE, (calm) => {
+      route(calm)
+      calm.setReducedMotion()
+      calm.goto(`${base}${scoped('/github')}`)
+      calm.waitForFunction(`document.querySelector(${JSON.stringify(PILLS)}) !== null`)
+      expect(calm.waitForValue(countsJs(PILLS), sameJson(ISSUE_COUNTS))).toEqual(ISSUE_COUNTS)
+      const facts = calm.waitForValue<Record<string, unknown>>(`(() => {
+        const box = document.querySelector('${PILLS}');
+        if (!box) return null;
+        const nodes = [box, ...box.querySelectorAll('*')];
+        return {
+          reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          animations: nodes.flatMap((node) => node.getAnimations()).length,
+          transitions: [...new Set(nodes.map((node) => getComputedStyle(node).transitionDuration))].filter((d) => d.split(',').some((part) => parseFloat(part) > 0.001)),
+        };
+      })()`)
+      expect(facts).toEqual({ reduced: true, animations: 0, transitions: [] })
+    })
   }, 90_000)
 
   it('lays the one-column list out, without the pills, after the phone list is resized to desktop', () => {

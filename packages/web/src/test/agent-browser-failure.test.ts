@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +12,7 @@ import {
   beginFailureTest,
   lastAttachedBrowser,
 } from '../../e2e/agent-browser'
+import { networkEvidence } from '../../e2e/failure-network'
 
 /**
  * A stand-in `agent-browser` that records every invocation, fails `wait`, and answers the
@@ -18,7 +21,7 @@ import {
  * what these pin is the capture sequence a failed wait triggers (#408) — the evidence every red
  * shard used to leave behind as nothing but `Wait timed out after 25000ms`.
  */
-function fakeBrowser(pageScript?: string, evalError = false) {
+function fakeBrowser(pageScript?: string, evalError = false, page: object = { url: 'http://fake/p/x', target: { count: 0 } }) {
   const dir = mkdtempSync(join(tmpdir(), 'cez-fake-agent-browser-failure-'))
   const log = join(dir, 'calls.ndjson')
   const script = join(dir, 'fake.mjs')
@@ -40,7 +43,13 @@ function fakeBrowser(pageScript?: string, evalError = false) {
     } else if (command === 'eval' && ${evalError}) {
       process.stdout.write(JSON.stringify({ success: false, error: 'tab closed' }))
     } else if (command === 'eval') {
-      process.stdout.write(JSON.stringify({ success: true, data: { result: ${pageScript ? `(() => { const dom = new JSDOM('<body><div id=clip style="overflow-x:hidden;overflow-y:visible"><span class=target></span><span class=target></span></div></body>', { url: 'http://fake/p/x', runScripts: 'outside-only' }); dom.window.eval(${JSON.stringify(pageScript)}); return dom.window.eval(args[3]); })()` : `{ url: 'http://fake/p/x', target: { count: 0 } }`} } }))
+      process.stdout.write(JSON.stringify({ success: true, data: { result: ${pageScript ? `(() => { const dom = new JSDOM('<body><div id=clip style="overflow-x:hidden;overflow-y:visible"><span class=target></span><span class=target></span></div></body>', { url: 'http://fake/p/x', runScripts: 'outside-only' }); dom.window.eval(${JSON.stringify(pageScript)}); return dom.window.eval(args[3]); })()` : JSON.stringify(page)} } }))
+    } else if (command === 'network') {
+      process.stdout.write(JSON.stringify({ success: true, data: { requests: [
+        { url: 'http://127.0.0.1:1/old', method: 'GET', resourceType: 'Fetch', timestamp: 999 },
+        { url: 'http://127.0.0.1:1/api/v1/projects', method: 'GET', resourceType: 'Fetch', timestamp: 1001 },
+        { url: 'http://127.0.0.1:1/api/v1/health', method: 'GET', resourceType: 'Fetch', timestamp: 1002, status: 200 },
+      ] } }))
     } else if (command === 'get') {
       process.stdout.write(JSON.stringify({ success: true, data: { url: 'http://fake/p/x' } }))
     } else {
@@ -82,8 +91,8 @@ afterEach(() => {
   configureFailureCapture({ root: undefined, spec: undefined, test: undefined })
   vi.unstubAllEnvs()
 })
-function open(pageScript?: string, evalError = false) {
-  const fake = fakeBrowser(pageScript, evalError)
+function open(...options: Parameters<typeof fakeBrowser>) {
+  const fake = fakeBrowser(...options)
   fakes.push(fake)
   return fake
 }
@@ -95,6 +104,44 @@ function bundleFrom(error: unknown): string {
 }
 
 describe('AgentBrowser failure bundles (#408)', () => {
+  it('a page of a local server gets network.json: its unanswered requests and both reads', () => {
+    // Port 1 refuses: the server read is recorded as an error, never thrown over the failure.
+    const { browser } = open(undefined, false, { url: 'http://127.0.0.1:1/p/x', timeOrigin: 1000 })
+    const bundle = browser.captureTestFailure([new Error('still loading')])!
+    expect(readdirSync(bundle)).toContain('network.json')
+    const network = JSON.parse(readFileSync(join(bundle, 'network.json'), 'utf8'))
+    // Not the earlier document's request, and not the answered one.
+    expect(network.unanswered).toEqual([{ method: 'GET', url: 'http://127.0.0.1:1/api/v1/projects', type: 'Fetch', ageMs: expect.any(Number) }])
+    expect(network.server).toEqual(['/api/v1/projects', '/api/v1/health'].map(path => ({ path, error: expect.any(String), ms: expect.any(Number) })))
+    expect(network.page).toBeDefined()
+    expect(JSON.parse(readFileSync(join(bundle, 'probe.json'), 'utf8')).captureErrors).toBeUndefined()
+  })
+
+  it('network evidence reports each server answer, and a browser that fails to answer as an error', async () => {
+    // Its own process: the read blocks this one.
+    const server = spawn(process.execPath, ['-e', `
+      const server = require('node:http').createServer((req, res) => { res.statusCode = req.url.endsWith('/health') ? 503 : 200; res.end('{}') })
+      server.listen(0, '127.0.0.1', () => console.log(server.address().port))
+    `], { stdio: ['ignore', 'pipe', 'inherit'] })
+    try {
+      const [port] = await once(server.stdout, 'data')
+      const fail = () => { throw new Error('tab closed') }
+      const page = { url: `http://127.0.0.1:${String(port).trim()}/p/x`, timeOrigin: 0 }
+      expect(networkEvidence(page, { requests: fail, evaluate: fail })).toEqual({
+        unanswered: { error: expect.stringContaining('tab closed') },
+        server: [{ path: '/api/v1/projects', status: 200, ms: expect.any(Number) }, { path: '/api/v1/health', status: 503, ms: expect.any(Number) }],
+        page: { error: expect.stringContaining('tab closed') },
+      })
+    } finally {
+      server.kill()
+    }
+  })
+
+  it.each(['about:blank', 'https://example.test/', ''])('asks nothing for %j, which no local server serves', (url) => {
+    const ask = vi.fn()
+    expect(networkEvidence({ url, timeOrigin: 0 }, { requests: ask, evaluate: ask })).toBeUndefined()
+    expect(ask).not.toHaveBeenCalled()
+  })
 
   it('a selected spec starts clean while unselected evidence and same-run captures survive', () => {
     const { browser, failures } = open()
@@ -343,6 +390,24 @@ describe('AgentBrowser failure bundles (#408)', () => {
     expect(lastAttachedBrowser()).toBe(main)
     main.close()
     expect(lastAttachedBrowser()).toBeNull()
+  })
+
+  it('a wait failure in a closed per-test browser leaves the hook nothing to capture from the main one', () => {
+    const main = open()
+    const perTest = open()
+    let bundle = ''
+    try {
+      perTest.browser.waitForFunction('false')
+    } catch (caught) {
+      bundle = bundleFrom(caught)
+    }
+    perTest.browser.close()
+    expect(lastAttachedBrowser()).toBe(main.browser)
+    expect(main.browser.captureTestFailure([new Error('wrapped')])).toBeNull()
+    expect(readdirSync(join(bundle, '..'))).toEqual(['pencil-shows-on-hover-1'])
+    // The next attempt of the same test is a new failure.
+    beginFailureTest({ spec: 'quick-list', test: 'pencil shows on hover' })
+    expect(main.browser.captureTestFailure([new Error('again')])).not.toBeNull()
   })
 
   it('closing browsers out of order forgets only the one closed', () => {
