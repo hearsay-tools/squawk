@@ -469,8 +469,14 @@ export async function stopChromium(proc: ChildProcess, graceMs = 0): Promise<voi
  *  Node still holds the leader, so `-pid` names its group; `stopChromium` also reaches helpers
  *  whose leader exited before the launch failed. */
 async function killChromium(proc: ChildProcess): Promise<void> {
+  if (process.platform === 'win32') {
+    // `taskkill` finds the helpers through their leader, so the tree goes before the leader does.
+    await stopChromium(proc);
+    proc.kill('SIGKILL');
+    return;
+  }
   const held = proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null;
-  if (held && process.platform !== 'win32') {
+  if (held) {
     try { process.kill(-proc.pid!, 'SIGKILL'); } catch { proc.kill('SIGKILL'); }
   } else {
     proc.kill('SIGKILL');
