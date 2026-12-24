@@ -129,7 +129,8 @@ export class ClaudeCliRunner implements AgentRunner {
     const humanUnsettled = new Set<string>();
     let queuedTurnPending = false;
     // hearsay-tools/cezarion#1512: after a result with no line queued, Claude may start a parent turn itself.
-    let nativeTurn: 'none' | 'possible' | 'running' = 'none';
+    // Its `init` frame starts it, seconds before the first assistant frame.
+    let nativeTurn: 'none' | 'possible' | 'starting' | 'running' = 'none';
     // `endWhenQuiet`: closed to input, up for a late permission request (hearsay-tools/squawk#5656).
     let closingAfterDone = false;
     const takesInput = () => stdinOpen && !closingAfterDone && !permissions.open;
@@ -159,7 +160,7 @@ export class ClaudeCliRunner implements AgentRunner {
       // and closing stdin under a queued turn truncates it (#146). The final
       // result brings the count to 0 and arms the window as before.
       if (!(opts.autoEndAfterFirstTurn || closingAfterDone) || !stdinOpen || autoEndTimer || agentWritePending) return;
-      if (unsettled.size > 0 || refusalRetry || deferredHuman.length || permissions.open || nativeTurn === 'running') return;
+      if (unsettled.size > 0 || refusalRetry || deferredHuman.length || permissions.open || nativeTurn === 'starting' || nativeTurn === 'running') return;
       autoEndTimer = setTimeout(() => {
         autoEndTimer = undefined;
         if (closingAfterDone || opts.shouldAutoEnd?.() !== false) end();
@@ -173,8 +174,9 @@ export class ClaudeCliRunner implements AgentRunner {
     /** Announce the turn that runs after a result: the queued line's, or one Claude starts itself. */
     const reopenTurn = () => {
       if (queuedTurnPending) queuedTurnPending = false;
-      else if (nativeTurn === 'possible') nativeTurn = 'running';
+      else if (nativeTurn === 'possible' || nativeTurn === 'starting') nativeTurn = 'running';
       else return;
+      cancelAutoEnd();
       emitUi(claudeTurnStarted);
     };
     const permissions = new ClaudePermissions({
@@ -351,6 +353,10 @@ export class ClaudeCliRunner implements AgentRunner {
     const announceQueuedTurn = (msg: ClaudeStreamMessage): void => {
       const frameOfTurn = msg.type === 'assistant' || msg.type === 'user' || msg.type === 'result';
       if (isParentAssistantFrame(msg) || (queuedTurnPending && frameOfTurn)) reopenTurn();
+      else if (nativeTurn === 'possible' && msg.type === 'system' && msg.subtype === 'init') {
+        nativeTurn = 'starting';
+        cancelAutoEnd();
+      }
     };
 
     // `--replay-user-messages` echoes a line when the model consumes it (#505).

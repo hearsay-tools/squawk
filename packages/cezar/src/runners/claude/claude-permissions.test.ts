@@ -295,6 +295,34 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
       expect(s.count('turn.completed')).toBe(2);
       expect(s.answers()).toHaveLength(1);
     });
+
+    // A background subagent that ends makes Claude start a parent turn. Its `init` comes first, and
+    // Claude can think for seconds before the first assistant frame (Claude Code 2.1.355, live probe).
+    const lateInit = { type: 'system', subtype: 'init', session_id: 'session-1', model: 'haiku' };
+    const lateText = { type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'The subagent finished.' }] } };
+    it.each([
+      ['init inside the close window', [], [lateInit]],
+      ['assistant frame inside the close window', [], [lateText]],
+      ['init before the close', [lateInit], []],
+    ])('stays up for the parent turn Claude starts itself: %s', async (_name, before, inside) => {
+      const s = pipeSession();
+      s.send(result);
+      await s.log.until(() => s.log.events.some(event => event.type === 'turn-end'));
+      s.send(...before);
+      await s.drain();
+      s.session.endWhenQuiet!();
+      s.send(...inside);
+      // bound: the close timer must have had time to fire on a session that wrongly keeps it armed.
+      await new Promise(resolve => setTimeout(resolve, AUTO_END_DELAY_MS * 2));
+      expect(s.inputEnded()).toBe(false);
+      s.send(ask('native-1'));
+      const card = await s.card();
+      expect(s.session.respondPermission!(card.requestId, option(card, 'Allow once'))).toBe(true);
+      s.send(result);
+      await s.log.until(() => s.inputEnded());
+      expect(s.answers()).toHaveLength(1);
+      expect([s.count('turn.started'), s.count('turn.completed')]).toEqual([2, 2]);
+    });
   });
 });
 
