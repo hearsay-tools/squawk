@@ -27,6 +27,7 @@ export function topLevelModelWork(open: Set<string>, event: UiEvent): boolean {
 /** Wall-clock limits and open-turn liveness are independent. Native stream
  * activity refreshes this guard even when a mapper/coalescer emits no UI event.
  * Turn boundaries and human questions park it; starting/answering a turn rearms it.
+ * A session that closes when quiet has no idle state, so only a human question parks it.
  * Standalone runner users retain their existing deadline policy. */
 export function startManagedSession(
   runner: Pick<AgentRunner, 'startSession'>,
@@ -39,6 +40,7 @@ export function startManagedSession(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let turnOpen = true;
   let stopped = false;
+  let closing = false;
   let phase = 0;
   const pendingPermissions = new Set<string>();
   // The runner's last provider-retry note in this turn (hearsay-tools/squawk#3337): a kill during
@@ -70,7 +72,7 @@ export function startManagedSession(
     session = runner.startSession(spec, event => {
       if (event.type === 'note') providerNote = classifyProviderError(event.message) ? event.message : providerNote;
       else if (MODEL_PROGRESS.has(event.type)) providerNote = undefined;
-      if (event.type === 'turn-end') pause();
+      if (event.type === 'turn-end') { pause(); if (closing) begin(); }
       if (event.type === 'error' || event.type === 'done') stop();
       onEvent(event);
     }, {
@@ -133,8 +135,8 @@ export function startManagedSession(
     holdsHumanInput: () => live.holdsHumanInput(),
     ...(live.heldHumanInputCount ? { heldHumanInputCount: () => live.heldHumanInputCount!() } : {}),
     end: () => { stop(); live.end(); },
-    // The guard stays armed: a turn the late request reopens is still an open turn.
-    ...(live.endWhenQuiet ? { endWhenQuiet: () => live.endWhenQuiet!() } : {}),
+    // The runner can hold the session up before it announces the late turn, so the guard runs until the end.
+    ...(live.endWhenQuiet ? { endWhenQuiet: () => { live.endWhenQuiet!(); closing = true; begin(); } } : {}),
     interrupt: () => { stop(); live.interrupt(); },
   };
 }
