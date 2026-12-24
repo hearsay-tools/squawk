@@ -10,7 +10,7 @@ import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { processStartToken } from '../../core/process-stat.ts';
-import { DevServer, probePort, sweepPreviewLeftovers, trimLog, type DevServerState } from './dev-server.ts';
+import { DevServer, probePort, SHUTDOWN_STOP, sweepPreviewLeftovers, trimLog, type DevServerState } from './dev-server.ts';
 import { groupRunning, stopGroup } from '../../detached-process.ts';
 import { forgetLegacyRunIds, LEGACY_RUNS_FILE } from '../../legacy-runs.ts';
 import { fixtureProcessGuard } from './preview.testkit.ts';
@@ -325,6 +325,17 @@ describe('DevServer', () => {
     await supervisor.stop('user');
     expect(existsSync(recordPath)).toBe(false);
     expect(await probePort(fixturePort(supervisor))).toBe(false);
+  });
+
+  it('a shutdown ends the group of a leader that exited on its own without waiting out the longer grace', async () => {
+    const supervisor = supervise(0, ['--fork', '--leader-exits', '--ignore-term'], { probeMs: 50 });
+    supervisor.start();
+    await reached(supervisor, 'exited');
+    const { pid, startToken } = pidRecord(supervisor);
+    vi.mocked(stopGroup).mockClear();
+    expect(await supervisor.stop('shutdown')).toBe(true);
+    expect(vi.mocked(stopGroup).mock.calls.map(([leader, times]) => [leader.pid, times])).toEqual([[pid, SHUTDOWN_STOP]]);
+    expect(groupRunning({ pid, start: startToken })).toBe(false);
   });
 
   it('Start again shows only the new run in the log tail', async () => {

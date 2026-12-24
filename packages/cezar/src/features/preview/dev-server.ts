@@ -23,13 +23,16 @@ const PROBE_CONNECT_MS = 500;
 const KILL_GRACE_MS = 5_000;
 /** How long a SIGKILLed group gets to disappear before the stop resolves anyway. */
 const KILL_SETTLE_MS = 2_000;
+/** Squawk's own shutdown exits at `STOP_SERVE_BOUND_MS`, and nothing signals a group after that:
+ *  the grace, the SIGKILL and the wait after it all end well inside that bound. */
+export const SHUTDOWN_STOP = { graceMs: 2_000, killWaitMs: 1_000 } as const;
 const LOG_TRIM_ABOVE = 5 * 1024 * 1024;
 const LOG_KEEP = 1024 * 1024;
 const LOG_CHECK_MS = 60_000;
 const TAIL_READ = 64 * 1024;
 
 export type DevServerState = 'starting' | 'up' | 'stalled' | 'exited' | 'stopped';
-export type DevServerStopReason = 'user' | 'idle' | 'release';
+export type DevServerStopReason = 'user' | 'idle' | 'release' | 'shutdown';
 
 function connects(host: string, port: number): Promise<boolean> {
   return new Promise(resolveConnect => {
@@ -62,8 +65,8 @@ async function terminatePid(pid: number): Promise<void> {
 /** SIGTERM the group, SIGKILL whatever is still there after the grace period. SIGKILL is delivered,
  *  not done: until the kernel tears the processes down they still hold their sockets. True once no
  *  member runs; false when one still runs `KILL_SETTLE_MS` after SIGKILL. On Windows, the leader's tree. */
-function terminateGroup(leader: GroupLeader): Promise<boolean> {
-  return stopGroup(leader, { graceMs: KILL_GRACE_MS, killWaitMs: KILL_SETTLE_MS });
+function terminateGroup(leader: GroupLeader, times: { graceMs: number; killWaitMs: number } = { graceMs: KILL_GRACE_MS, killWaitMs: KILL_SETTLE_MS }): Promise<boolean> {
+  return stopGroup(leader, times);
 }
 
 /** Windows, once the shell leader exited on its own: `taskkill` the tree at its pid, as Squawk did
@@ -211,9 +214,14 @@ export class DevServer extends EventEmitter {
   }
 
   /** True once no member of the group runs. False when one outlived SIGKILL: the state stays as it
-   *  was, the pid record stays for the boot sweep, the log says so, and the next stop tries again. */
+   *  was, the pid record stays for the boot sweep, the log says so, and the next stop tries again.
+   *  `shutdown` ends the group within `SHUTDOWN_STOP`, also when a stop with the longer grace runs. */
   stop(reason: DevServerStopReason): Promise<boolean> {
-    if (this.stopping) return this.stopping;
+    if (this.stopping) {
+      const { child } = this;
+      if (reason === 'shutdown' && child?.pid !== undefined) void terminateGroup({ pid: child.pid, child }, SHUTDOWN_STOP);
+      return this.stopping;
+    }
     if (!this.leftover && (this.state === 'exited' || this.state === 'stopped')) return Promise.resolve(true);
     this.stopping = this.terminate(reason);
     return this.stopping;
@@ -227,7 +235,7 @@ export class DevServer extends EventEmitter {
     this.stopReason = reason;
     const child = this.child;
     if (child?.pid === undefined) { this.finish('stopped'); return true; }
-    if (!(await this.settleStop(child.pid, terminateGroup({ pid: child.pid, child })))) return false;
+    if (!(await this.settleStop(child.pid, terminateGroup({ pid: child.pid, child }, reason === 'shutdown' ? SHUTDOWN_STOP : undefined)))) return false;
     await this.childExited;
     this.finish('stopped');
     return true;

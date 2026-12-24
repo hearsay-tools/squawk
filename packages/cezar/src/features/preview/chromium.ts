@@ -436,6 +436,7 @@ export async function launchChromium(
     /** Silence window; the overall hang guard is independent. */ timeoutMs?: number;
     readProgress?: typeof chromiumProcessProgress;
     /** Where a killed and retried launch is reported; the host's log by default. */ warn?: (line: string) => void;
+    /** Squawk shuts down: a launch still in flight is killed at once and rejects. */ shutdown?: AbortSignal | undefined;
   } = {},
 ): Promise<{ proc: ChildProcess; browser: CdpConnection }> {
   mkdirSync(profileDir, { recursive: true });
@@ -445,9 +446,9 @@ export async function launchChromium(
   for (let attempt = 1; ; attempt++) {
     const startedAt = Date.now();
     try {
-      return await launchOnce(bin, profileDir, env, timeoutMs, opts.readProgress);
+      return await launchOnce(bin, profileDir, env, timeoutMs, opts.readProgress, opts.shutdown);
     } catch (error) {
-      if (!(error instanceof ChromiumStallError) || error.kind !== 'timeout') throw error;
+      if (opts.shutdown?.aborted || !(error instanceof ChromiumStallError) || error.kind !== 'timeout') throw error;
       if (attempt >= LAUNCH_ATTEMPTS) {
         throw new ChromiumError('timeout', error.stderrTail, `Chromium was silent for ${timeoutMs / 1000} s, twice (${bin})`);
       }
@@ -479,7 +480,7 @@ async function killChromium(proc: ChildProcess): Promise<void> {
 
 /** One launch attempt. A timed-out attempt is killed and has exited (or had `KILLED_EXIT_WAIT_MS`
  *  to) before it rejects, so a retry does not share the profile with it. */
-async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, readProgress?: typeof chromiumProcessProgress): Promise<{ proc: ChildProcess; browser: CdpConnection }> {
+async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, readProgress?: typeof chromiumProcessProgress, shutdown?: AbortSignal): Promise<{ proc: ChildProcess; browser: CdpConnection }> {
   // fd 3 carries commands into Chromium, fd 4 carries its replies and events out. Chromium leads
   // its own process group, so a stop reaches the helpers it forks (hearsay-tools/squawk#2458).
   const proc = spawnDetached(bin, chromiumArgs(profileDir, env), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
@@ -518,6 +519,13 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
     tail = Buffer.from(err.message);
     wake();
   });
+  const onShutdown = () => {
+    exit ??= 'Squawk is shutting down';
+    void killChromium(proc);
+    wake();
+  };
+  shutdown?.addEventListener('abort', onShutdown, { once: true });
+  proc.once('close', () => shutdown?.removeEventListener('abort', onShutdown));
 
   const fail = async (kind: 'timeout' | 'exited', message: string, stalled = false): Promise<ChromiumError> => {
     browser?.close();
@@ -558,7 +566,10 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
     exit ??= 'Chromium closed its DevTools pipe';
   }
   if (exit) throw await fail('exited', exit);
-  if (ready && browser) return { proc, browser };
+  if (ready && browser) {
+    shutdown?.removeEventListener('abort', onShutdown);
+    return { proc, browser };
+  }
   const error = await fail('timeout', expired === 'hard' ? `Chromium exceeded the ${LAUNCH_HANG_GUARD_MS / 1000} s hang guard (${bin})` : `Chromium was silent for ${timeoutMs / 1000} s (${bin})`, expired === 'stall');
   let killedTimer: NodeJS.Timeout | undefined;
   await Promise.race([closed, new Promise<void>(resolve => (killedTimer = setTimeout(resolve, KILLED_EXIT_WAIT_MS)))]);

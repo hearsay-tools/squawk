@@ -36,7 +36,8 @@ export type PreviewHostDeps = {
   home: Home;
   probe?: (port: number) => Promise<boolean>;
   createServer?: (opts: { server: PreviewServer; worktreePath: string; dir: string; scope?: SpawnScope | undefined }) => DevServerLike;
-  launchBrowser?: (profileDir: string) => Promise<BrowserHandle>;
+  /** `shutdown` aborts when the host closes: the browser then ends within the shutdown's time. */
+  launchBrowser?: (profileDir: string, shutdown: AbortSignal) => Promise<BrowserHandle>;
   download?: (opts: { signal: AbortSignal; onProgress(received: number, total: number): void }) => Promise<string>;
   env?: NodeJS.ProcessEnv;
   platform?: string;

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChromiumError, launchChromium, resolveChromium, stopChromium } from './chromium.ts';
 import { ChromiumMissingError, launchBrowser, readOsRelease, waitForExit, type BrowserHandle } from './browser-launch.ts';
+import { SHUTDOWN_STOP } from './dev-server.ts';
 import { fakeConnection } from './preview.testkit.ts';
 
 vi.mock('./chromium.ts', async importOriginal => ({
@@ -40,7 +41,7 @@ describe('preview browser launch', () => {
     const home = testHome(env);
     const handle = await launchBrowser('/fake/profile', env, home);
     expect(resolveChromium).toHaveBeenCalledExactlyOnceWith(undefined, env, undefined, undefined, home);
-    expect(launchChromium).toHaveBeenCalledExactlyOnceWith('/fake/chrome', '/fake/profile', env);
+    expect(launchChromium).toHaveBeenCalledExactlyOnceWith('/fake/chrome', '/fake/profile', env, { shutdown: undefined });
     expect(root.send).toHaveBeenNthCalledWith(1, 'Target.getTargets');
     expect(root.send).toHaveBeenNthCalledWith(2, 'Target.attachToTarget', { targetId: 'page', flatten: true });
     expect(connection.session).toHaveBeenNthCalledWith(1, undefined);
@@ -51,6 +52,40 @@ describe('preview browser launch', () => {
     // The whole process group gets SIGTERM, and SIGKILL for whatever outlives the 5 s grace.
     expect(stopChromium).toHaveBeenCalledExactlyOnceWith(proc, 5_000);
     expect(vi.mocked(connection.close).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(stopChromium).mock.invocationCallOrder[0]!);
+  });
+
+  it.each(['running', 'closing'] as const)('a shutdown ends a %s browser with the short grace, and a later close signals nothing more', async state => {
+    const { proc, connection } = browserFixture();
+    const shutdown = new AbortController();
+    const handle = await launchBrowser('/profile', {}, testHome({}), shutdown.signal);
+    if (state === 'closing') handle.close();
+    vi.mocked(stopChromium).mockClear();
+    shutdown.abort();
+    handle.close();
+    expect(connection.close).toHaveBeenCalled();
+    expect(stopChromium).toHaveBeenCalledExactlyOnceWith(proc, SHUTDOWN_STOP.graceMs);
+  });
+
+  it('a shutdown after the browser exited signals nothing', async () => {
+    const { proc } = browserFixture();
+    const shutdown = new AbortController();
+    const handle = await launchBrowser('/profile', {}, testHome({}), shutdown.signal);
+    proc.emit('exit', 0, null);
+    await handle.exited;
+    vi.mocked(stopChromium).mockClear();
+    shutdown.abort();
+    expect(stopChromium).not.toHaveBeenCalled();
+  });
+
+  it('a shutdown between the launch and the attach ends the browser too', async () => {
+    const { proc, connection } = browserFixture();
+    const shutdown = new AbortController();
+    vi.mocked(launchChromium).mockImplementation(async () => {
+      shutdown.abort();
+      return { proc, browser: connection } as unknown as Awaited<ReturnType<typeof launchChromium>>;
+    });
+    await launchBrowser('/profile', {}, testHome({}), shutdown.signal);
+    expect(stopChromium).toHaveBeenCalledExactlyOnceWith(proc, SHUTDOWN_STOP.graceMs);
   });
 
   it('settles exited only once the helpers are stopped too (hearsay-tools/squawk#2458)', async () => {
