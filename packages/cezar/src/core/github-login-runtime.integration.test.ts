@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   remote: 'https://github.com/acme/demo.git',
   login: { id: 'agent', kind: 'folder' as const, configDir: '/tmp/gh-agent', account: { login: 'alice', id: 7 } },
   calls: [] as string[],
+  actions: [] as Array<'success' | 'network' | 'rate-limit' | 'server-error' | 'mismatch'>,
 }));
 
 vi.mock('../git-command.ts', () => ({ gitSync: (args: string[]) => args.includes('--push') ? state.remote : state.remote }));
@@ -15,7 +16,15 @@ vi.mock('./github-logins.ts', () => ({
 vi.mock('./forge-registry.ts', () => ({
   forgeForRemote: () => ({ forge: { login: {
     environment: (_config: string, _root: string, route: 'host' | 'direct') => ({ env: { ROUTE: route } }),
-    whoAmI: async (environment: { env: Record<string, string> }) => { state.calls.push(environment.env.ROUTE!); return { login: 'alice', id: 7 }; },
+    whoAmI: async (environment: { env: Record<string, string> }) => {
+      state.calls.push(environment.env.ROUTE!);
+      const action = state.actions.shift() ?? 'success';
+      if (action === 'network') throw new Error('network unavailable');
+      if (action === 'rate-limit') throw new Error('rate limit exceeded');
+      if (action === 'server-error') throw new Error('GitHub returned 500');
+      if (action === 'mismatch') return { login: 'mallory', id: 8 };
+      return { login: 'alice', id: 7 };
+    },
   } } }),
 }));
 
@@ -25,21 +34,46 @@ describe('resolveGithubAgentsEnv', () => {
   it('verifies once and reuses the same-token cache with author environment', async () => {
     clearGithubLoginVerificationCache();
     state.calls.length = 0;
+    state.actions = ['success'];
     const home = {} as Parameters<typeof resolveGithubAgentsEnv>[1];
     const first = await resolveGithubAgentsEnv('/repo', home, { PATH: '/bin' });
     const second = await resolveGithubAgentsEnv('/repo', home, { PATH: '/bin' });
     expect(state.calls).toEqual(['host']);
     expect(first.identity).toEqual({ login: 'alice', id: 7 });
+    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'alice' });
     expect(second.login?.account.login).toBe('alice');
+  });
+
+  it.each([
+    ['network', 'direct'],
+    ['rate-limit', 'direct'],
+    ['server-error', 'direct'],
+  ] as const)('retries a transient fake-gh action on the direct route (%s)', async (action, route) => {
+    clearGithubLoginVerificationCache();
+    state.calls.length = 0;
+    state.actions = [action, 'success'];
+    const result = await resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], {});
+    expect(state.calls).toEqual(['host', route]);
+    expect(result.identity).toEqual({ login: 'alice', id: 7 });
+    expect(result.loginEnvironment).toMatchObject({ ROUTE: 'direct' });
   });
 
   it('fails closed when the verified identity does not match', async () => {
     clearGithubLoginVerificationCache();
-    const forge = await import('./forge-registry.ts');
-    vi.spyOn(forge, 'forgeForRemote').mockReturnValue({ forge: { login: {
-      environment: () => ({ env: {} }),
-      whoAmI: async () => ({ login: 'mallory', id: 8 }),
-    } } } as never);
+    state.calls.length = 0;
+    state.actions = ['mismatch', 'mismatch'];
     await expect(resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], {})).rejects.toThrow(/configured for alice/);
+    expect(state.calls).toEqual(['host', 'direct']);
+  });
+
+  it('does not call fake-gh or change the host environment when no login is selected', async () => {
+    clearGithubLoginVerificationCache();
+    state.calls.length = 0;
+    state.login = undefined as never;
+    const base = { GH_TOKEN: 'host-token', PATH: '/bin' };
+    const result = await resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], base);
+    expect(result).toEqual({ env: base });
+    expect(state.calls).toEqual([]);
+    state.login = { id: 'agent', kind: 'folder', configDir: '/tmp/gh-agent', account: { login: 'alice', id: 7 } };
   });
 });
