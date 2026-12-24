@@ -12,10 +12,28 @@ import { DelegationPolicyError } from '../../core/delegation-error.ts';
 
 export type ConversationPair = { project: ConversationProject } & ResolvedPair;
 
+function inConversationPair(message: ConversationMessage, sender: RunRecord, recipient: RunRecord): boolean {
+  return (message.senderRunId === sender.id && message.recipientRunId === recipient.id) ||
+    (message.senderRunId === recipient.id && message.recipientRunId === sender.id);
+}
+
+function assertRequestTarget(found: ConversationMessage | undefined, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord): void {
+  if (!found || !inConversationPair(found, sender, recipient)) return;
+  if (found.state !== 'accepted' && found.state !== 'late') return;
+  // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
+  if (found.kind === 'request') return;
+  const originalHint = found.requestId ? ` Its original request ID is ${found.requestId}.` : '';
+  const action = request.kind === 'reply' ? 'reply to' : 'follow up on';
+  throw new DelegationPolicyError('incompatible_state',
+    `Cannot ${action} message ${found.id}: it is a ${found.kind}, not a request.${originalHint}`);
+}
+
 /** The accepted request a reply or follow-up names, from root `rootId`'s ledger, and its outcome. */
 export function sendRequestContext(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord) {
-  assertReplyDirection(ledger, rootId, request, sender, recipient);
-  const original = request.requestId ? acceptedRequest(ledger.findMessage(rootId, request.requestId)) : undefined;
+  const found = request.requestId ? ledger.findMessage(rootId, request.requestId) : undefined;
+  assertReplyDirection(ledger, rootId, request, sender, recipient, found);
+  assertRequestTarget(found, request, sender, recipient);
+  const original = acceptedRequest(found);
   if (request.requestId && (!original || (request.kind === 'reply'
     ? original.recipientRunId !== sender.id || original.senderRunId !== recipient.id
     : original.senderRunId !== sender.id || original.recipientRunId !== recipient.id))) throw new DelegationPolicyError('denied_scope', 'Worker scope denied');
@@ -24,11 +42,13 @@ export function sendRequestContext(ledger: ConversationLedger, rootId: string, r
   if (request.kind === 'reply' && settled && original?.question) throw new DelegationPolicyError('incompatible_state', 'This question was already answered');
   return { original, settled };
 }
-export function assertReplyDirection(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord): void {
+export function assertReplyDirection(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord,
+  found: ConversationMessage | undefined = request.requestId ? ledger.findMessage(rootId, request.requestId) : undefined): void {
   if (request.kind !== 'reply' || !request.requestId) return;
-  const original = acceptedRequest(ledger.findMessage(rootId, request.requestId));
+  const original = acceptedRequest(found);
   if (original && original.senderRunId === sender.id && original.recipientRunId === recipient.id) throw new DelegationPolicyError('incompatible_state',
     `Cannot reply to your own request. Use hsq message follow-up ${recipient.id} "<text>" --id <new-message-UUID> --request-id ${original.id}; for a new request, use hsq message request ${recipient.id} "<text>" --id <new-message-UUID>.`);
+  assertRequestTarget(found, request, sender, recipient);
 }
 function recipientNeedsResume(pair: ConversationPair, request: ConversationSendRequest): { closed: boolean; resumable: boolean } {
   const { recipient, relationship } = pair;
