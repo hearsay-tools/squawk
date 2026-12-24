@@ -297,7 +297,8 @@ upload first as `cockpit-failures-first-run-shard-<n>`
 | --- | --- |
 | `screenshot.png` | The viewport at the moment the wait gave up. Not full-page: stitching scrolls the document and moves what is being captured |
 | `snapshot.txt` | The accessibility tree (`snapshot -i`) |
-| `probe.json` | `kind` (`wait-selector`, `wait-fn`, `wait-value` or `test`), the selector, predicate or expression that timed out, the last sample for `wait-value`, the URL, the focused element's path, open dialogs, and for a selector its match count, rect, computed style and the element under its centre |
+| `probe.json` | `kind` (`wait-selector`, `wait-fn`, `wait-value` or `test`), the selector, predicate or expression that timed out, the last sample for `wait-value`, the URL, `navigator.onLine`, `window.__cezIdle` (`idle`), the focused element's path, open dialogs, and for a selector its match count, rect, computed style and the element under its centre |
+| `network.json` | Only for a page a local server serves. `unanswered`: this document's requests without a response (a request the page cancelled has none either). `server` and `page`: the status or error and the duration of `/api/v1/projects` and `/api/v1/health`, read by the test process and by the page over the same seconds (`at` is the start of each read) |
 
 Each selected spec clears its own old bundle directory before its setup starts. Bundles from
 unselected specs remain. Archive evidence you need before rerunning its spec. All captures and
@@ -345,6 +346,13 @@ writes `live-trace.ndjson` in its `.server-home`. Each line is one of `attach`,
 `preview`). Compare them: a REST answer and a trace `publish` with the new value, while the page
 shows the old one, point at the page; a `snapshot-sent` with an older digest after that
 `publish` points at the hub. Watches reset for each test.
+
+When a page stays on its loading state, read `network.json`. A `server` read that fails points at
+the server. A `server` read that answers while the `page` read times out points at the browser. When
+both answer but `unanswered` lists an old request, only that request got stuck: the server stall has
+ended, or the browser lost the request. When both answer and `unanswered` is empty, no request is pending: the page did not ask, or it got its
+answer and did not render it. Check `onLine` in `probe.json`, because React Query holds its requests
+while the browser is offline.
 
 Read `probe.json` first. `target.count: 0` is a render that never happened; `count: 1` with
 `elementUnderCentre.coversTarget: true` is an overlay; `inViewport: false` is a scroll that

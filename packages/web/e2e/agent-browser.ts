@@ -11,6 +11,7 @@ import { visualSampleExpression } from './visual-ready'
 import { OPEN_OVERLAY_PROBE } from './open-overlay-probe'
 import { clearField } from './clear-field'
 import { onOwnPage, type OwnPageWork } from './own-page'
+import { networkEvidence, type ProbedPage } from './failure-network'
 import { type FailureReason, layoutScript, probeScript } from './failure-probe'
 import { blockedStateExpression, type InteractOptions, interactableExpression, isCssSelector } from './interactable'
 import { tmpdirExceedsSocketBudget } from '../../../.ai/scripts/resolve-browser-launch.mjs'
@@ -54,6 +55,8 @@ export { squawkCli } from './installation'
  *   probe.json       the URL, the selector or predicate that timed out, and a page probe —
  *                    the focused element's path, the target's count, rect, computed style and
  *                    the element under its centre
+ *   network.json     requests without a response, and `/projects` and `/health` read by the test
+ *                    process and by the page (`failure-network.ts`)
  *
  * The spec and test names come from `failure-setup.ts`, which registers them per test from
  * vitest's context; the seam itself imports nothing from vitest so a unit test can drive it
@@ -94,6 +97,10 @@ export function beginFailureTest(name: { spec: string; test: string }): void {
 
 const layoutEvidence: unknown[] = []
 const captureKey = () => `${failureCapture.spec}/${failureCapture.test}/${failureCapture.attempt}`
+/** The test attempt a bundle was last written for, by any browser. A wait failure and the
+ *  `onTestFailed` hook that follows it then agree on one bundle, also when the browser that failed
+ *  has closed and the hook reaches another one. */
+let capturedFor: string | null = null
 
 /** The next free `<spec>/<test>-<n>` in this execution, retaining multiple captures and retries. */
 function nextBundleDir(): string {
@@ -310,10 +317,6 @@ export class AgentBrowser {
     return seam
   }
 
-  /** The `<spec>/<test>` a bundle was last written for — how a wait failure and the
-   *  `onTestFailed` hook that follows it agree on writing one bundle, not two. */
-  private capturedFor: string | null = null
-
   /**
    * Write a failure bundle and return its directory. Never throws: a capture step that failed
    * is recorded inside the bundle (`probe.json` → `captureErrors`), and a bundle that could not
@@ -345,6 +348,13 @@ export class AgentBrowser {
     })
     attempt('snapshot', () => writeFileSync(join(dir, 'snapshot.txt'), String(this.run(['snapshot', '-i'], 5_000).snapshot ?? '')))
     attempt('probe', () => { page = this.run(['eval', probeScript(reason)], 5_000).result })
+    attempt('network.json', () => {
+      const network = networkEvidence((page ?? { url: '' }) as ProbedPage, {
+        requests: () => this.run(['network', 'requests'], 5_000).requests,
+        evaluate: (script) => this.run(['eval', script], 5_000).result,
+      })
+      if (network) writeFileSync(join(dir, 'network.json'), JSON.stringify(network, null, 2))
+    })
     if (layoutEvidence.length) {
       attempt('layout.json', () => writeFileSync(join(dir, 'layout.json'), JSON.stringify(layoutEvidence, null, 2)))
     }
@@ -363,7 +373,7 @@ export class AgentBrowser {
       ...(captureErrors.length ? { captureErrors } : {}),
     }
     attempt('probe.json', () => writeFileSync(join(dir, 'probe.json'), JSON.stringify(probe, null, 2)))
-    this.capturedFor = captureKey()
+    capturedFor = captureKey()
     return dir
   }
 
@@ -374,7 +384,7 @@ export class AgentBrowser {
    * moment of failure and a second one taken after the test unwound would only add noise.
    */
   captureTestFailure(errors: readonly unknown[]): string | null {
-    if (this.capturedFor === captureKey()) return null
+    if (capturedFor === captureKey()) return null
     return this.captureFailure({ kind: 'test' }, errors.length === 1 ? errors[0] : errors)
   }
 
