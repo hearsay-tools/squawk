@@ -344,13 +344,22 @@ export function assertEngineMatches(manifest: PluginManifest, current: string): 
   }
 }
 
+/**
+ * Refuse an unpacked package that no install accepts, and return its manifest. `hsq plugins check`
+ * uses it too, so a package that passes the check also installs.
+ */
+export function assertAcceptedPackage(root: string, current: string): PluginManifest {
+  assertStagedTree(root);
+  const { manifest, packageJson } = readStagedManifest(root);
+  assertEngineMatches(manifest, current);
+  assertBundledDependencies(root, packageJson);
+  return manifest;
+}
+
 async function buildCandidate(context: PluginCommandContext, request: PluginSourceRequest, stage: string): Promise<Candidate> {
   const options = { run: context.run ?? runCommand, env: context.env };
   const { root, source } = await stagePluginSource(request, stage, options);
-  assertStagedTree(root);
-  const { manifest, packageJson } = readStagedManifest(root);
-  assertEngineMatches(manifest, squawkVersion(context));
-  assertBundledDependencies(root, packageJson);
+  const manifest = assertAcceptedPackage(root, squawkVersion(context));
   const digest = pluginTreeDigest(root);
   return { stage, root, manifest, source, digest };
 }
