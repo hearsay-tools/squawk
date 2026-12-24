@@ -13,6 +13,7 @@ const PromptTemplatesSection = lazy(() => import('./prompt-templates-section').t
 const ResourcesSection = lazy(() => import('./resources-section').then((m) => ({ default: m.ResourcesSection })))
 const SessionContextSection = lazy(() => import('./session-context-section').then((m) => ({ default: m.SessionContextSection })))
 const WorktreesSection = lazy(() => import('./worktrees-section').then((m) => ({ default: m.WorktreesSection })))
+const GithubLoginSection = lazy(() => import('./github-login-section').then((m) => ({ default: m.GithubLoginSection })))
 
 const PreferencesSection = lazy(() => import('./preferences-section').then((m) => ({ default: m.PreferencesSection })))
 
@@ -32,6 +33,7 @@ const PreferencesSection = lazy(() => import('./preferences-section').then((m) =
 export type SettingsSectionId =
   | 'appearance'
   | 'agents'
+  | 'github-login'
   | 'agent-defaults'
   | 'agent-config'
   | 'session-context'
@@ -56,7 +58,8 @@ export interface SettingsSection {
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  // ---- project scope (`/p/<projectId>/settings/…`) — settings that describe THIS repo -------
+  // ---- project scope (`/p/<projectId>/settings/...`) - settings that describe THIS repo -------
+  { id: 'github-login', title: 'GitHub login', description: 'Choose the GitHub identity used by agents and autosave.', icon: KeyRoundIcon, component: GithubLoginSection, scope: 'project' },
   {
     id: 'agent-defaults',
     title: 'Agent defaults',

@@ -107,6 +107,7 @@ export class WorktreeAutosave {
     let outcome: AutosaveOutcome | undefined;
     const task = autosaveCommit(state.liveSession.cwd, reason, {
       ...(taskBranch ? { taskBranch } : {}),
+      ...(state.liveSession.agentsLogin ? { env: state.liveSession.agentsLogin.env } : {}),
       onOutcome: reported => { outcome = reported; },
       onWarning: note,
       onBlocked: (message, proof) => {

@@ -20,6 +20,7 @@ export class SessionGroup {
   #currentStepId: string | undefined;
   #sessionEverOpened: boolean | undefined;
   #releaseRepoRoot: (() => void) | undefined;
+  #agentsLogin: { identity: { login: string; id: number }; env: Record<string, string | undefined> } | undefined;
 
   constructor(cwd: string) { this.#cwd = cwd; Object.freeze(this); }
   get delegationSettings(): DelegationExecutionSettings | undefined { return this.#delegationSettings; }
@@ -44,12 +45,16 @@ export class SessionGroup {
   get sessionEverOpened(): boolean | undefined { return this.#sessionEverOpened; }
   /** Exclusive repository-root execution lease; worktree-backed runs do not need it. */
   get releaseRepoRoot(): (() => void) | undefined { return this.#releaseRepoRoot; }
+  get agentsLogin(): { identity: { login: string; id: number }; env: Record<string, string | undefined> } | undefined { return this.#agentsLogin; }
 
   captureDelegationSettings(settings: DelegationExecutionSettings): void {
     this.#delegationSettings = immutableSettings(settings);
   }
   installLaunchRevoker(revoke: (() => void) | undefined): void { this.#revokeLaunch = revoke; }
   clearLaunchRevoker(): void { this.#revokeLaunch = undefined; }
+  captureAgentsLogin(login: { identity: { login: string; id: number }; env: Record<string, string | undefined> } | undefined): void {
+    this.#agentsLogin = login ? { identity: { ...login.identity }, env: { ...login.env } } : undefined;
+  }
   installCiRevoker(revoke: () => void): void { this.#revokeCiTools = revoke; }
   clearCiRevoker(): void { this.#revokeCiTools = undefined; }
   beginCiGeneration(generation: string): void { this.#ciGeneration = generation; }

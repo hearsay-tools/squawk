@@ -235,6 +235,11 @@ export function TaskBadges({ id, className }: { id: string; className?: string }
   })
 }
 
+function AgentsLoginPill({ run, className }: { run: ApiRun; className?: string }) {
+  if (!run.agentsLogin) return null
+  return <Pill data-slot="agents-login-pill" title="Agents login used at the last successful launch" className={cn('shrink-0 px-2 py-px leading-4', className)}>Agents: {run.agentsLogin.login}</Pill>
+}
+
 function ArchivedPill({ archived, className }: { archived?: boolean | undefined; className?: string | undefined }) {
   if (!archived) return null
   return (
@@ -621,6 +626,7 @@ export function RunHeader({
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
             <WatchingPrPill run={run} className="shrink-0 max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
+            <AgentsLoginPill run={run} className="max-md:hidden" />
             <TaskBadges id={run.id} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}

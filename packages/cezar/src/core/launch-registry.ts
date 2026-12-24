@@ -130,6 +130,8 @@ export function createLaunchCleanup(): LaunchCleanup {
 /** The merged result of every launch part. */
 export interface ResolvedLaunchParts {
   env: Record<string, string>;
+  /** Agents GitHub login verified for this launch, used by autosave attribution. */
+  agentsLogin?: { identity: { login: string; id: number }; env: Record<string, string | undefined> };
   prompts: string[];
   restrictCrossSessionMessaging: boolean;
   revokeAll(): void;

@@ -19,6 +19,8 @@ export interface AutosaveOptions {
   timeoutMs?: number;
   killGraceMs?: number;
   confirmMs?: number;
+  /** Optional per-session git environment. Only attribution/config values are needed. */
+  env?: Record<string, string | undefined>;
   onWarning?: (message: string) => void;
   /** Cleanup is still pending. Callers may settle execution only under a separate worktree hold. */
   onBlocked?: (message: string, proof: AutosaveCleanupProof) => void;
@@ -198,7 +200,7 @@ async function runAutosaveGit(save: AutosaveSave, args: string[]): Promise<Autos
     // Git maintenance detaches and may move to the shared git directory.
     // Suppress it for this command only; never rewrite the repository config.
     const child = spawnGit(['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], {
-      cwd, detached: grouped, stdio: ['ignore', 'pipe', 'pipe'], baseEnv: autosaveOwnerEnv(save.marker),
+      cwd, detached: grouped, stdio: ['ignore', 'pipe', 'pipe'], baseEnv: autosaveOwnerEnv(save.marker, { ...process.env, ...options.env }),
     });
     save.leader = child.pid;
     let stdout = '';

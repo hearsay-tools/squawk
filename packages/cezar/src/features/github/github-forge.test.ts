@@ -109,3 +109,16 @@ esac
       .toEqual(['pr', 'view', 'https://github.com/acme/demo/pull/7', '--json', 'state,headRefOid,headRefName,baseRefName,mergedAt']);
   });
 });
+
+describe('GitHub login environment', () => {
+  it('clears host credentials and sets a checkout author from the verified identity', () => {
+    const environment = githubForge.login!.environment('/tmp/gh-agent', '/repo', 'direct')
+    expect(environment.env.GH_CONFIG_DIR).toBe('/tmp/gh-agent')
+    expect(environment.env.GH_TOKEN).toBe('')
+    expect(environment.env.GIT_AUTHOR_NAME).toBeUndefined()
+    const keys = Object.keys(environment.env).filter(key => key.startsWith('GIT_CONFIG_KEY_')).map(key => environment.env[key])
+    expect(keys).toContain('credential.helper')
+    expect(keys).toContain('credential.https://github.com.username')
+    expect(keys).toContain('url.https://github.com/.insteadOf')
+  })
+})

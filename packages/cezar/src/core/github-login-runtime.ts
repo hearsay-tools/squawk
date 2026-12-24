@@ -30,6 +30,17 @@ function withEnvironment(base: Record<string, string>, environment: ForgeLoginEn
   return out;
 }
 
+function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }): ForgeLoginEnvironment {
+  const env = { ...environment.env };
+  const count = Number(env.GIT_CONFIG_COUNT ?? 0);
+  env.GIT_CONFIG_COUNT = String(count + 2);
+  env[`GIT_CONFIG_KEY_${count}`] = 'user.name';
+  env[`GIT_CONFIG_VALUE_${count}`] = identity.login;
+  env[`GIT_CONFIG_KEY_${count + 1}`] = 'user.email';
+  env[`GIT_CONFIG_VALUE_${count + 1}`] = `${identity.id}+${identity.login}@users.noreply.github.com`;
+  return { ...environment, env };
+}
+
 function mismatch(expected: GithubLogin, actual: { login: string; id: number }): string {
   return `GitHub Agents login '${expected.id}' is configured for ${expected.account.login} (${expected.account.id}), but GitHub returned ${actual.login} (${actual.id})`;
 }
@@ -39,7 +50,7 @@ export async function resolveGithubAgentsEnv(
   repoRoot: string,
   home: Home,
   baseEnv: Record<string, string>,
-): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number } }> {
+): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number }; loginEnvironment?: Record<string, string | undefined> }> {
   const login = githubAgentsLogin(home, repoRoot);
   if (!login) return { env: baseEnv };
   const remote = rawOrigin(repoRoot);
@@ -49,8 +60,8 @@ export async function resolveGithubAgentsEnv(
   const token = githubLoginToken(githubLoginPath(login));
   const cached = checks.get(login.id);
   if (cached && cached.fingerprint === token.fingerprint && Date.now() - cached.at < CHECK_TTL_MS) {
-    const environment = matched.forge.login.environment(githubLoginPath(login), repoRoot, cached.route);
-    return { env: withEnvironment(baseEnv, environment), login, identity: cached.identity };
+    const environment = withAuthorEnvironment(matched.forge.login.environment(githubLoginPath(login), repoRoot, cached.route), cached.identity);
+    return { env: withEnvironment(baseEnv, environment), login, identity: cached.identity, loginEnvironment: environment.env };
   }
   let firstError: unknown;
   for (const route of ['host', 'direct'] as const) {
@@ -62,7 +73,8 @@ export async function resolveGithubAgentsEnv(
         continue;
       }
       checks.set(login.id, { fingerprint: token.fingerprint, at: Date.now(), route, identity });
-      return { env: withEnvironment(baseEnv, environment), login, identity };
+      const attributed = withAuthorEnvironment(environment, identity);
+      return { env: withEnvironment(baseEnv, attributed), login, identity, loginEnvironment: attributed.env };
     } catch (error) {
       firstError = error;
     }

@@ -123,6 +123,7 @@ export async function launchPreamble(
   try {
     // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
     launchParts = await launchContext.launchParts(context, deps.launchSettings, runId, profileEnv, runner, cleanup);
+    state.liveSession.captureAgentsLogin(launchParts.agentsLogin);
     brief = await launchBrief(context, deps, runId, opening, runner);
   } catch (error) {
     cleanup.revokeAll();

@@ -227,9 +227,12 @@ export async function launchParts(
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
+  const withLogin = checkedEnv.identity && checkedEnv.loginEnvironment
+    ? { ...resolved, agentsLogin: { identity: checkedEnv.identity, env: checkedEnv.loginEnvironment } }
+    : resolved;
   const guidance = run?.autoMergePr && prLifecycle()?.guidance.autoMerge;
-  if (!guidance) return resolved;
-  return { ...resolved, prompts: [...resolved.prompts, guidance] };
+  if (!guidance) return withLogin;
+  return { ...withLogin, prompts: [...withLogin.prompts, guidance] };
 }
 
 /**

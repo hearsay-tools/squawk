@@ -24,6 +24,7 @@ function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'di
   const entries: Array<[string, string]> = [
     ['credential.helper', ''],
     ['credential.helper', '!gh auth git-credential'],
+    ['credential.https://github.com.username', ''],
     ['http.https://github.com/.extraheader', ''],
     ['url.https://github.com/.insteadOf', 'git@github.com:'],
     ['url.https://github.com/.insteadOf', 'ssh://git@github.com/'],

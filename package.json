@@ -48,7 +48,8 @@
     "typecheck:web": "npm run typecheck -w @open-mercato/cezar-web",
     "typecheck:contract": "npm run typecheck -w @open-mercato/cezar-contract",
     "check:clones": "node .github/scripts/check-clones.cjs",
-    "lint": "node packages/cezar/src/lint/run.ts"
+    "lint": "node packages/cezar/src/lint/run.ts",
+    "check:github-execution-sites": "node scripts/check-github-execution-sites.mjs"
   },
   "devDependencies": {
     "@babel/parser": "^8.0.7",
