@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   checked: vi.fn(),
-  launches: [] as Array<{ runId: string; runner?: string; role?: string; workspaceKind?: string; env: Record<string, string> }>,
+  launches: [] as Array<{ runId: string; runner: string | undefined; role: string | undefined; workspaceKind: string | undefined; env: Record<string, string> }>,
 }));
 
 vi.mock('../../core/github-login-runtime.ts', () => ({

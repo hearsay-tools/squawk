@@ -32,7 +32,7 @@ describe('Agents login autosave integration', () => {
     state.calls = 0;
     await autosave.saveWorktree('owned', owned, 'run finalize');
     expect(state.calls).toBe(1);
-    expect(state.options?.env).toEqual({ GH_CONFIG_DIR: '/tmp/gh-agent', GH_TOKEN: '', GITHUB_TOKEN: '' });
+    expect((state.options as { env?: unknown } | undefined)?.env).toEqual({ GH_CONFIG_DIR: '/tmp/gh-agent', GH_TOKEN: '', GITHUB_TOKEN: '' });
 
     const shared = createActiveRun({ cwd: '/repo', pendingHumanAsk: false, autonomous: false });
     shared.liveSession.markSharedDirectory();
