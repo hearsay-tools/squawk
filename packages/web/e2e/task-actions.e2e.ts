@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
@@ -33,6 +33,7 @@ beforeAll(async () => {
   task = `${origin}/p/${project}/tasks`
   api = `${origin}/api/v1/p/${project}`
   browser = AgentBrowser.open(`task-actions-${process.pid}`)
+  browser.setViewport(1280, 800)
 })
 
 afterAll(async () => {
@@ -50,8 +51,13 @@ const put = async (path: string, body: unknown) => {
   if (!response.ok) throw new Error(`PUT ${path} answered ${response.status}`)
 }
 
+/** The tests share one server, and release runs shuffle them: each starts with the same watchers. */
+beforeEach(async () => {
+  await put('watchers', ['Ana'])
+  await put('runs/updates/watch', true)
+})
+
 it('dispatches without browser code, then retries a failed module inside the task frame', () => {
-  browser.setViewport(1280, 800)
   browser.goto(`${task}/notes`)
   browser.click(trigger)
   browser.click('[data-action="publish"]')
@@ -73,7 +79,6 @@ it('dispatches without browser code, then retries a failed module inside the tas
 
 it('refreshes the open task menu when another client removes and adds a plugin action', async () => {
   await put('watchers', [])
-  await put('runs/updates/watch', true)
   browser.goto(`${task}/updates`)
   browser.click(trigger)
   const stop = '[data-action="watch-stop"]'
@@ -90,8 +95,6 @@ it('refreshes the open task menu when another client removes and adds a plugin a
 })
 
 it('keeps the draft but only offers the current payload in an open dialog', async () => {
-  await put('watchers', ['Ana'])
-  await put('runs/updates/watch', true)
   browser.goto(`${task}/updates`)
   browser.click(trigger)
   browser.click('[data-action="watch-note"]')
@@ -116,7 +119,6 @@ it('keeps the draft but only offers the current payload in an open dialog', asyn
 })
 
 it('removes and adds the badge and the sidebar mark of a plugin with no reload', async () => {
-  await put('runs/updates/watch', true)
   browser.goto(`${task}/updates`)
   const badge = '[data-slot="run-title-row"] [data-slot="watch-status"]'
   const mark = '[data-slot="task-row"][data-run-id="updates"] [data-slot="task-row-watch"]'
