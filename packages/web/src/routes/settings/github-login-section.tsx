@@ -18,7 +18,7 @@ export function GithubLoginSection() {
       const response = await fetch(`${apiBase}/github/login`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(folder.trim() ? { configDir: folder.trim() } : {}) })
       const body = await response.json() as GithubLoginResponse & { error?: string }
       if (!response.ok) throw new Error(body.error ?? 'GitHub login could not be saved')
-      setData(body); setFolder(''); toast('Agents login saved', { tone: 'success' })
+      setData(body); setFolder(''); toast('Agents login saved')
     } catch (error) { toast(error instanceof Error ? error.message : String(error), { tone: 'danger' }) } finally { setBusy(false) }
   }
   return <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
