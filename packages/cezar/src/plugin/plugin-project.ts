@@ -56,17 +56,21 @@ export async function packPlugin(root: string, stage: string, options: StageOpti
 
 export type PluginTool = 'esbuild' | 'tailwindcss' | 'typescript';
 
+/** The folder of the package `name` that `folder` uses: npm also installs in a folder above a workspace member. */
+export function installedPackage(folder: string, name: string): string | undefined {
+  const found = join(folder, 'node_modules', name);
+  if (existsSync(found)) return found;
+  return dirname(folder) === folder ? undefined : installedPackage(dirname(folder), name);
+}
+
 /**
  * The file that `specifier` names in the plugin's own dependencies. Squawk does not install these
  * tools, because only a plugin author needs them.
  */
 function resolveTool({ root, manifest }: PluginProject, tool: PluginTool, specifier: string): string {
-  try {
-    return createRequire(join(root, 'package.json')).resolve(specifier);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
-    throw new PluginProjectError(`hsq plugins needs ${tool}, which ${String(manifest.name ?? root)} does not install. Run: npm install --save-dev ${tool}`);
-  }
+  // Node also looks in NODE_PATH. pnpm sets it, to a folder with packages that the plugin does not install.
+  if (installedPackage(root, tool)) return createRequire(join(root, 'package.json')).resolve(specifier);
+  throw new PluginProjectError(`hsq plugins needs ${tool}, which ${String(manifest.name ?? root)} does not install. Run: npm install --save-dev ${tool}`);
 }
 
 async function importTool<T>(project: PluginProject, tool: PluginTool): Promise<T> {

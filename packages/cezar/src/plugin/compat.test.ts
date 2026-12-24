@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPluginsCommand } from './cli.ts';
@@ -62,6 +63,16 @@ describe('hsq plugins compat', () => {
     expect(existsSync(join(root, '.hsq-compat'))).toBe(false);
   });
 
+  it('finds the Squawk that npm installs above a workspace member', async () => {
+    const root = join(tempFolder('workspace'), 'packages/notes');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'package.json'), manifest({ build: 'x', 'test:built': 'x' })['package.json']);
+    const lines: string[] = [];
+    const { npm } = fakeNpm();
+    await testPluginCompat(root, compatRequest('nightly', undefined, root), line => { lines.push(line); }, (_root, args, env) => { npm(dirname(dirname(root)), args, env); });
+    expect(lines[1]).toBe('Squawk 2.0.0');
+  });
+
   it.each(['install', 'build', 'test:built'])('says how to go back when %s fails', async failAt => {
     const root = project();
     const lines: string[] = [];
@@ -81,7 +92,7 @@ describe('hsq plugins compat', () => {
 
   it('reads a version, a tag or a file, and refuses other sources as a wrong argument', async () => {
     expect(compatRequest('0.20.0', '@fixture/notes@1.0.0', '/work')).toEqual({ squawk: { kind: 'npm', spec: '@hearsay-tools/squawk@0.20.0' }, plugin: { kind: 'npm', spec: '@fixture/notes@1.0.0' } });
-    expect(compatRequest('squawk.tgz', undefined, '/work')).toEqual({ squawk: { kind: 'tarball', path: '/work/squawk.tgz' } });
+    expect(compatRequest('squawk.tgz', undefined, tmpdir())).toEqual({ squawk: { kind: 'tarball', path: join(tmpdir(), 'squawk.tgz') } });
     const root = project();
     for (const args of [[], ['--squawk', '../x'], ['--squawk', 'nightly', '--plugin', './folder'], ['--squawk', 'nightly', '--plugin', 'git+https://x.test/a.git']]) {
       const out = { log: vi.fn(), error: vi.fn() };

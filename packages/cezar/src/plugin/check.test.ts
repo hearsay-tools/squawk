@@ -79,6 +79,7 @@ describe('hsq plugins check: imports', () => {
     ['../node_modules/@hearsay-tools/squawk/dist/index.js', 'uses the private module ../node_modules/@hearsay-tools/squawk/dist/index.js'],
     ['@open-mercato/cezar-contract', 'uses the private module @open-mercato/cezar-contract'],
     ['zod', undefined],
+    ['node_modules-helper', undefined],
   ])('judges the import of %s in the source', (specifier, problem) => {
     expect(squawkImportProblem(specifier)).toBe(problem);
   });

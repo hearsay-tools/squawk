@@ -1,4 +1,5 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -44,6 +45,28 @@ describe('hsq plugins build', () => {
     expect(JSON.parse(readFileSync(join(root, 'dist/store/notes.js.map'), 'utf8'))).toMatchObject({ sources: ['../../src/store/notes.ts'] });
   });
 
+  it.each([{ incremental: true }, { composite: true }, { noEmit: true }, { emitDeclarationOnly: true, declaration: true }])('writes every server file on each build with %o', async options => {
+    const config = JSON.parse(PLUGIN_SOURCES['tsconfig.build.json']) as { compilerOptions: object };
+    const root = pluginProject({ ...PLUGIN_SOURCES, 'tsconfig.build.json': JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, ...options } }) }, ['typescript']);
+    for (const build of ['first', 'second']) {
+      await buildPlugin(root);
+      expect(dist(root).filter(name => !name.endsWith('.d.ts')), build).toEqual(['index.js', 'store', 'store/notes.js']);
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)('puts the whole new build in dist/ when it cannot remove the old one', async () => {
+    const root = withOldDist(pluginProject(PLUGIN_SOURCES, ['typescript']));
+    mkdirSync(join(root, 'dist/locked'));
+    writeFileSync(join(root, 'dist/locked/old.js'), '');
+    chmodSync(join(root, 'dist/locked'), 0o555);
+    try {
+      await expect(buildPlugin(root)).rejects.toThrow(/EACCES/);
+      expect(dist(root)).toEqual(['index.js', 'store', 'store/notes.js']);
+    } finally {
+      chmodSync(join(root, '.hsq-build-old/locked'), 0o755);
+    }
+  });
+
   it('builds a server-only plugin without esbuild, tailwindcss or a theme', async () => {
     const root = pluginProject(PLUGIN_SOURCES, ['typescript']);
     expect(await buildPlugin(root, () => { throw new Error('no theme'); })).toEqual([]);
@@ -55,6 +78,16 @@ describe('hsq plugins build', () => {
     await expect(buildPlugin(root, cockpitTheme)).rejects
       .toThrow(`hsq plugins needs ${missing}, which @fixture/notes does not install. Run: npm install --save-dev ${missing}`);
     expect(dist(root)).toEqual(['old.js']);
+  });
+
+  it('does not take a tool from NODE_PATH, which pnpm sets for each command', () => {
+    const { href } = new URL('./plugin-project.ts', import.meta.url);
+    const script = `const { pluginEsbuild, readPluginProject } = await import(${JSON.stringify(href)});
+      console.log(await pluginEsbuild(readPluginProject(${JSON.stringify(pluginProject(PLUGIN_SOURCES))})).then(() => 'found', error => error.message));`;
+    const { stdout, stderr } = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: import.meta.dirname, env: { ...process.env, NODE_PATH: join(pluginProject({}, ['esbuild']), 'node_modules') }, encoding: 'utf8',
+    });
+    expect(stdout, stderr).toMatch(/^hsq plugins needs esbuild, /);
   });
 
   it.each([

@@ -20,12 +20,13 @@ const SOURCES = {
   ...SCREEN_SOURCES,
   // The declarations of Squawk use the types of Node.
   'tsconfig.build.json': JSON.stringify({ ...TSCONFIG, compilerOptions: { ...TSCONFIG.compilerOptions, types: ['node'], skipLibCheck: true } }),
-  'src/index.ts': `import { note } from './store/notes.ts';
+  'src/index.ts': `import { fileURLToPath } from 'node:url';
+import { note } from './store/notes.ts';
 import type { SquawkPlugin } from '${PACKAGE}/plugin';
 const setup: SquawkPlugin = api => {
   api.registerHttpRoute({ id: 'notes', method: 'GET', path: '/api/v1/notes', handle: () => Response.json({ note }) });
   api.registerCockpitScreen({ id: 'notes', scope: 'project', route: '/notes', title: 'Notes',
-    entryPath: new URL('./screen.mjs', import.meta.url).pathname, stylePath: new URL('./style.css', import.meta.url).pathname });
+    entryPath: fileURLToPath(new URL('./screen.mjs', import.meta.url)), stylePath: fileURLToPath(new URL('./style.css', import.meta.url)) });
 };
 export default setup;
 `,

@@ -67,7 +67,7 @@ function filesBelow(root: string, folder = ''): string[] {
 /** Why a plugin may not use this Squawk path, or undefined when it may or when it is no Squawk path. */
 export function squawkImportProblem(specifier: string, allowUnstable = false): string | undefined {
   if (specifier !== SQUAWK && !specifier.startsWith(`${SQUAWK}/`)) {
-    const internal = INTERNAL_NAMES.some(name => specifier.startsWith(name)) || specifier.includes('node_modules');
+    const internal = INTERNAL_NAMES.some(name => specifier.startsWith(name)) || specifier.split('/').includes('node_modules');
     return internal ? `uses the private module ${specifier}` : undefined;
   }
   const stability = ENTRY_STABILITY.get(specifier.replace(SQUAWK, '.'));

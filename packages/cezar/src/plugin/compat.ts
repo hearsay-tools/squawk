@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { PluginProjectError, readPluginProject, type PluginProject } from './plugin-project.ts';
+import { installedPackage, PluginProjectError, readPluginProject, type PluginProject } from './plugin-project.ts';
 import { npmInvocation, parsePluginSource, runCommand, stagePluginSource, type PluginSourceRequest } from './sources.ts';
 
 // Import nothing here at run time: npm replaces the files of this Squawk while the command runs.
@@ -50,8 +50,9 @@ function assertScripts({ root, manifest }: PluginProject, names: readonly string
 const specOf = (source: PluginSourceRequest) => source.kind === 'npm' ? source.spec : (source as { path: string }).path;
 
 function installedSquawk(root: string): string {
-  const file = join(root, 'node_modules', ...SQUAWK.split('/'), 'package.json');
-  return (JSON.parse(readFileSync(file, 'utf8')) as { version: string }).version;
+  const folder = installedPackage(root, SQUAWK);
+  if (folder === undefined) throw new PluginProjectError(`npm installed no Squawk for ${root}`);
+  return (JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { version: string }).version;
 }
 
 /** The environment of the plugin's tests: `HSQ_PLUGIN_DIR` names the package they test, if it is not the plugin's folder. */

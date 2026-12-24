@@ -7,6 +7,12 @@ import { bundleScreen, compileScreenStyle, screenAssetNames, screenEntries } fro
 const SERVER_CONFIG = 'tsconfig.build.json';
 /** The new files until the build is done. It is beside dist/, so that the paths in source maps are the same there. */
 const BUILD_FOLDER = '.hsq-build';
+const BUILD_INFO = join(BUILD_FOLDER, 'tsconfig.tsbuildinfo');
+/**
+ * What the plugin's config cannot change: tsc writes every module. An incremental build with the state
+ * of an earlier build writes only the changed ones, so its state is in the new folder.
+ */
+const EMIT_ALL = ['--noEmit', 'false', '--emitDeclarationOnly', 'false', '--incremental', '--tsBuildInfoFile', BUILD_INFO];
 
 /**
  * `hsq plugins build`: write `dist/` of the plugin in `folder` and return the names of its screen
@@ -29,15 +35,20 @@ export async function buildPlugin(folder: string, theme: () => string = runningC
     mkdirSync(output);
     const ignore = join(output, '.gitignore');
     writeFileSync(ignore, '*\n');
-    const { status, signal, error } = spawnSync(process.execPath, [tsc, '-p', SERVER_CONFIG, '--rootDir', 'src', '--outDir', BUILD_FOLDER], { cwd: root, stdio: 'inherit' });
+    const { status, signal, error } = spawnSync(process.execPath, [tsc, '-p', SERVER_CONFIG, '--rootDir', 'src', '--outDir', BUILD_FOLDER, ...EMIT_ALL], { cwd: root, stdio: 'inherit' });
     if (error) throw error;
     if (status !== 0) throw new PluginProjectError(`tsc -p ${SERVER_CONFIG} ended with ${signal ?? `code ${status}`}`);
     for (const [name, text] of screens) writeFileSync(join(output, name), text);
     // npm also reads this file, and would leave out all of dist/.
     rmSync(ignore);
+    rmSync(join(root, BUILD_INFO));
+    // A removal can fail halfway, so the old dist/ makes room as a whole.
     const dist = join(root, 'dist');
-    rmSync(dist, { recursive: true, force: true });
+    const old = `${output}-old`;
+    rmSync(old, { recursive: true, force: true });
+    if (existsSync(dist)) renameSync(dist, old);
     renameSync(output, dist);
+    rmSync(old, { recursive: true, force: true });
   } finally {
     rmSync(output, { recursive: true, force: true });
   }
