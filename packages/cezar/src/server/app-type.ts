@@ -9,6 +9,7 @@ import type { createModelsRoutes } from './models-routes.ts';
 import type {
   createAgentConfigRoutes,
   createConfigRoutes,
+  createGithubLoginRoutes,
   createPlanRoutes,
   createSkillsRoutes,
   createSseRoutes,
@@ -58,6 +59,7 @@ type MountedProjectRoutes<Prefix extends string> =
   & Mounted<ReturnType<typeof createRepoRoutes>, Prefix>
   & Mounted<ReturnType<typeof createConfigRoutes>, Prefix>
   & Mounted<ReturnType<typeof createAgentConfigRoutes>, Prefix>
+  & Mounted<ReturnType<typeof createGithubLoginRoutes>, Prefix>
   & Mounted<ReturnType<typeof createSessionContextRoutes>, Prefix>;
 
 type MountedWorkspaceRoutes<Prefix extends string> =

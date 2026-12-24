@@ -92,3 +92,5 @@ export * from './hosts.ts';
 export * from './task-result.ts';
 export * from './task-wait.ts';
 export * from './task-workspace.ts';
+
+export * from './github-login-requests.ts';

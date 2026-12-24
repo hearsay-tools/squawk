@@ -1,0 +1,73 @@
+import { gitSync } from '../git-command.ts';
+import type { Home } from '../home/home.ts';
+import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
+import { forgeForRemote, type ForgeLoginEnvironment } from './forge-registry.ts';
+
+const CHECK_TTL_MS = 60 * 60 * 1000;
+type CachedCheck = { fingerprint: string; at: number; route: 'host' | 'direct'; identity: { login: string; id: number } };
+const checks = new Map<string, CachedCheck>();
+
+export class GithubAgentsLoginError extends Error {
+  constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
+}
+
+function rawOrigin(repoRoot: string): string | undefined {
+  try { return gitSync(['remote', 'get-url', 'origin'], { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined; }
+  catch { return undefined; }
+}
+
+function hasCredentials(remote: string): boolean {
+  try { const url = new URL(remote); return Boolean(url.username || url.password); }
+  catch { return false; }
+}
+
+function withEnvironment(base: Record<string, string>, environment: ForgeLoginEnvironment): Record<string, string> {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(environment.env)) {
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out;
+}
+
+function mismatch(expected: GithubLogin, actual: { login: string; id: number }): string {
+  return `GitHub Agents login '${expected.id}' is configured for ${expected.account.login} (${expected.account.id}), but GitHub returned ${actual.login} (${actual.id})`;
+}
+
+/** Resolve and verify the configured Agents login. No selection means the host environment unchanged. */
+export async function resolveGithubAgentsEnv(
+  repoRoot: string,
+  home: Home,
+  baseEnv: Record<string, string>,
+): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number } }> {
+  const login = githubAgentsLogin(home, repoRoot);
+  if (!login) return { env: baseEnv };
+  const remote = rawOrigin(repoRoot);
+  if (remote && hasCredentials(remote)) throw new GithubAgentsLoginError(`GitHub Agents login cannot be used with a credential-bearing origin remote: ${remote.replace(/:\/\/[^/@]+@/, '://[credentials]@')}`);
+  const matched = remote ? forgeForRemote(remote) : null;
+  if (!matched || !matched.forge.login) throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' is unavailable for this project remote`);
+  const token = githubLoginToken(githubLoginPath(login));
+  const cached = checks.get(login.id);
+  if (cached && cached.fingerprint === token.fingerprint && Date.now() - cached.at < CHECK_TTL_MS) {
+    const environment = matched.forge.login.environment(githubLoginPath(login), repoRoot, cached.route);
+    return { env: withEnvironment(baseEnv, environment), login, identity: cached.identity };
+  }
+  let firstError: unknown;
+  for (const route of ['host', 'direct'] as const) {
+    const environment = matched.forge.login.environment(githubLoginPath(login), repoRoot, route);
+    try {
+      const identity = await matched.forge.login.whoAmI(environment);
+      if (identity.login !== login.account.login || identity.id !== login.account.id) {
+        firstError = new GithubAgentsLoginError(mismatch(login, identity));
+        continue;
+      }
+      checks.set(login.id, { fingerprint: token.fingerprint, at: Date.now(), route, identity });
+      return { env: withEnvironment(baseEnv, environment), login, identity };
+    } catch (error) {
+      firstError = error;
+    }
+  }
+  throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' could not be verified: ${firstError instanceof Error ? firstError.message : String(firstError)}`, { cause: firstError });
+}
+
+export function clearGithubLoginVerificationCache(): void { checks.clear(); }

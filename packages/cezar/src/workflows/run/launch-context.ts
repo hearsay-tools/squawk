@@ -2,6 +2,7 @@ import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
+import { resolveGithubAgentsEnv } from '../../core/github-login-runtime.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
@@ -108,7 +109,10 @@ export function agentEnvForStep(
     ? cockpitOrBaseEnv
     : (id: string) => agentEnv(context, cockpitOrBaseEnv, id);
   const reads = options.phase === 'continue' ? atContinue : atStepOpen;
-  return reads.agentEnvForStep(context, baseEnv, runId, backend, options);
+  return reads.agentEnvForStep(context, baseEnv, runId, backend, options).then(async resolved => {
+    const checked = await resolveGithubAgentsEnv(context.repoRoot, context.home, resolved.env);
+    return { ...resolved, env: checked.env };
+  });
 }
 
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
@@ -208,6 +212,7 @@ export async function launchParts(
   const ensureRootDelegation = attachment?.ensureRootDelegation
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;
+  const checkedEnv = await resolveGithubAgentsEnv(repoRoot, home, { ...env });
   const resolved = await resolveLaunchParts({
     runId,
     dataDir,
@@ -215,7 +220,7 @@ export async function launchParts(
     home,
     store,
     cockpit: address,
-    env,
+    env: checkedEnv.env,
     ...(runner === undefined ? {} : { runner }),
     ...(projectId === undefined ? {} : { projectId }),
     ...(attachment ? { session: attachment.session } : {}),

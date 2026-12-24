@@ -78,7 +78,7 @@ import { createForgeRoutes } from './forge-routes.ts';
 import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from './repo-routes.ts';
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
-import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
+import { createAgentConfigRoutes, createConfigRoutes, createGithubLoginRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
 import { createRunsRoutes } from './runs-routes.ts';
 import { withLiveUsage, withLiveUsageList } from './task-projections.ts';
 import type { AppType } from './app-type.ts';
@@ -859,6 +859,7 @@ export function createApp(deps: ServerDeps): AppType {
 
   const configRoutes = createConfigRoutes({ home: deps.home, capabilities, archiveOnMergeChanged: deps.archiveOnMergeChanged });
   const agentConfigRoutes = createAgentConfigRoutes(capabilities);
+  const githubLoginRoutes = createGithubLoginRoutes(deps.home, capabilities);
 
   const v1 = new Hono<ProjectApiEnv>()
     .use('*', resolveProjectScope)
@@ -875,6 +876,7 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', repoRoutes)
     .route('/', configRoutes)
     .route('/', agentConfigRoutes)
+    .route('/', githubLoginRoutes)
     .route('/', createSessionContextRoutes());
   for (const route of v1.routes) {
     // Core project scope middleware passes admitted requests through.
