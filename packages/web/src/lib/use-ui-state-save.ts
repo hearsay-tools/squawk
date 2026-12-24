@@ -5,26 +5,29 @@ import { toast } from '@/components/ui/toaster'
 import type { SetWorkspaceUiStateInput, WorkspaceUiState } from '@open-mercato/cezar-api-client'
 
 /**
- * Save-on-change for one preference in a workspace `ui-state.json`.
+ * Save-on-change for one top-level field of a workspace `ui-state.json`.
  *
  * The caller draws the query's value with `pending` on top, so it keeps no copy of the stored
  * value: a change shows at once, and a failed write shows the stored value again.
  *
- * `PUT /workspace/ui-state` replaces a top-level key whole, so `toBody` gets the stored state to
- * build the key from. A change made before the first read waits for that read. Writes to one file
- * run in order, and a read still in flight when a write lands is older than its answer, so it is
- * cancelled.
+ * `PUT /workspace/ui-state` replaces a top-level field whole, so `toValue` gets the stored state to
+ * build the field from. A change made before the first read waits for that read. Writes to one
+ * field run in order; writes to different fields do not wait for each other, so an answer updates
+ * only its own field. A read still in flight when a write lands may be older than the write, so it
+ * starts again.
  */
-export function useUiStateSave<Change>({
+export function useUiStateSave<Field extends 'appearance' | 'notifications', Change>({
   uiState,
   queryKey,
+  field,
   put,
-  toBody,
+  toValue,
 }: {
   uiState: UseQueryResult<WorkspaceUiState>
   queryKey: QueryKey
+  field: Field
   put: (body: SetWorkspaceUiStateInput) => Promise<WorkspaceUiState>
-  toBody: (stored: WorkspaceUiState, change: Change) => SetWorkspaceUiStateInput
+  toValue: (stored: WorkspaceUiState, change: Change) => WorkspaceUiState[Field]
 }): {
   /** Changes whose write has not ended yet, oldest first. */
   pending: readonly Change[]
@@ -35,18 +38,19 @@ export function useUiStateSave<Change>({
   const [entries, setEntries] = useState<ReadonlyArray<{ change: Change }>>([])
 
   const { mutateAsync } = useMutation({
-    scope: { id: queryKey.join('/') },
+    scope: { id: [...queryKey, field].join('/') },
     networkMode: 'always',
     mutationFn: async (change: Change) => {
       const stored =
         queryClient.getQueryData<WorkspaceUiState>(queryKey) ??
         (await uiState.refetch({ cancelRefetch: false, throwOnError: true })).data
       if (stored === undefined) throw new Error('The saved settings did not load')
-      return put(toBody(stored, change))
+      return put({ [field]: toValue(stored, change) })
     },
-    onSuccess: async (merged) => {
-      await queryClient.cancelQueries({ queryKey, exact: true })
-      queryClient.setQueryData(queryKey, merged)
+    onSuccess: (answer) => {
+      const reading = queryClient.isFetching({ queryKey, exact: true }) > 0
+      queryClient.setQueryData<WorkspaceUiState>(queryKey, (current) => ({ ...answer, ...current, [field]: answer[field] }))
+      if (reading) void queryClient.invalidateQueries({ queryKey, exact: true })
     },
     onError: (error) => {
       toast(error.message, { tone: 'danger' })

@@ -59,11 +59,12 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
   const uiState = hostPrefixed ? mainUiState : localUiState
   const uiStateKey = hostPrefixed ? mainQueryKeys.uiState : workspaceQueryKeys.uiState
   const [mirrored] = React.useState<Appearance>(readStoredAppearance)
-  const { pending, save } = useUiStateSave<Partial<Appearance>>({
+  const { pending, save } = useUiStateSave<'appearance', Partial<Appearance>>({
     uiState,
     queryKey: uiStateKey,
+    field: 'appearance',
     put: hostPrefixed ? putMainWorkspaceUiState : putWorkspaceUiState,
-    toBody: (stored, change) => ({ appearance: { ...normalizeAppearance(stored.appearance), ...change } }),
+    toValue: (stored, change) => ({ ...normalizeAppearance(stored.appearance), ...change }),
   })
 
   const stored = uiState.data

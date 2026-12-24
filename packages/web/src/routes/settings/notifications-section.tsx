@@ -37,11 +37,12 @@ export function NotificationsField() {
   const uiState = useWorkspaceUiState()
   const [permission, setPermission] = React.useState<NotificationSupport>(notificationSupport)
   const cue = useSavedCue()
-  const { pending, save: saveEnabled } = useUiStateSave<boolean>({
+  const { pending, save: saveEnabled } = useUiStateSave<'notifications', boolean>({
     uiState,
     queryKey: workspaceQueryKeys.uiState,
+    field: 'notifications',
     put: putWorkspaceUiState,
-    toBody: (stored, enabled) => ({ notifications: { ...stored.notifications, enabled } }),
+    toValue: (stored, enabled) => ({ ...stored.notifications, enabled }),
   })
 
   const save = React.useCallback(

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
+import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
 import { serveUiState } from '@/test/ui-state-server.testkit'
 import { NotificationsField } from './notifications-section'
 
@@ -190,6 +191,38 @@ describe('the notifications section', () => {
     await act(async () => answerRead())
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(client.getQueryData(workspaceQueryKeys.uiState)).toEqual({ notifications: { enabled: true } })
+    expect(checked()).toBe('true')
+  })
+  it('an appearance write with no answer yet does not hold this one back, and its late answer does not undo it', async () => {
+    const server = serveUiState()
+    stubNotification('granted')
+    function Compact() {
+      const { setDensity } = useAppearance()
+      return <button type="button" onClick={() => void setDensity('compact')}>Compact</button>
+    }
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <AppearanceProvider>
+          <Compact />
+          <NotificationsField />
+        </AppearanceProvider>
+      </QueryClientProvider>,
+    )
+    await loadedToggle()
+    const answerAppearance = server.hold('PUT')
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }))
+    await waitFor(() => expect(server.puts).toHaveLength(1))
+
+    server.hold('PUT')()
+    fireEvent.click(toggle())
+    const stored = () => client.getQueryData(workspaceQueryKeys.uiState)
+    await waitFor(() => expect(stored()).toEqual(server.file))
+    expect(server.file).toMatchObject({ notifications: { enabled: true } })
+
+    answerAppearance()
+    await waitFor(() => expect(stored()).toMatchObject({ appearance: { density: 'compact' } }))
+    expect(stored()).toMatchObject({ notifications: { enabled: true } })
     expect(checked()).toBe('true')
   })
 })
