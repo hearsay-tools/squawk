@@ -2,8 +2,8 @@
 Status: draft
 
 Product feature. How one repository uses it is that repository's own decision and is not part of this
-spec. It combines three explorations of 2026-12-23: git identities (task `5988e796`), review threads
-(task `bafb0539`) and the plugin marketplace (task `de777d96`). Written in task `6d6f99bd`. Builds on
+spec. It combines two explorations of 2026-12-23: git identities (task `5988e796`) and review threads
+(task `bafb0539`). Written in task `6d6f99bd`. Builds on
 [ADR 0011](../../docs/adr/0011-separate-account-storage-and-bindings.md),
 [ADR 0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md) and
 [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md).
@@ -28,7 +28,10 @@ the host login, a read-only login or one that merges. A project with no setting 
 - **A Squawk list of allowed GitHub actions.** An agent holds its token and can call GitHub directly, so
   Squawk could not enforce such a list. GitHub enforces the permissions of the login.
 - **A security boundary on the host.** Agents run as the same OS user as Squawk and can look for the
-  host login. That needs a separate OS user or a container.
+  host login. They can also call the local cockpit API, which treats a local request without a session
+  credential as the user. Both are true today. The settings page says that the Agents login limits what an
+  agent does with its own login, and that it does not lock the agent in.
+- **Plugin installs and the plugin marketplace.** Their own task decides them.
 - **A login for each person who uses one cockpit.** The Cockpit login belongs to the project.
 - **Forges other than GitHub.** The forge definition gets the optional members; only GitHub fills them.
 - **SSH remotes with a host alias** (`git@github-work:`). A project with one keeps the host login.
@@ -198,22 +201,6 @@ folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login`.
   it out. Tokens go to a private login folder under `<data>`. The process that runs the session replaces the
   token 10 minutes before it expires, and writes `hosts.yml` with a rename.
 - **Access.** Creating an App and changing a level need `settingsAdmin`.
-
-## Shared with the plugin marketplace
-
-The marketplace asks the same product question: what may an agent do, and how does Squawk know that a
-request comes from the user? GitHub answers it for GitHub actions. Squawk must answer it for its own actions.
-
-| Topic | Decision |
-| --- | --- |
-| Login for the marketplace search | The host login. The page belongs to the host, not to a project |
-| May an agent install a plugin? | The user decides, with one setting for the host. **Proposed default: no.** A plugin runs with all rights of Squawk, in every project |
-| How Squawk knows the user | One **operator check** for marketplace installs and cards. It gets its own spec |
-
-**The operator check matters for logins too.** `server/card-routes.ts` treats a local request without a session
-credential as the user. An agent with a limited login could submit a merge card and use the Cockpit login.
-Slices 1 and 2 can ship without the check, because agents have the host login today. The settings page must
-not call the Agents login a limit until the check exists.
 
 ## Case tables
 
