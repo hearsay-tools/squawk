@@ -136,8 +136,8 @@ export class ClaudePermissions {
     try {
       this.host.emit(entry.event);
     } catch {
-      this.pending.delete(entry.event.requestId);
       this.respond(entry, { behavior: 'deny', message: 'Squawk could not show this permission request.' });
+      this.resolve(entry, { reason: 'permission card unavailable' });
     }
   }
 

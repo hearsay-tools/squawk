@@ -183,11 +183,15 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
   });
 
   it('refuses a request whose card the cockpit failed to take, and the turn goes on', async () => {
-    const s = pipeSession({ onUiEvent: event => { if (event.type === 'permission.requested') throw new Error('store closed'); } }, false);
+    const events: UiEvent[] = [];
+    const s = pipeSession({ onUiEvent: event => { events.push(event); if (event.type === 'permission.requested') throw new Error('store closed'); } }, false);
     s.send(ask('native-1'), result);
     await s.log.until(() => s.log.events.some(event => event.type === 'turn-end'));
     expect(s.answers()).toEqual([{ subtype: 'success', request_id: 'native-1', response: { behavior: 'deny', message: expect.any(String) } }]);
     expect(s.session.open).toBe(true);
+    const permissionEvents = events.filter(event => event.type === 'permission.requested' || event.type === 'permission.resolved');
+    expect(permissionEvents).toEqual([expect.objectContaining({ type: 'permission.requested' }),
+      { type: 'permission.resolved', requestId: (permissionEvents[0] as Requested).requestId, reason: 'permission card unavailable' }]);
   });
 
   it('keeps the card when its answer cannot reach Claude, and retires it with the session', async () => {
