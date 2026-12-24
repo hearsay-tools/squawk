@@ -55,13 +55,17 @@ describe('session provisioning', () => {
       revoke: () => { credential?.revoke?.(); workers?.revoke?.(); conversations?.revoke?.(); },
     };
   };
-  it('delegation emits matching controller authority aliases', async () => {
+  it('delegation emits controller authority env without retired CEZ_ aliases', async () => {
     const session = (await provision(f.parent.id))!;
-    for (const suffix of ['DELEGATION_URL', 'DELEGATION_TOKEN']) {
-      expect(session.env[`HSQ_${suffix}`]).toBeDefined();
-      expect(session.env[`HSQ_${suffix}`]).toBe(session.env[`HSQ_${suffix}`]);
-    }
-    expect(f.credentials.authenticate(session.env.HSQ_DELEGATION_TOKEN!)).toBeDefined();
+    expect(session.env.HSQ_DELEGATION_URL).toBe('http://127.0.0.1:12345/api/v1/delegation');
+    expect(session.env.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
+    expect(session.env.HSQ_DELEGATION_TOKEN).not.toBe('');
+    expect(session.env).not.toHaveProperty('CEZ_DELEGATION_URL');
+    expect(session.env).not.toHaveProperty('CEZ_DELEGATION_TOKEN');
+    expect(f.credentials.authenticate(session.env.HSQ_DELEGATION_TOKEN!)).toMatchObject({
+      projectId: 'project',
+      runId: f.parent.id,
+    });
     session.revoke(); expect(f.credentials.authenticate(session.env.HSQ_DELEGATION_TOKEN!)).toBeUndefined();
   });
   it('rotates session identity, revokes on teardown, and never includes a token in instructions/events', async () => {
