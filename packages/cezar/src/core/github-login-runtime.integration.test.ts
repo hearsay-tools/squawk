@@ -40,7 +40,7 @@ describe('resolveGithubAgentsEnv', () => {
     const second = await resolveGithubAgentsEnv('/repo', home, { PATH: '/bin' });
     expect(state.calls).toEqual(['host']);
     expect(first.identity).toEqual({ login: 'alice', id: 7 });
-    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'alice' });
+    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: 'includeIf.gitdir:/repo/.path' });
     expect(second.login?.account.login).toBe('alice');
   });
 
@@ -64,6 +64,17 @@ describe('resolveGithubAgentsEnv', () => {
     state.actions = ['mismatch', 'mismatch'];
     await expect(resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], {})).rejects.toThrow(/configured for alice/);
     expect(state.calls).toEqual(['host', 'direct']);
+  });
+
+  it('does not call fake-gh or change the host environment in dry run', async () => {
+    clearGithubLoginVerificationCache();
+    state.calls.length = 0;
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    const base = { GH_TOKEN: 'host-token', PATH: '/bin', HSQ_DRY_RUN: '1' };
+    const result = await resolveGithubAgentsEnv('/repo', {} as Parameters<typeof resolveGithubAgentsEnv>[1], base);
+    expect(result).toEqual({ env: base });
+    expect(state.calls).toEqual([]);
+    vi.unstubAllEnvs();
   });
 
   it('does not call fake-gh or change the host environment when no login is selected', async () => {

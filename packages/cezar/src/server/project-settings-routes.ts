@@ -400,7 +400,7 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
       if (!capabilities().settingsAdmin) return c.json({ error: 'settingsAdmin is required' }, 403);
       const root = c.get('project').root;
       const input = c.req.valid('json');
-      if (!input.configDir) {
+      if (input.clear || !input.configDir) {
         await mergeWriteGithubLogins(home, store => { const projects = { ...store.projects }; delete projects[root]; return { ...store, projects }; });
         return c.json({ login: null });
       }

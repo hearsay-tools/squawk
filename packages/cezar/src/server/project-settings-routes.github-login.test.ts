@@ -20,6 +20,22 @@ function repo() {
 }
 
 describe('GitHub login settings remote safety', () => {
+  it('clears the selected login when the explicit clear operation is sent', async () => {
+    const root = repo();
+    const home = Home.sandbox(join(root, '.home'));
+    const routes = createGithubLoginRoutes(home, () => ({ ...resolveCapabilities({}, '0.0.0-test'), settingsAdmin: true }));
+    const app = new Hono<ProjectApiEnv>();
+    app.use('*', async (c, next) => { c.set('project', { root } as never); await next(); });
+    app.route('/', routes);
+    const response = await app.request('/github/login', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ clear: true }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ login: null });
+  });
+
   it('rejects credential-bearing push URLs even when the fetch URL is safe', async () => {
     const root = repo();
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git']);

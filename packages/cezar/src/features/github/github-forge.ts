@@ -46,6 +46,19 @@ function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'di
     env.NO_PROXY = noProxy;
     env.no_proxy = noProxy;
   }
+  // Preserve the host's config entries. Git applies later entries last, so the
+  // login must append its overrides instead of replacing the host configuration.
+  const hostEnv = globalThis.process.env;
+  const hostCount = Number(hostEnv.GIT_CONFIG_COUNT ?? 0);
+  if (Number.isInteger(hostCount) && hostCount > 0) {
+    env.GIT_CONFIG_COUNT = String(hostCount);
+    for (let index = 0; index < hostCount; index += 1) {
+      const key = Reflect.get(hostEnv, `GIT_CONFIG_KEY_${index}`) as string | undefined;
+      const value = Reflect.get(hostEnv, `GIT_CONFIG_VALUE_${index}`) as string | undefined;
+      if (key !== undefined) env[`GIT_CONFIG_KEY_${index}`] = key;
+      if (value !== undefined) env[`GIT_CONFIG_VALUE_${index}`] = value;
+    }
+  }
   for (const [key, value] of entries) {
     const index = Number(env.GIT_CONFIG_COUNT ?? 0);
     env.GIT_CONFIG_COUNT = String(index + 1);

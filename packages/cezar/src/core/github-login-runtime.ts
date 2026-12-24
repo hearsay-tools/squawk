@@ -1,7 +1,11 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
 import { forgeForRemote, type ForgeLoginEnvironment } from './forge-registry.ts';
+import { productEnv } from './product-env.ts';
 
 const CHECK_TTL_MS = 60 * 60 * 1000;
 type CachedCheck = { fingerprint: string; at: number; route: 'host' | 'direct'; identity: { login: string; id: number } };
@@ -59,14 +63,16 @@ function withEnvironment(base: Record<string, string>, environment: ForgeLoginEn
   return out;
 }
 
-function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }): ForgeLoginEnvironment {
+function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }, gitDir: string): ForgeLoginEnvironment {
   const env = { ...environment.env };
+  const configDir = mkdtempSync(join(tmpdir(), 'hsq-github-login-'));
+  const authorConfig = join(configDir, 'author.gitconfig');
+  writeFileSync(authorConfig, `[user]\n\tname = ${identity.login}\n\temail = ${identity.id}+${identity.login}@users.noreply.github.com\n`, { mode: 0o600 });
   const count = Number(env.GIT_CONFIG_COUNT ?? 0);
-  env.GIT_CONFIG_COUNT = String(count + 2);
-  env[`GIT_CONFIG_KEY_${count}`] = 'user.name';
-  env[`GIT_CONFIG_VALUE_${count}`] = identity.login;
-  env[`GIT_CONFIG_KEY_${count + 1}`] = 'user.email';
-  env[`GIT_CONFIG_VALUE_${count + 1}`] = `${identity.id}+${identity.login}@users.noreply.github.com`;
+  env.GIT_CONFIG_COUNT = String(count + 1);
+  env[`GIT_CONFIG_KEY_${count}`] = `includeIf.gitdir:${gitDir}/.path`;
+  env[`GIT_CONFIG_VALUE_${count}`] = authorConfig;
+  for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) delete env[key];
   return { ...environment, env };
 }
 
@@ -80,6 +86,7 @@ export async function resolveGithubAgentsEnv(
   home: Home,
   baseEnv: Record<string, string>,
 ): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number }; loginEnvironment?: Record<string, string | undefined> }> {
+  if ((productEnv('DRY_RUN', baseEnv) ?? productEnv('DRY_RUN')) === '1') return { env: baseEnv };
   const login = githubAgentsLogin(home, repoRoot);
   if (!login) return { env: baseEnv };
   const remotes = githubRemoteUrls(repoRoot);
@@ -88,10 +95,16 @@ export async function resolveGithubAgentsEnv(
   const remote = remotes[0];
   const matched = remote ? forgeForRemote(remote) : null;
   if (!matched || !matched.forge.login) throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' is unavailable for this project remote`);
-  const token = githubLoginToken(githubLoginPath(login));
+  let token;
+  try {
+    token = githubLoginToken(githubLoginPath(login));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' (${login.account.login}, ${login.account.id}) is unavailable: ${reason}`, { cause: error });
+  }
   const cached = checks.get(login.id);
   if (cached && cached.fingerprint === token.fingerprint && Date.now() - cached.at < CHECK_TTL_MS) {
-    const environment = withAuthorEnvironment(matched.forge.login.environment(githubLoginPath(login), repoRoot, cached.route), cached.identity);
+    const environment = withAuthorEnvironment(matched.forge.login.environment(githubLoginPath(login), repoRoot, cached.route), cached.identity, repoRoot);
     return { env: withEnvironment(baseEnv, environment), login, identity: cached.identity, loginEnvironment: environment.env };
   }
   let firstError: unknown;
@@ -104,13 +117,13 @@ export async function resolveGithubAgentsEnv(
         continue;
       }
       checks.set(login.id, { fingerprint: token.fingerprint, at: Date.now(), route, identity });
-      const attributed = withAuthorEnvironment(environment, identity);
+      const attributed = withAuthorEnvironment(environment, identity, repoRoot);
       return { env: withEnvironment(baseEnv, attributed), login, identity, loginEnvironment: attributed.env };
     } catch (error) {
       firstError = error;
     }
   }
-  throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' could not be verified: ${firstError instanceof Error ? firstError.message : String(firstError)}`, { cause: firstError });
+  throw new GithubAgentsLoginError(`GitHub Agents login '${login.id}' (${login.account.login}, ${login.account.id}) could not be verified: ${firstError instanceof Error ? firstError.message : String(firstError)}`, { cause: firstError });
 }
 
 export function clearGithubLoginVerificationCache(): void { checks.clear(); }
