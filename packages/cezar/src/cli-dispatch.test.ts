@@ -242,15 +242,16 @@ describe('main dispatch', () => {
     expect(fresh.processStub.exitCode).toBe(1);
 
     const saved = fixture(['webhook', 'send', 'x', '--message', 'y']);
-    const home = Home.sandbox(mkdtempSync(join(tmpdir(), 'cli-saved-webhooks-')));
-    saved.deps.resolveCliHome.mockReturnValue(home);
-    await mergeWriteWorkspaceConfig(config => {
-      config.projects.push({ id: 'shop', root: '/shop', webhook: { url: 'https://bot.example/hook', token: 'secret' } } as never);
-    }, home);
+    const sandboxDir = mkdtempSync(join(tmpdir(), 'cli-saved-webhooks-'));
     try {
+      const home = Home.sandbox(sandboxDir);
+      saved.deps.resolveCliHome.mockReturnValue(home);
+      await mergeWriteWorkspaceConfig(config => {
+        config.projects.push({ id: 'shop', root: '/shop', webhook: { url: 'https://bot.example/hook', token: 'secret' } } as never);
+      }, home);
       await saved.run();
     } finally {
-      rmSync(home.config, { recursive: true, force: true });
+      rmSync(sandboxDir, { recursive: true, force: true });
     }
     expect(saved.deps.console.error.mock.calls).toEqual([[savedWebhooksNotice(1)]]);
     expect(saved.deps.console.log).not.toHaveBeenCalled();

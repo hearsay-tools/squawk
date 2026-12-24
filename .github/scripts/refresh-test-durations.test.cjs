@@ -260,7 +260,7 @@ test('live Vitest discovery can generate complete positive browser and unit mani
     const samples = [1, 2, 3].map(id => ({ id, jobs: [], headSha: 'abc', durationsMs: manifest.durationsMs }));
     const generated = makeManifest(inventory[kind], samples, kind);
     assert.deepEqual(Object.keys(generated.durationsMs).sort(), inventory[kind].map(entry => entry.file).sort());
-    assert.equal(Object.values(manifest.durationsMs).every(value => value > 0 && Number.isFinite(value)), true);
+    assert.equal(Object.values(generated.durationsMs).every(value => value > 0 && Number.isFinite(value)), true);
   }
 });
 
