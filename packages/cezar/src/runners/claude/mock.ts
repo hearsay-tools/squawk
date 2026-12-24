@@ -1,16 +1,33 @@
-import { type RunnerMock, COMMON_MOCK_SCENARIOS, STDIO_ASK_MOCK_SCENARIOS } from '@hearsay-tools/squawk/plugin';
+import { type RunnerMock, COMMON_MOCK_SCENARIOS, NATIVE_APPROVAL_MOCK_SCENARIOS, STDIO_ASK_MOCK_SCENARIOS } from '@hearsay-tools/squawk/plugin';
 
 /** Why the A13 and A14 cells cannot run on this wire. */
 const PROMPT_ACK_REASON = 'Claude acknowledges input with its own stdin write, so no prompt acknowledgement is outstanding at a turn end, and it refuses agent input only while its own agent write is pending.';
+
+/** `dontAsk`, the default mode, sends no permission request. */
+const ASKING_MODE = { HSQ_APPROVAL_GATE: '1' };
 
 /** The claude runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const CLAUDE_MOCK = {
   askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
   binEnv: 'HSQ_CLAUDE_BIN',
   script: 'mock-claude.mjs',
+  approvalDecisions: [
+    { pick: 'reject', echo: 'Approval response: {"reply":"reject"}' },
+    { pick: 'allow once', echo: 'Approval response: {"reply":"once"}' },
+    { pick: 'allow for this session', echo: 'Approval response: {"reply":"session"}' },
+  ],
+  malformedApprovalEcho: 'Approval refused as error:',
+  scenarioEnv: {
+    approval: ASKING_MODE, 'approval-resolved': ASKING_MODE, 'approval-turn-end': ASKING_MODE, 'approval-malformed': ASKING_MODE, 'permission-late': ASKING_MODE,
+    // P8's Continue variant sends permission-late to a run started as cezar-done.
+    'cezar-done': ASKING_MODE,
+  },
   scenarios: {
     ...COMMON_MOCK_SCENARIOS,
     ...STDIO_ASK_MOCK_SCENARIOS,
+    ...NATIVE_APPROVAL_MOCK_SCENARIOS,
+    'approval-malformed': 'mock:approval-malformed',
+    'permission-late': 'mock:permission-late',
     // `mock:auth-error` is a gated failure-control prompt; the control's provider failure is a 400.
     'provider-error': 'mock:request-error',
     'provider-error-controlled': 'mock:auth-error',
@@ -25,9 +42,21 @@ export const CLAUDE_MOCK = {
   },
   // The parity cells this wire cannot carry (`PARITY_EXEMPTIONS`).
   parityExemptions: {
+    P2: {
+      kind: 'scenario-unconstructible',
+      reason: 'Claude applies its built-in defaults itself and sends a can_use_tool request only when its permission mode and rules leave the call to the user, so no default ask exists for Squawk to answer.',
+    },
+    P5: {
+      kind: 'scenario-unconstructible',
+      reason: 'Claude acknowledges no control_response, so it cannot report that it refused an answer.',
+    },
+    P7: {
+      kind: 'scenario-unconstructible',
+      reason: 'A can_use_tool request carries everything its card needs, so Squawk shows the card at once and no classification window exists.',
+    },
     P9: {
       kind: 'scenario-unconstructible',
-      reason: 'Claude print mode settles every tool permission inside Claude under its headless --permission-mode and sends Squawk no MCP tool approval request; Squawk\'s own tools are pre-authorized through generated --allowedTools entries (R35).',
+      reason: 'Claude asks for an MCP tool with the ordinary can_use_tool request, which P1 routes to the cockpit card; it sends no MCP-specific approval request.',
     },
     // hearsay-tools/squawk#2452: the live A13/A14 rows run where a prompt acknowledgement can be
     // outstanding at a turn end with no human input held.
