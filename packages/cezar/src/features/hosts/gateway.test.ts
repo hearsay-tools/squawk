@@ -157,6 +157,41 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(supervisor.ensureCalls).toEqual([]);
   });
 
+  it.each([
+    { label: 'marketplace', path: 'api/v1/plugins/marketplace?q=notes' },
+    { label: 'installed', path: 'api/v1/plugins/installed' },
+    { label: 'operations', path: 'api/v1/plugins/operations', method: 'POST' },
+    { label: 'root', path: 'api/v1/plugins' },
+    { label: 'trailing slash', path: 'api/v1/plugins/' },
+    { label: 'double slash', path: 'api/v1//plugins//marketplace' },
+    { label: 'uppercase', path: 'api/v1/PLUGINS/marketplace' },
+    { label: 'encoded letters', path: 'api/v1/%70lugins/marketplace' },
+    { label: 'mixed-case hex', path: '%61pi/v%31/pl%75g%69ns/marketplace' },
+    { label: 'encoded slash', path: 'api/v1/plugins%2Fmarketplace' },
+    { label: 'dot segments', path: 'api/v1/other/../plugins/marketplace' },
+    { label: 'encoded dot segments', path: 'api/v1/other/%2e%2E/plugins/marketplace' },
+    { label: 'dot segments that leave and return', path: 'api/v1/../v1/plugins/operations', method: 'POST' },
+  ])('refuses plugin route ($label) with 404 before connect', async ({ path, method = 'GET' }) => {
+    const { app, supervisor } = await rig.makeHostApp('host-a', { state: 'unreachable' });
+    const res = await apiRequest(app, `/api/v1/hosts/host-a/${path}`, { method });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ error: expect.stringContaining('Plugin routes are not served through the host gateway') });
+    expect(supervisor.ensureCalls).toEqual([]);
+  });
+
+  it('forwards a path that only looks like a plugin route', async () => {
+    const receivedPaths: string[] = [];
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      receivedPaths.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+    }, { hostId: 'host-a' });
+    const paths = ['/api/v1/plugins-extra/list', '/api/v1/p/demo/plugins/list', '/api/v1/skills/plugins'];
+    for (const path of paths) expect((await apiRequest(app, `/api/v1/hosts/host-a${path}`)).status).toBe(200);
+    expect(receivedPaths).toEqual(paths);
+  });
+
   it('refuses cockpit screen assets even on a connected host without forwarding upstream', async () => {
     const receivedPaths: string[] = [];
     const { app } = await rig.makeConnectedApp((req, res) => {

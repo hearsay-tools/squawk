@@ -22,6 +22,8 @@
  *   (`502 host-unexpected-redirect`).
  * - Cockpit screen and component asset paths (`/api/v1/cockpit/{screens,components}/...`) are refused with `404` before any
  *   connect attempt so remote plugin code never loads into the main cockpit origin.
+ * - Every plugin route (`/api/v1/plugins/...`) is refused with `404` before any connect attempt:
+ *   each host manages its own plugins (ADR 0092 § 6).
  * - WebSocket upgrades are never forwarded: real upgrade sockets are closed by
  *   `server/upgrade-router.ts` before reaching Hono; in-process or non-upgrade requests carrying
  *   `Upgrade` or `Connection: upgrade` receive `400 host-upgrade-unsupported`.
@@ -289,20 +291,25 @@ export function isNestedGatewayPath(normalizedPath: string): boolean {
  * dot-segment, and double-slash variants never reach a remote server.
  */
 export function isCockpitAssetPath(normalizedPath: string): boolean {
+  const [root, kind] = comparedApiSegments(normalizedPath);
+  return root === 'cockpit' && (kind === 'screens' || kind === 'components');
+}
+
+/** True when an upstream path targets the remote server's plugin routes, `/api/v1/plugins[/...]`, an encoded slash included. */
+export function isPluginRoutePath(normalizedPath: string): boolean {
+  return /^plugins(?:[\\/]|$)/.test(comparedApiSegments(normalizedPath)[0] ?? '');
+}
+
+/** The lower-case decoded non-empty segments after `/api/v1`, or none for a path outside it. */
+function comparedApiSegments(normalizedPath: string): string[] {
   let resolvedPath: string;
   try {
     resolvedPath = new URL(`http://127.0.0.1${normalizedPath}`).pathname;
   } catch {
-    return false;
+    return [];
   }
-  const segments = resolvedPath.split('/').filter(Boolean).map((segment) => tryDecodeSegment(segment).toLowerCase());
-  return (
-    segments.length >= 4
-    && segments[0] === 'api'
-    && segments[1] === 'v1'
-    && segments[2] === 'cockpit'
-    && (segments[3] === 'screens' || segments[3] === 'components')
-  );
+  const [api, version, ...segments] = resolvedPath.split('/').filter(Boolean).map((segment) => tryDecodeSegment(segment).toLowerCase());
+  return api === 'api' && version === 'v1' ? segments : [];
 }
 
 type PreparedRequestHeaders =
@@ -947,6 +954,11 @@ export async function handleHostGatewayRequest(
   if (isCockpitAssetPath(target.normalizedPath)) {
     return gatewayErrorResponse(404, {
       error: 'Cockpit screen and component assets are not served through the host gateway.',
+    });
+  }
+  if (isPluginRoutePath(target.normalizedPath)) {
+    return gatewayErrorResponse(404, {
+      error: 'Plugin routes are not served through the host gateway. Manage the plugins of this host with `hsq plugins` on the host.',
     });
   }
   if (isGatewayUpgradeRequest(request)) {
