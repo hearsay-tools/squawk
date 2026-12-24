@@ -8,7 +8,7 @@ const entry = (name: string) => import.meta.resolve(`@hearsay-tools/squawk/${nam
 
 test('the server kit, the plugin api and the feature kit load from one folder of the installed package', async () => {
   assert.deepEqual(['plugin', 'plugin/feature'].map(entry), ['./index.js', './feature.js'].map(file => new URL(file, entry('plugin/test')).href));
-  assert.deepEqual(Object.keys(await import('@hearsay-tools/squawk/plugin/test')), ['createPluginTestHost']);
+  assert.deepEqual(Object.keys(await import('@hearsay-tools/squawk/plugin/test')), ['createPluginTestHost', 'startPluginTestCockpit']);
 });
 
 test('the server kit serves the route a plugin registers', async () => {
