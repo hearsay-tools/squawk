@@ -269,26 +269,28 @@ describe('PickerPillGroup (#541)', () => {
     expect(labels()).toEqual(['Runner · opencode'])
   })
 
-  it('never measures a row while React is replacing one of its pills', () => {
+  it('never reads the layout of a row while React is replacing its pills', () => {
     const lockable = (readOnly: boolean) => (
       <PickerPillGroup>
-        <div data-testid="row" style={{ display: 'flex' }}>
+        <div data-testid="row" style={{ display: 'grid' }}>
           {pillFor('runner-pill', 'Runner', 'opencode')}
-          <PickerPill fieldLabel slot="model-pill" ariaLabel="Model" label="Fable" value="Fable" onPick={() => {}}
-            options={[{ value: 'Fable', label: 'Fable' }]} disabled readOnly={readOnly} />
+          {['model-pill', 'effort-pill'].map((slot) => (
+            <PickerPill key={slot} fieldLabel slot={slot} ariaLabel={slot} label="auto" value="auto" onPick={() => {}}
+              options={[{ value: 'auto', label: 'auto' }]} disabled readOnly={readOnly} />
+          ))}
         </div>
       </PickerPillGroup>
     )
     const view = render(lockable(false))
-    const pills: number[] = []
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => {
-      pills.push(screen.getByTestId('row').childElementCount)
-      return { width: 0, top: 0 } as DOMRect
+    const reads = new Set<string>()
+    const computedStyle = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      reads.add([...screen.getByTestId('row').children].map((pill) => pill.getAttribute('data-slot')).join(' '))
+      return computedStyle(element)
     })
     view.rerender(lockable(true))
-    expect(document.querySelector('span[data-slot="model-pill"]')).not.toBeNull()
-    expect(pills).not.toHaveLength(0)
-    expect(pills.filter((count) => count !== 2)).toEqual([])
+    expect(document.querySelectorAll('span[data-slot$="pill"]')).toHaveLength(2)
+    expect([...reads]).toEqual(['runner-pill model-pill effort-pill'])
   })
 })
 

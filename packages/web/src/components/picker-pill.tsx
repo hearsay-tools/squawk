@@ -151,8 +151,8 @@ export function PickerPillGroup({ children, fill }: {
       setDepartures((count) => count + 1)
     }
   }, [evaluate])
-  // React runs a leaving pill's cleanup while the row is half replaced. A measurement there lays
-  // the page out without the pill and moves the scroll position, so the row is measured afterwards.
+  // React runs a leaving pill's cleanup while the row is half replaced. A measurement there makes the
+  // browser lay out that state and move the scroll position, so the row is measured afterwards.
   useLayoutEffect(evaluate, [departures, evaluate])
   useLayoutEffect(() => {
     if (fillSlot.current === fill) return
