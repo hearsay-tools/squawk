@@ -156,6 +156,40 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
 const tail = (text, n = 15) => text.trim().split('\n').slice(-n).join('\n');
 
 const KILL_GRACE_MS = 10_000;
+const KILL_GRACE_PER_PATH_MS = 500;
+const KILL_GRACE_MAX_MS = 90_000;
+const FETCH_TIMEOUT_MS = 60_000;
+// Hide `refs/remotes/pr/*` so dangling PR refs cannot poison Git's fetch connectivity check (hearsay-tools/squawk#5819).
+const ORIGIN_MAIN_FETCH_ARGS = [
+  '-c', 'fetch.hideRefs=refs/remotes/pr/',
+  'fetch', '--no-tags', '--no-write-fetch-head',
+  'origin', '+refs/heads/main:refs/remotes/origin/main',
+];
+const isOriginMainBase = base => base === 'origin/main' || base === 'refs/remotes/origin/main';
+
+/**
+ * Bounded process kill grace for `squeal status --json`: 10 s for a single path, scaling smoothly
+ * with extra paths so multi-path and 100+-path reads finish under load when `remaining === 0`,
+ * capped at 90 s (hearsay-tools/squawk#5820).
+ */
+function squealKillGraceMs(pathCount) {
+  const count = Number.isFinite(pathCount) ? Math.max(0, Math.floor(pathCount)) : 0;
+  return Math.min(KILL_GRACE_MAX_MS, KILL_GRACE_MS + Math.max(0, count - 1) * KILL_GRACE_PER_PATH_MS);
+}
+
+/**
+ * Refresh `refs/remotes/origin/main` with an explicit refspec before reading `origin/main` in
+ * static/full mode, stopping with the fetch error instead of judging a stale base (hearsay-tools/squawk#5819).
+ */
+async function refreshOriginMain(io = realIo) {
+  const r = await io.run('git', ORIGIN_MAIN_FETCH_ARGS, { boundMs: FETCH_TIMEOUT_MS });
+  if (r.code === 0 && !r.timedOut && !r.signal) return;
+  const cmd = 'git fetch origin +refs/heads/main:refs/remotes/origin/main';
+  if (r.timedOut) throw new Error(`Failed to refresh origin/main: \`${cmd}\` timed out after ${Math.round(FETCH_TIMEOUT_MS / 1000)} s.`);
+  if (r.signal) throw new Error(`Failed to refresh origin/main: \`${cmd}\` was killed by ${r.signal}.`);
+  const detailText = tail((r.err ?? '').trim() || (r.out ?? '').trim(), 5);
+  throw new Error(`Failed to refresh origin/main (\`${cmd}\` exited ${r.code})${detailText ? `:\n${detailText}` : '.'}`);
+}
 /** The bound on the no-daemon focused tests: past it, prepr stops them and CI runs them. */
 export const FALLBACK_TEST_MS = 600_000;
 const LINTED = /^(?:packages|plugins)\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -188,7 +222,7 @@ export const realIo = {
  * One `squeal status --json` call, waiting up to `waitMs` when it is positive, and stopped at `boundMs`.
  * `stop` is the result when it ends the check.
  */
-async function squealStatus(paths, waitMs, io, boundMs = waitMs + KILL_GRACE_MS) {
+async function squealStatus(paths, waitMs, io, boundMs = waitMs + squealKillGraceMs(paths.length)) {
   const wait = waitMs > 0 ? ['--wait', String(waitMs)] : [];
   const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { timeout: boundMs });
   let status;
@@ -280,8 +314,8 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   const deadline = io.now() + waitMs;
   const readBase = baseReaderFor(base, io);
   const consumerOptions = readBase ? { readBase } : undefined;
-  // The first read does not wait, but under load it can be slow: it may use the whole wait.
-  const first = await squealStatus(paths, 0, io, waitMs + KILL_GRACE_MS);
+  // The first read does not wait, but under load it can be slow: it may use the whole wait plus path-scaled grace.
+  const first = await squealStatus(paths, 0, io, waitMs + squealKillGraceMs(paths.length));
   if (first.stop) return first.stop;
   // A daemon that is starting or handing over still gets the wait: Squeal's wait holds through a handoff.
   const early = classifySelection(first.status, paths, ignore, io, consumerOptions);
@@ -297,7 +331,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   ], deadline, ignore, io, checkLint);
   if (promoted.stop) return promoted.stop;
   const remaining = Math.max(0, deadline - io.now());
-  const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + KILL_GRACE_MS);
+  const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + squealKillGraceMs(paths.length));
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct or near-consumer.
@@ -470,7 +504,7 @@ export async function complexityRun(base, io = realIo) {
 
 function mergeBaseOf(base, io) {
   const mergeBase = io.git('merge-base', base, 'HEAD').trim();
-  if (!mergeBase) throw new Error(`No merge base with ${base}: run \`git fetch origin main\` first.`);
+  if (!mergeBase) throw new Error(`No merge base with ${base}: run \`git fetch origin +refs/heads/main:refs/remotes/origin/main\` first.`);
   return mergeBase;
 }
 
@@ -682,9 +716,10 @@ async function testEntries(base, files, deleted, waitMs, checkLint, io) {
 
 export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, mode = 'all', io = realIo } = {}) {
   if (!PREPR_MODES.has(mode)) throw new Error(`Unknown prepr mode: ${mode}`);
-  const { files, deleted } = changedFiles(base, io);
   const runStatic = mode !== 'tests';
   const runTests = mode !== 'static';
+  if (runStatic && isOriginMainBase(base)) await refreshOriginMain(io);
+  const { files, deleted } = changedFiles(base, io);
   const docsOnly = files.every(isDocsPath);
   const packaged = files.some(f => PACKAGED_TYPECHECK.test(f) && !isDocsPath(f));
   const directRuns = runStatic
