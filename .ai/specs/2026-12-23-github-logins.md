@@ -17,8 +17,8 @@ Each project gets two settings:
 
 | Setting | Used when | Default |
 | --- | --- | --- |
-| **Cockpit login** | The user clicks in the cockpit; Squawk reads lists, checks and pull requests | The host login |
-| **Agents login** | A session runs `git` or `gh`; Squawk saves, publishes or merges a task's work without a click | The host login |
+| **Cockpit login** | The user clicks in the cockpit; a cockpit feature that the user turned on runs; Squawk reads lists, checks and pull requests | The host login |
+| **Agents login** | A session runs `git` or `gh`; Squawk saves or publishes a task's work; an action that an agent started runs | The host login |
 
 The user chooses each login and decides what it may do. Squawk does not choose for them: agents can have
 the host login, a read-only login or one that merges. A project with no setting works as today.
@@ -93,8 +93,8 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 | 3 | The permissions of the login are the limit | GitHub enforces them on every path. Squawk adds no second list |
 | 4 | Squawk asks GitHub who the login is before it uses it | This is the only check that finds a proxy that replaces the token |
 | 5 | A set login that fails stops the action | A silent return to the host login would give an agent more rights than the user chose |
-| 6 | Unattended auto-merge uses the Agents login | An agent can turn on auto-merge for a task it starts. With the Cockpit login, a limited agent could merge that way |
-| 7 | GitHub App support is an external plugin | It needs setup, so `VISION.md` principle 1 puts it outside the package. It needs no new plugin API |
+| 6 | Auto-merge uses the login of the one who turned it on (owner, 2026-12-24) | A cockpit feature that the user turned on acts for the user. If an agent turned it on, a limited agent must not gain the user's rights |
+| 7 | GitHub App support ships with Squawk, in the bundled GitHub feature (owner, 2026-12-24) | The host login is the working default, so the feature needs no configuration. `VISION.md` principle 1 moves a feature out only when it cannot work without configuration |
 
 ### Who uses which login
 
@@ -103,14 +103,30 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 | `git` and `gh` in a session, including workers | Agents |
 | Autosave (commit author only) | Agents |
 | Draft PR, and Commit and Push on a task | Agents |
-| Unattended auto-merge | Agents |
 | Merge card and merge button | Cockpit |
+| Auto-merge after Done | The one who [turned it on](#who-turned-on-auto-merge) |
 | Pull in the project checkout | Cockpit |
 | Issue and pull request lists, checks, waits, automation polling | Cockpit |
 | Clone or create a project; pages that belong to no project | Host |
 
 Draft PR is a click, but it publishes the agent's work. With the Cockpit login, GitHub would show the
 user as the author, and the user could not approve that pull request.
+
+### Who turned on auto-merge
+
+The run records who turned on `autoMergePr`: the user or an agent.
+
+| Turned on by | Login |
+| --- | --- |
+| The new task form or the task menu | Cockpit |
+| `hsq task` on the host, outside a task | Cockpit |
+| An agent that starts a task or a worker (`task_start`) | Agents |
+| An automation that the user created, changed or enabled last | Cockpit |
+| An automation that an agent created, changed or enabled last | Agents |
+| A saved run or automation without the record | Agents, the login with fewer rights |
+| `gh pr merge --auto` in a session | Agents, because the session runs it |
+
+When the user turns the switch off and on in the cockpit, the record changes to the user.
 
 ## Plan
 
@@ -121,8 +137,8 @@ user as the author, and the user could not approve that pull request.
 ```json
 {
   "version": 1,
-  "logins": [{ "id": "acme-agent", "configDir": "~/.config/squawk/gh/acme-agent" }],
-  "projects": { "/repos/acme": { "agents": "acme-agent" } }
+  "logins": [{ "id": "acme-agent", "kind": "folder", "configDir": "~/.config/gh-acme-agent" }],
+  "projects": { "/repos/acme": { "agents": { "login": "acme-agent" } } }
 }
 ```
 
@@ -162,18 +178,26 @@ and shows the name that GitHub returns. Writes need `settingsAdmin`. A task show
 - The cache key uses the login id in place of the token hash. A rate-limit pause applies to one login; the
   limit on parallel requests stays global.
 - "Assigned to me" filters mean the Cockpit login. For an App the cockpit says so.
-- Unattended auto-merge moves to the Agents login. When that login may not merge, the task says so and the
-  user can merge from the cockpit.
+- The run and the automation record who turned on auto-merge. When an agent did and its login may not
+  merge, the task says so, and the user can merge from the cockpit.
 
-### Slice 3: the GitHub App plugin
+### Slice 3: GitHub App logins
 
-`@hearsay-tools/squawk-plugin-github-app`, in its own repository.
+This slice adds the login kind `github-app` to the bundled GitHub feature. Slices 1 and 2 already work with a
+folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login`.
 
-- `hsq github-app setup` prints a prefilled App form link, reads the App ID and the key path, and checks the installation.
-- For each project the user picks a level: **Read**, **Review**, **Contribute** or their own list of
-  permissions. The plugin requests a token with only those permissions, for only that repository, and adds the login.
-- GitHub has no permission to push without the right to merge. The setup says that a branch rule must prevent a merge.
-- A server hook replaces the token 10 minutes before it expires. It writes `hosts.yml` with a rename.
+- **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
+  clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
+  the key. The user copies no file. This uses GitHub's App manifest flow, which is not tested yet. A form for an
+  existing App ID and key stays as the second way.
+- **Pick a level for each project and setting:** **Read**, **Review**, **Contribute** or an own list of permissions.
+  Squawk requests a token with only those permissions, for only that repository.
+- **Merge rights.** GitHub has no permission to push without the right to merge. The level says that a branch
+  rule must prevent a merge.
+- **Key and tokens.** The key is `<config>/github-apps/<id>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
+  it out. Tokens go to a private login folder under `<data>`. The process that runs the session replaces the
+  token 10 minutes before it expires, and writes `hosts.yml` with a rename.
+- **Access.** Creating an App and changing a level need `settingsAdmin`.
 
 ## Shared with the plugin marketplace
 
