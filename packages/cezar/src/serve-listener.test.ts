@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -71,22 +72,24 @@ describe('acquireServeListener', () => {
   });
 
   it.runIf(process.platform === 'linux')('admits one contender per exact port through its lock', async () => {
-    const probe = await acquireServeListener(0);
+    // A loopback address of its own, so that a listener on 127.0.0.1 cannot take the released port.
+    const host = `127.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+    const probe = await acquireServeListener(0, host);
     const { port } = probe.address() as AddressInfo;
     await new Promise<void>((resolve) => probe.close(() => resolve()));
     // A contender that holds the lock but has not listened yet: the TCP port is still free.
     const contender = createNetServer();
     servers.push(contender as unknown as Server);
-    contender.listen(cockpitPortLockName(port, '127.0.0.1'));
+    contender.listen(cockpitPortLockName(port, host));
     await once(contender, 'listening');
-    await expect(acquireServeListener(port)).rejects.toThrow(`Cockpit port ${port} on 127.0.0.1 is already in use.`);
+    await expect(acquireServeListener(port, host)).rejects.toThrow(`Cockpit port ${port} on ${host} is already in use.`);
     servers.splice(servers.indexOf(contender as unknown as Server), 1);
     await new Promise<void>((resolve) => contender.close(() => resolve()));
 
-    const winner = await acquireServeListener(port);
-    await expect(acquireServeListener(port)).rejects.toThrow('is already in use');
+    const winner = await acquireServeListener(port, host);
+    await expect(acquireServeListener(port, host)).rejects.toThrow('is already in use');
     await new Promise<void>((resolve) => winner.close(() => resolve()));
-    servers.push(await acquireServeListener(port));
+    servers.push(await acquireServeListener(port, host));
   });
 
   it.each(['throw', 'emit'])('closes its listener and preserves an arbitrary bind error (%s)', async (mode) => {

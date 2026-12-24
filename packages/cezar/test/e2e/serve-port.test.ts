@@ -5,7 +5,7 @@ import { Home } from '../../src/home/home.ts';
 import { STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -59,7 +59,15 @@ function ephemeralRangeStart(): number {
   return first;
 }
 
+/** A loopback address for one fixture, so that a listener on 127.0.0.1 cannot take its port. A
+ * wildcard listener still can. Only Linux serves all of 127.0.0.0/8 without configuration. */
+function privateLoopback(): string {
+  if (process.platform !== 'linux') return '127.0.0.1';
+  return `127.${randomInt(1, 255)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
+}
+
 async function fixture() {
+  const host = privateLoopback();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'cez-serve-port-')));
   const homeRoot = join(root, 'home');
   // Prepare migration once. These tests measure concurrent port admission.
@@ -82,7 +90,7 @@ async function fixture() {
     assert.ok(address && typeof address !== 'string');
     return { server, port: address.port };
   };
-  /** A free port for a cockpit to take by number. listen(0) and outgoing connections on every
+  /** A free port on `host` for a cockpit to take by number. listen(0) and outgoing connections on every
    * process of the host draw from the ephemeral range, so a port probed there and released can
    * be taken before the cockpit binds it (hearsay-tools/squawk#3618). Pick one below that range. */
   const exactPort = async () => {
@@ -91,7 +99,7 @@ async function fixture() {
       const port = EXACT_PORT_FLOOR + Math.floor(Math.random() * (first - EXACT_PORT_FLOOR));
       const server = createServer();
       try {
-        server.listen(port, '127.0.0.1');
+        server.listen(port, host);
         await once(server, 'listening');
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') continue;
@@ -100,7 +108,7 @@ async function fixture() {
       await new Promise<void>((done) => server.close(() => done()));
       return port;
     }
-    throw new Error(`No free port in ${EXACT_PORT_FLOOR}-${first - 1}`);
+    throw new Error(`No free port on ${host} in ${EXACT_PORT_FLOOR}-${first - 1}`);
   };
   const start = (directory: string, args: string[] = []) => {
     const child = spawn(process.execPath, [...cliArgs, ...args, '--no-open'], {
@@ -135,7 +143,7 @@ async function fixture() {
     await Promise.all(occupants.map((server) => new Promise<void>((done) => server.close(() => done()))));
     await rm(root, { recursive: true, force: true });
   };
-  return { root, repo, occupy, exactPort, start, close };
+  return { root, host, repo, occupy, exactPort, start, close };
 }
 
 function refused(result: { url?: string | undefined; code: number | null; output: string }, port: number) {
@@ -179,9 +187,9 @@ test('busy cockpit port from a different cwd refuses before recovery or startup 
 
     const deliberateRepo = await f.repo('deliberate');
     const free = await f.exactPort();
-    const deliberate = await f.start(deliberateRepo, ['--port', String(free)]).outcome();
+    const deliberate = await f.start(deliberateRepo, ['--bind-host', f.host, '--port', String(free)]).outcome();
     assert.ok(deliberate.url, deliberate.output);
-    assert.equal(Number(new URL(deliberate.url).port), free, 'explicit free port stays exact');
+    assert.equal(deliberate.url, `http://${f.host}:${free}`, 'explicit free port stays exact');
     assert.equal((await localGet(`${deliberate.url}/api/v1/health`)).status, 200);
   } finally { await f.close(); }
 });
@@ -242,7 +250,7 @@ test('different cwd contenders acquire the exact port once before either can rec
       indexes.push(await storeSnapshot(projectPaths(repo).write));
     }
     const free = await f.exactPort();
-    const contenders = repos.map((repo) => f.start(repo, ['--port', String(free)]));
+    const contenders = repos.map((repo) => f.start(repo, ['--bind-host', f.host, '--port', String(free)]));
     const outcomes = await Promise.all(contenders.map((child) => child.outcome()));
     assert.equal(outcomes.filter((outcome) => outcome.url).length, 1, JSON.stringify(outcomes));
     const loser = outcomes.findIndex((outcome) => outcome.code === 1);
@@ -253,7 +261,7 @@ test('different cwd contenders acquire the exact port once before either can rec
     assert.deepEqual(await readdir(join(served, 'runs')), []);
     assert.equal(existsSync(join(served, 'cockpit.lock')), false);
     const winner = outcomes.find((outcome) => outcome.url)!;
-    assert.equal(Number(new URL(winner.url!).port), free);
+    assert.equal(winner.url, `http://${f.host}:${free}`);
     assert.equal((await localGet(`${winner.url}/api/v1/health`)).status, 200);
   } finally { await f.close(); }
 });
