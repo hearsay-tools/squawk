@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
+import { PLUGIN_AUTHOR_COMMANDS } from './author-cli.ts';
 import type { PluginLoadReport } from './loader.ts';
 
 const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitSettingsFields: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
@@ -210,14 +211,14 @@ describe('hsq plugins: installed plugins', () => {
   it('install, update and remove run cold and only they prepare the home for writing; the listing and help do not', async () => {
     const { cliNeedsRuntime } = await import('../cli-dispatch.ts');
     const { builtInCliCommand } = await import('../built-in-cli-commands.ts');
-    for (const argv of [['plugins', 'install', './x'], ['plugins', 'update'], ['plugins', 'remove', 'x'], ['plugins', '--help'], ['plugins', 'install', '--help']]) {
+    for (const argv of [['plugins', 'install', './x'], ['plugins', 'update'], ['plugins', 'remove', 'x'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', '--help'], ['plugins', 'install', '--help']]) {
       expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(false);
     }
     for (const argv of [['plugins'], ['plugins', '--json']]) expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(true);
     const plugins = builtInCliCommand('plugins')!;
     expect(plugins.homeEntry?.(['plugins', 'install', './x'])).toBe('plugins');
     expect(plugins.homeEntry?.(['plugins', 'remove', 'x'])).toBe('plugins');
-    for (const argv of [['plugins'], ['plugins', '--json'], ['plugins', 'install', '--help'], ['plugins', 'help']]) expect(plugins.homeEntry?.(argv)).toBe('plugins-read');
+    for (const argv of [['plugins'], ['plugins', '--json'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', 'install', '--help'], ['plugins', 'help']]) expect(plugins.homeEntry?.(argv)).toBe('plugins-read');
   });
 });
 

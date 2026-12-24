@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import type { PluginContributions } from './api.ts';
+import { isPluginAuthorCommand, PLUGIN_AUTHOR_USAGE, runPluginAuthorCommand } from './author-cli.ts';
 import { pluginLoadReport, type FailedPlugin, type LoadedPlugin, type PluginLoadReport } from './loader.ts';
 import { hasTrustRecord, installedReleasePath, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
 import type { PluginCommandContext, PluginCommandIo, UpdateResult } from './installer.ts';
@@ -11,6 +12,7 @@ const USAGE = `usage: hsq plugins [--json]
        hsq plugins install <source> [--yes] [--name <id>] [--json]
        hsq plugins update [<id>] [--yes] [--json]
        hsq plugins remove <id> [--json]
+${PLUGIN_AUTHOR_USAGE.synopsis}
 
 Lists the plugins this process loaded, what each one registered, and the plugins it skipped with
 the reason: first the runners and features bundled with Squawk (source "bundled"), then the
@@ -26,7 +28,9 @@ update   fetches one installed plugin, or all, again from its recorded source an
          when its files changed.
 remove   removes an installed plugin. A running Squawk keeps its files until it exits.
 
-install, update and remove are host-only and refuse to run inside a Squawk task (when HSQ_TASK_ID is set).`;
+install, update and remove are host-only and refuse to run inside a Squawk task (when HSQ_TASK_ID is set).
+
+${PLUGIN_AUTHOR_USAGE.text}`;
 
 /** The management verbs. They run cold: no plugin loads before them. */
 export const PLUGIN_MANAGEMENT_COMMANDS = ['install', 'update', 'remove'] as const;
@@ -215,12 +219,13 @@ function listCommand(argv: string[], out: Console, options: PluginsCommandOption
   return 0;
 }
 
-/** `hsq plugins`: full boot has run, so the report holds this process's plugins. Management verbs run cold. */
+/** `hsq plugins`: full boot has run, so the report holds this process's plugins. Management and author verbs run cold. */
 export async function runPluginsCommand(argv: string[], env: NodeJS.ProcessEnv, out: Console = console, options: PluginsCommandOptions = {}): Promise<number> {
   if (isPluginsHelp(argv)) {
     out.log(USAGE);
     return 0;
   }
+  if (isPluginAuthorCommand(argv)) return runPluginAuthorCommand(argv, out, USAGE);
   if (!isPluginManagementCommand(argv)) return listCommand(argv, out, options);
   if (inTaskContext(env)) {
     out.error(`hsq plugins ${argv[0]} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
