@@ -120,10 +120,9 @@ export async function startPluginTestCockpit(options: PluginTestCockpitOptions =
     chmodSync(agent, 0o755);
     const env = cockpitEnv(home, agent);
     const [node, ...hsq] = squawkInvocation();
-    await Promise.all([
-      run([node, ...hsq, 'plugins', 'install', pluginDir, '--yes'], dir, env),
-      run(['git', 'init', '-q', '-b', 'main'], project, env).then(() => run(['git', 'commit', '-q', '--allow-empty', '-m', 'Start'], project, env)),
-    ]);
+    await run(['git', 'init', '-q', '-b', 'main'], project, env);
+    await run(['git', 'commit', '-q', '--allow-empty', '-m', 'Start'], project, env);
+    await run([node, ...hsq, 'plugins', 'install', pluginDir, '--yes'], dir, env);
     server = spawn(node, ['--import', STOP_WITH_PARENT, ...hsq, 'serve', '--repo', project, '--port', '0', '--no-open'], { cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const origin = await address(server);
     const get = async (path: string): Promise<unknown> => {
