@@ -24,8 +24,8 @@ const TOOLS = {
 
 export const PLUGIN_SOURCES = {
   'package.json': JSON.stringify({ name: '@fixture/notes', version: '1.0.0', type: 'module', exports: './dist/index.js', files: ['dist'], engines: { squawk: '*' } }),
-  'tsconfig.build.json': JSON.stringify({ compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', strict: true, types: [], rewriteRelativeImportExtensions: true }, include: ['src/*.ts', 'src/store/*.ts'] }),
-  'src/index.ts': "import { note } from './store/notes.ts';\nexport default function setup(): string { return note; }\n",
+  'tsconfig.build.json': JSON.stringify({ compilerOptions: { target: 'ES2022', lib: ['ES2022', 'DOM'], module: 'ESNext', moduleResolution: 'bundler', strict: true, types: [], rewriteRelativeImportExtensions: true }, include: ['src/*.ts', 'src/store/*.ts'] }),
+  'src/index.ts': "import { note } from './store/notes.ts';\nexport default function setup(api: { registerHttpRoute(route: object): void }): void {\n  api.registerHttpRoute({ id: 'notes', method: 'GET', path: '/api/v1/notes', handle: () => Response.json({ note }) });\n}\n",
   'src/store/notes.ts': "export const note: string = 'a note';\n",
   'README.md': '# Notes\n',
   LICENSE: 'MIT\n',

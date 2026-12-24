@@ -121,7 +121,7 @@ function standaloneGaps(plugins: readonly StandalonePlugin[], isPacked: IsPacked
  *  - one stability for every export, stated in the declarations of each plugin entry;
  *  - one runtime chunk for the cockpit kit and its test kit;
  *  - the built files of each standalone plugin, copied under `dist/features/<id>/`.
- *  And (ADR 0090): the cockpit theme that `hsq plugins build` compiles plugin styles with.
+ *  And (ADR 0091): the cockpit theme that `hsq plugins build` compiles plugin styles with.
  */
 export function findPackGaps(input: PackInput): string[] {
   const packed = new Set(input.packedFiles);

@@ -102,7 +102,7 @@ async function stop(server: ChildProcess): Promise<void> {
 /**
  * Start a cockpit on a free port of this computer, with a temporary home, the plugin installed as
  * `hsq plugins install` does it, one project and an agent that fails each turn. It never uses the
- * home, the task or a login of the caller, so it also works inside a Squawk task (ADR 0090). Call
+ * home, the task or a login of the caller, so it also works inside a Squawk task (ADR 0091). Call
  * `close()` at the end. It runs on Linux and macOS.
  */
 export async function startPluginTestCockpit(options: PluginTestCockpitOptions = {}): Promise<PluginTestCockpit> {

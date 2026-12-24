@@ -4,7 +4,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ScreenTools } from './screen-build.ts';
 
-/** The source folder of a plugin, for the author commands `hsq plugins build`, `check` and `compat` (ADR 0090). */
+/** The source folder of a plugin, for the author commands `hsq plugins build`, `check` and `compat` (ADR 0091). */
 export interface PluginProject {
   readonly root: string;
   readonly manifest: Readonly<Record<string, unknown>>;

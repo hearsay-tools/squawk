@@ -36,7 +36,8 @@ task-line data items; [ADR 0083](adr/0083-plugin-screen-components.md) records b
 modules; and [ADR 0084](adr/0084-embedded-cockpit-places.md) records embedded cockpit data places
 and the remote-host rule. [ADR 0085](adr/0085-component-places.md) adds components,
 settings and task places. [ADR 0087](adr/0087-installable-plugins.md) records installable plugins,
-the trust step and the stable package entries.
+the trust step and the stable package entries. [ADR 0091](adr/0091-ship-the-plugin-author-commands.md)
+records the commands and the test cockpit for plugin authors.
 
 ## Trust: a plugin runs as Squawk
 
@@ -82,7 +83,7 @@ hsq plugins update my-plugin             # fetch it again from its source
 hsq plugins remove my-plugin
 ```
 
-Restart `hsq serve` after each change. Every command also takes `--json`.
+Restart `hsq serve` after each change. These commands also take `--json`.
 
 | Source | Example |
 | --- | --- |
@@ -279,15 +280,14 @@ pass `workspace` for a workspace endpoint.
   `attention-constants` or `project-limits`. These resolve
   to `dist/contract/pure/`, not the schema bundle.
 
-For CSS, follow [the bundled builder](../packages/cezar/scripts/build-plugin-screens.mjs).
-Compile Tailwind v4 with the cockpit theme blocks as `@theme reference` and
-include the cockpit custom variants. Scan screen source for utility classes.
-Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
+`hsq plugins build` does all of this for a [plugin package](#build-check-and-test-a-plugin-package).
+With your own tool, compile Tailwind v4 against `dist/plugin/cockpit-theme.css` of the Squawk package:
+its theme blocks are `@theme reference`, and it has the cockpit's custom variants. Scan screen source
+for utility classes. Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
 rules in `@layer components`. Wrap both layers in
-`@scope ([data-slot="plugin-screen-host"]) { … }` for screens or
-`@scope ([data-slot="plugin-component-host"]) { … }` for components so late utilities cannot
-hide the cockpit sidebar or change the breadcrumb. The screen host supplies
-the scope element with `display: contents`. Omit empty styles. Do not emit `:root`
+`@scope ([data-slot="plugin-screen-host"], [data-slot="plugin-component-host"]) { … }` so late
+utilities cannot hide the cockpit sidebar or change the breadcrumb. The host supplies the scope
+element with `display: contents`. Omit empty styles. Do not emit `:root`
 tokens. This keeps theme changes and unlayered 44 px touch rules in control.
 Host plugins supply the finished CSS; Squawk does not rewrite it.
 
@@ -330,6 +330,62 @@ A package that `hsq plugins install` accepts has a `package.json` beside its bui
 [Reports](../plugins/reports/) is a complete example. To use a copy of that folder outside this
 repository, set both versions in its `package.json` to your `<squawk-version>`. Then it installs its
 development dependencies, builds, checks its types and runs its tests.
+
+#### Build, check and test a plugin package
+
+Three commands do this work in the folder of your plugin. They load no plugin and read no Squawk home,
+so they also run inside a Squawk task. `[<folder>]` is the plugin's folder; the default is the current
+folder. They exit with 0 when all is done, and with 1 for a wrong argument, a missing tool, a failed step
+or a problem in the package.
+
+| Command | What it does |
+| --- | --- |
+| `hsq plugins build [<folder>]` | Writes `dist/` |
+| `hsq plugins check [<folder>] [--allow-unstable] [--json]` | Packs the plugin as npm publishes it and names each file that breaks a rule |
+| `hsq plugins compat [<folder>] --squawk <version or .tgz> [--plugin <npm package or .tgz>]` | Runs the plugin's tests with another Squawk |
+
+Your plugin supplies:
+
+| File | Content |
+| --- | --- |
+| `package.json` | `engines.squawk`; for `compat`, the scripts `build` and `test:built` |
+| `tsconfig.build.json` | The server files, without `src/screen/` |
+| `src/index.ts` | The setup function |
+| `src/screen/index.tsx` | Optional: a page for `registerCockpitScreen` |
+| `src/screen/components.tsx` | Optional: the components of `componentAssets()` |
+
+Squawk installs no build tool. Add them as development dependencies: `typescript`, `@types/node` and
+`esbuild`, and `tailwindcss` if you have a screen. An error names the missing one and the command that installs it.
+
+**`build`** runs your TypeScript, which writes one module for each server file. Folders are kept:
+`src/store/notes.ts` becomes `dist/store/notes.js`. `src/screen/index.tsx` becomes `dist/screen.mjs` and
+`dist/style.css`; `src/screen/components.tsx` becomes `dist/components.mjs` and `dist/components.css`. A
+screen without styles has no stylesheet. The theme is the one of the Squawk that runs the command.
+
+**`check`** prints each problem as `<file>:<line>: <message> (<rule>)`; the line is there when it is known.
+Run it after `build`.
+
+| Rule | Refuses |
+| --- | --- |
+| `manifest` | What `hsq plugins install` refuses. Both use the same code |
+| `peer-dependency`, `lifecycle-script` | A peer dependency; a script that npm runs when it installs or packs |
+| `package-files` | A file outside `package.json`, `README*`, `LICENSE*`, `CHANGELOG*`, `dist/` and `node_modules/`; a missing README, LICENSE, screen module or stylesheet. `dist/` may have folders |
+| `squawk-entry` | A private Squawk path in `src/`, `test/` or `dist/`; an [unstable entry](#stable-and-unstable-entries) without `--allow-unstable` |
+| `computed-import` | `import(name)`, which no check can read |
+| `shipped-import` | A server file that imports a file or a library that is not in the package; a screen that imports a module that the cockpit does not supply |
+| `bundle-source` | A screen that contains a second React, router or query client, a Squawk file outside `contract/pure/`, or a server file other than `src/constants.ts` |
+
+**`compat`** replaces Squawk in your `node_modules` without a change of `package.json`, then runs your
+scripts `build` and `test:built`. `test:built` must test the files in `dist/` and not build them. With
+`--plugin` it unpacks that package of your plugin, does not build, and sets `HSQ_PLUGIN_DIR` to its
+folder; your tests must read the plugin from there. Run `npm ci` to go back to the Squawk of the
+lockfile. The other Squawk must have the names that your tests use.
+
+These parts are stable, as [stable entries](#stable-and-unstable-entries) are: the commands, their
+options and exit codes, `file`, `line` and `rule` in `--json`, the names of the input and output files,
+`HSQ_PLUGIN_DIR` and `startPluginTestCockpit`. These can change in any release: the text of a message,
+the bytes of the output and `dist/plugin/cockpit-theme.css`. A release can also add a rule to `check`
+when Squawk starts to refuse something.
 
 #### Test a plugin package
 
@@ -394,6 +450,30 @@ worker, or a question after the limit of open questions. A refused call saves no
 `runCommand` starts a loopback listener for the host and runs the command in the test process. The
 command must read the environment it gets as an argument, not `process.env`. With `runId`, the command
 runs as an agent of that task does.
+
+##### The test cockpit
+
+`startPluginTestCockpit()` starts a real cockpit for browser tests, with your plugin installed:
+
+```ts
+import { startPluginTestCockpit } from '@hearsay-tools/squawk/plugin/test';
+
+const cockpit = await startPluginTestCockpit();
+await page.goto(`${cockpit.origin}/p/${cockpit.project}`);
+await cockpit.close();
+```
+
+- It uses the Squawk in your `node_modules` and the built plugin in `HSQ_PLUGIN_DIR`, or in the current
+  folder. `{ plugin }` names another folder.
+- It has a new home, one Git project with one commit, and a Claude Code agent that has a login and fails
+  each turn. So a task starts, ends and changes its status without a model.
+- It copies only `PATH` from your environment. Your Squawk home, your logins and the task that you work
+  in never reach it. There is no option for another home.
+- It fails when the plugin cannot be installed or loaded, and shows why.
+- `get(path)` reads `/api/v1<path>` as JSON. `pluginDir` and `squawkVersion` say what it runs.
+- `close()` stops the cockpit and removes its files. When the test process is killed, the cockpit stops
+  too, but its folder `hsq-plugin-cockpit-*` stays in the temporary directory.
+- It runs on Linux and macOS.
 
 ##### The browser test kit
 

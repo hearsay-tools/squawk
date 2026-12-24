@@ -21,7 +21,7 @@ compat   runs the scripts build and test:built of that plugin with another Squaw
          node_modules; run npm ci to go back.`,
 } as const;
 
-/** The author verbs. They run cold and read no Squawk home, so they also work inside a task (ADR 0090). */
+/** The author verbs. They run cold and read no Squawk home, so they also work inside a task (ADR 0091). */
 export const PLUGIN_AUTHOR_COMMANDS = ['build', 'check', 'compat'] as const;
 export type PluginAuthorCommand = typeof PLUGIN_AUTHOR_COMMANDS[number];
 
