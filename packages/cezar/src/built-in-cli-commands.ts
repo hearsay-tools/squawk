@@ -11,7 +11,7 @@ function operatorHelp(command: string, argv: readonly string[]): boolean {
 const PLUGIN_WRITE_VERBS: readonly string[] = ['install', 'update', 'remove'];
 const pluginsHelp = (argv: readonly string[]) => argv.some(arg => arg === '--help' || arg === '-h') || argv[0] === 'help';
 /** The verbs for plugin authors: they work on a plugin's folder and use no home. */
-const PLUGIN_AUTHOR_VERBS: readonly string[] = ['build', 'check'];
+const PLUGIN_AUTHOR_VERBS: readonly string[] = ['build', 'check', 'compat'];
 /** Help and every verb load no plugin, so a broken plugin never blocks them. */
 const pluginsColdCommand = (argv: readonly string[]) => pluginsHelp(argv) || [...PLUGIN_WRITE_VERBS, ...PLUGIN_AUTHOR_VERBS].includes(argv[0] ?? '');
 
@@ -72,7 +72,8 @@ const builtIns: readonly CliCommandDefinition[] = [
   { name: 'plugins', usage: ["  hsq plugins               list loaded and skipped plugins and what each adds",
     "  hsq plugins install <source> | update [<id>] | remove <id>",
     "                            install, update or remove a plugin package (see: plugins --help)",
-    "  hsq plugins build | check build or check a plugin that you write (see: plugins --help)"],
+    "  hsq plugins build | check | compat",
+    "                            build, check or test a plugin that you write (see: plugins --help)"],
     // The listing boots plugins and reads the home only. The verbs and help run cold;
     // only the management verbs prepare the home for writing.
     parseMode: 'subcommand', homeMode: 'unconditional', runtimeMode: argv => !pluginsColdCommand(argv),
