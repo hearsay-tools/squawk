@@ -3,6 +3,8 @@ export type { WorkspaceConfigResponse } from '@open-mercato/cezar-contract';
 import { CheckoutProgressCache } from './checkout-progress.ts';
 import { createWorkspaceLiveRoutes } from './workspace-live-routes.ts';
 import { createRunnersRoutes } from './runners-routes.ts';
+import { PluginDiscovery } from '../plugin-marketplace/discovery/discovery.ts';
+import { createPluginMarketplaceRoutes } from './plugin-marketplace-routes.ts';
 import type { Home } from '../home/home.ts';
 import { createWorkspaceProjects, createWorkspaceProjectContexts, type WorkspaceProjects } from './workspace-projects.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
@@ -903,10 +905,12 @@ export function createApp(deps: ServerDeps): AppType {
     onTaskStream: (project) => taskTabWatches.acquire(project),
   }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
   mountPluginLiveTopics({ socketHub: deps.socketHub, workspaceProjects, server: serverPluginHost.context, liveTopics: deps.liveTopics });
+  const pluginDiscovery = new PluginDiscovery({ home: deps.home, version });
   const workspaceV1 = new Hono()
     .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
+    .route('/', createPluginMarketplaceRoutes(pluginDiscovery))
     .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: workspaceProjects.projectRoot, modelCatalog }))
     .route('/', providersRoutes)
     .route('/', createProviderSignInRoutes({ settingsAdmin: () => capabilities().settingsAdmin, resolve: resolveWorkspaceProfile, auth: providerAuth, workspaceEvents, invalidateModels: invalidateHostModels }))
@@ -982,6 +986,7 @@ export function createApp(deps: ServerDeps): AppType {
     onServerStart: (start) => serverPluginHost.runOnServerStart(start),
     onServerStop: () => {
       taskTabWatches.disposeAll();
+      pluginDiscovery.close();
       serverPluginHost.runOnServerStop();
       forgeResolvers.close();
     },

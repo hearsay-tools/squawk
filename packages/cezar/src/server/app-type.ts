@@ -15,6 +15,7 @@ import type {
   createUiStateRoutes,
   createWorkflowsRoutes,
 } from './project-settings-routes.ts';
+import type { createPluginMarketplaceRoutes } from './plugin-marketplace-routes.ts';
 import type { createProjectsRoutes } from './projects-routes.ts';
 import type { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
 import type { createAgentProfilesRoutes, createProvidersRoutes } from './providers-routes.ts';
@@ -67,6 +68,7 @@ type MountedWorkspaceRoutes<Prefix extends string> =
   & Mounted<ReturnType<typeof createWorkspaceIdentityRoutes>, Prefix>
   & MergeSchemaPath<HealthRouteSchema, Prefix>
   & Mounted<ReturnType<typeof createRunnersRoutes>, Prefix>
+  & Mounted<ReturnType<typeof createPluginMarketplaceRoutes>, Prefix>
   & Mounted<ReturnType<typeof createModelsRoutes>, Prefix>
   & Mounted<ReturnType<typeof createProvidersRoutes>, Prefix>
   & Mounted<ReturnType<typeof createProviderSignInRoutes>, Prefix>
