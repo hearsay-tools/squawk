@@ -194,9 +194,16 @@ its next launch, which then fails.
 Autosave gets the author only, so a token failure never blocks a save.
 
 **Settings.** The project's GitHub settings show the login of each setting. "Add a login" takes a folder path
-and shows the name that GitHub returns. The token must be in the folder's `hosts.yml`. By default `gh auth login` puts it in
-the keyring of the system, which all folders share, so Squawk refuses a folder without a token and shows the command that
-works: `GH_CONFIG_DIR=<folder> gh auth login --insecure-storage`. Writes need `settingsAdmin`. A task shows its login when it is not the host login.
+and shows the name that GitHub returns. Writes need `settingsAdmin`. A task shows its login when it is not the
+host login.
+
+**The command that makes a login folder.** The token must be in the folder's `hosts.yml`. By default `gh auth login`
+puts it in the keyring of the system, which all folders share, and it refuses to run when `GH_TOKEN` or `GITHUB_TOKEN`
+is set. Squawk refuses a folder without a token and shows this command:
+
+```sh
+GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage
+```
 
 **Redaction.** `core/secret-redaction.ts` matches the new App token. This change can merge first.
 
@@ -216,7 +223,7 @@ works: `GH_CONFIG_DIR=<folder> gh auth login --insecure-storage`. Writes need `s
 ### Slice 3: GitHub App logins
 
 This slice adds the login kind `github-app` to the bundled GitHub feature. Slices 1 and 2 already work with a
-folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login --insecure-storage`.
+folder that the user made with the command in Slice 1.
 
 - **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
   clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
@@ -234,9 +241,11 @@ folder that the user made with `GH_CONFIG_DIR=<folder> gh auth login --insecure-
   action, poll and auto-merge calls it before `gh`, so it works with no session and after a restart. The process
   that runs a session also calls it on a timer until the session ends. It writes `hosts.yml` with a rename. Two
   processes can do this at the same time: a new token does not end an earlier one.
-- **When GitHub refuses a saved token.** After HTTP 401, Squawk drops that token, gets a new one and repeats its own call
-  once. A second HTTP 401, or no new token, is an error for that login. The timer of a session tests the saved token
-  every 10 minutes, because Squawk does not see the calls of an agent.
+- **When GitHub refuses a saved token.** After any failed `gh` or `git` call of its own, Squawk tests the saved token
+  with `whoAmI`. It does not read the error text, because Git can report a refused token without the HTTP status. When
+  `whoAmI` gets HTTP 401, Squawk drops the token, gets a new one and repeats the call once. In all other cases it shows
+  the first error. A second refusal, or no new token, is an error for that login. The timer of a session makes the
+  same test every 10 minutes, because Squawk does not see the calls of an agent.
 - **Cache key.** An App token changes each hour, so its hash would empty the cache each hour. The key holds the
   login id, the repository and the permissions that GitHub granted with the token. A changed level or a
   permission removed on GitHub starts a new cache.
