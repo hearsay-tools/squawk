@@ -308,8 +308,8 @@ test('squealChecks waits on edited test files before direct importers, and stops
     'status --wait 120000 --json src/edited.test.ts',
     'status --json src/a.ts src/edited.test.ts',
   ]);
-  // hearsay-tools/squawk#4658: the post-early-stop snapshot keeps the remaining wait plus grace as its process bound.
-  assert.deepEqual(failing.bounds, [130_000, 130_000, 125_000]);
+  // hearsay-tools/squawk#4658 + hearsay-tools/squawk#5820: the post-early-stop snapshot keeps the remaining wait plus path-scaled grace as its process bound.
+  assert.deepEqual(failing.bounds, [130_500, 130_000, 125_500]);
   const missingLine = squealLines(verdict, 120_000).find(l => l.text.includes('src/imp-a.test.ts'));
   assert.ok(missingLine, 'names unpromoted direct readers');
   assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Get one file's verdict with `squeal run tests <file> --wait 60000`/);
@@ -1373,4 +1373,132 @@ test('no packaged spec note when no spec reads a changed file', () => {
   const io = packagedIo({ [`${E2E}/serve-port.test.ts`]: "join(installed, 'dist', file);" });
   assert.deepEqual(packagedSpecLines(['packages/cezar/src/cli/worker.ts', 'scripts/x.mjs'], io), []);
   assert.deepEqual(packagedSpecLines([`${E2E}/support/README.md`], io), []);
+});
+
+// hearsay-tools/squawk#5819: refresh origin/main with an explicit refspec in static/full mode, keeping --tests-only read-only.
+const EXPECTED_ORIGIN_MAIN_FETCH = [
+  'git', '-c', 'fetch.hideRefs=refs/remotes/pr/',
+  'fetch', '--no-tags', '--no-write-fetch-head',
+  'origin', '+refs/heads/main:refs/remotes/origin/main',
+];
+
+test('prepr refreshes origin/main with an explicit refspec in static and full modes and skips fetch in tests-only or for other bases', async () => {
+  for (const [mode, base] of [['static', 'origin/main'], ['all', 'origin/main'], ['static', 'refs/remotes/origin/main']]) {
+    let fetchOptions;
+    const io = fakeIo({ responses: { squeal: ok(live([], doneLint)) } });
+    const baseRun = io.run;
+    io.run = async (cmd, args, options) => {
+      if (cmd === 'git') fetchOptions = options;
+      return baseRun(cmd, args, options);
+    };
+    const r = await prepr({ io, mode, base, waitMs: 1000 });
+    assert.equal(r.failed, false, `${mode}/${base}: ${r.report}`);
+    assert.deepEqual(io.calls[0], EXPECTED_ORIGIN_MAIN_FETCH, `${mode}/${base}: fetch runs first with explicit refspec`);
+    assert.equal(fetchOptions?.boundMs, 60_000, `${mode}/${base}: fetch is bounded`);
+  }
+
+  for (const [mode, base] of [['tests', 'origin/main'], ['tests', 'refs/remotes/origin/main'], ['static', 'main'], ['all', 'de6166452cdfc1e4268ef99e441855c4e0981273']]) {
+    const io = fakeIo({ responses: { squeal: ok(live([], doneLint)) } });
+    const r = await prepr({ io, mode, base, waitMs: 1000 });
+    assert.equal(r.failed, false, `${mode}/${base}: ${r.report}`);
+    assert.equal(io.calls.some(c => c[0] === 'git'), false, `${mode}/${base}: must not fetch`);
+  }
+});
+
+test('prepr refuses to judge a stale origin/main when the explicit refspec fetch fails, times out, or is killed', async () => {
+  const cases = [
+    [{ code: 1, out: '', err: "fatal: cannot lock ref 'refs/remotes/origin/main': unable to resolve reference\n" }, /Failed to refresh origin\/main .*exited 1[\s\S]*cannot lock ref/],
+    [{ code: 1, timedOut: true, signal: 'SIGKILL', out: '', err: '' }, /Failed to refresh origin\/main.*timed out after 60 s/],
+    [{ code: 1, signal: 'SIGTERM', out: '', err: '' }, /Failed to refresh origin\/main.*killed by SIGTERM/],
+  ];
+  for (const mode of ['static', 'all']) {
+    for (const [response, pattern] of cases) {
+      const io = fakeIo({ responses: { git: response, squeal: ok(live([], doneLint)) } });
+      await assert.rejects(prepr({ io, mode, waitMs: 1000 }), pattern);
+      assert.deepEqual(io.calls, [EXPECTED_ORIGIN_MAIN_FETCH], `${mode}: stops before running any check against stale origin/main`);
+    }
+  }
+});
+
+test('prepr refreshes origin/main past a broken refs/remotes/pr ref and refuses when the remote cannot be fetched', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prepr-fetch-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const bare = path.join(tmp, 'origin.git');
+  const seed = path.join(tmp, 'seed');
+  const work = path.join(tmp, 'work');
+  const gitIn = (cwd, ...args) => run('git', ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd });
+
+  assert.equal((await gitIn(tmp, 'init', '--bare', '-b', 'main', bare)).code, 0);
+  assert.equal((await gitIn(tmp, 'init', '-b', 'main', seed)).code, 0);
+  assert.equal((await gitIn(seed, 'config', 'user.name', 'Test')).code, 0);
+  assert.equal((await gitIn(seed, 'config', 'user.email', 'test@example.invalid')).code, 0);
+  fs.writeFileSync(path.join(seed, 'a.md'), 'v1\n');
+  assert.equal((await gitIn(seed, 'add', '--all')).code, 0);
+  assert.equal((await gitIn(seed, 'commit', '-m', 'c1')).code, 0);
+  assert.equal((await gitIn(seed, 'remote', 'add', 'origin', bare)).code, 0);
+  assert.equal((await gitIn(seed, 'push', 'origin', 'main')).code, 0);
+  assert.equal((await gitIn(tmp, 'clone', bare, work)).code, 0);
+
+  // Advance remote main while work still has stale origin/main.
+  fs.writeFileSync(path.join(seed, 'a.md'), 'v2\n');
+  assert.equal((await gitIn(seed, 'add', '--all')).code, 0);
+  assert.equal((await gitIn(seed, 'commit', '-m', 'c2')).code, 0);
+  assert.equal((await gitIn(seed, 'push', 'origin', 'main')).code, 0);
+  const latestMain = (await gitIn(seed, 'rev-parse', 'HEAD')).out.trim();
+
+  // Poison work's shared refs with a dangling refs/remotes/pr/* ref, as in hearsay-tools/squawk#5819.
+  fs.mkdirSync(path.join(work, '.git', 'refs', 'remotes', 'pr'), { recursive: true });
+  fs.writeFileSync(path.join(work, '.git', 'refs', 'remotes', 'pr', '4054'), '1'.repeat(40) + '\n');
+  const plainFetch = await gitIn(work, 'fetch', 'origin', 'main');
+  assert.notEqual(plainFetch.code, 0, 'fixture reproduces plain git fetch failure on dangling refs/remotes/pr/*');
+  assert.match(plainFetch.err, /bad object refs\/remotes\/pr\/4054/);
+
+  const workGit = gitIo(work);
+  const makeIo = () => ({
+    ...fakeIo({ responses: { squeal: ok(live([], doneLint)) } }),
+    ...workGit,
+    run: async (cmd, args, options) => (cmd === 'git' ? run('git', args, { cwd: work, ...options }) : ok('')),
+  });
+
+  const refreshed = await prepr({ mode: 'static', io: makeIo() });
+  assert.equal(refreshed.failed, false, refreshed.report);
+  assert.equal(workGit.git('rev-parse', 'origin/main').trim(), latestMain, 'origin/main refreshed despite broken refs/remotes/pr/4054');
+
+  // Break the origin remote: static mode refuses loudly, while --tests-only and explicit --base keep working offline.
+  assert.equal((await gitIn(work, 'remote', 'set-url', 'origin', path.join(tmp, 'missing.git'))).code, 0);
+  await assert.rejects(prepr({ mode: 'static', io: makeIo() }), /Failed to refresh origin\/main/);
+  assert.equal((await prepr({ mode: 'tests', io: makeIo() })).failed, false);
+  assert.equal((await prepr({ mode: 'static', base: 'main', io: makeIo() })).failed, false);
+});
+
+// hearsay-tools/squawk#5820: scale subsequent and final squealStatus kill grace with path count, capped at 90 s.
+test('squealChecks scales subsequent and final squealStatus kill grace with path count and caps it when remaining hits zero', async () => {
+  const runCase = async (pathCount, directCount = 1) => {
+    let now = 0;
+    const paths = Array.from({ length: pathCount }, (_, i) => `src/f${String(i).padStart(4, '0')}.ts`);
+    const direct = Array.from({ length: directCount }, (_, i) => `src/d${String(i).padStart(2, '0')}.test.ts`);
+    const pending = direct.map(cpuQueued);
+    const io = fakeIo({
+      direct: () => direct,
+      responses: {
+        squeal: args => {
+          if (args.includes('--wait')) now += 120_000;
+          return { code: 3, out: live(pending, doneLint), err: '' };
+        },
+      },
+    });
+    io.now = () => now;
+    await squealChecks(paths, 120_000, io);
+    return io.bounds;
+  };
+
+  // Single path stays at 10 s grace when remaining hits 0.
+  assert.deepEqual(await runCase(1, 1), [130_000, 130_000, 10_000]);
+  // A full DIRECT_WAIT_CHUNK (16) batch scales above 10 s; 40 paths (4825#16) get 29.5 s grace.
+  assert.deepEqual(await runCase(40, DIRECT_WAIT_CHUNK), [149_500, 137_500, 29_500]);
+  // 120 paths (4725#26) get 69.5 s grace when remaining hits 0 instead of getting SIGTERMed at 10 s.
+  assert.deepEqual(await runCase(120, 1), [189_500, 130_000, 69_500]);
+  // Huge path lists (500 / 2000 paths, covering 5005#7's 333 paths) stay capped at 90 s.
+  assert.deepEqual(await runCase(500, 1), [210_000, 130_000, 90_000]);
+  assert.deepEqual(await runCase(2000, 1), [210_000, 130_000, 90_000]);
 });
