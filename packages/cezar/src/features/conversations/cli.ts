@@ -214,7 +214,7 @@ async function resolveMessageText(
   const bytes = source === '-' ? await readBoundedStdin(stdin, operation) : await readBoundedMessageFile(source, operation);
   let text: string;
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
     throw new SessionCliError(`${operation} --text-file must be valid UTF-8`);
   }

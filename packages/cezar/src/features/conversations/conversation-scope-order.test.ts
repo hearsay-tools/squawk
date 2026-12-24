@@ -79,6 +79,9 @@ describe('reply scope before direction guidance', () => {
     const rep = await f.service.reply(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: req.message.id, text: 'Answer', timeoutSeconds: 600 });
     const lateRep = await f.service.reply(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: req.message.id, text: 'Late answer', timeoutSeconds: 600 });
     const prog = await f.service.send(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'progress', text: 'Update', timeoutSeconds: 600 });
+    setRunStatus(f.store, w.id, RUN_STATUS.review);
+    const notDeliveredProg = await f.service.send(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'progress', text: 'Held', timeoutSeconds: 600 });
+    setRunStatus(f.store, w.id, RUN_STATUS.running);
     const before = snapshot(w.id);
 
     // Parent replying to worker's accepted reply names both the reply ID and original request ID.
@@ -93,9 +96,11 @@ describe('reply scope before direction guidance', () => {
     // Replying to a follow-up ID names the follow-up and original request ID.
     await expect(f.service.reply(w.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: follow.message.id, text: 'Ans', timeoutSeconds: 600 }))
       .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot reply to message ${follow.message.id}: it is a follow-up, not a request. Its original request ID is ${req.message.id}.` });
-    // Replying to a progress ID names progress with no original request ID.
+    // Replying to a progress ID (including continuation-required) names progress with no original request ID.
     await expect(f.service.reply(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'reply', requestId: prog.message.id, text: 'Ack', timeoutSeconds: 600 }))
       .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot reply to message ${prog.message.id}: it is a progress, not a request.` });
+    await expect(f.service.reply(f.caller, { id: randomUUID(), recipientRunId: w.id, kind: 'reply', requestId: notDeliveredProg.message.id, text: 'Ack', timeoutSeconds: 600 }))
+      .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot reply to message ${notDeliveredProg.message.id}: it is a progress, not a request.` });
     expect(snapshot(w.id)).toEqual(before);
   });
 
@@ -114,9 +119,11 @@ describe('reply scope before direction guidance', () => {
     // Peer A replying to Peer B's reply (found in sender's ledger) names the reply and original request ID.
     await expect(f.service.reply(f.caller, { id: randomUUID(), recipientRunId: peerB.id, kind: 'reply', requestId: peerRep.message.id, text: 'Re', timeoutSeconds: 600 }))
       .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot reply to message ${peerRep.message.id}: it is a reply, not a request. Its original request ID is ${peerReq.message.id}.` });
-    // Peer B replying to its own reply (found in recipient A's ledger) gets the same diagnostic.
+    // Peer B replying or following up on its own reply (stored in peer A's ledger) gets the diagnostic.
     await expect(f.service.reply(peerB.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'reply', requestId: peerRep.message.id, text: 'Re', timeoutSeconds: 600 }))
       .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot reply to message ${peerRep.message.id}: it is a reply, not a request. Its original request ID is ${peerReq.message.id}.` });
+    await expect(f.service.followUp(peerB.caller, { id: randomUUID(), recipientRunId: f.parent.id, kind: 'follow-up', requestId: peerRep.message.id, text: 'More', timeoutSeconds: 600 }))
+      .rejects.toMatchObject({ code: 'incompatible_state', message: `Cannot follow up on message ${peerRep.message.id}: it is a reply, not a request. Its original request ID is ${peerReq.message.id}.` });
     expect(snapshot(peerB.id)).toEqual(beforePeer);
 
     // Cross-pair peer reply: A using A<->B's reply ID toward C must stay generic denied_scope.

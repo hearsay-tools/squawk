@@ -169,7 +169,7 @@ describe('task message command family', () => {
     const target = peer();
     setRunStatus(f.store, target.id, RUN_STATUS.running);
     const targetToken = controller.credentials.issue('project', target.id, randomUUID());
-    const verbatim = 'Run `git status` with "double" and \'single\' quotes, $(whoami), and\nmultiline text.\n';
+    const verbatim = '\uFEFFRun `git status` with "double" and \'single\' quotes, $(whoami), and\nmultiline text.\n';
     const filePath = join(f.root, 'msg.txt');
     writeFileSync(filePath, verbatim, 'utf8');
 
@@ -192,7 +192,7 @@ describe('task message command family', () => {
   });
   it('reads --text-file - from stdin verbatim across multibyte chunk boundaries and accepts 100000 multibyte chars', async () => {
     const target = peer();
-    const verbatim = 'Code: `echo "hi" \'there\'` — żółć\nline 2';
+    const verbatim = '\uFEFFCode: `echo "hi" \'there\'` — żółć\nline 2';
     const raw = Buffer.from(verbatim, 'utf8');
     // Split mid-UTF-8 sequence to prove bytes are decoded after reassembly.
     const splitAt = raw.indexOf(Buffer.from('ż', 'utf8')) + 1;

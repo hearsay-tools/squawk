@@ -19,7 +19,6 @@ function inConversationPair(message: ConversationMessage, sender: RunRecord, rec
 
 function assertRequestTarget(found: ConversationMessage | undefined, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord): void {
   if (!found || !inConversationPair(found, sender, recipient)) return;
-  if (found.state !== 'accepted' && found.state !== 'late') return;
   // oxlint-disable-next-line cez/wait-kind-literal-outside-engine -- conversation message kind, not WaitKind
   if (found.kind === 'request') return;
   const originalHint = found.requestId ? ` Its original request ID is ${found.requestId}.` : '';
@@ -28,11 +27,15 @@ function assertRequestTarget(found: ConversationMessage | undefined, request: Co
     `Cannot ${action} message ${found.id}: it is a ${found.kind}, not a request.${originalHint}`);
 }
 
+function diagnosticTarget(ledger: ConversationLedger, found: ConversationMessage | undefined, request: ConversationSendRequest, alternateRootId?: string): ConversationMessage | undefined {
+  return found ?? (request.requestId && alternateRootId ? ledger.findMessage(alternateRootId, request.requestId) : undefined);
+}
+
 /** The accepted request a reply or follow-up names, from root `rootId`'s ledger, and its outcome. */
-export function sendRequestContext(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord) {
+export function sendRequestContext(ledger: ConversationLedger, rootId: string, request: ConversationSendRequest, sender: RunRecord, recipient: RunRecord, alternateRootId?: string) {
   const found = request.requestId ? ledger.findMessage(rootId, request.requestId) : undefined;
   assertReplyDirection(ledger, rootId, request, sender, recipient, found);
-  assertRequestTarget(found, request, sender, recipient);
+  assertRequestTarget(diagnosticTarget(ledger, found, request, alternateRootId), request, sender, recipient);
   const original = acceptedRequest(found);
   if (request.requestId && (!original || (request.kind === 'reply'
     ? original.recipientRunId !== sender.id || original.senderRunId !== recipient.id
