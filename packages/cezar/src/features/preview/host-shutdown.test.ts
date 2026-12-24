@@ -34,7 +34,7 @@ into.on('data', chunk => {
   }
 });`;
 
-describe.skipIf(process.platform === 'win32')('Squawk stops while Preview processes ignore SIGTERM', () => {
+describe('Squawk stops while Preview processes ignore SIGTERM', () => {
   let root: string;
   let host: PreviewHost;
   let ctx: RunContext;
