@@ -189,8 +189,8 @@ export default function setup(api) {
   api.registerExecutionProvider({
     id: 'my-box',
     // Optional. Before each agent launch: compute mounts, start a proxy.
-    async prepare({ runId, repoRoot, runner, cwd, env, additionalDirectories, config }) {
-      const proxy = await startProxy(config.network);
+    async prepare({ runId, repoRoot, runner, cwd, env, additionalDirectories, config, signal }) {
+      const proxy = await startProxy(config.network, { signal });
       return { state: { port: proxy.port }, dispose: () => proxy.stop() };
     },
     // At each spawn, synchronous.
@@ -236,7 +236,13 @@ Know these limits before you write a sandbox:
 - Block the sandbox from the cockpit's API. A process that reaches it as the operator can start a task
   without a policy.
 - The agent needs the socket in `HSQ_TOOL_SOCKET`, and the folders in `HSQ_TASK_DIR` and `TMPDIR`.
-- `prepare` sees the environment before the runner's adapter adds its own entries; `wrap` sees all.
+- `prepare` receives the runner's curated child environment (including host settings such as
+  `OMP_PROFILE`, `PI_CODING_AGENT_DIR`, and `XDG_DATA_HOME`) before the runner's adapter adds its
+  own entries, plus an `AbortSignal` and a 30 s wait bound; `wrap` sees the final environment.
+- `dispose` runs best-effort without blocking a fast Continue, so providers should key per-launch
+  resources by launch rather than assuming serial disposal.
+- Squawk checks that the original CLI exists on the host before calling `wrap`, so a provider
+  cannot supply a CLI path that exists only inside its sandbox.
 - These processes serve no task and are not wrapped: checks for installed CLIs, logins and models,
   automatic task names, and the browser that takes preview pictures. Also not wrapped is a plugin
   that runs inside Squawk: a step kind, or a runner that does not pass `spec.scope` to

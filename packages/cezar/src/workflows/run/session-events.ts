@@ -8,6 +8,7 @@ import { runDataDir } from '../../legacy-runs.ts';
 import { hasNonEmptyProductEnv } from '../../core/product-env.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
+import { buildChildEnv } from '../../core/agent-env.ts';
 import { disposeExecution, ExecutionPolicyError, prepareExecution } from '../../core/execution-policy-registry.ts';
 import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { sessionInstructions } from '../../session-instructions.ts';
@@ -158,8 +159,12 @@ function revokeCiTools(state: ActiveRun, ciTools: LaunchCiTools): void {
   if (state.liveSession.revokeCiTools === ciTools?.revoke) state.liveSession.clearCiRevoker();
 }
 
+function stringEnvEntries(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+}
+
 /** The scope of one agent launch. For a task with an execution policy, the provider prepares the
- *  launch first, from the environment and the directories the session gets (ADR 0090). */
+ *  launch first, from the runner's curated child environment and granted directories (ADR 0090). */
 async function launchScope(
   context: RunModuleContext, runId: string, state: ActiveRun, runner: string | undefined,
   launch: Parameters<typeof launchSessionEnvironment>[1], cleanup: LaunchCleanup,
@@ -167,8 +172,16 @@ async function launchScope(
   const policy = context.store.getRun(runId)?.executionPolicy;
   if (!policy || state.liveSession.cancelled) return context.store.taskExecutions.spawnScope(runId);
   const { env, additionalDirectories } = launchSessionEnvironment(sessionRunsDir(context, runId), launch);
-  const facts = { runner: resolveRunnerId(runner), additionalDirectories };
-  const prepared = await prepareExecution(policy, { ...facts, runId, repoRoot: context.repoRoot, cwd: state.liveSession.cwd, env });
+  const resolvedRunner = resolveRunnerId(runner);
+  const facts = { runner: resolvedRunner, additionalDirectories };
+  const childEnv = stringEnvEntries(buildChildEnv({ backend: resolvedRunner, extraEnv: env }));
+  const abort = new AbortController();
+  cleanup.add(() => abort.abort());
+  const prepared = await prepareExecution(
+    policy,
+    { ...facts, runId, repoRoot: context.repoRoot, cwd: state.liveSession.cwd, env: childEnv },
+    { signal: abort.signal },
+  );
   cleanup.add(() => disposeExecution(prepared));
   return context.store.taskExecutions.spawnScope(runId, { launch: { ...facts, prepared } });
 }

@@ -77,9 +77,10 @@ describe('a task under an execution policy', () => {
     const run = await start(AGENT);
     expect(run.executionPolicy).toEqual(policy);
     expect(prepared).toHaveLength(1);
-    const { env, ...facts } = prepared[0]!;
+    const { env, signal, ...facts } = prepared[0]!;
+    expect(signal).toBeInstanceOf(AbortSignal);
     expect(facts).toEqual({ runId: run.id, repoRoot, runner: 'claude', cwd: repoRoot, additionalDirectories: specs[0]!.additionalDirectories, config: policy.config });
-    expect(env).toEqual(specs[0]!.env);
+    expect(env).toMatchObject(specs[0]!.env ?? {});
     expect(env).toMatchObject({ HSQ_TASK_DIR: expect.any(String), TMPDIR: expect.any(String) });
     expect(wrapped).toEqual([{ file: 'agent-cli', args: ['--go'], context: expect.objectContaining({
       purpose: 'agent-session', runId: run.id, runner: 'claude', prepared: { state: 'launch-1', dispose }, additionalDirectories: facts.additionalDirectories,
@@ -135,6 +136,50 @@ describe('a task under an execution policy', () => {
     const agent = await start(AGENT, { provider: 'gone' });
     expect(agent).toMatchObject({ status: RUN_STATUS.failed, error: expect.stringContaining("Execution policy 'gone' refused") });
     expect(specs).toHaveLength(0);
+  });
+
+  it('gives prepare the curated host environment so runnerSandboxPaths sees host account settings', async () => {
+    const prevClaude = process.env.CLAUDE_CONFIG_DIR;
+    const prevXdg = process.env.XDG_DATA_HOME;
+    const prevSecret = process.env.UNRELATED_API_SECRET;
+    process.env.CLAUDE_CONFIG_DIR = '/host/custom-claude';
+    process.env.XDG_DATA_HOME = '/host/custom-xdg-data';
+    process.env.UNRELATED_API_SECRET = 'must-not-leak';
+    try {
+      await start(AGENT);
+      expect(prepared).toHaveLength(1);
+      expect(prepared[0]!.env).toMatchObject({
+        CLAUDE_CONFIG_DIR: '/host/custom-claude',
+        XDG_DATA_HOME: '/host/custom-xdg-data',
+      });
+      expect(prepared[0]!.env.UNRELATED_API_SECRET).toBeUndefined();
+    } finally {
+      if (prevClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prevClaude;
+      if (prevXdg === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = prevXdg;
+      if (prevSecret === undefined) delete process.env.UNRELATED_API_SECRET; else process.env.UNRELATED_API_SECRET = prevSecret;
+    }
+  });
+
+  it('cancels an in-flight prepare on Stop, spawns nothing, and disposes a late result once', async () => {
+    let started!: () => void;
+    const prepareStarted = new Promise<void>(resolve => { started = resolve; });
+    let resolvePrepare!: (value: { state: string; dispose: () => void }) => void;
+    let seenSignal: AbortSignal | undefined;
+    testProvider.prepare = ({ signal }) => {
+      seenSignal = signal;
+      started();
+      return new Promise(resolve => { resolvePrepare = resolve; });
+    };
+    const startedRun = manager.startRun(AGENT, { task: 'work', runner: 'claude', executionPolicy: policy, worktree: false });
+    await prepareStarted;
+    expect(manager.cancel(startedRun.id)).toBe(true);
+    const run = await settled(startedRun.id);
+    expect(run.status).toBe(RUN_STATUS.cancelled);
+    expect(seenSignal?.aborted).toBe(true);
+    expect(specs).toHaveLength(0);
+    resolvePrepare({ state: 'late', dispose });
+    await new Promise(resolve => { setImmediate(resolve); });
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 
   it('calls no provider for a task without a policy', async () => {

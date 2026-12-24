@@ -11,7 +11,7 @@ import type { SpawnScope, SpawnWrapContext, WrappedCommand } from './spawn-scope
 /** The policy's stored `config`: a frozen copy, so a provider cannot change the record. */
 export type ExecutionProviderConfig = Readonly<Record<string, unknown>>;
 
-/** The facts of one agent launch, final except for what the runner's adapter adds to `env`. */
+/** The facts of one agent launch: the runner's curated child environment before adapter additions. */
 export interface ExecutionPrepareContext {
   readonly runId: string;
   readonly repoRoot: string;
@@ -21,6 +21,8 @@ export interface ExecutionPrepareContext {
   /** Directories outside `cwd` that the agent session is given access to. */
   readonly additionalDirectories: readonly string[];
   readonly config: ExecutionProviderConfig;
+  /** Aborted when the launch is stopped or `prepare` exceeds its bounded wait. */
+  readonly signal: AbortSignal;
 }
 
 /** What `prepare` hands to every `wrap` of the same agent launch. */
@@ -124,20 +126,106 @@ function checkPrepared(policy: ExecutionPolicy, prepared: PreparedExecutionPolic
   return prepared;
 }
 
+/** Bounded wait for an execution provider's `prepare` hook so a stalled plugin cannot block Stop. */
+export const DEFAULT_PREPARE_TIMEOUT_MS = 30_000;
+
+export interface PrepareExecutionOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+function prepareAbortReason(signal: AbortSignal | undefined, timeoutMs: number): string {
+  return signal?.aborted ? 'prepare cancelled' : `prepare timed out after ${timeoutMs}ms`;
+}
+
+function attachPrepareAbort(
+  provider: string,
+  outer: AbortSignal | undefined,
+  timeoutMs: number,
+): { controller: AbortController; raced: Promise<never>; cleanup(): void } {
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  let onOuterAbort: (() => void) | undefined;
+  const raced = new Promise<never>((_resolve, reject) => {
+    const fail = () => {
+      const reason = prepareAbortReason(outer, timeoutMs);
+      if (!controller.signal.aborted) controller.abort(new ExecutionPolicyError(provider, reason));
+      reject(new ExecutionPolicyError(provider, reason));
+    };
+    onOuterAbort = fail;
+    if (outer?.aborted) { fail(); return; }
+    outer?.addEventListener('abort', fail, { once: true });
+    timer = setTimeout(fail, timeoutMs);
+    timer.unref?.();
+  });
+  return {
+    controller,
+    raced,
+    cleanup: () => {
+      if (timer) clearTimeout(timer);
+      if (onOuterAbort) outer?.removeEventListener('abort', onOuterAbort);
+    },
+  };
+}
+
+function disposeLate(value: unknown): void {
+  if (typeof value === 'object' && value !== null && typeof (value as PreparedExecutionPolicy).dispose === 'function') {
+    disposeExecution(value as PreparedExecutionPolicy);
+  }
+}
+
 /** Resolves the policy's provider and runs its `prepare` for one agent launch. */
 export async function prepareExecution(
-  policy: ExecutionPolicy, launch: Omit<ExecutionPrepareContext, 'config'>,
+  policy: ExecutionPolicy,
+  launch: Omit<ExecutionPrepareContext, 'config' | 'signal'>,
+  options: PrepareExecutionOptions = {},
 ): Promise<PreparedExecutionPolicy | undefined> {
   const provider = providerOf(policy);
-  let prepared: PreparedExecutionPolicy | undefined;
+  if (!provider.prepare) return undefined;
+  if (options.signal?.aborted) throw new ExecutionPolicyError(policy.provider, 'prepare cancelled');
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PREPARE_TIMEOUT_MS;
+  const { controller, raced, cleanup } = attachPrepareAbort(policy.provider, options.signal, timeoutMs);
+  let raw: Promise<PreparedExecutionPolicy | undefined>;
   try {
-    prepared = await provider.prepare?.({
-      ...launch, env: Object.freeze({ ...launch.env }), additionalDirectories: Object.freeze([...launch.additionalDirectories]), config: configOf(policy),
-    });
+    raw = Promise.resolve(provider.prepare({
+      ...launch,
+      env: Object.freeze({ ...launch.env }),
+      additionalDirectories: Object.freeze([...launch.additionalDirectories]),
+      config: configOf(policy),
+      signal: controller.signal,
+    }));
   } catch (error) {
+    cleanup();
+    void raced.catch(() => undefined);
     throw new ExecutionPolicyError(policy.provider, `prepare failed: ${reasonOf(error)}`);
   }
-  return checkPrepared(policy, prepared);
+  let disposedLate = false;
+  const disposeOnce = (value: unknown): void => {
+    if (disposedLate) return;
+    disposedLate = true;
+    disposeLate(value);
+  };
+  const lateCleanup = raw.then(
+    value => {
+      if (controller.signal.aborted) disposeOnce(value);
+      return value;
+    },
+    error => {
+      if (controller.signal.aborted) return undefined;
+      throw new ExecutionPolicyError(policy.provider, `prepare failed: ${reasonOf(error)}`);
+    },
+  );
+  try {
+    const prepared = await Promise.race([lateCleanup, raced]);
+    if (controller.signal.aborted) {
+      disposeOnce(prepared);
+      throw new ExecutionPolicyError(policy.provider, prepareAbortReason(options.signal, timeoutMs));
+    }
+    return checkPrepared(policy, prepared);
+  } finally {
+    cleanup();
+    void raced.catch(() => undefined);
+  }
 }
 
 /** Runs the provider's `dispose`, sync or async. Never throws. */

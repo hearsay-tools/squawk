@@ -60,7 +60,7 @@ describe('prepareExecution', () => {
     const registry = await fresh(box({ prepare: async context => { seen = context; return prepared; } }));
     registry.sealExecutionProviders();
     expect(await registry.prepareExecution(policy, launch)).toBe(prepared);
-    expect(seen).toEqual({ ...launch, config: policy.config });
+    expect(seen).toEqual({ ...launch, config: policy.config, signal: expect.any(AbortSignal) });
     for (const value of [seen!.env, seen!.additionalDirectories, seen!.config, seen!.config.network]) expect(Object.isFrozen(value)).toBe(true);
     expect(Object.isFrozen(policy.config.network)).toBe(false);
     expect(Object.isFrozen(launch.env)).toBe(false);
@@ -92,6 +92,55 @@ describe('prepareExecution', () => {
     const registry = await fresh();
     registry.sealExecutionProviders();
     await expect(registry.prepareExecution(policy, launch)).rejects.toThrow(refused('no loaded plugin registers this execution provider'));
+  });
+
+  it('aborts an in-flight prepare immediately and disposes a late result once', async () => {
+    let resolveLate!: (value: { dispose: () => void }) => void;
+    let seenSignal: AbortSignal | undefined;
+    const dispose = vi.fn();
+    const registry = await fresh(box({
+      prepare: ({ signal }) => {
+        seenSignal = signal;
+        return new Promise(resolve => { resolveLate = resolve; });
+      },
+    }));
+    registry.sealExecutionProviders();
+    const controller = new AbortController();
+    const pending = registry.prepareExecution(policy, launch, { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toThrow(refused('prepare cancelled'));
+    expect(seenSignal?.aborted).toBe(true);
+    resolveLate({ dispose });
+    await new Promise(resolve => { setImmediate(resolve); });
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses without calling prepare when the signal is already aborted', async () => {
+    const prepare = vi.fn();
+    const registry = await fresh(box({ prepare }));
+    registry.sealExecutionProviders();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(registry.prepareExecution(policy, launch, { signal: controller.signal })).rejects.toThrow(refused('prepare cancelled'));
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('times out a stalled prepare, aborts its signal, and disposes a late result', async () => {
+    let resolveLate!: (value: { dispose: () => void }) => void;
+    let seenSignal: AbortSignal | undefined;
+    const dispose = vi.fn();
+    const registry = await fresh(box({
+      prepare: ({ signal }) => {
+        seenSignal = signal;
+        return new Promise(resolve => { resolveLate = resolve; });
+      },
+    }));
+    registry.sealExecutionProviders();
+    await expect(registry.prepareExecution(policy, launch, { timeoutMs: 25 })).rejects.toThrow(refused('prepare timed out after 25ms'));
+    expect(seenSignal?.aborted).toBe(true);
+    resolveLate({ dispose });
+    await new Promise(resolve => { setImmediate(resolve); });
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
 

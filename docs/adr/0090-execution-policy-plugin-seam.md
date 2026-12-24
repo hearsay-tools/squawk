@@ -13,9 +13,10 @@ fills a register-then-seal registry in `core/`. A task holds
 the order of two sandboxes changes what each one protects.
 
 **A provider has two functions.** `prepare` may be asynchronous. It runs before each agent launch,
-after Squawk has the session's final environment and folders, and returns state for that launch.
-`wrap` is synchronous, because a spawn is, and turns a command into another command. `dispose` on the
-prepared state runs once, when the launch ends or is refused.
+after Squawk builds the runner's curated child environment and granted folders, with an abort
+signal and a bounded wait (`30 s`) so a stalled provider cannot block Stop. `wrap` is synchronous,
+because a spawn is, and turns a command into another command. `dispose` on the prepared state runs
+once, best-effort, when the launch ends, is refused, or settles after cancellation.
 
 **`wrap` is part of the task's `SpawnScope`.** Every process of a task already starts through its
 scope (ADR 0032), so the scope of a task with a policy carries `wrap`. Setup, checks, agent sessions,
@@ -52,6 +53,10 @@ beside its home, and `runnerSandboxPaths` reads them. A runner that lists none g
   policy's `config` only.
 - A refused teardown command gives a warning and the removal goes on, as for a failed one. A refused
   setup is a failed setup; the agent launch after it refuses by itself.
-- Under a policy, a CLI file that is not executable reports `ENOENT`, not `EACCES`.
+- Under a policy, Squawk checks the original CLI path on the host before calling `wrap` so missing
+  CLIs still report `ENOENT` (a non-executable file also reports `ENOENT`, not `EACCES`, and a
+  provider cannot supply a CLI path that exists only inside its sandbox).
+- `dispose` runs best-effort without blocking the next launch, so a slow `dispose` can overlap the
+  next `prepare` on a fast Continue.
 - A Squawk version from before this decision ignores the field and starts the task's commands without
   the wrapper.
