@@ -196,7 +196,7 @@ describe('status section folding (#811)', () => {
       }
       expect(document.activeElement).toBe(document.body)
     })
-    it('keeps focus on unpinned work and recovers it when rows leave', () => {
+    it('keeps focus on a row that is unpinned or changes section', () => {
       const n1 = run({ id: 'n1', status: RUN_STATUS.waiting, pinned: false })
       const w1 = run({ id: 'w1', status: RUN_STATUS.running, pinned: true, createdAt: ago(120_000) })
       const w2 = run({ id: 'w2', status: RUN_STATUS.running, pinned: true, createdAt: ago(60_000) })
@@ -216,25 +216,17 @@ describe('status section folding (#811)', () => {
       expect(document.activeElement).toBe(pin)
       expect(pin.getAttribute('aria-pressed')).toBe('false')
 
-      // When the remaining working tasks leave, focus moves to the next group.
+      // The last Working task finishes: focus follows it to Finished.
       act(() => control('[data-run-id="w1"] a').focus())
       rerender(list([n1, { ...w1, status: RUN_STATUS.done, pinned: false }, f1]))
       expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
-      expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-slot="section-toggle"]'))
+      expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-run-id="w1"] a'))
 
-      // Unpinning the only remaining Finished row moves focus to the previous group's toggle (Needs you).
-      act(() => control('[data-run-id="f1"] [data-slot="pin-toggle"]').focus())
+      // Unpinning a Finished row keeps the row and its focused control.
+      const finishedPin = control('[data-run-id="f1"] [data-slot="pin-toggle"]')
+      act(() => finishedPin.focus())
       rerender(list([n1, { ...f1, pinned: false }]))
-      expect(row('f1')).toBeNull()
-      expect(document.querySelector('[data-bucket="Finished"]')).toBeNull()
-      expect(document.activeElement).toBe(control('[data-bucket="Needs you"] [data-slot="section-toggle"]'))
-
-      // When the final remaining row leaves the sidebar (no buckets left), focus lands on the list heading rather than document.body.
-      act(() => control('[data-run-id="n1"] a').focus())
-      rerender(list([{ ...n1, status: RUN_STATUS.done }, { ...f1, pinned: false }]))
-      expect(row('n1')).toBeNull()
-      expect(document.activeElement).toBe(control('[data-slot="quick-list-heading"]'))
-      expect(document.activeElement).not.toBe(document.body)
+      expect(document.activeElement).toBe(finishedPin)
     })
   })
 
@@ -310,7 +302,7 @@ describe('status section folding (#811)', () => {
 })
 
 describe('TaskQuickList', () => {
-  it('renders Needs you (pinned or unpinned) and all Working rows and pinned history, without duplicating pinned attention tasks', () => {
+  it('renders every unarchived row, pinned or not, without duplicating pinned attention tasks', () => {
     renderList({
       runs: [
         run({ id: 'a', title: 'Structured changes endpoint', status: RUN_STATUS.review, pinned: true }),
@@ -323,12 +315,10 @@ describe('TaskQuickList', () => {
     })
 
     const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers).toEqual(['Needs you 2', 'Working 2', 'Finished 1'])
+    expect(headers).toEqual(['Needs you 2', 'Working 2', 'Finished 2'])
     expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m', 'Unpinned needs you1m'])
     expect(rowsIn('Working')).toEqual(['Pinned working1m', 'Normalize agent-event protocol1m'])
-    expect(rowsIn('Finished')).toEqual(['Kept1m'])
-    expect(row('b')).not.toBeNull()
-    expect(row('c')).toBeNull()
+    expect(rowsIn('Finished')).toEqual(['Kept1m', 'README parallel-agents tagline1m'])
     expect(document.querySelectorAll('[data-run-id="a"]')).toHaveLength(1)
   })
 
@@ -1049,12 +1039,6 @@ describe('TaskQuickList', () => {
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 
-    it('explains why only read unpinned history is hidden', () => {
-      renderList({ runs: [run({ status: RUN_STATUS.done, pinned: false })] })
-      expect(screen.getByText('No active tasks, failures, unread results or pins.')).not.toBeNull()
-      expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
-    })
-
     it('uses the registered filter emptyText for an empty plugin origin', () => {
       renderList({ runs: [run({ status: RUN_STATUS.done }), auto({ archived: true })], origin: 'automations' })
       expect(screen.getByText('No automation started a task here.')).not.toBeNull()
@@ -1167,7 +1151,7 @@ describe('TaskQuickListContainer', () => {
     )
   })
 
-  it('shows every Needs you task uncapped and only pinned Finished tasks', async () => {
+  it('shows every Needs you and Finished task uncapped, pinned or not', async () => {
     renderContainer([
       ...Array.from({ length: 14 }, (_, i) => run({ id: `need-${i}`, title: `Need ${i}`, status: RUN_STATUS.waiting, pinned: false })),
       run({ id: 'unpinned-done', title: 'Unpinned history', status: RUN_STATUS.done, pinned: false }),
@@ -1175,9 +1159,9 @@ describe('TaskQuickListContainer', () => {
       run({ id: 'attention-pin', title: 'Pinned attention', status: RUN_STATUS.waiting, pinned: true }),
     ])
     await screen.findByText('Pinned history')
-    expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(16)
+    expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(17)
     expect(screen.getByText('Pinned attention')).toBeTruthy()
-    expect(screen.queryByText('Unpinned history')).toBeNull()
+    expect(screen.getByText('Unpinned history')).toBeTruthy()
   })
 
   it('lists every origin, without the control, when task filters turn off (hearsay-tools/squawk#5459)', async () => {
@@ -1840,7 +1824,7 @@ describe('sidebar archive (#780)', () => {
   afterEach(() => vi.unstubAllGlobals())
   const archiveButtons = () => Array.from(document.querySelectorAll<HTMLElement>('[data-action="archive-run"]'))
 
-  it('puts the archive button on pinned finished rows only, and renders no sidebar Archive all sweep button', () => {
+  it('puts the archive button on finished rows only, and renders no sidebar Archive all sweep button', () => {
     renderList({
       runs: [
         run({ id: 'fin', title: 'Done one', status: RUN_STATUS.done, pinned: true }),
@@ -1854,7 +1838,7 @@ describe('sidebar archive (#780)', () => {
       onTogglePin: vi.fn(),
       onArchiveRun: vi.fn(),
     })
-    expect(archiveButtons().map((b) => b.closest('[data-slot="task-row"]')?.getAttribute('data-run-id'))).toEqual(['fin', 'pinned-fin'])
+    expect(archiveButtons().map((b) => b.closest('[data-slot="task-row"]')?.getAttribute('data-run-id'))).toEqual(['fin', 'pinned-fin', 'unpinned-fin'])
     expect(archiveButtons()[0]!.getAttribute('aria-label')).toBe('Archive Done one')
     expect(within(row('fin') as HTMLElement).getByRole('button', { name: 'Unpin task' })).toBeTruthy()
     expect(document.querySelectorAll('[data-action="archive-group"]')).toHaveLength(0)

@@ -30,7 +30,6 @@ import { isUnread } from '@/lib/read-state'
 import { runRowMeta, runRowTitle, type RunRowMeta } from '@/lib/run-row-meta'
 import { sidebarBuckets, sidebarHidesRun } from '@/lib/sidebar-origin'
 import {
-  SIDEBAR_BUCKET_ORDER,
   sidebarActiveRunId,
   type BucketLabel,
   type SidebarSection,
@@ -45,8 +44,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * The sidebar's task quick-list (spec, "App shell & navigation", D8): the header with the origin
- * filter, then every Needs you task (uncapped, any origin), all Working tasks and Finished
- * pins, failures and unread outcomes. The filter narrows only Working and Finished.
+ * filter, then every Needs you task (uncapped, any origin), all Working tasks and every
+ * Finished task until it is archived. The filter narrows only Working and Finished.
  *
  * Presentational — every decision it paints (which bucket, which order, which dot) is made by
  * `lib/task-groups.ts`, `lib/sidebar-origin.ts` and `lib/attention.ts`, which are pure and
@@ -98,13 +97,7 @@ export function TaskQuickList({
           hide that Working and Finished are filtered. The count is every unarchived task in the
           project, whatever the filter. */}
       <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
-        <h2
-          data-slot="quick-list-heading"
-          tabIndex={-1}
-          className="rounded-[2px] text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
-        >
-          Tasks
-        </h2>
+        <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
         <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
         {showFilter ? (
           <span className="ml-auto flex items-center gap-2">
@@ -116,9 +109,7 @@ export function TaskQuickList({
       {buckets.length === 0 ? (
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
           {origin === 'all'
-            ? (counts.all ?? 0) > 0
-              ? 'No active tasks, failures, unread results or pins.'
-              : 'No tasks yet — describe one.'
+            ? 'No tasks yet — describe one.'
             : origin === 'direct'
               ? 'No direct tasks.'
               : originEmptyText(origin, taskFilters)}
@@ -165,50 +156,12 @@ function findRowLink(container: ParentNode | null | undefined, runId: string): H
   return row?.querySelector<HTMLElement>('a') ?? null
 }
 
-function pickRemovalFocusTarget(
-  root: HTMLElement,
-  prevBucket: QuickListBucket | undefined,
-  removedId: string,
-  buckets: readonly QuickListBucket[],
-): HTMLElement | null {
-  if (prevBucket) {
-    const currentBucketEl = findBucketElement(root, prevBucket.label)
-    if (currentBucketEl) {
-      const prevIndex = prevBucket.rows.findIndex((row) => row.run.id === removedId)
-      const candidates = [
-        ...prevBucket.rows.slice(prevIndex + 1),
-        ...prevBucket.rows.slice(0, Math.max(0, prevIndex)).reverse(),
-      ]
-      for (const candidate of candidates) {
-        const link = findRowLink(currentBucketEl, candidate.run.id)
-        if (link) return link
-      }
-      const toggle = currentBucketEl.querySelector<HTMLElement>('[data-slot="section-toggle"]')
-      if (toggle) return toggle
-    }
-    const orderIndex = SIDEBAR_BUCKET_ORDER.indexOf(prevBucket.label)
-    const remainingBuckets = [
-      ...buckets.filter((bucket) => SIDEBAR_BUCKET_ORDER.indexOf(bucket.label) > orderIndex),
-      ...buckets.filter((bucket) => SIDEBAR_BUCKET_ORDER.indexOf(bucket.label) < orderIndex).reverse(),
-    ]
-    for (const bucket of remainingBuckets) {
-      const toggle = findBucketElement(root, bucket.label)?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
-      if (toggle) return toggle
-    }
-  }
-  const firstToggle = root.querySelector<HTMLElement>('[data-slot="section-toggle"]')
-  if (firstToggle) return firstToggle
-  return root.querySelector<HTMLElement>('[data-slot="quick-list-heading"]')
-}
-
 /**
  * Keeps keyboard focus inside the sidebar list when a focused row moves or leaves without being
  * archived/removed:
  *  1. Status move within the sidebar -> the moved row's link, or its folded section toggle.
  *  2. Run hidden by the active origin filter -> the origin filter control.
- *  3. Removed Finished row (or unpinned Needs you row leaving Needs you) -> the next or
- *     previous sibling row in the same group, else a group toggle, else the list heading (`Tasks`).
- *  4. Archived or deleted runs -> left to `useSidebarArchive` or the caller.
+ *  3. Archived or deleted runs -> left to `useSidebarArchive` or the caller.
  */
 function useQuickListFocusRecovery(
   runs: readonly RunSummary[],
@@ -217,11 +170,8 @@ function useQuickListFocusRecovery(
 ) {
   const ref = React.useRef<HTMLDivElement>(null)
   const [focusedRow, handlers] = useFocusedRow()
-  const previousBuckets = React.useRef<readonly QuickListBucket[]>(buckets)
 
   React.useLayoutEffect(() => {
-    const prevBuckets = previousBuckets.current
-    previousBuckets.current = buckets
     const previous = focusedRow.current
     if (!previous || previous.element.isConnected) return
     // A disconnected control gets one recovery attempt, never a claim on future focus after
@@ -240,16 +190,9 @@ function useQuickListFocusRecovery(
       return
     }
 
-    const currentRun = runs.find((run) => run.id === previous.id)
-    if (!currentRun || currentRun.archived) return
-
     if (sidebarHidesRun(runs, origin, previous.id)) {
       root.querySelector<HTMLElement>('[data-slot="sidebar-origin-filter"]')?.focus({ preventScroll: true })
-      return
     }
-
-    const prevBucket = prevBuckets.find((bucket) => bucket.rows.some((row) => row.run.id === previous.id))
-    pickRemovalFocusTarget(root, prevBucket, previous.id, buckets)?.focus({ preventScroll: true })
   })
 
   return { ref, ...handlers }

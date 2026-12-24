@@ -14,8 +14,7 @@ import { focusWithKeyboard } from './contrast'
 // fixture-server starts: 1
 
 /**
- * Sidebar task membership, uncapped Needs you, all Working and unread or pinned results, unpinning focus
- * recovery + page reachability, desktop/mobile folding, and saved `sidebarLimits` tolerance
+ * Sidebar task membership (every unarchived task, uncapped), unpinning focus + page reachability, desktop/mobile folding, and saved `sidebarLimits` tolerance
  * (hearsay-tools/squawk#5454).
  */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/sidebar-limits')
@@ -103,7 +102,7 @@ beforeAll(async () => {
       archived: false,
       steps: [],
     },
-    // Finished: 2 pinned + 1 unpinned (two read pins and one unread result).
+    // Finished: 2 pinned + 1 unpinned (all read: an opened result stays until it is archived).
     {
       id: 'done-pin-1',
       title: 'Pinned finished 1',
@@ -145,6 +144,7 @@ beforeAll(async () => {
       status: RUN_STATUS.done,
       createdAt: new Date(now - 50_000).toISOString(),
       finishedAt: new Date(now - 50_000).toISOString(),
+      seenAt: new Date(now).toISOString(),
       tokensUsed: 0,
       archived: false,
       steps: [],
@@ -173,7 +173,7 @@ afterAll(async () => {
 })
 
 for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
-  it(`${width}px ${theme}: shows uncapped Needs you, all Working and unread or pinned results, folds headings without navigating, and omits removed controls`, () => {
+  it(`${width}px ${theme}: shows every unarchived task uncapped, folds headings without navigating, and omits removed controls`, () => {
     browser.setViewport(width, width === 360 ? 640 : 900)
     browser.goto(`${base}/p/${project}/settings`)
     browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
@@ -251,7 +251,7 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
   }, 120_000)
 }
 
-it('unpinning keeps work and removes read history with keyboard focus recovery while leaving it accessible on /working and /finished', async () => {
+it('unpinning keeps the row and keyboard focus, and the task stays on /working and /finished', async () => {
   try {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/needs-you`)
@@ -265,19 +265,12 @@ it('unpinning keeps work and removes read history with keyboard focus recovery w
     browser.waitForFunction(`document.querySelector('${pin}')?.getAttribute('aria-pressed') === 'false'`)
     expect(browser.evaluate(`document.activeElement === document.querySelector('${pin}')`)).toBe(true)
 
-    // Unpin done-pin-1 from keyboard: row leaves sidebar and focus moves cleanly to sibling done-pin-2.
-    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]')
+    // A read result that is unpinned stays too.
+    const donePin = '[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]'
+    focusWithKeyboard(browser, donePin)
     browser.press('Enter')
-    const afterDoneUnpin = browser.waitForValue<{ gone: boolean; focusedRun: string | null; activeTag: string }>(`(() => {
-      if (document.querySelector('[data-slot="sidebar"] [data-run-id="done-pin-1"]') !== null) return null
-      const active = document.activeElement
-      return {
-        gone: true,
-        focusedRun: active?.closest('[data-slot="task-row"]')?.dataset.runId ?? null,
-        activeTag: active?.tagName ?? '',
-      }
-    })()`)
-    expect(afterDoneUnpin).toEqual({ gone: true, focusedRun: 'done-pin-2', activeTag: 'A' })
+    browser.waitForFunction(`document.querySelector('${donePin}')?.getAttribute('aria-pressed') === 'false'`)
+    expect(browser.evaluate(`document.activeElement === document.querySelector('${donePin}')`)).toBe(true)
 
     // Both unpinned tasks (plus the originally unpinned tasks) remain reachable on /working and /finished.
     browser.goto(`${base}/p/${project}/working`)
