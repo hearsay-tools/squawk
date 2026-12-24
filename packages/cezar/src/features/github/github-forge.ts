@@ -32,6 +32,7 @@ function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'di
   ];
   const env: Record<string, string | undefined> = {
     GH_CONFIG_DIR: configDir,
+    GH_HOST: undefined,
     GH_TOKEN: '',
     GITHUB_TOKEN: '',
     GIT_AUTHOR_NAME: undefined,

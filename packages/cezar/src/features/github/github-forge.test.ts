@@ -114,6 +114,7 @@ describe('GitHub login environment', () => {
   it('clears host credentials and sets a checkout author from the verified identity', () => {
     const environment = githubForge.login!.environment('/tmp/gh-agent', '/repo', 'direct')
     expect(environment.env.GH_CONFIG_DIR).toBe('/tmp/gh-agent')
+    expect(environment.env.GH_HOST).toBeUndefined()
     expect(environment.env.GH_TOKEN).toBe('')
     expect(environment.env.GIT_AUTHOR_NAME).toBeUndefined()
     const keys = Object.keys(environment.env).filter(key => key.startsWith('GIT_CONFIG_KEY_')).map(key => environment.env[key])

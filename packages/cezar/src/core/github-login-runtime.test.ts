@@ -7,6 +7,7 @@ describe('GitHub Agents remote safety', () => {
     'git@github-work:acme/demo.git',
     'ssh://git@github-work/acme/demo.git',
     'ssh://deploy@github.com/acme/demo.git',
+    'ssh://github.com/acme/demo.git',
     'ssh://git:secret@github.com/acme/demo.git',
   ])('rejects self-auth remote %s', remote => expect(githubRemoteUsesSelfAuth(remote)).toBe(true))
 

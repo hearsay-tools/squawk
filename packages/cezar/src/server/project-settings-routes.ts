@@ -26,6 +26,7 @@ import type { Home } from '../home/home.ts';
 import { productIdentity } from '../home/identity.ts';
 import { planChain, slugify } from '../planner.ts';
 import { projectConfigFile, projectPaths } from '../project-paths.ts';
+import { expandTilde } from '../paths.ts';
 import { HistoryCursorError, validateLiveCursor } from '../runs/event-history.ts';
 import { isV2WireEventType } from '../runs/ui-event-sink.ts';
 import { mergeWriteProjectUiState, readUiState } from '../ui-state.ts';
@@ -407,12 +408,13 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
         const remote = (() => { try { return gitSync(['remote', 'get-url', 'origin'], { cwd: root, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } })();
         const matched = forgeForRemote(remote);
         if (!matched?.forge.login) return c.json({ error: 'This project has no forge login support.' }, 400);
-        const environment = matched.forge.login.environment(input.configDir, root, 'host');
+        const configDir = expandTilde(input.configDir);
+        const environment = matched.forge.login.environment(configDir, root, 'host');
         const identity = await matched.forge.login.whoAmI(environment);
         const id = input.loginId ?? `${identity.login.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-agent`.replace(/^-+|-+$/g, '').slice(0, 64);
         await mergeWriteGithubLogins(home, store => {
           const logins = store.logins.filter(item => item.id !== id);
-          logins.push({ id, kind: 'folder', configDir: input.configDir!, account: identity });
+          logins.push({ id, kind: 'folder', configDir, account: identity });
           return { ...store, logins, projects: { ...store.projects, [root]: { ...store.projects[root], agents: { login: id } } } };
         });
         return c.json({ login: { id, kind: 'folder', account: identity } });

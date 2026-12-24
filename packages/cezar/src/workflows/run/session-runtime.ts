@@ -359,6 +359,7 @@ export class SessionRuntime {
       toolGrant, profile: stepProfile, model, launchParts, ciTools, scope,
     }), onEvent, turn, sink);
     if (typeof session === 'string') return session;
+    this.context.store.updateRun(runId, { agentsLogin: launchParts.agentsLogin?.identity });
     return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
   }
 
@@ -967,6 +968,7 @@ export class SessionRuntime {
     const session = this.startContinuationSession(runId, state, runner, {
       stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, scope, brief: launch.brief,
     }, onEvent, turn, sink);
+    this.context.store.updateRun(runId, { agentsLogin: launchParts.agentsLogin?.identity });
     return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
   }
 
