@@ -114,7 +114,8 @@ function withSession(name: string, viewport: { width: number; height: number }, 
     target.setViewport(viewport.width, viewport.height)
     run(target)
   } catch (error) {
-    target.captureTestFailure([error])
+    const bundle = target.captureTestFailure([error])
+    if (bundle) console.error(`cezar e2e: the ${name} session (failure bundle: ${bundle})`)
     throw error
   } finally {
     target.close()

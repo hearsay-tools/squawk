@@ -112,28 +112,42 @@ describe('AgentBrowser failure bundles (#408)', () => {
     const network = JSON.parse(readFileSync(join(bundle, 'network.json'), 'utf8'))
     // Not the earlier document's request, and not the answered one.
     expect(network.unanswered).toEqual([{ method: 'GET', url: 'http://127.0.0.1:1/api/v1/projects', type: 'Fetch', ageMs: expect.any(Number) }])
-    expect(network.server).toEqual(['/api/v1/projects', '/api/v1/health'].map(path => ({ path, error: expect.any(String), ms: expect.any(Number) })))
+    expect(network.server).toEqual(['/api/v1/projects', '/api/v1/health'].map(path => ({ path, at: expect.any(Number), error: expect.any(String), ms: expect.any(Number) })))
     expect(network.page).toBeDefined()
     expect(JSON.parse(readFileSync(join(bundle, 'probe.json'), 'utf8')).captureErrors).toBeUndefined()
   })
 
   it('network evidence reports each server answer, and a browser that fails to answer as an error', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cez-network-evidence-'))
+    const hits = join(dir, 'hits')
     // Its own process: the read blocks this one.
     const server = spawn(process.execPath, ['-e', `
-      const server = require('node:http').createServer((req, res) => { res.statusCode = req.url.endsWith('/health') ? 503 : 200; res.end('{}') })
+      const server = require('node:http').createServer((req, res) => { require('node:fs').appendFileSync(process.argv[1], req.url + '\\n'); res.statusCode = req.url.endsWith('/health') ? 503 : 200; res.end('{}') })
       server.listen(0, '127.0.0.1', () => console.log(server.address().port))
-    `], { stdio: ['ignore', 'pipe', 'inherit'] })
+    `, hits], { stdio: ['ignore', 'pipe', 'inherit'] })
     try {
       const [port] = await once(server.stdout, 'data')
       const fail = () => { throw new Error('tab closed') }
       const page = { url: `http://127.0.0.1:${String(port).trim()}/p/x`, timeOrigin: 0 }
       expect(networkEvidence(page, { requests: fail, evaluate: fail })).toEqual({
         unanswered: { error: expect.stringContaining('tab closed') },
-        server: [{ path: '/api/v1/projects', status: 200, ms: expect.any(Number) }, { path: '/api/v1/health', status: 503, ms: expect.any(Number) }],
+        server: [{ path: '/api/v1/projects', at: expect.any(Number), status: 200, ms: expect.any(Number) }, { path: '/api/v1/health', at: expect.any(Number), status: 503, ms: expect.any(Number) }],
         page: { error: expect.stringContaining('tab closed') },
       })
+      // The page's reads start before the server's and are collected after them. The log is read
+      // first, so it never lists them.
+      const steps: string[] = []
+      const served = () => readFileSync(hits, 'utf8').split('\n').filter(Boolean).length
+      const before = served()
+      const evidence = networkEvidence(page, {
+        requests: () => { steps.push('requests'); return [] },
+        evaluate: () => { steps.push(`evaluate after ${served() - before} server reads`); return 'page answers' },
+      })
+      expect(steps).toEqual(['requests', 'evaluate after 0 server reads', 'evaluate after 2 server reads'])
+      expect(evidence?.page).toBe('page answers')
     } finally {
       server.kill()
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 

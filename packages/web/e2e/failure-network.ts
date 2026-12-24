@@ -8,7 +8,8 @@ import { describeError } from './describe-error'
  *   unanswered   the document's requests that have no response, from the browser's own log. A
  *                request the page cancelled has none either
  *   server       `/projects` and `/health` read from the test process
- *   page         the same two reads made by the page
+ *   page         the same two reads made by the page, over the same seconds: a stall that ends
+ *                between two separate samples would look like a fault of one side
  */
 export interface NetworkEvidence {
   unanswered: Array<{ method: string; url: string; type: string; ageMs: number }> | { error: string }
@@ -23,18 +24,21 @@ interface TrackedRequest { url: string; method: string; resourceType: string; ti
 
 const READ_PATHS = ['/api/v1/projects', '/api/v1/health']
 const READ_TIMEOUT_MS = 3_000
+const PAGE_READS = 'window.__cezFailureReads'
 
-/** Reads each path once, all at the same time, and reports its status or error and its duration. */
+/** Reads each path once, all at the same time, and reports its start (epoch ms), its status or
+ *  error and its duration. */
 function readsExpression(origin: string): string {
   return `Promise.all(${JSON.stringify(READ_PATHS)}.map(async (path) => {
+    const at = Date.now()
     const startedAt = performance.now()
     const ms = () => Math.round(performance.now() - startedAt)
     try {
       const response = await fetch(${JSON.stringify(origin)} + path, { cache: 'no-store', signal: AbortSignal.timeout(${READ_TIMEOUT_MS}) })
       await response.text()
-      return { path, status: response.status, ms: ms() }
+      return { path, at, status: response.status, ms: ms() }
     } catch (error) {
-      return { path, error: String(error), ms: ms() }
+      return { path, at, error: String(error), ms: ms() }
     }
   }))`
 }
@@ -70,11 +74,12 @@ export function networkEvidence(
   const origin = localOrigin(probed.url)
   if (origin === undefined) return undefined
   const now = Date.now()
-  return {
-    unanswered: orError(() => (browser.requests() as TrackedRequest[])
-      .filter((request) => request.status === undefined && request.timestamp >= probed.timeOrigin)
-      .map(({ method, url, resourceType, timestamp }) => ({ method, url, type: resourceType, ageMs: now - timestamp }))),
-    server: orError(() => serverReads(origin)),
-    page: orError(() => browser.evaluate(readsExpression(origin))),
-  }
+  // Before the page's own reads, which the log would list too.
+  const unanswered = orError(() => (browser.requests() as TrackedRequest[])
+    .filter((request) => request.status === undefined && request.timestamp >= probed.timeOrigin)
+    .map(({ method, url, resourceType, timestamp }) => ({ method, url, type: resourceType, ageMs: now - timestamp })))
+  const started = orError(() => { browser.evaluate(`${PAGE_READS} = ${readsExpression(origin)}; true`) })
+  const server = orError(() => serverReads(origin))
+  const page = started ?? orError(() => browser.evaluate(PAGE_READS))
+  return { unanswered, server, page }
 }
