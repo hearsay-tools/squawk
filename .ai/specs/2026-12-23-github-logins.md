@@ -1,0 +1,211 @@
+# GitHub logins for the cockpit and for agents
+Status: draft
+
+Product feature. How one repository uses it is that repository's own decision and is not part of this
+spec. It combines three explorations of 2026-12-23: git identities (task `5988e796`), review threads
+(task `bafb0539`) and the plugin marketplace (task `de777d96`). Written in task `6d6f99bd`. Builds on
+[ADR 0011](../../docs/adr/0011-separate-account-storage-and-bindings.md),
+[ADR 0055](../../docs/adr/0055-grant-remote-settings-administration-from-the-host.md) and
+[ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md).
+
+## Goal
+
+Squawk and its agents use one GitHub login: the login of the host. GitHub cannot tell the user from an
+agent, and an agent has every right that the user has.
+
+Each project gets two settings:
+
+| Setting | Used when | Default |
+| --- | --- | --- |
+| **Cockpit login** | The user clicks in the cockpit; Squawk reads lists, checks and pull requests | The host login |
+| **Agents login** | A session runs `git` or `gh`; Squawk saves, publishes or merges a task's work without a click | The host login |
+
+The user chooses each login and decides what it may do. Squawk does not choose for them: agents can have
+the host login, a read-only login or one that merges. A project with no setting works as today.
+
+## Out of scope
+
+- **A Squawk list of allowed GitHub actions.** An agent holds its token and can call GitHub directly, so
+  Squawk could not enforce such a list. GitHub enforces the permissions of the login.
+- **A security boundary on the host.** Agents run as the same OS user as Squawk and can look for the
+  host login. That needs a separate OS user or a container.
+- **A login for each person who uses one cockpit.** The Cockpit login belongs to the project.
+- **Forges other than GitHub.** The forge definition gets the optional members; only GitHub fills them.
+- **SSH remotes with a host alias** (`git@github-work:`). A project with one keeps the host login.
+
+## Done when
+
+- **Outcome:** with two logins set, GitHub shows the Agents login on commits, pushes, pull requests and
+  comments from a task, and the Cockpit login on a merge from a card.
+- **Proof:** a live task in a test repository, with one App token replaced during the session. An e2e
+  test with a fake `gh` shows which login each action in the [table of actions](#who-uses-which-login) uses.
+- **Failure:** when GitHub answers with another login than the one set, the action does not run and the
+  error names both. Squawk never uses the host login in its place.
+
+## Evidence
+
+Live tests on 2026-12-23 and 2026-12-24 with a GitHub App, in
+[hearsay-tools/cezar-queue-lab-7163ffa5#3](https://github.com/hearsay-tools/cezar-queue-lab-7163ffa5/pull/3),
+with `gh` 2.100.0. A private `GH_CONFIG_DIR` held the login, and `GH_TOKEN` was empty.
+
+**A login folder is enough.** `gh` and `git` pushed, opened a pull request, commented and resolved a thread
+as the App. After the token in the folder was replaced and the old one revoked, the next push worked.
+
+**One App can have different limits.** GitHub accepts a request for a token with fewer permissions than the App has:
+
+| Token | Read the pull request | Comment | Resolve a thread | Create a branch |
+| --- | --- | --- | --- | --- |
+| Read | yes | refused | refused | refused |
+| Review: pull requests and issues | yes | yes | yes | refused |
+| Contribute: contents too | yes | yes | yes | yes |
+
+A request for a permission that the App does not have is refused.
+
+**Traps that the design must cover:**
+
+1. A proxy that adds credentials replaces the login without an error. The App's own token arrived as the
+   host user. With the GitHub hosts in `NO_PROXY`, GitHub saw the App.
+2. `credential.https://github.com.username` in the global Git config stops `gh auth git-credential` from
+   giving a password for another login.
+3. `GIT_AUTHOR_NAME` overrides `git -c user.name` and breaks tests that make commits. An
+   `includeIf.gitdir:<git dir>.path` entry in `GIT_CONFIG_*` sets the author for the checkout and its
+   worktrees only.
+4. `gh api user` answers HTTP 403 for an App. The GraphQL query `viewer { login }` works. The `permissions`
+   field of the repository is all `false` for an App, so it cannot show what the login may do.
+
+Current code (`0554cde5c`, paths under `packages/cezar/src/`):
+
+- `core/agent-env.ts` passes `GH_TOKEN`, `GITHUB_TOKEN`, `GH_CONFIG_DIR` and the proxy variables to every session.
+- `workflows/run/launch-context.ts` (`launchParts`) is the one place that both launch sites use.
+- `core/launch-registry.ts` skips a launch part that throws, so a login cannot be a launch part.
+- `features/github/github-create-pr.ts`, `features/automations/github-poller.ts`, `features/github/ci-wait/github.ts`
+  and the definition-level reads in `features/github/github-forge.ts` start `gh` without a project's login.
+- `features/github/github-cli.ts` puts a hash of the token in the cache key, and `core/github-request-gate.ts`
+  pauses every GitHub request after one rate-limit reply.
+- `core/secret-redaction.ts` does not match the new App token format, `ghs_<app id>_<JWT>`.
+
+## Decisions
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| 1 | Two logins for each project, both optional (owner, 2026-12-24) | The user decides. There is no host-wide default, because an App works only where it is installed |
+| 2 | A login is a `gh` config folder | It works for an App, a second user account and a token, and it can change during a session. ADR 0011 uses the same idea for agent accounts |
+| 3 | The permissions of the login are the limit | GitHub enforces them on every path. Squawk adds no second list |
+| 4 | Squawk asks GitHub who the login is before it uses it | This is the only check that finds a proxy that replaces the token |
+| 5 | A set login that fails stops the action | A silent return to the host login would give an agent more rights than the user chose |
+| 6 | Unattended auto-merge uses the Agents login | An agent can turn on auto-merge for a task it starts. With the Cockpit login, a limited agent could merge that way |
+| 7 | GitHub App support is an external plugin | It needs setup, so `VISION.md` principle 1 puts it outside the package. It needs no new plugin API |
+
+### Who uses which login
+
+| Action | Login |
+| --- | --- |
+| `git` and `gh` in a session, including workers | Agents |
+| Autosave (commit author only) | Agents |
+| Draft PR, and Commit and Push on a task | Agents |
+| Unattended auto-merge | Agents |
+| Merge card and merge button | Cockpit |
+| Pull in the project checkout | Cockpit |
+| Issue and pull request lists, checks, waits, automation polling | Cockpit |
+| Clone or create a project; pages that belong to no project | Host |
+
+Draft PR is a click, but it publishes the agent's work. With the Cockpit login, GitHub would show the
+user as the author, and the user could not approve that pull request.
+
+## Plan
+
+### Slice 1: the Agents login
+
+**Store.** `<config>/github-logins.json`, mode 0600, through `HomeStore`. It holds paths, never a token:
+
+```json
+{
+  "version": 1,
+  "logins": [{ "id": "acme-agent", "configDir": "~/.config/squawk/gh/acme-agent" }],
+  "projects": { "/repos/acme": { "agents": "acme-agent" } }
+}
+```
+
+Reads and writes follow `workspace/agent-accounts.ts`, except for one rule: a corrupt file, or a project
+that names a missing login, is an error for that login. It does not mean "host login".
+
+**Forge members.** `ForgeDefinition` gets an optional `login` member, which the GitHub feature implements:
+
+- `environment(configDir, gitDir, route)` returns the variables below.
+- `whoAmI(environment)` returns the login and the numeric id.
+
+| Variable | Value |
+| --- | --- |
+| `GH_CONFIG_DIR` | The login's folder |
+| `GH_TOKEN`, `GITHUB_TOKEN` | Empty, which `gh` reads as not set |
+| `GIT_CONFIG_*`, added after any that the host sets | An empty `credential.helper`, then `!gh auth git-credential`; `credential.https://github.com.username`; HTTPS in place of `git@github.com:`; the `includeIf` entries for the author, with commit signing off |
+| `NO_PROXY`, `no_proxy` | The host value plus the GitHub hosts, only for the `direct` route |
+
+The commit author is `<login> <id+login@users.noreply.github.com>`, from `whoAmI`.
+
+**Check and route.** Squawk calls `whoAmI` with the host's network settings. If GitHub answers with
+another login than the folder names, Squawk tries again on the `direct` route and keeps the route that
+gives the right login. The result stays in memory for one hour.
+
+**Callers.** `launchParts` resolves the login before `resolveLaunchParts` and adds its variables last.
+Autosave gets the author only, so a token failure never blocks a save.
+
+**Settings.** The project's GitHub settings show the login of each setting. "Add a login" takes a folder path
+and shows the name that GitHub returns. Writes need `settingsAdmin`. A task shows its login when it is not the host login.
+
+**Redaction.** `core/secret-redaction.ts` matches the new App token. This change can merge first.
+
+### Slice 2: the Cockpit login
+
+- `ForgeDefinition.open` and the definition-level reads take the project's login. Every `gh` call outside a
+  session goes through one helper that needs a login, and a lint rule refuses a direct call.
+- The cache key uses the login id in place of the token hash. A rate-limit pause applies to one login; the
+  limit on parallel requests stays global.
+- "Assigned to me" filters mean the Cockpit login. For an App the cockpit says so.
+- Unattended auto-merge moves to the Agents login. When that login may not merge, the task says so and the
+  user can merge from the cockpit.
+
+### Slice 3: the GitHub App plugin
+
+`@hearsay-tools/squawk-plugin-github-app`, in its own repository.
+
+- `hsq github-app setup` prints a prefilled App form link, reads the App ID and the key path, and checks the installation.
+- For each project the user picks a level: **Read**, **Review**, **Contribute** or their own list of
+  permissions. The plugin requests a token with only those permissions, for only that repository, and adds the login.
+- GitHub has no permission to push without the right to merge. The setup says that a branch rule must prevent a merge.
+- A server hook replaces the token 10 minutes before it expires. It writes `hosts.yml` with a rename.
+
+## Shared with the plugin marketplace
+
+The marketplace asks the same product question: what may an agent do, and how does Squawk know that a
+request comes from the user? GitHub answers it for GitHub actions. Squawk must answer it for its own actions.
+
+| Topic | Decision |
+| --- | --- |
+| Login for the marketplace search | The host login. The page belongs to the host, not to a project |
+| May an agent install a plugin? | The user decides, with one setting for the host. **Proposed default: no.** A plugin runs with all rights of Squawk, in every project |
+| How Squawk knows the user | One **operator check** for marketplace installs and cards. It gets its own spec |
+
+**The operator check matters for logins too.** `server/card-routes.ts` treats a local request without a session
+credential as the user. An agent with a limited login could submit a merge card and use the Cockpit login.
+Slices 1 and 2 can ship without the check, because agents have the host login today. The settings page must
+not call the Agents login a limit until the check exists.
+
+## Case tables
+
+No run state, lock or multi-write transition changes. The store has one write for each change.
+
+### Login cases
+
+| Case | Agents login, at launch | Cockpit login, at each action |
+| --- | --- | --- |
+| Not set | Host login, no extra request | Host login, no extra request |
+| GitHub returns the right login | The session starts | The action runs |
+| GitHub returns another login on both routes | The launch fails and names both | The action fails and names both |
+| HTTP 401, folder missing or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
+| GitHub unreachable, rate limited or HTTP 5xx | The session starts on the `direct` route with a warning, so no proxy can replace the login | As today: cached data or an error |
+| The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
+| Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
+| Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401 | The next call uses the new token, or fails |
+| Remote host | Each host reads its own store (ADR 0077) | Same |
+| Dry run (`HSQ_DRY_RUN=1`) | No request to GitHub | No request to GitHub |
