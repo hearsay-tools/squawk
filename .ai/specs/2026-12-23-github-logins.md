@@ -17,8 +17,8 @@ Each project gets two settings:
 
 | Setting | Used when | Default |
 | --- | --- | --- |
-| **Cockpit login** | The user clicks in the cockpit; a cockpit feature that the user turned on runs; Squawk reads lists, checks and pull requests | The host login |
-| **Agents login** | An agent acts on its own: a session runs `git` or `gh`, Squawk saves the session's work, or an action that an agent started runs | The host login |
+| **Cockpit login** | The user clicks in the cockpit; a cockpit feature runs; Squawk reads lists, checks and pull requests | The host login |
+| **Agents login** | An agent acts on its own: a session runs `git` or `gh`, or Squawk saves the session's work | The host login |
 
 The user chooses each login and decides what it may do. Squawk does not choose for them: agents can have
 the host login, a read-only login or one that merges. A setting that is not set means the host login, so a
@@ -30,8 +30,10 @@ project with no settings works as today.
   Squawk could not enforce such a list. GitHub enforces the permissions of the login.
 - **A security boundary on the host.** Agents run as the same OS user as Squawk and can look for the
   host login. They can also call the local cockpit API, which treats a local request without a session
-  credential as the user. Both are true today. The settings page says that the Agents login limits what an
-  agent does with its own login, and that it does not lock the agent in.
+  credential as the user. An agent can also start a task, or create an automation, with the **Auto-merge PR**
+  switch on, and the cockpit then merges with the Cockpit login. The same is possible today with the host
+  login. The settings page says that the Agents login limits what an agent does with its own login, and that
+  it does not lock the agent in.
 - **Plugin installs and the plugin marketplace.** Their own task decides them.
 - **A login for each person who uses one cockpit.** The Cockpit login belongs to the project.
 - **Forges other than GitHub.** The forge definition gets the optional members; only GitHub fills them.
@@ -102,7 +104,7 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 | 3 | The permissions of the login are the limit | GitHub enforces them on every path. Squawk adds no second list |
 | 4 | Squawk asks GitHub who the login is before it uses it | This is the only check that finds a proxy that replaces the token |
 | 5 | A set login that fails stops the action | A silent return to the host login would give an agent more rights than the user chose |
-| 6 | Auto-merge uses the login of the one who turned it on (owner, 2026-12-24) | A cockpit feature that the user turned on acts for the user. If an agent turned it on, a limited agent must not gain the user's rights |
+| 6 | The **Auto-merge PR** switch always uses the Cockpit login (owner, 2026-12-24) | It is a cockpit feature, and the cockpit does the merge. Squawk does not record who turned it on |
 | 7 | A click in the cockpit uses the Cockpit login, on a card, a button or a menu. An agent that acts on its own uses the Agents login (owner, 2026-12-24) | The one who acts is the one GitHub shows. The user can publish the work of an agent that may not push |
 | 8 | GitHub App support ships with Squawk, in the bundled GitHub feature (owner, 2026-12-24) | The host login is the working default, so the feature needs no configuration. `VISION.md` principle 1 moves a feature out only when it cannot work without configuration |
 
@@ -114,7 +116,8 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 | Autosave (commit author only) | Agents |
 | Commit, Push and Draft PR buttons on a task | Cockpit |
 | Merge card and merge button | Cockpit |
-| Auto-merge after Done | The one who [turned it on](#who-turned-on-auto-merge) |
+| Squawk's **Auto-merge PR** switch, after Done | Cockpit |
+| `gh pr merge --auto` in a session | Agents |
 | Pull in the project checkout | Cockpit |
 | Issue and pull request lists, checks, waits, automation polling | Cockpit |
 | Clone or create a project; pages that belong to no project | Host |
@@ -123,27 +126,6 @@ The Commit button makes the commit with the Cockpit login as its author. Push an
 author of commits that exist. GitHub does not let the author of a pull request approve it, so the user cannot
 approve a pull request that they opened with the Draft PR button. An agent that opens it in its session
 leaves the approval to the user.
-
-### Who turned on auto-merge
-
-The run and the automation record who turned on `autoMergePr`: the user or an agent.
-
-| Turned on by | Login |
-| --- | --- |
-| The new task form or the task menu | Cockpit |
-| `hsq task` on the host, outside a task | Cockpit |
-| An agent that starts a task or a worker (`task_start`) | Agents |
-| The user, in an automation | Cockpit, for each task that the automation starts |
-| An agent, in an automation | Agents, for each task that the automation starts |
-| A saved run or automation without the record | The login of the project when both settings are the same. When they differ, Squawk does not merge |
-| `gh pr merge --auto` in a session | Agents, because the session runs it |
-
-Only a change of `autoMergePr` from off to on writes the record. Another edit, such as a new schedule or prompt,
-keeps it, and so does pausing or enabling the automation. To take over from an agent, the user turns the
-switch off and on in the cockpit.
-
-Without a record Squawk cannot know which login to use, and either one can have more rights than the other. The task
-then says that it waits for the user, who can merge it or turn the switch off and on.
 
 ## Plan
 
@@ -217,8 +199,6 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage
   starts a new cache, so data from an earlier token is never shown. A rate-limit pause applies to one login;
   the limit on parallel requests stays global.
 - "Assigned to me" filters mean the Cockpit login. For an App the cockpit says so.
-- The run and the automation record who turned on auto-merge. When an agent did and its login may not
-  merge, the task says so, and the user can merge from the cockpit.
 
 ### Slice 3: GitHub App logins
 
