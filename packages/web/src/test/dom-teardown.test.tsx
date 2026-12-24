@@ -24,10 +24,11 @@ beforeAll(() => () => {
   expect(leftMounted, 'the unmounted dialog still has a pending focus timer').toHaveBeenCalledOnce()
 })
 
-it('settles a dialog the file leaves mounted and one its last test closes', () => {
+it('settles a dialog its last test closes and one left mounted under fake timers', () => {
   render(<OpenDialog title="Left mounted" onUnmountFocus={leftMounted} />)
   const closed = render(<OpenDialog title="Closed by the test" onUnmountFocus={closedByTest} />)
   expect(screen.getByText('Closed by the test')).toBeTruthy()
   closed.unmount()
   expect(closedByTest).not.toHaveBeenCalled()
+  vi.useFakeTimers()
 })

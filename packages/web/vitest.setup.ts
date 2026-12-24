@@ -4,7 +4,7 @@ checkWorkspaceResolution()
 
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeEach } from 'vitest'
+import { afterAll, afterEach, beforeEach, vi } from 'vitest'
 
 import { resetApiTransport } from '@/api/transport'
 import { highlighterSettledForTests } from '@/lib/highlighter-loads'
@@ -61,10 +61,11 @@ if (typeof document !== 'undefined') {
 
   // Radix's FocusScope dispatches its unmount event from a zero-delay timer. Unmount what the file
   // left behind and let that timer run while jsdom's globals are still installed. Equal-delay timers
-  // run in order, so one more zero-delay turn drains the queue. The real `setTimeout` is captured
-  // here because a file may end with fake timers installed.
+  // run in order, so one more zero-delay turn drains the queue. A file may end with fake timers
+  // installed or `setTimeout` stubbed: the unmount and the drain both need the real clock.
   const scheduleReal = globalThis.setTimeout
   afterAll(async () => {
+    vi.useRealTimers()
     cleanup()
     await new Promise<void>((resolve) => { scheduleReal(resolve, 0) })
   })
