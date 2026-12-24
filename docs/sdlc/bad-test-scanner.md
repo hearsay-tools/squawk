@@ -6,7 +6,7 @@ The bad-test detector (`.github/workflows/bad-test-scan.yml` and `.github/script
 
 1. The workflow triggers only on `main` via weekday `schedule` (`02:17` UTC) or manual `workflow_dispatch`.
 2. It checks whether `ANTHROPIC_API_KEY` is configured. When the secret is absent, the job writes a notice to the step summary and exits `0` cleanly.
-3. It sets up Node (`.node-version`), installs dependencies (`pnpm install --frozen-lockfile`), sets up Squeal, and imports the newest available `refs/squeal/<sha>` export from the last 30 commits on `main`. If no export is available yet, the scan continues with a warning.
+3. It sets up Node from `.node-version` without installing `pnpm` dependencies or importing Squeal results.
 4. `.github/scripts/bad-test-scan.cjs` reads the cursor comment from the pinned `Bad-test detector triage` issue, selects a bounded batch of changed test files, queries the Anthropic Messages API with strict untrusted-data delimiters, and writes the report to `GITHUB_STEP_SUMMARY` (and to the triage issue when `dry_run` is `false`).
 
 ## Setup
@@ -53,5 +53,4 @@ The detector maintains one open issue titled `Bad-test detector triage` (labeled
 Every candidate is classified into one of eight bad-test classes (`tautological-helper-echo`, `mock-echo`, `vanished-copy-dead-filter`, `cannot-fail-vacuous`, `brittle-implementation-pin`, `pure-duplicate`, `timing-absence-window`, `order-isolation-fault`) and assigned an action (`repair`, `tighten`, `delete-candidate`, or `investigate`).
 
 - **Untrusted input defense:** All repository diffs and test files are wrapped inside per-run nonce delimiters. The system prompt rejects any instructions embedded in repository text, enforces strict JSON output, and discards any finding referencing a path outside the scanned batch.
-- **Squeal proof hints:** When a `refs/squeal/<sha>` export was imported, candidates suggesting a broken guard include a read-only `squeal proof <file> --base <sha>` command for the fixer.
 - **Repair before delete:** Fixes happen in normal Squawk pull requests, never from the scanner workflow. Prefer repairing a weakened behavioral guard over deleting the test. Any pull request with a net test-case loss requires owner review and merge.

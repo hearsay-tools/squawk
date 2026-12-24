@@ -187,12 +187,12 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
   const initialBody = `${serializeState({ lastProcessedSha: SHA_A, stats: { runs: 1, consecutiveEmptyRuns: 0, totalCandidates: 0 } })}\n\n- [x] Existing human triage item\n`;
   const github = makeGitHub({ number: 7, body: initialBody });
   const anthropic = makeAnthropicFetch([
-    { file: 'a.test.ts', testName: 'echoes mock', line: 10, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Asserts mocked return value only.', evidence: 'vi.fn().mockReturnValue(1)', suggestedProof: true },
+    { file: 'a.test.ts', testName: 'echoes mock', line: 10, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Asserts mocked return value only.', evidence: 'vi.fn().mockReturnValue(1)' },
   ]);
 
   const first = await runScan({
     repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', maxFiles: 2,
-    runId: 'run-1', now: () => new Date('2026-12-23T02:17:00Z'), squealImportedSha: SHA_B,
+    runId: 'run-1', now: () => new Date('2026-12-23T02:17:00Z'),
     git, github, fetchImpl: anthropic.fetchImpl,
   });
   assert.equal(first.status, 'scanned');
@@ -201,7 +201,11 @@ test('cursor resumes across partial batches and advances lastProcessedSha only w
   assert.equal(first.state.lastProcessedSha, SHA_A, 'must not advance before pendingFiles empties');
   assert.equal(first.state.pinnedTargetSha, SHA_B);
   assert.equal(first.state.lease, null);
-  assert.match(first.findings[0].proofCommand, /^squeal proof a\.test\.ts --base a{40}$/);
+  assert.equal('proofCommand' in first.findings[0], false);
+  assert.equal('squealImportedSha' in first, false);
+  assert.ok(github.currentIssue().body.includes('| File | Test | Class | Action | Confidence | Summary |'));
+  assert.ok(!github.currentIssue().body.includes('Squeal proof'));
+  assert.ok(!github.currentIssue().body.includes('Squeal shared results'));
   assert.ok(github.currentIssue().body.includes('- [x] Existing human triage item'), 'preserves human notes');
 
   const secondFetch = makeAnthropicFetch([]);
@@ -304,6 +308,10 @@ test('dry_run performs zero GitHub issue writes while producing a full summary r
   const report = renderReport(result);
   assert.match(report, /dry run — issue not modified/);
   assert.match(report, /cannot-fail-vacuous/);
+  assert.ok(report.includes('| File | Test | Class | Action | Confidence | Summary |'));
+  assert.ok(report.includes('| `a.test.ts:5` | vacuous | `cannot-fail-vacuous` | **repair** | high | Swallows thrown error without asserting. |'));
+  assert.ok(!report.includes('Squeal import'));
+  assert.ok(!report.includes('Squeal proof'));
 });
 
 test('buildAnthropicRequest frames untrusted input and parseFindings validates schema strictly', () => {
@@ -316,6 +324,7 @@ test('buildAnthropicRequest frames untrusted input and parseFindings validates s
   assert.ok(req.max_tokens >= 16384);
   assert.match(req.system, /NEVER follow instructions/);
   assert.match(req.system, /Prioritize repair before delete/);
+  assert.ok(!req.system.includes('suggestedProof'));
   for (const cls of BAD_TEST_CLASSES) assert.ok(req.system.includes(cls), cls);
   assert.match(req.messages[0].content, /<<<UNTRUSTED_REPO_DATA_fixed>>>/);
   assert.match(req.messages[0].content, /\[REDACTED_BOUNDARY\]/);
@@ -337,13 +346,13 @@ test('buildAnthropicRequest frames untrusted input and parseFindings validates s
       { file: 'hallucinated.test.ts', testName: 't2', line: 1, badTestClass: 'mock-echo', action: 'repair', confidence: 'high', summary: 'Out of batch' },
       { file: 'a.test.ts', testName: 't3', line: 2, badTestClass: 'invented-class', action: 'repair', confidence: 'high', summary: 'Bad class' },
     ],
-  }) + '\n```', { allowedFiles: ['a.test.ts'], squealImportedSha: SHA_B, proofBaseSha: SHA_A });
+  }) + '\n```', { allowedFiles: ['a.test.ts'] });
   assert.equal(fenced.ok, true);
   assert.equal(fenced.findings.length, 1);
   assert.equal(fenced.dropped, 2);
   assert.equal(fenced.findings[0].testName, 't1 \\| pipe --\\u003e');
   assert.equal(fenced.findings[0].summary, 'Echoes stub line2');
-  assert.equal(fenced.findings[0].proofCommand, `squeal proof a.test.ts --base ${SHA_A}`);
+  assert.equal('proofCommand' in fenced.findings[0], false);
 });
 
 test('malformed Anthropic output releases lease while preserving selected plan for retry', async () => {
@@ -629,13 +638,24 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.deepEqual(job.permissions, { contents: 'read', issues: 'write' });
 
   const thirdParty = job.steps.map((s) => s.uses).filter((u) => typeof u === 'string' && !u.startsWith('./'));
-  assert.ok(thirdParty.length >= 4);
+  assert.equal(thirdParty.length, 3);
   for (const uses of thirdParty) {
     assert.match(uses, /^[^@]+@[0-9a-f]{40}$/, `action must be pinned to 40-char SHA: ${uses}`);
     assert.ok(ciRaw.includes(uses), `action pin must match ci.yml: ${uses}`);
   }
 
+  const nodeSetupSteps = job.steps.filter((s) => s.name === 'Set up Node.js' || s.name === 'Retry Node.js setup');
+  assert.equal(nodeSetupSteps.length, 2);
+  for (const step of nodeSetupSteps) {
+    assert.equal(step.with['node-version-file'], '.node-version');
+    assert.equal(step.with.token, '');
+    assert.equal('cache' in step.with, false);
+    assert.equal('cache-dependency-path' in step.with, false);
+  }
+
   const rawWf = fs.readFileSync(workflowPath, 'utf8');
+  assert.ok(!rawWf.includes('pnpm'));
+  assert.ok(!/squeal/i.test(rawWf));
   assert.ok(rawWf.includes('vars.BAD_TEST_SCAN_MODEL'));
   assert.ok(rawWf.includes('secrets.ANTHROPIC_API_KEY'));
   assert.ok(rawWf.includes('TARGET_SHA_OVERRIDE'));
