@@ -18,10 +18,11 @@ Each project gets two settings:
 | Setting | Used when | Default |
 | --- | --- | --- |
 | **Cockpit login** | The user clicks in the cockpit; a cockpit feature that the user turned on runs; Squawk reads lists, checks and pull requests | The host login |
-| **Agents login** | A session runs `git` or `gh`; Squawk saves or publishes a task's work; an action that an agent started runs | The host login |
+| **Agents login** | An agent acts on its own: a session runs `git` or `gh`, Squawk saves the session's work, or an action that an agent started runs | The host login |
 
 The user chooses each login and decides what it may do. Squawk does not choose for them: agents can have
-the host login, a read-only login or one that merges. A project with no setting works as today.
+the host login, a read-only login or one that merges. A setting that is not set means the host login, so a
+project with no settings works as today.
 
 ## Out of scope
 
@@ -38,8 +39,9 @@ the host login, a read-only login or one that merges. A project with no setting 
 
 ## Done when
 
-- **Outcome:** with two logins set, GitHub shows the Agents login on commits, pushes, pull requests and
-  comments from a task, and the Cockpit login on a merge from a card.
+- **Outcome:** with two logins set, GitHub shows the Agents login on the commits, pushes, pull requests and
+  comments that an agent makes, and the Cockpit login on each action that the user clicks: Commit, Push,
+  Draft PR and Merge.
 - **Proof:** a live task in a test repository, with one App token replaced during the session. An e2e
   test with a fake `gh` shows which login each action in the [table of actions](#who-uses-which-login) uses.
 - **Failure:** when GitHub answers with another login than the one set, the action does not run and the
@@ -91,13 +93,14 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| 1 | Two logins for each project, both optional (owner, 2026-12-24) | The user decides. There is no host-wide default, because an App works only where it is installed |
+| 1 | Two logins for each project, both optional (owner, 2026-12-24) | The user decides. The default in every project is the host login. No other login can be the default for all projects, because an App works only where it is installed |
 | 2 | A login is a `gh` config folder | It works for an App, a second user account and a token, and it can change during a session. ADR 0011 uses the same idea for agent accounts |
 | 3 | The permissions of the login are the limit | GitHub enforces them on every path. Squawk adds no second list |
 | 4 | Squawk asks GitHub who the login is before it uses it | This is the only check that finds a proxy that replaces the token |
 | 5 | A set login that fails stops the action | A silent return to the host login would give an agent more rights than the user chose |
 | 6 | Auto-merge uses the login of the one who turned it on (owner, 2026-12-24) | A cockpit feature that the user turned on acts for the user. If an agent turned it on, a limited agent must not gain the user's rights |
-| 7 | GitHub App support ships with Squawk, in the bundled GitHub feature (owner, 2026-12-24) | The host login is the working default, so the feature needs no configuration. `VISION.md` principle 1 moves a feature out only when it cannot work without configuration |
+| 7 | A click in the cockpit uses the Cockpit login, on a card, a button or a menu. An agent that acts on its own uses the Agents login (owner, 2026-12-24) | The one who acts is the one GitHub shows. The user can publish the work of an agent that may not push |
+| 8 | GitHub App support ships with Squawk, in the bundled GitHub feature (owner, 2026-12-24) | The host login is the working default, so the feature needs no configuration. `VISION.md` principle 1 moves a feature out only when it cannot work without configuration |
 
 ### Who uses which login
 
@@ -105,15 +108,17 @@ Current code (`0554cde5c`, paths under `packages/cezar/src/`):
 | --- | --- |
 | `git` and `gh` in a session, including workers | Agents |
 | Autosave (commit author only) | Agents |
-| Draft PR, and Commit and Push on a task | Agents |
+| Commit, Push and Draft PR buttons on a task | Cockpit |
 | Merge card and merge button | Cockpit |
 | Auto-merge after Done | The one who [turned it on](#who-turned-on-auto-merge) |
 | Pull in the project checkout | Cockpit |
 | Issue and pull request lists, checks, waits, automation polling | Cockpit |
 | Clone or create a project; pages that belong to no project | Host |
 
-Draft PR is a click, but it publishes the agent's work. With the Cockpit login, GitHub would show the
-user as the author, and the user could not approve that pull request.
+The Commit button makes the commit with the Cockpit login as its author. Push and Draft PR do not change the
+author of commits that exist. GitHub does not let the author of a pull request approve it, so the user cannot
+approve a pull request that they opened with the Draft PR button. An agent that opens it in its session
+leaves the approval to the user.
 
 ### Who turned on auto-merge
 
@@ -178,6 +183,8 @@ and shows the name that GitHub returns. Writes need `settingsAdmin`. A task show
 
 - `ForgeDefinition.open` and the definition-level reads take the project's login. Every `gh` call outside a
   session goes through one helper that needs a login, and a lint rule refuses a direct call.
+- The Commit, Push and Draft PR buttons (`server/git-changes.ts`, `server/draft-pr.ts`) use the project's
+  Cockpit login for `git` and `gh`. Until this slice they use the host login, as today.
 - The cache key uses the login id in place of the token hash. A rate-limit pause applies to one login; the
   limit on parallel requests stays global.
 - "Assigned to me" filters mean the Cockpit login. For an App the cockpit says so.
