@@ -9,11 +9,18 @@ const yaml = require('yaml');
 const {
   ISSUE_TITLE,
   BAD_TEST_CLASSES,
+  DEFAULT_MAX_BYTES,
+  DEFAULT_MAX_LINES,
+  DEFAULT_MAX_SINGLE_FILE_BYTES,
+  DEFAULT_MAX_COMPANION_BYTES,
+  DEFAULT_MAX_COMPANION_LINES,
   parseState,
   serializeState,
   isTestPath,
+  deriveCompanionPaths,
   selectNextBatch,
   buildAnthropicRequest,
+  extractResponseMetadata,
   parseFindings,
   renderReport,
   mergeIssueBody,
@@ -26,11 +33,15 @@ const SHA_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const SHA_C = 'cccccccccccccccccccccccccccccccccccccccc';
 const SHA_FALLBACK = 'dddddddddddddddddddddddddddddddddddddddd';
 
-function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), changed = [], changedByRange = null, files = {} } = {}) {
+function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), changed = [], changedByRange = null, files = {}, knownCommits = null, strictFiles = false } = {}) {
   return {
     revParse(ref) {
       if (ref === 'HEAD') return head;
       return ref.replace(/\^\{commit\}$/, '');
+    },
+    resolveCommit(ref) {
+      if (knownCommits) return knownCommits[ref] ?? null;
+      return ref;
     },
     isAncestor(a, b) { return a === b || ancestors.has(`${a}:${b}`); },
     fallbackBase() { return SHA_FALLBACK; },
@@ -38,8 +49,14 @@ function makeGit({ head = SHA_B, ancestors = new Set([`${SHA_A}:${SHA_B}`]), cha
       if (changedByRange && changedByRange[`${fromSha}:${toSha}`]) return changedByRange[`${fromSha}:${toSha}`];
       return changed;
     },
-    fileDiff(_from, _to, file) { return files[file]?.diff ?? `+expect(true).toBe(true); // ${file}`; },
-    showFile(_sha, file) { return files[file]?.content ?? `it('works', () => expect(true).toBe(true)); // ${file}`; },
+    fileDiff(_from, _to, file) {
+      if (strictFiles) return files[file]?.diff ?? null;
+      return files[file]?.diff ?? `+expect(true).toBe(true); // ${file}`;
+    },
+    showFile(_sha, file) {
+      if (strictFiles) return files[file]?.content ?? null;
+      return files[file]?.content ?? `it('works', () => expect(true).toBe(true)); // ${file}`;
+    },
   };
 }
 
@@ -80,13 +97,22 @@ function makeGitHub(initialIssue = null, { failComment = false, onComment = null
   return api;
 }
 
-function makeAnthropicFetch(findingsOrRaw, { status = 200 } = {}) {
+function makeAnthropicFetch(findingsOrRaw, { status = 200, stopReason = 'end_turn', usage = null, thinkingBlocks = 0 } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init, body: JSON.parse(init.body) });
-    const payload = typeof findingsOrRaw === 'string'
-      ? { content: [{ type: 'text', text: findingsOrRaw }] }
-      : { content: [{ type: 'text', text: JSON.stringify({ findings: findingsOrRaw }) }] };
+    const text = typeof findingsOrRaw === 'string'
+      ? findingsOrRaw
+      : JSON.stringify({ findings: findingsOrRaw });
+    const content = [
+      ...Array.from({ length: thinkingBlocks }, (_, i) => ({ type: 'thinking', thinking: `thought ${i}` })),
+      { type: 'text', text },
+    ];
+    const payload = {
+      content,
+      stop_reason: stopReason,
+      ...(usage ? { usage } : {}),
+    };
     return {
       ok: status >= 200 && status < 300,
       status,
@@ -589,6 +615,10 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   assert.equal(wf.on.workflow_dispatch.inputs.dry_run.default, true);
   assert.equal(wf.on.workflow_dispatch.inputs.max_files.default, '15');
   assert.equal(wf.on.workflow_dispatch.inputs.base_sha.default, '');
+  assert.equal(wf.on.workflow_dispatch.inputs.target_sha.type, 'string');
+  assert.equal(wf.on.workflow_dispatch.inputs.target_sha.default, '');
+  assert.equal(wf.on.workflow_dispatch.inputs.resume_after.type, 'string');
+  assert.equal(wf.on.workflow_dispatch.inputs.resume_after.default, '');
   assert.deepEqual(wf.on.schedule, [{ cron: '17 2 * * 1-5' }]);
   assert.equal(wf.on.pull_request, undefined);
   assert.equal(wf.on.pull_request_target, undefined);
@@ -608,5 +638,294 @@ test('workflow contract enforces read-only code perms, pinned ci.yml SHAs, main-
   const rawWf = fs.readFileSync(workflowPath, 'utf8');
   assert.ok(rawWf.includes('vars.BAD_TEST_SCAN_MODEL'));
   assert.ok(rawWf.includes('secrets.ANTHROPIC_API_KEY'));
+  assert.ok(rawWf.includes('TARGET_SHA_OVERRIDE'));
+  assert.ok(rawWf.includes('RESUME_AFTER_OVERRIDE'));
   assert.equal(ISSUE_TITLE, 'Bad-test detector triage');
+});
+
+test('raised batch defaults fit ordinary test files without 11 KiB truncation', () => {
+  assert.equal(DEFAULT_MAX_BYTES, 240 * 1024);
+  assert.equal(DEFAULT_MAX_LINES, 8000);
+  assert.equal(DEFAULT_MAX_SINGLE_FILE_BYTES, 48 * 1024);
+  assert.equal(DEFAULT_MAX_COMPANION_BYTES, 16 * 1024);
+  assert.equal(DEFAULT_MAX_COMPANION_LINES, 500);
+
+  const mediumTest = 'it("case", () => expect(1).toBe(1));\n'.repeat(600); // ~22 KiB
+  const mediumDiff = '+expect(1).toBe(1);\n'.repeat(200); // ~4 KiB
+  const sel = selectNextBatch(['pkg/a.test.ts'], () => ({ diff: mediumDiff, content: mediumTest }));
+  assert.equal(sel.batch.length, 1);
+  assert.equal(sel.batch[0].truncated, false);
+});
+
+test('deriveCompanionPaths maps test extensions and ignores testkit/non-tests', () => {
+  assert.deepEqual(deriveCompanionPaths('foo/bar.test.tsx'), ['foo/bar.tsx', 'foo/bar.ts']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.test.jsx'), ['foo/bar.jsx', 'foo/bar.js']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.test.ts'), ['foo/bar.ts']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.test.cjs'), ['foo/bar.cjs']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.test.mjs'), ['foo/bar.mjs']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.spec.ts'), ['foo/bar.ts']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.e2e.ts'), ['foo/bar.ts']);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.testkit.ts'), []);
+  assert.deepEqual(deriveCompanionPaths('foo/bar.ts'), []);
+});
+
+test('companion source is bounded, counted in batch caps, scrubbed, and optional when missing', () => {
+  const bigCompanion = 'export const line = 1;\n'.repeat(1200); // > 16 KiB and > 500 lines
+  const sel = selectNextBatch(
+    ['a.test.ts', 'b.test.ts'],
+    (f) => (f === 'a.test.ts'
+      ? { diff: '+a', content: 'test("a", () => {})', companion: { path: 'a.ts', content: bigCompanion } }
+      : { diff: '+b', content: 'test("b", () => {})', companion: null }),
+    { maxFiles: 5, maxBytes: 240 * 1024, maxLines: 8000 },
+  );
+  assert.equal(sel.batch.length, 2);
+  assert.equal(sel.batch[0].companion.path, 'a.ts');
+  assert.equal(sel.batch[0].companion.truncated, true);
+  assert.ok(sel.batch[0].companion.bytes <= DEFAULT_MAX_COMPANION_BYTES);
+  assert.ok(sel.batch[0].companion.lines <= DEFAULT_MAX_COMPANION_LINES);
+  assert.equal(sel.batch[0].bytes, sel.batch[0].testBytes + sel.batch[0].companion.bytes);
+  assert.equal(sel.batch[1].companion, null);
+
+  // Companion bytes count against batch maxBytes so the second file defers to remainingFiles.
+  const cappedByCompanion = selectNextBatch(
+    ['a.test.ts', 'b.test.ts'],
+    (f) => ({ diff: '+x', content: 'test()', companion: { path: f.replace('.test', ''), content: 'z'.repeat(3000) } }),
+    { maxFiles: 5, maxBytes: 4000, maxLines: 500 },
+  );
+  assert.deepEqual(cappedByCompanion.batch.map((e) => e.file), ['a.test.ts']);
+  assert.deepEqual(cappedByCompanion.remainingFiles, ['b.test.ts']);
+  assert.ok(cappedByCompanion.totalBytes <= 4000);
+
+  // Strict maxLines boundary holds even when companion is provided.
+  const tinyWithCompanion = selectNextBatch(
+    ['tiny.test.ts'],
+    () => ({ diff: 'd1\nd2', content: 'c1\nc2', companion: { path: 'tiny.ts', content: 'p1\np2\np3\np4' } }),
+    { maxFiles: 5, maxBytes: 60_000, maxLines: 2 },
+  );
+  assert.ok(tinyWithCompanion.totalLines <= 2, `expected <= 2 lines, got ${tinyWithCompanion.totalLines}`);
+  assert.equal(tinyWithCompanion.batch[0].companion, null);
+
+  // Prompt frames COMPANION_SOURCE inside untrusted delimiters and scrubs boundary tokens.
+  const req = buildAnthropicRequest(
+    [{
+      file: 'foo/bar.test.ts',
+      diff: '+expect(1).toBe(1)',
+      content: 'test("x", () => {})',
+      companion: { path: 'foo/bar.ts', content: 'export const x = "fixed_boundary";' },
+    }],
+    { boundary: 'fixed_boundary' },
+  );
+  assert.match(req.system, /COMPANION_SOURCE/);
+  assert.match(req.messages[0].content, /COMPANION_SOURCE \(foo\/bar\.ts\):/);
+  assert.match(req.messages[0].content, /export const x = "\[REDACTED_BOUNDARY\]";/);
+});
+
+test('Anthropic metadata, max_tokens rejection, and report observability render cleanly', async () => {
+  const truncated = parseFindings({
+    stop_reason: 'max_tokens',
+    content: [{ type: 'text', text: '{"findings":[]}' }],
+  });
+  assert.equal(truncated.ok, false);
+  assert.equal(truncated.error, 'Anthropic response truncated at max_tokens');
+
+  const meta = extractResponseMetadata({
+    stop_reason: 'end_turn',
+    usage: { input_tokens: 14935, output_tokens: 15, cache_read_input_tokens: 2048 },
+    content: [{ type: 'thinking', thinking: 'a' }, { type: 'thinking', thinking: 'b' }, { type: 'text', text: '{}' }],
+  }, 6210);
+  assert.deepEqual(meta, {
+    usage: { input_tokens: 14935, output_tokens: 15, cache_read_input_tokens: 2048 },
+    stop_reason: 'end_turn',
+    thinkingBlocks: 2,
+    durationMs: 6210,
+  });
+
+  // Run with companion lookup (.test.tsx -> falls back to .ts) + missing companion + observability report.
+  const git = makeGit({
+    head: SHA_B,
+    ancestors: new Set([`${SHA_A}:${SHA_B}`]),
+    changed: ['ui/btn.test.tsx', 'util/orphan.test.ts'],
+    strictFiles: true,
+    files: {
+      'ui/btn.test.tsx': { diff: '+expect(1).toBe(1)', content: 'test("btn", () => {})' },
+      'ui/btn.ts': { content: 'export function btn() { return 1; }' },
+      'util/orphan.test.ts': { diff: '+expect(2).toBe(2)', content: 'test("orphan", () => {})' },
+    },
+  });
+  let tick = 10_000;
+  const nowMs = () => {
+    const value = tick;
+    tick += 6200;
+    return value;
+  };
+  const anthropic = makeAnthropicFetch([], {
+    stopReason: 'end_turn',
+    usage: { input_tokens: 14935, output_tokens: 15 },
+    thinkingBlocks: 0,
+  });
+  const gh = makeGitHub({ number: 50, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const res = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', nowMs,
+    git, github: gh, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(res.status, 'scanned');
+  assert.equal(res.anthropic.durationMs, 6200);
+  assert.match(anthropic.calls[0].body.messages[0].content, /COMPANION_SOURCE \(ui\/btn\.ts\):/);
+  assert.ok(!anthropic.calls[0].body.messages[0].content.includes('COMPANION_SOURCE (util/orphan.ts)'));
+
+  const report = renderReport(res);
+  assert.match(report, /14,935 in \/ 15 out · stop: end_turn · thinking: 0 · 6\.2s/);
+  assert.match(report, /### Scanned files/);
+  assert.match(report, /`ui\/btn\.test\.tsx` \(\d+ bytes, \d+ lines, full \+ companion: `ui\/btn\.ts`\)/);
+  assert.match(report, /`util\/orphan\.test\.ts` \(\d+ bytes, \d+ lines, full\)/);
+
+  // max_tokens in live run acts as retryable failure: releases lease and preserves plan.
+  const maxTokGh = makeGitHub({ number: 51, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const maxTokFetch = makeAnthropicFetch('{"findings":[{"file":"ui/btn.test.tsx"', {
+    stopReason: 'max_tokens',
+    usage: { input_tokens: 20000, output_tokens: 16384 },
+  });
+  const maxTokRes = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', runId: 'run-max-tok', nowMs,
+    git, github: maxTokGh, fetchImpl: maxTokFetch.fetchImpl,
+  });
+  assert.equal(maxTokRes.status, 'error-malformed-output');
+  assert.equal(maxTokRes.error, 'Anthropic response truncated at max_tokens');
+  assert.equal(maxTokRes.state.lastProcessedSha, SHA_A);
+  assert.equal(maxTokRes.state.lease, null);
+  assert.equal(parseState(maxTokGh.currentIssue().body).state.lease, null);
+  assert.match(renderReport(maxTokRes), /stop: max_tokens/);
+});
+
+test('target_sha override is strictly dry-run-only, validates commits, and never touches GitHub issues', async () => {
+  let githubTouched = false;
+  const spyGithub = {
+    async findTriageIssue() { githubTouched = true; throw new Error('must not touch GitHub'); },
+  };
+  const anthropic = makeAnthropicFetch([]);
+
+  // dry_run: false + target_sha must fail closed immediately before touching GitHub.
+  await assert.rejects(() => runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', targetShaOverride: SHA_A,
+    git: makeGit(), github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  }), /target_sha override is only allowed when dry_run is true/);
+  assert.equal(githubTouched, false);
+  assert.equal(anthropic.calls.length, 0);
+
+  // Unknown/invalid target_sha in dry_run: true is rejected cleanly without touching GitHub.
+  const strictGit = makeGit({
+    head: SHA_C,
+    knownCommits: { [SHA_A]: SHA_A, [SHA_B]: SHA_B, [SHA_C]: SHA_C },
+    ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
+    changedByRange: {
+      [`${SHA_A}:${SHA_B}`]: ['historical.test.ts'],
+      [`${SHA_FALLBACK}:${SHA_B}`]: ['fallback.test.ts'],
+    },
+  });
+  await assert.rejects(() => runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', targetShaOverride: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+    git: strictGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  }), /Invalid or unknown target_sha override/);
+  assert.equal(githubTouched, false);
+
+  // dry_run: true + valid target_sha + valid ancestor base_sha scans base..target without touching GitHub.
+  const withBase = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key',
+    targetShaOverride: SHA_B, baseShaOverride: SHA_A,
+    git: strictGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(withBase.status, 'scanned');
+  assert.equal(withBase.rangeStart, SHA_A);
+  assert.equal(withBase.targetSha, SHA_B);
+  assert.deepEqual(withBase.scannedFiles, ['historical.test.ts']);
+
+  // dry_run: true + valid target_sha + non-ancestor base_sha falls back to fallbackBase(targetSha).
+  const withBadBase = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key',
+    targetShaOverride: SHA_B, baseShaOverride: SHA_C,
+    git: strictGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(withBadBase.status, 'scanned');
+  assert.equal(withBadBase.rangeStart, SHA_FALLBACK);
+  assert.equal(withBadBase.targetSha, SHA_B);
+  assert.deepEqual(withBadBase.scannedFiles, ['fallback.test.ts']);
+  assert.ok(withBadBase.notes.some((n) => n.includes('not an ancestor of target')));
+
+  // dry_run: true + valid target_sha without base_sha falls back to fallbackBase(targetSha).
+  const withoutBase = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key',
+    targetShaOverride: SHA_B,
+    git: strictGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(withoutBase.status, 'scanned');
+  assert.equal(withoutBase.rangeStart, SHA_FALLBACK);
+  assert.equal(withoutBase.targetSha, SHA_B);
+});
+
+test('resume_after override is strictly dry-run-only and paginates multi-batch dry runs cleanly', async () => {
+  let githubTouched = false;
+  const spyGithub = {
+    async findTriageIssue() { githubTouched = true; throw new Error('must not touch GitHub'); },
+  };
+  const anthropic = makeAnthropicFetch([]);
+
+  // dry_run: false + resume_after fails closed immediately before touching GitHub.
+  await assert.rejects(() => runScan({
+    repo: 'hearsay-tools/squawk', dryRun: false, apiKey: 'test-key', resumeAfterOverride: 'a.test.ts',
+    git: makeGit(), github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  }), /resume_after override is only allowed when dry_run is true/);
+  assert.equal(githubTouched, false);
+  assert.equal(anthropic.calls.length, 0);
+
+  // Paginate a 3-file historical target_sha dry run with maxFiles: 2 -> batch 1 prints Next resume_after, batch 2 finishes.
+  const multiGit = makeGit({
+    head: SHA_C,
+    knownCommits: { [SHA_A]: SHA_A, [SHA_B]: SHA_B, [SHA_C]: SHA_C },
+    ancestors: new Set([`${SHA_A}:${SHA_B}`, `${SHA_B}:${SHA_C}`, `${SHA_A}:${SHA_C}`]),
+    changedByRange: {
+      [`${SHA_A}:${SHA_B}`]: ['a.test.ts', 'b.test.ts', 'c.test.ts'],
+    },
+  });
+  const batch1 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    targetShaOverride: SHA_B, baseShaOverride: SHA_A,
+    git: multiGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(batch1.status, 'scanned');
+  assert.deepEqual(batch1.scannedFiles, ['a.test.ts', 'b.test.ts']);
+  assert.deepEqual(batch1.remainingFiles, ['c.test.ts']);
+  assert.equal(batch1.lastAttemptedPath, 'b.test.ts');
+  const report1 = renderReport(batch1);
+  assert.ok(
+    report1.includes(`- **Next \`resume_after\`:** \`b.test.ts\` (pin range: \`base_sha=${SHA_A}\`, \`target_sha=${SHA_B}\`)`),
+    report1,
+  );
+
+  const batch2 = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    targetShaOverride: SHA_B, baseShaOverride: SHA_A, resumeAfterOverride: batch1.lastAttemptedPath,
+    git: multiGit, github: spyGithub, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.equal(githubTouched, false);
+  assert.equal(batch2.status, 'scanned');
+  assert.deepEqual(batch2.scannedFiles, ['c.test.ts']);
+  assert.deepEqual(batch2.remainingFiles, []);
+  const report2 = renderReport(batch2);
+  assert.doesNotMatch(report2, /Next `resume_after`/);
+
+  // Also works for default dry-run window (without target_sha).
+  const defaultGh = makeGitHub({ number: 60, body: serializeState({ lastProcessedSha: SHA_A }) });
+  const defaultDry = await runScan({
+    repo: 'hearsay-tools/squawk', dryRun: true, apiKey: 'test-key', maxFiles: 2,
+    resumeAfterOverride: 'a.test.ts',
+    git: makeGit({ head: SHA_B, ancestors: new Set([`${SHA_A}:${SHA_B}`]), changed: ['a.test.ts', 'b.test.ts', 'c.test.ts'] }),
+    github: defaultGh, fetchImpl: anthropic.fetchImpl,
+  });
+  assert.deepEqual(defaultDry.scannedFiles, ['b.test.ts', 'c.test.ts']);
+  assert.deepEqual(defaultDry.remainingFiles, []);
+  assert.equal(defaultGh.writes.length, 0);
 });
