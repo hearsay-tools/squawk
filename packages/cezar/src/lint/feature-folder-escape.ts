@@ -1,6 +1,7 @@
 import { isBuiltin } from 'node:module';
 import { posix } from 'node:path';
 import { bundledFeatureFolders } from '../plugin/bundled-features.ts';
+import { COCKPIT_MODULES } from '../plugin/cockpit-modules.ts';
 import { PURE_CONTRACT_MODULES, CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plugin/contract-modules.ts';
 import { literal, unwrap } from './ast-syntax.ts';
 import { child, children, type AstRule, type EsNode } from './ast-rule.ts';
@@ -8,7 +9,7 @@ import { classifyInFolder, folderCheck, productionSource, type FolderScope } fro
 import { featureDir as dir, featurePath, isScreenSource } from './screen-source.ts';
 
 const kit = '@hearsay-tools/squawk/cockpit-kit';
-const browser = new Set(['react', 'react/jsx-runtime', 'react-router', kit]);
+const browser = new Set(COCKPIT_MODULES);
 const testOnly = new Set(['vitest', '@testing-library/react', `${kit}/test`]);
 const pureContracts = new Set(PURE_CONTRACT_MODULES
   .map(name => `${PLUGIN_CONTRACT}/${name}`));
