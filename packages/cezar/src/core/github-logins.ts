@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import type { Home } from '../home/home.ts';
@@ -75,7 +75,11 @@ export function githubAgentsLogin(home: Home, projectRoot: string): GithubLogin 
   return login;
 }
 
-export function githubLoginPath(login: GithubLogin): string { return expandTilde(login.configDir); }
+export function githubLoginPath(login: GithubLogin): string {
+  const path = expandTilde(login.configDir);
+  if (!isAbsolute(path)) throw new GithubLoginStoreError(`GitHub login folder must be absolute after tilde expansion: ${login.id}`);
+  return path;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

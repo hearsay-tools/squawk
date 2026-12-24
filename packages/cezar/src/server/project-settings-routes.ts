@@ -1,5 +1,5 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -34,7 +34,7 @@ import { loadWorkflows } from '../workflows/load.ts';
 import { normalizeWorkflowDoc, skillStackOf, skillsToSteps, stepsIssue, workflowFileSchema } from '../workflows/types.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { forgeForRemote } from '../core/forge-registry.ts';
-import { githubAgentsLogin, loadGithubLogins, mergeWriteGithubLogins } from '../core/github-logins.ts';
+import { githubAgentsLogin, githubLoginToken, loadGithubLogins, mergeWriteGithubLogins } from '../core/github-logins.ts';
 import { githubRemoteUrls, githubRemoteUsesSelfAuth, redactGithubRemote } from '../core/github-login-runtime.ts';
 import { reportWorktreeCommands } from '../worktree-setup.ts';
 import { writeMergedConfig } from './config-merge.ts';
@@ -412,6 +412,8 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
         const matched = forgeForRemote(remote);
         if (!matched?.forge.login) return c.json({ error: 'This project has no forge login support.' }, 400);
         const configDir = expandTilde(input.configDir);
+        if (!isAbsolute(configDir)) return c.json({ error: 'GitHub login folder must be absolute after tilde expansion.' }, 400);
+        githubLoginToken(configDir);
         const environment = matched.forge.login.environment(configDir, root, 'host');
         const identity = await matched.forge.login.whoAmI(environment);
         const id = input.loginId ?? `${identity.login.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-agent`.replace(/^-+|-+$/g, '').slice(0, 64);
