@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import type { ImportKind } from 'esbuild';
+import type { ImportKind, Message } from 'esbuild';
 import { COCKPIT_MODULES } from './cockpit-modules.ts';
 import { assertAcceptedPackage } from './installer.ts';
 import { runningSquawkVersion } from './loader.ts';
@@ -16,6 +16,8 @@ import { PluginSourceError, runCommand, stagePluginSource } from './sources.ts';
 export type PackageRule =
   /** `hsq plugins install` refuses the package. */
   | 'manifest'
+  /** A file has an error, so no other rule can read it. */
+  | 'syntax'
   | 'peer-dependency'
   | 'lifecycle-script'
   | 'package-files'
@@ -27,7 +29,7 @@ export type PackageRule =
 /** One reason why a package is not ready. `file` is relative to the plugin, with `/` separators. */
 export interface PackageProblem {
   readonly file: string;
-  /** The line of a Squawk path in the source. */
+  /** The line of a Squawk path or of an error in the source. */
   readonly line?: number;
   readonly rule: PackageRule;
   readonly message: string;
@@ -75,6 +77,19 @@ export function squawkImportProblem(specifier: string, allowUnstable = false): s
     : `uses the private Squawk entry ${specifier}`;
 }
 
+const esbuildErrors = (error: unknown) => (error as { errors?: readonly Message[] }).errors ?? [];
+
+/** `work`, or the errors that esbuild found in the files that it read. An error without a place belongs to `file`. */
+async function orEsbuildProblems(file: string, rule: PackageRule, work: () => Promise<PackageProblem[]>): Promise<PackageProblem[]> {
+  try {
+    return await work();
+  } catch (error) {
+    const errors = esbuildErrors(error);
+    if (errors.length === 0) throw error;
+    return errors.map(({ text, location }) => ({ file: location?.file ?? file, ...(location ? { line: location.line } : {}), rule, message: text }));
+  }
+}
+
 interface FileImports {
   readonly specifiers: readonly string[];
   /** The packages that this file imports and `root` does not have. */
@@ -114,7 +129,7 @@ export async function readImports(esbuild: ScreenTools['esbuild'], root: string,
     return { specifiers: [...specifiers], missing, computed: warnings.some(warning => warning.id in COMPUTED_IMPORTS) };
   } catch (error) {
     // esbuild reads import(`./${name}.js`) as a search for files, and fails when it finds none.
-    const errors = (error as { errors?: ReadonlyArray<{ text: string }> }).errors ?? [];
+    const errors = esbuildErrors(error);
     if (errors.length === 0 || !errors.every(({ text }) => text.startsWith('Could not resolve ') && text.includes('*'))) throw error;
     return { specifiers: [...specifiers], missing, computed: true };
   }
@@ -209,7 +224,7 @@ const COMPUTED = 'has a computed import, which no check can read';
 
 async function sourceProblems({ project: { root }, esbuild, options }: Checked): Promise<PackageProblem[]> {
   const sources = ['src', 'test'].flatMap(folder => filesBelow(root, folder)).filter(file => /\.[cm]?[jt]sx?$/.test(file));
-  const found = await Promise.all(sources.map(async file => {
+  const found = await Promise.all(sources.map(file => orEsbuildProblems(file, 'syntax', async () => {
     const { specifiers, computed } = await readImports(esbuild, root, file);
     const lines = quotedSquawkEntries(readFileSync(join(root, file), 'utf8'));
     return [
@@ -220,7 +235,7 @@ async function sourceProblems({ project: { root }, esbuild, options }: Checked):
       }),
       ...(computed ? [{ file, rule: 'computed-import' as const, message: COMPUTED }] : []),
     ];
-  }));
+  })));
   return found.flat();
 }
 
@@ -239,7 +254,7 @@ export function shippedImportProblem(specifier: string, from: { root: string; fi
 async function shippedProblems({ packed, files, screens, esbuild, options }: Checked): Promise<PackageProblem[]> {
   const modules = screens.map(entry => `dist/${screenAssetNames(entry).module}`);
   const shipped = files.filter(file => /\.[cm]?js$/.test(file) && !file.split('/').includes('node_modules'));
-  const found = await Promise.all(shipped.map(async file => {
+  const found = await Promise.all(shipped.map(file => orEsbuildProblems(file, 'syntax', async () => {
     const { specifiers, missing, computed } = await readImports(esbuild, packed, file);
     const screen = modules.includes(file);
     return [
@@ -251,16 +266,16 @@ async function shippedProblems({ packed, files, screens, esbuild, options }: Che
       }),
       ...(computed ? [{ file, rule: 'computed-import' as const, message: COMPUTED }] : []),
     ];
-  }));
+  })));
   return found.flat();
 }
 
 async function bundleProblems({ project: { root }, screens, esbuild }: Checked): Promise<PackageProblem[]> {
-  const found = await Promise.all(screens.map(async entry => {
+  const found = await Promise.all(screens.map(entry => orEsbuildProblems(slashes(relative(root, entry)), 'bundle-source', async () => {
     const { inputs } = await bundleScreen(esbuild, entry, root);
     return inputs.map(bundleInputProblem).filter(problem => problem !== undefined)
       .map(problem => ({ file: `dist/${screenAssetNames(entry).module}`, rule: 'bundle-source' as const, message: problem }));
-  }));
+  })));
   return found.flat();
 }
 

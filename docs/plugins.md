@@ -368,12 +368,13 @@ Run it after `build`.
 | Rule | Refuses |
 | --- | --- |
 | `manifest` | What `hsq plugins install` refuses. Both use the same code |
+| `syntax` | A file in `src/`, `test/` or `dist/` that cannot be parsed |
 | `peer-dependency`, `lifecycle-script` | A peer dependency; a script that npm runs when it installs or packs |
 | `package-files` | A file outside `package.json`, `README*`, `LICENSE*`, `CHANGELOG*`, `dist/` and `node_modules/`; a missing README, LICENSE, screen module or stylesheet. `dist/` may have folders |
 | `squawk-entry` | A private Squawk path in `src/`, `test/` or `dist/`; an [unstable entry](#stable-and-unstable-entries) without `--allow-unstable` |
 | `computed-import` | `import(name)`, which no check can read |
 | `shipped-import` | A server file that imports a file or a library that is not in the package; a screen that imports a module that the cockpit does not supply |
-| `bundle-source` | A screen that contains a second React, router or query client, a Squawk file outside `contract/pure/`, or a server file other than `src/constants.ts` |
+| `bundle-source` | A screen that contains a second React, router or query client, a Squawk file outside `contract/pure/`, or a server file other than `src/constants.ts`; a screen that imports a module that is not installed |
 
 **`compat`** replaces Squawk in your `node_modules` without a change of `package.json`, then runs your
 scripts `build` and `test:built`. `test:built` must test the files in `dist/` and not build them. With

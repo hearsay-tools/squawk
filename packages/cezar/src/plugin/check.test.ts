@@ -179,6 +179,19 @@ describe('hsq plugins check: the package', () => {
     })).toEqual(['dist/components.mjs: contains the server file src/store/notes.ts; a screen can share only src/constants.ts with the server (bundle-source)']);
   });
 
+  it('names the file, the line and the rule when a screen imports a package that is not installed', async () => {
+    expect(await problems({
+      source: { 'src/screen/index.tsx': "import { note } from './part.ts';\nexport default () => note;\n", 'src/screen/part.ts': "\nimport zod from 'zod';\nexport const note = zod;\n" },
+      packed: { 'dist/screen.mjs': '' },
+    })).toEqual(['src/screen/part.ts:2: Could not resolve "zod" (bundle-source)']);
+  });
+
+  it('names a source, a test and a shipped file that has a syntax error', async () => {
+    const broken = 'const a = ;\n';
+    expect(await problems({ source: { 'src/index.ts': broken, 'test/index.test.ts': broken }, packed: { 'dist/index.js': broken } })).toEqual(
+      ['src/index.ts', 'test/index.test.ts', 'dist/index.js'].map(file => `${file}:1: Unexpected ";" (syntax)`));
+  });
+
   it.each([
     ['src/screen/parts/list.tsx', undefined],
     ['src/constants.ts', undefined],
