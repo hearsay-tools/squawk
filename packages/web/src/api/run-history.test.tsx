@@ -593,13 +593,15 @@ describe('useRunHistory', () => {
     function growingTranscript(end: number) {
       const transcript = { end }
       const read = (cursor?: string): RunHistoryPage => {
-        const last = cursor === undefined ? transcript.end : Number(cursor) - 1
-        const first = Math.max(1, last - 99)
+        const after = cursor?.startsWith('newer-') ? Number(cursor.slice('newer-'.length)) : undefined
+        const last = after !== undefined ? Math.min(transcript.end, after + 100)
+          : cursor === undefined ? transcript.end : Number(cursor) - 1
+        const first = after !== undefined ? after + 1 : Math.max(1, last - 99)
         return {
           ...tail(first, last),
           hasOlder: first > 1,
           ...(first > 1 ? { olderCursor: String(first) } : {}),
-          ...(cursor === undefined ? {} : { newerCursor: `newer-${last}` }),
+          ...(cursor === undefined || last === transcript.end ? {} : { newerCursor: `newer-${last}` }),
         }
       }
       mockHistory.mockImplementation(async (_id, cursor) => read(cursor))
@@ -613,7 +615,7 @@ describe('useRunHistory', () => {
       FakeEventSource.instances = []
       vi.stubGlobal('EventSource', FakeEventSource)
       const server = growingTranscript(end)
-      const { wrapper } = harness()
+      const { client, wrapper } = harness()
       const hook = renderHook(() => useRunHistory('run-1'), { wrapper })
       await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
       await act(() => hook.result.current.loadOlder())
@@ -625,7 +627,7 @@ describe('useRunHistory', () => {
           for (let seq = end + 1; seq <= end + 200; seq += 1) FakeEventSource.instances[0]!.emit('run-event', note(seq))
         })
       }
-      return { ...hook, ...server, compact }
+      return { ...hook, ...server, client, compact }
     }
 
     afterEach(() => { vi.unstubAllGlobals() })
@@ -659,6 +661,26 @@ describe('useRunHistory', () => {
       await waitFor(() => expect(mockContext.mock.calls.length).toBeGreaterThan(contextReads))
       await act(async () => { older.resolve(read('801')); await loading })
       await waitFor(() => expect(seqs(result.current)).toEqual(range(701, 1_250)))
+    })
+
+    it('shows the newest page when a page before it cannot be read', async () => {
+      const { result, compact, read } = await openWithOlderPage(1_000)
+      mockHistory.mockImplementation(async (_id, cursor) => {
+        if (cursor !== undefined) throw new Error('timeout')
+        return read(cursor)
+      })
+      compact(1_250)
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(1_151, 1_250)))
+      expect(result.current.hasOlder).toBe(true)
+    })
+
+    it('stays at the newest page when every query is invalidated', async () => {
+      const { result, client, compact } = await openWithOlderPage(1_000)
+      compact(1_250)
+      await waitFor(() => expect(seqs(result.current)).toEqual(range(801, 1_250)))
+      await act(() => client.invalidateQueries())
+      act(() => FakeEventSource.instances.at(-1)!.emit('run-event', note(1_251)))
+      expect(seqs(result.current)).toEqual(range(801, 1_251))
     })
 
     it('does not take the opening of an old turn for a connection', async () => {

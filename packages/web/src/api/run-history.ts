@@ -271,7 +271,9 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
 
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    enabled: runId !== undefined,
+    // Only the first load. An invalidation (host recovery) would read as many pages as the window
+    // holds, from the oldest on, and can end before the newest one.
+    enabled: (query: { state: { data: unknown } }) => runId !== undefined && query.state.data === undefined,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       if (pageParam !== undefined) {
@@ -318,12 +320,18 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     const current = await getRunHistoryContext(runId!, options)
     const currentHistoryKey = ['run-history', scope, runId] as const
     const fresh = [latest]
+    let connecting = true
     for (;;) {
       await historyFetchSettled(queryClient, currentHistoryKey)
       signal?.throwIfAborted()
-      const cursor = connectingCursor(queryClient.getQueryData<HistoryData>(currentHistoryKey), fresh)
+      const cursor = connecting ? connectingCursor(queryClient.getQueryData<HistoryData>(currentHistoryKey), fresh) : undefined
       if (cursor === undefined) break
-      fresh.unshift(await getRunHistory(runId!, cursor, options))
+      try {
+        fresh.unshift(await getRunHistory(runId!, cursor, options))
+      } catch {
+        // The newest page is good without its older neighbours: it starts the window again.
+        connecting = false
+      }
     }
     // No await from the last check to these writes: the tail and the window change together.
     const currentTailKey = ['run-history-tail', scope, runId] as const
