@@ -159,18 +159,6 @@ describe('PickerPillGroup (#541)', () => {
   })
 
   it.each([true, false])('fits disabled pills against their shared row (all disabled: %s)', (allDisabled) => {
-    const computedStyle = window.getComputedStyle.bind(window)
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
-      const style = computedStyle(element)
-      // A grid item blockifies the disabled tooltip wrapper's inline-flex display.
-      if (element.matches('span') && element.firstElementChild?.matches('button:disabled')) {
-        style.display = 'flex'
-      }
-      return style
-    })
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.matches('span') ? available / 3 : available
-    })
     full['model-pill'] = 350
     render(
       <PickerPillGroup>
@@ -279,6 +267,69 @@ describe('PickerPillGroup (#541)', () => {
     expect(labels()).toEqual(['opencode', LONG, 'medium'])
     view.rerender(<PickerPillGroup>{pillFor('runner-pill', 'Runner', 'opencode')}</PickerPillGroup>)
     expect(labels()).toEqual(['Runner · opencode'])
+  })
+
+  it('never measures a row while React is replacing one of its pills', () => {
+    const lockable = (readOnly: boolean) => (
+      <PickerPillGroup>
+        <div data-testid="row" style={{ display: 'flex' }}>
+          {pillFor('runner-pill', 'Runner', 'opencode')}
+          <PickerPill fieldLabel slot="model-pill" ariaLabel="Model" label="Fable" value="Fable" onPick={() => {}}
+            options={[{ value: 'Fable', label: 'Fable' }]} disabled readOnly={readOnly} />
+        </div>
+      </PickerPillGroup>
+    )
+    const view = render(lockable(false))
+    const pills: number[] = []
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      pills.push(screen.getByTestId('row').childElementCount)
+      return { width: 0, top: 0 } as DOMRect
+    })
+    view.rerender(lockable(true))
+    expect(document.querySelector('span[data-slot="model-pill"]')).not.toBeNull()
+    expect(pills).not.toHaveLength(0)
+    expect(pills.filter((count) => count !== 2)).toEqual([])
+  })
+})
+
+describe('PickerPill while its options load', () => {
+  const pill = (disabled: boolean, onOpenChange?: (open: boolean) => void) => (
+    <PickerPill slot="model-pill" ariaLabel="Model" label="Fable" value="fable" onPick={() => {}} disabled={disabled}
+      options={[{ value: 'fable', label: 'Fable' }]} {...(onOpenChange ? { onOpenChange } : {})} />
+  )
+  const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Model' })
+
+  it('keeps its DOM node, so the page keeps its scroll position, when it becomes enabled', () => {
+    const view = render(pill(true))
+    const before = view.container.firstElementChild
+    expect(button().disabled).toBe(true)
+    view.rerender(pill(false))
+    expect(button().disabled).toBe(false)
+    expect(view.container.firstElementChild).toBe(before)
+    expect(button()).toBe(before)
+  })
+
+  it('opens from the keyboard after it becomes enabled, and keeps focus through later renders', async () => {
+    const view = render(pill(true))
+    view.rerender(pill(false))
+    button().focus()
+    view.rerender(pill(false))
+    expect(document.activeElement).toBe(button())
+    fireEvent.keyDown(button(), { key: 'Enter' })
+    expect(await screen.findByRole('menuitemradio', { name: 'Fable' })).not.toBeNull()
+  })
+
+  it('closes an open menu when it becomes disabled, and does not reopen it when enabled again', async () => {
+    const onOpenChange = vi.fn()
+    const view = render(pill(false, onOpenChange))
+    fireEvent.pointerDown(button())
+    await screen.findByRole('menu')
+    view.rerender(pill(true, onOpenChange))
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(onOpenChange.mock.calls).toEqual([[true], [false]])
+    view.rerender(pill(false, onOpenChange))
+    expect(button().getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 })
 

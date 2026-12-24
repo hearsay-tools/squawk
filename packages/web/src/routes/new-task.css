@@ -79,7 +79,7 @@
   /* With Run on, the pills wrap to a second row and keep their field labels. */
   [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) { display: flex; flex-wrap: wrap; align-items: center; }
   [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > * { flex: 0 0 auto; width: auto; max-width: 100%; }
-  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > :is([data-slot='model-pill'], [data-slot='picker-pill-disabled-wrapper']:has([data-slot='model-pill'])) { flex: 1 0 auto; }
+  [data-route='new'] .new-task-agent-options:has([data-slot='run-on-pill']) > [data-slot='model-pill'] { flex: 1 0 auto; }
 }
 [data-route='new'] .new-task-agent-options [data-slot$='pill'] { border-color: var(--border); border-radius: 9px; min-height: 36px; }
 [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: 36px; min-height: 36px; padding-block: 0; padding-inline: 12px; }
@@ -144,4 +144,6 @@
 
 @media (width < 48rem), (any-pointer: coarse) {
   .new-task-submission [data-slot='mode-seg'], [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { height: auto; }
+  /* A read-only Model pill is not a button, so the touch floor does not reach it. */
+  [data-route='new'] .new-task-agent-options [data-slot='model-pill'] { min-height: var(--spacing-tap); }
 }

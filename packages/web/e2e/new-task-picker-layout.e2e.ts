@@ -61,8 +61,8 @@ const RUNNER_NAME = 'OpenCode'
 type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number }
 type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; sidebarWidth: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[]; stacked: boolean }
 
-/** Wait until providers and accounts have settled so every picker pill is enabled and unwrapped
- *  from `<span data-slot="picker-pill-disabled-wrapper">` (hearsay-tools/squawk#4960). */
+/** Wait until providers and accounts have settled so every picker pill is enabled
+ *  (hearsay-tools/squawk#4960). */
 function waitForAgentOptionsReady(): void {
   browser.waitForFunction(`(() => {
     const group = document.querySelector('[data-slot="agent-options"]');
@@ -271,8 +271,7 @@ it('lets Model occupy the freed desktop track when Runner is unavailable', () =>
     container.dataset.slot = 'composer-agent-options';
     container.style.width = '734px';
     const group = document.querySelector('[data-slot="agent-options"]').cloneNode(true);
-    const runner = group.querySelector('[data-slot="runner-pill"]');
-    (runner.closest('[data-slot="picker-pill-disabled-wrapper"]') ?? runner).remove();
+    group.querySelector('[data-slot="runner-pill"]').remove();
     container.append(group); wrapper.append(container); document.body.append(wrapper);
     const bounds = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
     const result = {
