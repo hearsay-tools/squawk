@@ -19,7 +19,7 @@ function fixture(
     result, open: true, sendMessage: () => true, sendAgentMessage: () => false,
     ...(respondPermission ? { respondPermission } : {}),
     ...(respondQuestion ? { respondQuestion } : {}),
-    discardQueuedMessages() {}, holdsHumanInput() { return false; }, end: vi.fn(), interrupt: vi.fn(),
+    discardQueuedMessages() {}, holdsHumanInput() { return false; }, end: vi.fn(), endWhenQuiet: vi.fn(), interrupt: vi.fn(),
   };
   const runner: Pick<AgentRunner, 'startSession'> = {
     startSession(_spec, onEvent, opts) { emit = onEvent!; options = opts!; return live; },
@@ -99,6 +99,22 @@ describe('managed open-turn watchdog', () => {
     await vi.advanceTimersByTimeAsync(LIMIT);
     expect(f.live.interrupt).toHaveBeenCalledOnce();
   });
+  // hearsay-tools/squawk#5656: a runner can hold a closing session up without announcing a turn.
+  it.each([
+    ['no later frame', () => {}],
+    ['a frame that announces no turn', f => f.options.onActivity!()],
+    ['a late turn that ended', f => { f.options.onUiEvent!({ type: 'turn.started', turnId: 'late' }); f.emit({ type: 'turn-end' }); }],
+  ] satisfies [string, (f: ReturnType<typeof fixture>) => void][])('bounds a session that closes when quiet: %s', async (_case, late) => {
+    const f = fixture();
+    f.emit({ type: 'turn-end' });
+    f.session.endWhenQuiet!();
+    late(f);
+    await vi.advanceTimersByTimeAsync(LIMIT - 1);
+    expect(f.live.interrupt).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.live.interrupt).toHaveBeenCalledOnce();
+  });
+
   it('pauses native human questions and rearms on an accepted answer in the same turn', async () => {
     const f = fixture();
     f.options.onUiEvent!({ type: 'ask.requested', requestId: 'q', questions: [{ header: 'Test', question: 'Choose?', options: [{ label: 'A' }, { label: 'B' }] }] });
@@ -188,5 +204,13 @@ describe('managed permission lifecycle (hearsay-tools/cezarion#1049)', () => {
     expect(reply).toHaveBeenLastCalledWith('two', 'allow');
     await vi.advanceTimersByTimeAsync(LIMIT);
     expect(f.live.interrupt).toHaveBeenCalledOnce();
+  });
+  it('keeps a late card free of the limit while the session closes', async () => {
+    const f = fixture();
+    f.options.onUiEvent!(permission('late'));
+    f.emit({ type: 'turn-end' });
+    f.session.endWhenQuiet!();
+    await vi.advanceTimersByTimeAsync(LIMIT * 2);
+    expect(f.live.interrupt).not.toHaveBeenCalled();
   });
 });
