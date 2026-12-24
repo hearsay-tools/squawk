@@ -121,5 +121,7 @@ describe('GitHub login environment', () => {
     expect(keys).toContain('credential.helper')
     expect(keys).toContain('credential.https://github.com.username')
     expect(keys).toContain('url.https://github.com/.insteadOf')
+    const values = Object.keys(environment.env).filter(key => key.startsWith('GIT_CONFIG_VALUE_')).map(key => environment.env[key]);
+    expect(values).toContain('ssh://git@github.com:22/');
   })
 })
