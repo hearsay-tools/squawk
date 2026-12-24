@@ -45,14 +45,14 @@ function openDrawer(route: string) {
 }
 
 describe('mobile sidebar tasks (#811)', () => {
-  it('omits the obsolete header All link and Archive all button, and folds pinned Finished rows in the drawer', () => {
+  it('omits the obsolete header All link and Archive all button, and folds Finished rows in the drawer', () => {
     const drawer = openDrawer('/finished')
     const quickList = within(drawer.querySelector('[data-slot="quick-list"]') as HTMLElement)
     expect(quickList.queryByRole('link', { name: 'All' })).toBeNull()
     expect(quickList.queryByRole('button', { name: 'Archive all' })).toBeNull()
     expect(drawer.querySelector('[data-run-id="finished"]')).not.toBeNull()
-    expect(drawer.querySelector('[data-run-id="unpinned-finished"]')).toBeNull()
-    const toggle = quickList.getByRole('button', { name: /Finished 1/ })
+    expect(drawer.querySelector('[data-run-id="unpinned-finished"]')).not.toBeNull()
+    const toggle = quickList.getByRole('button', { name: /Finished 2/ })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
