@@ -1,7 +1,7 @@
 # Webhooks as an external plugin in its own repository
-Status: draft
+Status: done
 
-Spec for epic hearsay-tools/squawk#5737, written under hearsay-tools/squawk#5738. The decisions are in the draft [ADR 0088](../../docs/adr/0088-unbundle-webhooks.md), which amends section 5 of [ADR 0087](../../docs/adr/0087-installable-plugins.md). Builds on the [installable plugins spec](2026-12-21-installable-plugins.md), the [component places spec](2026-12-17-component-places.md) and [ADR 0085](../../docs/adr/0085-component-places.md).
+Spec for epic hearsay-tools/squawk#5737, written under hearsay-tools/squawk#5738. The decisions are in [ADR 0088](../../docs/adr/0088-unbundle-webhooks.md), which amends section 5 of [ADR 0087](../../docs/adr/0087-installable-plugins.md). Builds on the [installable plugins spec](2026-12-21-installable-plugins.md), the [component places spec](2026-12-17-component-places.md) and [ADR 0085](../../docs/adr/0085-component-places.md).
 
 ## Goal
 
@@ -376,6 +376,21 @@ W6 changes this text, when Webhooks really leaves. Until then the text is true.
 | Implementation and coverage links | ADR 0050 | Moved to the plugin repository. The delivery rules of ADR 0050 stay |
 | "Only bundled Webhooks owns `notify`" | `docs/plugins.md` | Dropped in W2: the reservation goes |
 | The Webhooks example link and the bundled `webhooks` mention | `docs/plugins.md` | Moved: the links point to the plugin repository |
+
+## W8 record
+
+All slices are merged: W1 hearsay-tools/squawk#5760, W2 hearsay-tools/squawk#5755, W3 hearsay-tools/squawk#5777, W4 hearsay-tools/squawk#5785, W6 hearsay-tools/squawk#5793, W7 hearsay-tools/squawk#5796. W5 is [hearsay-tools/squawk-plugin-webhooks](https://github.com/hearsay-tools/squawk-plugin-webhooks), with 1.0.1 on npm.
+
+The upgrade proof is on hearsay-tools/squawk#5751, with the commands and pictures. It ran on 2026-12-24 with published packages only: 0.19.0, then 0.19.0-pr5796.11936, then the plugin. The full run used the plugin 1.0.0. The install, delivery and saved-data steps ran again with 1.0.1.
+
+| Step | Result |
+| --- | --- |
+| Upgrade, no plugin | The notice shows in the cockpit, at the start of `hsq serve` and on `hsq webhook`. A status change of a subscribed task sends nothing |
+| Plugin installed, Squawk restarted | The notice goes. The subscribed tasks keep the option, and a stopped task stays stopped. The next change goes out with the saved token, for the list and for the old single key |
+| Saved data | The saved webhooks and the transcripts of the finished and the stopped task are byte-equal to 0.19.0. The plugin draws their old lines. Core adds two lines to a task that waits on a question, because it turns the question into a card |
+| Browser | The settings field, the dialog, the new-task option and the badge work at 1280×800 and 360×640, light and dark |
+
+The proof found one defect. With the plugin 1.0.0 a question gave two deliveries, `task.status` and then `task.question`, where 0.19.0 gives only `task.question`. The bundled Webhooks did the same since hearsay-tools/squawk#5246, before this epic, because Squawk saves the wait of a card before the card. The plugin 1.0.1 sends one `task.question` (hearsay-tools/squawk-plugin-webhooks#4).
 
 ## Risks
 
