@@ -349,7 +349,7 @@ Your plugin supplies:
 | File | Content |
 | --- | --- |
 | `package.json` | `engines.squawk`; for `compat`, the scripts `build` and `test:built` |
-| `tsconfig.build.json` | The server files, without `src/screen/` |
+| `tsconfig.build.json` | The server files in `include` or `files`, without `src/screen/`. Without a list, TypeScript also reads `test/`, and `dist/` with `allowJs` |
 | `src/index.ts` | The setup function |
 | `src/screen/index.tsx` | Optional: a page for `registerCockpitScreen` |
 | `src/screen/components.tsx` | Optional: the components of `componentAssets()` |
