@@ -28,6 +28,7 @@ function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'di
     ['http.https://github.com/.extraheader', ''],
     ['url.https://github.com/.insteadOf', 'git@github.com:'],
     ['url.https://github.com/.insteadOf', 'ssh://git@github.com/'],
+    ['url.https://github.com/.insteadOf', 'ssh://git@github.com:22/'],
     ['commit.gpgsign', 'false'],
   ];
   const env: Record<string, string | undefined> = {

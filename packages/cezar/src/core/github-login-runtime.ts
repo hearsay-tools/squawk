@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
@@ -62,15 +62,17 @@ function withEnvironment(base: Record<string, string>, environment: ForgeLoginEn
   return out;
 }
 
-function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }, gitDir: string): ForgeLoginEnvironment {
+function withAuthorEnvironment(environment: ForgeLoginEnvironment, identity: { login: string; id: number }, repoRoot: string): ForgeLoginEnvironment {
   const env = { ...environment.env };
-  const configDir = join(gitDir, '.ai', 'squawk', 'github-login');
+  const commonDir = gitSync(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const configDir = join(repoRoot, '.ai', 'squawk', 'github-login');
   mkdirSync(configDir, { recursive: true, mode: 0o700 });
-  const authorConfig = join(configDir, 'author.gitconfig');
+  const fileName = `${identity.id}-${identity.login.replace(/[^A-Za-z0-9_.-]/g, '_')}.gitconfig`;
+  const authorConfig = join(configDir, fileName);
   writeFileSync(authorConfig, `[user]\n\tname = ${identity.login}\n\temail = ${identity.id}+${identity.login}@users.noreply.github.com\n`, { mode: 0o600 });
   const count = Number(env.GIT_CONFIG_COUNT ?? 0);
   env.GIT_CONFIG_COUNT = String(count + 1);
-  env[`GIT_CONFIG_KEY_${count}`] = `includeIf.gitdir:${gitDir}/.path`;
+  env[`GIT_CONFIG_KEY_${count}`] = `includeIf.gitdir:${resolve(commonDir)}/.path`;
   env[`GIT_CONFIG_VALUE_${count}`] = authorConfig;
   for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) delete env[key];
   return { ...environment, env };

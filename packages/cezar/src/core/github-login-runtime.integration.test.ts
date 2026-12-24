@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   actions: [] as Array<'success' | 'network' | 'rate-limit' | 'server-error' | 'mismatch'>,
 }));
 
-vi.mock('../git-command.ts', () => ({ gitSync: (args: string[]) => args.includes('--push') ? state.remote : state.remote }));
+vi.mock('../git-command.ts', () => ({ gitSync: (args: string[], options?: { cwd?: string }) => args[0] === 'rev-parse' ? join(options?.cwd ?? '/repo', '.git') : state.remote }));
 vi.mock('./github-logins.ts', () => ({
   githubAgentsLogin: () => state.login,
   githubLoginPath: (login: typeof state.login) => login.configDir,
@@ -47,9 +47,9 @@ describe('resolveGithubAgentsEnv', () => {
     const second = await resolveGithubAgentsEnv(repoRoot, home, { PATH: '/bin' });
     expect(state.calls).toEqual(['host']);
     expect(first.identity).toEqual({ login: 'alice', id: 7 });
-    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: `includeIf.gitdir:${repoRoot}/.path` });
+    expect(first.env).toMatchObject({ PATH: '/bin', ROUTE: 'host', GIT_CONFIG_KEY_0: `includeIf.gitdir:${repoRoot}/.git/.path` });
     expect(second.login?.account.login).toBe('alice');
-    expect(first.loginEnvironment?.GIT_CONFIG_VALUE_0).toBe(join(repoRoot, '.ai', 'squawk', 'github-login', 'author.gitconfig'));
+    expect(first.loginEnvironment?.GIT_CONFIG_VALUE_0).toBe(join(repoRoot, '.ai', 'squawk', 'github-login', '7-alice.gitconfig'));
   });
 
   it.each([
