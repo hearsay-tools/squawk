@@ -67,7 +67,6 @@
     "packages/web/src/routes/settings/appearance.test.tsx": 1,
     "packages/web/src/routes/settings/browser-sign-in.test.tsx": 5,
     "packages/web/src/routes/settings/control-locations.test.tsx": 1,
-    "packages/web/src/routes/settings/notifications-section.test.tsx": 1,
     "packages/web/src/routes/settings/plugin-settings.test.tsx": 2,
     "packages/web/src/routes/settings/project-general.test.tsx": 1,
     "packages/web/src/routes/settings/project-location.test.tsx": 1,

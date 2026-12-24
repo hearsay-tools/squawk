@@ -1,11 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { putWorkspaceUiState } from '@/api/client'
 import { putMainWorkspaceUiState } from '@/api/client-hosts'
 import { mainQueryKeys, useMainWorkspaceUiState } from '@/api/hosts'
 import { useWorkspaceUiState, workspaceQueryKeys } from '@/api/queries'
-import { toast } from '@/components/ui/toaster'
 import { isHostPrefixed } from '@/lib/host-context'
 import {
   applyAppearance,
@@ -17,6 +15,7 @@ import {
   type Density,
   type Width,
 } from '@/lib/appearance'
+import { useUiStateSave } from '@/lib/use-ui-state-save'
 
 type AppearanceContextValue = {
   accent: Accent
@@ -35,9 +34,10 @@ const AppearanceContext = React.createContext<AppearanceContextValue | null>(nul
  *  Boot order, mirroring the theme's no-flash contract:
  *   1. the pre-paint script in index.html stamps density/width deviations from the localStorage
  *      mirror before the bundle loads; the sole accent needs no DOM attribute;
- *   2. this provider seeds from the same mirror, so mounting never repaints;
- *   3. when `GET /api/workspace/ui-state` answers, the server value is authoritative — it is
- *      applied and mirrored, so the next cold load pre-paints the truth.
+ *   2. this provider draws the same mirror until the first read answers, so mounting never
+ *      repaints;
+ *   3. from then on it draws the server value, with the changes being saved on top. What it
+ *      draws is mirrored, so the next cold load pre-paints it.
  *
  *  The store is the GLOBAL one (`~/.cezar/ui-state.json`) since the multi-project split
  *  (step 3.5, spec §"Settings split"): appearance describes the person at the keyboard,
@@ -45,13 +45,11 @@ const AppearanceContext = React.createContext<AppearanceContextValue | null>(nul
  *  in the first place. Migration 001 copied the pre-existing per-repo value up, so upgrading
  *  keeps whatever the boot project had; the per-repo key is left alone and simply ignored.
  *
- *  Writes go through `PUT /api/workspace/ui-state` with the FULL `appearance` object every
- *  time: the server merges ui-state shallowly (top-level keys), so a partial `{ accent }`
- *  would drop the stored density. On a failed write the server truth is re-fetched and
- *  re-applied — the control must not claim a persistence the file never got.
+ *  A write sends the FULL `appearance` object, built from the server's object and never from the
+ *  mirror: the server merges ui-state shallowly (top-level keys), so a field the mirror does not
+ *  know would be lost.
  */
 export function AppearanceProvider({ children }: { children: React.ReactNode }) {
-  const queryClient = useQueryClient()
   // Appearance has one owner — the main server (spec § Architecture 4, hearsay-tools/squawk#4540).
   // At the local root we share `workspaceQueryKeys.uiState` (zero extra requests); under a remote
   // host prefix we read and write through the main server's API, never the remote host's.
@@ -60,55 +58,30 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
   const mainUiState = useMainWorkspaceUiState(hostPrefixed)
   const uiState = hostPrefixed ? mainUiState : localUiState
   const uiStateKey = hostPrefixed ? mainQueryKeys.uiState : workspaceQueryKeys.uiState
-  const [appearance, setAppearanceState] = React.useState<Appearance>(readStoredAppearance)
+  const [mirrored] = React.useState<Appearance>(readStoredAppearance)
+  const { pending, save } = useUiStateSave<Partial<Appearance>>({
+    uiState,
+    queryKey: uiStateKey,
+    put: hostPrefixed ? putMainWorkspaceUiState : putWorkspaceUiState,
+    toBody: (stored, change) => ({ appearance: { ...normalizeAppearance(stored.appearance), ...change } }),
+  })
 
-  // The server's word wins over the mirror — including "no appearance key" meaning defaults,
-  // so wiping ui-state.json honestly resets every browser that visits.
-  const serverAppearance = uiState.data
-  React.useEffect(() => {
-    if (serverAppearance === undefined) return
-    const next = normalizeAppearance(serverAppearance.appearance)
-    setAppearanceState(next)
-    writeStoredAppearance(next)
-  }, [serverAppearance])
+  const stored = uiState.data
+  const appearance = React.useMemo<Appearance>(
+    () => Object.assign({}, stored === undefined ? mirrored : normalizeAppearance(stored.appearance), ...pending),
+    [stored, mirrored, pending],
+  )
 
   // Layout effect, not effect: the attributes must land before the browser paints the tree.
   React.useLayoutEffect(() => {
     applyAppearance(document.documentElement, appearance)
   }, [appearance])
 
-  const save = React.useCallback(
-    (next: Appearance) => {
-      setAppearanceState(next)
-      writeStoredAppearance(next)
-      const write = hostPrefixed ? putMainWorkspaceUiState : putWorkspaceUiState
-      return write({ appearance: next })
-        .then((merged) => {
-          queryClient.setQueryData(uiStateKey, merged)
-          return true
-        })
-        .catch((error: unknown) => {
-          toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
-          // Fall back to the server's truth rather than keep painting an unsaved choice.
-          void queryClient.invalidateQueries({ queryKey: uiStateKey })
-          return false
-        })
-    },
-    [hostPrefixed, queryClient, uiStateKey],
-  )
+  React.useEffect(() => writeStoredAppearance(appearance), [appearance])
 
-  const setAccent = React.useCallback(
-    (accent: Accent) => save({ ...appearance, accent }),
-    [save, appearance],
-  )
-  const setDensity = React.useCallback(
-    (density: Density) => save({ ...appearance, density }),
-    [save, appearance],
-  )
-  const setWidth = React.useCallback(
-    (width: Width) => save({ ...appearance, width }),
-    [save, appearance],
-  )
+  const setAccent = React.useCallback((accent: Accent) => save({ accent }), [save])
+  const setDensity = React.useCallback((density: Density) => save({ density }), [save])
+  const setWidth = React.useCallback((width: Width) => save({ width }), [save])
 
   const value = React.useMemo<AppearanceContextValue>(
     () => ({

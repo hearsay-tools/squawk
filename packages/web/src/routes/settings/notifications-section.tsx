@@ -1,10 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
 import { putWorkspaceUiState } from '@/api/client'
 import { useWorkspaceUiState, workspaceQueryKeys } from '@/api/queries'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { toast } from '@/components/ui/toaster'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
 import {
@@ -12,6 +11,11 @@ import {
   notificationSupport,
   type NotificationSupport,
 } from '@/lib/notifications'
+import { useUiStateSave } from '@/lib/use-ui-state-save'
+
+const TITLE = 'Notify when an agent needs you'
+const HINT =
+  'A browser notification when a task starts waiting, asks for review, or fails — only while this tab is in the background. Off by default.'
 
 /**
  * Settings → Notifications (R6 Step 1.7, spec §"Cross-cutting").
@@ -23,44 +27,30 @@ import {
  *
  * One real knob: the browser-notification toggle, OFF by default. Two contracts it keeps:
  *
- *  - the preference persists via the same PUT-then-reconcile pattern as Appearance (1.3):
- *    flip locally for immediacy, PUT the full object, and on a failed write fall back to the
- *    server's truth rather than keep showing a choice the file never got. No localStorage
- *    mirror — nothing here affects first paint.
+ *  - the switch shows the stored value, or the change being saved. Until the first read answers
+ *    there is no switch, because an off switch would claim a value nobody has read.
  *  - `Notification.requestPermission()` runs on ENABLE only, and only when the browser hasn't
  *    answered yet. A denial still persists the preference (it follows the user; permission is
  *    per-browser) — the section then says plainly that this browser is blocking delivery.
  */
 export function NotificationsField() {
-  const queryClient = useQueryClient()
   const uiState = useWorkspaceUiState()
-
-  const [enabled, setEnabled] = React.useState(false)
   const [permission, setPermission] = React.useState<NotificationSupport>(notificationSupport)
   const cue = useSavedCue()
-
-  // The server's word wins — including "no notifications key" meaning the off default, so
-  // wiping ui-state.json honestly resets every browser that visits.
-  const serverState = uiState.data
-  React.useEffect(() => {
-    if (serverState === undefined) return
-    setEnabled(normalizeNotifications(serverState.notifications).enabled)
-  }, [serverState])
+  const { pending, save: saveEnabled } = useUiStateSave<boolean>({
+    uiState,
+    queryKey: workspaceQueryKeys.uiState,
+    put: putWorkspaceUiState,
+    toBody: (stored, enabled) => ({ notifications: { ...stored.notifications, enabled } }),
+  })
 
   const save = React.useCallback(
     (next: boolean) => {
-      setEnabled(next)
-      putWorkspaceUiState({ notifications: { enabled: next } })
-        .then((merged) => {
-          queryClient.setQueryData(workspaceQueryKeys.uiState, merged)
-          cue.flash()
-        })
-        .catch((error: unknown) => {
-          toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
-          void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.uiState })
-        })
+      void saveEnabled(next).then((written) => {
+        if (written) cue.flash()
+      })
     },
-    [queryClient, cue.flash],
+    [saveEnabled, cue.flash],
   )
 
   const onToggle = React.useCallback(
@@ -86,14 +76,38 @@ export function NotificationsField() {
     [save],
   )
 
+  if (uiState.data === undefined) {
+    return (
+      <SettingsField slot="notifications-section" title={TITLE} hint={HINT}>
+        {uiState.isError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger/5 px-3 py-2.5"
+          >
+            <div>
+              <p className="text-[13px] font-medium text-foreground">Notification settings did not load</p>
+              <p className="text-xs text-muted-foreground">{uiState.error.message}</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => void uiState.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <p role="status" className="text-[13px] text-muted-foreground">Loading notification settings…</p>
+        )}
+      </SettingsField>
+    )
+  }
+
+  const enabled = pending.at(-1) ?? normalizeNotifications(uiState.data.notifications).enabled
   const unsupported = permission === 'unsupported'
 
   return (
     <SettingsField
       slot="notifications-section"
-      title="Notify when an agent needs you"
+      title={TITLE}
       controlId="notifications-enabled"
-      hint="A browser notification when a task starts waiting, asks for review, or fails — only while this tab is in the background. Off by default."
+      hint={HINT}
       saved={cue.saved}
       toggle={
         <Switch
