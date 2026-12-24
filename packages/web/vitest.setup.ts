@@ -56,6 +56,16 @@ afterEach(() => resetApiTransport())
 // Pure-Node web tests have no `document` and never call Testing Library, so skip importing
 // `@testing-library/react` (and React/DOM helpers) when running under `node` (hearsay-tools/squawk#5788).
 if (typeof document !== 'undefined') {
-  const { configure } = await import('@testing-library/react')
+  const { cleanup, configure } = await import('@testing-library/react')
   configure({ asyncUtilTimeout: 3_000 })
+
+  // Radix's FocusScope dispatches its unmount event from a zero-delay timer. Unmount what the file
+  // left behind and let that timer run while jsdom's globals are still installed. Equal-delay timers
+  // run in order, so one more zero-delay turn drains the queue. The real `setTimeout` is captured
+  // here because a file may end with fake timers installed.
+  const scheduleReal = globalThis.setTimeout
+  afterAll(async () => {
+    cleanup()
+    await new Promise<void>((resolve) => { scheduleReal(resolve, 0) })
+  })
 }
