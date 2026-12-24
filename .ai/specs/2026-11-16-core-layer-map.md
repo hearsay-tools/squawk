@@ -41,7 +41,7 @@ including type imports. There are no exceptions ([ADR 0079](../../docs/adr/0079-
 | `runner` | `runners/` (each runner's folder, since hearsay-tools/squawk#3960; [ADR 0067](../../docs/adr/0067-register-each-runner-as-one-definition.md)) |
 | `shell` | `server/` except `server/runner-install-routes.ts`, CLI entry and dispatch, `home/entry.ts`, `home-migration.ts` and plugin entry points such as `plugin/index.ts` |
 | `tooling` | `lint/` |
-| `feature:<name>` | Bundled folders under `features/`, including the PR watcher, GitHub, webhooks, workers, conversations, Preview and Activity. The [roadmap inventory](2026-11-18-plugin-core-roadmap.md#feature-layers-outside-features) lists every feature path outside those folders. |
+| `feature:<name>` | Bundled folders under `features/`, including the PR watcher, GitHub, workers, conversations, Preview and Activity. The [roadmap inventory](2026-11-18-plugin-core-roadmap.md#feature-layers-outside-features) lists every feature path outside those folders. |
 
 Agent accounts are core (owner decision, 2026-11-24). They were `feature:accounts` from
 2026-11-18 (hearsay-tools/squawk#3865) until that decision. The account contract already lives
