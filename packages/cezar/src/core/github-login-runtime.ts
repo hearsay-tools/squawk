@@ -26,7 +26,12 @@ function rawRemoteUrls(repoRoot: string): string[] {
 export function githubRemoteUsesSelfAuth(remote: string): boolean {
   try {
     const url = new URL(remote);
-    return Boolean(url.username || url.password) || (url.protocol === 'ssh:' && url.hostname.toLowerCase() !== 'github.com');
+    const host = url.hostname.toLowerCase();
+    // `git@github.com` is the standard SSH transport identity, not a saved
+    // credential. Other SSH users, passwords, and all credential-bearing HTTPS
+    // URLs must be rejected before the Agents login can rewrite the remote.
+    if (url.protocol === 'ssh:') return host !== 'github.com' || Boolean(url.password) || (Boolean(url.username) && url.username !== 'git');
+    return Boolean(url.username || url.password);
   } catch {
     // SCP-style remotes (`git@github-work:owner/repo`) do not parse as URLs.
     const match = /^(?:[^@/:]+@)?([^:/]+):/.exec(remote);
