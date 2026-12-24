@@ -52,9 +52,6 @@ function loginEnvironment(configDir: string, gitDir: string, route: 'host' | 'di
     env[`GIT_CONFIG_KEY_${index}`] = key;
     env[`GIT_CONFIG_VALUE_${index}`] = value;
   }
-  // Keep the checkout-specific author available to git without writing into the repository.
-  env.GIT_CONFIG_SYSTEM = '/dev/null';
-  env.GIT_CONFIG_GLOBAL = '/dev/null';
   return { env };
 }
 
