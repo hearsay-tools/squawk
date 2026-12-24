@@ -144,8 +144,7 @@ afterAll(async () => {
   else process.env.AGENT_BROWSER_DEFAULT_TIMEOUT = priorWaitBudget
   browser?.close()
   await stopFixtureServer(server)
-  // Retry transient directory-writer races after shutdown; persistent failures still throw.
-  if (dataRoot) rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
 })
 
 /** The phone header in two rows while Preview streams under it (hearsay-tools/squawk#4581). On a

@@ -3,6 +3,7 @@ import type { Home } from '../../home/home.ts';
 import { z } from '@hearsay-tools/squawk/plugin';
 import type { Cdp, CdpConnection } from './cdp.ts';
 import { ChromiumError, launchChromium, resolveChromium, stopChromium } from './chromium.ts';
+import { SHUTDOWN_STOP } from './dev-server.ts';
 
 /** A task's Chromium as the preview host launches it (hearsay-tools/cezarion#781): resolve, launch, attach to its page. Split out of `host.ts`. */
 
@@ -32,11 +33,12 @@ export async function waitForExit(browser: BrowserHandle): Promise<void> {
   clearTimeout(timer);
 }
 
-/** resolve → launch → a flat session on the page target. */
-export async function launchBrowser(profileDir: string, env: NodeJS.ProcessEnv, home: Home): Promise<BrowserHandle> {
+/** resolve → launch → a flat session on the page target. Once `shutdown` aborts, the browser ends
+ *  within `SHUTDOWN_STOP`, whether it is launching, running or already closing with the longer grace. */
+export async function launchBrowser(profileDir: string, env: NodeJS.ProcessEnv, home: Home, shutdown?: AbortSignal): Promise<BrowserHandle> {
   const bin = resolveChromium(undefined, env, undefined, undefined, home);
   if (!bin) throw new ChromiumMissingError('No Chromium found');
-  const { proc, browser: connection } = await launchChromium(bin, profileDir, env);
+  const { proc, browser: connection } = await launchChromium(bin, profileDir, env, { shutdown });
   let tail = '';
   proc.stderr?.on('data', (chunk: Buffer) => {
     tail = (tail + chunk.toString('utf8')).slice(-STDERR_TAIL_CHARS);
@@ -45,9 +47,17 @@ export async function launchBrowser(profileDir: string, env: NodeJS.ProcessEnv, 
     const state = proc.exitCode === null && proc.signalCode === null ? 'running' : `exit=${proc.exitCode}, signal=${proc.signalCode}`;
     return `Chromium ${state}; stderr tail: ${tail || '(empty)'}`;
   });
+  const end = (graceMs: number) => {
+    connection.close();
+    void stopChromium(proc, graceMs);
+  };
+  const onShutdown = () => end(SHUTDOWN_STOP.graceMs);
+  if (shutdown?.aborted) onShutdown();
+  shutdown?.addEventListener('abort', onShutdown, { once: true });
   // Helpers still write the profile for a moment after the main process exits: end them first.
   const exited = new Promise<BrowserExit>(resolve =>
     proc.once('exit', (code, signal) => {
+      shutdown?.removeEventListener('abort', onShutdown);
       const exit = { ...(signal ? { signal } : code !== null ? { exitCode: code } : {}), stderrTail: tail };
       void stopChromium(proc).then(() => resolve(exit), () => resolve(exit));
     }),
@@ -62,8 +72,7 @@ export async function launchBrowser(profileDir: string, env: NodeJS.ProcessEnv, 
     // A Chromium that ignores the termination signal is killed after the grace, so no closed
     // browser outlives its run (idle close, run deletion, a stale or failed launch).
     const close = () => {
-      connection.close();
-      void stopChromium(proc, BROWSER_KILL_GRACE_MS);
+      if (!shutdown?.aborted) end(BROWSER_KILL_GRACE_MS);
     };
     return { cdp, connection, pageTargetId: page.targetId, exited, close };
   } catch (error) {

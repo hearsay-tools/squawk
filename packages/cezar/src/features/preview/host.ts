@@ -12,7 +12,7 @@ import { recordAgentBrowser } from './agent-marker.ts';
 import { ChromiumMissingError, launchBrowser, readOsRelease, waitForExit, type BrowserExit, type BrowserHandle } from './browser-launch.ts';
 import { AgentCdpLink, type AgentClient } from './cdp-proxy.ts';
 import { ChromiumError, downloadChromium, installCommand } from './chromium.ts';
-import { DevServer, probePort, type DevServerState } from './dev-server.ts';
+import { DevServer, probePort, type DevServerState, type DevServerStopReason } from './dev-server.ts';
 import { previewStopResult, type PreviewHostLike } from './registration.ts';
 import { PreviewSession, type Viewer } from './session.ts';
 import { openPageSession } from './host-pages.ts';
@@ -43,6 +43,8 @@ export class PreviewHost implements PreviewHostLike {
   private readonly removals = new RemovalFences();
   /** Set by `close`: nothing new starts once the host is closing. */
   private closed = false;
+  /** Aborted by `close`: ends every browser this host launched, whatever state it is in. */
+  private readonly shutdown = new AbortController();
   /** Stores whose project closed or was disposed: their contexts are never admitted again. */
   private readonly deadStores = new WeakSet<object>();
   /** Which open is newest per run, and which viewers left: a waiting open checks both. */
@@ -60,7 +62,7 @@ export class PreviewHost implements PreviewHostLike {
     this.deps = {
       probe: deps.probe ?? probePort,
       createServer: deps.createServer ?? (opts => new DevServer(opts)),
-      launchBrowser: deps.launchBrowser ?? (profileDir => launchBrowser(profileDir, env, deps.home)),
+      launchBrowser: deps.launchBrowser ?? ((profileDir, shutdown) => launchBrowser(profileDir, env, deps.home, shutdown)),
       download: deps.download ?? (opts => downloadChromium({ ...opts, cacheDir: deps.home.cache })),
       osRelease: deps.osRelease ?? readOsRelease,
       env,
@@ -289,9 +291,13 @@ export class PreviewHost implements PreviewHostLike {
     return this.restartAfterStop(runId, entry, port, dev, approval, signal);
   }
 
-  private stopServer(dev: DevServerLike, reason: 'user' | 'idle' | 'release'): Promise<boolean> {
+  private stopServer(dev: DevServerLike, reason: DevServerStopReason): Promise<boolean> {
     const pending = this.stopping.get(dev);
-    if (pending) return pending;
+    if (pending) {
+      // A stop under way keeps its longer grace unless the server hears of the shutdown.
+      if (reason === 'shutdown') void dev.stop(reason);
+      return pending;
+    }
     const stop = dev.stop(reason).finally(() => { this.stopping.delete(dev); });
     this.stopping.set(dev, stop);
     return stop;
@@ -547,6 +553,7 @@ export class PreviewHost implements PreviewHostLike {
   async close(): Promise<void> {
     this.closed = true;
     this.downloads.cancel();
+    this.shutdown.abort();
     await Promise.all([...this.entries.values()].map(entry => this.releaseEntry(entry, 'shutdown')));
   }
 
@@ -820,7 +827,7 @@ export class PreviewHost implements PreviewHostLike {
     }
     let browser: BrowserHandle;
     try {
-      browser = await this.deps.launchBrowser(join(this.runDir(entry.ctx), 'profile'));
+      browser = await this.deps.launchBrowser(join(this.runDir(entry.ctx), 'profile'), this.shutdown.signal);
     } catch (error) {
       if (!this.launchEnded(entry, generation)) this.launchFailed(entry, error);
       return undefined;
@@ -950,12 +957,15 @@ export class PreviewHost implements PreviewHostLike {
 
   /**
    * Fence the entry before any await, then stop what it owns. Every later end joins this teardown:
-   * no stop is signalled twice and the viewer hears once, with the strongest reason that joined.
+   * the viewer hears once, with the strongest reason that joined, and no stop is signalled twice,
+   * except by a shutdown, which cannot wait out the grace of a stop under way.
    * One failed stop never skips the others. The port stays owned until its stop completes.
    */
   private releaseEntry(entry: RunEntry, reason: TeardownReason): Promise<Teardown> {
     const existing = entry.teardown;
+    const stopServers = () => [...entry.servers.values()].filter(owned).map(server => this.stopServer(server, reason === 'shutdown' ? 'shutdown' : 'release'));
     if (existing) {
+      if (reason === 'shutdown') stopServers();
       if (TEARDOWN_RANK[reason] > TEARDOWN_RANK[existing.reason]) existing.reason = reason;
       return existing.done.then(() => existing);
     }
@@ -966,7 +976,7 @@ export class PreviewHost implements PreviewHostLike {
     const launching = entry.launching;
     // closeBrowser closes the agents' sockets; their `disconnected` is recorded before the run goes.
     this.closeBrowser(entry);
-    const stops = [...entry.servers.values()].filter(owned).map(server => this.stopServer(server, 'release'));
+    const stops = stopServers();
     // The entry stays until every browser it ever closed (idle, failed or late launches included)
     // and any launch in flight exited, so a later deletion, shutdown or explicit reopen joins it and
     // never reuses the profile early. Exits are read after the launch settled: it may add one.
