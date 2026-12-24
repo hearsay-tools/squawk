@@ -191,7 +191,8 @@ author's URL, HTML or Markdown.
 | **Local** | Installed from a folder or `.tgz`, a manual folder in `<config>/plugins/`, or a git host other than GitHub | No review in the cockpit |
 
 Only the npm name, the GitHub API and the recorded source decide. `author`, `publisher`, `repository` and the description
-never do. An installed entry gets its tier from its recorded source, without a network call.
+never do. An installed entry gets its tier
+from its recorded source, without a network call. This tier repeats the name rule and is not a new proof: the proof ran in the review.
 
 ### Cache
 
@@ -227,11 +228,14 @@ Body of `POST /plugins/operations`, a strict union on `action`:
 
 | `action` | Fields | Child command |
 | --- | --- | --- |
-| `review-install` | `source`, `name?` | `inspect <source> --json` |
+| `review-install` | `source`, `name?` | `inspect <source> [--name <id>] --json` |
 | `review-update` | `id` | `inspect --update <id> --json` |
-| `install` | `source`, `name?`, `expectDigest` | `install <source> --yes --expect-digest <d> --json` |
+| `install` | `source`, `name?`, `expectDigest` | `install <source> [--name <id>] --yes --expect-digest <d> --json` |
 | `update` | `id`, `expectDigest` | `update <id> --yes --expect-digest <d> --json` |
 | `remove` | `id` | `remove <id> --json` |
+
+The server sends `--name` when the body has `name`. A review and its install use the same `name`, so an id that the user
+chose after `id-taken` reaches both commands.
 
 The entries of the marketplace answer carry `installSource`, `installCommand`, `tier`, `format` (`npm`, `prebuilt`, `source-only`, `unchecked`), `compatible`
 and the version. Without `settingsAdmin` the two gated routes give 409 and name `hsq remote-settings enable`.
@@ -266,14 +270,19 @@ the page polls is gone, the page says that the cockpit restarted and shows the l
 
 ### Installed state
 
-The server compares its own load report with `plugins.json`, by release folder. It reads no plugin file and
-computes no digest.
+`GET /plugins/installed` lists three sources. The server reads no plugin file and computes no digest.
+
+**Bundled and manual plugins** have no entry in `plugins.json`, so the server never compares them with it. A loaded one is
+`active`. A skipped one is `skipped`, with the fixed text for the reason. The cockpit cannot change them. A manual folder
+that someone adds or deletes while the server runs shows after a restart.
+
+**Installed plugins** (`source: installed` in the load report, or an entry in `plugins.json`) are compared by release folder:
 
 | Load report | `plugins.json` | State | Text |
 | --- | --- | --- | --- |
 | Loaded | Same release | `active` | — |
 | Absent | Present | `pending-install` | Loads in this cockpit after a restart |
-| Loaded or skipped | Other release | `pending-update` | This cockpit still runs the old version |
+| Loaded or skipped | Other release | `pending-update` | This cockpit uses the new version after a restart |
 | Loaded | Absent | `pending-remove` | This cockpit still runs it until a restart |
 | Skipped | Same release | `skipped` | The fixed text for the reason |
 | Skipped | Absent | Not listed | — |
