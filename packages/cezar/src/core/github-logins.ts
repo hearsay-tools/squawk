@@ -93,7 +93,10 @@ export function githubLoginToken(configDir: string, host = 'github.com'): { user
   const entry = Object.entries(parsed).find(([key, value]) => key.toLowerCase() === host.toLowerCase() && isRecord(value))?.[1];
   if (!isRecord(entry)) throw new GithubLoginStoreError(`GitHub login has no credentials for ${host}: ${configDir}`);
   const user = typeof entry.user === 'string' ? entry.user.trim() : '';
-  const token = typeof entry.oauth_token === 'string' ? entry.oauth_token.trim() : '';
+  const users = isRecord(entry.users) ? entry.users : undefined;
+  const activeUser = user && users && isRecord(users[user]) ? users[user] : undefined;
+  const tokenValue = activeUser && typeof activeUser.oauth_token === 'string' ? activeUser.oauth_token : entry.oauth_token;
+  const token = typeof tokenValue === 'string' ? tokenValue.trim() : '';
   if (!user || !token) throw new GithubLoginStoreError(`GitHub login has no token for ${host}: ${configDir}`);
   const id = typeof entry.user_id === 'number' && Number.isInteger(entry.user_id) ? entry.user_id : undefined;
   return { user, id, fingerprint: createHash('sha256').update(token).digest('hex').slice(0, 16) };

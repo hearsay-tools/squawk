@@ -11,7 +11,7 @@ export class GithubAgentsLoginError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
 }
 
-function rawRemoteUrls(repoRoot: string): string[] {
+export function githubRemoteUrls(repoRoot: string): string[] {
   const urls = new Set<string>();
   for (const args of [['remote', 'get-url', '--all', 'origin'], ['remote', 'get-url', '--push', '--all', 'origin']]) {
     try {
@@ -82,7 +82,7 @@ export async function resolveGithubAgentsEnv(
 ): Promise<{ env: Record<string, string>; login?: GithubLogin; identity?: { login: string; id: number }; loginEnvironment?: Record<string, string | undefined> }> {
   const login = githubAgentsLogin(home, repoRoot);
   if (!login) return { env: baseEnv };
-  const remotes = rawRemoteUrls(repoRoot);
+  const remotes = githubRemoteUrls(repoRoot);
   const selfAuthRemote = remotes.find(githubRemoteUsesSelfAuth);
   if (selfAuthRemote) throw new GithubAgentsLoginError(`GitHub Agents login cannot be used with a self-authenticating remote: ${redactGithubRemote(selfAuthRemote)}`);
   const remote = remotes[0];

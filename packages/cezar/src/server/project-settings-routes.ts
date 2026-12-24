@@ -34,8 +34,8 @@ import { loadWorkflows } from '../workflows/load.ts';
 import { normalizeWorkflowDoc, skillStackOf, skillsToSteps, stepsIssue, workflowFileSchema } from '../workflows/types.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { forgeForRemote } from '../core/forge-registry.ts';
-import { gitSync } from '../git-command.ts';
 import { githubAgentsLogin, loadGithubLogins, mergeWriteGithubLogins } from '../core/github-logins.ts';
+import { githubRemoteUrls, githubRemoteUsesSelfAuth, redactGithubRemote } from '../core/github-login-runtime.ts';
 import { reportWorktreeCommands } from '../worktree-setup.ts';
 import { writeMergedConfig } from './config-merge.ts';
 import { subscribeRunFeed } from './run-event-feed.ts';
@@ -405,7 +405,10 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
         return c.json({ login: null });
       }
       try {
-        const remote = (() => { try { return gitSync(['remote', 'get-url', 'origin'], { cwd: root, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } })();
+        const remotes = githubRemoteUrls(root);
+        const selfAuthRemote = remotes.find(githubRemoteUsesSelfAuth);
+        if (selfAuthRemote) return c.json({ error: `GitHub Agents login cannot be used with a self-authenticating remote: ${redactGithubRemote(selfAuthRemote)}` }, 400);
+        const remote = remotes[0] ?? '';
         const matched = forgeForRemote(remote);
         if (!matched?.forge.login) return c.json({ error: 'This project has no forge login support.' }, 400);
         const configDir = expandTilde(input.configDir);
