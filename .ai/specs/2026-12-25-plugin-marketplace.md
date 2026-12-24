@@ -1,5 +1,5 @@
 # Plugin marketplace and cockpit installation
-Status: draft
+Status: active
 
 Spec and plan for epic hearsay-tools/squawk#5836, written under hearsay-tools/squawk#5837 and recorded in
 [ADR 0092](../../docs/adr/0092-install-plugins-from-the-cockpit.md). Builds on
@@ -71,7 +71,7 @@ Owner decisions of 2026-12-24 (epic hearsay-tools/squawk#5836):
 | 2 | Loopback HTTP has the trust of the OS user, as for agent config and worktree setup. The CLI keeps its `HSQ_TASK_ID` refusal, and [ADR 0046](../../docs/adr/0046-guard-local-http-and-websocket-authority.md) Host and Origin checks stay |
 | 3 | The cockpit installs npm packages and prebuilt GitHub repositories |
 
-Decisions of this spec, for the owner's approval:
+Decisions of this spec, approved by the owner on 2026-12-25:
 
 | # | Decision | Reason |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ Decisions of this spec, for the owner's approval:
 | 8 | No new `package.json` fields. The page shows the package name as the title | A free display name lets a package look official. No screen needs a category. An author who cannot publish to npm commits the built files to the default branch |
 | 9 | One operation at a time for each server, polled by the page | The installer has one lock already. A phone that disconnects finds the result again |
 | 10 | The server does not ask for an `acknowledged` field. The third-party checkbox is in the page | The server cannot check a person. A request with the right digest already proves that a review ran |
+| 11 | An existing `hsq remote-settings enable` also allows plugin changes after the upgrade | The grant already allows commands that the host runs. The page, the command and the changelog say it |
 
 ## Design
 
@@ -357,7 +358,7 @@ Six slices in three phases. Slices of one phase share no file. Each leaves main 
 | 1 | **S1. `inspect` and `--expect-digest`** | `plugin/{installer,cli,inspection}.ts` and tests, `built-in-cli-commands.ts`, `docs/plugins.md` | hearsay-tools/squawk#5842 merged |
 | 1 | **S2. Discovery and the browse route** | `plugin-marketplace/discovery/`, `server/plugin-marketplace-routes.ts`, the mount in `server/server.ts`, `lint/layers.json` and its test, `features/hosts/gateway.ts`, contract and API client for the marketplace, the two structural tests | — |
 | 2 | **S3. Marketplace tab, browse only** | `packages/web/src/routes/settings/plugins/`, `registry.tsx`, `packages/web/src/api/plugin-marketplace.ts`, `workspace-tools.tsx`, `skipped-plugins-banner.tsx`, a browse e2e test | S2 |
-| 2 | **S4. Management routes** (design-first) | `plugin-marketplace/manage/`, `server/plugin-marketplace-routes.ts`, `server/server.ts`, contract and API client for management, the rules in `docs/plugins.md` and `docs/remote-access.md`, the text of `remote-settings-cli.ts` | S1, S2 |
+| 2 | **S4. Management routes** (design-first) | `plugin-marketplace/manage/`, `server/plugin-marketplace-routes.ts`, `server/server.ts`, contract and API client for management, the rules in `docs/plugins.md` and `docs/remote-access.md`, the text of `remote-settings-cli.ts`, `CHANGELOG.md` | S1, S2 |
 | 3 | **S5. Installed tab, review and changes** | `packages/web/src/routes/settings/plugins/`, `packages/web/src/api/plugin-management.ts`, install e2e test | S3, S4 |
 | 3 | **S6. Author guide and close-out** | `docs/plugins.md`, `plugins/reports/package.json` (keyword), ADR 0092 to Accepted, this spec to done | S5 |
 
