@@ -56,12 +56,15 @@ export class SessionDescendants {
       }
     }
   }
-  signal(signal: NodeJS.Signals): void {
+  /** Returns the pids that it signalled. */
+  signal(signal: NodeJS.Signals): number[] {
+    const signalled: number[] = [];
     // Descendants before parents, so a dying harness cannot orphan a command first.
     for (const [pid, token] of [...this.members].reverse()) {
       if (pid <= 1 || this.token(pid) !== token || !pidExists(pid)) { this.members.delete(pid); continue; }
-      try { process.kill(pid, signal); } catch { /* It exited after the identity check. */ }
+      try { process.kill(pid, signal); signalled.push(pid); } catch { /* It exited after the identity check. */ }
     }
+    return signalled;
   }
   terminate(graceMs: number): void {
     if (this.terminating) return;

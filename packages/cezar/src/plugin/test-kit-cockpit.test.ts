@@ -1,9 +1,10 @@
 // real-clock: starts the real `hsq serve` as a child process.
 import { spawn } from 'node:child_process';
-import { readdirSync, readFileSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pidExists } from '../core/process-stat.ts';
 import { cleanPluginProjects, pluginProject, tempFolder } from './plugin-project.testkit.ts';
 import { startPluginTestCockpit } from './test-kit-cockpit.ts';
 
@@ -19,6 +20,33 @@ const WITNESS = {
   'package.json': JSON.stringify({ name: '@fixture/witness', version: '1.0.0', type: 'module', main: './index.js', engines: { squawk: '*' } }),
   'index.js': "export default api => { api.registerHttpRoute({ id: 'env', method: 'GET', path: '/api/v1/env', handle: () => Response.json(process.env) }); };\n",
 };
+
+// bound: longer than each test needs, so a process that nothing ends still runs when the test looks.
+const WRITE_LATE = 'sleep 30; mkdir -p "$HOME/late"';
+
+/**
+ * An `opencode` on PATH that writes to its home late, as itself and as a child that `--version` leaves
+ * behind. `hsq serve` waits for `--version` before it listens. Returns the file with the pids.
+ */
+function lateCli(): string {
+  const bin = tempFolder('bin');
+  const file = join(bin, 'pids');
+  writeFileSync(join(bin, 'opencode'), `#!/bin/sh
+if [ "$1" = --version ]; then (${WRITE_LATE}) >/dev/null 2>&1 & echo $! >> ${file}; echo 1.18.4
+else echo $$ >> ${file}; ${WRITE_LATE}; fi
+`, { mode: 0o755 });
+  vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH}`);
+  return file;
+}
+
+/** Plugin code that starts a child in its own process group and writes its pid to `file`. */
+const detachedChild = (file: string) => `import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(file)}, String(spawn('sh', ['-c', ${JSON.stringify(WRITE_LATE)}], { detached: true, stdio: 'ignore' }).pid));
+`;
+
+const pids = (file: string) => readFileSync(file, 'utf8').trim().split('\n').map(Number);
+const alive = (file: string) => pids(file).filter(pidExists);
 
 const cockpitFolders = (temp: string) => readdirSync(temp).filter(name => name.startsWith('hsq-plugin-cockpit-'));
 
@@ -68,7 +96,34 @@ describe('startPluginTestCockpit', () => {
     expect(cockpitFolders(temp)).toEqual([]);
   }, 90_000);
 
-  it('ends when the test process is killed, so no cockpit stays', async () => {
+  it('ends the CLI checks and a detached child that still run, so nothing writes to the removed home', async () => {
+    const temp = tempFolder('cockpit-temp');
+    vi.stubEnv('TMPDIR', temp);
+    const checks = lateCli();
+    const child = join(temp, 'child');
+    const cockpit = await startPluginTestCockpit({ plugin: pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}export default () => {};\n` }) });
+    cockpits.push(cockpit);
+    expect([alive(checks).length > 0, alive(child).length]).toEqual([true, 1]);
+    await cockpits.pop()!.close();
+    expect({ checks: alive(checks), child: alive(child) }).toEqual({ checks: [], child: [] });
+    expect(cockpitFolders(temp)).toEqual([]);
+    await cockpit.close();
+  }, 90_000);
+
+  it('ends the same processes when the start fails', async () => {
+    const temp = tempFolder('cockpit-temp');
+    vi.stubEnv('TMPDIR', temp);
+    const checks = lateCli();
+    const child = join(temp, 'child');
+    const plugin = pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}throw new Error('no setup');\n` });
+    await expect(startPluginTestCockpit({ plugin })).rejects.toThrow(/did not load the plugin:[\s\S]*no setup/);
+    expect([pids(checks).length > 0, pids(child).length]).toEqual([true, 1]);
+    expect({ checks: alive(checks), child: alive(child) }).toEqual({ checks: [], child: [] });
+    expect(cockpitFolders(temp)).toEqual([]);
+  }, 90_000);
+
+  it('ends when the test process is killed, so no cockpit and no CLI check stays', async () => {
+    const checks = lateCli();
     const module = pathToFileURL(join(import.meta.dirname, 'test-kit-cockpit.ts')).href;
     const script = `const { startPluginTestCockpit } = await import(${JSON.stringify(module)}); const { origin } = await startPluginTestCockpit(); console.log(origin);`;
     const test = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
@@ -81,5 +136,6 @@ describe('startPluginTestCockpit', () => {
     expect((await fetch(origin)).status).toBeLessThan(600);
     test.kill('SIGKILL');
     await vi.waitFor(() => expect(fetch(origin)).rejects.toThrow(), { timeout: 20_000, interval: 100 });
+    await vi.waitFor(() => { expect(alive(checks)).toEqual([]); }, { timeout: 20_000, interval: 100 });
   }, 90_000);
 });
