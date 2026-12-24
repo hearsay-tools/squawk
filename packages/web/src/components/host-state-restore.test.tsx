@@ -30,6 +30,7 @@ import { LinkedFilePreview } from '@/routes/task-git/linked-file-preview'
 import { AskCard } from '@/routes/task-thread/ask-card'
 import { PermissionCard } from '@/routes/task-thread/permission-card'
 import { THREAD_PERMISSION_STATUSES } from '@/routes/task-thread/thread-state'
+import { deliverQueries } from '@/test/deliver-queries'
 import { seedRunners } from '@/test/runners.testkit'
 import {
   jsonResponse, makeAppearanceUiState, makeHealthResponse, makeHostProjectsEntry, makeHostSummary,
@@ -121,13 +122,13 @@ describe('State restore table (spec § State restore cases)', () => {
     failHosts = false
     const verifiedClient = createQueryClient()
     render(<QueryClientProvider client={verifiedClient}><ThemeProvider><HostBoundary hostId="alpha"><div data-testid="live-child">kept input</div></HostBoundary></ThemeProvider></QueryClientProvider>)
-    expect(await screen.findByTestId('live-child')).toBeTruthy()
+    const liveChild = await screen.findByTestId('live-child')
     failHosts = true
-    await act(async () => { await verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
-    expect(screen.getByTestId('live-child')).toBeTruthy()
+    await deliverQueries(() => verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }))
+    expect(screen.getByTestId('live-child')).toBe(liveChild)
     failHosts = false; hostsList = []; hostsWarning = 'hosts.json could not be parsed; no hosts were loaded.'
-    await act(async () => { await verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }) })
-    expect(screen.getByTestId('live-child')).toBeTruthy()
+    await deliverQueries(() => verifiedClient.refetchQueries({ queryKey: mainQueryKeys.hosts }))
+    expect(screen.getByTestId('live-child')).toBe(liveChild)
   })
 
   it('row 6 & pulse suppression: offline host shows banner, truthful retry feedback, stops StatusDot pulses, and recovers without reload', async () => {
@@ -183,7 +184,7 @@ describe('State restore table (spec § State restore cases)', () => {
     }))
     render(<QueryClientProvider client={createQueryClient()}><HostsProjectsProbe /></QueryClientProvider>)
     await waitFor(() => expect(screen.getByTestId('hosts-count').textContent).toBe('0'))
-    act(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
+    await deliverQueries(() => { focusManager.setFocused(false); focusManager.setFocused(true) })
     expect(localUrls).toEqual(['/api/v1/hosts/projects']); cleanup()
     for (const [startMode, initialText] of [['fail', 'err'], ['warn', '0']] as const) {
       mode = startMode
@@ -294,7 +295,7 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
     await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('ok:idle:connected'))
 
     hostMode = 'paused'
-    await act(async () => { await client.refetchQueries({ queryKey: ['demo-remote'] }) })
+    await deliverQueries(() => client.refetchQueries({ queryKey: ['demo-remote'] }))
     expect(onlineManager.isOnline()).toBe(false); expect(screen.getByTestId('probe').textContent).toMatch(/^ok:/); expect(screen.getByText('cached remote body')).toBeTruthy()
 
     const callsWhileOffline = remoteCalls; const hostsBefore = mainHostsCalls

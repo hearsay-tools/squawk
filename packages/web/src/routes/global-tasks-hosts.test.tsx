@@ -9,6 +9,7 @@ import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-ind
 import { resetToasts } from '@/components/ui/toaster'
 import { resetHostContextForTests } from '@/lib/host-context'
 import * as hostSearchLib from '@/lib/host-search'
+import { deliverQueries } from '@/test/deliver-queries'
 import {
   makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject, mountAllTasks,
 } from './global-tasks-hosts.testkit'
@@ -165,7 +166,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(screen.queryByRole('button', { name: /^Host$/i })).toBeNull()
     expect(requests.some((r) => r.url.startsWith('/api/v1/hosts/runs-index'))).toBe(false)
     onRender.mockClear()
-    await act(async () => { await client.refetchQueries({ queryKey: RUNS_INDEX_QUERY_KEY, exact: true }) })
+    await deliverQueries(() => client.refetchQueries({ queryKey: RUNS_INDEX_QUERY_KEY, exact: true }))
     expect(onRender).not.toHaveBeenCalled()
   })
 

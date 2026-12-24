@@ -1,12 +1,13 @@
 // real-clock: fixed card timestamps, no assertions about age.
-import { notifyManager, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
+import { deliverQueries } from '@/test/deliver-queries'
 import { jsonResponse } from '@/test/fetch-routes'
 import { CardDecision, CardQuickAction } from './card-decision'
 
@@ -58,12 +59,10 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
   render(<MemoryRouter><QueryClientProvider client={client}>
     {mode === 'quick' ? <CardQuickAction {...props} readUpdatedAt={readUpdatedAt} onReview={onReview} /> : <CardDecision {...props} />}
   </QueryClientProvider></MemoryRouter>)
-  const refresh = (next: SupervisorCard, descriptor: CardUiDescriptor) => act(async () => {
+  const refresh = (next: SupervisorCard, descriptor: CardUiDescriptor) => deliverQueries(() => {
     run.cards = [next]
     run.cardUis = { [next.id]: descriptor }
-    await client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
-    // The query tells its components one notification turn after it settles.
-    await new Promise<void>((resolve) => notifyManager.schedule(resolve))
+    return client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
   })
   return { ...props, onReview, writes, refresh, client, reads: () => reads }
 }
@@ -223,9 +222,11 @@ it.each([
 ])('a %s that changes while its closed row is shown gets the notice', async (_kind, card, label, next) => {
   const ui = { fields: [], submitLabel: label }
   const row = mount({ ...card }, ui, 'quick')
-  await screen.findByRole('button', { name: new RegExp(label) })
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: new RegExp(label) })
   await row.refresh({ ...card, phase: phase.submitting }, ui)
+  expect(button.disabled).toBe(true)
   await row.refresh({ ...card }, ui)
+  expect(button.disabled).toBe(false)
   expect(screen.getByRole('status').textContent).toBe('')
   await row.refresh(changedCard(card), ui)
   expect(screen.getByRole('status').textContent).toContain('This card changed')
