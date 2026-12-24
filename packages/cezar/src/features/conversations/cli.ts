@@ -1,3 +1,5 @@
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { TASK_ADDRESS_HELP } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import { z } from '@hearsay-tools/squawk/plugin';
@@ -38,11 +40,16 @@ import {
 import { boundedJson } from '../../core/session-http.ts';
 import { CONVERSATIONS_ROUTE_PREFIX } from './routes.ts';
 
+const MAX_CONVERSATION_MESSAGE_CHARS = 100_000;
+// A valid UTF-8 encoding of up to 100,000 UTF-16 code units never exceeds 400,000 bytes.
+const MAX_MESSAGE_TEXT_BYTES = MAX_CONVERSATION_MESSAGE_CHARS * 4;
+const MESSAGE_READ_CHUNK_BYTES = 16_384;
+
 const MESSAGE_HELP: Record<string, string> = {
-  request: '<task-id> "<text>" --id <UUID> [--timeout-seconds <1-7200>]',
-  progress: '<task-id> "<text>" --id <UUID>',
-  'follow-up': '<task-id> "<text>" --id <UUID> --request-id <UUID>',
-  reply: '<task-id> "<text>" --id <UUID> --request-id <UUID>',
+  request: '<task-id> ("<text>" | --text-file <path|->) --id <UUID> [--timeout-seconds <1-7200>]',
+  progress: '<task-id> ("<text>" | --text-file <path|->) --id <UUID>',
+  'follow-up': '<task-id> ("<text>" | --text-file <path|->) --id <UUID> --request-id <UUID>',
+  reply: '<task-id> ("<text>" | --text-file <path|->) --id <UUID> --request-id <UUID>',
   conversation: '<task-id> [--before <cursor>]',
   inbox: '',
   'cancel-request': '<UUID>',
@@ -74,7 +81,7 @@ const CLI_FLAG: Record<string, string> = {
   waitId: 'wait-id', recipientRunId: 'recipient-run-id', text: 'text',
 };
 
-const messageOptions = { id: stringFlag, 'request-id': stringFlag, 'timeout-seconds': stringFlag };
+const messageOptions = { id: stringFlag, 'request-id': stringFlag, 'timeout-seconds': stringFlag, 'text-file': stringFlag };
 const waitOptions = { request: repeatedFlag, peer: repeatedFlag, 'timeout-seconds': stringFlag, mode: stringFlag };
 
 const COMMAND_OPTIONS: Record<string, NonNullable<Parameters<typeof parseArgs>[0]>['options']> = {
@@ -102,13 +109,136 @@ const RESPONSE_SCHEMAS: Record<string, z.ZodType> = {
   tasks: discoveredTasksSchema,
 };
 
-function buildPayload(operation: string, values: SessionCliValues, positionals: string[]): { path: string; body: unknown; messageId?: string } {
-  if (operation === 'request' || operation === 'progress' || operation === 'follow-up' || operation === 'reply') {
+async function readBoundedMessageFile(filePath: string, operation: string): Promise<Buffer> {
+  let file;
+  try {
+    file = await open(filePath, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') throw new SessionCliError(`${operation} --text-file not found: ${filePath}`);
+    if (code === 'EISDIR') throw new SessionCliError(`${operation} --text-file is not a regular file: ${filePath}`);
+    throw new SessionCliError(`${operation} --text-file cannot be read: ${filePath}`);
+  }
+  try {
+    const info = await file.stat();
+    if (!info.isFile()) throw new SessionCliError(`${operation} --text-file is not a regular file: ${filePath}`);
+    if (info.size > MAX_MESSAGE_TEXT_BYTES) {
+      throw new SessionCliError(`${operation} --text-file exceeds maximum message size (${MAX_CONVERSATION_MESSAGE_CHARS} characters)`);
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const remaining = MAX_MESSAGE_TEXT_BYTES + 1 - total;
+      const buf = Buffer.allocUnsafe(Math.min(MESSAGE_READ_CHUNK_BYTES, remaining));
+      const { bytesRead } = await file.read(buf, 0, buf.length, total);
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > MAX_MESSAGE_TEXT_BYTES) {
+        throw new SessionCliError(`${operation} --text-file exceeds maximum message size (${MAX_CONVERSATION_MESSAGE_CHARS} characters)`);
+      }
+      chunks.push(buf.subarray(0, bytesRead));
+    }
+    return Buffer.concat(chunks, total);
+  } catch (error) {
+    if (error instanceof SessionCliError) throw error;
+    throw new SessionCliError(`${operation} --text-file cannot be read: ${filePath}`);
+  } finally {
+    await file.close();
+  }
+}
+
+function readBoundedStdin(stream: NodeJS.ReadableStream, operation: string): Promise<Buffer> {
+  if ('readableEnded' in stream && stream.readableEnded) return Promise.resolve(Buffer.alloc(0));
+  if ('destroyed' in stream && stream.destroyed) return Promise.reject(new SessionCliError(`${operation} --text-file stdin closed before end`));
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    const cleanup = () => {
+      stream.removeListener('data', onData);
+      stream.removeListener('end', onEnd);
+      stream.removeListener('error', onError);
+      stream.removeListener('close', onClose);
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if ('pause' in stream && typeof stream.pause === 'function') stream.pause();
+      reject(error);
+    };
+    const onData = (chunk: Buffer | string) => {
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+      total += buf.length;
+      if (total > MAX_MESSAGE_TEXT_BYTES) {
+        fail(new SessionCliError(`${operation} --text-file exceeds maximum message size (${MAX_CONVERSATION_MESSAGE_CHARS} characters)`));
+        return;
+      }
+      chunks.push(buf);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks, total));
+    };
+    const onError = (error: Error) => {
+      fail(new SessionCliError(`${operation} --text-file cannot read stdin: ${error.message}`));
+    };
+    const onClose = () => {
+      if (!settled) fail(new SessionCliError(`${operation} --text-file stdin closed before end`));
+    };
+    stream.on('data', onData);
+    stream.on('end', onEnd);
+    stream.on('error', onError);
+    stream.on('close', onClose);
+  });
+}
+
+async function resolveMessageText(
+  operation: string,
+  values: SessionCliValues,
+  positionals: string[],
+  stdin: NodeJS.ReadableStream,
+): Promise<string> {
+  const textFile = values['text-file'];
+  if (textFile === undefined) {
     expectPositionals(operation, positionals, 2);
+    return positionals[1]!;
+  }
+  if (positionals.length === 0) throw new SessionCliError(`${operation} is missing a positional`);
+  if (positionals.length === 2) throw new SessionCliError(`${operation} cannot combine positional text with --text-file`);
+  if (positionals.length > 2) throw new SessionCliError(`${operation} has extra argument`);
+  const source = String(textFile);
+  if (source.length === 0) throw new SessionCliError(`${operation} --text-file requires a file path or - for stdin`);
+  const bytes = source === '-' ? await readBoundedStdin(stdin, operation) : await readBoundedMessageFile(source, operation);
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new SessionCliError(`${operation} --text-file must be valid UTF-8`);
+  }
+  if (text.length > MAX_CONVERSATION_MESSAGE_CHARS) {
+    throw new SessionCliError(`${operation} --text-file exceeds maximum message size (${MAX_CONVERSATION_MESSAGE_CHARS} characters)`);
+  }
+  if (text.trim().length === 0) {
+    throw new SessionCliError(`${operation} --text-file must not be empty`);
+  }
+  return text;
+}
+
+async function buildPayload(
+  operation: string,
+  values: SessionCliValues,
+  positionals: string[],
+  stdin: NodeJS.ReadableStream,
+): Promise<{ path: string; body: unknown; messageId?: string }> {
+  if (operation === 'request' || operation === 'progress' || operation === 'follow-up' || operation === 'reply') {
+    const text = await resolveMessageText(operation, values, positionals, stdin);
     const body = conversationSendRequestSchema.parse({
       id: values.id,
       recipientRunId: positionals[0],
-      text: positionals[1],
+      text,
       kind: operation,
       requestId: values['request-id'],
       timeoutSeconds: parseCliInteger(operation, 'timeout-seconds', values['timeout-seconds']),
@@ -216,7 +346,11 @@ function checkMessagePreconditions(operation: string | undefined, flags: string[
   return undefined;
 }
 
-export async function runMessageCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+export async function runMessageCommand(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  io?: { stdin?: NodeJS.ReadableStream },
+): Promise<number> {
   const operation = argv[0];
   if (argv.length === 1 && (operation === '--help' || operation === '-h')) {
     console.log(messageHelp());
@@ -235,7 +369,7 @@ export async function runMessageCommand(argv: string[], env: NodeJS.ProcessEnv):
       if (op === 'wait' && !flags.some(arg => /^--(?:request|peer)(?:=|$)/.test(arg))) {
         return cliUsageFailure('Use hsq message wait --request <UUID>, or hsq message wait --peer <task-id>.');
       }
-      const payload = buildPayload(op, values, positionals);
+      const payload = await buildPayload(op, values, positionals, io?.stdin ?? process.stdin);
       const session = resolveSessionOriginAndToken(env);
       const baseUrl = `${session.origin}${CONVERSATIONS_ROUTE_PREFIX}`;
       setToken(session.token);

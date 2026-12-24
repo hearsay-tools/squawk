@@ -9,8 +9,12 @@ import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runSubcommand } from '../../subcommands.ts';
+import { runMessageCommand } from './cli.ts';
 import { runWorkerCommand } from '../workers/cli.ts';
 import '../../core/created-runners.testkit.ts';
 import { fixture } from './service.testkit.ts';
@@ -156,6 +160,99 @@ describe('task message command family', () => {
     expect(instructions).toContain('message tasks');
     expect(instructions).toContain('worker resume');
     expect(instructions).toContain('--model');
+  });
+  it.each(['request', 'progress', 'follow-up', 'reply'])('documents --text-file in %s help', async verb => {
+    expect(await message([verb, '--help'], {})).toBe(0);
+    expect(output.mock.calls.at(-1)?.[0]).toContain('--text-file');
+  });
+  it('delivers --text-file verbatim across all four send verbs, preserving backticks, quotes and newlines', async () => {
+    const target = peer();
+    setRunStatus(f.store, target.id, RUN_STATUS.running);
+    const targetToken = controller.credentials.issue('project', target.id, randomUUID());
+    const verbatim = '\uFEFFRun `git status` with "double" and \'single\' quotes, $(whoami), and\nmultiline text.\n';
+    const filePath = join(f.root, 'msg.txt');
+    writeFileSync(filePath, verbatim, 'utf8');
+
+    const reqId = randomUUID();
+    expect(await message(['request', target.id, '--text-file', filePath, '--id', reqId])).toBe(0);
+    expect(json().message).toMatchObject({ id: reqId, text: verbatim });
+
+    const progId = randomUUID();
+    expect(await message(['progress', target.id, '--text-file', filePath, '--id', progId])).toBe(0);
+    expect(json().message).toMatchObject({ id: progId, text: verbatim });
+
+    const followId = randomUUID();
+    expect(await message(['follow-up', target.id, '--text-file', filePath, '--id', followId, '--request-id', reqId])).toBe(0);
+    expect(json().message).toMatchObject({ id: followId, text: verbatim, requestId: reqId });
+
+    const replyId = randomUUID();
+    expect(await message(['reply', f.parent.id, '--text-file', filePath, '--id', replyId, '--request-id', reqId],
+      { ...env, HSQ_DELEGATION_TOKEN: targetToken })).toBe(0);
+    expect(json().message).toMatchObject({ id: replyId, text: verbatim, requestId: reqId });
+  });
+  it('reads --text-file - from stdin verbatim across multibyte chunk boundaries and accepts 100000 multibyte chars', async () => {
+    const target = peer();
+    const verbatim = '\uFEFFCode: `echo "hi" \'there\'` — żółć\nline 2';
+    const raw = Buffer.from(verbatim, 'utf8');
+    // Split mid-UTF-8 sequence to prove bytes are decoded after reassembly.
+    const splitAt = raw.indexOf(Buffer.from('ż', 'utf8')) + 1;
+    const id = randomUUID();
+    expect(await runMessageCommand(['progress', target.id, '--text-file', '-', '--id', id], env, {
+      stdin: Readable.from([raw.subarray(0, splitAt), raw.subarray(splitAt)]),
+    })).toBe(0);
+    expect(json().message).toMatchObject({ id, text: verbatim });
+
+    const maxFile = join(f.root, 'max-utf8.txt');
+    writeFileSync(maxFile, 'ę'.repeat(100_000), 'utf8');
+    const maxId = randomUUID();
+    expect(await message(['progress', target.id, '--text-file', maxFile, '--id', maxId])).toBe(0);
+    expect(json().message.text).toHaveLength(100_000);
+  });
+  it('rejects invalid --text-file combinations, missing/non-regular/invalid-UTF-8/empty/oversized inputs before transport', async () => {
+    const target = peer();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const validFile = join(f.root, 'valid.txt');
+    writeFileSync(validFile, 'ok', 'utf8');
+    const dirPath = join(f.root, 'subdir');
+    mkdirSync(dirPath);
+    const badUtf8 = join(f.root, 'bad.bin');
+    writeFileSync(badUtf8, Buffer.from([0xff, 0xfe]));
+    const emptyFile = join(f.root, 'empty.txt');
+    writeFileSync(emptyFile, '   \n\t', 'utf8');
+    const overChars = join(f.root, 'over-chars.txt');
+    writeFileSync(overChars, 'a'.repeat(100_001), 'utf8');
+    const overBytes = join(f.root, 'over-bytes.txt');
+    writeFileSync(overBytes, Buffer.alloc(400_001, 0x61));
+
+    const cases: Array<[string[], RegExp]> = [
+      [['request', target.id, 'positional', '--text-file', validFile, '--id', randomUUID()], /cannot combine positional text with --text-file/],
+      [['request', target.id, 'positional', '--text-file', '-', '--id', randomUUID()], /cannot combine positional text with --text-file/],
+      [['request', '--text-file', validFile, '--id', randomUUID()], /missing a positional/],
+      [['request', target.id, '--text-file', '', '--id', randomUUID()], /requires a file path or -/],
+      [['request', target.id, '--text-file', join(f.root, 'missing.txt'), '--id', randomUUID()], /not found/],
+      [['request', target.id, '--text-file', dirPath, '--id', randomUUID()], /not a regular file/],
+      [['request', target.id, '--text-file', badUtf8, '--id', randomUUID()], /valid UTF-8/],
+      [['request', target.id, '--text-file', emptyFile, '--id', randomUUID()], /must not be empty/],
+      [['request', target.id, '--text-file', overChars, '--id', randomUUID()], /100000 characters/],
+      [['request', target.id, '--text-file', overBytes, '--id', randomUUID()], /100000 characters/],
+    ];
+    for (const [args, pattern] of cases) {
+      expect(await message(args)).toBe(1);
+      expect(json()).toMatchObject({ code: 'invalid_input', error: expect.stringMatching(pattern) });
+    }
+    expect(await runMessageCommand(['progress', target.id, '--text-file', '-', '--id', randomUUID()], env, {
+      stdin: Readable.from([Buffer.alloc(250_000, 0x61), Buffer.alloc(200_000, 0x61)]),
+    })).toBe(1);
+    expect(json()).toMatchObject({ code: 'invalid_input', error: expect.stringMatching(/100000 characters/) });
+    expect(await runMessageCommand(['progress', target.id, '--text-file', '-', '--id', randomUUID()], env, {
+      stdin: Readable.from([Buffer.from([0xff, 0xfe])]),
+    })).toBe(1);
+    expect(json()).toMatchObject({ code: 'invalid_input', error: expect.stringMatching(/valid UTF-8/) });
+    expect(await runMessageCommand(['progress', target.id, '--text-file', '-', '--id', randomUUID()], env, {
+      stdin: Readable.from([]),
+    })).toBe(1);
+    expect(json()).toMatchObject({ code: 'invalid_input', error: expect.stringMatching(/must not be empty/) });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
   it('forwards --model and --effort on worker resume and refuses them on message commands', async () => {
     expect(await runWorkerCommand(['resume', '--help'], {})).toBe(0);

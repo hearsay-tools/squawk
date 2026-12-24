@@ -157,6 +157,10 @@ export class ConversationsService {
     return ledger;
   }
 
+  private peerDiagnosticLedgerId(pair: ConversationPair, root: RunRecord): string | undefined {
+    return pair.relationship === 'peer' && root.id === pair.sender.id && isFamilyRecord(pair.recipient) ? pair.recipient.id : undefined;
+  }
+
   private currentConversation(project: ConversationProject, root: RunRecord): ConversationState {
     if (historyDeleting(root)) return conversationOf(root) ?? { messages: [], outcomes: [] };
     const state = reconcileConversationState(
@@ -257,7 +261,7 @@ export class ConversationsService {
     const existing = ledger.findMessage(root.id, request.id);
     if (existing) return this.retrySend(pair, root, existing, requestHash);
     assertNewPeerSend(pair, request);
-    const { original, settled } = sendRequestContext(ledger, root.id, request, sender, recipient);
+    const { original, settled } = sendRequestContext(ledger, root.id, request, sender, recipient, this.peerDiagnosticLedgerId(pair, root));
     const now = new Date().toISOString();
     const { destroyed, resumable, resume, instruction } = sendAdmission(pair, request);
     if (resume) requireWorkersAllowed(root);
