@@ -227,6 +227,15 @@ describe('Claude permission cards (hearsay-tools/squawk#5656)', () => {
   });
 
   it.each(['end', 'interrupt'] as const)('retires the card on %s() and refuses its late answer', async close => {
+  it.each(['end', 'interrupt'] as const)('shows no card for a request still in the pipe at %s()', async close => {
+    const s = pipeSession();
+    await s.drain();
+    s.send(ask('native-1'));
+    s.session[close]();
+    await s.session.result;
+    expect(s.cards()).toEqual([]);
+  });
+
     const s = pipeSession();
     s.send(ask('native-1'));
     const card = await s.card();

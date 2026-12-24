@@ -101,6 +101,7 @@ export interface ClaudePermissionHost {
 /** Claude's tool permission requests, from the `control_request` frame to the answer on stdin. */
 export class ClaudePermissions {
   private readonly pending = new Map<string, PendingPermission>();
+  private expired = false;
   private readonly host: ClaudePermissionHost;
 
   constructor(host: ClaudePermissionHost) { this.host = host; }
@@ -117,6 +118,7 @@ export class ClaudePermissions {
   }
 
   private request(frame: { request_id?: unknown }): void {
+    if (this.expired) return;
     const parsed = permissionFrame.safeParse(frame);
     if (!parsed.success) {
       // Claude waits for an answer to every request, so one Squawk cannot show gets an error.
@@ -156,8 +158,11 @@ export class ClaudePermissions {
   /** The parent's turn ended, so nothing waits for its own requests. A subagent still waits for its. */
   endTurn(): void { for (const entry of [...this.pending.values()]) if (!entry.child) this.resolve(entry, { reason: 'turn ended' }); }
 
-  /** The session ended: Claude can no longer read an answer. */
-  expire(): void { for (const entry of [...this.pending.values()]) this.resolve(entry, { reason: 'session ended' }); }
+  /** The session ended: Claude can no longer read an answer, also to a request still in the pipe. */
+  expire(): void {
+    this.expired = true;
+    for (const entry of [...this.pending.values()]) this.resolve(entry, { reason: 'session ended' });
+  }
 
   private withdraw(nativeId: unknown): void {
     const entry = this.byNativeId(nativeId);
