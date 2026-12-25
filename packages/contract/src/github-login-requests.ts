@@ -6,11 +6,30 @@ export const githubLoginIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
 export const githubLoginSettingSchema = z.enum(['cockpit', 'agents']);
 export type GithubLoginSetting = z.infer<typeof githubLoginSettingSchema>;
 
-/** `PUT /github/login`: save the login of a folder, or choose the login of one setting. */
+/** What a GitHub App may do in one project. `custom` has a permission list of its own. */
+export const githubAppLevelSchema = z.enum(['read', 'review', 'contribute', 'custom']);
+export type GithubAppLevel = z.infer<typeof githubAppLevelSchema>;
+
+/** GitHub's names of App permissions, such as `pull_requests`, with their access. */
+export const githubAppPermissionsSchema = z.record(z.string().regex(/^[a-z][a-z_]{0,63}$/), z.enum(['read', 'write', 'admin']));
+export type GithubAppPermissions = z.infer<typeof githubAppPermissionsSchema>;
+
+export const githubAppIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+/** The `:appId` of the App routes. */
+export const githubAppParamSchema = z.object({ appId: z.string().regex(/^[1-9]\d{0,14}$/) });
+
+/** `PUT /github/login`: save the login of a folder or of a GitHub App, or choose the login of one setting. */
 export const setGithubLoginSchema = z.union([
   z.object({ configDir: z.string().trim().min(1).max(4096) }).strict(),
-  /** A null `loginId` is the host login. */
-  z.object({ setting: githubLoginSettingSchema, loginId: githubLoginIdSchema.nullable() }).strict(),
+  /** The same App again replaces its key. No answer holds the key. */
+  z.object({ appId: githubAppIdSchema, privateKey: z.string().min(1).max(16_384) }).strict(),
+  /** A null `loginId` is the host login. An App needs a `level`, and `custom` needs `permissions`. */
+  z.object({
+    setting: githubLoginSettingSchema,
+    loginId: githubLoginIdSchema.nullable(),
+    level: githubAppLevelSchema.optional(),
+    permissions: githubAppPermissionsSchema.optional(),
+  }).strict(),
 ]);
 export type SetGithubLoginInput = z.infer<typeof setGithubLoginSchema>;
 
@@ -19,17 +38,37 @@ export const githubLoginSchema = z.object({
   account: z.object({ login: z.string(), id: z.number().int().positive() }),
   /** The login's folder. Omitted on a remote cockpit without `settingsAdmin`. */
   configDir: z.string().optional(),
+  /** Set for a GitHub App. */
+  appId: githubAppIdSchema.optional(),
+  /** The App's private key is not on this host. Adding the App again repairs it. */
+  keyMissing: z.boolean().optional(),
 });
 export type GithubLoginEntry = z.infer<typeof githubLoginSchema>;
 
+/** The login of one setting. A GitHub App also has its level and permissions. */
+export const githubLoginChoiceSchema = githubLoginSchema.extend({
+  level: githubAppLevelSchema.optional(),
+  /** The permissions that the level asks for. */
+  permissions: githubAppPermissionsSchema.optional(),
+  /** The permissions of the level that GitHub no longer gives this App. */
+  missing: githubAppPermissionsSchema.optional(),
+});
+export type GithubLoginChoiceEntry = z.infer<typeof githubLoginChoiceSchema>;
+
 export const githubLoginResponseSchema = z.object({
   /** The project's Cockpit login; null for the host login. */
-  cockpit: githubLoginSchema.nullable(),
+  cockpit: githubLoginChoiceSchema.nullable(),
   /** The project's Agents login; null for the host login. */
-  agents: githubLoginSchema.nullable(),
+  agents: githubLoginChoiceSchema.nullable(),
   logins: z.array(githubLoginSchema),
+  /** Apps whose key is on this host without a login. Omitted when there are none, and without `settingsAdmin`. */
+  unfinishedApps: z.array(z.object({ appId: githubAppIdSchema })).optional(),
 });
 export type GithubLoginResponse = z.infer<typeof githubLoginResponseSchema>;
+
+/** `GET /github/login/apps/:appId/permissions`: what the App may do in this project's repository. */
+export const githubAppPermissionsResponseSchema = z.object({ permissions: githubAppPermissionsSchema });
+export type GithubAppPermissionsResponse = z.infer<typeof githubAppPermissionsResponseSchema>;
 
 /** The shell command that puts a login in a folder. Without `--insecure-storage` gh writes the token to the keyring that every folder shares. */
 export function githubLoginCommand(folder: string): string {

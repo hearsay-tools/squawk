@@ -22,8 +22,12 @@ export interface Home {
   readonly workspaceConfig: string;
   readonly workspaceUiState: string;
   readonly agentAccounts: string;
-  /** Saved GitHub folder logins and per-project Agents login selections. */
+  /** Saved GitHub logins and the login of each project setting. */
   readonly githubLogins: string;
+  /** Private keys of GitHub Apps, `<config>/github-apps/`. Never backed up. */
+  readonly githubAppKeys: string;
+  /** Login folders with short-lived App tokens, `<data>/github-apps/`. Not backed up. */
+  readonly githubAppTokens: string;
   /** Saved remote hosts registry, `<config>/hosts.json`. */
   readonly hosts: string;
   readonly remoteSettings: string;
@@ -78,6 +82,8 @@ export function kindHomePaths(roots: HomeRoots, layout: HomeLayout, platform: No
     runtime: { value: roots.runtime }, layout: { value: layout }, plugins: { value: join(config, 'plugins') },
     mcpTokens: { value: join(config, 'mcp-tokens') },
     hosts: { value: join(config, 'hosts.json') },
+    githubAppKeys: { value: join(config, 'github-apps') },
+    githubAppTokens: { value: join(data, 'github-apps') },
     installedPlugins: { value: join(data, 'plugins') },
     pluginsManifest: { value: join(config, 'plugins.json') },
   })) as Home;

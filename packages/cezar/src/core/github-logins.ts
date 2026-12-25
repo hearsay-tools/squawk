@@ -1,22 +1,39 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
+import { githubAppIdSchema, githubAppLevelSchema, githubAppPermissionsSchema, type GithubAppLevel, type GithubAppPermissions, type GithubLoginSetting } from '@open-mercato/cezar-contract/github-login-requests';
 import type { Home } from '../home/home.ts';
 import { HomeStore, readHomeFile } from '../home/store.ts';
 import { expandTilde } from '../paths.ts';
+import { githubAppLevelPermissions } from './github-app-levels.ts';
 
 export const GITHUB_LOGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-const githubLoginSchema = z.object({
+const accountSchema = z.object({ login: z.string().min(1).max(200), id: z.number().int().positive() });
+const folderLoginSchema = z.object({
   id: z.string().regex(GITHUB_LOGIN_ID_RE),
   kind: z.literal('folder'),
   configDir: z.string().min(1).max(4096),
-  account: z.object({ login: z.string().min(1).max(200), id: z.number().int().positive() }),
+  account: accountSchema,
 }).passthrough();
+/** `account.id` is the id of the App's bot user, which the commit author needs. The key is in a file of its own. */
+const appLoginSchema = z.object({
+  id: z.string().regex(GITHUB_LOGIN_ID_RE),
+  kind: z.literal('github-app'),
+  appId: githubAppIdSchema,
+  account: accountSchema,
+}).passthrough();
+const githubLoginSchema = z.discriminatedUnion('kind', [folderLoginSchema, appLoginSchema]);
 
-const settingSchema = z.object({ login: z.string().regex(GITHUB_LOGIN_ID_RE).optional() }).passthrough();
+const settingSchema = z.object({
+  login: z.string().regex(GITHUB_LOGIN_ID_RE).optional(),
+  /** Only for a GitHub App. */
+  level: githubAppLevelSchema.optional(),
+  /** Only for the level `custom`. */
+  permissions: githubAppPermissionsSchema.optional(),
+}).passthrough();
 const projectSchema = z.object({
   agents: settingSchema.default({}),
   cockpit: settingSchema.default({}),
@@ -24,12 +41,25 @@ const projectSchema = z.object({
 
 export const githubLoginStoreSchema = z.object({
   version: z.literal(1).default(1),
-  logins: z.array(githubLoginSchema).default([]),
+  logins: z.array(githubLoginSchema).refine(
+    logins => logins.every(login => login.kind !== 'github-app' || login.id === githubAppLoginId(login.appId)),
+    'the id of a GitHub App login must be app-<App ID>',
+  ).default([]),
   projects: z.record(z.string(), projectSchema).default({}),
 }).passthrough();
 
+export type GithubFolderLogin = z.infer<typeof folderLoginSchema>;
+export type GithubAppLogin = z.infer<typeof appLoginSchema>;
 export type GithubLogin = z.infer<typeof githubLoginSchema>;
 export type GithubLoginStore = z.infer<typeof githubLoginStoreSchema>;
+
+/** The login of one setting. An App has the permissions that the project asks for. */
+export type GithubLoginChoice =
+  | { kind: 'folder'; login: GithubFolderLogin }
+  | { kind: 'github-app'; login: GithubAppLogin; level: GithubAppLevel; permissions: GithubAppPermissions };
+
+/** One App is one login, so its id is in its key file name too. */
+export function githubAppLoginId(appId: number): string { return `app-${appId}`; }
 
 export class GithubLoginStoreError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubLoginStoreError'; }
@@ -37,12 +67,15 @@ export class GithubLoginStoreError extends Error {
 
 export function defaultGithubLoginStore(): GithubLoginStore { return githubLoginStoreSchema.parse({}); }
 
-/** Read the folder-login store. Unlike the older agent-account store, corruption is actionable. */
+/** Read the login store. Unlike the older agent-account store, corruption is actionable. Only a file
+ *  that does not exist is an empty store: a clean-up removes what the store does not name. */
 export function loadGithubLogins(home: Home): GithubLoginStore {
-  if (!existsSync(home.githubLogins)) return defaultGithubLoginStore();
   let raw: string;
-  try { raw = readHomeFile(home.githubLogins); }
-  catch (error) {
+  try {
+    statSync(home.githubLogins);
+    raw = readHomeFile(home.githubLogins);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return defaultGithubLoginStore();
     throw new GithubLoginStoreError(`GitHub login store is unreadable: ${home.githubLogins}`, { cause: error });
   }
   try {
@@ -54,38 +87,61 @@ export function loadGithubLogins(home: Home): GithubLoginStore {
   }
 }
 
+/**
+ * Read the store and change it under the lock of the home. The lock covers what else `operation`
+ * writes, so a key file and its login change together. `operation` is synchronous.
+ */
+export function githubLoginTransaction<T>(home: Home, operation: (store: GithubLoginStore, save: (next: GithubLoginStore) => void) => T): T {
+  const files = new HomeStore(home);
+  return files.transaction(() => operation(loadGithubLogins(home), next => {
+    files.writeJson(home.githubLogins, githubLoginStoreSchema.parse(next));
+  }), [home.githubLogins]);
+}
+
 export async function mergeWriteGithubLogins(
   home: Home,
   mutator: (store: GithubLoginStore) => GithubLoginStore | void,
 ): Promise<GithubLoginStore> {
-  const store = new HomeStore(home);
-  return store.transaction(() => {
-    const current = loadGithubLogins(home);
+  return githubLoginTransaction(home, (current, save) => {
     const next = githubLoginStoreSchema.parse(mutator(current) ?? current);
-    store.writeJson(home.githubLogins, next);
+    save(next);
     return next;
-  }, [home.githubLogins]);
+  });
+}
+
+/** A login with a level, as one setting uses it. An App without a level never means "all permissions". */
+export function githubLoginChoice(login: GithubLogin, level: GithubAppLevel | undefined, permissions: GithubAppPermissions | undefined): GithubLoginChoice {
+  if (login.kind === 'folder') {
+    if (level !== undefined || permissions !== undefined) throw new GithubLoginStoreError(`The GitHub login '${login.id}' is a folder, which cannot have a level`);
+    return { kind: 'folder', login };
+  }
+  if (level === undefined) throw new GithubLoginStoreError(`The GitHub App '${login.id}' needs a level`);
+  if ((level === 'custom') !== (permissions !== undefined)) throw new GithubLoginStoreError(`Only the level 'custom' of the GitHub App '${login.id}' has a permission list, and it needs one`);
+  return { kind: 'github-app', login, level, permissions: githubAppLevelPermissions(level, permissions) };
 }
 
 /** The login that a project's setting names; undefined for the host login. A missing login is an error. */
-function selectedLogin(home: Home, projectRoot: string, setting: 'agents' | 'cockpit'): GithubLogin | undefined {
+function selectedLogin(home: Home, projectRoot: string, setting: GithubLoginSetting): GithubLoginChoice | undefined {
   const store = loadGithubLogins(home);
-  const selected = store.projects[resolve(projectRoot)]?.[setting].login;
+  const { login: selected, level, permissions } = store.projects[resolve(projectRoot)]?.[setting] ?? {};
   if (selected === undefined) return undefined;
   const login = store.logins.find(entry => entry.id === selected);
   if (!login) throw new GithubLoginStoreError(`GitHub ${setting === 'agents' ? 'Agents' : 'Cockpit'} login '${selected}' is missing from ${home.githubLogins}`);
-  return login;
+  return githubLoginChoice(login, level, permissions);
 }
 
-export function githubAgentsLogin(home: Home, projectRoot: string): GithubLogin | undefined {
-  return selectedLogin(home, projectRoot, 'agents');
+/** The Agents login of a project. A GitHub App is for the cockpit only: a session does not get new tokens. */
+export function githubAgentsLogin(home: Home, projectRoot: string): GithubFolderLogin | undefined {
+  const choice = selectedLogin(home, projectRoot, 'agents');
+  if (choice?.kind === 'github-app') throw new GithubLoginStoreError(`The GitHub App '${choice.login.id}' is for the cockpit only`);
+  return choice?.login;
 }
 
-export function githubCockpitLogin(home: Home, projectRoot: string): GithubLogin | undefined {
+export function githubCockpitLogin(home: Home, projectRoot: string): GithubLoginChoice | undefined {
   return selectedLogin(home, projectRoot, 'cockpit');
 }
 
-export function githubLoginPath(login: GithubLogin): string {
+export function githubLoginPath(login: GithubFolderLogin): string {
   const path = expandTilde(login.configDir);
   if (!isAbsolute(path)) throw new GithubLoginStoreError(`GitHub login folder must be absolute after tilde expansion: ${login.id}`);
   return path;

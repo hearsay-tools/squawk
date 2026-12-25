@@ -4,8 +4,9 @@ import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
-import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
-import { ForgeRateLimitedError, forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin } from './forge-registry.ts';
+import { clearGithubAppTokenRefusals, githubAppLoginKey, githubAppProject, sameRepository, validLoginFolder, type ValidLoginFolderOptions } from './github-login-folder.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
+import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin } from './forge-registry.ts';
 import { githubRequestGateFor } from './github-request-gate.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
@@ -13,6 +14,7 @@ import { productEnv } from './product-env.ts';
 const CHECK_TTL_MS = 60 * 60 * 1000;
 type Route = 'host' | 'direct';
 type CachedCheck = { fingerprint: string; at: number; route: Route; identity: ForgeLoginIdentity };
+/** By login folder: a GitHub App has one for each repository and level. */
 const checks = new Map<string, CachedCheck>();
 /** The checks that run now, by login, token and account. */
 const checksInFlight = new Map<string, Promise<CachedCheck>>();
@@ -105,6 +107,11 @@ function netrcNames(host: string): boolean {
  * alias, a user name in the URL and an `insteadOf` rule of the host all show as what Git will use.
  */
 export function projectForgeLogin(repoRoot: string, configDir: string, remote = 'origin'): ForgeLogin {
+  return checkedForgeRemote(repoRoot, configDir, remote).support;
+}
+
+/** `projectForgeLogin` with the addresses that Git uses for the remote. */
+function checkedForgeRemote(repoRoot: string, configDir: string, remote: string): { support: ForgeLogin; addresses: string[] } {
   // A branch can name an address, with a password in it, in place of a remote.
   const name = redactRemote(remote);
   let configured: string[];
@@ -129,7 +136,7 @@ export function projectForgeLogin(repoRoot: string, configDir: string, remote = 
   }
   const host = matched!.remote.host;
   if (netrcNames(host)) throw new GithubAgentsLoginError(`The project cannot use a GitHub login: ~/.netrc has a login for ${host}, and git uses that one first`);
-  return support!;
+  return { support: support!, addresses: effective };
 }
 
 function reasonOf(error: unknown): string {
@@ -163,17 +170,17 @@ export async function identifyGithubLoginFolder(support: ForgeLogin, configDir: 
   }
 }
 
-const checkKey = (login: GithubLogin, fingerprint: string): string => JSON.stringify([login.id, login.configDir, login.account.id, fingerprint]);
+const checkKey = (login: GithubLogin, configDir: string, fingerprint: string): string => JSON.stringify([login.id, configDir, login.account.id, fingerprint]);
 
 async function verify(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
   const { fingerprint } = githubLoginToken(configDir);
-  const cached = checks.get(login.id);
+  const cached = checks.get(configDir);
   if (cached && cached.fingerprint === fingerprint && sameAccount(cached.identity, login.account) && Date.now() - cached.at < CHECK_TTL_MS) return cached;
-  const key = checkKey(login, fingerprint);
+  const key = checkKey(login, configDir, fingerprint);
   const running = checksInFlight.get(key);
   if (running) return running;
   const check = askGithub(support, login, configDir, fingerprint)
-    .then(passed => { checks.set(login.id, passed); return passed; })
+    .then(passed => { checks.set(configDir, passed); return passed; })
     .finally(() => { checksInFlight.delete(key); });
   checksInFlight.set(key, check);
   return check;
@@ -181,16 +188,16 @@ async function verify(support: ForgeLogin, login: GithubLogin, configDir: string
 
 /** `verify` for calls that a timer repeats: a failed check answers for a time without a request. */
 async function verifyRepeated(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
-  const check = checkKey(login, githubLoginToken(configDir).fingerprint);
-  const refused = refusals.get(login.id);
+  const check = checkKey(login, configDir, githubLoginToken(configDir).fingerprint);
+  const refused = refusals.get(configDir);
   if (refused && refused.check === check && Date.now() < refused.until) throw refused.error;
   try {
     const passed = await verify(support, login, configDir);
-    refusals.delete(login.id);
+    refusals.delete(configDir);
     return passed;
   } catch (error) {
     // The gate of the login holds its own pause after a rate limit.
-    if (!(error instanceof ForgeRateLimitedError)) refusals.set(login.id, { check, until: Date.now() + REFUSED_TTL_MS, error });
+    if (!(error instanceof ForgeRateLimitedError)) refusals.set(configDir, { check, until: Date.now() + REFUSED_TTL_MS, error });
     throw error;
   }
 }
@@ -286,12 +293,13 @@ function cockpitLoginError(login: GithubLogin | undefined, error: unknown): Erro
 }
 
 /** Run `use` with the project's Cockpit login. No selection, or a dry run, gives undefined. An error names the login. */
-async function withCockpitLogin<T>(repoRoot: string, home: Home, use: (login: GithubLogin) => Promise<T>): Promise<T | undefined> {
+async function withCockpitLogin<T>(repoRoot: string, home: Home, use: (choice: GithubLoginChoice) => Promise<T>): Promise<T | undefined> {
   if (productEnv('DRY_RUN') === '1') return undefined;
   let login: GithubLogin | undefined;
   try {
-    login = githubCockpitLogin(home, repoRoot);
-    return login && await use(login);
+    const choice = githubCockpitLogin(home, repoRoot);
+    login = choice?.login;
+    return choice && await use(choice);
   } catch (error) { throw cockpitLoginError(login, error); }
 }
 
@@ -306,16 +314,40 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
       if (productEnv('DRY_RUN') === '1') return undefined;
       let login: GithubLogin | undefined;
       try {
-        login = githubCockpitLogin(home, repoRoot);
-        return login && `${login.id}:${githubLoginToken(githubLoginPath(login)).fingerprint}`;
+        const choice = githubCockpitLogin(home, repoRoot);
+        login = choice?.login;
+        if (choice?.kind === 'github-app') return githubAppLoginKey(home, choice, repoRoot, support);
+        return choice && `${choice.login.id}:${githubLoginToken(githubLoginPath(choice.login)).fingerprint}`;
       } catch (error) { throw cockpitLoginError(login, error); }
     },
-    environment: () => withCockpitLogin(repoRoot, home, async login => {
-      const configDir = githubLoginPath(login);
-      const { route } = await verifyRepeated(support, login, configDir);
+    environment: () => withCockpitLogin(repoRoot, home, async choice => {
+      const configDir = await validLoginFolder(home, choice, repoRoot, support, { repeated: true });
+      const { route } = await verifyRepeated(support, choice.login, configDir);
       return support.environment(configDir, route, process.env);
     }),
   };
+}
+
+/**
+ * The checked remote of one `git` action and the folder of its login. The token of a GitHub App is for
+ * the repository of `origin`, so another repository is refused here, before a request and before `git`
+ * asks for a login.
+ */
+async function gitLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, checkout: string, remote: string, options?: ValidLoginFolderOptions): Promise<{ support: ForgeLogin; configDir: string }> {
+  // The addresses do not depend on the folder, and an App has none before its first token.
+  const { support, addresses } = checkedForgeRemote(checkout, choice.kind === 'folder' ? githubLoginPath(choice.login) : home.githubAppTokens, remote);
+  if (choice.kind === 'github-app') {
+    const { repository } = githubAppProject(repoRoot, support);
+    const other = addresses.find(address => { const target = parseRemote(address); return !target || !sameRepository(target, repository); });
+    if (other !== undefined) throw new GithubAgentsLoginError(`A GitHub App login works only with the repository of origin, ${repository.owner}/${repository.repo}, and the remote ${redactRemote(remote)} is ${redactRemote(other)}`);
+  }
+  return { support, configDir: await validLoginFolder(home, choice, repoRoot, support, options) };
+}
+
+/** Check a GitHub App for a project before the setting is saved: its rights in the repository, a new token, and its account. */
+export async function checkGithubAppChoice(home: Home, choice: GithubLoginChoice, repoRoot: string): Promise<void> {
+  const { support, configDir } = await gitLoginFolder(home, choice, repoRoot, repoRoot, 'origin', { choosing: true });
+  await verify(support, choice.login, configDir);
 }
 
 /** What to set over the process environment for the `git` commands of one cockpit action: the login
@@ -323,10 +355,9 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
  *  is where the action runs `git`: a worktree can have Git settings of its own. `remote` gives the
  *  one that the action uses, and runs only for a set login. */
 export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
-  return withCockpitLogin(repoRoot, home, async login => {
-    const configDir = githubLoginPath(login);
-    const support = projectForgeLogin(checkout, configDir, await remote());
-    const { route, identity } = await verify(support, login, configDir);
+  return withCockpitLogin(repoRoot, home, async choice => {
+    const { support, configDir } = await gitLoginFolder(home, choice, repoRoot, checkout, await remote());
+    const { route, identity } = await verify(support, choice.login, configDir);
     const { env, gitConfig } = support.environment(configDir, route, process.env);
     const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
     return { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
@@ -337,4 +368,5 @@ export function clearGithubLoginVerificationCache(): void {
   checks.clear();
   checksInFlight.clear();
   refusals.clear();
+  clearGithubAppTokenRefusals();
 }

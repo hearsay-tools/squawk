@@ -212,6 +212,12 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return remoteOfConfigs(readLocalGitConfigs(repoRoot));
 }
 
+/** The remote named `origin`, and no other one: a GitHub App token is for this repository only. */
+export function readLocalGitOrigin(repoRoot: string): ForgeRemote | null {
+  const url = readLocalGitConfigs(repoRoot).map(config => extractRemoteUrlsFromConfig(config).origin).filter(Boolean).at(-1);
+  return url ? parseRemote(url) : null;
+}
+
 /** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */
 export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null | undefined): void {
   const configs = readLocalGitConfigs(repoRoot);

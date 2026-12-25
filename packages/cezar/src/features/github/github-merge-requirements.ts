@@ -13,6 +13,8 @@ const requirementsSchema = z.object({
   mergeQueueEvicted: z.boolean().optional(),
   queueStateUnknown: z.boolean().optional(),
   queueHeadSha: z.string().optional(),
+  /** Set with `readable: false` when GitHub refused the read to a GitHub App that lacks this permission. */
+  missingPermission: z.string().optional(),
 });
 export type GithubMergeRequirements = z.infer<typeof requirementsSchema>;
 
@@ -202,6 +204,12 @@ async function readQueueMembership(
   }
 }
 
+/** GitHub's reply to an App that has the repository and not the permission. */
+function refusedToApp(error: unknown): boolean {
+  const { stderr, message } = (error ?? {}) as { stderr?: unknown; message?: unknown };
+  return /Resource not accessible by integration/i.test(`${String(stderr)}\n${String(message)}`);
+}
+
 export async function fetchGithubMergeRequirements(
   run: GithubRunner,
   owner: string,
@@ -210,6 +218,7 @@ export async function fetchGithubMergeRequirements(
   number: number,
 ): Promise<GithubMergeRequirements> {
   const unknown: GithubMergeRequirements = { readable: false, requiredChecks: [] };
+  let missingPermission: string | undefined;
   const base = `repos/${owner}/${repo}`;
   const branchPath = `${base}/branches/${encodeURIComponent(branch)}`;
   try {
@@ -228,7 +237,10 @@ export async function fetchGithubMergeRequirements(
     // legacy-disabled/unprotected metadata confirms absence, never that 404 alone.
     const legacy = legacyProtectionAbsent(branchState)
       ? null
-      : protectionSchema.parse(JSON.parse(await run(['api', `${branchPath}/protection`])));
+      : protectionSchema.parse(JSON.parse(await run(['api', `${branchPath}/protection`]).catch((err) => {
+        if (refusedToApp(err)) missingPermission = 'administration (read)';
+        throw err;
+      })));
     const acc: MergePolicyAcc = {
       checks: new Set<string>(),
       approvals: 0,
@@ -260,6 +272,6 @@ export async function fetchGithubMergeRequirements(
     };
   } catch (err) {
     if (err instanceof ForgeRateLimitedError) throw err;
-    return unknown;
+    return missingPermission === undefined ? unknown : { ...unknown, missingPermission };
   }
 }
