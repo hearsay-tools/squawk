@@ -87,7 +87,9 @@ describe('parsePluginSource', () => {
     ['file:./my-plugin', { kind: 'folder', path: '/work/my-plugin' }],
     ['./plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
     ['/path/to/plugin.tar.gz', { kind: 'tarball', path: '/path/to/plugin.tar.gz' }],
-    ['plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['file:plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['@scope/plugin.tgz', { kind: 'npm', spec: '@scope/plugin.tgz' }],
+    ['@scope/plugin.tar.gz', { kind: 'npm', spec: '@scope/plugin.tar.gz' }],
     ['my-squawk-plugin', { kind: 'npm', spec: 'my-squawk-plugin' }],
     ['@scope/plugin', { kind: 'npm', spec: '@scope/plugin' }],
     ['@scope/plugin@1.2.3', { kind: 'npm', spec: '@scope/plugin@1.2.3' }],
@@ -117,6 +119,12 @@ describe('parsePluginSource', () => {
   ])('refuses %s, saying why', (text, reason) => {
     expect(() => parsePluginSource(text, '/work')).toThrow(new PluginSourceError(`"${text}" ${reason}`));
   });
+
+  it.each(['notes.tgz', 'dist/notes.tgz', 'Notes-1.0.0.TGZ', 'notes.tar.gz', 'notes@1.0.0.tgz', '@scope/notes@1.0.0.tgz', '@scope/dist/notes.tgz'])(
+    'stops at the archive name %s, which has no path, and shows the path form', text => {
+      expect(() => parsePluginSource(text, '/work')).toThrow(new PluginSourceError(`"${text}" has no path: a local archive starts with a path, such as ./${text}`));
+      expect(parsePluginSource(`./${text}`, resolve('/work'))).toEqual({ kind: 'tarball', path: resolve('/work', text) });
+    });
 
   it.each([
     ['https user and password', 'https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],

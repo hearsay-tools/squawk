@@ -56,7 +56,12 @@ const TARBALL = /\.(?:tgz|tar\.gz)$/i;
 const NPM_SPEC = /^((?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*)(?:@([^\s]+))?$/;
 
 function isLocalPath(text: string): boolean {
-  return text === '.' || text === '..' || /^\.{1,2}[\\/]/.test(text) || isAbsolute(text) || /^[a-zA-Z]:[\\/]/.test(text) || (TARBALL.test(text) && !text.includes(':'));
+  return text === '.' || text === '..' || /^\.{1,2}[\\/]/.test(text) || isAbsolute(text) || /^[a-zA-Z]:[\\/]/.test(text);
+}
+
+/** An archive name without a path, such as `notes.tgz`. `@scope/notes.tgz` is an npm package name, as in npm. */
+function isBareArchive(text: string): boolean {
+  return TARBALL.test(text) && !text.includes(':') && !(text.startsWith('@') && isPackageName(text));
 }
 
 const GIT_CREDENTIALS_ERROR = 'git plugin source URLs cannot contain a user name or password; configure credentials in git or SSH instead';
@@ -96,9 +101,11 @@ function parseGit(text: string): PluginSourceRequest {
 
 /**
  * Classify a source argument: a remote git URL (`git+https://...#ref`, `https://...#ref`,
- * `git@host:org/repo.git#ref`, `ssh://...#ref`), a local `.tgz` or `.tar.gz`, a local folder
- * (`./dir`, `/abs/dir`, `file:./dir`) or a registry npm spec (`name`, `@scope/name@version`,
- * a range or a dist-tag). A local git transport and a non-registry npm spec are refused.
+ * `git@host:org/repo.git#ref`, `ssh://...#ref`), a local folder (`./dir`, `/abs/dir`,
+ * `file:./dir`), a local `.tgz` or `.tar.gz` (`./file.tgz`, `/abs/file.tgz`, `file:file.tgz`) or a
+ * registry npm spec (`name`, `@scope/name@version`, a range or a dist-tag). A local source starts
+ * with a path or `file:`. An archive name without a path, a local git transport and a
+ * non-registry npm spec are refused.
  */
 export function parsePluginSource(text: string, cwd: string): PluginSourceRequest {
   if (text === '' || text.startsWith('-') || text.includes('\0')) throw new PluginSourceError(`"${text}" is not a plugin source`);
@@ -112,6 +119,7 @@ export function parsePluginSource(text: string, cwd: string): PluginSourceReques
     const path = resolve(cwd, local);
     return TARBALL.test(path) ? { kind: 'tarball', path } : { kind: 'folder', path };
   }
+  if (isBareArchive(text)) throw new PluginSourceError(`"${text}" has no path: a local archive starts with a path, such as ./${text}`);
   const npm = NPM_SPEC.exec(text);
   if (npm && isPackageName(npm[1])) {
     if (npm[2] !== undefined && !NPM_REGISTRY_SELECTOR.test(npm[2])) {
@@ -119,7 +127,7 @@ export function parsePluginSource(text: string, cwd: string): PluginSourceReques
     }
     return { kind: 'npm', spec: text };
   }
-  throw new PluginSourceError(`"${text}" is not a plugin source: use a remote git URL, a local folder (./dir), a local .tgz file or a registry npm package name`);
+  throw new PluginSourceError(`"${text}" is not a plugin source: use a remote git URL, a local folder (./dir), a local archive (./file.tgz) or a registry npm package name`);
 }
 
 /** The request that fetches an installed plugin again from its recorded source (`update`). */
@@ -137,6 +145,8 @@ export function requestForSource(source: InstalledPluginSource): PluginSourceReq
 export interface StageOptions {
   readonly run: CommandRunner;
   readonly env: NodeJS.ProcessEnv;
+  /** The installed plugins, when `stage` is outside them. A folder source must not contain them. */
+  readonly store?: string;
 }
 
 /** A staged package: `root` is `<stage>/package`, the tree that becomes a release. */
@@ -153,7 +163,7 @@ export async function stagePluginSource(request: PluginSourceRequest, stage: str
   const root = join(stage, 'package');
   switch (request.kind) {
     case 'git': return { root, source: await stageGit(request.url, request.ref, root, options) };
-    case 'folder': return { root, source: stageFolder(request.path, root, stage) };
+    case 'folder': return { root, source: stageFolder(request.path, root, [stage, options.store ?? stage]) };
     case 'tarball': return { root, source: stageTarball(request.path, root) };
     case 'npm': return { root, source: await stageNpm(request.spec, stage, root, options) };
   }
@@ -252,7 +262,12 @@ function declaresDependencies(root: string): boolean {
   }
 }
 
-function stageFolder(path: string, root: string, stage: string): InstalledPluginSource {
+function containsPath(folder: string, path: string): boolean {
+  const inside = relative(folder, path);
+  return !(inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside));
+}
+
+function stageFolder(path: string, root: string, refused: readonly string[]): InstalledPluginSource {
   let spec: string;
   try {
     spec = realpathSync(path);
@@ -260,9 +275,7 @@ function stageFolder(path: string, root: string, stage: string): InstalledPlugin
     throw new PluginSourceError(`${path} does not exist`);
   }
   if (!lstatSync(spec).isDirectory()) throw new PluginSourceError(`${path} is not a folder`);
-  const inside = relative(spec, stage);
-  const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
-  if (!outside) throw new PluginSourceError(`${path} contains the Squawk plugin store; choose the plugin folder itself`);
+  if (refused.some(inner => containsPath(spec, inner))) throw new PluginSourceError(`${path} contains the Squawk plugin store; choose the plugin folder itself`);
   copyRegularTree(spec, root, '');
   if (declaresDependencies(root) && existsSync(join(spec, 'node_modules'))) copyRegularEntry(spec, root, 'node_modules', 'node_modules');
   return { kind: 'folder', spec };
