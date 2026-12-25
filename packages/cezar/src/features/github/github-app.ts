@@ -7,7 +7,8 @@ import { createSign } from 'node:crypto';
 import { Agent, request } from 'node:https';
 import { getCACertificates } from 'node:tls';
 import { z, type ForgeAppCredentials, type ForgeAppPermissions, type ForgeLoginApp, type ForgeRemote } from '@hearsay-tools/squawk/plugin';
-import { readLocalGitOrigin } from './github-cli.ts';
+import { gitOrigin } from './github-cli.ts';
+import { gitOriginUrl } from './github-create-pr.ts';
 
 const GITHUB_HOST = 'github.com';
 const TIMEOUT_MS = 15_000;
@@ -122,7 +123,7 @@ export function createGithubAppClient({ origin = 'https://api.github.com', ca }:
 
   return {
     repository(repoRoot) {
-      const remote = readLocalGitOrigin(repoRoot);
+      const remote = gitOrigin(repoRoot, gitOriginUrl);
       return remote?.host.toLowerCase() === GITHUB_HOST ? remote : null;
     },
     async identify(credentials) {

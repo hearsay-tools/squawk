@@ -212,10 +212,26 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return remoteOfConfigs(readLocalGitConfigs(repoRoot));
 }
 
-/** The remote named `origin`, and no other one: a GitHub App token is for this repository only. */
-export function readLocalGitOrigin(repoRoot: string): ForgeRemote | null {
-  const url = readLocalGitConfigs(repoRoot).map(config => extractRemoteUrlsFromConfig(config).origin).filter(Boolean).at(-1);
-  return url ? parseRemote(url) : null;
+/** How long an answer of `git` about `origin` counts: a change in an included or global config file shows after it. */
+const ORIGIN_TTL_MS = 60_000;
+const origins = new Map<string, { config: string; remote: ForgeRemote | null; until: number }>();
+
+/**
+ * The remote named `origin`, and no other one, as `git` resolves it with included files and `insteadOf`
+ * rules: a GitHub App token is for this repository only. Synchronous, because a cache key waits for it,
+ * so `readUrl` asks `git` again only after a change of the project's own config files or after a minute.
+ */
+export function gitOrigin(repoRoot: string, readUrl: (repoRoot: string) => string | null | undefined): ForgeRemote | null {
+  const config = readLocalGitConfigs(repoRoot).join('\0');
+  const last = origins.get(repoRoot);
+  const same = last?.config === config ? last : undefined;
+  if (same && Date.now() < same.until) return same.remote;
+  const url = readUrl(repoRoot);
+  // A failure says nothing about the remote.
+  if (url === undefined) return same?.remote ?? null;
+  const remote = parseRemote(url ?? '');
+  origins.set(repoRoot, { config, remote, until: Date.now() + ORIGIN_TTL_MS });
+  return remote;
 }
 
 /** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */

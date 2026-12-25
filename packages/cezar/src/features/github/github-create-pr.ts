@@ -59,16 +59,26 @@ async function execGh(args: string[], project: GithubProject): Promise<GhOutcome
   });
 }
 
+const gitRemotes = (repoRoot: string, args: string[]): string =>
+  gitSync(['remote', ...args], { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+
 /**
  * The URL of `origin`, or of the first remote, as `git` resolves it: null without a remote, undefined
  * when git fails. Synchronous, because a cache key waits for it.
  */
 export function gitRemoteUrl(repoRoot: string): string | null | undefined {
-  const git = (args: string[]) => gitSync(args, { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  return remoteUrlOf(repoRoot, names => names.includes('origin') ? 'origin' : names[0]);
+}
+
+/** `gitRemoteUrl` for `origin` only: null when the project has no remote with that name. */
+export function gitOriginUrl(repoRoot: string): string | null | undefined {
+  return remoteUrlOf(repoRoot, names => names.find(name => name === 'origin'));
+}
+
+function remoteUrlOf(repoRoot: string, choose: (names: string[]) => string | undefined): string | null | undefined {
   try {
-    const names = git(['remote']).split('\n');
-    const name = names.includes('origin') ? 'origin' : names[0];
-    return name ? git(['remote', 'get-url', name]) : null;
+    const name = choose(gitRemotes(repoRoot, []).split('\n'));
+    return name ? gitRemotes(repoRoot, ['get-url', name]) : null;
   } catch {
     return undefined;
   }

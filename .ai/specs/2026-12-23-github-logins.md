@@ -266,8 +266,9 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   request without permissions as one for all that the App has.
 - **Merge rights.** GitHub has no permission to push without the right to merge. Each level with `contents: write` says
   that a branch rule must prevent a merge.
-- **Repository.** A token is for the repository of `origin`. When a `git` action uses a remote that is another
-  repository, Squawk stops before it asks for a token or runs `git`, and names the reason.
+- **Repository.** A token is for the repository of `origin`, as Git resolves it with included files and `insteadOf`
+  rules. Squawk asks Git again when the config of the project changes, and after one minute. When a `git` action uses a
+  remote that is another repository, Squawk stops before it asks for a token or runs `git`, and names the reason.
 - **Key and tokens.** The key is `<config>/github-apps/app-<App ID>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
   it out. Squawk changes the key file and the login record in one transaction under the lock of the home. All requests to
   GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to
