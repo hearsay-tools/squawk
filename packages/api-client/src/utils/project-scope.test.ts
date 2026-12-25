@@ -66,12 +66,17 @@ describe('apiPath — scoped', () => {
     // The folder picker (step 4.2): one filesystem behind the workspace, not one per project.
     expect(apiPath('/fs/browse')).toBe('/api/v1/fs/browse')
     expect(apiPath('/fs/browse?path=%2Fhome%2Fme')).toBe('/api/v1/fs/browse?path=%2Fhome%2Fme')
+    expect(apiPath('/plugins/marketplace')).toBe('/api/v1/plugins/marketplace')
+    expect(apiPath('/plugins/marketplace?q=notes')).toBe('/api/v1/plugins/marketplace?q=notes')
   })
 
   it('does not treat a lookalike route as workspace-level', () => {
     setApiScope('cezar')
     // `/healthcheck` is not `/health`; the exemption matches whole segments only.
     expect(apiPath('/healthcheck')).toBe('/api/v1/p/cezar/healthcheck')
+    // A plugin's own route keeps the scope: only the core route is on the workspace level.
+    expect(apiPath('/plugins/notes/marketplace')).toBe('/api/v1/p/cezar/plugins/notes/marketplace')
+    expect(apiPath('/plugins/marketplace-notes')).toBe('/api/v1/p/cezar/plugins/marketplace-notes')
   })
 
   it('treats the empty string as unscoped — there is no project ""', () => {

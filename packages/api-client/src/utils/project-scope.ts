@@ -62,10 +62,11 @@ export function queryScope(): string {
  * Workspace-level routes — single-mount on the server, never mirrored under `/p/:projectId`, so
  * scoping them would 404. `/workspace/*` (config, ui-state, events), `/projects` (the registry
  * plus `/checkout`), `/fs/*` (the folder picker — one filesystem, not one per project),
- * `/providers/*` and `/models` (host state shared across projects), and `/health`.
+ * `/providers/*` and `/models` (host state shared across projects), `/plugins/marketplace` (one
+ * list for the server; a plugin's own `/plugins/<id>/…` keeps the scope), and `/health`.
  */
 const WORKSPACE_LEVEL =
-  /^\/(?:health$|models(?:$|[/?])|providers(?:$|[/?])|projects(?:$|[/?])|workspace\/|fs\/)/
+  /^\/(?:health$|models(?:$|[/?])|providers(?:$|[/?])|projects(?:$|[/?])|plugins\/marketplace(?:$|\?)|workspace\/|fs\/)/
 
 /**
  * Turn a ROUTE into the request path: `/runs` → `/api/v1/runs`, or `/api/v1/p/<id>/runs` when a
