@@ -17,16 +17,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { GITHUB_APP_LEVELS as LEVELS, GithubAppWarnings as Warnings, githubAppInstallUrl } from './github-app-levels'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
-/** `agents` is the text for the Agents login: the buttons of the cockpit use the other one. */
-const LEVELS: ReadonlyArray<{ value: GithubAppLevel; label: string; text: string; agents?: string }> = [
-  { value: 'read', label: 'Read', text: 'Reads code, issues, pull requests and checks. Push, Draft PR, Merge and comments fail.', agents: 'Reads code, issues, pull requests and checks. It cannot push, open a pull request, merge or comment.' },
-  { value: 'review', label: 'Review', text: 'Also writes comments and reviews. Push, Draft PR and Merge fail.', agents: 'Also writes comments and reviews. It cannot push or merge.' },
-  { value: 'contribute', label: 'Contribute', text: 'Also pushes, opens pull requests and merges. A push that changes a workflow file fails.' },
-  { value: 'contribute-workflows', label: 'Contribute and workflows', text: 'As Contribute, and a push can change workflow files.' },
-  { value: 'custom', label: 'Own list', text: 'Has only the permissions that you choose.' },
-]
 const ACCESS = { none: 'No access', read: 'Read', write: 'Write', admin: 'Admin' } as const
 type Access = keyof typeof ACCESS
 const RANK: readonly Access[] = ['none', 'read', 'write', 'admin']
@@ -34,16 +27,6 @@ const RANK: readonly Access[] = ['none', 'read', 'write', 'admin']
 const nameOf = (permission: string): string => { const text = permission.replaceAll('_', ' '); return text.charAt(0).toUpperCase() + text.slice(1) }
 const listOf = (permissions: GithubAppPermissions): string =>
   Object.entries(permissions).sort(([a], [b]) => a.localeCompare(b)).map(([name, access]) => `${nameOf(name)} (${access})`).join(', ')
-
-/** What the user must know before a login gets these rights. */
-function Warnings({ permissions }: { permissions: GithubAppPermissions }) {
-  return (
-    <>
-      {permissions.workflows === 'write' ? <p>This login can change workflow files, and a workflow can use the secrets of the repository.</p> : null}
-      {permissions.contents === 'write' ? <p>GitHub has no permission to push without the right to merge. Add a branch rule on GitHub that stops this App from merging.</p> : null}
-    </>
-  )
-}
 
 /** The rights of a GitHub App in this project. An App with a `refusal` is not saved, and has no level yet. */
 export function GithubAppLevelField({ setting, title, choice, refusal, admin, onSaved }: {
@@ -184,7 +167,7 @@ export function AddGithubAppField() {
   }
   return (
     <SettingsField
-      title="Add a GitHub App"
+      title="Add an existing GitHub App"
       hint="Squawk keeps the private key on this host and never shows it again. The App gives each project a token for one hour, for that repository only."
       reportsDirty={appId.trim() !== '' || privateKey !== ''}
       slot="github-app-add"
@@ -233,13 +216,14 @@ export function GithubAppsField({ data }: { data: GithubLoginResponse }) {
   if (!apps.length) return null
   const error = finish.error ?? remove.error
   return (
-    <SettingsField wide title="GitHub Apps" hint="The Apps whose key is on this host." slot="github-apps">
+    <SettingsField wide title="GitHub Apps" hint="The Apps whose key is on this host. Install opens GitHub, where you choose the repositories of an App." slot="github-apps">
       <ul className="divide-y divide-border rounded-md border border-border">
         {apps.map(({ appId, name, state }) => (
           <li key={appId} data-app={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
             <span className="min-w-0 flex-[1_1_11rem] text-[13px] break-words text-foreground">{name} · App {appId}</span>
             {state ? <Badge variant="outline">{state}</Badge> : null}
             <div className="ml-auto flex gap-2">
+              {state === 'Not finished' ? null : <Button asChild variant="outline" size="sm"><a href={githubAppInstallUrl(name)} target="_blank" rel="noopener noreferrer">Install</a></Button>}
               {state === 'Not finished' ? <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => { remove.reset(); finish.mutate(appId) }}>Finish</Button> : null}
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setDeleting({ appId, name })}>Delete</Button>
             </div>

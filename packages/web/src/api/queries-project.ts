@@ -3,7 +3,7 @@ import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
 import { queryKeys } from './query-keys'
-import type { GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import type { FinishGithubAppRegistrationInput, GithubLoginResponse, SetGithubLoginInput, StartGithubAppInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   getAgentConfig,
   getAgentConfigFile,
@@ -22,6 +22,9 @@ import {
   putAgentConfigFile,
   putGithubLogin,
   finishGithubApp,
+  finishGithubAppRegistration,
+  getGithubAppOwner,
+  startGithubApp,
   deleteGithubApp,
   getGithubAppPermissions,
 } from './client'
@@ -194,6 +197,27 @@ export function useGithubAppPermissions(appId: number) {
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
+  })
+}
+
+/** The owner of the project's repository, for the form of a new App. It asks GitHub when the form opens. */
+export function useGithubAppOwner() {
+  return useQuery({ queryKey: queryKeys.githubAppOwner, queryFn: ({ signal }) => getGithubAppOwner({ signal }), gcTime: 0, staleTime: Infinity, retry: false })
+}
+
+export function useStartGithubApp() {
+  return useMutation({ mutationFn: (body: StartGithubAppInput) => startGithubApp(body), gcTime: 0 })
+}
+
+/** Exchange the code from GitHub. The finished request goes at once, because it holds the code. A failure can leave an unfinished App, so the list is read again. */
+export function useFinishGithubAppRegistration() {
+  const queryClient = useQueryClient()
+  const key = queryKeys.githubLogin
+  return useMutation({
+    mutationKey: key,
+    mutationFn: (body: FinishGithubAppRegistrationInput) => finishGithubAppRegistration(body),
+    gcTime: 0,
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key, exact: true }),
   })
 }
 

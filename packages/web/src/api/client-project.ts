@@ -37,7 +37,7 @@ import type {
   WorktreesResponse,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubAppPermissionsResponse, GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import type { FinishGithubAppRegistrationInput, FinishGithubAppRegistrationResponse, GithubAppOwnerResponse, GithubAppPermissionsResponse, GithubLoginResponse, SetGithubLoginInput, StartGithubAppInput, StartGithubAppResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   repoPullBranchesResponseSchema,
   repoPullConfirmationSchema,
@@ -298,6 +298,24 @@ export async function deleteGithubApp(appId: number): Promise<GithubLoginRespons
 /** What GitHub lets an App do in the selected project's repository. Each call asks GitHub. */
 export async function getGithubAppPermissions(appId: number, opts: ReadOptions = {}): Promise<GithubAppPermissionsResponse> {
   return unwrap(await cez.api.v1.p[':projectId'].github.login.apps[':appId'].permissions.$get(appParam(appId), init(opts)), '/github/login/apps/:appId/permissions')
+}
+
+const registrations = () => cez.api.v1.p[':projectId'].github.login['app-registrations']
+const projectParam = () => ({ param: { projectId: queryScope() } })
+
+/** Whose repository a new App is for. Each call asks GitHub. */
+export async function getGithubAppOwner(opts: ReadOptions = {}): Promise<GithubAppOwnerResponse> {
+  return unwrap(await registrations().$get(projectParam(), init(opts)), '/github/login/app-registrations')
+}
+
+/** Begin a new App: the form that the browser posts to GitHub. */
+export async function startGithubApp(json: StartGithubAppInput): Promise<StartGithubAppResponse> {
+  return unwrap(await registrations().$post({ ...projectParam(), json }), '/github/login/app-registrations')
+}
+
+/** Exchange what GitHub sent back for the App and its key. */
+export async function finishGithubAppRegistration(json: FinishGithubAppRegistrationInput): Promise<FinishGithubAppRegistrationResponse> {
+  return unwrap(await registrations().finish.$post({ ...projectParam(), json }), '/github/login/app-registrations/finish')
 }
 
 /** The selected project's agent-owned config catalog and current file state. */

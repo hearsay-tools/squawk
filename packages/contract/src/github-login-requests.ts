@@ -71,6 +71,52 @@ export type GithubLoginResponse = z.infer<typeof githubLoginResponseSchema>;
 export const githubAppPermissionsResponseSchema = z.object({ permissions: githubAppPermissionsSchema });
 export type GithubAppPermissionsResponse = z.infer<typeof githubAppPermissionsResponseSchema>;
 
+/** The most that a new App may do. A project then chooses a level of its own. */
+export const githubAppRegistrationLevelSchema = githubAppLevelSchema.exclude(['custom']);
+export type GithubAppRegistrationLevel = z.infer<typeof githubAppRegistrationLevelSchema>;
+
+/** The longest name that GitHub takes for an App. */
+export const GITHUB_APP_NAME_MAX = 34;
+
+/** `POST /github/login/app-registrations`: begin a new App. Without `organization`, it belongs to the user who creates it. */
+export const startGithubAppSchema = z.object({
+  name: z.string().trim().min(1).max(GITHUB_APP_NAME_MAX),
+  organization: z.string().regex(/^[A-Za-z0-9_-]{1,39}$/).optional(),
+  level: githubAppRegistrationLevelSchema,
+}).strict();
+export type StartGithubAppInput = z.infer<typeof startGithubAppSchema>;
+
+/** The form that the browser posts to GitHub. The page adds its own address to the manifest as `redirect_url`. */
+export const startGithubAppResponseSchema = z.object({ action: z.string(), manifest: z.record(z.string(), z.unknown()) });
+export type StartGithubAppResponse = z.infer<typeof startGithubAppResponseSchema>;
+
+/** `GET /github/login/app-registrations`: whose repository the new App is for. */
+export const githubAppOwnerResponseSchema = z.object({
+  owner: z.string(),
+  /** `owner/repo` */
+  repository: z.string(),
+  /** Omitted when GitHub did not say. */
+  ownerType: z.enum(['user', 'organization']).optional(),
+});
+export type GithubAppOwnerResponse = z.infer<typeof githubAppOwnerResponseSchema>;
+
+/** `POST /github/login/app-registrations/finish`: what GitHub sent back. The code gives the private key once. */
+export const finishGithubAppRegistrationSchema = z.object({
+  code: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  state: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+}).strict();
+export type FinishGithubAppRegistrationInput = z.infer<typeof finishGithubAppRegistrationSchema>;
+
+export const finishGithubAppRegistrationResponseSchema = z.object({
+  /** The account of the App, such as `acme[bot]`. */
+  login: z.string(),
+  /** The account that owns the App. Omitted when GitHub did not say. */
+  owner: z.string().optional(),
+  /** `owner/repo` of the project. */
+  repository: z.string(),
+});
+export type FinishGithubAppRegistrationResponse = z.infer<typeof finishGithubAppRegistrationResponseSchema>;
+
 /** The shell command that puts a login in a folder. Without `--insecure-storage` gh writes the token to the keyring that every folder shares. */
 export function githubLoginCommand(folder: string): string {
   const home = folder.startsWith('~/') ? '~/' : '';

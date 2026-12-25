@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubLoginFixture } from '../../core/github-login.testkit.ts';
 import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import { GithubRequestGate } from '../../core/github-request-gate.ts';
-import { APP, APP_BOT, APP_ID, APP_KEYS, githubAppServer, INSTALLATION, OTHER_KEYS, pem, TLS, TOKEN, type GithubAppServer } from './github-app.testkit.ts';
+import { APP, APP_BOT, APP_CODE, APP_ID, APP_KEYS, APP_SECRETS, CONVERSION, githubAppServer, INSTALLATION, OTHER_KEYS, pem, TLS, TOKEN, type GithubAppServer } from './github-app.testkit.ts';
 
 const KEY = pem(APP_KEYS.privateKey);
 const CREDENTIALS = { appId: APP_ID, privateKey: KEY };
@@ -110,5 +110,66 @@ describe('the repository of a GitHub App token', () => {
     expect(app.client.repository(f.repo)).toBeNull();
     f.git(['remote', 'remove', 'origin']);
     expect(app.client.repository(f.repo)).toBeNull();
+  });
+});
+
+describe('a new GitHub App', () => {
+  const registration = () => app.client.registration!;
+
+  it('is prepared as a private App without a webhook, for the user or an organization', () => {
+    const permissions = { contents: 'write' } as const;
+    expect(registration().form({ name: 'demo', permissions, state: 'st-1' })).toEqual({
+      action: 'https://github.com/settings/apps/new?state=st-1',
+      manifest: { name: 'demo', url: 'https://github.com/hearsay-tools/squawk', public: false, default_permissions: permissions },
+    });
+    expect(registration().form({ name: 'demo', organization: 'a/../b?c', permissions, state: 'a&b' }).action).toBe('https://github.com/organizations/a%2F..%2Fb%3Fc/settings/apps/new?state=a%26b');
+    expect(app.requests).toEqual([]);
+  });
+
+  it('gives its ID, its key and its owner for the code, without a login, once', async () => {
+    await expect(registration().exchange(APP_CODE)).resolves.toEqual({ appId: APP_ID, privateKey: KEY, owner: 'acme' });
+    expect(app.requests).toEqual([{ method: 'POST', path: `/app-manifests/${APP_CODE}/conversions`, login: 'none' }]);
+    await expect(registration().exchange(APP_CODE)).resolves.toBeNull();
+  });
+
+  it.each(['', '../app', 'a/b', '..', 'a?b', 'a%2Fb', 'a#b', 'a b', 'a'.repeat(129)])('sends no request for the code %j', async code => {
+    await expect(registration().exchange(code)).resolves.toBeNull();
+    expect(app.requests).toEqual([]);
+  });
+
+  it.each([
+    [404, { message: 'Not Found' }, null],
+    [422, { message: 'Validation failed' }, null],
+    [201, { id: 'x', ...APP_SECRETS }, null],
+    [201, { id: APP_ID, pem: KEY, owner: { enterprise: 1 } }, { appId: APP_ID, privateKey: KEY, owner: undefined }],
+  ])('has a final answer for HTTP %i %#', async (status, body, result) => {
+    app.reply(CONVERSION, status, body);
+    await expect(registration().exchange(APP_CODE)).resolves.toEqual(result);
+  });
+
+  it('can get its key later when GitHub gave no usable answer, and the error repeats no part of it', async () => {
+    const errors: Error[] = [];
+    for (const status of [302, 401, 403, 429, 500, 502]) {
+      app.reply(CONVERSION, status, { message: `${APP_CODE} ${APP_SECRETS.client_secret}` });
+      errors.push(await failure(registration().exchange(APP_CODE)));
+    }
+    app.reply(CONVERSION);
+    await expect(registration().exchange(APP_CODE)).resolves.toMatchObject({ appId: APP_ID });
+    await app.close();
+    errors.push(await failure(registration().exchange(APP_CODE)));
+    const text = errors.map(error => JSON.stringify([error.message, error.stack, Object.values(error)])).join();
+    expect(text).toContain('HTTP 502');
+    expect(text).not.toContain(APP_CODE);
+    expect(text).not.toContain('made-up');
+  });
+
+  it('knows whether an account is a user or an organization, when GitHub says so', async () => {
+    await expect(registration().accountType('acme')).resolves.toBe('organization');
+    app.reply('GET /users/a%2Fb', 200, { type: 'User' });
+    await expect(registration().accountType('a/b')).resolves.toBe('user');
+    for (const [status, body] of [[404, {}], [200, { type: 'Bot' }]] as const) {
+      app.reply('GET /users/acme', status, body);
+      await expect(registration().accountType('acme')).resolves.toBeUndefined();
+    }
   });
 });

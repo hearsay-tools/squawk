@@ -8,6 +8,7 @@ import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
+import { CreateGithubAppField, GithubAppReturnField } from './github-app-create'
 import { AddGithubAppField, GithubAppLevelField, GithubAppsField } from './github-app-fields'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
@@ -33,6 +34,7 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
   const admin = useHealth().data?.capabilities?.settingsAdmin === true
   return (
     <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
+      {admin ? <GithubAppReturnField /> : null}
       <LoginField
         setting="cockpit"
         title="Cockpit login"
@@ -54,7 +56,7 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
         admin={admin}
       />
       {admin
-        ? <><AddLoginField /><AddGithubAppField /><GithubAppsField data={data} /></>
+        ? <><AddLoginField /><CreateGithubAppField /><AddGithubAppField /><GithubAppsField data={data} /></>
         : <p className="text-[13px] text-muted-foreground">You can change these logins only on the host, or with settings access to it.</p>}
     </div>
   )
