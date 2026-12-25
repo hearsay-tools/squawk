@@ -536,18 +536,14 @@ test('a chain of three groups that fail on one file counts once, whatever happen
   const middle = (names) => earlierRun({ id: 481, pr: 3299, hours: 1, names, head: sha(2), on: sha(1) });
   for (const [label, entry] of [
     ['the same file', middle([MANAGER])], ['another file', middle([BOARD])],
+    // A docs-only or infra-only group passes without running the tests.
+    ['passed', ended(middle([MANAGER]), 'success')],
     ['cancelled', ended(middle([MANAGER]), 'cancelled')], ['no result yet', unfinished(middle([MANAGER]))],
   ]) {
     const h = removalHarness(entry, root);
     buildOn(h, sha(2));
     await countOf(h, 1, label);
   }
-});
-
-test('a group that passed ends the chain, so a later failure on the file counts', async () => {
-  const h = removalHarness(ended(earlierRun({ id: 481, pr: 3299, hours: 1, head: sha(2), on: sha(1) }), 'success'), earlierRun({ id: 480, pr: 3298, head: sha(1) }));
-  buildOn(h, sha(2));
-  await countOf(h, 2, 'passed between');
 });
 
 test('a group built on a group that failed on another file, or is not in the window, counts', async () => {

@@ -1805,10 +1805,11 @@ hearsay-tools/cezarion#3291).
     commit a group was built on is the `<sha>` in its branch name. When an earlier run failed,
     one more request (no pagination) lists every `merge_group` run of `ci.yml` in the same 24
     hours, at most 100, and the reporter follows the chain of groups through that list. The
-    chain passes through a group that failed on another file, was cancelled or has no result
-    yet. It ends at a group that passed, or that is not in the list. Groups built on one group
-    that has no result yet count once until it has one. Two groups built on the same commit
-    are independent, unless a group in their shared chain failed on the file.
+    chain passes through every group, whatever its result: a docs-only or infra-only group
+    passes without running the tests. It ends at a commit that is no group in the list.
+    Groups built on one group that has no result yet count once until it has one. Two groups
+    built on the same commit are independent, unless a group in their shared chain failed on
+    the file.
   - *Writes.* Before any write it checks both labels. A report that names the file gets the
     label `flaky-test` first, then one comment with the pull requests, the run links and the
     markers `<!-- cez-flake-escalated:v1 -->` and `<!-- cez-flake-removal:v1:<pr> -->`. With

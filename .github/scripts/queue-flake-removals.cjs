@@ -87,12 +87,12 @@ async function listGroups({ github, base, run, log }) {
 
 const settled = (group) => group.status === 'completed';
 
-// The groups whose commits `run` contains, nearest first. A group that passed ends the chain:
-// every test passed on its commit, so no failure comes from it or from a group before it.
+// The groups whose commits `run` contains, nearest first, whatever their result: a docs-only or
+// infra-only group passes without running the tests.
 function ancestors(run, groups) {
   const chain = new Set();
   let group = groups.get(groupBase(run));
-  while (group && !chain.has(group) && !(settled(group) && group.conclusion === 'success')) {
+  while (group && !chain.has(group)) {
     chain.add(group);
     group = groups.get(groupBase(group));
   }
