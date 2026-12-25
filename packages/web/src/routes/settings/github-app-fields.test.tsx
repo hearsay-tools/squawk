@@ -75,6 +75,46 @@ describe('the level of a GitHub App', () => {
     expect(level.textContent).toBe('Review')
   })
 
+  it('keeps an App that lacks a Read permission on the page, not saved, so that the user can make an own list', async () => {
+    const REASON = 'The App acme[bot] does not have: checks (read)'
+    const { cockpit } = await show(HOST_ONLY)
+    vi.mocked(putGithubLogin).mockRejectedValueOnce(new Error(REASON))
+    await chooseOption(cockpit, 'acme[bot] · App 123')
+    expect(await screen.findByText(/^Not saved\. Squawk still uses the host login\./)).toBeTruthy()
+    expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual([REASON])
+    expect(cockpit.textContent).toBe('acme[bot] · App 123')
+    const level = screen.getByRole('combobox', { name: 'Level' })
+    expect(level.textContent).toBe('Choose a level')
+
+    // A second refusal takes the place of the first.
+    vi.mocked(putGithubLogin).mockRejectedValueOnce(new Error('Second reason'))
+    await chooseOption(level, 'Review')
+    expect(await screen.findByText('Second reason')).toBeTruthy()
+    expect(screen.queryByText(REASON)).toBeNull()
+
+    vi.mocked(getGithubAppPermissions).mockResolvedValue({ permissions: READ })
+    await chooseOption(level, 'Own list')
+    await chooseOption(await screen.findByRole('combobox', { name: 'Contents' }), 'Read')
+    vi.mocked(putGithubLogin).mockResolvedValueOnce(using('custom', { contents: 'read' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save the list' }))
+    expect(await screen.findByText('Contents (read)')).toBeTruthy()
+    expect(screen.queryByText(/^Not saved/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sent().at(-1)).toEqual({ setting: 'cockpit', loginId: 'app-123', level: 'custom', permissions: { contents: 'read' } })
+  })
+
+  it('goes back from a refused App to the saved login without a request', async () => {
+    const { cockpit } = await show(HOST_ONLY)
+    vi.mocked(putGithubLogin).mockRejectedValueOnce(new Error('refused'))
+    await chooseOption(cockpit, 'acme[bot] · App 123')
+    await screen.findByText(/^Not saved/)
+    await chooseOption(cockpit, 'Host login')
+    expect(cockpit.textContent).toBe('Host login')
+    expect(screen.queryByText(/^Not saved/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sent()).toHaveLength(1)
+  })
+
   it('makes an own list from the permissions that the App has, and saves it only then', async () => {
     await show(using('read'))
     vi.mocked(getGithubAppPermissions).mockResolvedValue({ permissions: { metadata: 'read', contents: 'write', administration: 'read', workflows: 'write' } })

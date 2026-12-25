@@ -114,6 +114,10 @@ async function mint(home: Home, choice: AppChoice, repository: ForgeRemote, app:
   if (all && Object.keys(missing).length) {
     throw new GithubAppError(`The App ${login.account.login} does not have: ${githubAppPermissionNames(missing)}. Give it these permissions on GitHub, or choose another level`);
   }
+  // GitHub reads a request without permissions as one for all that the App has.
+  if (!Object.keys(granted).length) {
+    throw new GithubAppError(`The App ${login.account.login} has no permission of its level in ${repository.owner}/${repository.repo} now. Give it permissions on GitHub, or choose another level`);
+  }
   writeToken(home, choice, folder, repository.host, await ask(login.id, () => app.token(credentials, installation.id, repository, granted)));
 }
 

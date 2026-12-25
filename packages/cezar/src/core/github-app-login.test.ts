@@ -121,6 +121,14 @@ describe('the token of a GitHub App', () => {
     expect(choice?.kind === 'github-app' && githubAppMissingPermissions(f.home, choice, f.repo)).toEqual({ checks: 'read', issues: 'write' });
   });
 
+  it.each(['read', 'custom'] as const)('is not requested when the App has no permission of the level %s, because GitHub would give all', async level => {
+    app.github.permissions = { administration: 'write' };
+    await choose(level, level === 'custom' ? { contents: 'read' } : undefined);
+    await expect(gitEnv()).rejects.toThrow(/The App acme\[bot\] has no permission of its level in acme\/demo now/);
+    expect(app.sent()).toEqual([INSTALLATION]);
+    expect(files(f.home.githubAppTokens)).toEqual([]);
+  });
+
   it('is another one for another level, and a change of the level back asks for no check again', async () => {
     await choose('read');
     const read = await folder();

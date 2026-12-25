@@ -260,8 +260,10 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   merge error names it, and an own list can add it. Rulesets need only `metadata`.
 - **An App that lacks a permission of the level.** Squawk asks for the permissions of the installation on the project's
   repository. It refuses the choice and names the permission. It gets a new token before it saves the choice, so the
-  setting stays as it was when GitHub refuses. When a permission goes away later, the next token has the rest, and the
-  settings show what is missing.
+  setting stays as it was when GitHub refuses. The page keeps the refused App selected as not saved and shows the
+  level, so the user can choose another level or an own list. When a permission goes away later, the next token has
+  the rest, and the settings show what is missing. With no permission left, Squawk asks for no token: GitHub reads a
+  request without permissions as one for all that the App has.
 - **Merge rights.** GitHub has no permission to push without the right to merge. Each level with `contents: write` says
   that a branch rule must prevent a merge.
 - **Repository.** A token is for the repository of `origin`. When a `git` action uses a remote that is another

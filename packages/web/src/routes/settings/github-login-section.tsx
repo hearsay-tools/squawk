@@ -80,10 +80,21 @@ function LoginField({ setting, title, hint, more, data, admin }: {
   const cue = useSavedCue()
   const id = useId()
   const chosen = data[setting]
+  /** An App that GitHub refused with the first level. It stays on the page, so that the user can choose another level. */
+  const [refusedId, setRefusedId] = useState<string | null>(null)
+  const refused = refusedId === chosen?.id ? undefined : data.logins.find(login => login.id === refusedId)
+  const shown = refused ?? chosen
+  const saved = () => { setRefusedId(null); save.reset(); cue.flash() }
   const choose = (value: string) => {
+    setRefusedId(null)
+    // The user goes back from a refused App to the login that is saved.
+    if (value === (chosen?.id ?? HOST)) { save.reset(); return }
     const app = data.logins.find(login => login.id === value)?.appId !== undefined
     // An App starts with the least rights. The user then gives it more.
-    save.mutate({ setting, loginId: value === HOST ? null : value, ...(app ? { level: 'read' as const } : {}) }, { onSuccess: cue.flash })
+    save.mutate(
+      { setting, loginId: value === HOST ? null : value, ...(app ? { level: 'read' as const } : {}) },
+      { onSuccess: saved, onError: () => { if (app) setRefusedId(value) } },
+    )
   }
   return (
     <SettingsField title={title} hint={hint} controlId={id} saved={cue.saved} more={more}>
@@ -91,15 +102,16 @@ function LoginField({ setting, title, hint, more, data, admin }: {
         id={id}
         data-slot={`github-login-${setting}`}
         className="w-full"
-        value={chosen?.id ?? HOST}
+        value={shown?.id ?? HOST}
         disabled={!admin || saving}
         options={[{ value: HOST, label: 'Host login' }, ...data.logins.map(login => loginOption(login, setting))]}
         onValueChange={choose}
       />
       {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
-      {save.isError ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
-      {setting === 'cockpit' && chosen?.appId !== undefined
-        ? <GithubAppLevelField key={chosen.id} choice={{ ...chosen, appId: chosen.appId }} admin={admin} onSaved={cue.flash} />
+      {save.isError && !refused ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
+      {refused ? <p data-slot="github-login-not-saved" className="text-xs break-words text-foreground">Not saved. Squawk still uses {chosen?.account.login ?? 'the host login'}. Choose another level or an own list for this App.</p> : null}
+      {setting === 'cockpit' && shown?.appId !== undefined
+        ? <GithubAppLevelField key={shown.id} choice={{ ...shown, appId: shown.appId }} refusal={refused && save.error?.message} admin={admin} onSaved={saved} />
         : null}
     </SettingsField>
   )

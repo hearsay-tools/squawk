@@ -44,14 +44,21 @@ function Warnings({ permissions }: { permissions: GithubAppPermissions }) {
   )
 }
 
-/** The rights of the GitHub App that the Cockpit login uses in this project. */
-export function GithubAppLevelField({ choice, admin, onSaved }: { choice: GithubLoginChoiceEntry & { appId: number }; admin: boolean; onSaved: () => void }) {
+/** The rights of a GitHub App in this project. An App with a `refusal` is not saved, and has no level yet. */
+export function GithubAppLevelField({ choice, refusal, admin, onSaved }: {
+  choice: GithubLoginChoiceEntry & { appId: number }
+  refusal: string | undefined
+  admin: boolean
+  onSaved: () => void
+}) {
   const save = usePutGithubLogin()
   const saving = useGithubLoginSaving()
   const [listOpen, setListOpen] = useState(false)
   const id = useId()
   const level = listOpen ? 'custom' : choice.level
   const row = LEVELS.find(entry => entry.value === level)
+  // The first refusal shows until the user tries something else.
+  const error = save.error?.message ?? (save.isPending || listOpen ? undefined : refusal)
   const choose = (next: GithubAppLevel, permissions?: GithubAppPermissions) => save.mutate(
     { setting: 'cockpit', loginId: choice.id, level: next, ...(permissions ? { permissions } : {}) },
     { onSuccess: () => { setListOpen(false); onSaved() } },
@@ -63,6 +70,7 @@ export function GithubAppLevelField({ choice, admin, onSaved }: { choice: Github
         id={id}
         className="w-full"
         value={level ?? ''}
+        placeholder="Choose a level"
         disabled={!admin || saving}
         options={LEVELS.map(({ value, label }) => ({ value, label }))}
         onValueChange={value => {
@@ -71,20 +79,30 @@ export function GithubAppLevelField({ choice, admin, onSaved }: { choice: Github
         }}
       />
       <div data-slot="github-app-level-text" className="flex flex-col gap-1 text-xs text-muted-foreground">
-        <p>{row?.text}</p>
+        {row ? <p>{row.text}</p> : null}
         {listOpen ? null : <Warnings permissions={choice.permissions ?? {}} />}
       </div>
-      {choice.level === 'custom' && !listOpen ? (
+      {listOpen
+        ? <PermissionList appId={choice.appId} selected={choice.permissions ?? {}} saving={saving} onSave={permissions => choose('custom', permissions)} onCancel={() => setListOpen(false)} />
+        : <SavedPermissions choice={choice} admin={admin} saving={saving} onChange={() => setListOpen(true)} />}
+      {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the App with GitHub…</p> : null}
+      {error ? <p role="alert" className="text-xs break-words text-danger">{error}</p> : null}
+    </div>
+  )
+}
+
+/** The saved own list, and what GitHub took away from the saved level. */
+function SavedPermissions({ choice, admin, saving, onChange }: { choice: GithubLoginChoiceEntry; admin: boolean; saving: boolean; onChange: () => void }) {
+  return (
+    <>
+      {choice.level === 'custom' ? (
         <div className="flex flex-col items-start gap-2">
           <p className="text-xs break-words text-foreground">{listOf(choice.permissions ?? {})}</p>
-          {admin ? <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setListOpen(true)}>Change the list</Button> : null}
+          {admin ? <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onChange}>Change the list</Button> : null}
         </div>
       ) : null}
-      {listOpen ? <PermissionList appId={choice.appId} selected={choice.permissions ?? {}} saving={saving} onSave={permissions => choose('custom', permissions)} onCancel={() => setListOpen(false)} /> : null}
-      {choice.missing && !listOpen ? <p role="alert" className="text-xs break-words text-danger">The App no longer has on GitHub: {listOf(choice.missing)}</p> : null}
-      {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the App with GitHub…</p> : null}
-      {save.isError ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
-    </div>
+      {choice.missing ? <p role="alert" className="text-xs break-words text-danger">The App no longer has on GitHub: {listOf(choice.missing)}</p> : null}
+    </>
   )
 }
 
