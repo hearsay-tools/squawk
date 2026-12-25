@@ -499,6 +499,111 @@ test('a run created after the current run is not counted', async () => {
   assert.equal(h.fetches.length, 1, 'only the current run\'s artifact is read');
 });
 
+// A group built on a group that failed on the same file contains that group's commit, so its
+// failure is no second piece of evidence. `sha(n)` names the head commit of group n.
+const sha = (n) => String(n).repeat(40);
+const buildOn = (h, base, pr = 3300) => { h.state.run.head_branch = `gh-readonly-queue/main/pr-${pr}-${base}`; };
+const unfinished = (entry) => ({ ...entry, run: { ...entry.run, status: 'in_progress', conclusion: null } });
+const ended = (entry, conclusion) => ({ ...entry, run: { ...entry.run, conclusion } });
+async function countOf(h, expected, label) {
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: expected >= 2 ? 1 : 0 }, label);
+  assert.ok(h.messages.some((message) => message.startsWith(`${MANAGER}: ${expected} distinct`)), `${label}: ${h.messages.join(' | ')}`);
+  if (expected < 2) assert.equal(h.writes().length, 0, label);
+}
+
+// The runs behind hearsay-tools/squawk#5855: hearsay-tools/squawk#5831 was built on the group of
+// hearsay-tools/squawk#5834 and failed because of it.
+test('a group built on the group that failed on the same file is not a second removal', async () => {
+  const CLI = 'packages/cezar/src/plugin/cli.test.ts';
+  const first = earlierRun({
+    id: 51688027353, pr: 5834, names: [CLI], shards: [7],
+    head: 'e0fb028cb239d12552e9ff4559bffbcf147e1bc1', on: '75b5ef605557b3259005136f33b975c39cfef5e2',
+  });
+  first.run.created_at = '2026-12-24T23:41:06Z';
+  const h = harness({ jobs: [vitestJob(7, 'failure')], artifacts: { 'failed-test-files-vitest-shard-7': listArchive([CLI]) }, tree: [CLI] });
+  Object.assign(h.state.run, {
+    id: 51689198826, created_at: '2026-12-24T23:50:20Z', conclusion: 'failure',
+    head_branch: 'gh-readonly-queue/main/pr-5831-e0fb028cb239d12552e9ff4559bffbcf147e1bc1',
+  });
+  h.state.history.push(first);
+  assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.writes().length, 0);
+  assert.ok(h.messages.some((message) => message.startsWith(`${CLI}: 1 distinct`)));
+});
+
+test('a chain of three groups that fail on one file counts once, whatever happened in the middle group', async () => {
+  const root = earlierRun({ id: 480, pr: 3298, hours: 2, head: sha(1) });
+  const middle = (names) => earlierRun({ id: 481, pr: 3299, hours: 1, names, head: sha(2), on: sha(1) });
+  for (const [label, entry] of [
+    ['the same file', middle([MANAGER])], ['another file', middle([BOARD])],
+    // A docs-only or infra-only group passes without running the tests.
+    ['passed', ended(middle([MANAGER]), 'success')],
+    ['cancelled', ended(middle([MANAGER]), 'cancelled')], ['no result yet', unfinished(middle([MANAGER]))],
+  ]) {
+    const h = removalHarness(entry, root);
+    buildOn(h, sha(2));
+    await countOf(h, 1, label);
+  }
+});
+
+test('a group built on a group that failed on another file, or is not in the window, counts', async () => {
+  const other = earlierRun({ id: 482, pr: 3297, hours: 3 });
+  for (const [label, base] of [
+    ['another file', earlierRun({ id: 480, pr: 3299, hours: 1, names: [BOARD], head: sha(1) })],
+    ['outside the window', earlierRun({ id: 480, pr: 3299, hours: 25, head: sha(1) })],
+    ['not our run', { ...earlierRun({ id: 480, pr: 3299, head: sha(1) }), run: { ...earlierRun({ id: 480, pr: 3299, head: sha(1) }).run, path: '.github/workflows/other.yml' } }],
+  ]) {
+    const h = removalHarness(base, other);
+    buildOn(h, sha(1));
+    await countOf(h, 2, label);
+  }
+});
+
+test('groups built on one group without a result yet count once until it has one', async () => {
+  const base = earlierRun({ id: 480, pr: 3298, hours: 2, names: [BOARD], head: sha(1) });
+  const sibling = earlierRun({ id: 481, pr: 3299, hours: 1, head: sha(2), on: sha(1) });
+  for (const [label, entry, expected] of [['running', unfinished(base), 1], ['failed on another file', base, 2]]) {
+    const h = removalHarness(sibling, entry);
+    buildOn(h, sha(1));
+    await countOf(h, expected, label);
+  }
+  const h = removalHarness(unfinished(base), earlierRun({ id: 482, pr: 3297, hours: 3 }));
+  buildOn(h, sha(1));
+  await countOf(h, 2, 'a removal outside the chain still counts');
+});
+
+test('a rerun of the first group decides whether the group built on it repeats its failure', async () => {
+  const first = earlierRun({ id: 480, pr: 3298, hours: 2, head: sha(1) });
+  first.run.run_attempt = 2;
+  const outside = earlierRun({ id: 482, pr: 3297, hours: 3 });
+  for (const [label, entry, expected] of [['failed again', first, 1], ['passed', ended(first, 'success'), 1]]) {
+    const h = removalHarness(entry);
+    buildOn(h, sha(1));
+    await countOf(h, expected, label);
+  }
+  const h = removalHarness(ended(first, 'success'), outside);
+  buildOn(h, sha(1));
+  await countOf(h, 2, 'passed, with another removal');
+  assert.ok(h.state.issues[0].body.includes(MARK.removal(3300)) && h.state.issues[0].body.includes(MARK.removal(3297)));
+});
+
+test('two groups built on the same commit count as two removals', async () => {
+  const h = removalHarness(earlierRun({ id: 480, pr: 3299, head: sha(1), on: 'b'.repeat(40) }));
+  await countOf(h, 2, 'same base');
+});
+
+test('a repeated failure counts for the pull request it comes from', async () => {
+  // Pull request 3300 failed first, 3299 was built on it, and 3300 was queued again.
+  const requeued = removalHarness(earlierRun({ id: 481, pr: 3299, hours: 1, head: sha(2), on: sha(1) }), earlierRun({ id: 480, pr: 3300, hours: 2, head: sha(1) }));
+  await countOf(requeued, 1, 'the cause is the current pull request');
+  // Pull request 3300 failed alone, then again on the group of 3299, which failed alone too.
+  const both = removalHarness(earlierRun({ id: 481, pr: 3299, hours: 1, head: sha(2) }), earlierRun({ id: 480, pr: 3300, hours: 2, head: sha(1) }));
+  buildOn(both, sha(2));
+  await countOf(both, 2, 'an earlier removal of the current pull request');
+  const [{ body }] = both.state.issues;
+  assert.ok(body.includes('/actions/runs/480/') && body.includes('/actions/runs/481/') && !body.includes('/actions/runs/501/'), body);
+});
+
 test('the lookback stops reading earlier runs once every file has 2 pull requests', async () => {
   const h = removalHarness(earlierRun({ id: 480, pr: 3299 }), earlierRun({ id: 481, pr: 3298 }), earlierRun({ id: 482, pr: 3297 }));
   assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 1 });
@@ -510,6 +615,16 @@ test('the lookback reads at most 100 artifacts of earlier runs and logs the stop
   const runs = Array.from({ length: 30 }, (_, index) => earlierRun({ id: 600 + index, pr: 3000 + index, names: [BOARD], shards: [2, 3, 4, 5] }));
   const h = removalHarness(...runs);
   assert.deepEqual(await reportQueueFlakes(h.options()), { ...SUMMARY, escalated: 0 });
+  assert.equal(h.fetches.length, 101, 'the current run\'s artifact and 100 earlier ones');
+  assert.ok(h.messages.some((message) => message.includes('read 100 artifacts')));
+});
+
+test('a chain that uses up the 100 artifacts still counts the current removal', async () => {
+  const head = (index) => index.toString(16).padStart(40, '0');
+  const chain = Array.from({ length: 30 }, (_, index) => earlierRun({ id: 600 + index, pr: 3000 + index, names: [BOARD], shards: [2, 3, 4, 5], head: head(index), on: head(index + 1) }));
+  const h = removalHarness(...chain);
+  buildOn(h, head(0));
+  await countOf(h, 1, 'long chain');
   assert.equal(h.fetches.length, 101, 'the current run\'s artifact and 100 earlier ones');
   assert.ok(h.messages.some((message) => message.includes('read 100 artifacts')));
 });

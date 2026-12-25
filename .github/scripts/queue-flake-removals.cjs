@@ -3,21 +3,24 @@
 // Escalates a test file that removed 2 distinct pull requests from the merge queue within 24
 // hours (docs/sdlc/ci.md § Flake reports from the merge queue, Repeat removals). A shard whose
 // rerun failed too removes its entry, and nothing else reports it. The count is stateless: one
-// request lists the failed merge-group runs of the last 24 hours, and the failed-file artifacts
-// of those runs name the files. The reporter then makes sure a bot `flake-report` issue names
-// the file and has the `flaky-test` label, once.
+// request lists the failed merge-group runs of the last 24 hours, one more lists every group of
+// that time, and the failed-file artifacts of the failed runs name the files. A group built on a
+// group that failed on the same file repeats that failure and does not count. The reporter then
+// makes sure a bot `flake-report` issue names the file and has the `flaky-test` label, once.
 const path = require('node:path');
 const {
-  LABEL, CONFIRM_LABEL, BOT, MARK, NOTES, REMOVAL_MARKED, eligible, validateRun, queuedPr, findShards,
+  LABEL, CONFIRM_LABEL, BOT, MARK, NOTES, REMOVAL_MARKED, groupRun, eligible, validateRun, queuedPr, groupBase, findShards,
   readShardNames, keepTreeNames, listReports, ours,
 } = require('./queue-flake-reader.cjs');
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const THRESHOLD = 2;
 const MAX_RUNS = 50;
+const MAX_GROUPS = 100;
 const MAX_ARTIFACTS = 100;
 const MAX_SHOWN = 5;
 const JOBS = 'GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs';
+const RUNS = 'GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs';
 const COMMENTS = 'GET /repos/{owner}/{repo}/issues/{issue_number}/comments';
 
 const repoUrl = (base) => `https://github.com/${base.owner}/${base.repo}`;
@@ -52,36 +55,61 @@ function inWindow(other, run) {
   return created >= Date.parse(run.created_at) - WINDOW_MS && created <= Date.parse(run.created_at);
 }
 
-// A run counts when it is a merge-group CI run of this repository inside the window, queued
-// another pull request than `run` did.
-function countable(other, run, base) {
+// Another merge-group CI run of this repository inside the window, with valid metadata.
+function otherGroup(other, run, base) {
   try {
-    if (!eligible(other, base.owner, base.repo)) return false;
+    if (!groupRun(other, base.owner, base.repo)) return false;
     validateRun(other);
   } catch {
     return false;
   }
-  const pr = queuedPr(other);
-  return other.id !== run.id && inWindow(other, run) && pr !== undefined && pr !== queuedPr(run);
+  return other.id !== run.id && inWindow(other, run) && queuedPr(other) !== undefined;
 }
 
 const iso = (ms) => new Date(ms).toISOString();
 
-// One request, no pagination: the failed merge-group runs created in the 24 hours up to `run`.
-// Yields the removals of each run newest first, so a caller that has enough can stop reading.
-async function* earlierRemovals({ github, base, run, fetchImpl, log }) {
+// Two requests at most, no pagination: the failed merge-group runs created in the 24 hours up to
+// `run`, newest first, and every merge group of that time by its head commit. The second list
+// holds the groups that did not fail, which a chain of groups can pass through.
+async function listGroups({ github, base, run, log }) {
   const until = Date.parse(run.created_at);
-  const { data } = await github.request('GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs', {
-    ...base, event: 'merge_group', status: 'failure', created: `${iso(until - WINDOW_MS)}..${iso(until)}`, per_page: MAX_RUNS,
-  });
-  const runs = data.workflow_runs ?? [];
+  const list = async (query) => {
+    const { data } = await github.request(RUNS, { ...base, event: 'merge_group', created: `${iso(until - WINDOW_MS)}..${iso(until)}`, ...query });
+    return data.workflow_runs ?? [];
+  };
+  const runs = await list({ status: 'failure', per_page: MAX_RUNS });
   if (runs.length >= MAX_RUNS) log(`The lookback returned ${MAX_RUNS} runs: the count is capped at ${MAX_RUNS} runs.`);
-  const budget = { left: MAX_ARTIFACTS, exhausted: false };
-  for (const other of runs.filter((item) => countable(item, run, base))) {
-    const names = await removedNames({ github, base, other, fetchImpl, log, budget });
-    if (budget.exhausted) return log(`The lookback read ${MAX_ARTIFACTS} artifacts: the count stops at run ${other.id}.`);
-    if (names) yield { run: other, pr: queuedPr(other), names };
+  const failed = runs.filter((other) => eligible(other, base.owner, base.repo) && otherGroup(other, run, base));
+  if (!failed.length) return { failed, groups: new Map() };
+  const every = (await list({ per_page: MAX_GROUPS })).filter((other) => otherGroup(other, run, base));
+  return { failed, groups: new Map([...failed, ...every].map((other) => [other.head_sha, other])) };
+}
+
+const settled = (group) => group.status === 'completed';
+
+// The groups whose commits `run` contains, nearest first, whatever their result: a docs-only or
+// infra-only group passes without running the tests.
+function ancestors(run, groups) {
+  const chain = new Set();
+  let group = groups.get(groupBase(run));
+  while (group && !chain.has(group)) {
+    chain.add(group);
+    group = groups.get(groupBase(group));
   }
+  return [...chain];
+}
+
+// Reads the names of each run once, all within one download budget.
+function namesReader({ github, base, fetchImpl, log }) {
+  const budget = { left: MAX_ARTIFACTS, exhausted: false };
+  const read = new Map();
+  return {
+    budget,
+    async names(other) {
+      if (!read.has(other.id)) read.set(other.id, await removedNames({ github, base, other, fetchImpl, log, budget }));
+      return read.get(other.id);
+    },
+  };
 }
 
 // file -> the time (ms) the latest closed bot report that names it was closed, or 0. Closing a
@@ -91,20 +119,52 @@ async function closeTimes({ github, base, run, names }) {
   return new Map(names.map((name) => [name, Math.max(0, ...closed.filter((item) => item.body.includes(MARK.file(name))).map((item) => Date.parse(item.closed_at) || 0))]));
 }
 
-// file -> (pull request number -> the run that removed it). The same pull request counts once.
-// Reading stops once every file of `run` has THRESHOLD pull requests.
-async function countRemovals({ github, base, run, pr, names, fetchImpl, log }) {
+// Reads the ancestors of `from` and returns a function that finds the group a failure on a file
+// comes from: the first group of the chain that failed on the file or has no result yet, or
+// `from` itself. A group without a result may turn out to be the cause of all groups built on it.
+async function causeFinder({ from, groups, reader }) {
+  const chain = [];
+  for (const group of ancestors(from, groups)) {
+    const failed = settled(group) && group.conclusion === 'failure';
+    chain.push({ group, names: failed ? await reader.names(group) : null });
+  }
+  return (name) => chain.findLast(({ group, names }) => !settled(group) || names?.has(name))?.group ?? from;
+}
+
+// file -> (pull request number -> the run that removed it), independent removals only: one per
+// cause and one per pull request. A repeated failure counts for the run it repeats. Reading
+// stops once every file of `run` has THRESHOLD pull requests.
+async function countRemovals({ github, base, run, names, fetchImpl, log }) {
   const closedAt = await closeTimes({ github, base, run, names });
   const counts = new Map(names.map((name) => [name, new Map()]));
-  const add = (from, number, found) => {
+  const causes = new Map(names.map((name) => [name, new Set()]));
+  const { failed, groups } = await listGroups({ github, base, run, log });
+  const reader = namesReader({ github, base, fetchImpl, log });
+  const add = async (from, found) => {
+    const causeOf = await causeFinder({ from, groups, reader });
+    // Without its whole chain an earlier removal may be a repeat. This run's own removal always counts.
+    if (reader.budget.exhausted && from !== run) return;
     for (const name of found) {
-      if (counts.has(name) && !counts.get(name).has(number) && Date.parse(from.created_at) >= closedAt.get(name)) counts.get(name).set(number, from);
+      if (!counts.has(name)) continue;
+      const cause = causeOf(name);
+      if (cause !== from) log(`${name}: run ${from.id} is built on the group of run ${cause.id}, so both count as one removal.`);
+      const removal = settled(cause) ? cause : from;
+      const number = queuedPr(removal);
+      if (causes.get(name).has(cause.id) || counts.get(name).has(number) || Date.parse(removal.created_at) < closedAt.get(name)) continue;
+      causes.get(name).add(cause.id);
+      counts.get(name).set(number, removal);
     }
   };
-  add(run, pr, names);
-  for await (const earlier of earlierRemovals({ github, base, run, fetchImpl, log })) {
-    add(earlier.run, earlier.pr, earlier.names);
+  await add(run, names);
+  for (const other of failed) {
     if ([...counts.values()].every((prs) => prs.size >= THRESHOLD)) break;
+    if ([...counts.values()].every((prs) => prs.has(queuedPr(other)))) continue;
+    const found = await reader.names(other);
+    if (found) await add(other, found);
+    if (reader.budget.exhausted) {
+      log(`The lookback read ${MAX_ARTIFACTS} artifacts: the count stops at run ${other.id}.`);
+      break;
+    }
   }
   return counts;
 }
@@ -129,7 +189,7 @@ function escalationBody({ base, key, files, first, labelAdded }) {
     ...markers(key, files), ...(first ? [MARK.escalated] : []), '',
     first
       ? 'Test files this report names removed 2 distinct pull requests from the merge queue within 24 hours. In each removal the shard failed its first run and its whole-shard rerun.'
-      : 'Test files this report names removed more pull requests from the merge queue.',
+      : 'Test files this report names removed pull requests from the merge queue again.',
     '', ...removalLines(base, files),
     ...(first ? ['', `${label} A person who disagrees removes the label. The reporter does not add it again.`] : []),
   ].join('\n');
@@ -199,11 +259,10 @@ async function escalateRemovals({ github, base, run, shards, fetchImpl, log, lab
   await readRemovals({ github, base, run, shards, fetchImpl });
   await keepTreeNames({ github, base, run, flakes: shards });
   for (const shard of shards) log(`${shard.kind.title} ${shard.shard}/${shard.total} failed its rerun, so the queue removed the entry: ${shard.names.length} test file(s) named.`);
-  const pr = queuedPr(run);
   const names = [...new Set(shards.flatMap((shard) => shard.names))];
-  if (!pr || !names.length) return 0;
-  const counts = await countRemovals({ github, base, run, pr, names, fetchImpl, log });
-  for (const [name, prs] of counts) log(`${name}: ${prs.size} distinct pull request(s) removed within 24 hours.`);
+  if (!queuedPr(run) || !names.length) return 0;
+  const counts = await countRemovals({ github, base, run, names, fetchImpl, log });
+  for (const [name, prs] of counts) log(`${name}: ${prs.size} distinct pull request(s) independently removed within 24 hours.`);
   const files = new Map([...counts].filter(([, prs]) => prs.size >= THRESHOLD));
   if (!files.size) return 0;
   await labels();

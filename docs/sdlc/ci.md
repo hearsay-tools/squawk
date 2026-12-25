@@ -1785,9 +1785,9 @@ hearsay-tools/cezarion#3291).
   label.
 - **Repeat removals.** A shard whose rerun failed too (rerun step `failure`) makes the
   queue remove its entry, and nothing else reports it. When one test file removes 2
-  distinct pull requests within 24 hours, the reporter makes sure a bot `flake-report`
-  issue names the file and has `flaky-test`, once. A single removal and every
-  pass-on-rerun flake keep the behaviour above.
+  distinct pull requests within 24 hours, in independent removals, the reporter makes sure
+  a bot `flake-report` issue names the file and has `flaky-test`, once. A single removal
+  and every pass-on-rerun flake keep the behaviour above.
   - *Counting.* It reads the removed shard's names as for a flake, with the same tree
     check. Then one request (no pagination) lists the failed `merge_group` runs of `ci.yml`
     created in the 24 hours up to this run (never after it), at most 50. It reads the removed
@@ -1799,6 +1799,17 @@ hearsay-tools/cezarion#3291).
     run with no pull request number counts for nothing. A run whose artifact expired or is
     malformed is not counted, and the job logs it. A file is escalated at 2 distinct pull
     requests. Below that the job writes nothing and reads no label.
+  - *Independent removals.* A merge group built on the head of another group contains that
+    group's commit. When both fail on the same file, the second failure repeats the first and
+    counts as the removal of the first pull request only (hearsay-tools/squawk#5855). The
+    commit a group was built on is the `<sha>` in its branch name. When an earlier run failed,
+    one more request (no pagination) lists every `merge_group` run of `ci.yml` in the same 24
+    hours, at most 100, and the reporter follows the chain of groups through that list. The
+    chain passes through every group, whatever its result: a docs-only or infra-only group
+    passes without running the tests. It ends at a commit that is no group in the list.
+    Groups built on one group that has no result yet count once until it has one. Two groups
+    built on the same commit are independent, unless a group in their shared chain failed on
+    the file.
   - *Writes.* Before any write it checks both labels. A report that names the file gets the
     label `flaky-test` first, then one comment with the pull requests, the run links and the
     markers `<!-- cez-flake-escalated:v1 -->` and `<!-- cez-flake-removal:v1:<pr> -->`. With
