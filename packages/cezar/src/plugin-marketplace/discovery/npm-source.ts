@@ -22,7 +22,8 @@ export type NpmDetail = z.infer<typeof npmDetailSchema>;
 const searchReplySchema = z.object({ objects: z.array(z.object({ package: z.unknown() })) });
 const searchPackageSchema = z.object({
   // `hsq plugins install` reads a leading `-` as an option, and a shell expands a leading `~`.
-  name: z.string().refine(name => isPackageName(name) && !/^[-~]/.test(name)),
+  // The command and npm itself read a name that ends like an archive as a file.
+  name: z.string().refine(name => isPackageName(name) && !/^[-~]|\.(?:tgz|tar\.gz)$/.test(name)),
   version: z.string().refine(isPluginVersion),
   keywords: z.array(z.unknown()).refine(keywords => keywords.includes(PLUGIN_KEYWORD)),
   description: z.unknown().optional(),

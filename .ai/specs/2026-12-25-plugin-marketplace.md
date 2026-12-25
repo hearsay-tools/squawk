@@ -159,7 +159,8 @@ add a search qualifier. The page sends it after 300 ms without typing.
 
 **Limits.** Each source has its own limiter in this feature: 4 requests at a time, 5 seconds for each request, 1 MiB for a
 search reply and 256 KiB for a manifest. A 429, or a 403 with a rate-limit header or text, pauses that source until
-`retry-after` or `x-ratelimit-reset`, or for 60 seconds. The feature never imports `core/github-request-gate.ts`.
+`retry-after` or `x-ratelimit-reset`, or for 60 seconds. The status and the headers start the pause
+before Squawk reads the body, so a body that is too large, late or cut off changes nothing. The feature never imports `core/github-request-gate.ts`.
 
 **Classification of a GitHub repository:**
 
@@ -177,6 +178,10 @@ not compatible. The page says why.
 **Pairing** needs both directions: the npm manifest's `repository` names the GitHub repository, and the `package.json` in that
 repository has the name of the npm package. An unproved claim gives no link and no stars.
 For a query, each match also finds its pair in the saved list without a query, with no new request, and a proved pair always shows as its npm entry.
+
+**Install commands.** The CLI accepts each listed command without a change. A package whose name ends in `.tgz` or `.tar.gz` is
+not listed, because the CLI and npm read such a name as a file. When `defaultPluginId()` gives no id for the package name, the
+command has a valid `--name <id>`.
 
 **Text from authors** is plain text: control and bidirectional characters removed, at most 300 characters for a
 description. Squawk builds every link itself from the npm name or the GitHub full name. It never shows an
@@ -211,8 +216,13 @@ A search answer has no `ETag`, so only its age decides when Squawk reads it agai
 
 A search without a query is fresh for 15 minutes, one with a query for 5 minutes. An older answer is sent at once and refreshed in the
 background. Without an answer, the request waits up to 10 seconds and sends what it has. `refresh=1` reads again,
-but not during a pause. The cache keeps at most 500 entries and 8 MiB, oldest access out first. A damaged file or an unknown schema version is
-deleted and built again. If the folder is not writable, the cache stays in memory. No secret is stored.
+but not during a pause. The cache keeps at most 500 entries and 8 MiB, oldest access out first. No secret is stored.
+
+**A failed read or write.** Squawk deletes the file and builds it again only when the file is damaged (`SQLITE_CORRUPT`,
+`SQLITE_NOTADB`, or a schema that SQLite cannot read) or has an unknown schema version. While another server holds the
+file, the call gets no saved answer. Every other failure, such as a full disk, a read error or a folder that is not
+writable, keeps the file and its answers. Squawk opens the file again once. When that fails too, it goes on with a copy
+of the answers in memory until the server stops.
 
 ### HTTP routes
 

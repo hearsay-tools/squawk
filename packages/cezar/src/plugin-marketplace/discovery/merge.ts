@@ -1,5 +1,6 @@
 import type { PluginMarketplaceEntry, PluginMarketplaceFormat } from '@open-mercato/cezar-contract/plugin-marketplace';
 import { productIdentity } from '../../home/identity.ts';
+import { defaultPluginId } from '../../plugin/manifest.ts';
 import { satisfiesRange } from '../../plugin/semver.ts';
 import type { GithubDetail, GithubItem } from './github-source.ts';
 import type { NpmDetail, NpmItem } from './npm-source.ts';
@@ -55,7 +56,7 @@ function npmEntry({ item, detail }: ListedPackage, repository: ListedRepository 
     deprecated: detail?.deprecated ?? null,
     npm: { name: item.name, url: `https://www.npmjs.com/package/${item.name}`, integrity: detail?.integrity ?? null },
     github: repository ? githubLink(repository.item) : null,
-    ...install(item.name),
+    ...install(item.name, item.name),
   };
 }
 
@@ -72,7 +73,7 @@ function githubEntry({ item, detail }: ListedRepository, squawkVersion: string):
     deprecated: null,
     npm: null,
     github: githubLink(item),
-    ...(format === 'source-only' ? { installSource: null, installCommand: null } : install(githubUrl(item))),
+    ...(format === 'source-only' ? { installSource: null, installCommand: null } : install(githubUrl(item), detail?.packageName ?? null)),
   };
 }
 
@@ -91,6 +92,14 @@ function githubLink(item: GithubItem) {
   return { fullName: item.fullName, url: githubUrl(item), stars: item.stars };
 }
 
-function install(source: string) {
-  return { installSource: source, installCommand: `${productIdentity().command} plugins install ${source}` };
+/** `packageName` gives the plugin its id; null while it is unknown. */
+function install(source: string, packageName: string | null) {
+  const named = packageName !== null && defaultPluginId(packageName) === undefined ? ` --name ${chosenPluginId(packageName)}` : '';
+  return { installSource: source, installCommand: `${productIdentity().command} plugins install ${source}${named}` };
+}
+
+/** A valid id for a package whose own name gives none: it starts with no letter, is over 80 characters or holds `~`. */
+function chosenPluginId(packageName: string): string {
+  const id = packageName.slice(packageName.indexOf('/') + 1).replaceAll('~', '-');
+  return (/^[a-z]/.test(id) ? id : `plugin-${id}`).slice(0, 80);
 }
