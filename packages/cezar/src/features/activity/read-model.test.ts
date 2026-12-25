@@ -111,6 +111,17 @@ describe('D8 + hearsay-tools/squawk#4376: which roots appear on Live Activity', 
     expect(after).toEqual(status === RUN_STATUS.review || status === RUN_STATUS.failed ? [root.id] : []);
   });
 
+  it('keeps a finished root while its last open worker is in review, and leaves the counts alone', () => {
+    const root = makeRoot({ status: RUN_STATUS.done });
+    const inReview = makeWorker(root, { status: RUN_STATUS.review });
+    const project = read([root, inReview]);
+    expect(project.tasks.map((task) => [task.runId, task.workers.map((worker) => worker.status)])).toEqual([[root.id, [RUN_STATUS.review]]]);
+    expect(project.inReview).toBe(0);
+    expect(project.requests).toEqual([]);
+    inReview.status = RUN_STATUS.done;
+    expect(read([root, inReview]).tasks).toEqual([]);
+  });
+
   it('never lists an archived root, and orders cards by creation', () => {
     const late = makeRoot({ createdAt: iso(-1_000) });
     const early = makeRoot({ createdAt: iso(-9_000) });

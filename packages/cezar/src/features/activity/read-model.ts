@@ -3,7 +3,7 @@ import { ACTIVITY_ERROR_MAX, ACTIVITY_RATE_SECONDS } from '@hearsay-tools/squawk
 import { deriveAttention } from '@hearsay-tools/squawk/plugin/contract/attention';
 import { hasOpenCard, openCardsOf } from '@hearsay-tools/squawk/plugin/contract/cards';
 import { SQUAWK_CODE_PATTERN } from '@hearsay-tools/squawk/plugin/contract/run-limits';
-import { isLiveStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
+import { isLiveStatus, isOpenWorkerStatus } from '@hearsay-tools/squawk/plugin/contract/run-predicates';
 import { runningStandingPrWatchNumber } from '@hearsay-tools/squawk/plugin/contract/waiting-on';
 import { workerRevision } from '../../workflows/run/supervisor-readiness.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -64,7 +64,7 @@ export function buildActivitySnapshot(sources: readonly ActivityProjectSource[],
 
 /**
  * One project's activity (spec 2026-11-05-live-activity-view, Read model). The cards are the
- * active roots (D8): root tasks that are queued, running or waiting, and any root with a live
+ * active roots (D8): root tasks that are queued, running or waiting, and any root with an open
  * worker, from the store's summaries. `carryOver` and `openLedgers` are the publisher's
  * carry-over of ledgers that held an open request.
  */
@@ -128,7 +128,7 @@ function loadedProject(store: ActivityStore, isActive: (runId: string) => boolea
   return { project: { ...empty, loaded: true, inReview, tasks, requests: read.requests, closed: read.closed }, openLedgers: read.openLedgers };
 }
 
-/** Roots shown on Live Activity: live roots, parents of live workers, and unarchived human-blocking
+/** Roots shown on Live Activity: live roots, parents of open workers, and unarchived human-blocking
  *  `review` and `failed` roots for the top Attention queue (hearsay-tools/squawk#4376). */
 function activeRoots(store: ActivityStore): { active: Set<string>; inReview: number } {
   const active = new Set<string>();
@@ -136,7 +136,7 @@ function activeRoots(store: ActivityStore): { active: Set<string>; inReview: num
   let inReview = 0;
   for (const summary of store.queries.listRunSummaries({ archivedWindow: 0 }).runs) {
     if (summary.delegation?.role === 'worker') {
-      if (isLiveStatus(summary.status)) parents.add(summary.delegation.parentRunId);
+      if (isOpenWorkerStatus(summary.status)) parents.add(summary.delegation.parentRunId);
       continue;
     }
     if (isLiveStatus(summary.status) || summary.status === 'review' || summary.status === 'failed' || hasOpenCard(summary)) active.add(summary.id);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deriveAttention } from './attention.ts';
-import { engineOwnsRun, isSessionOpen, isSweepable, latestSession, latestSessionStep, sessionRunner } from './run-predicates.ts';
+import { engineOwnsRun, isOpenWorkerStatus, isSessionOpen, isSweepable, latestSession, latestSessionStep, sessionRunner } from './run-predicates.ts';
 import { runStatusSchema } from './run-status.ts';
 import type { RunStatus } from './runs.ts';
 import type { ArchiveFinishedScope } from './run-requests.ts';
@@ -113,5 +113,14 @@ describe('latestSession after work on a removed runner', () => {
   it('keeps the latest session when it started after the removed-runner step', () => {
     const later = [...steps, { id: 'review', sessionId: 'review-session', backend: 'codex' as const, startedAt: '2026-01-01T10:02:00.000Z' }];
     expect(latestSession({ steps: later, runner: 'claude' })).toMatchObject({ sessionId: 'review-session', backend: 'codex' });
+  });
+});
+
+describe('isOpenWorkerStatus', () => {
+  it.each([
+    ['queued', true], ['running', true], ['waiting', true], ['review', true],
+    ['done', false], ['failed', false], ['cancelled', false],
+  ])('%s: %s', (status, open) => {
+    expect(isOpenWorkerStatus(status)).toBe(open);
   });
 });

@@ -43,6 +43,7 @@ import { usageMetricVisibility } from '@/lib/token-metrics'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useNow } from '@/lib/use-now'
 import { useTaskTableColumns } from '@/lib/use-task-table-columns'
+import { isActivityWorkingRoot, workingRoots } from '@/lib/working-run'
 import {
   ActivityHeaderActions,
   ActivityQuickLinks,
@@ -66,11 +67,7 @@ import {
   useOriginOrOwn,
 } from '@/routes/task-list-parts'
 import { useTasksUrlState, useUrlQuery } from '@/routes/tasks-overview-url-state'
-import {
-  filterProjectActivity,
-  isActivityWorkingRoot,
-  isWorkingMember,
-} from './working-filter'
+import { filterProjectActivity } from './working-filter'
 import '@/routes/activity/activity-motion.css'
 import '@/routes/task-lists.css'
 
@@ -367,8 +364,8 @@ function useProjectWorkingView(
     [runs],
   )
   const workingRuns = React.useMemo(
-    () => (rootRuns ? rootRuns.filter((run) => isWorkingMember(run, activeActivityRootIds)) : undefined),
-    [rootRuns, activeActivityRootIds],
+    () => (runs ? workingRoots(runs, (run) => activeActivityRootIds.has(run.id)) : undefined),
+    [runs, activeActivityRootIds],
   )
   const filteredRuns = React.useMemo(
     () => filterRuns(workingRuns ?? [], query).filter((run) => matchesOrigin(run, origin)),

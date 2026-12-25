@@ -1,6 +1,8 @@
 import type { ActivityProject, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
+import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
 import { rungNeedsYou } from '@/lib/attention'
+import { needsPerson } from '@/lib/working-run'
 
 import { isLiveStatus } from './now-box'
 
@@ -80,10 +82,9 @@ export interface ActivityFlow {
   rate: number[]
 }
 
-/** The worker rows a task shows: live workers, and a worker at its review gate, because the
- *  parent still owes it a decision. `held`: a worker that just settled keeps its row. */
+/** The worker rows a task shows: its open workers. `held`: a worker that just settled keeps its row. */
 export function workerRows(task: ActivityRun, held: (runId: string) => boolean = () => false): ActivityWorker[] {
-  return task.workers.filter((worker) => isLiveStatus(worker.status) || worker.status === 'review' || held(worker.runId))
+  return task.workers.filter((worker) => isOpenWorkerStatus(worker.status) || held(worker.runId))
 }
 
 const isRunning = (run: Pick<ActivityRun, 'status' | 'rung'>) => isLiveStatus(run.status) && run.rung === 'running'
@@ -119,11 +120,6 @@ function needsYou(task: ActivityRun): boolean {
   return rungNeedsYou(task.rung) || task.status === 'review' || Boolean(task.openCards?.length)
 }
 
-export function hiddenFromActivity(task: ActivityRun): boolean {
-  return task.status === 'failed' || task.rung === 'failed' || task.status === 'review'
-    || rungNeedsYou(task.rung) || Boolean(task.openCards?.some((card) => card.blocking))
-}
-
 interface ProjectGraph {
   waitersOf: Map<string, ActivityRun[]>
   roots: Map<string, ActivityRun>
@@ -136,12 +132,12 @@ function projectGraph(project: ActivityProject): ProjectGraph {
   const awaited = new Map(project.tasks.map((task) => [task.runId, awaitedRoots(task, roots)] as const))
   // A task is under Agents at work when it holds work, or waits (through any number of tasks) for
   // one that does. Fixed point, so a cycle of waiting tasks stays out.
-  const forest = new Set(project.tasks.filter((task) => !hiddenFromActivity(task) && holdsWork(task)).map((task) => task.runId))
+  const forest = new Set(project.tasks.filter((task) => !needsPerson(task) && holdsWork(task)).map((task) => task.runId))
   let grew = true
   while (grew) {
     grew = false
     for (const task of project.tasks) {
-      if (forest.has(task.runId) || hiddenFromActivity(task)) continue
+      if (forest.has(task.runId) || needsPerson(task)) continue
       if (awaited.get(task.runId)!.some((peer) => forest.has(peer.runId))) {
         forest.add(task.runId)
         grew = true
@@ -158,7 +154,7 @@ function waitersBehind(holderId: string, waitersOf: ReadonlyMap<string, Activity
   const queue = [holderId]
   for (let at = 0; at < queue.length; at += 1) {
     for (const waiter of waitersOf.get(queue[at]!) ?? []) {
-      if (seen.has(waiter.runId) || hiddenFromActivity(waiter)) continue
+      if (seen.has(waiter.runId) || needsPerson(waiter)) continue
       seen.add(waiter.runId)
       behind.push({ task: waiter, placed: forest.has(waiter.runId) ? 'work' : false })
       queue.push(waiter.runId)
@@ -184,7 +180,7 @@ function requestSenders(holderId: string, project: ActivityProject, roots: Reado
   const senders = new Map<string, ActivityRun>()
   for (const request of project.requests) {
     const sender = roots.get(request.senderRunId)
-    if (request.recipientRunId === holderId && sender && sender.runId !== holderId && !hiddenFromActivity(sender)) senders.set(sender.runId, sender)
+    if (request.recipientRunId === holderId && sender && sender.runId !== holderId && !needsPerson(sender)) senders.set(sender.runId, sender)
   }
   return [...senders.values()]
 }
@@ -192,8 +188,8 @@ function requestSenders(holderId: string, project: ActivityProject, roots: Reado
 /** The held rows of one project and who waits behind each. A waiting task with no agent is a row
  *  of its own only when no row on the view holds what it waits for. */
 function heldRows(project: ActivityProject, graph: ProjectGraph, behind: Map<string, BehindRecord[]>): ActivityRun[] {
-  const idle = project.tasks.filter((task) => !hiddenFromActivity(task) && !graph.forest.has(task.runId))
-  const holders = idle.filter((task) => graph.awaited.get(task.runId)!.every(hiddenFromActivity))
+  const idle = project.tasks.filter((task) => !needsPerson(task) && !graph.forest.has(task.runId))
+  const holders = idle.filter((task) => graph.awaited.get(task.runId)!.every(needsPerson))
   const listed = new Set<string>()
   const record = (holder: ActivityRun) => {
     const waiters = waitersBehind(holder.runId, graph.waitersOf, graph.forest)
@@ -295,7 +291,7 @@ function addRate(total: number[], rate: readonly number[]): void {
 function countWaitingBehind(project: ActivityProject, graph: ProjectGraph): number {
   const waiting = new Set<string>()
   for (const task of project.tasks) {
-    if (!needsYou(task) || !hiddenFromActivity(task)) continue
+    if (!needsYou(task) || !needsPerson(task)) continue
     for (const waiter of waitersBehind(task.runId, graph.waitersOf, graph.forest)) waiting.add(waiter.task.runId)
     for (const sender of requestSenders(task.runId, project, graph.roots)) waiting.add(sender.runId)
   }

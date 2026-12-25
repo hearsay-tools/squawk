@@ -1254,6 +1254,31 @@ describe('GitHub view sidebar list (#622)', () => {
   })
 })
 
+it('counts a finished task with a live worker on Working in the project navigation (hearsay-tools/squawk#5862)', async () => {
+  const [liveParent, reviewParent, settledParent] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string]
+  const child = (id: string, parentRunId: string, status: RunRecord['status']) => ({
+    ...run({ id, title: id, status }), delegation: { role: 'worker' as const, parentRunId },
+  })
+  const runs = [
+    run({ id: 'live' }),
+    run({ id: liveParent, status: RUN_STATUS.done }),
+    child('w1', liveParent, RUN_STATUS.running),
+    run({ id: reviewParent, status: RUN_STATUS.done }),
+    child('w2', reviewParent, RUN_STATUS.review),
+    run({ id: settledParent, status: RUN_STATUS.done }),
+    child('w3', settledParent, RUN_STATUS.done),
+  ]
+  serve({
+    '/api/v1/health': HEALTH,
+    '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar' },
+    '/api/v1/run-summaries': runs,
+    '/api/v1/p/cezar/run-summaries': runs,
+    '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+  })
+  renderShell('/p/cezar/working')
+  await waitFor(() => expect(mainNav().getByRole('link', { name: 'Working' }).getAttribute('aria-description')).toBe('3 working'))
+})
+
 it('does not render shell chrome for unrelated token ticks or active-task usage', async () => {
   const activeRun = run({ id: 'active', title: 'Active task', titleSummary: undefined })
   const other = run({ id: 'other' })
