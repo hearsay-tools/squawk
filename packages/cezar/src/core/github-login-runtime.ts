@@ -6,7 +6,7 @@ import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
 import { clearGithubAppTokenRefusals, githubAppLoginKey, githubAppProject, sameRepository, validLoginFolder, type ValidLoginFolderOptions } from './github-login-folder.ts';
 import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
-import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin } from './forge-registry.ts';
+import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin, type ForgeRemote } from './forge-registry.ts';
 import { githubRequestGateFor } from './github-request-gate.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
@@ -343,8 +343,11 @@ async function gitLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: s
   // The addresses do not depend on the folder, and an App has none before its first token.
   const { support, addresses } = checkedForgeRemote(checkout, choice.kind === 'folder' ? githubLoginPath(choice.login) : home.githubAppTokens, remote);
   if (choice.kind === 'github-app') {
-    const { repository } = githubAppProject(repoRoot, support);
-    const other = addresses.find(address => { const target = parseRemote(address); return !target || !sameRepository(target, repository); });
+    const isOther = (repository: ForgeRemote) => (address: string): boolean => { const target = parseRemote(address); return !target || !sameRepository(target, repository); };
+    let { repository } = githubAppProject(repoRoot, support);
+    // The remote can have another address since Squawk read it.
+    if (addresses.some(isOther(repository))) ({ repository } = githubAppProject(repoRoot, support, true));
+    const other = addresses.find(isOther(repository));
     if (other !== undefined) throw new GithubAgentsLoginError(`A GitHub App login works only with the repository of origin, ${repository.owner}/${repository.repo}, and the remote ${redactRemote(remote)} is ${redactRemote(other)}`);
   }
   return { support, configDir: await validLoginFolder(home, choice, repoRoot, support, options) };

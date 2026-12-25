@@ -6,7 +6,7 @@ import type { ForgeProjectLogin, ForgeRemote } from '@hearsay-tools/squawk/plugi
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
-import { projectRemote, setProjectRemote } from './project-remote.ts';
+import { projectOrigin, projectRemote, setProjectRemote, type GitRemoteAnswer } from './project-remote.ts';
 
 const DEFAULT_GITHUB_HOST = 'github.com';
 
@@ -212,43 +212,24 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return remoteOfConfigs(readLocalGitConfigs(repoRoot));
 }
 
-/** Squawk asks `git` about `origin` again after this time, so a change in an included or global config file shows. */
-const ORIGIN_TTL_MS = 60_000;
-/** While `git` fails, the last answer counts until it has this age, and `git` is not asked more often than this. */
-const ORIGIN_MAX_AGE_MS = 5 * 60_000;
-const ORIGIN_RETRY_MS = 5_000;
-interface OriginRead { config: string; answer?: { remote: ForgeRemote | null; until: number }; askAt: number }
-const origins = new Map<string, OriginRead>();
+/** Asks `git` for `origin`, or for the first remote: null without a remote, undefined when `git` fails. */
+export type ReadGitRemote = (repoRoot: string) => { name: string; url: string } | null | undefined;
 
-/**
- * The remote named `origin`, and no other one, as `git` resolves it with included files and `insteadOf`
- * rules: a GitHub App token is for this repository only. Synchronous, because a cache key waits for it,
- * so `readUrl` asks `git` again only after a change of the project's own config files or after a minute.
- * Throws when `git` fails and no answer for this config is young enough.
- */
-export function gitOrigin(repoRoot: string, readUrl: (repoRoot: string) => string | null | undefined): ForgeRemote | null {
-  const config = readLocalGitConfigs(repoRoot).join('\0');
-  const last = origins.get(repoRoot);
-  let read: OriginRead = last?.config === config ? last : { config, askAt: 0 };
-  if (Date.now() >= read.askAt) {
-    const url = readUrl(repoRoot);
-    const now = Date.now();
-    read = url === undefined
-      ? { ...read, askAt: now + ORIGIN_RETRY_MS }
-      : { config, answer: { remote: parseRemote(url ?? ''), until: now + ORIGIN_MAX_AGE_MS }, askAt: now + ORIGIN_TTL_MS };
-    origins.set(repoRoot, read);
-  }
-  if (!read.answer || Date.now() >= read.answer.until) throw new Error('git failed to read the remote origin of this project. Try again');
-  return read.answer.remote;
+const askGitFor = (repoRoot: string, read: ReadGitRemote) => (): GitRemoteAnswer | undefined => {
+  const remote = read(repoRoot);
+  return remote === undefined ? undefined : { resolved: parseRemote(remote?.url ?? ''), isOrigin: remote?.name === 'origin' };
+};
+
+/** Record the remote `git` resolved for a project whose client opens now; `read` asks git again after a change. */
+export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, read: ReadGitRemote): void {
+  const configs = readLocalGitConfigs(repoRoot);
+  setProjectRemote(repoRoot, { resolved, configured: remoteOfConfigs(configs), config: configs.join('\0') }, askGitFor(repoRoot, read));
 }
 
-/** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */
-export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null | undefined): void {
+/** The repository of a GitHub App token: the remote that `gh` uses, when it is `origin`. `refresh` asks `git` now. */
+export function readProjectOrigin(repoRoot: string, read: ReadGitRemote, refresh?: boolean): ForgeRemote | null {
   const configs = readLocalGitConfigs(repoRoot);
-  setProjectRemote(repoRoot, { resolved, configured: remoteOfConfigs(configs), config: configs.join('\0') }, () => {
-    const url = readUrl(repoRoot);
-    return url === undefined ? undefined : parseRemote(url ?? '');
-  });
+  return projectOrigin(repoRoot, configs.join('\0'), remoteOfConfigs(configs), askGitFor(repoRoot, read), refresh);
 }
 
 /**
@@ -262,10 +243,11 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
+  // First the login: its key can make `git` name the remote, and both must read the same one.
+  const login = githubCallLogin(projectLogin);
   const configs = readLocalGitConfigs(repoRoot);
   const remote = projectRemote(repoRoot, configs.join('\0'), remoteOfConfigs(configs)) ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
-  const login = githubCallLogin(projectLogin);
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: login.key === undefined ? sourceEnv.GH_CONFIG_DIR : undefined };
   const auth = login.key === undefined
     ? resolveGithubAuthFingerprint(sourceEnv, effectiveHost)

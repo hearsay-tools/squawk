@@ -40,9 +40,9 @@ export function githubAppSupport(repoRoot: string): ForgeLogin | undefined {
   return registeredForges().map(forge => forge.login).find(login => login?.app?.repository(repoRoot));
 }
 
-/** The App support of the forge and the repository that a token of this project is for. */
-export function githubAppProject(repoRoot: string, support: ForgeLogin | undefined): { app: ForgeLoginApp; repository: ForgeRemote } {
-  const repository = support?.app?.repository(repoRoot);
+/** The App support of the forge and the repository that a token of this project is for. `refresh` asks `git` now. */
+export function githubAppProject(repoRoot: string, support: ForgeLogin | undefined, refresh?: boolean): { app: ForgeLoginApp; repository: ForgeRemote } {
+  const repository = support?.app?.repository(repoRoot, refresh);
   if (!support?.app || !repository) throw new GithubAppError('A GitHub App login needs a remote named origin with a github.com address in this project');
   return { app: support.app, repository };
 }

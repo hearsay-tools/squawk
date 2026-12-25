@@ -56,7 +56,7 @@ const server = (): ForgeLoginApp => {
 /** The shipped forge with the App server of the running test. Without one, a request fails and none reaches GitHub. */
 if (!forgesSealed()) {
   registerForge(createGithubForge(undefined, {
-    repository: root => createGithubAppClient().repository(root),
+    repository: (root, refresh) => createGithubAppClient().repository(root, refresh),
     identify: app => server().identify(app),
     installation: (app, repository) => server().installation(app, repository),
     token: (...args) => server().token(...args),

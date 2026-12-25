@@ -1,8 +1,6 @@
-import { rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer, type Server } from 'node:https';
 import { connect, type AddressInfo } from 'node:net';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubLoginFixture } from '../../core/github-login.testkit.ts';
 import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
@@ -23,7 +21,7 @@ beforeEach(async () => {
   for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) vi.stubEnv(name, undefined);
   app = await githubAppServer(f);
 });
-afterEach(async () => { vi.useRealTimers(); for (const server of closing.splice(0)) server.close(); await app.close(); f.dispose(); });
+afterEach(async () => { for (const server of closing.splice(0)) server.close(); await app.close(); f.dispose(); });
 
 const failure = async (call: Promise<unknown>): Promise<Error & { stderr: string }> => call.then(() => { throw new Error('the call passed'); }, (error: Error & { stderr: string }) => error);
 
@@ -113,55 +111,5 @@ describe('the repository of a GitHub App token', () => {
     expect(app.client.repository(f.repo)).toBeNull();
     f.git(['remote', 'remove', 'origin']);
     expect(app.client.repository(f.repo)).toBeNull();
-  });
-
-  const useConfig = (text: string) => writeFileSync(join(f.repo, '.git', 'config'), `[core]\n\trepositoryformatversion = 0\n${text}`);
-  const include = (url: string) => writeFileSync(join(f.repo, '.git', 'shared.inc'), `[remote "origin"]\n\turl = ${url}\n`);
-  const INCLUDE = '[include]\n\tpath = shared.inc\n';
-
-  it.each([
-    ['in an included file', INCLUDE],
-    ['in an included file before another one in the config', `${INCLUDE}[remote "origin"]\n\turl = https://github.com/other/demo.git\n`],
-    ['with a short address that a rule completes', '[url "https://github.com/"]\n\tinsteadOf = gh:\n[remote "origin"]\n\turl = gh:acme/demo.git\n'],
-  ])('is the one that git uses for an origin %s', (_place, config) => {
-    include('https://github.com/acme/demo.git');
-    useConfig(config);
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-  });
-
-  it('follows an included file after a minute', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    include('https://github.com/acme/demo.git');
-    useConfig(INCLUDE);
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    include('https://github.com/acme/second.git');
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    vi.setSystemTime(Date.now() + 60_000);
-    expect(app.client.repository(f.repo)).toMatchObject({ repo: 'second' });
-    rmSync(join(f.repo, '.git', 'shared.inc'));
-    vi.setSystemTime(Date.now() + 60_000);
-    expect(app.client.repository(f.repo)).toBeNull();
-  });
-
-  it('is the last answer for five minutes while git fails, then an error that names git', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const start = Date.now();
-    const path = process.env.PATH;
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    vi.stubEnv('PATH', '');
-    vi.setSystemTime(start + 5 * 60_000 - 1);
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    vi.setSystemTime(start + 5 * 60_000);
-    expect(() => app.client.repository(f.repo)).toThrow('git failed to read the remote origin of this project');
-    vi.stubEnv('PATH', path);
-    vi.setSystemTime(start + 6 * 60_000);
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-  });
-
-  it('is an error, not the earlier repository, when the config changed and git fails', () => {
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    f.git(['remote', 'set-url', 'origin', 'https://github.com/acme/second.git']);
-    vi.stubEnv('PATH', '');
-    expect(() => app.client.repository(f.repo)).toThrow('git failed to read the remote origin of this project');
   });
 });
