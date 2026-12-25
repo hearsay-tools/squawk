@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { TOOL_SETTINGS_PATH, toolHint, toolRecovery, type ToolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
+import { PLUGINS_SETTINGS_PATH } from '@/routes/settings/registry'
 
 type HealthQuery = ReturnType<typeof useHealth>
 type ProjectAction = 'new' | 'local' | 'clone'
@@ -75,6 +76,21 @@ function ProjectsSection({ projectsDir, home, onAction }: {
           <Path value={projectsDir} bases={{ home, root: null }} className="text-foreground" />
         </p>
       ) : null}
+    </section>
+  )
+}
+
+/** The way to the plugin page of this host. */
+function PluginsSection() {
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-card-edge bg-card px-6 py-4 shadow-card max-md:px-4" aria-labelledby="plugins-heading">
+      <div className="min-w-0">
+        <h2 id="plugins-heading" className="text-sm font-semibold text-foreground">Plugins</h2>
+        <p className="mt-0.5 text-[13px] leading-[1.5] text-muted-foreground">Find plugins for Squawk on npm and GitHub.</p>
+      </div>
+      <Button asChild variant="outline" size="sm" className={TOOL_ACTION_CLASS}>
+        <RouterLink to={PLUGINS_SETTINGS_PATH} data-slot="tools-plugins">Browse plugins<ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></RouterLink>
+      </Button>
     </section>
   )
 }
@@ -252,6 +268,7 @@ export function WorkspaceToolsRoute() {
       <ToolsDiagnosticsSection health={health} runners={runners} copying={copying} onCopy={copyDiagnostics} recheckStatus={recheckStatus} onRecheck={recheckTools} />
       <SkippedPluginsSection failed={health.data?.plugins?.failed ?? []} />
       <ProjectsSection projectsDir={projectsDir} home={home} onAction={setProjectAction} />
+      <PluginsSection />
       {projectAction === 'new' ? <CreateProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'local' ? <AddProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'clone' ? <CloneProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}

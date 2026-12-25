@@ -66,6 +66,7 @@ describe('SkippedPluginsBanner', () => {
     expect(items[1]!.textContent).toContain('missing index.mjs or index.js')
 
     expect(screen.getByRole('link', { name: 'Tools diagnostics' }).getAttribute('href')).toBe('/tools')
+    expect(screen.getByRole('link', { name: 'Plugins' }).getAttribute('href')).toBe('/settings/global/plugins')
   })
 
   it('hides the dismissed list for the session and reappears if the skipped plugins change', () => {
@@ -90,5 +91,13 @@ describe('SkippedPluginsBanner', () => {
     state.failed = [{ name: 'alpha', source: 'host', error: 'missing index.mjs or index.js' }]
     render(<MemoryRouter initialEntries={['/tools']}><SkippedPluginsBanner /></MemoryRouter>)
     expect(screen.queryByRole('link', { name: 'Tools diagnostics' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Plugins' })).toBeTruthy()
+  })
+
+  it('omits the Plugins link when already on the plugins page', () => {
+    state.failed = [{ name: 'alpha', source: 'host', error: 'missing index.mjs or index.js' }]
+    render(<MemoryRouter initialEntries={['/settings/global/plugins']}><SkippedPluginsBanner /></MemoryRouter>)
+    expect(screen.queryByRole('link', { name: 'Plugins' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Tools diagnostics' })).toBeTruthy()
   })
 })
