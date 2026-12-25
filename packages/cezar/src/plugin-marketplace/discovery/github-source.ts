@@ -55,7 +55,7 @@ export function githubSource(api: string, raw: string): MarketplaceSource<Github
     id: 'github',
     items: z.array(githubItemSchema),
     detail: githubDetailSchema,
-    detailKey: ({ fullName, pushedAt }) => `${fullName}@${pushedAt}`,
+    detailKey: ({ fullName, defaultBranch, pushedAt }) => `${fullName}@${defaultBranch}@${pushedAt}`,
     async search(client, query) {
       const parameters = new URLSearchParams({ q: searchText('topic', query), per_page: '100' });
       const reply = await client.request(`${api}/search/repositories?${parameters}`, {

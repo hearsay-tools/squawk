@@ -435,12 +435,13 @@ describe('saved answers', () => {
     expect(registries.take()).not.toContain(manifest);
   });
 
-  it('reads the manifest of a repository again as soon as it has a new push', async () => {
-    registries.repositories = [{ full_name: 'ann/tools', files: { 'package.json': pluginManifest('tools') } }];
+  it.each([['a new push', { pushed_at: '2026-12-25T09:59:00Z' }], ['another default branch', { default_branch: 'next' }]])('reads a repository again as soon as it has %s', async (_change, changed) => {
+    const repository = { full_name: 'ann/tools', files: { 'package.json': pluginManifest('tools') } };
+    registries.repositories = [repository];
     const marketplace = discovery();
     expect((await browse(marketplace)).entries.at(-1)).toMatchObject({ format: 'source-only' });
-    registries.repositories = [{ full_name: 'ann/tools', pushed_at: '2026-12-25T09:59:00Z', files: { 'package.json': pluginManifest('tools', { version: '1.1.0' }), ...BUILT } }];
-    expect((await browse(marketplace, '', true)).entries.at(-1)).toMatchObject({ format: 'prebuilt', version: '1.1.0' });
+    registries.repositories = [{ ...repository, ...changed, files: { ...repository.files, ...BUILT } }];
+    expect((await browse(marketplace, '', true)).entries.at(-1)).toMatchObject({ format: 'prebuilt' });
   });
 
   const file = () => join(cache, 'plugin-marketplace.db');
