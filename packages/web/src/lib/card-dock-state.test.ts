@@ -164,7 +164,7 @@ describe('buildDockModel and label rules', () => {
     const model = buildDockModel(run)
     expect(model.tabs.map((t) => t.label)).toEqual(['Question · Confirm 1', 'Question · Confirm 2'])
 
-    const hook = renderHook(() => useCardDockState(run, 'thread', true))
+    const hook = renderHook(() => useCardDockState(run, true))
     expect(hook.result.current.panelTab).toBeUndefined()
     act(() => openDockQuestion('run-dup-q', run, undefined, { ...ask, id: 'ask-2', askSeq: 5 }))
     expect(hook.result.current.panelTab?.id).toBe('c-q2')
@@ -181,14 +181,12 @@ describe('buildDockModel and label rules', () => {
 })
 
 describe('arrival and general D3 after-settle rules', () => {
-  it('opens first blocking tab on desktop and drawer, and folds to strip on phone thread', () => {
+  it('opens first blocking tab on desktop, and folds to the strip on a phone', () => {
     const op = mkCard('c-op', { kind: 'start_task', authority: 'operator', title: 'Start' })
     const mBlk = mkCard('c-mblk', { blocking: true, title: 'Confirm rollout' })
     const model = buildDockModel(mkRun('run-arr', [op, mBlk], { 'c-op': startUi, 'c-mblk': checklistUi }))
-    expect(arrivalTabId(model.tabs, 'thread', false)).toBe(TODO_TAB_ID)
-    expect(arrivalTabId(model.tabs, 'thread', true)).toBeNull()
-    expect(arrivalTabId(model.tabs, 'drawer', true)).toBe('c-op')
-    expect(arrivalTabId(model.tabs, 'drawer', false)).toBe('c-op')
+    expect(arrivalTabId(model.tabs, false)).toBe(TODO_TAB_ID)
+    expect(arrivalTabId(model.tabs, true)).toBeNull()
   })
 
   it('advances across blocking tabs, keeps grouped tabs with remaining non-blocking items open, and folds when a tab closes with no blocking left', () => {
@@ -259,7 +257,7 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
 
   it('opens the next card through the hook on submit, and keeps a closed-elsewhere card folded', () => {
     const run = mkRun('run-own-hook', [s1, s2, s3], { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi })
-    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-hook', cards, run.cardUis), 'thread', false), {
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-hook', cards, run.cardUis), false), {
       initialProps: { cards: [s1, s2, s3] },
     })
     expect(hook.result.current.activeTab?.id).toBe('c-s1')
@@ -277,7 +275,7 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
 
   it('opens the next card when the run refresh removes the settled card before settleCard runs', () => {
     const uis = { 'c-s1': startUi, 'c-s2': startUi, 'c-s3': startUi }
-    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-late', cards, uis), 'thread', false), {
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-late', cards, uis), false), {
       initialProps: { cards: [s1, s2, s3] },
     })
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
@@ -308,7 +306,7 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
 
   it('opens the next card on a phone thread after the user settles the open one', () => {
     const uis = { 'c-s1': startUi, 'c-s2': startUi }
-    const hook = renderHook(() => useCardDockState(mkRun('run-own-phone', [s1, s2], uis), 'thread', true))
+    const hook = renderHook(() => useCardDockState(mkRun('run-own-phone', [s1, s2], uis), true))
     expect(hook.result.current.activeTab).toBeUndefined()
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[0]!))
     act(() => hook.result.current.settleCard('c-s1'))
@@ -317,7 +315,7 @@ describe('After the user settles the open card (nextTabAfterOwnSettle)', () => {
 
   it('keeps the dock folded when the user folded it before a late settle', () => {
     const uis = { 'c-s1': startUi, 'c-s2': startUi }
-    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-folded', cards, uis), 'thread', false), {
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-own-folded', cards, uis), false), {
       initialProps: { cards: [s1, s2] },
     })
     act(() => hook.result.current.clickTab(hook.result.current.activeTab!))
@@ -334,7 +332,7 @@ describe('State restore cases (useCardDockState)', () => {
     const run = mkRun('run-remount', [c1, c2], { 'c-1': startUi, 'c-2': checklistUi })
 
     // Desktop arrival opens first card (c-1).
-    const first = renderHook(() => useCardDockState(run, 'thread', false))
+    const first = renderHook(() => useCardDockState(run, false))
     expect(first.result.current.activeTab?.id).toBe('c-1')
 
     // User switches to To do, then Session remounts (even with an empty-tabs history-reload tick).
@@ -342,7 +340,7 @@ describe('State restore cases (useCardDockState)', () => {
     expect(first.result.current.activeTab?.id).toBe(TODO_TAB_ID)
     first.unmount()
 
-    const reloading = renderHook(({ cards }) => useCardDockState(mkRun('run-remount', cards, run.cardUis), 'thread', false), {
+    const reloading = renderHook(({ cards }) => useCardDockState(mkRun('run-remount', cards, run.cardUis), false), {
       initialProps: { cards: [] as SupervisorCard[] },
     })
     reloading.rerender({ cards: [c1, c2] })
@@ -353,13 +351,13 @@ describe('State restore cases (useCardDockState)', () => {
     expect(reloading.result.current.activeTab).toBeUndefined()
     reloading.unmount()
 
-    const afterFoldRemount = renderHook(() => useCardDockState(run, 'thread', false))
+    const afterFoldRemount = renderHook(() => useCardDockState(run, false))
     expect(afterFoldRemount.result.current.activeTab).toBeUndefined()
     afterFoldRemount.unmount()
 
     // Page reload clears page-life memory -> back to arrival rule.
     resetCardDockMemoryForTests()
-    const reloaded = renderHook(() => useCardDockState(run, 'thread', false))
+    const reloaded = renderHook(() => useCardDockState(run, false))
     expect(reloaded.result.current.activeTab?.id).toBe('c-1')
   })
 
@@ -371,7 +369,7 @@ describe('State restore cases (useCardDockState)', () => {
     const runA = mkRun('run-a', [a1, a2], { 'a-1': startUi, 'a-2': checklistUi })
     const runB = mkRun('run-b', [b1, b2], { 'b-1': startUi, 'b-2': checklistUi })
 
-    const hook = renderHook(({ run }) => useCardDockState(run, 'thread', false), { initialProps: { run: runA } })
+    const hook = renderHook(({ run }) => useCardDockState(run, false), { initialProps: { run: runA } })
     act(() => hook.result.current.clickTab(hook.result.current.model.tabs[1]!))
     expect(hook.result.current.activeTab?.id).toBe(TODO_TAB_ID)
 
@@ -388,7 +386,7 @@ describe('State restore cases (useCardDockState)', () => {
     const opt = mkCard('o-1', { title: 'Optional' })
     const uis = { 'b-1': startUi, 'b-2': startUi, 'o-1': checklistUi }
 
-    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-ext', cards, uis), 'thread', false), {
+    const hook = renderHook(({ cards }) => useCardDockState(mkRun('run-ext', cards, uis), false), {
       initialProps: { cards: [b1, b2, opt] },
     })
     expect(hook.result.current.activeTab?.id).toBe('b-1')
@@ -408,7 +406,7 @@ describe('State restore cases (useCardDockState)', () => {
     const run = mkRun('linked', [first, manual], { last: checklistUi })
     const clear = vi.fn()
     const hook = renderHook(({ cardId, key }) =>
-      useCardDockState(run, 'thread', true, { needsYou: { key, cardId, clear } }),
+      useCardDockState(run, true, { needsYou: { key, cardId, clear } }),
     { initialProps: { cardId: 'last', key: 'one' } })
     expect(hook.result.current.activeTab?.kind).toBe('todo')
     expect(clear).not.toHaveBeenCalled()
@@ -425,7 +423,7 @@ describe('State restore cases (useCardDockState)', () => {
     const cards = [mkCard('first'), mkCard('second')]
     const clear = vi.fn()
     const hook = renderHook(({ items, cardId }: { items: SupervisorCard[]; cardId: string | null }) =>
-      useCardDockState(mkRun('external', items), 'thread', false, {
+      useCardDockState(mkRun('external', items), false, {
         needsYou: { key: cardId ?? 'clean', cardId, clear },
       }), { initialProps: { items: cards, cardId: 'second' as string | null } })
     expect(hook.result.current.activeTab?.id).toBe('second')
@@ -437,7 +435,7 @@ describe('State restore cases (useCardDockState)', () => {
 
   it('restores a separate selection for each task when switching between Needs you tabs', () => {
     const hook = renderHook((id: string) =>
-      useCardDockState(mkRun(id, [mkCard(`${id}-1`), mkCard(`${id}-2`)]), 'thread', true, {
+      useCardDockState(mkRun(id, [mkCard(`${id}-1`), mkCard(`${id}-2`)]), true, {
         needsYou: { key: id, cardId: null, clear: vi.fn() },
       }), { initialProps: 'a' })
     expect(hook.result.current.activeTab?.id).toBe('a-1')
@@ -455,7 +453,7 @@ describe('State restore cases (useCardDockState)', () => {
     const onFocusNeedsYou = vi.fn()
 
     const hook = renderHook(() =>
-      useCardDockState(run, 'thread', false, { ask, besideNeedsYou: true, onFocusNeedsYou }),
+      useCardDockState(run, false, { ask, besideNeedsYou: true, onFocusNeedsYou }),
     )
     expect(hook.result.current.activeTab?.id).toBe('q-1')
     expect(hook.result.current.panelTab).toBeUndefined()
@@ -479,7 +477,7 @@ describe('State restore cases (useCardDockState)', () => {
 
   it('openDockQuestion synchronously opens a folded question tab on a phone', () => {
     const run = mkRun('run-phone-open', [])
-    const hook = renderHook(() => useCardDockState(run, 'thread', true, { ask }))
+    const hook = renderHook(() => useCardDockState(run, true, { ask }))
     expect(hook.result.current.activeTab).toBeUndefined()
 
     act(() => openDockQuestion('run-phone-open', run, { ask }))
@@ -496,7 +494,7 @@ describe('State restore cases (useCardDockState)', () => {
     const deskRun = mkRun('run-standalone-desk', [])
     const desk = renderHook(
       ({ currentAsk }: { currentAsk: ThreadAsk | undefined }) =>
-        useCardDockState(deskRun, 'thread', false, currentAsk ? { ask: currentAsk } : undefined),
+        useCardDockState(deskRun, false, currentAsk ? { ask: currentAsk } : undefined),
       { initialProps: { currentAsk: ask1 as ThreadAsk | undefined } },
     )
     expect(desk.result.current.activeTab?.id).toBe(standaloneAskTabId(ask1))
@@ -511,7 +509,7 @@ describe('State restore cases (useCardDockState)', () => {
     const phoneRun = mkRun('run-standalone-phone', [])
     const phone = renderHook(
       ({ currentAsk }: { currentAsk: ThreadAsk | undefined }) =>
-        useCardDockState(phoneRun, 'thread', true, currentAsk ? { ask: currentAsk } : undefined),
+        useCardDockState(phoneRun, true, currentAsk ? { ask: currentAsk } : undefined),
       { initialProps: { currentAsk: ask1 as ThreadAsk | undefined } },
     )
     expect(phone.result.current.activeTab).toBeUndefined()
@@ -526,7 +524,7 @@ describe('State restore cases (useCardDockState)', () => {
     const q1 = mkCard('q-phone-1', { kind: 'question', blocking: true, title: 'Q1' })
     const q2 = mkCard('q-phone-2', { kind: 'question', blocking: true, title: 'Q2' })
     const hook = renderHook(
-      ({ cards }) => useCardDockState(mkRun('run-phone-next', cards), 'thread', true),
+      ({ cards }) => useCardDockState(mkRun('run-phone-next', cards), true),
       { initialProps: { cards: [q1] } },
     )
     expect(hook.result.current.activeTab).toBeUndefined()
@@ -545,7 +543,6 @@ describe('State restore cases (useCardDockState)', () => {
       ({ cards }) =>
         useCardDockState(
           mkRun('run-phone-todo', cards, Object.fromEntries(cards.map((c) => [c.id, checklistUi]))),
-          'thread',
           true,
         ),
       { initialProps: { cards: [m1] } },
@@ -570,7 +567,7 @@ describe('State restore cases (useCardDockState)', () => {
     const runA = mkRun('run-nav-a', [a1], { 'a-1': checklistUi })
     const runB = mkRun('run-nav-b', [b1], { 'b-1': checklistUi })
     const hook = renderHook(
-      ({ run }) => useCardDockState(run, 'thread', false),
+      ({ run }) => useCardDockState(run, false),
       { initialProps: { run: runA } },
     )
     const staleSettleRunA = hook.result.current.settleCard
@@ -594,7 +591,7 @@ describe('State restore cases (useCardDockState)', () => {
     })
     const hook = renderHook(
       ({ cards, cardUis }: { cards: SupervisorCard[]; cardUis: Record<string, CardUiDescriptor> }) =>
-        useCardDockState(mkRun('run-phone-upgrade', cards, cardUis), 'thread', true, { ask }),
+        useCardDockState(mkRun('run-phone-upgrade', cards, cardUis), true, { ask }),
       { initialProps: { cards: [] as SupervisorCard[], cardUis: {} as Record<string, CardUiDescriptor> } },
     )
     expect(hook.result.current.activeTab).toBeUndefined()
@@ -612,7 +609,7 @@ describe('State restore cases (useCardDockState)', () => {
     const mOpt = mkCard('m-ext-opt', { blocking: false, title: 'Post release note' })
     const uis = { 'q-ext-1': questionUi, 'm-ext-blk': checklistUi, 'm-ext-opt': checklistUi }
     const hook = renderHook(
-      ({ cards }) => useCardDockState(mkRun('run-ext-todo', cards, uis), 'thread', false),
+      ({ cards }) => useCardDockState(mkRun('run-ext-todo', cards, uis), false),
       { initialProps: { cards: [qCard, mBlk, mOpt] } },
     )
     // Open blocking To do tab.
@@ -629,7 +626,6 @@ describe('State restore cases (useCardDockState)', () => {
       ({ cards }) =>
         useCardDockState(
           mkRun('run-ext-phone-todo', cards, { ...uis, 'm-ext-new': checklistUi }),
-          'thread',
           true,
         ),
       { initialProps: { cards: [qCard, mBlk] } },

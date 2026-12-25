@@ -264,15 +264,12 @@ describe('SupervisorCardStack card views and question view', () => {
     })
     const replyDelivery = makeDelivery()
     fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...qCard, phase: CARD_SUBMITTED }, resumed: true }))
-    const onAllResolved = vi.fn()
 
     const { container } = renderWithApp(
       <SupervisorCardStack
         run={makeRun({ cards: [qCard], cardUis: { [qId]: singleQuestionUi } })}
         projectId="acme"
-        surface="thread"
         host={{ ask: singleAsk, replyDelivery }}
-        onAllResolved={onAllResolved}
       />,
     )
 
@@ -285,10 +282,9 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`/cards/${qId}/submit`)
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Prod' } })
     expect(replyDelivery.send).not.toHaveBeenCalled()
-    expect(onAllResolved).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the task parked and drawer open when submitting a question card beside a second blocking card', async () => {
+  it('submits every step of a question card in Needs you beside a second blocking card', async () => {
     const qId = '00000000-0000-4000-8000-000000000202'
     const mId = '00000000-0000-4000-8000-000000000203'
     const qCard = makeCard(qId, {
@@ -300,19 +296,16 @@ describe('SupervisorCardStack card views and question view', () => {
     })
     const mCard = makeCard(mId, { blocking: true, title: 'Confirm rollback window' })
     fetchMock.mockResolvedValue(jsonResponse({ submitted: true, card: { ...qCard, phase: CARD_SUBMITTED }, resumed: false }))
-    const onAllResolved = vi.fn()
 
     const { container } = renderWithApp(
       <SupervisorCardStack
         run={makeRun({ cards: [qCard, mCard], cardUis: { [qId]: steppedQuestionUi } })}
         projectId="acme"
-        surface="drawer"
-        host={{ ask: steppedAsk }}
-        onAllResolved={onAllResolved}
+        host={{ ask: steppedAsk, needsYou: { key: 'k', cardId: qId, clear: () => {} } }}
       />,
     )
 
-    // Drawer shows context above AskCard with step pills and no Write a reply toggle.
+    // Needs you shows the context above the card with step pills; without a reply delivery there is no Write a reply.
     expect(container.querySelector('[data-slot="ask-context"]')?.textContent).toContain('Two rollout decisions')
     expect(container.querySelector('[data-slot="ask-step-pills"]')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
@@ -329,14 +322,13 @@ describe('SupervisorCardStack card views and question view', () => {
       updatedAt: CARD_VERSION,
       values: { q_0: 'Staging', q_1: ['Unit', 'E2E'] },
     })
-    expect(onAllResolved).not.toHaveBeenCalled()
   })
 
   it('shows card-route refusal error inside AskCard and keeps chosen selections', async () => {
     const qId = '00000000-0000-4000-8000-000000000299'
     const qCard = makeCard(qId, { kind: 'question', blocking: true, title: 'Target · Suites', payload: { askRequestId: steppedAsk.id, askSeq: steppedAsk.askSeq, questions: steppedAsk.questions } })
     fetchMock.mockResolvedValue(jsonResponse({ error: 'Card is already submitted' }, 409))
-    renderWithApp(<SupervisorCardStack run={makeRun({ cards: [qCard], cardUis: { [qId]: steppedQuestionUi } })} projectId="acme" surface="thread" host={{ ask: steppedAsk, replyDelivery: makeDelivery() }} />)
+    renderWithApp(<SupervisorCardStack run={makeRun({ cards: [qCard], cardUis: { [qId]: steppedQuestionUi } })} projectId="acme" host={{ ask: steppedAsk, replyDelivery: makeDelivery() }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
@@ -370,7 +362,6 @@ describe('SupervisorCardStack card views and question view', () => {
           cardUis: { [qId]: { ...steppedQuestionUi, submitLabel: 'Answer & continue' } },
         })}
         projectId="acme"
-        surface="thread"
         host={{
           ask: steppedAsk,
           replyDelivery: makeDelivery({ mode: 'unavailable', blockedBy: 'no-session', reason: 'No session.' }),
@@ -427,7 +418,6 @@ describe('SupervisorCardStack card views and question view', () => {
           },
         })}
         projectId="acme"
-        surface="thread"
         host={{ ask: singleAsk }}
       />,
     )
@@ -471,7 +461,6 @@ describe('SupervisorCardStack card views and question view', () => {
         <SupervisorCardStack
           run={makeRun({ cards: [qCard], cardUis: { [qId]: singleQuestionUi } })}
           projectId="acme"
-          surface="thread"
           host={{ ask: singleAsk }}
         />,
       )
@@ -495,7 +484,6 @@ describe('SupervisorCardStack card views and question view', () => {
       <SupervisorCardStack
         run={makeRun({ cards: undefined })}
         projectId="acme"
-        surface="thread"
         host={{ ask: singleAsk, replyDelivery }}
       />,
     )
@@ -517,7 +505,6 @@ describe('SupervisorCardStack card views and question view', () => {
       <SupervisorCardStack
         run={makeRun({ id: 'run-limit-5', cards: fiveCards, cardUis: fiveCardUis })}
         projectId="acme"
-        surface="thread"
         host={{ ask: singleAsk, replyDelivery: limitDelivery }}
       />,
     )
@@ -629,7 +616,6 @@ describe('SupervisorCardStack card views and question view', () => {
     renderWithApp(
       <SupervisorCardStack
         run={run}
-        surface="thread"
         host={{ replyDelivery: makeDelivery() }}
       />,
     )

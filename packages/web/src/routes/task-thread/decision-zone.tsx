@@ -182,7 +182,7 @@ export function ThreadDecisionZone(props: ThreadDecisionZoneProps) {
           </>
         ) : null}
 
-        <SupervisorCardStack run={run} surface="thread" host={cardHost} />
+        <SupervisorCardStack run={run} host={cardHost} />
 
         <div
           data-slot="thread-composer-slot"

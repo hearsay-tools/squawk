@@ -476,7 +476,6 @@ describe('the phone pending question', () => {
 
   it('keeps the desktop card, pill and Thinking row at 1280 px, and allows folding the card via the strip tab', () => {
     openTask(FOUR_ID, 1280, 900)
-    expect(browser.count(`${PINNED} [data-slot="ask-fold"]`)).toBe(0)
     expect(sample().folded).toBe('false')
     expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-hint"]')?.checkVisibility() ?? false`)).toBe(true)
     expect(browser.text('[data-slot="ask-show-context"]')).toBe('Show context')

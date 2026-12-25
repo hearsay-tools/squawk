@@ -49,11 +49,11 @@ const fullRun = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>): ApiR
   ...run,
 })
 
-const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>, onAllResolved?: () => void) =>
+const renderStack = (run: Pick<ApiRun, 'id' | 'status' | 'cards' | 'cardUis'>) =>
   render(
     <MemoryRouter>
       <QueryClientProvider client={createQueryClient()}>
-        <SupervisorCardStack run={fullRun(run)} projectId="acme" onAllResolved={onAllResolved} />
+        <SupervisorCardStack run={fullRun(run)} projectId="acme" />
       </QueryClientProvider>
     </MemoryRouter>,
   )
@@ -197,7 +197,6 @@ describe('SupervisorCardStack', () => {
 
   it('surfaces a dismissible notice when submit succeeds with resumeRefusal and stays drawn with zero open cards', async () => {
     const c1 = card('00000000-0000-4000-8000-000000000031', { notify: 'always', title: 'Confirm release' })
-    const onAllResolved = vi.fn()
     fetchMock.mockResolvedValue(jsonResponse({
       submitted: true,
       card: { ...c1, phase: CARD_SUBMITTED },
@@ -210,14 +209,12 @@ describe('SupervisorCardStack', () => {
         <SupervisorCardStack
           run={fullRun({ id: 'run-refusal', status: RUN_STATUS.done, cards: [c1] })}
           projectId="acme"
-          onAllResolved={onAllResolved}
         />
       </QueryClientProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Done & continue: Confirm release' }))
     const notice = await screen.findByText(/no resumable agent session/)
     expect(notice.closest('[role="status"]')).not.toBeNull()
-    expect(onAllResolved).not.toHaveBeenCalled()
 
     // Even after the card closes on the run, the dock stays drawn while the notice is pending.
     rerender(
@@ -225,7 +222,6 @@ describe('SupervisorCardStack', () => {
         <SupervisorCardStack
           run={fullRun({ id: 'run-refusal', status: RUN_STATUS.done, cards: [{ ...c1, phase: CARD_SUBMITTED }] })}
           projectId="acme"
-          onAllResolved={onAllResolved}
         />
       </QueryClientProvider>,
     )
@@ -478,8 +474,7 @@ describe('SupervisorCardStack', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    // Inside the dock, AskCard omits its duplicate fold chevron; clicking the strip tab folds it.
-    expect(container.querySelector('[data-slot="ask-fold"]')).toBeNull()
+    // Clicking the strip tab folds the card.
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
     const tab = screen.getByRole('tab', { name: /Question/ })
     fireEvent.click(tab)

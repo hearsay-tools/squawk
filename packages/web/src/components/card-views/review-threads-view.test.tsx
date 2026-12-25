@@ -71,7 +71,7 @@ function draw(over: { input?: Partial<ReviewThreadsCardInput>; place?: 'session'
   client = seedRunners(createQueryClient())
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" hostId={over.hostId} surface="thread" host={host} /><Toaster /></MemoryRouter>
+      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" hostId={over.hostId} host={host} /><Toaster /></MemoryRouter>
     </QueryClientProvider>,
   )
 }

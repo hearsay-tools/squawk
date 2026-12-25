@@ -1,7 +1,7 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -398,6 +398,29 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     expect(mutateAsync).toHaveBeenCalledWith({
       text: 'Library: date-fns\n\nAdditional comments:\nPrefer v4.',
     })
+  })
+})
+
+describe('AskCard on the Needs you action view', () => {
+  it('has the pinned card\'s controls, with Show where it was asked in place of Show context', () => {
+    const [onShowOrigin, onStop, onFinish] = [vi.fn(), vi.fn(), vi.fn()]
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, context: 'Why' }} run={activeRun} surface="question" replyMode onShowOrigin={onShowOrigin} onStop={onStop} onFinish={onFinish} />
+    </MemoryRouter>))
+    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Write a reply' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '+ Add comment' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
+    for (const [name, action] of [['Show where it was asked', onShowOrigin], ['Stop', onStop], ['Finish', onFinish]] as const) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(action).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('shows the options and no mode switch when the host takes no reply', () => {
+    render(withRunners(<MemoryRouter><AskCard ask={singleAsk} run={activeRun} surface="question" replyMode={false} /></MemoryRouter>))
+    expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('options')
   })
 })
 
@@ -858,52 +881,25 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
   })
 })
 
-describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
-  function FoldHost({ ask }: { ask: ThreadAsk }) {
-    const [folded, setFolded] = useState(false)
-    return <AskCard ask={{ ...ask, placement: 'pinned' }} run={activeRun} surface="decision-zone" fold={{ folded, onFoldChange: setFolded }} />
-  }
-  const renderFoldable = (ask: ThreadAsk) => render(withRunners(<MemoryRouter><FoldHost ask={ask} /></MemoryRouter>))
+describe('AskCard on a phone (hearsay-tools/squawk#4584)', () => {
+  const renderPinned = (ask: ThreadAsk) => render(withRunners(
+    <MemoryRouter><AskCard ask={{ ...ask, placement: 'pinned' }} run={activeRun} surface="decision-zone" compact /></MemoryRouter>,
+  ))
 
-  it('folds to one expandable row and keeps a typed comment when it opens again', () => {
-    renderFoldable({ ...singleAsk, context: 'Why it matters.' })
+  it('names the context link in short, and changes the send hint when the comment opens', () => {
+    renderPinned({ ...singleAsk, context: 'Why it matters.' })
     // The compact header: the context link reads "Context" and keeps its spoken name.
     expect(screen.getByRole('link', { name: 'Show context' }).textContent).toBe('Context')
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
-    const fold = screen.getByRole('button', { name: /^Needs your answer/ })
-    expect(fold.getAttribute('aria-expanded')).toBe('true')
-    // One fold trigger in both states: the header row and the folded row draw the chevron first.
-    expect(fold.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
-    expect(fold.contains(screen.getByRole('link', { name: 'Show context' }))).toBe(false)
-    fireEvent.click(fold)
-    const row = screen.getByRole('button', { name: /Which date library should I standardize on\?/ })
-    expect(row.getAttribute('aria-expanded')).toBe('false')
-    expect(row.firstElementChild?.getAttribute('data-slot')).toBe('disclosure-chevron')
-    expect(row.textContent).toContain('Library')
-    expect(screen.queryByRole('button', { name: /date-fns/ })).toBeNull()
-    fireEvent.click(row)
-    expect(screen.getByRole('textbox', { name: 'Additional comments (optional)' })).toHaveProperty('value', 'Keep UTC.')
-  })
-
-  it('shows the current step and keeps the chosen answers of a stepped question', () => {
-    renderFoldable(twoQuestionAsk)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^Needs your answer/ }))
-    expect(document.querySelector('[data-slot="ask-folded-position"]')?.textContent).toBe('2 of 2')
-    fireEvent.click(screen.getByRole('button', { name: /Which style\?/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Back/ }))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   // hearsay-tools/squawk#4912: a phone has no hover tooltip, so the control carries a visible label.
   it('shows the origin control with a visible label in the phone header when there is no context', () => {
     const onShowOrigin = vi.fn()
     render(withRunners(<MemoryRouter>
-      <AskCard ask={{ ...singleAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" onShowOrigin={onShowOrigin} fold={{ folded: false, onFoldChange: () => {} }} />
+      <AskCard ask={{ ...singleAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" onShowOrigin={onShowOrigin} compact />
     </MemoryRouter>))
     const origin = screen.getByRole('button', { name: 'Where asked' })
     expect(origin.textContent).toBe('Where asked')
@@ -916,26 +912,24 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(onShowOrigin).toHaveBeenCalledOnce()
   })
 
-  // hearsay-tools/squawk#4711, spec frame P7: the Question view on a phone.
-  it('gives the Question view card on a phone the one-row header with no fold control', () => {
+  // hearsay-tools/squawk#4711, spec frame P7: the Needs you action view on a phone.
+  it('gives the action view card on a phone the one-row header', () => {
     const onShowOrigin = vi.fn()
     render(withRunners(<MemoryRouter>
       <AskCard ask={{ ...singleAsk, placement: 'pinned', context: 'Why it matters.' }} run={activeRun} surface="question" onShowOrigin={onShowOrigin} replyMode compact />
     </MemoryRouter>))
     expect(document.querySelector('[data-slot="ask-header"]')?.getAttribute('data-compact')).toBe('true')
-    expect(document.querySelector('[data-slot="ask-card"]')?.hasAttribute('data-folded')).toBe(false)
-    expect(screen.queryByRole('button', { name: /^Needs your answer/ })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Show context' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Where asked' }).textContent).toBe('Where asked')
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
   })
 
   it('shows the matching send hint for multi-select, multi-question, and closed asks in compact mobile mode (hearsay-tools/squawk#4855)', () => {
-    const { unmount } = renderFoldable(multiAsk)
+    const { unmount } = renderPinned(multiAsk)
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
     unmount()
 
-    const stepped = renderFoldable(twoQuestionAsk)
+    const stepped = renderPinned(twoQuestionAsk)
     expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an answer, then send.')
     expect(document.querySelector('[data-slot="ask-resume-hint"]')).toBeNull()
     stepped.unmount()
@@ -948,7 +942,7 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
   })
 
   it('keeps Back and Next on the phone footer\'s own step row at every step', () => {
-    renderFoldable(twoQuestionAsk)
+    renderPinned(twoQuestionAsk)
     const nav = () => document.querySelector('[data-slot="ask-step-nav"]')!
     const labels = (root: Element | null) => [...(root?.querySelectorAll('button') ?? [])].map((button) => button.textContent?.trim())
     expect(labels(nav())).toEqual(['Next'])
@@ -966,32 +960,16 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
     expect(labels(document.querySelector('[data-slot="ask-secondary-actions"]'))).toContain('Send answer')
   })
 
-  it('supports folding in the desktop header when compact is explicitly false', () => {
-    function DesktopFoldHost() {
-      const [folded, setFolded] = useState(false)
-      return (
-        <AskCard
-          ask={{ ...twoQuestionAsk, context: 'Why it matters.' }}
-          run={activeRun}
-          surface="question"
-          replyMode
-          compact={false}
-          fold={{ folded, onFoldChange: setFolded }}
-        />
-      )
-    }
-    render(withRunners(<MemoryRouter><DesktopFoldHost /></MemoryRouter>))
-    const header = document.querySelector('[data-slot="ask-header"]')
-    expect(header?.hasAttribute('data-compact')).toBe(false)
+  it('shows the heading and the step in the desktop header', () => {
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...twoQuestionAsk, context: 'Why it matters.' }} run={activeRun} surface="question" replyMode />
+    </MemoryRouter>))
+    expect(document.querySelector('[data-slot="ask-header"]')?.hasAttribute('data-compact')).toBe(false)
     expect(screen.getByText('Needs your answer').className).not.toContain('sr-only')
     expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
-    fireEvent.click(screen.getByRole('button', { name: /^Needs your answer/ }))
-    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: /Which library\?/ }))
-    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-folded')).toBe('false')
   })
 
-  it('keeps the heading visible in compact mode when Write a reply is off (Activity triage drawer)', () => {
+  it('keeps the heading visible in compact mode when Write a reply is off', () => {
     render(withRunners(<MemoryRouter>
       <AskCard
         ask={{ ...twoQuestionAsk, context: 'Why it matters.' }}
@@ -999,19 +977,11 @@ describe('AskCard — phone fold (hearsay-tools/squawk#4584)', () => {
         surface="question"
         replyMode={false}
         compact
-        fold={{ folded: false, onFoldChange: () => {} }}
       />
     </MemoryRouter>))
     expect(document.querySelector('[data-slot="ask-header"]')?.getAttribute('data-compact')).toBe('true')
     expect(screen.getByText('Needs your answer').className).not.toContain('sr-only')
     expect(document.querySelector('[data-slot="ask-step-indicator"]')?.className).not.toContain('sr-only')
-    expect(screen.getByRole('button', { name: /^Needs your answer/ })).toBeTruthy()
-  })
-
-  it('has no fold control without the fold prop', () => {
-    renderAsk({ ...singleAsk, placement: 'pinned' })
-    expect(screen.queryByRole('button', { name: /^Needs your answer/ })).toBeNull()
-    expect(document.querySelector('[data-slot="ask-hint"]')?.textContent).toBe('Choose an option to send.')
   })
 })
 
@@ -1088,9 +1058,19 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
     render(<MemoryRouter><AskContext text="The draft" /></MemoryRouter>)
     const context = screen.getByRole('region', { name: 'Context' })
     expect(context.className.split(' ').filter(name => /^text-(sm|xs|base)$/.test(name))).toEqual([])
-    // Only a phone's Needs you tab keeps it compact.
-    expect(context.className.split(' ')).toContain('max-md:in-data-[slot=question-view-context]:text-sm')
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
+  })
+})
+
+describe('AskContext actions (hearsay-tools/squawk#5130)', () => {
+  it('has its time and the same Copy actions as an agent response', () => {
+    const { container } = render(<MemoryRouter><AskContext text="Both limiters are wired." ts={activeRun.createdAt} /></MemoryRouter>)
+    expect(container.querySelector('time')).not.toBeNull()
+    const copy = screen.getByRole('button', { name: 'Copy reply' })
+    expect(copy.textContent).toBe('Copy')
+    expect(screen.getByRole('button', { name: 'Copy reply as markdown' }).textContent).toBe('Copy markdown')
+    // A phone shows the icons on the label's line, and keeps the names for a screen reader.
+    expect(copy.querySelector('[aria-live]')?.className).toBe('max-md:sr-only')
   })
 })
 

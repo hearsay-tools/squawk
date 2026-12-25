@@ -10,6 +10,7 @@ import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
 import { draftForQuestions, EMPTY_ANSWER_DRAFT, useDropAnsweredDraft } from './answer-draft'
+import { useComposerDraft } from './composer-draft'
 import type { ThreadAsk } from './thread-state'
 
 /** Live tokens the answer draft holder took from the reload guard. */
@@ -202,6 +203,62 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     await act(async () => { fireEvent.click(within(first).getByRole('button', { name: 'Send answer' })) })
     expect(holds.active).toBe(0)
     expect(cards().every((card) => card.querySelector('[data-slot="ask-step-indicator"]')?.textContent === '1 of 2')).toBe(true)
+  })
+})
+
+/** Session's composer binds the same holder; this stands in for it. */
+function SessionComposerText({ runId }: { runId: string }) {
+  const draft = useComposerDraft(runId)
+  return <textarea aria-label="Session composer" value={draft.text} onChange={(event) => draft.setText(event.target.value)} />
+}
+
+describe('Write a reply and the task\'s plain composer (hearsay-tools/squawk#4730)', () => {
+  const composer = () => screen.getByRole('textbox', { name: 'Session composer' })
+  const replyField = () => screen.getByRole('textbox', { name: 'Reply to this question' })
+
+  it('keeps its own per-question draft separate from the task\'s plain composer draft', () => {
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, <>{viewCard(singleAsk)}<SessionComposerText runId={run.id} /></>))
+    fireEvent.change(composer(), { target: { value: 'Plain composer note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    expect(replyField()).toHaveProperty('value', '')
+    fireEvent.change(replyField(), { target: { value: 'Keep both rows and log them' } })
+    expect(composer()).toHaveProperty('value', 'Plain composer note')
+    // A new mount of the card for the same question shows its own reply draft.
+    view.rerender(page(client, <SessionComposerText runId={run.id} />))
+    view.rerender(page(client, <>{viewCard(singleAsk)}<SessionComposerText runId={run.id} /></>))
+    expect(replyField()).toHaveProperty('value', 'Keep both rows and log them')
+    expect(composer()).toHaveProperty('value', 'Plain composer note')
+  })
+
+  it('Send reply delivers the question reply text and clears only that question draft', async () => {
+    const client = seedRunners(createQueryClient())
+    render(page(client, <>{viewCard(singleAsk)}<SessionComposerText runId={run.id} /></>))
+    fireEvent.change(composer(), { target: { value: 'Keep plain note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(replyField(), { target: { value: 'Ask per file' } })
+    // The mocked send resolves at once; act settles the delivery before the checks.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send reply' })) })
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
+    expect(composer()).toHaveProperty('value', 'Keep plain note')
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    expect(replyField()).toHaveProperty('value', '')
+  })
+
+  it('keeps the plain composer text untouched when a reply settles after the card unmounts', async () => {
+    let deliver = () => {}
+    mutateAsync.mockImplementationOnce(() => new Promise((resolve) => { deliver = () => resolve({}) }))
+    const client = seedRunners(createQueryClient())
+    const view = render(page(client, viewCard(singleAsk)))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.change(replyField(), { target: { value: 'Ask per file' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Ask per file' })
+    // Back to Session while the reply is in flight; the user types a plain message there.
+    view.rerender(page(client, <SessionComposerText runId={run.id} />))
+    fireEvent.change(composer(), { target: { value: 'One more thing' } })
+    await act(async () => { deliver() })
+    expect(composer()).toHaveProperty('value', 'One more thing')
   })
 })
 

@@ -1,8 +1,12 @@
 // real-clock: only the fixed datetime attribute is checked, not the displayed age.
 import type { CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildDockModel } from '@/lib/card-dock-state'
+import { cssRules } from '@/test/css-rules'
 import { ActionHeader, ActionView, firstActionControl } from './action-view'
 import type { ThreadAsk } from './thread-state'
 
@@ -138,4 +142,11 @@ describe('ActionView', () => {
     expect(container.querySelector('[data-slot="action-header"]')).toBeNull()
     expect(screen.queryByText('Required')).toBeNull()
   })
+})
+
+it('stacks the origin label on two lines in a question header narrower than 360 px', () => {
+  const rules = cssRules(readFileSync(resolve(import.meta.dirname, 'action-view.css'), 'utf8'))
+  const origin = rules.find((rule) => rule.selector === "[data-slot='ask-header'][data-compact] [data-slot='ask-show-origin']"
+    && rule.at.join() === '@media (max-width: 767px),@container question-card-dock (max-width: 359px)')
+  expect(origin?.declarations).toMatchObject({ 'inline-size': 'min-content', 'white-space': 'normal' })
 })
