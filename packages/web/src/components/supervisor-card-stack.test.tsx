@@ -474,8 +474,7 @@ describe('SupervisorCardStack', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    // Inside the dock, AskCard omits its duplicate fold chevron; clicking the strip tab folds it.
-    expect(container.querySelector('[data-slot="ask-fold"]')).toBeNull()
+    // Clicking the strip tab folds the card.
     fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
     const tab = screen.getByRole('tab', { name: /Question/ })
     fireEvent.click(tab)

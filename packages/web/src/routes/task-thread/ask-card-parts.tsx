@@ -8,17 +8,9 @@ import { ComposerThumbs } from '@/components/composer/composer-parts'
 import { Pill } from '@/components/pill'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
-import { DisclosureButton } from '@/components/ui/disclosure'
 import { Textarea } from '@/components/ui/textarea'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
-
-
-export interface FreeTextReplyRenderProps {
-  value: string
-  onValueChange: (next: string) => void
-  disabled: boolean
-}
 
 export function questionAnswered(
   index: number,
@@ -113,7 +105,6 @@ export function PendingAskHeader({
   attachmentCount = 0,
   onShowOrigin,
   compact,
-  onFold,
   supervisorNotified = false,
 }: {
   stepped: boolean
@@ -126,11 +117,9 @@ export function PendingAskHeader({
   /** The card's attachments, which the same tab shows: the link names their number. */
   attachmentCount?: number | undefined
   onShowOrigin: (() => void) | undefined
-  /** A phone (hearsay-tools/squawk#4584): one row of mode switch, Context or the origin icon, and
-   *  the fold control when the card folds. */
+  /** A phone (hearsay-tools/squawk#4584): one row of mode switch and Context or the
+   *  origin control. */
   compact: boolean
-  /** Fold the card to one row so the transcript or context above it gets the room. */
-  onFold?: (() => void) | undefined
   /** Show the neutral "Supervisor notified" badge when this task's supervisor received a notice. */
   supervisorNotified?: boolean | undefined
 }) {
@@ -163,15 +152,12 @@ export function PendingAskHeader({
         className="flex shrink-0 items-center gap-1.5 border-b border-border/70 py-1 ps-1.5 pe-1"
       >
         {/* Visually hidden when modeSwitch shares the row: the top bar says "Needs you", and the
-            card keeps its spoken name. Without modeSwitch (e.g. Activity triage drawer), keep the
-            heading visible so the header is never an empty bar. */}
-        <AskHeaderLead onFold={onFold} className="min-h-tap ps-1 md:min-h-7">
+            card keeps its spoken name. Without modeSwitch, keep the heading visible so the header
+            is never an empty bar. */}
+        <div className="flex min-h-tap min-w-0 items-center gap-2 ps-1 md:min-h-7">
           <span className={showModeSwitch ? 'sr-only' : 'text-xs font-semibold text-link-foreground'}>
             Needs your answer
           </span>
-          {/* With the heading hidden, a bare chevron would not say what it does
-              (hearsay-tools/squawk#5130). The label is in the spoken name too, for voice control. */}
-          {onFold && showModeSwitch ? <span data-slot="ask-fold-label" className="text-xs text-muted-foreground">Fold</span> : null}
           {stepped && mode === 'options' ? (
             <span
               data-slot="ask-step-indicator"
@@ -182,7 +168,7 @@ export function PendingAskHeader({
               {stepLabel}
             </span>
           ) : null}
-        </AskHeaderLead>
+        </div>
         {modeSwitch}
         {contextControl}
       </div>
@@ -194,7 +180,7 @@ export function PendingAskHeader({
       data-slot="ask-header"
       className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/70 px-2.5 py-1.5 md:px-3 md:py-2"
     >
-      <AskHeaderLead onFold={onFold} className="min-h-7">
+      <div className="flex min-h-7 min-w-0 items-center gap-2">
         <span className="text-xs font-semibold text-link-foreground">Needs your answer</span>
         {supervisorNotified ? <SupervisorNotifiedPill /> : null}
         {stepped && mode === 'options' ? (
@@ -205,41 +191,13 @@ export function PendingAskHeader({
             {stepLabel}
           </span>
         ) : null}
-      </AskHeaderLead>
+      </div>
 
       <div className="ms-auto flex flex-wrap items-center gap-1.5">
         {contextControl}
         {modeSwitch}
       </div>
     </div>
-  )
-}
-
-/**
- * The header's leading group. When the card folds it is the fold trigger: the chevron, then the
- * heading, stretched over the row's free width; the mode switch and context links stay outside it.
- * The folded card's row (`FoldedAskRow`) is the same trigger, closed.
- */
-function AskHeaderLead({
-  onFold,
-  className,
-  children,
-}: {
-  onFold: (() => void) | undefined
-  className: string
-  children: ReactNode
-}) {
-  if (!onFold) return <div className={cn('flex min-w-0 items-center gap-2', className)}>{children}</div>
-  return (
-    <DisclosureButton
-      data-slot="ask-fold"
-      open
-      title="Fold the question"
-      onClick={onFold}
-      className={cn('min-w-0 flex-1 rounded-md focus-visible:outline-2 focus-visible:outline-ring', className)}
-    >
-      {children}
-    </DisclosureButton>
   )
 }
 
@@ -286,49 +244,6 @@ function AskModeSwitch({
         Write a reply
       </button>
     </div>
-  )
-}
-
-/**
- * The folded pinned question on a phone (hearsay-tools/squawk#4584): one fold trigger row with the
- * question's tag, its text on one line and, for a stepped question, its position. A tap opens
- * the card again; the card's state lives above this row, so answers and drafts stay.
- */
-export function FoldedAskRow({
-  tag,
-  text,
-  position,
-  compact,
-  onOpen,
-}: {
-  tag: string
-  text: string
-  position: string | undefined
-  /** The open card's header is compact: keep the chevron where that header draws it. */
-  compact: boolean
-  onOpen: () => void
-}) {
-  return (
-    <DisclosureButton
-      data-slot="ask-folded-row"
-      open={false}
-      onClick={onOpen}
-      className={cn(
-        'min-h-tap w-full min-w-0 rounded-xl px-2.5 py-1.5 text-start focus-visible:outline-2 focus-visible:outline-ring',
-        !compact && 'md:px-3',
-      )}
-    >
-      <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
-        {tag}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{text}</span>
-      {position !== undefined ? (
-        <span data-slot="ask-folded-position" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {position}
-        </span>
-      ) : null}
-      <span className="sr-only">Open the question</span>
-    </DisclosureButton>
   )
 }
 
@@ -457,7 +372,6 @@ export function AskFreeTextBody({
   onRemoveAttachment,
   onSubmit,
   disabled,
-  renderFreeTextReply,
 }: {
   value: string
   onValueChange: (next: string) => void
@@ -467,16 +381,8 @@ export function AskFreeTextBody({
   onRemoveAttachment?: ((index: number) => void) | undefined
   onSubmit?: (() => void) | undefined
   disabled: boolean
-  renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
 }) {
   const inputId = useId()
-  if (renderFreeTextReply) {
-    return (
-      <div data-slot="ask-free-text">
-        {renderFreeTextReply({ value, onValueChange, disabled })}
-      </div>
-    )
-  }
   return (
     <div data-slot="ask-free-text" className="flex flex-col gap-2">
       <label htmlFor={inputId} className="text-xs font-medium text-foreground">
