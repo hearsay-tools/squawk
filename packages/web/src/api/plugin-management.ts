@@ -9,18 +9,20 @@ const INSTALLED_KEY = ['workspace', 'plugins', 'installed'] as const
 const OPERATION_KEY = ['workspace', 'plugins', 'operation'] as const
 
 const INSTALLED_POLL_MS = 30_000
+/** How soon the page has the list again after a server that restarts. */
+const FAILED_POLL_MS = 5_000
 const RUNNING_POLL_MS = 1_000
 /** How soon the page sees an operation that another tab started. */
 const IDLE_POLL_MS = 5_000
 
-/** The installed list. A command on the host can change it at any time, so it is read again while `watch` is on. */
+/** The installed list. A command on the host can change it at any time, so it is read again while `watch` is on, and after a read that failed. */
 export function usePluginsInstalled(watch: boolean) {
   return useQuery({
     queryKey: INSTALLED_KEY,
     queryFn: async ({ signal }) => unwrap(await cez.api.v1.plugins.installed.$get({}, init({ signal })), '/plugins/installed'),
     staleTime: 0,
     refetchOnWindowFocus: true,
-    refetchInterval: liveRefetchInterval(watch ? INSTALLED_POLL_MS : false),
+    refetchInterval: liveRefetchInterval(({ state }: { state: { status: string } }) => state.status === 'error' ? FAILED_POLL_MS : watch && INSTALLED_POLL_MS),
   })
 }
 

@@ -25,8 +25,12 @@ export class PluginServer {
   marketplace: PluginMarketplaceResponse = marketplace([WEBHOOKS, REPORTS])
   /** The answer to the next start instead of an operation. */
   refusal: Response | null = null
+  /** The answer to a read of the operation instead of it. */
+  readFailure: Response | null = null
   /** Holds the answers to a read of the operation while it is set. */
   heldRead: Promise<void> | null = null
+  /** Holds the answers to a read of the installed list while it is set. */
+  heldList: Promise<void> | null = null
   readonly started: PluginOperationRequest[] = []
   private count = 0
   private routes: InstalledApiRoutes | undefined
@@ -38,7 +42,7 @@ export class PluginServer {
     vi.mocked(useHealth).mockReturnValue({ data: { version: '0.20.0', capabilities } } as ReturnType<typeof useHealth>)
     this.routes = installApiRoutes([
       { method: 'GET', path: /\/plugins\/marketplace/, respond: () => jsonResponse(this.marketplace) },
-      { method: 'GET', path: /\/plugins\/installed$/, respond: () => this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed) },
+      { method: 'GET', path: /\/plugins\/installed$/, respond: () => this.list() },
       { method: 'GET', path: /\/plugins\/operations\/current$/, respond: () => this.read() },
       { method: 'POST', path: /\/plugins\/operations$/, respond: ({ body }) => this.start(body as PluginOperationRequest) },
     ], { unmatched: pendingResponse })
@@ -75,8 +79,13 @@ export class PluginServer {
     this.operation = { state: 'failed', id, request, startedAt, endedAt: new Date().toISOString(), error: { code, text, ...(message === undefined ? {} : { message }) } }
   }
 
+  private async list(): Promise<Response> {
+    await this.heldList
+    return this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed)
+  }
+
   private async read(): Promise<Response> {
-    const answer = jsonResponse(this.operation)
+    const answer = this.readFailure?.clone() ?? jsonResponse(this.operation)
     await this.heldRead
     return answer
   }

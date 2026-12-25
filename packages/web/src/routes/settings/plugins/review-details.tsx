@@ -23,7 +23,7 @@ function provenanceText({ tier, officialProof, source }: PluginReview): string |
       ? 'npm’s public registry does not confirm these files. Squawk treats it as third-party.'
       : 'GitHub does not confirm that this commit is on its default branch, or on the branch or tag of the source. Squawk treats it as third-party.'
     : `${npm ? 'npm’s public registry' : 'GitHub'} did not answer, so Squawk could not check who published it. Squawk treats it as third-party. To check again, close this review and start a new one.`
-  return `${subject} ${reason} After the install, the Installed tab shows “Official name”, because it reads only the name.`
+  return `${subject} ${reason} After the install, the Installed tab shows “Official”, because it reads only the name.`
 }
 
 /** What an update does when the version does not say it. */

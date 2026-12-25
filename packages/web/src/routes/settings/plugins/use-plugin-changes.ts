@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/toaster'
 import { useSettingsAdminRefresh } from '../remote-settings-notice'
 import { loadChanges, reduceChanges, saveChanges, type ChangesEvent, type ChangesState } from './changes-state'
 import { isReview, resultText, subjectOf } from './operation-text'
+import { useLoadFailure } from './use-load-failure'
 
 /** The plugin changes of the page. `allowed`: this cockpit has `settingsAdmin`. */
 export function usePluginChanges(allowed: boolean) {
@@ -40,9 +41,12 @@ export function usePluginChanges(allowed: boolean) {
   useEffect(() => { if (current.data !== undefined) apply({ type: 'answered', operation: current.data }) }, [current.data])
   useEffect(() => { if (current.error) refused(current.error) }, [current.error])
 
+  const failure = useLoadFailure(current)
   const running = state.operation?.state === 'running'
   return {
     state,
+    /** Why the page does not know yet what the server runs. */
+    failure: allowed ? failure : null,
     /** Whether the server would refuse a new operation, or the page does not know yet. */
     busy: start.isPending || running || state.operation === undefined,
     request: (request: PluginOperationRequest) => {

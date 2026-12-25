@@ -35,18 +35,20 @@ const NEEDS_ID = new Set(['id-taken', 'id-required'])
 /** The review of one package, then its install or update (spec 2026-12-25-plugin-marketplace § The page). */
 export function ReviewDialog({ onClose, returnFocus, ...props }: StepProps & {
   onClose: () => void
-  /** Moves the focus back to the page. */
-  returnFocus: () => void
+  /** Moves the focus back to the page. `changed`: the dialog closed because its change worked. */
+  returnFocus: (changed: boolean) => void
 }) {
   const { flow } = props
+  const left = useRef(false)
+  const leave = () => { left.current = true; onClose() }
   // The consent belongs to one review, so a new review starts without it.
   const [trusted, setTrusted] = useState<string | null>(null)
   const { body, primary, closeLabel = 'Close' } = useStep({ ...props, trusted, onTrust: setTrusted })
   const update = 'id' in flow.subject
   return (
-    <ReviewFrame open={flow.open} onClose={onClose} returnFocus={returnFocus}
+    <ReviewFrame open={flow.open} onClose={leave} onOpened={() => { left.current = false }} onClosed={() => returnFocus(!left.current)}
       title={`${update ? 'Review the update of' : 'Review'} ${subjectName(flow.subject)}`}
-      footer={<><Button type="button" variant="outline" onClick={onClose}>{closeLabel}</Button>{primary}</>}>
+      footer={<><Button type="button" variant="outline" onClick={leave}>{closeLabel}</Button>{primary}</>}>
       {body}
     </ReviewFrame>
   )
@@ -180,20 +182,22 @@ function OtherId({ id, label, subject, busy, onRequest }: {
 }
 
 /** A dialog on a wide screen, a bottom sheet on a phone. The middle scrolls; the title and the buttons stay. */
-function ReviewFrame({ open, title, footer, onClose, returnFocus, children }: {
+function ReviewFrame({ open, title, footer, onClose, onOpened, onClosed, children }: {
   open: boolean
   title: string
   footer: ReactNode
   onClose: () => void
-  returnFocus: () => void
+  onOpened: () => void
+  /** The dialog is gone and the focus needs a place. */
+  onClosed: () => void
   children: ReactNode
 }) {
   const desktop = useIsDesktop()
   const heading = useRef<HTMLHeadingElement>(null)
   const onOpenChange = (next: boolean) => { if (!next) onClose() }
   const focus = {
-    onOpenAutoFocus: (event: Event) => { event.preventDefault(); heading.current?.focus() },
-    onCloseAutoFocus: (event: Event) => { event.preventDefault(); returnFocus() },
+    onOpenAutoFocus: (event: Event) => { event.preventDefault(); onOpened(); heading.current?.focus() },
+    onCloseAutoFocus: (event: Event) => { event.preventDefault(); onClosed() },
   }
   const body = 'flex min-h-0 flex-col gap-3 text-[13px] text-foreground'
   if (desktop) {

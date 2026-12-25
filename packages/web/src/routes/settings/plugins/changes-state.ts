@@ -42,7 +42,8 @@ export type ChangesEvent =
   | { readonly type: 'opened' }
   | { readonly type: 'closed' }
 
-export const hasEnded = (operation: PluginOperation | null): boolean => operation !== null && operation.state !== 'running'
+export type EndedOperation = Exclude<PluginOperation, { state: 'running' }>
+export const hasEnded = (operation: PluginOperation | null): operation is EndedOperation => operation !== null && operation.state !== 'running'
 
 export function finishedReview(operation: PluginOperation | null): FinishedReview | null {
   return operation?.state === 'succeeded' && operation.result.kind === 'review' ? operation as FinishedReview : null

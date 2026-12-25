@@ -4,7 +4,7 @@ import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/pl
 import { jsonResponse } from '@/test/fetch-routes'
 import { initHostContext } from '@/lib/host-context'
 import { PLUGINS_SETTINGS_PATH } from '../registry'
-import { BUNDLED, MANUAL, NOTES, NOTES_REVIEW } from './installed.testkit'
+import { BUNDLED, MANUAL, NOTES, NOTES_REVIEW, WEBHOOKS_INSTALLED } from './installed.testkit'
 import { WEBHOOKS } from './marketplace.testkit'
 import {
   address, button, describedBy, isOff, nextRead, openPlugins, plugin, PluginServer, press, settle, status,
@@ -56,9 +56,8 @@ describe('the Installed tab', () => {
     await openPlugins()
     const notes = within(plugin('notes'))
     for (const text of ['Third-party', '@ann/notes', 'Version 1.0.0.', 'From npm: @ann/notes', 'Active']) expect(notes.getByText(text)).toBeTruthy()
-    expect(within(plugin('webhooks')).getByText('Official name')).toBeTruthy()
+    expect(within(plugin('webhooks')).getByText('Official')).toBeTruthy()
     expect(within(plugin('webhooks')).getByText('From GitHub: https://github.com/hearsay-tools/webhooks#v1')).toBeTruthy()
-    expect(screen.getByText(/^Official name: the package has a name of Hearsay Tools\./)).toBeTruthy()
     expect(within(screen.getByRole('list', { name: 'Plugins in the host folder' })).getByText('Local')).toBeTruthy()
     expect(within(plugin('my-tool')).getByText('From a folder on the host')).toBeTruthy()
     expect(plugin('automations')).toBeNull()
@@ -125,12 +124,45 @@ describe('the Installed tab', () => {
     await openPlugins()
     expect(screen.getByRole('heading', { name: 'The installed plugins did not load' })).toBeTruthy()
     server.installed = { plugins: [NOTES] }
+    button('Retry').focus()
     await press('Retry')
     expect(plugin('notes')).not.toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel'))
     server.installed = jsonResponse({ error: 'no list' }, 500)
     await settle(30_100)
     expect(plugin('notes')).not.toBeNull()
     expect(screen.getByRole('alert').textContent).toBe('The list did not refresh: no list')
+    server.installed = { plugins: [NOTES] }
+    await settle(5_100)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('reads a list that did not load again soon, and keeps its text and the focus until the answer', async () => {
+    server.installed = jsonResponse({ error: 'no list' }, 503)
+    server.listen()
+    await openPlugins()
+    const retry = button('Retry')
+    retry.focus()
+    let answer = () => {}
+    server.heldList = new Promise(resolve => { answer = resolve })
+    await settle(5_100)
+    expect(screen.getByRole('heading', { name: 'The installed plugins did not load' })).toBeTruthy()
+    expect(document.activeElement).toBe(retry)
+    expect(retry.textContent).toBe('Retrying…')
+    server.installed = { plugins: [NOTES] }
+    answer()
+    await settle()
+    expect(plugin('notes')).not.toBeNull()
+  })
+
+  it('reads a failed list again soon on the Marketplace, where it marks the installed entries', async () => {
+    server.installed = jsonResponse({ error: 'no list' }, 503)
+    server.listen()
+    await openPlugins(PLUGINS_MARKETPLACE_PATH)
+    expect(screen.queryByRole('button', { name: `Review and install ${WEBHOOKS.name}` })).not.toBeNull()
+    server.installed = { plugins: [WEBHOOKS_INSTALLED] }
+    await settle(5_100)
+    expect(screen.queryByRole('button', { name: `Review and install ${WEBHOOKS.name}` })).toBeNull()
   })
 })
 
@@ -222,6 +254,36 @@ describe('an operation of another tab', () => {
     const age = document.querySelector('[data-slot="plugin-operation"] time')!
     expect(age.textContent).toMatch(/ago$/)
     expect(age.closest('[aria-live]')).toBeNull()
+  })
+})
+
+describe('a page that opens while the server restarts', () => {
+  it('says why there is no list and no change, and has both soon after the start', async () => {
+    server.installed = jsonResponse({ error: 'starting' }, 503)
+    server.readFailure = jsonResponse({ error: 'starting' }, 503)
+    server.listen()
+    await openPlugins()
+    const reason = 'Squawk did not answer. The plugin buttons are off until it answers.'
+    expect(screen.getByRole('heading', { name: 'The installed plugins did not load' })).toBeTruthy()
+    expect(status()).toBe(reason)
+    expect(document.querySelector('[data-slot="plugin-operation-detail"]')!.textContent).toBe('starting')
+    await show('Marketplace')
+    const review = `Review and install ${WEBHOOKS.name}`
+    expect(isOff(review)).toBe(true)
+    expect(describedBy(button(review))).toBe(reason)
+
+    let answer = () => {}
+    server.heldRead = new Promise(resolve => { answer = resolve })
+    server.installed = { plugins: [NOTES] }
+    server.readFailure = null
+    await settle(5_100)
+    expect(status()).toBe(reason)
+    answer()
+    await settle()
+    expect(status()).toBe('')
+    expect(isOff(review)).toBe(false)
+    await show('Installed')
+    expect(isOff('Remove notes')).toBe(false)
   })
 })
 

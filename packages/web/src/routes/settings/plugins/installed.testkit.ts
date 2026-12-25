@@ -19,6 +19,9 @@ export const NOTES: InstalledPlugin = {
   id: 'notes', origin: 'installed', tier: 'third-party', packageName: '@ann/notes', version: '1.0.0', loadedVersion: '1.0.0',
   source: NOTES_REVIEW.source, state: 'active', skipReason: null, actions: ['update', 'remove'],
 }
+export const WEBHOOKS_INSTALLED: InstalledPlugin = {
+  ...NOTES, id: 'webhooks', tier: 'official', packageName: WEBHOOKS.name, version: '1.2.0', source: OFFICIAL_REVIEW.source,
+}
 export const BUNDLED: InstalledPlugin = {
   id: 'automations', origin: 'bundled', tier: 'bundled', packageName: null, version: null, loadedVersion: null, source: null, state: 'active', skipReason: null, actions: [],
 }

@@ -35,7 +35,7 @@ export function InstalledPluginCard({ plugin, changes }: { plugin: InstalledPlug
     <li data-slot="installed-plugin" data-plugin={plugin.id} data-state={plugin.state} className="flex flex-col gap-2 rounded-md border border-border bg-card px-3.5 py-3 text-[13px] text-foreground">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="min-w-0 text-sm [overflow-wrap:anywhere]">{plugin.id}</h3>
-        {plugin.tier === null ? null : <TierBadge tier={plugin.tier} nameOnly />}
+        {plugin.tier === null ? null : <TierBadge tier={plugin.tier} />}
         <Badge variant="outline" data-slot="plugin-state">{state.badge}</Badge>
       </div>
       {plugin.packageName === null ? null : <p className="text-muted-foreground [overflow-wrap:anywhere]">{plugin.packageName}</p>}

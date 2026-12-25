@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { useActiveHostStatus } from '@/api/hosts'
 import { usePluginsInstalled } from '@/api/plugin-management'
@@ -44,19 +44,24 @@ function RemoteHostPlugins() {
   )
 }
 
-/** Focus goes back to the control that opened a dialog, or to the tab when that control is gone. */
+/** Focus goes back to the control that opened a dialog, or to the tab when that control is gone or goes later. */
 function useReturnFocus() {
   const opener = useRef<Element | null>(null)
   const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!opener.current || opener.current.isConnected) return
+    opener.current = null
+    if (document.activeElement === document.body) panel.current?.focus({ preventScroll: true })
+  })
   return {
     panel,
     remember: () => { opener.current = document.activeElement },
-    toOpener: () => {
+    /** `changed`: a change took the control away, or will soon. */
+    returnFocus: (changed: boolean) => {
       const target = opener.current
-      if (target instanceof HTMLElement && target.isConnected && target !== document.body) target.focus()
+      if (!changed && target instanceof HTMLElement && target.isConnected && target !== document.body) target.focus()
       else panel.current?.focus()
     },
-    toPanel: () => panel.current?.focus(),
   }
 }
 
@@ -66,10 +71,10 @@ function HostPlugins() {
   const allowed = admin === true
   const readOnly = admin === false
   const installed = usePluginsInstalled(tab === 'installed')
-  const { state, busy, request, open, close } = usePluginChanges(allowed)
+  const { state, failure, busy, request, open, close } = usePluginChanges(allowed)
   const [removing, setRemoving] = useState<InstalledPlugin | null>(null)
   const search = useMarketplaceSearch()
-  const { panel, remember, toOpener, toPanel } = useReturnFocus()
+  const { panel, remember, returnFocus } = useReturnFocus()
   const manifestError = installed.data?.manifestError
   const canChange = allowed && manifestError === undefined
   const plugins = installed.data?.plugins ?? []
@@ -79,7 +84,7 @@ function HostPlugins() {
       <RemoteSettingsNotice risk="Plugins run inside Squawk with all of its file access and agent logins" />
       {readOnly ? <NoGrant /> : null}
       {manifestError === undefined ? null : <ManifestError text={manifestError} />}
-      <OperationStatus state={state} plugins={plugins} onOpen={() => { remember(); open() }} />
+      <OperationStatus state={state} failure={failure} plugins={plugins} onOpen={() => { remember(); open() }} />
       <Tabs value={tab} onValueChange={value => showTab(value as PluginsTab)} className="gap-5">
         <TabsList aria-label="Plugins">
           <TabsTrigger value="installed">Installed</TabsTrigger>
@@ -87,7 +92,7 @@ function HostPlugins() {
         </TabsList>
         <TabsContent value={tab} ref={panel} className="flex flex-col gap-5">
           {tab === 'installed'
-            ? <InstalledTab installed={installed} readOnly={readOnly} onBrowse={() => showTab('marketplace')} changes={canChange ? {
+            ? <InstalledTab installed={installed} readOnly={readOnly} onRetry={() => { remember(); void installed.refetch() }} onBrowse={() => showTab('marketplace')} changes={canChange ? {
               busy,
               onUpdate: plugin => { remember(); request({ action: 'review-update', id: plugin.id }) },
               onRemove: plugin => { remember(); setRemoving(plugin) },
@@ -97,11 +102,11 @@ function HostPlugins() {
         </TabsContent>
       </Tabs>
       {allowed && state.flow ? (
-        <ReviewDialog flow={state.flow} plugins={plugins} busy={busy} onRequest={request} onClose={close} returnFocus={toOpener}
+        <ReviewDialog flow={state.flow} plugins={plugins} busy={busy} onRequest={request} onClose={close} returnFocus={returnFocus}
           running={state.operation?.state === 'running' ? progressText(subjectOf(state.operation.request)) : null} />
       ) : null}
       <RemovePluginDialog plugin={removing} onClose={() => setRemoving(null)} onRemove={id => request({ action: 'remove', id })}
-        returnFocus={removed => removed ? toPanel() : toOpener()} />
+        returnFocus={returnFocus} />
     </>
   )
 }

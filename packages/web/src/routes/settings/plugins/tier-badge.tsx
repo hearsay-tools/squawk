@@ -5,8 +5,7 @@ const TIER_LABEL = {
   official: 'Official', 'third-party': 'Third-party', bundled: 'Bundled', local: 'Local',
 } as const satisfies Record<NonNullable<InstalledPlugin['tier']>, string>
 
-/** Who made a plugin. `nameOnly`: the tier repeats the name of the source, and nothing proved it here. */
-export function TierBadge({ tier, nameOnly = false }: { tier: NonNullable<InstalledPlugin['tier']>; nameOnly?: boolean }) {
-  const proved = tier === 'official' && !nameOnly
-  return <Badge variant={proved ? 'default' : 'outline'} data-slot="plugin-tier">{tier === 'official' && nameOnly ? 'Official name' : TIER_LABEL[tier]}</Badge>
+/** Who made a plugin. */
+export function TierBadge({ tier }: { tier: NonNullable<InstalledPlugin['tier']> }) {
+  return <Badge variant={tier === 'official' ? 'default' : 'outline'} data-slot="plugin-tier">{TIER_LABEL[tier]}</Badge>
 }

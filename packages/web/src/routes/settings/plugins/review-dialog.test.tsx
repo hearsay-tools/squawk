@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginOperationRequest, PluginReview } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { jsonResponse } from '@/test/fetch-routes'
-import { digestOf, NOTES, NOTES_REVIEW, OFFICIAL_REVIEW } from './installed.testkit'
+import { digestOf, NOTES, NOTES_REVIEW, OFFICIAL_REVIEW, WEBHOOKS_INSTALLED } from './installed.testkit'
 import { SOURCE_ONLY, TOO_NEW, UNCHECKED, WEBHOOKS } from './marketplace.testkit'
 import {
   button, describedBy, dialog, inDialog, isOff, nextRead, openPlugins, PluginServer, press, reviewSource, settle, status,
@@ -74,6 +74,25 @@ describe('a review for an install', () => {
     expect(document.activeElement).toBe(button(`Review and install ${WEBHOOKS.name}`))
   })
 
+  it.each(['open', 'closed'])('leaves the focus on the tab when its button goes away, with the window %s until the end', async window => {
+    await openMarketplace()
+    const opener = button(`Review and install ${WEBHOOKS.name}`)
+    opener.focus()
+    await press(`Review and install ${WEBHOOKS.name}`)
+    await finish(OFFICIAL_REVIEW)
+    await press('Install')
+    if (window === 'closed') {
+      await press('Close')
+      expect(document.activeElement).toBe(opener)
+    }
+    server.installed = { plugins: [{ ...WEBHOOKS_INSTALLED, state: 'pending-install', loadedVersion: null }] }
+    server.succeed({ kind: 'installed', id: 'webhooks', version: '1.2.0', digest: OFFICIAL_REVIEW.digest })
+    await nextRead()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(opener.isConnected).toBe(false)
+    expect(document.activeElement).toBe(screen.getByRole('tabpanel'))
+  })
+
   it('shows the commit of a git source', async () => {
     await openMarketplace()
     await reviewSource('https://github.com/ann/notes#v1')
@@ -92,6 +111,7 @@ describe('a review for an install', () => {
     const provenance = document.querySelector('[data-slot="plugin-provenance"]')!.textContent
     expect(provenance).toContain('This package has an official name, but')
     expect(provenance).toContain(text)
+    expect(provenance).toContain('After the install, the Installed tab shows “Official”, because it reads only the name.')
     expect(trust().checked).toBe(false)
   })
 
@@ -110,7 +130,7 @@ describe('a review for an install', () => {
 
   it('offers a review for an entry that Squawk could not check, and none for one that is installed, not compatible or not built', async () => {
     server.marketplace = { ...server.marketplace, entries: [UNCHECKED, WEBHOOKS, TOO_NEW, SOURCE_ONLY] }
-    server.installed = { plugins: [{ ...NOTES, id: 'webhooks', source: OFFICIAL_REVIEW.source }] }
+    server.installed = { plugins: [WEBHOOKS_INSTALLED] }
     await openMarketplace()
     expect(screen.getAllByRole('button', { name: /^Review and install/ })).toEqual([button(`Review and install ${UNCHECKED.name}`)])
     expect(within(screen.getByRole('heading', { name: WEBHOOKS.name }).closest('li')!).getByText('Installed')).toBeTruthy()
@@ -284,6 +304,16 @@ describe('an open review', () => {
     await press('Close')
     await finish()
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(status()).toBe('The review of @ann/notes is ready.')
+
+    // Another tab reviews a package, then the server restarts.
+    server.run({ action: 'review-install', source: 'other' })
+    await settle(5_100)
+    expect(status()).toContain('Another tab or person started this.')
+    await finish({ packageName: 'other' })
+    expect(status()).toBe('The review of @ann/notes is ready.')
+    server.operation = null
+    await settle(5_100)
     expect(status()).toBe('The review of @ann/notes is ready.')
     await press('Open the review')
     expect(value('Version')).toBe('1.0.0')
