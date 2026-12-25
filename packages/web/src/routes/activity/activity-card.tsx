@@ -11,6 +11,7 @@ import { runnerDisplayName, useRunners } from '@/api/runners'
 import { cn } from '@/lib/utils'
 
 import { since, span } from './activity-format'
+import { workerRows } from './activity-flow-model'
 import { askOf, finishedText, foldedWorkers, lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
 import { RunShape, TONE_BORDER, TONE_FILL, TONE_INK, shapeOf } from './activity-tone'
@@ -169,7 +170,7 @@ export function ActivityWorkers({
   // Settled done, failed and cancelled workers fold into the count; review workers stay a row. A
   // worker that just settled stays a row while it flashes, then folds.
   const held = (runId: string) => runId in motion.workerHold
-  const rows = task.workers.filter((worker) => isLiveStatus(worker.status) || worker.status === 'review' || held(worker.runId))
+  const rows = workerRows(task, held)
   const finished = finishedText(foldedWorkers(task, held))
   if (rows.length === 0 && !finished) return null
   const hrefOf = (runId: string) => (global && projectId ? `/p/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(runId)}` : taskPath(runId))

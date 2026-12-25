@@ -1,9 +1,6 @@
 import type { ProjectListEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import type { ActivityProject, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
-import { hasBlockingOpenCard } from '@open-mercato/cezar-api-client/contract/cards'
-import { isLiveStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
-import { deriveAttention, rungNeedsYou } from '@/lib/attention'
 import {
   LOCAL_HOST_FILTER,
   UNTAGGED,
@@ -12,43 +9,12 @@ import {
   type GlobalTask,
   type GlobalTaskFilters,
 } from '@/lib/global-tasks'
-import { isWorkingRun } from '@/lib/working-run'
+import { isActivityWorkingRoot, workingRoots } from '@/lib/working-run'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { matchesOrigin, type TaskOrigin } from '@/lib/task-origin'
 import { filterRuns } from '@/lib/tasks-table'
 import { projectNotice } from '@/routes/activity/activity-model'
-import { awaitedRoots, hiddenFromActivity, workerRows } from '@/routes/activity/activity-flow-model'
-
-export { isWorkingRun } from '@/lib/working-run'
-
-/**
- * True when an `ActivityRun` in the live Activity snapshot is a visible Working root:
- * never hidden by Needs-you / review / failed / blocking cards, and either in a live status
- * or still owning active (`running`/`queued`/`waiting`/`review`) workers.
- */
-export function isActivityWorkingRoot(task: ActivityRun): boolean {
-  if (hiddenFromActivity(task)) return false
-  return isLiveStatus(task.status) || workerRows(task).length > 0
-}
-
-/**
- * Canonical Working root membership for a `RunSummary`, optionally widened with the set of
- * run IDs/keys currently confirmed by `isActivityWorkingRoot` (e.g. a completed parent that
- * still owns live workers). Never admits archived, owned-worker, review, failed, Needs-you,
- * or blocking-card runs even when the raw Activity snapshot carries them for pulse/graph context.
- */
-export function isWorkingMember(
-  run: RunSummary,
-  activeActivityRootKeys?: ReadonlySet<string>,
-  key: string = run.id,
-): boolean {
-  if (isWorkingRun(run)) return true
-  if (!activeActivityRootKeys || !activeActivityRootKeys.has(key)) return false
-  if (run.archived || isOwnedWorker(run) || hasBlockingOpenCard(run)) return false
-  if (run.status === 'failed' || run.status === 'review') return false
-  const { rung } = deriveAttention(run)
-  return !rungNeedsYou(rung) && rung !== 'needs-review' && rung !== 'failed'
-}
+import { awaitedRoots } from '@/routes/activity/activity-flow-model'
 
 /** Fallback text match against an `ActivityRun` when its run summary has not arrived yet. */
 function matchesActivityRunQuery(task: ActivityRun, query: string): boolean {
@@ -168,7 +134,7 @@ export function filterProjectActivity(
   const activeIds = new Set(project.tasks.filter(isActivityWorkingRoot).map((task) => task.runId))
   const rootRuns = runs?.filter((run) => !run.archived && !isOwnedWorker(run))
   const knownIds = rootRuns ? new Set(rootRuns.map((run) => run.id)) : null
-  const workingRuns = rootRuns?.filter((run) => isWorkingMember(run, activeIds))
+  const workingRuns = rootRuns && workingRoots(rootRuns, (run) => activeIds.has(run.id))
   const matchedIds = workingRuns
     ? new Set(
         filterRuns(workingRuns, needle)

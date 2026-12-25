@@ -96,6 +96,11 @@ export function isLiveStatus(status: string): boolean {
   return LIVE_STATUSES.has(status);
 }
 
+/** An open worker: live, or at its review gate, where its parent still owes it a decision. */
+export function isOpenWorkerStatus(status: string): boolean {
+  return isLiveStatus(status) || status === 'review';
+}
+
 type OwnershipInput = Pick<RunRecord, 'status'> & Partial<Pick<RunRecord, 'autoResumeAt'>>;
 
 /**

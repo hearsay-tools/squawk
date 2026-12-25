@@ -23,6 +23,7 @@ import { isOwnedWorker } from '@/lib/task-groups'
 import { originCounts, type TaskOrigin } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
 import { useProjectOrder } from '@/lib/use-project-order'
+import { isActivityWorkingRoot, isWorkingRoot } from '@/lib/working-run'
 import { ActivityHeaderActions, activityHeaderProps } from '@/routes/activity/activity-header'
 import { ActivityLoading } from '@/routes/activity/activity-loading'
 import { buildFlow } from '@/routes/activity/activity-flow-model'
@@ -43,9 +44,6 @@ import { TaskControlStrip } from '@/routes/task-list-parts'
 import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import {
   filterWorkspaceActivity,
-  isActivityWorkingRoot,
-  isWorkingMember,
-  isWorkingRun,
   localTaskKey,
 } from './working-filter'
 import {
@@ -169,10 +167,9 @@ function useWorkspaceWorkingLists(
   const allWorkingTasks = React.useMemo(
     () =>
       allIndexedTasks.filter((task) =>
-        isWorkingMember(
+        isWorkingRoot(
           task.run,
-          task.hostId === undefined ? activeActivityLocalKeys : undefined,
-          localTaskKey(task.run.projectId, task.run.id),
+          task.hostId === undefined && activeActivityLocalKeys.has(localTaskKey(task.run.projectId, task.run.id)),
         ),
       ),
     [allIndexedTasks, activeActivityLocalKeys],
@@ -207,7 +204,7 @@ function useWorkspaceWorkingLists(
     [visibleWorkingTasks, groupBy],
   )
   const extraRemoteWorkingHits = React.useMemo(
-    () => remote.extraSearchHits.filter((hit) => isWorkingRun(hit.run)),
+    () => remote.extraSearchHits.filter((hit) => isWorkingRoot(hit.run)),
     [remote.extraSearchHits],
   )
   return {
