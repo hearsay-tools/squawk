@@ -210,7 +210,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
-    archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
+    archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); void appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
     pluginSockets.close();
     closeForgeCache();
@@ -219,13 +219,14 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   // The one `upgrade` listener: the subscription bus and plugin sockets (hearsay-tools/cezarion#781).
   attachUpgradeRouter(server, [socketHubRoute(socketHub, (req) => verifyWsUpgrade(req, deps.bindHost)), ...pluginSockets.routes]);
   const shutdownForRestart = async (): Promise<void> => {
-    lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop();
+    lifecycle.stop(); resolveCockpitOrigin(''); resolveProjectsReady([]); archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop();
+    const pluginsStopped = appLifecycle?.onServerStop();
     void sharedContexts.disposeAll(); // close every built secondary project before old process exits
     deps.store?.persistence.flush();
     socketHub.close();
     // A plugin's processes (Preview dev servers) run in their own process groups: they outlive
     // Squawk unless stopped here. A failed close never aborts the restart halfway.
-    await serveHooks.close();
+    await Promise.all([serveHooks.close(), pluginsStopped?.catch(() => undefined)]);
     pluginSockets.close();
     await deps.sessionController?.close();
     closeForgeCache();

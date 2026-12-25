@@ -14,6 +14,7 @@ import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import type { PreviewHost } from '../features/preview/host.ts';
 import { previewServerHook } from '../features/preview/index.ts';
 import { startPreviewRuntime } from '../features/preview/runtime.ts';
+import { PluginManagement } from '../plugin-marketplace/manage/management.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
@@ -158,6 +159,30 @@ describe('restart shutdown', () => {
         server.close();
         store.close();
       }
+    }
+  });
+
+  it.each([
+    ['resolves', (settle: { resolve(): void }) => { settle.resolve(); }], ['rejects', (settle: { reject(error: Error): void }) => { settle.reject(new Error('no stop')); }],
+  ])('stops its own work at once, and frees the port only after the stop of a plugin command %s', async (_name, settle) => {
+    let stop!: { resolve(): void; reject(error: Error): void };
+    const stopped = new Promise<void>((resolve, reject) => { stop = { resolve, reject }; });
+    const close = vi.spyOn(PluginManagement.prototype, 'close').mockReturnValue(stopped);
+    const server = startServer({ home: testHome(), version: '0.0.0-test' }, 0);
+    try {
+      if (!server.listening) await once(server, 'listening');
+      const bus = await connect(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/ws`);
+      const shutdown = server.shutdownForRestart();
+      expect(close).toHaveBeenCalledTimes(1);
+      await bounded(bus.closed, 'the socket close');
+      expect(server.listening).toBe(true);
+      settle(stop);
+      await bounded(shutdown, 'the restart shutdown');
+      expect(server.listening).toBe(false);
+    } finally {
+      stop.resolve();
+      if (server.listening) server.close();
+      close.mockRestore();
     }
   });
 });

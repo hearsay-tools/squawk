@@ -4,9 +4,8 @@ import type { InstalledPluginSource } from '../../plugin/trust-store.ts';
 
 /**
  * Who made a listed or installed plugin (spec 2026-12-25-plugin-marketplace § Provenance, ADR 0092
- * § 5). Only
- * the npm name and the answer of the GitHub API decide. A `repository` field is a claim that
- * pairing must prove from the repository's own side.
+ * § 5). Only the npm name and the answer of the GitHub API decide. A `repository` field is a claim
+ * that pairing must prove from the repository's own side.
  */
 
 const OFFICIAL_OWNER = 'hearsay-tools';
