@@ -250,7 +250,7 @@ export type CockpitSettingsField = z.infer<typeof cockpitSettingsFieldSchema>;
 // core resource or a second scope via a parameter, URL escape or dot segment.
 const reservedApiRoots = new Set([
   'p', 'hosts', 'cockpit', 'health', 'projects', 'workspace', 'config', 'agent-config', 'session-context',
-  'events', 'github', 'repo', 'runs', 'run-summaries', 'workflows', 'worktrees', 'plan', 'providers', 'models',
+  'events', 'github', 'repo', 'runs', 'run-summaries', 'workflows', 'worktrees', 'plan', 'plugins', 'providers', 'models',
   'runners', 'runner-install', 'runner-skills', 'ui-state', 'skills', 'open-in', 'open-targets', 'fs', 'home', 'discover',
 ]);
 const projectPrefix = '/api/v1/p/:projectId/';

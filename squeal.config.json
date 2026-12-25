@@ -128,6 +128,9 @@
     "packages/cezar/src/core/workflow-{ask,final-message,followup}-parity.test.ts": [
       "packages/cezar/src/core/workflow-*-parity.test.ts"
     ],
+    "packages/cezar/src/plugin-marketplace/boundaries.test.ts": [
+      "packages/cezar/src/plugin-marketplace/**/*.ts"
+    ],
     "packages/cezar/src/plugin/external-acp-runner-plugin.test.ts": [
       "packages/cezar/src/plugin/__fixtures__/external-acp-runner/**"
     ],

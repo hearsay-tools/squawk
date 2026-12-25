@@ -35,6 +35,7 @@ import type {
   workspaceIdentityResponseSchema,
   workspaceUiStateSchema,
 } from '@open-mercato/cezar-contract';
+import type { pluginMarketplaceResponseSchema } from '@open-mercato/cezar-contract/plugin-marketplace';
 import type { AppType } from './app-type.ts';
 
 /**
@@ -194,6 +195,7 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
     Assert<Exact<z.infer<typeof runnerModelCatalogResponseSchema>, Models200>>,
     Assert<Exact<z.infer<typeof openTargetsResponseSchema>, OpenTargets200>>,
     Assert<Exact<z.infer<typeof openProjectInResponseSchema>, OpenProjectIn200>>,
+    Assert<Exact<z.infer<typeof pluginMarketplaceResponseSchema>, InferResponseType<typeof client.api.v1.plugins.marketplace['$get'], 200>>>,
     // agent profiles
     Assert<WireExact<z.infer<typeof agentProfilesResponseSchema>, AgentProfiles200>>,
     Assert<Exact<z.infer<typeof agentProfileResponseSchema>, CreateAgentProfile201>>,
