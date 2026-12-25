@@ -1,9 +1,10 @@
 # Plugins
 
-A plugin adds a runner, an agent tool, a wait kind, a workflow step kind, a CLI command, an HTTP
-route or Hono route bundle, a server lifecycle hook, a `/api/v1/health` capability, a launch part,
-a cockpit item, a run removal slot, a run-lifecycle listener or a git forge to Squawk. Nothing needs
-to be configured. A plugin comes to a host in one of two ways:
+This page is the reference for plugins. To write your first one, start with
+[Write a Squawk plugin](plugin-guide.md).
+
+A plugin adds [parts](#what-a-plugin-can-add) to Squawk, such as a page, a command, a runner or a git forge.
+Nothing needs to be configured. A plugin comes to a host in one of two ways:
 
 - **Installed package.** `hsq plugins install <source>` fetches a built package, asks you to trust it
   and records it. See [Install, update and remove a plugin](#install-update-and-remove-a-plugin).
@@ -75,14 +76,13 @@ records the commands and the test cockpit for plugin authors.
 
 ## Install, update and remove a plugin
 
-```bash
-hsq plugins                              # list the plugins and their state
-hsq plugins inspect ./my-plugin          # check and show the package, install nothing
-hsq plugins install ./my-plugin          # show the package and ask for trust
-hsq plugins install ./my-plugin --yes    # trust it without a question
-hsq plugins update my-plugin             # fetch it again from its source
-hsq plugins remove my-plugin
-```
+| Command | What it does |
+| --- | --- |
+| `hsq plugins` | Lists the plugins and their state |
+| `hsq plugins inspect ./my-plugin` | Checks and shows the package, and installs nothing |
+| `hsq plugins install ./my-plugin` | Shows the package and asks for trust. `--yes` trusts it without a question |
+| `hsq plugins update my-plugin` | Fetches the plugin again from its source |
+| `hsq plugins remove my-plugin` | Removes the plugin |
 
 Restart `hsq serve` after each change. These commands also take `--json`.
 
@@ -173,11 +173,18 @@ can break it; from 1.0, only a major release can. An **unstable** entry can chan
 | `@hearsay-tools/squawk/plugin/test` | Stable |
 | `@hearsay-tools/squawk/cockpit-kit` | Stable |
 | `@hearsay-tools/squawk/cockpit-kit/test` | Stable |
-| `@hearsay-tools/squawk/plugin/contract/{zoned-time,project-limits,attention-constants}` | Stable |
-| `@hearsay-tools/squawk/plugin/contract` and every other `/plugin/contract/*` | Unstable |
-| `@hearsay-tools/squawk/plugin/{runtime,model-settings,managed-cli,pi-rpc,acp}` | Unstable |
+| `@hearsay-tools/squawk/plugin/contract/attention-constants` | Stable |
+| `@hearsay-tools/squawk/plugin/contract/project-limits` | Stable |
+| `@hearsay-tools/squawk/plugin/contract/zoned-time` | Stable |
+| `@hearsay-tools/squawk/plugin/contract` | Unstable |
+| `@hearsay-tools/squawk/plugin/contract/*`: every other module | Unstable |
+| `@hearsay-tools/squawk/plugin/runtime` | Unstable |
+| `@hearsay-tools/squawk/plugin/model-settings` | Unstable |
+| `@hearsay-tools/squawk/plugin/managed-cli` | Unstable |
+| `@hearsay-tools/squawk/plugin/pi-rpc` | Unstable |
+| `@hearsay-tools/squawk/plugin/acp` | Unstable |
 
-The first line of each entry's declaration file states its status. An installed plugin names the
+[Exports of the stable entries](plugin-entries.md) names what each stable entry exports. The first line of each entry's declaration file states its status. An installed plugin names the
 Squawk versions it works with in `engines.squawk`. Squawk refuses to install a plugin whose range does
 not include the running version, and skips an installed one after an upgrade. Prerelease Squawk builds
 (such as `0.19.0-nightly.20261222.1` or `0.19.1-pr42.1`) match a range set by their base
@@ -185,6 +192,48 @@ not include the running version, and skips an installed one after an upgrade. Pr
 (in which case prerelease tags compare strictly). So a plugin with `engines.squawk: "^0.19.0"` loads
 on `0.19.0-nightly.*` and `0.19.1-nightly.*`, and is skipped on `0.20.0-nightly.*`. A host-folder
 plugin has no version check: check it after each upgrade.
+
+## What a plugin can add
+
+The setup function of a plugin receives an API object. Each of its functions adds one part. The types of
+`@hearsay-tools/squawk/plugin` have the fields of each part.
+
+| Function | Adds | More |
+| --- | --- | --- |
+| `registerCockpitScreen` | A page | [Browser screens](#browser-screens) |
+| `registerCockpitNavigation` | A link in the sidebar and the command palette | [Cockpit items](#cockpit-items) |
+| `registerCockpitPageAction` | A link at the top of an existing page | [Embedded places](#embedded-cockpit-places) |
+| `registerCockpitSettingsSection` | A section of the project settings or the global settings | [Settings places](#settings-and-task-places) |
+| `registerCockpitSettingsField` | A group of fields in the General section of a project | [Settings places](#settings-and-task-places) |
+| `registerCockpitComponent` | A browser component for a settings place or a task dialog | [Component assets](#component-assets-and-remote-hosts) |
+| `registerCockpitTaskAction` | An item in the menu of a task | [Task places](#settings-and-task-places) |
+| `registerCockpitTaskTab` | A tab on a task | [Embedded places](#embedded-cockpit-places) |
+| `registerCockpitTaskBadge` | A badge in the header of a task | [Task places](#settings-and-task-places) |
+| `registerCockpitTaskLine` | A line in the Workflow section of a task | [Cockpit items](#cockpit-items) |
+| `registerCockpitTaskRowLabel` | A label on the rows of the task list | [Embedded places](#embedded-cockpit-places) |
+| `registerCockpitTaskFilter` | A filter of the task list | [Embedded places](#embedded-cockpit-places) |
+| `registerCockpitNewTaskOption` | A switch on the page New task | [Task places](#settings-and-task-places) |
+| `registerCockpitTranscriptEvent` | The text of your older lines in a transcript | [Task places](#settings-and-task-places) |
+| `registerCardKind` | A kind of card that asks the user for an answer | [Card kinds](#card-kinds) |
+| `registerHttpRoute` | A route of the HTTP API, or a group of routes | [Feature routes](#feature-routes-and-contract-schemas) |
+| `registerSessionRoute` | A group of routes that only the tools of a running task can call | [Feature routes](#feature-routes-and-contract-schemas) |
+| `registerLiveTopic` | A channel that sends changes to open pages | Type `LiveTopicDefinition` |
+| `registerCapability` | A name in `/api/v1/health` that tells the cockpit what the server can do | Type `CapabilityDefinition` |
+| `registerServerHook` | Work that starts and stops with `hsq serve` | Type `ServerHookDefinition` |
+| `registerCliCommand` | A command `hsq <name>` | [Write a plugin](#write-a-plugin) |
+| `registerAgentTool` | A tool that agents can call | Type `AgentToolDefinition` |
+| `registerLaunchPart` | Variables and instructions for each agent that starts | Type `LaunchPartDefinition` |
+| `onRunLifecycle` | A function that Squawk calls when a task starts, changes or ends | Type `RunLifecycleHandlers` |
+| `registerWaitKind` | Something that a task can wait for | [Write a plugin](#write-a-plugin) |
+| `registerStepKind` | A kind of workflow step | Type `StepKindDefinition` |
+| `registerCompletionObligation` | A condition that a task must meet before it is done | Type `CompletionObligationDefinition` |
+| `registerTaskSpawnGate` | A check before a task starts another task | Type `TaskSpawnGateDefinition` |
+| `registerActivityRequestReader` | Requests between tasks on the page Activity | Type `ActivityRequestReaderDefinition` |
+| `registerFamilyReconcileParticipant` | Work when a task and its workers change | Type `FamilyReconcileParticipantDefinition` |
+| `registerRemovalSlots` | Work before Squawk removes a task | Type `RunSlots` |
+| `registerRunner` | An agent CLI | [Outside runners](#outside-runners) |
+| `registerForge` | A host for Git repositories and pull requests | [Outside forges](#outside-forges) |
+| `registerExecutionProvider` | A sandbox for the commands of a task | [Execution providers](#execution-providers) |
 
 ## Write a plugin
 
@@ -210,17 +259,7 @@ export default function setup(api) {
 }
 ```
 
-The fields of each registration are in the types that `@hearsay-tools/squawk/plugin` exports
-(`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
-`registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
-`registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
-`registerCockpitScreen`, `registerCockpitNavigation`, `registerCockpitTaskLine`,
-`registerCockpitTaskTab`, `registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`,
-`registerCockpitPageAction`, `registerForge`, `registerExecutionProvider`, `registerRemovalSlots`,
-`registerLaunchPart`,
-`registerCompletionObligation`,
-`registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
-`registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
+The API object has a function for [each part](#what-a-plugin-can-add). The setup function may be `async`.
 
 A wait kind gets [`note`](waits.md#notes-and-repeats) from Squawk: do not declare the field, or
 the registration fails. When the kind's `inputSchema` refuses a request, the agent reads the field
@@ -308,6 +347,45 @@ Know these limits before you write a sandbox:
 [ADR 0090](adr/0090-execution-policy-plugin-seam.md) has the reasons.
 `packages/cezar/src/plugin/__fixtures__/external-execution/` is a complete example.
 
+### Card kinds
+
+A card asks the user to do or decide something. `registerCardKind` adds a kind of card with its own fields and its own
+work on the answer:
+
+```js
+import { CardSubmitRefusalError, z } from '@hearsay-tools/squawk/plugin';
+
+export default function setup(api) {
+  api.registerCardKind({
+    kind: 'pick-color',
+    authority: 'operator',
+    defaultBlocking: true,
+    defaultNotify: 'while-open',
+    inputSchema: z.object({ colors: z.array(z.string()).min(2) }).strict(),
+    submitSchema: z.object({ color: z.string() }).strict(),
+    describeUi: ({ colors }) => ({
+      fields: [{ id: 'color', type: 'single_select', label: 'Color', options: colors.map(color => ({ value: color, label: color })) }],
+      submitLabel: 'Use this color',
+    }),
+    async execute({ input, submit }) {
+      if (!input.colors.includes(submit.color)) throw new CardSubmitRefusalError('unknown_color', 'Pick a color of the list.');
+      return { outcomeSummary: `The color is ${submit.color}.` };
+    },
+  });
+}
+```
+
+An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kind`, a title and a `payload` that
+`inputSchema` accepts. Tell your agents about the kind in a [launch part](#what-a-plugin-can-add).
+
+- **Who answers.** Only the user answers a card with the authority `operator`. The parent task can also answer a card of its
+  worker with the authority `supervisor`.
+- **Blocking.** A blocking card holds the task until it is closed, and needs `defaultNotify: 'while-open'`.
+- **The answer.** `submitSchema` validates it, and then `execute` does the work. The agent reads `outcomeSummary`. A
+  `CardSubmitRefusalError` shows its message and keeps the card open.
+- **Checks.** `checkCreate` can refuse a card. `checkOpen` runs again while the card is open, and closes it when it is no
+  longer useful.
+
 ### Browser screens
 
 A screen is a page, not a navigation item. Register both in `setup` if the page
@@ -386,9 +464,8 @@ cockpit separately, proxy `/api` through the cockpit origin and leave the API
 base unset. A cross-origin API base cannot supply authenticated screen modules
 through the browser's native `import()` loader.
 
-To type-check a screen against the kit, install `react@19`, `@types/react@19` and
-`react-router@7` as development dependencies in the screen project. The CLI does
-not require these packages from users who install it.
+To type-check a screen against the kit, install the [libraries of the cockpit](#test-a-plugin-package)
+and `@types/react@19` as development dependencies in the screen project.
 
 The kit supplies types at build time and shares React, project context, routing
 and the query cache at runtime. Use the kit's `Link` and `useNavigate` for project links. Use
@@ -433,9 +510,8 @@ a browser import-map entry. Product browser specs stay in `packages/web/e2e/`.
 
 ### Make a plugin package
 
-Start from the [plugin template](https://github.com/hearsay-tools/squawk-plugin-template): select **Use this template** on
-GitHub. It is a small plugin with a route, a page, tests and workflows, and Squawk's CI tests it with each change
-([Plugin check](sdlc/ci.md#plugin-check)). This section describes what such a package needs.
+[Write a Squawk plugin](plugin-guide.md) goes from the plugin template to a release. This section describes what a
+package needs.
 
 A package that `hsq plugins install` accepts has a `package.json` beside its built files:
 
@@ -510,6 +586,7 @@ it also refuses a symlink that npm leaves out, such as `CLAUDE.md`. `check` prin
 | `computed-import` | `import(name)`, which no check can read |
 | `shipped-import` | A server file that imports a file or a library that is not in the package; a screen that imports a module that the cockpit does not supply |
 | `bundle-source` | A screen that contains a second React, router or query client, a Squawk file outside `contract/pure/`, or a server file other than `src/constants.ts`; a screen that imports a module that is not installed |
+| `cockpit-version` | For a plugin with a screen: a `react`, `react-dom`, `react-router` or `@tanstack/react-query` that has another major version, or a newer minor version, than the one of the cockpit. The message has the command that installs the correct version |
 
 **`compat`** replaces Squawk in your `node_modules` without a change of `package.json`, then runs your
 scripts `build` and `test:built`. `test:built` must test the files in `dist/` and not build them. With
@@ -520,8 +597,8 @@ lockfile. The other Squawk must have the names that your tests use.
 These parts are stable, as [stable entries](#stable-and-unstable-entries) are: the commands, their
 options and exit codes, `file`, `line` and `rule` in `--json`, the names of the input and output files,
 `HSQ_PLUGIN_DIR` and `startPluginTestCockpit`. These can change in any release: the text of a message,
-the bytes of the output and `dist/plugin/cockpit-theme.css`. A release can also add a rule to `check`
-when Squawk starts to refuse something.
+the bytes of the output, `dist/plugin/cockpit-theme.css` and `dist/plugin/cockpit-libraries.json`. A release
+can also add a rule to `check`.
 
 #### Test a plugin package
 
@@ -534,11 +611,11 @@ describes. Squawk does not install the libraries that a screen test needs. Insta
 development dependencies:
 
 ```bash
-npm install --save-dev react react-dom react-router @tanstack/react-query @testing-library/react
+npm install --save-dev react@~19.2 react-dom@~19.2 react-router@~7.18 @tanstack/react-query@~5.101 @testing-library/react@16
 ```
 
-Use the versions that the cockpit uses. They are in `packages/web/package.json` at the release tag of
-your Squawk version: `https://github.com/hearsay-tools/squawk/blob/v<squawk-version>/packages/web/package.json`.
+A newer version can have functions that the cockpit does not have. `hsq plugins check` compares the versions
+with the cockpit of your Squawk ([`cockpit-version`](#build-check-and-test-a-plugin-package)).
 
 With Vitest, let it handle the kit in the project that tests the screen:
 
