@@ -389,7 +389,8 @@ An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kin
 - **The answer.** `submitSchema` validates it, and then `execute` does the work. The agent reads `outcomeSummary`. A
   `CardSubmitRefusalError` shows its message and keeps the card open.
 - **Checks.** `checkCreate` can refuse a card. `checkOpen` checks an open card again, and two `blocked` results in a row
-  close it. It runs only for a card that a `sweep` includes, so also give the kind a `sweep` (type `CardSweep`).
+  close it. It runs only for a card that a `sweep` includes, so also give the kind a `sweep` (a field of the type
+  `CardKindDefinition`).
 
 ### Browser screens
 
