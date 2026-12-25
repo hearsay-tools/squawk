@@ -206,6 +206,28 @@ describe('the Cockpit login', () => {
   });
 });
 
+describe('Git settings that apply in one place only', () => {
+  beforeEach(() => f.select(BOT, 'cockpit'));
+
+  it('opens a Draft PR when only the main checkout has a push address that chooses its own login', async () => {
+    f.git(['config', 'extensions.worktreeConfig', 'true']);
+    f.git(['config', '--worktree', 'remote.origin.pushurl', 'git@github-work:acme/demo.git']);
+    expect((await ACTIONS['Draft PR']()).status).toBe(201);
+    expect(sent()).toEqual(['origin git-receive-pack bot']);
+  });
+
+  it('does not pull a branch on which git sends a saved header', async () => {
+    const settings = join(f.root, 'on-release');
+    writeFileSync(settings, '[http "https://github.com/acme/demo.git"]\n\textraheader = Authorization: Basic other\n');
+    f.git(['config', 'includeIf.onbranch:release.path', settings]);
+    f.git(['branch', '-q', '--track', 'release', `origin/${main}`]);
+    const { status, body } = await post('/repo/pull', { branch: 'release' });
+    expect(status).toBe(409);
+    expect(body.error).toContain('http.extraheader');
+    expect(sent()).toEqual([]);
+  });
+});
+
 describe('the author of the last save of a Draft PR', () => {
   const save = async (): Promise<string> => {
     writeFileSync(join(worktree, 'work'), 'done');

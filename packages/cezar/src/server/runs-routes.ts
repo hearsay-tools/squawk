@@ -783,9 +783,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { release } = checkout;
       try {
-        // Before a reclaimed checkout comes back: a login that cannot be used changes nothing.
-        const usable = await cockpitGitLogin(c.get('project'))();
-        if (!usable.ok) return c.json({ error: usable.error }, 409);
+        // A reclaimed checkout comes back only for a login that can be used. createDraftPr checks the login in the task's checkout.
+        const usable = checkout.run.worktreeReclaimedAt ? await cockpitGitLogin(c.get('project'))() : undefined;
+        if (usable?.ok === false) return c.json({ error: usable.error }, 409);
         const prepared = await preparePublishCheckout(c.get('project'), id);
         if ('status' in prepared) return c.json(prepared.body, prepared.status);
         const { run } = prepared;

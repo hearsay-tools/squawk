@@ -71,12 +71,13 @@ export async function pullRepoCheckout(
     if (!(await git(root, ['remote']))) {
       return { ok: false, value: { error: 'No remote configured. Add a remote before pulling.' } };
     }
-    const [upstream, remote = ''] = (await git(root, ['for-each-ref', '--format=%(upstream) %(upstream:remotename)', `refs/heads/${branch}`])).split(' ');
-    if (!upstream) {
+    const ofBranch = (field: string) => git(root, ['for-each-ref', `--format=%(${field})`, `refs/heads/${branch}`]);
+    if (!(await ofBranch('upstream'))) {
       return { ok: false, value: { error: `No upstream configured for ${branch}. Set its tracking branch before pulling.` } };
     }
     // `.` is a local branch as the upstream: Git asks no remote.
-    const as = await login(async () => remote === '.' ? 'origin' : remote);
+    const loginOfPull = () => login(async () => { const remote = await ofBranch('upstream:remotename'); return remote === '.' ? 'origin' : remote; });
+    let as = await loginOfPull();
     if (!as.ok) return { ok: false, value: { error: as.error } };
     const dirty = !!(await git(root, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']));
     const risks: RepoPullConfirmation['risks'] = [];
@@ -88,7 +89,12 @@ export async function pullRepoCheckout(
     if (productEnv('DRY_RUN') === '1') {
       return { ok: true, value: { branch, pulled: true, summary: 'Dry run: pull simulated.' } };
     }
-    if (branch !== current) await git(root, ['switch', '--no-guess', branch]);
+    if (branch !== current) {
+      await git(root, ['switch', '--no-guess', branch]);
+      // Git can have settings that apply only on this branch (`includeIf.onbranch`).
+      as = await loginOfPull();
+      if (!as.ok) return { ok: false, value: { error: as.error } };
+    }
     // The CLI flag overrides pull.autoStash as well as merge/rebase.autoStash on every
     // supported Git version. Preserve the repo's merge/ff/rebase policy, never stash edits.
     const output = await git(root, ['pull', '--no-autostash'], as.env);
