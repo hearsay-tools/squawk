@@ -34,7 +34,7 @@ export class PluginServer {
   readonly started: PluginOperationRequest[] = []
   private count = 0
   private health: ReturnType<typeof useHealth> | undefined
-  private showHealth = () => {}
+  private readonly healthReaders = new Set<() => void>()
   private routes: InstalledApiRoutes | undefined
 
   /** Install the routes. `admin`: `settingsAdmin` of this cockpit. */
@@ -42,7 +42,7 @@ export class PluginServer {
     vi.useFakeTimers({ now: NOW })
     sessionStorage.clear()
     this.allow(capabilities)
-    const subscribe = (show: () => void) => { this.showHealth = show; return () => { this.showHealth = () => {} } }
+    const subscribe = (read: () => void) => { this.healthReaders.add(read); return () => this.healthReaders.delete(read) }
     vi.mocked(useHealth).mockImplementation(() => useSyncExternalStore(subscribe, () => this.health!))
     this.routes = installApiRoutes([
       { method: 'GET', path: /\/plugins\/marketplace/, respond: () => jsonResponse(this.marketplace) },
@@ -56,7 +56,7 @@ export class PluginServer {
   /** Change what this cockpit may do. */
   allow(capabilities: { settingsAdmin?: boolean; remoteSettingsAdmin?: boolean }): void {
     this.health = { data: { version: '0.20.0', capabilities } } as ReturnType<typeof useHealth>
-    act(() => this.showHealth())
+    act(() => this.healthReaders.forEach(read => read()))
   }
 
   close(): void {

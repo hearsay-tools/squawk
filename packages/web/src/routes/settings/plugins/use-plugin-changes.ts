@@ -8,8 +8,8 @@ import { loadChanges, reduceChanges, saveChanges, type ChangesEvent, type Change
 import { isReview, progressText, resultText, subjectOf } from './operation-text'
 import { useLoadFailure } from './use-load-failure'
 
-/** The plugin changes of the page. `allowed`: this cockpit has `settingsAdmin`. */
-export function usePluginChanges(allowed: boolean) {
+/** The plugin changes of the page. `admin`: whether this cockpit has `settingsAdmin`, undefined until the page knows. */
+export function usePluginChanges(admin: boolean | undefined) {
   const refreshAdmin = useSettingsAdminRefresh()
   const refreshInstalled = useRefreshPluginsInstalled()
   const [state, setState] = useState(loadChanges)
@@ -37,8 +37,10 @@ export function usePluginChanges(allowed: boolean) {
       refused(error)
     },
   })
-  const current = usePluginOperation(allowed && !start.isPending)
+  const current = usePluginOperation(admin === true && !start.isPending)
   useEffect(() => { if (current.data !== undefined) apply({ type: 'answered', operation: current.data }) }, [current.data])
+  // The review waits behind its button when the right comes back.
+  useEffect(() => { if (admin === false) apply({ type: 'hidden' }) }, [admin])
   useEffect(() => { if (current.error) refused(current.error) }, [current.error])
 
   const failure = useLoadFailure(current)

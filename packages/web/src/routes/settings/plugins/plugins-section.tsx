@@ -70,7 +70,7 @@ function HostPlugins() {
   const allowed = admin === true
   const readOnly = admin === false
   const installed = usePluginsInstalled(tab === 'installed')
-  const { state, failure, busy, running, request, open, close } = usePluginChanges(allowed)
+  const { state, failure, busy, running, request, open, close } = usePluginChanges(admin)
   const [removing, setRemoving] = useState<InstalledPlugin | null>(null)
   const search = useMarketplaceSearch()
   const { panel, remember, returnFocus } = useReturnFocus()

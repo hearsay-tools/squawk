@@ -361,14 +361,20 @@ describe('an open review', () => {
     expect(server.started).toHaveLength(1)
   })
 
-  it('closes when this cockpit loses the right to change plugins', async () => {
+  it.each(['running', 'ready'])('closes while it is %s when this cockpit loses the right to change plugins, and does not open again by itself', async state => {
     await openMarketplace()
     await reviewSource('@ann/notes')
-    expect(status()).toBe('Reviewing @ann/notes…')
+    if (state === 'ready') await finish()
     server.allow({ settingsAdmin: false })
     await settle()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.querySelector('[data-slot="plugin-operation"]')).toBeNull()
+    if (state === 'running') server.succeed({ kind: 'review', review: NOTES_REVIEW })
+    server.allow({ settingsAdmin: true })
+    await nextRead()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press('Open the review')
+    expect(value('Version')).toBe('1.0.0')
   })
 
   it('stays when another tab changes a plugin, and its install waits', async () => {

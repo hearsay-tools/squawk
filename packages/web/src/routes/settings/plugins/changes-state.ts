@@ -41,6 +41,8 @@ export type ChangesEvent =
   | { readonly type: 'answered'; readonly operation: PluginOperation | null }
   | { readonly type: 'opened' }
   | { readonly type: 'closed' }
+  /** The page closed the dialog, not the person. */
+  | { readonly type: 'hidden' }
 
 export type EndedOperation = Exclude<PluginOperation, { state: 'running' }>
 export const hasEnded = (operation: PluginOperation | null): operation is EndedOperation => operation !== null && operation.state !== 'running'
@@ -77,6 +79,7 @@ export function reduceChanges(state: ChangesState, event: ChangesEvent): Changes
     case 'refused': return { ...state, flow: flow?.id === null ? refusedFlow(flow, event.text) : flow }
     case 'answered': return answered(state, event.operation)
     case 'opened': return { ...state, flow: flow && { ...flow, open: true } }
+    case 'hidden': return { ...state, flow: flow && { ...flow, open: false } }
     case 'closed': return { ...state, flow: flow && isPending(flow) ? { ...flow, open: false } : null }
   }
 }

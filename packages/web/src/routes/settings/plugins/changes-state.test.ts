@@ -128,6 +128,7 @@ describe('a finished review', () => {
     ['another tab starts an operation', [answered(running('2', A))]],
     ['the operation of another tab ends', [answered(running('2', A)), answered(reviewed('2', A))]],
     ['the server restarts', [answered(null)]],
+    ['the cockpit loses the right to change plugins', [{ type: 'opened' }, { type: 'hidden' }]],
   ])('waits closed while %s', (_event, events) => {
     expect(shown(after(closed, ...events))).toEqual(kept)
   })
