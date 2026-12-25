@@ -42,7 +42,7 @@ function chargedObject(node: EsNode): boolean {
 /** Whether any string under `node` is the phase of a closed card. */
 function closedCardPhase(node: EsNode | undefined): boolean {
   let found = false;
-  if (node) walk(node, part => { found ||= part.type === 'Literal' && /^(submitted|cleared|dismissed)$/.test(stringOf(part) ?? ''); });
+  if (node) walk(node, part => { found ||= /^(submitted|cleared|dismissed)$/.test(stringOf(part) ?? ''); });
   return found;
 }
 /** A card built closed: a copy given a closed phase, or a phase written beside when and by whom it
@@ -50,15 +50,16 @@ function closedCardPhase(node: EsNode | undefined): boolean {
 export const cardClose = ownerRule(OWNER_POLICIES['card-close-outside-exits']!, report => ({
   ObjectExpression(node) {
     const properties = children(node, 'properties');
-    const names = properties.map(property => key(property) ?? (property.computed ? undefined : stringOf(child(property, 'key'))));
+    const names = properties.map(property => key(property) ?? stringOf(child(property, 'key')));
     const at = names.indexOf('phase');
     if (at < 0) return;
-    const copied = properties.slice(0, at).some(property => property.type === 'SpreadElement');
+    const copied = properties.slice(0, at).some(property => property.type === 'SpreadElement')
+      || (node.parent?.type === 'CallExpression' && dotted(child(node.parent, 'callee')) === 'Object.assign');
     const closed = closedCardPhase(child(properties[at]!, 'value'));
     if ((closed && copied) || (names.includes('resolvedAt') && (closed || names.includes('resolvedBy')))) report(properties[at]!);
   },
   AssignmentExpression(node) {
-    if (member(child(node, 'left')) === 'phase' && closedCardPhase(child(node, 'right'))) report(node);
+    if (staticMember(child(node, 'left'), 'phase') && closedCardPhase(child(node, 'right'))) report(node);
   },
 }));
 

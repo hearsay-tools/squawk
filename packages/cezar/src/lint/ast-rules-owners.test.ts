@@ -55,6 +55,7 @@ ruleCases(AST_RULES.find(rule => rule.name === "card-close-outside-exits")!, {
     "const options = { phase: 'submitted', answer, ...(queued ? { queueWake: false } : {}) }",
     "applyCardExit(store, engine, id, { cardId, exit: 'agent-clear' })",
     "const next = { ...card, phase: 'open' }",
+    "const next = { ...card, [phase]: 'cleared' }",
     "const next = { ...card, phase: 'submitting', submitToken }",
     "const settled = { ...wait, phase: 'resolved', resolvedAt: now }",
     "const outcome = { cardId: card.id, resolvedBy: card.resolvedBy, resolvedAt: card.resolvedAt }",
@@ -66,7 +67,13 @@ ruleCases(AST_RULES.find(rule => rule.name === "card-close-outside-exits")!, {
     "const next = { ...card, 'phase': answered ? 'submitted' : 'cleared' }",
     "const next = { id, kind, phase: 'submitted', resolvedAt: now }",
     "const next = { ...card, phase: close.phase, resolvedAt: now, resolvedBy }",
-    "card.phase = 'cleared'"
+    "card.phase = 'cleared'",
+    "const next = { ...card, ['phase']: 'cleared' }",
+    "const next = { ...card, [`phase`]: `cleared` }",
+    "const next = { id, ['phase']: close.phase, ['resolvedAt']: now, ['resolvedBy']: who }",
+    "card['phase'] = 'cleared'",
+    "cards[0]!.phase = answered ? 'submitted' : 'cleared'",
+    "Object.assign(card, { phase: 'cleared' })"
   ]
 });
 
