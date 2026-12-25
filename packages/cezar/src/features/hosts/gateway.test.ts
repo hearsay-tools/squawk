@@ -629,7 +629,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
 
   describe('saved project lists of offline hosts on GET /api/v1/hosts/projects (hearsay-tools/squawk#5912)', () => {
     /** A connected host whose next project answer is `answer.body`, sent by `answer.hold` if set; `restart` is a new server on the same home. */
-    async function savedListRig() {
+    async function savedListRig(options: { hostProjectsDeadline?: () => AbortSignal } = {}) {
       const answer: { body: string; hold?: ((send: () => void) => void) | undefined } = { body: '' };
       const listed = (...names: string[]) => {
         const projects = names.map((name) => ({ ...SAMPLE_REMOTE_PROJECT, id: name, name }));
@@ -641,7 +641,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
         const send = () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); };
         if (hold) hold(send);
         else send();
-      });
+      }, options);
       const read = async (app: typeof ctx.app) => {
         const res = await apiRequest(app, '/api/v1/hosts/projects');
         expect(res.status).toBe(200);
@@ -708,7 +708,8 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     });
 
     it('saves a list when it arrives, and an older read that ends later does not replace a newer one', async () => {
-      const { app, home, supervisor, answer, listed, read, restart } = await savedListRig();
+      // No deadline: it would end the stalled read, and a save after all reads would then pass too.
+      const { app, home, supervisor, answer, listed, read, restart } = await savedListRig({ hostProjectsDeadline: () => new AbortController().signal });
       const silent = await rig.startSilentTcpServer();
       addHost(home, { id: 'stalled', sshAlias: 'stalled', label: 'stalled' });
       supervisor.setHost('stalled', { state: 'connected', localPort: silent.port });
