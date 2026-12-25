@@ -384,6 +384,10 @@ a browser import-map entry. Product browser specs stay in `packages/web/e2e/`.
 
 ### Make a plugin package
 
+Start from the [plugin template](https://github.com/hearsay-tools/squawk-plugin-template): select **Use this template** on
+GitHub. It is a small plugin with a route, a page, tests and workflows, and Squawk's CI tests it with each change
+([Plugin check](sdlc/ci.md#plugin-check)). This section describes what such a package needs.
+
 A package that `hsq plugins install` accepts has a `package.json` beside its built files:
 
 ```json
