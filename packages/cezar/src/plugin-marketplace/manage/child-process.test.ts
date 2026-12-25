@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +7,15 @@ import { groupRunning } from '../../detached-process.ts';
 import { ignoreTermSource } from '../../stubborn-child.testkit.ts';
 import { MAX_OUTPUT_BYTES, runPluginCommand, type ChildOptions } from './child-process.ts';
 
+// The Windows cases stand in for `taskkill`; every other spawnSync runs as it is.
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+});
+
 const MINUTE = 60_000;
+const hostPlatform = process.platform;
+const posix = hostPlatform !== 'win32';
 let folder: string;
 const never = new AbortController().signal;
 
@@ -20,7 +29,10 @@ afterEach(() => {
 
 const pids = (): number[] => { try { return readFileSync(join(folder, 'pids'), 'utf8').trim().split('\n').map(Number); } catch { return []; } };
 /** Whether `pid` runs. A zombie does not. */
-const alive = (pid: number): boolean => { try { return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return false; } };
+const alive = (pid: number): boolean => {
+  if (hostPlatform !== 'linux') return /^[^Z\s]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim());
+  try { return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, 'utf8')); } catch { return false; }
+};
 
 const RECORD = `require('node:fs').appendFileSync(process.env.PIDS, process.pid + '\\n');`;
 /** A Node program that stands in for `hsq`. */
@@ -55,14 +67,44 @@ describe('a command that ends by itself', () => {
   });
 });
 
-it('runs on Windows, which has no start identity', async () => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-  try {
+describe.runIf(posix)('on Windows, which has no start identity and no process group', () => {
+  let taskkills: number[];
+  beforeEach(async () => {
+    taskkills = [];
+    const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    // `taskkill /pid N /t /f` ends a process tree; a SIGKILL of the group is its stand-in here.
+    vi.mocked(spawnSync).mockImplementation(((file: string, args: readonly string[], options: object) => {
+      if (file !== 'taskkill') return actual.spawnSync(file, args, options);
+      const pid = Number(args[1]);
+      taskkills.push(pid);
+      try { process.kill(-pid, 'SIGKILL'); } catch { /* it ended */ }
+      return { pid: 0, output: [], stdout: '', stderr: '', status: 0, signal: null };
+    }) as typeof spawnSync);
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  });
+  afterEach(async () => {
+    Object.defineProperty(process, 'platform', { value: hostPlatform, configurable: true });
+    const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    vi.mocked(spawnSync).mockImplementation(actual.spawnSync);
+  });
+
+  it('runs a command to its end', async () => {
     expect(await runPluginCommand([], MINUTE, never, program("console.log('{}')"))).toEqual({ kind: 'exited', code: 0, stdout: '{}\n' });
-  } finally {
-    Object.defineProperty(process, 'platform', platform);
-  }
+    expect(taskkills).toEqual([]);
+  });
+
+  it.each(['stopped', 'timeout'] as const)('ends the process tree once: %s', async kind => {
+    if (kind === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stop = new AbortController();
+    const running = runPluginCommand([], 10 * MINUTE, stop.signal, program(`${RECORD}${helper(ignoreTermSource())}setInterval(() => {}, 1000);`));
+    await started(2);
+    if (kind === 'timeout') vi.advanceTimersByTime(10 * MINUTE);
+    else stop.abort();
+    expect(await running).toEqual({ kind });
+    expect(taskkills).toHaveLength(1);
+    expect(pids()).toContain(taskkills[0]);
+    expect(pids().filter(alive)).toEqual([]);
+  });
 });
 
 describe('a command that does not start', () => {
@@ -80,7 +122,7 @@ describe('a command that does not start', () => {
   });
 });
 
-describe.runIf(process.platform === 'linux')('a stop ends the whole group', () => {
+describe.runIf(posix)('a stop ends the whole group', () => {
   const wait = 'setInterval(() => {}, 1000);';
   it.each([
     ['that obeys SIGTERM', '', 2_000], ['with a member that ignores SIGTERM', ignoreTermSource(), 5_000],

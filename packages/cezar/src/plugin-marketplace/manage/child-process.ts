@@ -30,7 +30,7 @@ export interface ChildOptions {
 
 /**
  * Run the running Squawk with `args`, without a shell and without stdin. It settles once no process
- * of the group runs. An abort of `stop` ends the group within `SHUTDOWN_STOP`, also while a
+ * of the group runs; on Windows, once the command ended. An abort of `stop` ends the group within `SHUTDOWN_STOP`, also while a
  * timeout stops it.
  */
 export async function runPluginCommand(args: readonly string[], timeoutMs: number, stop: AbortSignal, options: ChildOptions = {}): Promise<CommandEnd> {
@@ -61,7 +61,7 @@ export async function runPluginCommand(args: readonly string[], timeoutMs: numbe
   try {
     await exited;
     clearTimeout(timer);
-    // What the command left behind ends too, so the next command never meets it.
+    // What the command left in its group ends too, so the next command never meets it.
     await stopGroup(leader, TIMEOUT_STOP);
     if (stop.aborted) return { kind: 'stopped' };
     if (timedOut) return { kind: 'timeout' };

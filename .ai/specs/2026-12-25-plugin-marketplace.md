@@ -296,7 +296,7 @@ The server starts `squawkInvocation()` with `plugins …` as an argument list, n
 in `detached-process.ts`. The child has the server's environment and home, no stdin, and at most 1 MiB of kept
 output. More output does not stop the command, because a change can be in progress. `HSQ_TASK_ID` stays in the environment, so a cockpit that a task started cannot install.
 
-An operation runs until no process of its group runs. A timeout sends SIGTERM and, after 5 seconds, SIGKILL. A server stop gives 2 seconds, starts with
+An operation runs until no process of its group runs (on Windows: until the command ended). A timeout sends SIGTERM and, after 5 seconds, SIGKILL. A server stop gives 2 seconds, starts with
 the other stops of the server and ends before the server does, inside the 5 seconds that `hsq serve` has for its shutdown.
 
 **Operation states** (memory only):
@@ -413,7 +413,7 @@ that closes it.
 | `hsq serve` gets SIGKILL | Nothing | The child finishes; `plugins.json` holds its result, and the next start shows it |
 | Child gets SIGKILL | — | The crash rules of the [installable plugins spec](2026-12-21-installable-plugins.md); its dead lock is taken over |
 | Start identity unreadable on Linux or macOS | `requireStart` refuses the start | `failed`; nothing changed |
-| Windows, which has no start identity | The handle of the child proves the process | The command runs. A stop ends its process tree |
+| Windows, which has no start identity | The handle of the child proves the process | The command runs. A timeout and a server stop end its process tree. Known limit: a process that the command leaves behind when it ends by itself continues, because its tree has no leader then |
 
 **Locks:** the server takes no lock. The child takes the locks of the installer in their documented order. A CLI
 command at the same time waits 30 seconds, then gives `locked`. Two servers with one home are serialized the same way.
