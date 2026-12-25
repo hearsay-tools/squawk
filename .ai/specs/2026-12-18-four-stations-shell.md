@@ -216,9 +216,10 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | --- | --- | --- |
 | Plan | It has no changed file and no pull request | `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
 | Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
-| Verify | It created a pull request whose checks are pending or failed; or its status is `review` | `pullRequests`; the check state is a new summary fact |
-| Deliver | It created a pull request whose checks passed | the same new fact |
+| Verify | It created a pull request whose checks are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state is a new summary fact |
+| Deliver | It created a pull request whose checks passed, and its status is not `review` | the same new fact |
 
+- The rows are read from the bottom: the last row that matches gives the stage. A pull request with no checks at all counts as passed.
 - A pull request the task only declared as its subject (`source: 'declared'`) is not a stage fact: a review task names a pull request and builds nothing.
 - A multi-step workflow does not use the table. Each step of its definition names its stage in a new optional `stage` field, and the task's stage is that of `currentStepId`. A step with no `stage` gives the task no stage.
 - A task whose `diffStat` is `repointed` has no derived stage: its numbers describe another branch.
@@ -347,7 +348,8 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | A multi-step workflow, the current step has no `stage` | None | None | No stage |
 | A task is holding or needs the user | Unchanged: a wait is a state, not a stage | Unchanged | The stage it had |
 | A task record written before slice 4 | From its facts; fact change times are unknown and count as older than any report | None | The derived stage |
-| The summary has not loaded the check state | Verify: a created pull request with unknown checks is not Deliver | Any | The newer of the two |
+| The summary has not loaded the check state of a created pull request | Verify, by the table of §10 | Any | The newer of the two |
+| A created pull request has no checks at all | Deliver: nothing is pending | Any | The newer of the two |
 
 ### Removed rule text
 
