@@ -747,6 +747,25 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     }
   });
 
+  it('carries the longest wait and the oldest unread failure of each project, and neither for an older host', () => {
+    const store = new HostIndexStore('box-1');
+    const row = (id: string, over: Parameters<typeof makeRunIndexEntry>[1]) => makeRunIndexEntry('p1', { id, ...over });
+    const permission = { status: RUN_STATUS.waiting, hasPendingPermission: true } as const;
+    store.replaceFromSnapshot(makeRunsIndexSnapshot({ runs: [
+      row('w1', { ...permission, permissionSince: '2026-11-30T09:00:00.000Z' }),
+      row('w2', { status: RUN_STATUS.review, finishedAt: '2026-11-30T10:00:00.000Z' }),
+      row('f1', { status: RUN_STATUS.failed, finishedAt: '2026-11-30T08:00:00.000Z' }),
+      makeRunIndexEntry('older', { id: 'o1', ...permission }),
+    ] }));
+    expect(store.getProjectSignals()).toEqual({
+      p1: { needsYou: 2, needsYouSince: '2026-11-30T09:00:00.000Z', failedUnread: 1, failedUnreadSince: '2026-11-30T08:00:00.000Z', inMotion: 0, finishedUnread: 0 },
+      older: { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 },
+    });
+    store.applyChange({ type: 'run', project: 'p1', seq: 2, run: row('w1', { status: RUN_STATUS.running }) });
+    store.applyChange({ type: 'deleted', project: 'p1', seq: 3, id: 'f1' });
+    expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, needsYouSince: '2026-11-30T10:00:00.000Z', failedUnread: 0, inMotion: 1, finishedUnread: 0 });
+  });
+
   it('tracks incremental project signals in HostIndexStore and serves GET /api/v1/hosts/signals', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const store = new HostIndexStore('box-1');
@@ -773,13 +792,13 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
       seq: 2,
       run: makeRunIndexEntry('p1', { id: 'r1', status: RUN_STATUS.failed, finishedAt: '2026-11-30T12:05:00.000Z' }),
     });
-    expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 1, inMotion: 0, finishedUnread: 0 });
+    expect(store.getProjectSignals().p1).toEqual({ needsYou: 1, failedUnread: 1, failedUnreadSince: '2026-11-30T12:05:00.000Z', inMotion: 0, finishedUnread: 0 });
 
     // Deleting r2 and dropping p2 removes zero-count projects cleanly.
     store.applyChange({ type: 'deleted', project: 'p1', seq: 3, id: 'r2' });
     store.dropProject('p2');
     expect(store.getProjectSignals()).toEqual({
-      p1: { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 0 },
+      p1: { needsYou: 0, failedUnread: 1, failedUnreadSince: '2026-11-30T12:05:00.000Z', inMotion: 0, finishedUnread: 0 },
     });
 
     // Manager + GET /api/v1/hosts/signals: connected/fresh host reports known=true + counts; stale/disconnected reports known=false + {}.

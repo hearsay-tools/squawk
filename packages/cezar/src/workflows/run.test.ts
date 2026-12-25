@@ -9,7 +9,7 @@ import { QueuedInput } from './run/queued-input.ts';
 import { RunMemory } from './run/run-memory.ts';
 import { TurnBookkeeper } from './run/turn-bookkeeping.ts';
 import { TrackedWork } from './run/tracked-work.ts';
-import { seedWaits, setRunStatus } from '../runs/run-store.testkit.ts';
+import { crashStore, seedWaits, setRunStatus } from '../runs/run-store.testkit.ts';
 import { runnerHook, run, GIT_ID, waitForProduct, TURN_TEXT, setupMonitoringFixture, FINISHED_RUN_STATUSES } from './run-fixture.testkit.ts';
 import { beginUsageInvocation, recordUsageUiEvent } from './run/usage-accounting.ts';
 import { createActiveRun } from './active-run.ts';
@@ -33,6 +33,8 @@ import { createWorktree } from '../git-worktree.ts';
 import { resolveAttachmentPath } from './attachment-path.ts';
 import { registerRunProcess, unregisterRunProcess } from '../core/process-usage.ts';
 import { deriveAttention } from '@open-mercato/cezar-contract/attention';
+import { needsYouSince } from '@open-mercato/cezar-contract/project-signal';
+import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import { asksQuestion } from '@open-mercato/cezar-contract/waiting-on';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 
@@ -452,6 +454,40 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
     const record = await changedRun();
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('review');
+  });
+
+  it('dates each review from the moment the workflow stops at it, and a restart keeps that time (hearsay-tools/squawk#5912)', async () => {
+    process.env.HSQ_REVIEW_GATE = '1';
+    vi.useFakeTimers({ now: Date.parse('2026-12-20T09:00:00.000Z'), toFake: ['Date'] });
+    try {
+      const { id } = await changedRun();
+      store.addStep(id, { id: 'plan', name: 'Plan', kind: STEP_KIND.agent });
+      store.updateStep(id, 'plan', { status: STEP_STATUS.done, finishedAt: '2026-12-20T09:00:00.000Z' });
+      vi.setSystemTime(Date.parse('2026-12-20T11:00:00.000Z'));
+      await settle(id);
+      expect(store.getRun(id)).toMatchObject({ status: RUN_STATUS.review, finishedAt: '2026-12-20T11:00:00.000Z' });
+      expect(needsYouSince(toRunSummary(store.getRun(id)!))).toBe('2026-12-20T11:00:00.000Z');
+
+      vi.setSystemTime(Date.parse('2026-12-20T12:00:00.000Z'));
+      store.persistence.flush();
+      await drainFixtureManagers(repoRoot);
+      crashStore(store);
+      store = RunStore.open(join(repoRoot, '.ai/squawk'));
+      manager = createFixtureManager(store, repoRoot);
+      await manager.recover();
+      expect(store.getRun(id)).toMatchObject({ status: RUN_STATUS.review, finishedAt: '2026-12-20T11:00:00.000Z' });
+
+      store.move(id, 'continue-now');
+      expect(store.getRun(id)?.finishedAt).toBeUndefined();
+      vi.setSystemTime(Date.parse('2026-12-20T13:00:00.000Z'));
+      store.updateStep(id, 'task', { status: STEP_STATUS.waiting });
+      setRunStatus(store, id, RUN_STATUS.waiting, { currentStepId: 'task' });
+      expect(manager.finish(id)).toBe(true);
+      await waitForProduct(manager, store, () => store.getRun(id)?.status === RUN_STATUS.review);
+      expect(store.getRun(id)?.finishedAt).toBe('2026-12-20T13:00:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gate on + autonomous + changes → done (autonomous wins — the #489 fix)', async () => {

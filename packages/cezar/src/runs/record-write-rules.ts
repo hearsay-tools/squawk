@@ -150,6 +150,17 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     // A copy, set to `undefined` and never deleted: a caller may stage the held record itself.
     for (const [id, run] of [...write.staged]) if (run && isStaleResume(run)) write.staged.set(id, { ...run, autoResumeAt: undefined });
   }, 'The durable save takes it in its commit. A commit stages a copy; the debounced save and a load change the held record.'),
+  // A permission wait starts at the write that raises its flag and ends at the write that lowers it,
+  // so a second request while one is open keeps the first start (hearsay-tools/squawk#5912).
+  rule('permission-since', ['commit', 'debouncedUpdate'], (write) => {
+    if (write.path !== 'commit') {
+      if (isStalePermissionSince(write.run)) write.run.permissionSince = permissionStart(write.run);
+      return;
+    }
+    for (const [id, run] of [...write.staged]) {
+      if (run && isStalePermissionSince(run)) write.staged.set(id, { ...run, permissionSince: permissionStart(run) });
+    }
+  }, 'The durable save takes it in its commit, on a copy. A load keeps what the record says: the start of a wait an older version opened is unknown.'),
   rule('completion-actions', ['commit'], prepareCompletionActions,
     'Only a commit creates an action, because the action and its archive must be durable: updateRun routes an opted-in Done and option changes to a commit (hearsay-tools/cezarion#2324). The debounced save only retires one (retire-completion-action).'),
   // Both update saves resolve an edited task alike (hearsay-tools/cezarion#2323).
@@ -286,6 +297,15 @@ export function stageArchiveFields(run: RunRecord, archived: boolean, now: strin
  *  the appointment of a `waiting` run, so any time that is not a usage-limit hold is stale. */
 function isStaleResume(run: RunRecord): boolean {
   return run.autoResumeAt !== undefined && !isUsageLimitHold(run);
+}
+
+/** `permissionSince` and the pending flag must be both there or both absent. */
+function isStalePermissionSince(run: RunRecord): boolean {
+  return Boolean(run.hasPendingPermission) !== (run.permissionSince !== undefined);
+}
+
+function permissionStart(run: RunRecord): string | undefined {
+  return run.hasPendingPermission ? new Date().toISOString() : undefined;
 }
 
 export function redactText(text: string, sessionSecrets: readonly string[], hostSecrets: () => readonly string[]): string {

@@ -86,6 +86,27 @@ describe('human permission lifecycle', () => {
     expect(semaphore.busy()).toBe(1);
   });
 
+  it('dates the wait from the first open request, and a later wait from its own (hearsay-tools/squawk#5912)', () => {
+    liveSession();
+    const at = (time: string) => vi.setSystemTime(Date.parse(time));
+    vi.useFakeTimers({ now: Date.parse('2026-12-20T09:00:00.000Z'), toFake: ['Date'] });
+    try {
+      request('a');
+      expect(f.store.getRun(id)?.permissionSince).toBe('2026-12-20T09:00:00.000Z');
+      at('2026-12-20T10:00:00.000Z');
+      request('b');
+      expect(f.manager.respondPermission(id, 'a', 'deny')).toBe(true);
+      expect(f.store.getRun(id)?.permissionSince).toBe('2026-12-20T09:00:00.000Z');
+      expect(f.manager.respondPermission(id, 'b', 'deny')).toBe(true);
+      expect(f.store.getRun(id)).toMatchObject({ hasPendingPermission: false, permissionSince: undefined });
+      at('2026-12-20T11:00:00.000Z');
+      request('c');
+      expect(f.store.getRun(id)?.permissionSince).toBe('2026-12-20T11:00:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['cancelled', 'stopping', 'closed'] as const)('%s refuses decisions and teardown clears attention', async reason => {
     const session = liveSession();
     request('a');

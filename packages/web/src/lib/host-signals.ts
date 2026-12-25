@@ -1,6 +1,6 @@
 import type { HostRunIndexEntry, HostsRunsIndexResponse, HostsSignalsResponse } from '@open-mercato/cezar-api-client'
 
-import { projectSignalsEqual, runSignalCategory, type ProjectSignal, type SignalCategory } from './project-signal'
+import { changeProjectSignal, isZeroProjectSignal, projectSignalsEqual, type ProjectSignal } from './project-signal'
 
 /**
  * Per-host project signal counts derived from the root remote-hosts runs index
@@ -34,56 +34,33 @@ type RawHostSignals = Map<string, Map<string, ProjectSignal>>
 
 const rawSignalsByRuns = new WeakMap<readonly HostRunIndexEntry[], RawHostSignals>()
 
-function emptySignal(): ProjectSignal {
-  return { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }
+/** Apply one run's change to its project's entry. `projectRuns` are the project's runs after it. */
+function changeProject(
+  projects: Map<string, ProjectSignal>,
+  projectId: string,
+  previous: HostRunIndexEntry | undefined,
+  next: HostRunIndexEntry | undefined,
+  projectRuns: () => Iterable<HostRunIndexEntry>,
+): void {
+  const signal = changeProjectSignal(projects.get(projectId), previous, next, projectRuns)
+  if (signal) projects.set(projectId, signal)
+  else projects.delete(projectId)
 }
 
-function isZeroSignal(signal: ProjectSignal): boolean {
-  return signal.needsYou === 0
-    && signal.failedUnread === 0
-    && signal.inMotion === 0
-    && signal.finishedUnread === 0
-}
-
-function addCategory(projects: Map<string, ProjectSignal>, projectId: string, category: SignalCategory, delta: 1 | -1): void {
-  const existing = projects.get(projectId)
-  const next: ProjectSignal = existing ? { ...existing } : emptySignal()
-  next[category] = Math.max(0, next[category] + delta)
-  if (isZeroSignal(next)) projects.delete(projectId)
-  else projects.set(projectId, next)
-}
+const noRuns = (): HostRunIndexEntry[] => []
 
 function buildHostProjectMap(runs: readonly HostRunIndexEntry[]): Map<string, ProjectSignal> {
   const projects = new Map<string, ProjectSignal>()
-  for (const run of runs) {
-    const category = runSignalCategory(run)
-    if (!category) continue
-    let signal = projects.get(run.projectId)
-    if (!signal) {
-      signal = emptySignal()
-      projects.set(run.projectId, signal)
-    }
-    signal[category] += 1
-  }
+  for (const run of runs) changeProject(projects, run.projectId, undefined, run, noRuns)
   return projects
 }
 
 function buildRawSignals(runs: readonly HostRunIndexEntry[]): RawHostSignals {
   const raw: RawHostSignals = new Map()
   for (const run of runs) {
-    const category = runSignalCategory(run)
-    if (!category) continue
-    let projects = raw.get(run.hostId)
-    if (!projects) {
-      projects = new Map<string, ProjectSignal>()
-      raw.set(run.hostId, projects)
-    }
-    let signal = projects.get(run.projectId)
-    if (!signal) {
-      signal = emptySignal()
-      projects.set(run.projectId, signal)
-    }
-    signal[category] += 1
+    const projects = raw.get(run.hostId) ?? new Map<string, ProjectSignal>()
+    changeProject(projects, run.projectId, undefined, run, noRuns)
+    if (projects.size > 0) raw.set(run.hostId, projects)
   }
   return raw
 }
@@ -98,7 +75,8 @@ export function carryHostSignals(
   if (existing) rawSignalsByRuns.set(nextRuns, existing)
 }
 
-/** Apply row-level signal deltas in O(|deltas|), copying only touched host maps and project signals. */
+/** Apply row-level signal deltas, copying only touched host maps and project signals. O(|deltas|),
+ *  except that a run leaving with a project's oldest time recounts that project from `nextRuns`. */
 export function updateHostSignalsForDeltas(
   previousRuns: readonly HostRunIndexEntry[],
   nextRuns: readonly HostRunIndexEntry[],
@@ -127,13 +105,19 @@ export function updateHostSignalsForDeltas(
     return nextRaw.get(hostId)!
   }
 
-  for (const delta of deltas) {
-    const prevCat = delta.previous ? runSignalCategory(delta.previous) : null
-    const nextCat = delta.next ? runSignalCategory(delta.next) : null
-    if (prevCat === nextCat) continue
-    const hostMap = mutableHostMap(delta.hostId)
-    if (prevCat) addCategory(hostMap, delta.projectId, prevCat, -1)
-    if (nextCat) addCategory(hostMap, delta.projectId, nextCat, 1)
+  // `nextRuns` holds the whole batch, so a recounted project already has its later deltas.
+  const recounted = new Set<string>()
+  for (const { hostId, projectId, previous, next } of deltas) {
+    const scope = `${hostId}\u0000${projectId}`
+    if (recounted.has(scope)) continue
+    const current = ((nextRaw as RawHostSignals | null) ?? existing).get(hostId)?.get(projectId)
+    const signal = changeProjectSignal(current, previous, next, () => {
+      recounted.add(scope)
+      return nextRuns.filter((run) => run.hostId === hostId && run.projectId === projectId)
+    })
+    if (signal === current) continue
+    if (signal) mutableHostMap(hostId).set(projectId, signal)
+    else mutableHostMap(hostId).delete(projectId)
   }
 
   const nextRawFinal = nextRaw as RawHostSignals | null
@@ -188,7 +172,7 @@ export function deriveHostSignals(index: HostsRunsIndexResponse): HostSignalsSna
 function signalsMapFromRecord(record: Readonly<Record<string, ProjectSignal>>): Map<string, ProjectSignal> {
   const byProject = new Map<string, ProjectSignal>()
   for (const [projectId, signal] of Object.entries(record)) {
-    if (!isZeroSignal(signal)) byProject.set(projectId, signal)
+    if (!isZeroProjectSignal(signal)) byProject.set(projectId, signal)
   }
   return byProject
 }

@@ -1,5 +1,6 @@
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { openCardsOf, type SupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
+import { needsYouSince } from '@open-mercato/cezar-api-client/contract/project-signal'
 import { deriveAttention } from './attention'
 import { isOwnedWorker, needsYouTier } from './task-groups'
 
@@ -65,7 +66,7 @@ export function needsYouGroups(runs: readonly RunSummary[]): NeedsYouGroup[] {
     if (run.archived || isOwnedWorker(run)) continue
     const tier = needsYouTier(run)
     if (tier === null && run.status !== 'failed') continue
-    const since = run.humanWaitSince ?? run.finishedAt ?? run.startedAt ?? run.createdAt
+    const since = (tier === null ? undefined : needsYouSince(run)) ?? run.finishedAt ?? run.startedAt ?? run.createdAt
     ranked.push({
       tier: tier ?? Number.MAX_SAFE_INTEGER,
       group: { run, failed: tier === null, rows: decisionRows(run), since },

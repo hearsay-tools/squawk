@@ -21,6 +21,7 @@ function entry(overrides: Partial<RunIndexEntry> = {}): RunIndexEntry {
 }
 
 const finished = { finishedAt: '2026-09-27T11:00:00Z' }
+const failedSince = { failedUnreadSince: finished.finishedAt }
 const idle: ProjectSignal = { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }
 
 describe('projectSignal', () => {
@@ -32,12 +33,12 @@ describe('projectSignal', () => {
     { name: 'a waiting run with a pending permission request is needs you', runs: [entry({ status: RUN_STATUS.waiting, hasPendingPermission: true })], expected: { needsYou: 1 } },
     { name: 'a running run with a pending permission request is needs you', runs: [entry({ status: RUN_STATUS.running, hasPendingPermission: true })], expected: { needsYou: 1 } },
     { name: 'an archived run with a pending permission request is idle', runs: [entry({ status: RUN_STATUS.waiting, hasPendingPermission: true, archived: true })], expected: {} },
-    { name: 'unread failure only', runs: [entry({ status: RUN_STATUS.failed, ...finished })], expected: { failedUnread: 1 } },
+    { name: 'unread failure only', runs: [entry({ status: RUN_STATUS.failed, ...finished })], expected: { failedUnread: 1, ...failedSince } },
     { name: 'a read failure is not counted', runs: [entry({ status: RUN_STATUS.failed, ...finished, seenAt: '2026-09-27T12:00:00Z' })], expected: {} },
     {
       name: 'both top segments',
       runs: [entry({ id: 'a', status: RUN_STATUS.waiting }), entry({ id: 'b', status: RUN_STATUS.failed, ...finished })],
-      expected: { needsYou: 1, failedUnread: 1 },
+      expected: { needsYou: 1, failedUnread: 1, ...failedSince },
     },
     { name: 'running is in motion', runs: [entry({ status: RUN_STATUS.running })], expected: { inMotion: 1 } },
     {
@@ -47,7 +48,7 @@ describe('projectSignal', () => {
     },
     { name: 'unread done only', runs: [entry(finished)], expected: { finishedUnread: 1 } },
     { name: 'a re-finished run is unread again', runs: [entry({ ...finished, seenAt: '2026-09-27T10:30:00Z' })], expected: { finishedUnread: 1 } },
-    { name: 'review-gate review counts amber, not green', runs: [entry({ status: RUN_STATUS.review, ...finished })], expected: { needsYou: 1 } },
+    { name: 'review-gate review counts amber, not green', runs: [entry({ status: RUN_STATUS.review, ...finished })], expected: { needsYou: 1, needsYouSince: finished.finishedAt } },
     {
       name: 'a parent waiting on two workers is one task in motion',
       runs: [
@@ -97,7 +98,7 @@ describe('projectSignal', () => {
         entry({ id: 'd', status: RUN_STATUS.running }),
         entry({ id: 'e', ...finished }),
       ],
-      expected: { needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1 },
+      expected: { needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1, ...failedSince },
     },
   ]
 

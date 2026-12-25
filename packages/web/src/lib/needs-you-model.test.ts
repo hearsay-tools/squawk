@@ -131,6 +131,18 @@ it('orders human decisions by the wait, not by the age of the task', () => {
   expect(groups[1]?.since).toBe(late)
 })
 
+it('dates a permission and a review from their own wait, not from the age of the task', () => {
+  const groups = needsYouGroups([
+    run('permission', { hasPendingPermission: true, permissionSince: late, startedAt: early }),
+    run('review', { status: RUN_STATUS.review, finishedAt: late, startedAt: early }),
+  ])
+  expect(groups.map(group => [group.run.id, group.since])).toEqual([['permission', late], ['review', late]])
+})
+
+it('dates a permission without a recorded start as before', () => {
+  expect(needsYouGroups([run('older record', { hasPendingPermission: true, startedAt: late })])[0]?.since).toBe(late)
+})
+
 describe('needsYouDecisionCount', () => {
   it('counts every decision row in non-failed groups and excludes cardless failures', () => {
     const startA = card('start_task', { id: 'start-a', title: 'Start A' })

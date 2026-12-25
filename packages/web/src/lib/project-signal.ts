@@ -1,6 +1,8 @@
 import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
 import {
+  changeProjectSignal,
   emptyProjectSignal,
+  isZeroProjectSignal,
   projectSignal,
   projectSignalsEqual,
   runSignalCategory,
@@ -17,7 +19,7 @@ import {
  * Core classification (`runSignalCategory`, `projectSignal`, `projectSignalsEqual`) lives in
  * `@open-mercato/cezar-contract/project-signal` so the server and cockpit share one rule.
  */
-export { projectSignal, projectSignalsEqual, runSignalCategory }
+export { changeProjectSignal, isZeroProjectSignal, projectSignal, projectSignalsEqual, runSignalCategory }
 export type { ProjectSignal, SignalCategory }
 
 const IDLE: ProjectSignal = emptyProjectSignal()
@@ -71,7 +73,7 @@ export function projectSignalParts(signal: ProjectSignal | undefined): { tone: S
   return parts
 }
 
-/** Four counts summed across projects. The mobile menu button shows every project but the current one. */
+/** Four counts summed across projects, without their times. The mobile menu button shows every project but the current one. */
 export function sumSignals(signals: readonly (ProjectSignal | undefined)[]): ProjectSignal {
   const total = { ...IDLE }
   for (const signal of signals) {

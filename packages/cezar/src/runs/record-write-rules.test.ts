@@ -57,6 +57,19 @@ describe('record write paths without a database', () => {
     }
   });
 
+  it.each([['debounced update', throughDebounced], ['commit', (run: RunRecord) => commit(run)]] as const)(
+    'keeps a permission start exactly while its flag is up on %s', (_path, stage) => {
+      vi.useFakeTimers({ now: Date.parse('2026-12-20T09:00:00.000Z'), toFake: ['Date'] });
+      try {
+        const cases = [
+          [true, undefined, '2026-12-20T09:00:00.000Z'], [true, at, at], [false, at, undefined], [undefined, at, undefined], [false, undefined, undefined],
+        ] as const;
+        for (const [hasPendingPermission, permissionSince, kept] of cases) {
+          expect(stage(makeRunRecord({ hasPendingPermission, permissionSince })).permissionSince).toBe(kept);
+        }
+      } finally { vi.useRealTimers(); }
+    });
+
   it('stages commit on a copy and leaves the held record untouched', () => {
     const original = makeRunRecord({ status: RUN_STATUS.done, autoResumeAt: at });
     expect(commit(original).autoResumeAt).toBeUndefined();

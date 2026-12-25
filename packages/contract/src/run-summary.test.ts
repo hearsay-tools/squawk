@@ -121,6 +121,13 @@ describe('toRunSummary', () => {
     expect('supervisorRunId' in toRunSummary(record())).toBe(false);
   });
 
+  it('carries the start of a permission wait to the index row, and omits it when the record has none', () => {
+    const permissionSince = '2026-11-27T09:00:00.000Z';
+    const waiting = toRunSummary(record({ hasPendingPermission: true, permissionSince }));
+    expect(runIndexEntrySchema.parse({ projectId: 'p1', ...waiting })).toHaveProperty('permissionSince', permissionSince);
+    expect('permissionSince' in toRunSummary(record({ hasPendingPermission: true }))).toBe(false);
+  });
+
   it('omits detail-only fields', () => {
     const summary = toRunSummary(record({
       systemPrompt: 'be brief',
