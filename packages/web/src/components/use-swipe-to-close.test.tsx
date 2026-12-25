@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -19,6 +20,7 @@ function Panel({ onClose, enabled = true, decline = false }: { onClose: () => vo
       <div data-testid="editable" contentEditable suppressContentEditableWarning>text</div>
       <div data-testid="hscroll" style={{ overflowX: 'auto' }}><span data-testid="hscroll-item">chip</span></div>
       <div data-testid="vscroll" style={{ overflowY: 'auto' }}><span data-testid="vscroll-item">item</span></div>
+      {createPortal(<div data-testid="dialog">A dialog, menu or popover that a control of the sheet opened</div>, document.body)}
     </div>
   )
 }
@@ -185,6 +187,16 @@ describe('useSwipeToClose', () => {
     fireEvent.pointerUp(row, { pointerId: 1, clientX: 100, clientY: 400 })
     expect(onClose).not.toHaveBeenCalled()
     expect(state().offset).toBe(0)
+  })
+
+  // React sends the events of a portal to the sheet too.
+  it('ignores a drag in a dialog that opened from the sheet', () => {
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} />)
+    drag(screen.getByTestId('dialog'), [{ dy: 40 }, { dy: 200 }], { release: false })
+    expect(state()).toEqual({ offset: 0, phase: CLOSE_PHASE.idle })
+    fireEvent.pointerUp(screen.getByTestId('dialog'), { pointerId: 1, clientX: 100, clientY: 400 })
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('ignores a gesture that starts in a horizontal scroller', () => {

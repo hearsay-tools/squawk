@@ -7,7 +7,8 @@ import * as React from 'react'
  *  - A drag starts on the sheet's top area (the grabber row, TOP_AREA_PX tall), or anywhere in
  *    the sheet while every scroller between the finger and the sheet is scrolled to its top.
  *    It never starts in a text field, a contenteditable, or a horizontal scroller, and it gives
- *    way to a row that is dragged inside the sheet (`data-dragging`).
+ *    way to a row that is dragged inside the sheet (`data-dragging`). A press in a dialog, menu
+ *    or popover that opened from the sheet starts none: React sends the events of a portal here.
  *  - The sheet stays still until the finger has travelled AXIS_LOCK_PX. A mostly horizontal or
  *    an upward first move gives the gesture up for good, so the content scrolls as usual.
  *  - Released past CLOSE_RATIO of the sheet's height, or on a downward fling, it closes;
@@ -66,7 +67,7 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 
 /** Walk from the pressed element up to the sheet: may a pull-down start here? */
 function canStartAt(target: Element, sheet: HTMLElement, inTopArea: boolean): boolean {
-  if (target.closest(FIELD)) return false
+  if (!sheet.contains(target) || target.closest(FIELD)) return false
   // The sheet itself counts: a sheet that scrolls its own content is a scroller too.
   for (let el: Element | null = target; el; el = el === sheet ? null : el.parentElement) {
     if (!(el instanceof HTMLElement)) continue
