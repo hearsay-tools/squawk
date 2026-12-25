@@ -404,6 +404,17 @@ describe('the branch classifier (issue 08 §A)', () => {
     expect((await classesOf({ forge })).cls['cez/aaaaaaaa']).toBe('orphan');
   });
 
+  it('scans again for another Cockpit login, also while a scan of the first one runs', async () => {
+    const tip = await taskBranch(root, 'feature/login', 1);
+    const seenBy = (loginKey: string, number: number): BranchForge => ({
+      ...fakeForge({ open: [{ ...mergedPr(number, 'feature/login', tip, ''), mergeCommitOid: null, state: 'open' }] }).forge,
+      loginKey: async () => loginKey,
+    });
+    const shown = async (forge: BranchForge) => (await readRepoBranches(input({ forge }))).branches.find(row => row.name === 'feature/login')?.pr?.number;
+    expect(await Promise.all([shown(seenBy('first:1', 21)), shown(seenBy('second:1', 22))])).toEqual([21, 22]);
+    expect(await shown(seenBy('first:1', 21))).toBe(21);
+  });
+
   it('does not accept a short merge SHA as landing proof', async () => {
     const tip = await taskBranch(root, 'cez/aaaaaaaa', 1);
     const base = await git(root, 'rev-parse', 'main');

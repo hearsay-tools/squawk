@@ -36,6 +36,14 @@ describe('GithubPoller', () => {
     expect(result.candidates[0]).toMatchObject({ repo: 'acme/demo', number: 7, title: 'A  title' });
   });
 
+  it('reads again with the new login when the login changed during a request', async () => {
+    const keys = ['first:1', 'first:2'];
+    const login = { key: () => keys.length > 1 ? keys.shift() : keys[0], environment: async () => ({ env: {}, gitConfig: [] }) };
+    const run = vi.fn(async () => JSON.stringify({ items: [item] }));
+    await expect(new GithubPoller({ login, run }).poll('acme', 'demo', definition)).resolves.toMatchObject({ candidates: [{ number: 7 }] });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('drains opened and label-event searches independently in stable creation order', async () => {
     const pullRequest = {
       ...item,
