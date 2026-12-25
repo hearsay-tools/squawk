@@ -988,7 +988,8 @@ The plugin work continues in two epics (owner, 2026-12-24): hearsay-tools/squawk
 plugin easy to write and maintain, and hearsay-tools/squawk#5836 adds a marketplace and
 installation from the cockpit ([spec](2026-12-25-plugin-marketplace.md)). They run before the four
 stations shell (owner, 2026-12-25), so the GitHub, Preview and Activity moves still wait.
-`cez/feature-folder-escape` lists 372 exceptions at `289d56142`; the 24 of Webhooks left with it.
+`cez/feature-folder-escape` lists 372 exceptions at `289d56142`. The 24 Webhooks exceptions were
+removed with the feature, and the 372 do not include them.
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
