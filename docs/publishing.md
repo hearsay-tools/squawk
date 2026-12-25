@@ -203,6 +203,15 @@ release candidate and nightly, with `contents: read` and no secret:
    server, screen and browser tests of that tag, with the candidate and the npm package of the
    plugin.
 
+   The browser tests of the plugin start the cockpit with the test tools of the candidate. A
+   candidate without `hsq plugins compat` (0.20.0 and older) does not have them. For such a
+   candidate the job runs only the server and screen tests, and the step summary says that no
+   browser test ran. A failed test still stops the release. A plugin that has no script
+   `test:modules` (1.0.2 and older) has its own test tools, so all its tests run.
+
+   A maintenance branch runs its own copy of this script. A `release/*` branch without the test
+   tools also needs this rule in its copy.
+
 A failure stops the release, and its message says what to do:
 
 | Failure | Do |
