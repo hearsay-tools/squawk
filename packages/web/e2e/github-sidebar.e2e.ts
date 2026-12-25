@@ -433,7 +433,7 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     })
   }, 90_000)
 
-  it('keeps the task list in the sidebar on every view, and the GitHub filters on the GitHub page only', async () => {
+  it('keeps the task list in the shell on every view, and the GitHub filters on the GitHub page only', async () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null`)
@@ -442,7 +442,8 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
     expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-slot="task-quick-list"]') !== null`)
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="task-quick-list"]').length === 1`)
+    expect(browser.count('[data-slot="section-page"] [data-slot="task-quick-list"]')).toBe(0)
 
     browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)

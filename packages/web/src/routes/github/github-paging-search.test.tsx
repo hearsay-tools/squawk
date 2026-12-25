@@ -7,6 +7,11 @@ import { resetToasts } from '@/components/ui/toaster'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
 import { queryKeys } from '@/api/queries'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
+import { FAILING_QUERY, REVIEW_QUERY } from './github-sidebar-model'
+
+/** The forge searches for the user's text. The filter counts send two fixed queries of their own. */
+const typedSearches = (sent: readonly SentRequest[]) => sent.filter(({ path }) => path.includes('/github/search?')
+  && ![REVIEW_QUERY, FAILING_QUERY].includes(new URL(path, 'http://x').searchParams.get('q') ?? ''))
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -287,7 +292,7 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: query } })
     await waitFor(() => expect(hits()?.textContent).toContain(MERGED_PR.title))
     expect(rows().map(row => row.dataset.number)).toEqual(['14507', '4507'])
-    expect(sent.filter(r => r.path.includes('/github/search?'))).toHaveLength(1)
+    expect(typedSearches(sent)).toHaveLength(1)
   })
 
   it.each(['unavailable', 'empty'])('reports exact lookup %s alongside local substring rows', async (outcome) => {
@@ -299,7 +304,7 @@ describe('cross-state search fallback (#730)', () => {
     renderAt('/github/prs')
     await waitFor(() => expect(rows()).toHaveLength(1))
     fireEvent.change(searchBox(), { target: { value: '4507' } })
-    await waitFor(() => expect(sent.some(r => r.path.includes('/github/search?'))).toBe(true))
+    await waitFor(() => expect(typedSearches(sent)).not.toEqual([]))
     expect(screen.getByText(/Searching GitHub/)).toBeTruthy()
     finish(jsonResponse(outcome === 'empty' ? { available: true, items: [] } : { available: false, reason: 'offline' }))
     await screen.findByText(outcome === 'empty' ? /No additional pull requests/ : /GitHub could not be searched: offline/)
@@ -326,7 +331,7 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: '' } })
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
-    expect(sent.filter(r => r.path.includes('/github/search?'))).toHaveLength(1)
+    expect(typedSearches(sent)).toHaveLength(1)
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await screen.findByText(/Showing previous results.*Search refresh unavailable/)
     expect(hits()?.textContent).toContain(MERGED_PR.title)
@@ -354,14 +359,14 @@ describe('cross-state search fallback (#730)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(450) })
     vi.useRealTimers()
     expect(hits()).toBeNull()
-    expect(sent.filter(r => r.path.includes('/github/search?')).map(r => r.path)).toEqual([
+    expect(typedSearches(sent).map(r => r.path)).toEqual([
       '/api/v1/github/search?kind=pr&q=4507',
       ...(next === '' || next === 'Stream' ? [] : [`/api/v1/github/search?kind=pr&q=${encodeURIComponent(next).replace(/%20/g, '+')}`]),
     ])
-    const requestCount = sent.filter(r => r.path.includes('/github/search?')).length
+    const requestCount = typedSearches(sent).length
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()?.textContent).toContain(MERGED_PR.title))
-    expect(sent.filter(r => r.path.includes('/github/search?'))).toHaveLength(requestCount)
+    expect(typedSearches(sent)).toHaveLength(requestCount)
   })
 
   it('hydrates searched PR checks within 100 numbers', async () => {
@@ -521,7 +526,7 @@ describe('cross-state search fallback (#730)', () => {
     vi.useRealTimers()
 
     expect(rows()).toHaveLength(1)
-    expect(sent.some((r) => r.path.includes('/github/search'))).toBe(false)
+    expect(typedSearches(sent)).toEqual([])
   })
 
   it('says it is searching rather than claiming nothing exists', async () => {
@@ -728,7 +733,7 @@ describe('cross-state search fallback (#730)', () => {
     const verdict = document.querySelector('[data-slot="gh-empty"]')?.textContent ?? ''
     expect(verdict).toContain('No open pull requests match your filter')
     expect(verdict).not.toContain('open, closed or merged')
-    expect(sent.some((r) => r.path.includes('/github/search'))).toBe(false)
+    expect(typedSearches(sent)).toEqual([])
   })
 
   it('says the search failed when the REQUEST failed, not just when the driver degraded', async () => {
@@ -822,9 +827,9 @@ it('debounces to the settled query and never searches after clearing to a label-
   const box = await screen.findByRole('searchbox')
   fireEvent.change(box, { target: { value: 'oldtext' } })
   fireEvent.change(box, { target: { value: 'settledtext' } })
-  expect(sent.some(r => r.path.includes('/github/search'))).toBe(false)
-  await waitFor(() => expect(sent.filter(r => r.path.includes('/github/search'))).toHaveLength(1))
-  expect(sent.find(r => r.path.includes('/github/search'))?.path).toContain('q=settledtext')
+  expect(typedSearches(sent)).toEqual([])
+  await waitFor(() => expect(typedSearches(sent)).toHaveLength(1))
+  expect(typedSearches(sent)[0]?.path).toContain('q=settledtext')
   vi.useFakeTimers()
   fireEvent.change(box, { target: { value: 'cancelledtext' } })
   fireEvent.change(box, { target: { value: '' } })
@@ -832,5 +837,5 @@ it('debounces to the settled query and never searches after clearing to a label-
   fireEvent.click(screen.getByRole('option', { name: 'bug' }))
   await act(async () => { await vi.advanceTimersByTimeAsync(450) })
   vi.useRealTimers()
-  expect(sent.filter(r => r.path.includes('/github/search'))).toHaveLength(1)
+  expect(typedSearches(sent)).toHaveLength(1)
 })
