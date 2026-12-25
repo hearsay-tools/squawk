@@ -98,14 +98,14 @@ export type FinishedLoad =
   /** Nothing on the page can be trusted: the failure replaces it. */
   | { state: 'page-failed'; title: string; message: string; retry: () => void }
 
-export interface FinishedColumns {
+interface FinishedColumns {
   expanded: NormalizedExpandedColumns
   toggle: (id: TaskColumnId) => void
   pending: boolean
 }
 
 /** What a row can do. Keep each callback stable: rows are memoised on their props. */
-export interface TaskRowActions {
+interface TaskRowActions {
   /** The row's button and the phone card's swipe. Resolving `false` snaps the card back. */
   archive?: ((row: TaskRowModel) => Promise<unknown>) | undefined
   togglePin?: ((row: TaskRowModel, pinned: boolean) => void) | undefined
@@ -126,7 +126,7 @@ export interface FinishedEmpty {
   inviteTask?: boolean | undefined
 }
 
-export interface FinishedSection {
+interface FinishedSection {
   key: string
   heading: ReactNode
   rows: readonly TaskRowModel[]

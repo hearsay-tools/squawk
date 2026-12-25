@@ -91,19 +91,18 @@ describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
 })
 
 describe('useTaskHeaderScope', () => {
-  it('keeps a label that arrives after the tabs mounted out, until the header is shown again', () => {
-    const { result, rerender } = renderHook(
-      ({ scope, shown }: { scope: string | null; shown: boolean }) => useTaskHeaderScope(scope, false, shown),
-      { initialProps: { scope: null as string | null, shown: true } },
+  it('keeps a label that arrives after the tabs mounted out, until the header mounts again', () => {
+    const { result, rerender, unmount } = renderHook(
+      ({ scope }: { scope: string | null }) => useTaskHeaderScope(scope, false),
+      { initialProps: { scope: null as string | null } },
     )
     expect(result.current).toEqual({ scope: undefined, ready: true })
     // The label arrives after the tabs mounted without one: it would move them, so it stays out.
-    rerender({ scope: '2 projects', shown: true })
+    rerender({ scope: '2 projects' })
     expect(result.current).toEqual({ scope: undefined, ready: true })
-    // An error view hides the header; the retry shows it again, as a fresh mount, with the label.
-    rerender({ scope: null, shown: false })
-    expect(result.current.ready).toBe(false)
-    rerender({ scope: '2 projects', shown: true })
-    expect(result.current).toEqual({ scope: '2 projects', ready: true })
+    // An error view has no header; the retry mounts it again, with the label.
+    unmount()
+    expect(renderHook(() => useTaskHeaderScope('2 projects', false)).result.current)
+      .toEqual({ scope: '2 projects', ready: true })
   })
 })

@@ -9,7 +9,7 @@ import { toast } from '@/components/ui/toaster'
 import type { TaskRowModel } from '@/lib/task-model'
 
 /** Names one task wherever it lives: its host, its project and its run. */
-export interface TaskRowTarget {
+interface TaskRowTarget {
   hostId?: string | undefined
   projectId: string
   runId: string
