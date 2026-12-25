@@ -64,7 +64,11 @@ function appFolder(home: Home, { login, permissions }: AppChoice, repository: Fo
 /** What Squawk wrote about the saved token. Nothing to read means that a new token is needed. */
 export function savedGithubAppToken(folder: string): { expiresAt: number; permissions: GithubAppPermissions } | undefined {
   let text: string;
-  try { text = readFileSync(join(folder, 'hosts.yml'), 'utf8'); } catch { return undefined; }
+  try {
+    text = readFileSync(join(folder, 'hosts.yml'), 'utf8');
+    // `gh` can take the token out of the file and keep the comment.
+    githubLoginToken(folder);
+  } catch { return undefined; }
   const line = text.split('\n', 1)[0]!;
   if (!line.startsWith(TOKEN_LINE)) return undefined;
   let value: unknown;

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubAppLevel } from '@open-mercato/cezar-contract/github-login-requests';
@@ -44,6 +44,17 @@ const session = async (): Promise<{ refresh: SessionToken['refresh']; folder: st
   return { refresh, folder: key, saved: () => readFileSync(join(key, 'hosts.yml'), 'utf8') };
 };
 
+/** `hosts.yml` after `gh` wrote it again: the comment of Squawk stays, and the token is gone or empty. */
+const withoutToken = (hosts: string, token: string): string => `${hosts.split('\n', 1)[0]}
+github.com:
+    user: ${APP_BOT.login}
+${token}    git_protocol: ssh
+    users:
+        ${APP_BOT.login}:
+            git_protocol: ssh
+`;
+const LOST = [['no', ''], ['an empty', '    oauth_token:\n']] as const;
+
 describe('the token of a session', () => {
   it('is checked at the launch and then needs no request for ten minutes', async () => {
     const { refresh, folder } = await session();
@@ -66,6 +77,13 @@ describe('the token of a session', () => {
     expect(saved()).toContain(app.tokens[1]);
     later(600);
     expect([await refresh(), minted()]).toEqual(['valid', 3]);
+  });
+
+  it.each(LOST)('is replaced in the next run when `gh` left %s token in the file', async (_name, line) => {
+    const { refresh, folder, saved } = await session();
+    writeFileSync(join(folder, 'hosts.yml'), withoutToken(saved(), line));
+    expect([await refresh(), minted()]).toEqual(['valid', 2]);
+    expect(saved()).toContain(app.tokens[1]);
   });
 
   it('is checked again when the clock went back', async () => {
@@ -178,6 +196,13 @@ describe('a launch', () => {
     expect([minted(), f.calls().length]).toEqual([2, 3]);
   });
 
+  it.each(LOST)('gets a new token when `gh` left %s token in the file', async (_name, line) => {
+    const { folder, saved } = await session();
+    writeFileSync(join(folder, 'hosts.yml'), withoutToken(saved(), line));
+    expect((await session()).folder).toBe(folder);
+    expect([minted(), saved()]).toEqual([2, expect.stringContaining(app.tokens[1]!)]);
+  });
+
   const changing = async (changes: number) => {
     const token = app.client.token;
     const levels: GithubAppLevel[] = ['read', 'review'];
@@ -209,6 +234,13 @@ describe('a gh call of the cockpit', () => {
     f.reply('repos/acme/demo', 'done');
     await call();
     f.clearRequests();
+  });
+
+  it.each(LOST)('gets a new token first when `gh` left %s token in the file', async (_name, line) => {
+    const { folder, saved } = await session();
+    writeFileSync(join(folder, 'hosts.yml'), withoutToken(saved(), line));
+    await expect(call()).resolves.toBe('done');
+    expect([sent(), minted()]).toEqual([1, 2]);
   });
 
   it('runs once more with a new token when GitHub refuses its token', async () => {
