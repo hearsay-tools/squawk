@@ -28,7 +28,7 @@ export function MobileSheets({ openPanel, onOpenPanel, projectSwitch, ground }: 
   return (
     <>
       <BarSheet slot="project-switch-sheet" title="Switch project" titleClassName="sr-only" open={!desktop && openPanel === 'projects'} opener='[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]' onClose={close}>
-        <ProjectSwitchPanel {...projectSwitch} onClose={close} className="flex-1" />
+        <ProjectSwitchPanel {...projectSwitch} onClose={close} className="flex-1 pt-2" />
       </BarSheet>
       <BarSheet slot="ground-sheet" title="Ground" titleClassName="px-[18px] pt-3 pb-1 text-[17px] leading-tight font-bold" open={!desktop && openPanel === 'ground'} opener='[data-slot="mobile-tab-bar"] [data-tab="ground"]' onClose={close}>
         {/* A link to the open page, or one that opens a new tab, does not change the address. */}
@@ -40,7 +40,8 @@ export function MobileSheets({ openPanel, onOpenPanel, projectSwitch, ground }: 
   )
 }
 
-const SheetRow: GroundRowShell = ({ className, children }) => <Slot.Root className={cn(className, SHEET_ROW_CLASS)}>{children}</Slot.Root>
+/** `outline-hidden` of a menu row would leave the ring of a sheet row undrawn. */
+const SheetRow: GroundRowShell = ({ className, children }) => <Slot.Root className={cn(className, SHEET_ROW_CLASS, 'focus-visible:outline-solid')}>{children}</Slot.Root>
 
 function BarSheet({ slot, title, titleClassName, open, opener, onClose, children }: {
   slot: string

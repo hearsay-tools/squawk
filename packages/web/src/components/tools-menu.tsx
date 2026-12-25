@@ -73,16 +73,15 @@ export function toolsTooltip(health: HealthResponse, runners: RunnersResponse | 
 }
 
 /**
- * Why the GitHub tab is absent (R6 Step 1.1) — the env-chips popover is where the spec's
- * degradation table says the hint lives. Null while the forge works: a working forge needs
- * no explaining. Exported for the tests — the two sentences are a small contract.
+ * Why the GitHub page is absent (R6 Step 1.1), for the Tools menu and the Tools page. Null
+ * while the forge works: a working forge needs no explaining. Exported for the tests — the two sentences are a small contract.
  */
 export function forgeNote(health: HealthResponse): string | null {
   if (health.forge?.available) return null
   if (!health.forge) {
-    return 'No GitHub remote detected — the GitHub tab is hidden. Every plain-git feature still works.'
+    return 'No GitHub remote detected — the GitHub page is hidden. Every plain-git feature still works.'
   }
-  return `GitHub is unreachable — ${health.forge.reason ?? 'unknown reason'}. The GitHub tab is hidden until it comes back.`
+  return `GitHub is unreachable — ${health.forge.reason ?? 'unknown reason'}. The GitHub page is hidden until it comes back.`
 }
 
 export function ToolsMenu({

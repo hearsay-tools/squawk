@@ -77,7 +77,7 @@ function TabFace({ active, label, children }: { active: boolean; label: string; 
     <>
       {active ? <span aria-hidden="true" data-slot="mobile-tab-indicator" className="absolute top-[2px] left-1/2 h-[3px] w-[48px] -translate-x-1/2 rounded-full bg-accent-strong" /> : null}
       <span aria-hidden="true" data-slot="mobile-tab-icon" className="flex h-[24px] items-center justify-center gap-1.5">{children}</span>
-      <span className="max-w-full truncate">{label}</span>
+      <span className="max-w-full truncate leading-[16px]">{label}</span>
     </>
   )
 }

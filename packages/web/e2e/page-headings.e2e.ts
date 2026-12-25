@@ -85,9 +85,8 @@ describe('Git page headings at the review viewports', () => {
           const phoneQuery = page.name === 'GitHub' ? '?filter=all' : '?view=repo'
           browser.goto(`${baseUrl}${scoped(viewport === PHONE ? `${page.path}${phoneQuery}` : page.path)}`)
           browser.waitForFunction(`document.querySelector(${JSON.stringify(page.content)}) !== null`)
-          // Repo discovery is independent of route data. Before it resolves, the mobile
-          // bar deliberately shows the route title in place of the project picker.
-          browser.waitForFunction(`document.querySelector('[data-slot="mobile-project-picker"]') !== null`)
+          // Repo discovery is independent of route data: the bar names the project once it resolves.
+          browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]') !== null`)
           browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
 
           const facts = waitForSettledSample(browser, `(() => {

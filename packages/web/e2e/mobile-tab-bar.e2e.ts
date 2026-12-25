@@ -6,33 +6,30 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectForge, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { applyContrastQaVariant, contrastQaVariants, contrastSampleExpression, restoreContrastQaDefaults, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { closeSheet, GROUND_SHEET, GROUND_TAB, groundRow, openGroundSheet, openSwitchSheet, SWITCH_SHEET, waitForSheetGone } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
 /**
- * #621: the phone's tab bar, More sheet, New task button and pushed task screen, against its own
+ * #621: the phone's tab bar, Ground sheet, New task button and pushed task screen, against its own
  * fixture server so the opt-in Automations view can be switched on without touching
  * the shared env. Asserts what only a browser can: that every view is still reachable from the tab
- * bar or the More sheet once the drawer stopped listing them, real 44px geometry, the pushed
+ * bar or the Ground sheet, real 44px geometry, the pushed
  * screen's chrome and its way back, and AA text contrast in both themes.
  */
 
 const PHONE = { width: 360, height: 640 }
 
 const TAB_BAR = '[data-slot="mobile-tab-bar"]'
-const MORE_TAB = `${TAB_BAR} [data-tab="more"]`
-const SHEET = '[data-slot="more-sheet"]'
 // New task lives on the Tasks page header's title row; nothing floats over the page.
 const NEW_TASK = '[data-route="finished"] [data-slot="page-header"] [data-slot="new-task-inline"]'
 const FLOATING_NEW_TASK = '[data-slot="mobile-new-task"]'
 const TOP_BAR = '[data-slot="mobile-top-bar"]'
 const BACK = `${TOP_BAR} [data-slot="mobile-back"]`
-const DRAWER = '[data-slot="mobile-nav-drawer"]'
-const MENU_BUTTON = `${TOP_BAR} button[aria-label^="Open projects"]`
 
 const RUN_ID = 'tab-bar-done'
 const RUN_TITLE = 'Ship the phone tab bar'
@@ -97,16 +94,6 @@ function openList(): void {
   browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-slot="task-card"]') !== null && document.querySelector('${NEW_TASK}') !== null && document.querySelector('${TAB_BAR} a[data-tab="/finished"][aria-current="page"]') !== null && document.querySelector('${TAB_BAR} a[data-tab="/working"]') !== null`)
 }
 
-/** Open the More sheet and wait until it has slid in and stopped. */
-function openMore(): void {
-  browser.click(MORE_TAB)
-  browser.waitForStable(`(() => {
-    const sheet = document.querySelector('${SHEET}')
-    if (!sheet || sheet.getAnimations().some((animation) => animation.playState === 'running')) return null
-    return Math.round(sheet.getBoundingClientRect().bottom)
-  })()`, { holdMs: 150, matcher: (bottom: number | null) => bottom !== null })
-}
-
 /** Every listed control's rect must clear the 44px touch floor. */
 function undersized(selector: string): unknown {
   return waitForSettledSample(browser, `(() => {
@@ -119,8 +106,8 @@ function undersized(selector: string): unknown {
 
 const mobileVariants = contrastQaVariants.filter((variant) => variant.viewport.width === 360 && variant.density === 'comfortable')
 
-describe('mobile tab bar, More sheet and pushed task screen', () => {
-  it('walks every view from the tab bar and the More sheet', () => {
+describe('mobile tab bar, Ground sheet and pushed task screen', () => {
+  it('walks every view from the tab bar and the Ground sheet', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
 
@@ -130,9 +117,9 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
       { to: '/finished', route: 'finished' },
       ...(forge ? [{ to: '/github', route: 'github' }] : []),
     ]
-    // The tab bar carries exactly the views it promises (GitHub only with a forge) plus More.
+    // The tab bar carries exactly the views it promises (GitHub only with a forge) plus Ground.
     expect(browser.waitForValue(`[...document.querySelectorAll('${TAB_BAR} [data-tab]')].map((tab) => tab.getAttribute('data-tab'))`))
-      .toEqual([...tabs.map((tab) => tab.to), 'more'])
+      .toEqual([...tabs.map((tab) => tab.to), 'ground'])
     expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="/needs-you"]')?.getAttribute('href')`)).toBe(scoped('/needs-you'))
     for (const { to, route } of tabs) {
       browser.click(`${TAB_BAR} a[data-tab="${to}"]`)
@@ -140,44 +127,44 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
       expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[data-tab="${to}"]')?.getAttribute('aria-current')`)).toBe('page')
     }
 
-    // More: Git, Skills, Workflows, Reports, Project settings always; Automations only with its flag.
+    // Ground: every other page once, in its two groups. Automations only with its flag.
     const rows = [
-      { to: '/git', route: 'repo-git' },
-      { to: '/skills', route: 'skills' },
-      { to: '/workflows', route: 'workflows' },
-      { to: '/reports', route: 'reports' },
-      { to: '/settings', route: 'settings' },
-      ...(automations ? [{ to: '/automations', route: 'automations' }] : []),
+      { to: scoped('/git'), route: 'repo-git' },
+      ...(automations ? [{ to: scoped('/automations'), route: 'automations' }] : []),
+      { to: scoped('/skills'), route: 'skills' },
+      { to: scoped('/workflows'), route: 'workflows' },
+      { to: scoped('/reports'), route: 'reports' },
+      { to: scoped('/settings'), route: 'settings' },
+      { to: '/tools', route: 'workspace-tools' },
+      { to: '/settings/global/appearance', route: 'settings-global-appearance' },
     ]
-    openMore()
-    expect(browser.waitForValue(`[...document.querySelectorAll('${SHEET} [data-slot="more-row"]')].map((row) => row.getAttribute('data-more-row'))`))
-      .toEqual(rows.map((row) => row.to))
-    browser.click(`${SHEET} [data-slot="more-row"][data-more-row="${rows[0]!.to}"]`)
-    browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
     for (const [index, { to, route }] of rows.entries()) {
-      if (index > 0) {
-        openMore()
-        browser.click(`${SHEET} [data-slot="more-row"][data-more-row="${to}"]`)
-        browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
+      // A workspace page has the workspace scope, whose Ground has no pages of a project.
+      if (!to.startsWith('/p/')) openList()
+      openGroundSheet(browser)
+      if (index === 0) {
+        expect(browser.waitForValue(`[...document.querySelectorAll('${GROUND_SHEET} [data-slot="ground-group"] a')].map((row) => row.getAttribute('href'))`))
+          .toEqual(rows.map((row) => row.to))
       }
-      // The row routed, the sheet is not still covering the view, and More is the lit tab.
-      browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped(to))} && document.querySelector('[data-route="${route}"]') !== null`)
-      expect(browser.waitForValue(`document.querySelector('${MORE_TAB}')?.getAttribute('data-active')`)).toBe('true')
-      expect(browser.waitForValue(`document.querySelector('${TAB_BAR} a[aria-current="page"]') === null`)).toBe(true)
+      browser.click(`${GROUND_SHEET} a[href="${to}"]`)
+      waitForSheetGone(browser, GROUND_SHEET)
+      // The row routed, the sheet is not still covering the view, and Ground is the lit tab.
+      browser.waitForFunction(`location.pathname === ${JSON.stringify(to)} && document.querySelector('[data-route="${route}"]') !== null`)
+      expect(browser.waitForValue(`[...document.querySelectorAll('${TAB_BAR} [aria-current="page"]')].map((tab) => tab.getAttribute('data-tab'))`)).toEqual(['ground'])
     }
   }, 120_000)
 
-  it('shows the Needs you badge and a header New task button that opens /new', () => {
+  it('has one count on Tower and Hangar each, and a header New task button that opens /new', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
-    // One run waits on the user, so the Needs you tab carries the current project's needs-you counter.
-    const needsYouBadge = `[...document.querySelectorAll('${TAB_BAR} [data-slot="attention-count"], ${TAB_BAR} [data-slot="attention-dot"]')].map((el) => (el.closest('[data-tab]')?.getAttribute('data-tab') ?? '') + ' ' + el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone') + ':' + el.textContent)`
-    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1', '/finished attention-count:green:1'])
-    // A global route has no project of its own, so the badge counts the whole workspace
+    // One run waits on the user, and one finished result is unread.
+    const counts = `[...document.querySelectorAll('${TAB_BAR} [data-slot="station-count"]')].map((el) => el.closest('[data-tab]').getAttribute('data-tab') + ' ' + el.getAttribute('data-tone') + ':' + el.innerText.trim())`
+    expect(browser.waitForValue(counts, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you amber:1', '/finished green:1'])
+    // A global route has no project of its own, so the counts are of the whole workspace
     // (hearsay-tools/squawk#4882): this fixture's one project, so the same needs-you count.
     browser.goto(`${base}/finished`)
     browser.waitForFunction(`location.pathname === '/finished' && document.querySelector('${TAB_BAR}') !== null`)
-    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1', '/finished attention-count:green:1'])
+    expect(browser.waitForValue(counts, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you amber:1', '/finished green:1'])
     openList()
     // No button floats over the list: New task is the page header's own action.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)
@@ -187,15 +174,16 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') === null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('${TAB_BAR}') !== null`)).toBe(true)
   })
 
-  it('fits the Needs you label and the whole tab bar at 320px', () => {
+  it('fits every tab at 320px, with three-digit counts', () => {
     browser.setViewport(320, PHONE.height)
     openList()
-    const overflow = waitForSettledSample(browser, `(() => {
+    const cut = waitForSettledSample(browser, `(() => {
       const bar = document.querySelector('${TAB_BAR}')
-      const label = bar?.querySelector('[data-tab="/needs-you"] > span:last-child')
-      return label ? [bar.scrollWidth - bar.clientWidth, label.scrollWidth - label.clientWidth] : null
+      if (!bar || bar.querySelectorAll('[data-slot="station-count"]').length < 2) return null
+      for (const count of bar.querySelectorAll('[data-slot="station-count"]')) [...count.childNodes].find((node) => node.nodeType === Node.TEXT_NODE).data = '128'
+      return [bar, ...bar.querySelectorAll('[data-tab], [data-tab] > span')].filter((el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0).map((el) => el.textContent)
     })()`)
-    expect(overflow).toEqual([0, 0])
+    expect(cut).toEqual([])
   })
 
   it('keeps every bar, sheet and button target at 44px', () => {
@@ -208,21 +196,17 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     expect(newTask.w).toBeGreaterThanOrEqual(44)
     expect(newTask.inside).toBe(true)
     expect(newTask.overflow).toBeLessThanOrEqual(0)
-    openMore()
-    expect(undersized(`${SHEET} [data-slot="more-row"]`)).toEqual([])
-    browser.press('Escape')
-    browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
+    openGroundSheet(browser)
+    expect(undersized(`${GROUND_SHEET} a, ${GROUND_SHEET} button`)).toEqual([])
+    closeSheet(browser, GROUND_SHEET)
+    openSwitchSheet(browser)
+    expect(undersized(`${SWITCH_SHEET} [data-slot="switch-link"], ${SWITCH_SHEET} [data-slot="project-menu-trigger"], ${SWITCH_SHEET} [data-slot="manage-hosts"]`)).toEqual([])
+    closeSheet(browser, SWITCH_SHEET)
 
     // The pushed screen's back and run-actions kebab.
     browser.goto(`${base}${scoped(`/tasks/${RUN_ID}`)}`)
     browser.waitForFunction(`document.querySelector('${TOP_BAR} [aria-label="Run actions"]') !== null`)
-    expect(undersized(`${BACK}, ${TOP_BAR} [aria-label="Run actions"], [data-slot="run-tabs"] a`)).toEqual([])
-
-    // The drawer: its own rows, and the current project's `…`.
-    openList()
-    browser.click(MENU_BUTTON)
-    browser.waitForFunction(`document.querySelector('${DRAWER}')?.getBoundingClientRect().left === 0`)
-    expect(undersized(`${DRAWER} [data-slot="drawer-tools"], ${DRAWER} [data-slot="drawer-project-current"] button`)).toEqual([])
+    expect(undersized(`${BACK}, ${TOP_BAR} [data-slot="others-waiting"], ${TOP_BAR} [aria-label="Run actions"], [data-slot="run-tabs"] a`)).toEqual([])
   })
 
   it('shows a pushed task screen: no tab bar, back / title up top, facet tabs, and Back returns to the list', () => {
@@ -235,7 +219,7 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
       const top = document.querySelector('${TOP_BAR}')
       return {
         tabBar: document.querySelector('${TAB_BAR}') !== null, fab: document.querySelector('${FLOATING_NEW_TASK}, ${NEW_TASK}') !== null,
-        menu: top.querySelector('button[aria-label^="Open projects"]') !== null,
+        menu: top.querySelector('[data-slot="project-switch-button"]') !== null,
         back: top.querySelector('[data-slot="mobile-back"]')?.getAttribute('aria-label'),
         title: top.querySelector('[data-slot="mobile-run-title"]')?.textContent,
         kebab: top.querySelector('[aria-label="Run actions"]') !== null,
@@ -266,42 +250,41 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/needs-you'))} && document.querySelector('${TAB_BAR}') !== null`)
   })
 
-  it('shows projects and current task sections, with Tools and the project menu in their own homes', () => {
+  it('gives the projects, the menu of the open one, and Tools their homes in the sheets', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
-    browser.click(MENU_BUTTON)
-    browser.waitForFunction(`document.querySelector('${DRAWER}')?.getBoundingClientRect().left === 0`)
-    const drawer = browser.waitForValue(`(() => {
-      const root = document.querySelector('${DRAWER}')
-      const tools = root.querySelector('[data-slot="drawer-tools"]')
-      if (!tools) return null
-      return { nav: root.querySelectorAll('nav').length, content: root.querySelectorAll('[data-slot="sidebar-content"]').length,
-        quickList: root.querySelectorAll('[data-slot="drawer-tasks"] [data-slot="quick-list"]').length,
-        newTask: root.querySelectorAll('[data-sidebar-item="new-task"]').length,
-        projects: root.querySelectorAll('[data-slot="drawer-project"]').length,
-        toolsHref: tools.getAttribute('href'), current: root.querySelectorAll('[data-slot="drawer-project"][aria-current="page"]').length,
-        menuInLink: !!root.querySelector('[data-slot="drawer-project-current"] [data-slot="project-menu-trigger"]')?.closest('a') }
-    })()`) as { nav: number; content: number; quickList: number; newTask: number; projects: number; toolsHref: string; current: number; menuInLink: boolean }
-    expect(drawer).toMatchObject({ nav: 0, content: 0, quickList: 1, newTask: 0, current: 1, menuInLink: false, toolsHref: '/tools' })
-    expect(drawer.projects).toBeGreaterThanOrEqual(1)
+    openSwitchSheet(browser)
+    const current = `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${project}"]`
+    const sheet = browser.waitForValue(`(() => {
+      const root = document.querySelector('${SWITCH_SHEET}')
+      const trigger = root.querySelector('[data-slot="project-menu-trigger"]')
+      if (!trigger) return null
+      return { nav: root.querySelectorAll('nav').length, quickList: root.querySelectorAll('[data-slot="quick-list"]').length,
+        projects: root.querySelectorAll('[data-slot="switch-project"]').length, current: root.querySelectorAll('[aria-current="page"]').length,
+        menuInLink: !!trigger.closest('a') }
+    })()`) as { nav: number; quickList: number; projects: number; current: number; menuInLink: boolean }
+    expect(sheet).toEqual({ nav: 0, quickList: 0, projects: 1, current: 1, menuInLink: false })
 
-    // A first left === 0 can precede the entry animation; wait until the drawer stops moving.
-    settleVisual(browser, DRAWER)
     // The current project's `…` is the same menu the desktop header opens.
-    browser.click(`${DRAWER} [data-slot="drawer-project-current"] [data-slot="project-menu-trigger"]`)
-    const menu = browser.waitForValue(`document.querySelector('[role="menu"]')?.textContent`, (text: string | null) => typeof text === 'string' && text.includes('Project settings')) as string
-    expect(menu).toContain('Mark all read')
+    browser.click(`${current} [data-slot="project-menu-trigger"]`)
+    const menu = browser.waitForValue(`document.querySelector('[role="menu"]')?.textContent`, (text: string | null) => typeof text === 'string' && text.includes('Mark all read')) as string
+    expect(menu).toContain('Copy path')
     browser.press('Escape')
     browser.waitForFunction(`document.querySelector('[role="menu"]') === null`)
+    // Escape closed the menu only.
+    expect(browser.count(SWITCH_SHEET)).toBe(1)
+    closeSheet(browser, SWITCH_SHEET)
 
-    // Tools opens the page directly and closes the drawer behind it.
-    browser.click(`${DRAWER} [data-slot="drawer-tools"]`)
-    browser.waitForFunction(`document.querySelector('${DRAWER}') === null && document.querySelector('[data-route="workspace-tools"]') !== null`)
+    // Tools opens the page directly and closes the sheet behind it.
+    openGroundSheet(browser)
+    browser.click(groundRow('/tools'))
+    waitForSheetGone(browser, GROUND_SHEET)
+    browser.waitForFunction(`document.querySelector('[data-route="workspace-tools"]') !== null`)
   })
 
   for (const variant of mobileVariants) {
     // Rule: Accessibility rules (contrast; styles/accessibility.css).
-    it(`passes text contrast on the tab bar, the More sheet and the New task button, ${variant.theme}`, () => {
+    it(`passes text contrast on the tab bar, the Ground sheet and the New task button, ${variant.theme}`, () => {
       // Open the list at the variant's viewport, not at the size the previous test left.
       browser.setViewport(variant.viewport.width, variant.viewport.height)
       openList()
@@ -312,16 +295,16 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
       }
       check(`${TAB_BAR} a[data-tab="/finished"]`, 'active tab label')
       check(`${TAB_BAR} a[data-tab="/working"]`, 'inactive tab label')
-      check(MORE_TAB, 'More tab label')
+      check(GROUND_TAB, 'Ground tab label')
       check(NEW_TASK, 'New task button')
       // The bar's icons are graphics: 3:1.
-      check(`${TAB_BAR} a[data-tab="/working"] svg`, 'inactive tab icon', 3)
-      openMore()
-      for (const to of ['/skills', '/workflows', '/settings']) {
-        check(`${SHEET} [data-more-row="${to}"] span`, `More row ${to}`)
+      check(`${GROUND_TAB} svg`, 'inactive tab icon', 3)
+      openGroundSheet(browser)
+      for (const to of ['/skills', '/workflows', '/tools']) {
+        check(`${groundRow(to)} > span:last-child`, `Ground row ${to}`)
       }
-      check(`${SHEET} [data-slot="more-project"]`, 'More project name')
-      check(`${SHEET} [data-more-row="/skills"] svg`, 'More row icon', 3)
+      check(`${GROUND_SHEET} [data-slot="ground-group"] > div span`, 'Ground group name')
+      check(`${groundRow('/skills')} svg`, 'Ground row icon', 3)
     })
   }
 })

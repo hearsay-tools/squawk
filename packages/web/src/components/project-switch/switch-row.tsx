@@ -24,7 +24,7 @@ const linkClass = (lead: boolean) => cn(
 )
 
 /** The row of the open page, with the edge mark that the Ground menu gives its own. */
-const CURRENT_CLASS = 'relative bg-muted before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-foreground'
+const CURRENT_CLASS = 'relative bg-muted before:pointer-events-none before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-foreground'
 
 const linkProps = (lead: boolean, current: boolean) => ({
   'data-slot': SWITCH_LINK_SLOT,

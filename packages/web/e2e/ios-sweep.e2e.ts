@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { servedRoot } from './served-project'
+import { PROJECT_SWITCH } from './phone-sheets.testkit'
 import { waitForStatus } from './poll'
 
 /**
@@ -14,11 +15,11 @@ import { waitForStatus } from './poll'
  *
  *   1. no horizontal overflow — `document.documentElement.scrollWidth <= window.innerWidth`
  *      (a page that scrolls sideways on a phone is broken, whatever else works);
- *   2. the mobile chrome is reachable — the top bar's drawer menu button exists and is visible,
+ *   2. the mobile chrome is reachable — the top bar's project switch exists and is visible,
  *      because below `md` it is the ONLY way to the nav;
  *   3. a screenshot into the e2e artifacts dir, so a checkpoint reviewer sees what an iPhone sees.
  *
- * The drawer's own behavior (open/close/navigate/overflow-while-open) is smoke.e2e.ts territory
+ * The own behavior of the sheets (open/close/navigate/overflow-while-open) is smoke.e2e.ts territory
  * and is not re-proven here — this file is about every VIEW fitting the phone, not the chrome.
  *
  * Degradation matrix — only the honestly reachable states run live; the rest are already pinned:
@@ -42,10 +43,7 @@ const IPHONE = { width: 390, height: 844 } // iPhone 14/15 CSS pixels
  *  relies on", hearsay-tools/cezarion#1683). */
 const SKILL = 'e2e-ios-sweep-skill'
 
-/** The entry point to the project drawer below `md` on list screens (see app-shell.tsx MobileTopBar). */
-const MENU_BUTTON = '[data-slot="mobile-top-bar"] button[aria-label^="Open projects"]'
-
-/** The pushed screen's way out (app-shell.tsx PushedTopBar). */
+/** The pushed screen's way out (mobile-top-bar.tsx PushedTopBar). */
 const BACK_BUTTON = '[data-slot="mobile-top-bar"] [data-slot="mobile-back"]'
 
 let browser: AgentBrowser
@@ -99,17 +97,17 @@ function sweep(slug: string, path: string, ready: string, chrome: 'list' | 'push
   browser.goto(baseUrl + path)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(ready)}) !== null`)
 
-  // The mobile chrome is reachable. A list screen has the drawer trigger (the way to the project
+  // The mobile chrome is reachable. A list screen has the project switch (the way to the project
   // list) — its absence strands the user on whatever view they deep-linked. A pushed screen (an
   // opened task, #621) swaps it for Back, the way out to the list, and shows no tab bar.
   if (chrome === 'pushed') {
     expect(browser.count(BACK_BUTTON)).toBe(1)
     expect(browser.isVisible(BACK_BUTTON)).toBe(true)
-    expect(browser.count(MENU_BUTTON)).toBe(0)
+    expect(browser.count(PROJECT_SWITCH)).toBe(0)
     expect(browser.count('[data-slot="mobile-tab-bar"]')).toBe(0)
   } else {
-    expect(browser.count(MENU_BUTTON)).toBe(1)
-    expect(browser.isVisible(MENU_BUTTON)).toBe(true)
+    expect(browser.count(PROJECT_SWITCH)).toBe(1)
+    expect(browser.isVisible(PROJECT_SWITCH)).toBe(true)
   }
 
   // `<=`, not `===`: the document may be narrower than the viewport, never wider.

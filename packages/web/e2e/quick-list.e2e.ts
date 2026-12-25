@@ -13,6 +13,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { Home } from '../../cezar/src/home/home.ts'
 import { installWatchers, WATCHED } from './component-places-plugin.testkit'
+import { closeSheet, GROUND_SHEET, openGroundSheet, openSwitchSheet, SWITCH_SHEET } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
 import {
   applyContrastQaVariant,
@@ -1394,13 +1395,13 @@ describe('a row under width contention, in a column the user can widen', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
 
     // The aside is still in the DOM (display:none), so the handle inside it is unreachable
-    // rather than absent — and the drawer that replaces it brings no handle of its own.
+    // rather than absent — and the sheets of the phone bring no handle of their own.
     expect(browser.isVisible(HANDLE)).toBe(false)
-    browser.click('[data-slot="mobile-top-bar"] button[aria-label^="Open projects"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]') !== null`)
-    expect(
-      browser.evaluate(`document.querySelectorAll('[data-slot="mobile-nav-drawer"] ${HANDLE}').length`)
-    ).toBe(0)
+    for (const [open, sheet] of [[openSwitchSheet, SWITCH_SHEET], [openGroundSheet, GROUND_SHEET]] as const) {
+      open(browser)
+      expect(browser.evaluate(`document.querySelectorAll('${sheet} ${HANDLE}').length`)).toBe(0)
+      closeSheet(browser, sheet)
+    }
   })
 })
 
@@ -1662,7 +1663,7 @@ describe('archive from the sidebar (#780)', () => {
     }
   })
 
-  it('folds sections with the keyboard, persists across canonical routes, and shares mobile state (#811)', () => {
+  it('folds sections with the keyboard, and persists across canonical routes (#811)', () => {
     const desktop = '[data-slot="sidebar"]'
     const finished = `${desktop} [data-bucket="Finished"] [data-slot="section-toggle"]`
     // Reject the empty loading sample; keep the exact bucket order in the assertion (hearsay-tools/cezarion#1981).
@@ -1673,23 +1674,14 @@ describe('archive from the sidebar (#780)', () => {
     browser.goto(`${archiveUrl}/p/default/`)
     expect(browser.waitForValue(`document.querySelector('${finished}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
     try {
-      for (const variant of contrastQaVariants.filter(v => v.density === 'comfortable')) {
+      for (const variant of contrastQaVariants.filter(v => v.density === 'comfortable' && v.viewport.width !== 360)) {
         applyContrastQaVariant(browser, variant)
-        const mobile = variant.viewport.width === 360
-        // The drawer this opens must survive `/p/default/` resolving to `/p/<boot>/`, which can
-        // land after the click: AppShell closed it on that in-place rewrite until
-        // hearsay-tools/cezarion#1129 (a product fix; no wait changed here).
-        if (mobile) browser.click('[data-slot="mobile-top-bar"] button[aria-label^="Open projects"]')
-        const surface = mobile ? '[data-slot="drawer-tasks"]' : desktop
-        const toggle = `${surface} [data-bucket="Finished"] [data-slot="section-toggle"]`
+        const toggle = `${desktop} [data-bucket="Finished"] [data-slot="section-toggle"]`
         expect(browser.waitForValue(`document.querySelector('${toggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-        // Finished is the last section (hearsay-tools/squawk#4883), below the 360px drawer's fold: scroll the toggle itself.
-        if (mobile) browser.waitForValue(`(() => { const el = document.querySelector('${surface}'); const toggle = el.querySelector('[data-bucket="Finished"] [data-slot="section-toggle"]'); toggle.scrollIntoView({ block: 'center' }); const r = toggle.getBoundingClientRect(); const scroller = el.closest('[data-slot="drawer-scroll"]').getBoundingClientRect(); return r.top >= scroller.top && r.bottom <= scroller.bottom; })()`)
-        settleVisual(browser, surface, { theme: variant.theme })
-        const facts = browser.waitForValue<{ height: number; count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { height: el.getBoundingClientRect().height, count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
+        settleVisual(browser, desktop, { theme: variant.theme })
+        const facts = browser.waitForValue<{ count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
         expect(facts.count).toBe('Finished 3, unread tasks')
         expect(facts.unread).toBe(true)
-        if (mobile) expect(facts.height).toBeGreaterThanOrEqual(44)
         const contrast = browser.evaluate(contrastSampleExpression(toggle)) as ContrastSample
         expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
         browser.screenshot(`${artifactsDir}/sidebar-sections-${variant.id}.png`)
@@ -1698,10 +1690,6 @@ describe('archive from the sidebar (#780)', () => {
         expect(browser.waitForValue(`document.querySelector('${toggle}').getAttribute('aria-expanded')`, value => value === 'true')).toBe('true')
         browser.click(toggle)
         expect(browser.waitForValue(`document.querySelector('${toggle}').getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-        if (mobile) {
-          browser.click('[data-slot="mobile-nav-drawer"] [aria-label="Close menu"]')
-          browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]') === null`)
-        }
       }
     } finally {
       restoreContrastQaDefaults(browser)

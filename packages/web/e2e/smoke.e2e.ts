@@ -6,6 +6,7 @@ import { visibilitySampleExpression, waitForSettledSample } from './visual-ready
 import { AgentBrowser, bootProjectForge, bootProjectId, readTestEnv } from './agent-browser'
 import { withFiniteLive } from './finite-live'
 import { readSharedProjects, writeSharedProjects } from './workspace-registry'
+import { closeSheet, GROUND_SHEET, groundRow, openGroundSheet, openSwitchSheet, SWITCH_SHEET, waitForSheetGone } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
 
 /**
@@ -419,6 +420,9 @@ describe('cockpit app shell', () => {
 })
 
 describe('mobile shell', () => {
+  /** The name of the current tab, without its count. */
+  const currentTab = `document.querySelector('[data-slot="mobile-tab-bar"] [aria-current="page"] > span:last-child')?.textContent ?? null`
+
   beforeEach(() => {
     browser.setViewport(IPHONE.width, IPHONE.height)
   })
@@ -432,20 +436,20 @@ describe('mobile shell', () => {
 
     expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === false)).toBe(false)
     expect(browser.isVisible('[data-slot="mobile-top-bar"]')).toBe(true)
-    // `/p/<id>/` titles nothing: its index redirects to Needs you only once the project registry
-    // answers, so wait for the bar's title, not the first paint.
-    expect(browser.waitForValue(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-route-title"]')?.textContent ?? null`, (title: string | null) => title === 'Needs you')).toBe('Needs you')
+    // `/p/<id>/` marks nothing: its index redirects to Needs you only once the project registry
+    // answers, so wait for the current tab, not the first paint.
+    expect(browser.waitForValue(currentTab, (tab: string | null) => tab === 'Tower')).toBe('Tower')
 
     const bar = waitForSettledSample(browser, `(() => {
       const top = document.querySelector('[data-slot="mobile-top-bar"]')
-      const menu = top.querySelector('button')
-      const rect = menu.getBoundingClientRect()
+      const button = top.querySelector('button')
+      const rect = button.getBoundingClientRect()
       const y = rect.top + rect.height / 2
-      return { width: rect.width, height: rect.height, label: menu.getAttribute('aria-label'),
-        edgesHit: [rect.left + 1, rect.right - 1].every(x => menu.contains(document.elementFromPoint(x, y))) }
+      return { width: rect.width, height: rect.height, label: button.getAttribute('aria-label'),
+        edgesHit: [rect.left + 1, rect.right - 1].every(x => button.contains(document.elementFromPoint(x, y))) }
     })()`) as { width: number; height: number; label: string; edgesHit: boolean }
 
-    expect(bar.label).toMatch(/^Open projects/)
+    expect(bar.label).toMatch(/^Switch project: /)
     // Touch targets ≥44px (spec's mobile rules).
     expect(bar.width).toBeGreaterThanOrEqual(44)
     expect(bar.height).toBeGreaterThanOrEqual(44)
@@ -466,182 +470,131 @@ describe('mobile shell', () => {
     expect(overflow[0]).toBeLessThanOrEqual(overflow[1])
   })
 
-  describe('nav drawer', () => {
-    const DRAWER = '[data-slot="mobile-nav-drawer"]'
-    const MENU_BUTTON = '[data-slot="mobile-top-bar"] button[aria-label^="Open projects"]'
-
-    // The drawer slides in over 500ms and out over 300ms, so every assertion has to wait for the
-    // transition to settle. "Settled open" is specifically `left === 0`: mid-flight it is already
-    // mounted and already `visible`, just parked off-screen at left: -264.
-    const SETTLED_OPEN = `(() => {
-      const d = document.querySelector('${DRAWER}')
-      return !!d && d.getBoundingClientRect().left === 0
-    })()`
-    const GONE = `document.querySelector('${DRAWER}') === null`
-
-    function openDrawer(): void {
-      // Wait for any project-index redirect (/p/<boot>/ -> /p/<boot>/needs-you) to settle before
-      // clicking the drawer trigger, since a pathname change closes the drawer on navigation.
-      browser.waitForFunction(`window.__cezIdle === true && document.querySelector(${JSON.stringify(MENU_BUTTON)}) !== null`)
-      browser.click(MENU_BUTTON)
-      browser.waitForFunction(SETTLED_OPEN)
-    }
-
-    it('opens over a backdrop, and covers the viewport top to bottom', () => {
+  // Each sheet slides in and out, so every assertion waits for it to come to rest: mid-flight it is
+  // already mounted and "visible", and still off-screen.
+  describe.each([
+    { name: 'project switch', sheet: SWITCH_SHEET, open: openSwitchSheet },
+    { name: 'Ground', sheet: GROUND_SHEET, open: openGroundSheet },
+  ])('the $name sheet', ({ name, sheet, open }) => {
+    it('opens over a backdrop, on the lower edge of the viewport', () => {
       browser.goto(baseUrl + scoped('/'))
       // Closed means unmounted, not merely hidden — hence count rather than isVisible. Count once
       // the shell's top bar has mounted, so the sample is of the rendered page.
       expect(browser.waitForValue(
-        `document.querySelector('[data-slot="mobile-top-bar"]') ? document.querySelectorAll('${DRAWER}').length : null`,
-        (drawers: number | null) => drawers !== null,
+        `document.querySelector('[data-slot="mobile-top-bar"]') ? document.querySelectorAll('${sheet}').length : null`,
+        (sheets: number | null) => sheets !== null,
       )).toBe(0)
 
-      openDrawer()
-      expect(browser.isVisible(DRAWER)).toBe(true)
+      open(browser)
+      expect(browser.isVisible(sheet)).toBe(true)
       expect(browser.isVisible('[data-slot="sheet-overlay"]')).toBe(true)
 
       const box = waitForSettledSample(browser, `(() => {
-        const rect = document.querySelector('${DRAWER}').getBoundingClientRect()
-        const rows = Array.from(document.querySelectorAll('${DRAWER} [data-slot="drawer-global"] a, ${DRAWER} [data-slot="drawer-global"] button'))
+        const rect = document.querySelector('${sheet}').getBoundingClientRect()
+        const rows = [...document.querySelectorAll('${sheet} a, ${sheet} button')].filter((row) => row.checkVisibility())
         const overlay = document.querySelector('[data-slot="sheet-overlay"]').getBoundingClientRect()
         return {
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          viewportHeight: window.innerHeight,
-          viewportWidth: window.innerWidth,
-          overlayWidth: overlay.width,
-          overlayHeight: overlay.height,
-          minRowHeight: Math.min(...rows.map((a) => a.getBoundingClientRect().height)),
-          navLinks: document.querySelectorAll('${DRAWER} nav a').length,
+          left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+          viewport: [innerWidth, innerHeight], overlay: [overlay.width, overlay.height],
+          small: rows.map((row) => ({ name: row.textContent.trim(), height: row.getBoundingClientRect().height })).filter((row) => row.height < 44),
+          rows: rows.length, overflow: document.documentElement.scrollWidth - innerWidth,
         }
-      })()`) as Record<string, number | string[]>
+      })()`) as { left: number; top: number; right: number; bottom: number; viewport: number[]; overlay: number[]; small: unknown[]; rows: number; overflow: number }
 
-      // Anchored to the left edge, full height, and narrower than the viewport.
-      expect(box.left).toBe(0)
-      expect(box.top).toBe(0)
-      expect(box.width).toBeGreaterThan(0)
-      expect(box.width).toBeLessThan(box.viewportWidth as number)
-      expect(box.height).toBe(box.viewportHeight)
-
+      expect([box.left, box.right, box.bottom]).toEqual([0, ...box.viewport])
+      // The page stays in sight above it.
+      expect(box.top).toBeGreaterThan(0)
       // The backdrop really is a backdrop: it dims the whole viewport, not just the gap.
-      expect(box.overlayWidth).toBe(box.viewportWidth)
-      expect(box.overlayHeight).toBe(box.viewportHeight)
+      expect(box.overlay).toEqual(box.viewport)
+      expect(box.rows).toBeGreaterThan(0)
+      expect(box.small).toEqual([])
+      expect(box.overflow).toBeLessThanOrEqual(0)
 
-      // The drawer is projects only since #621: the views live in the tab bar and its More sheet
-      // (see mobile-tab-bar.e2e.ts), so no nav list here — and the rows it keeps are touch size.
-      expect(box.navLinks).toBe(0)
-      expect(box.minRowHeight).toBeGreaterThanOrEqual(44)
-
-      browser.screenshot(`${artifactsDir}/drawer-iphone.png`)
-    })
-
-    it('keeps the themed drawer wordmark readable and unclipped at 360×640', () => {
-      // The project header left the drawer (#621, #620): its identity row's wordmark is the brand
-      // text left to measure. (The project rows need a registry this spec deliberately empties.)
-      const name = `${DRAWER} [data-slot="drawer-wordmark"]`
-      const facts = () => waitForSettledSample(browser, `(() => {
-        const el = document.querySelector(${JSON.stringify(name)})
-        if (!el || el.getBoundingClientRect().width === 0) return null
-        const probe = document.createElement('span')
-        probe.style.color = 'var(--foreground)'
-        document.body.appendChild(probe)
-        const foreground = getComputedStyle(probe).color
-        probe.remove()
-        const style = getComputedStyle(el)
-        return { text: el.textContent, color: style.color, foreground, clipped: el.scrollWidth - el.clientWidth }
-      })()`) as { text: string; color: string; foreground: string; clipped: number }
-      browser.setViewport(360, 640)
-      try {
-        browser.goto(baseUrl + scoped('/'))
-        setTheme('light')
-        openDrawer()
-        const light = facts()
-        expect(light.text.length).toBeGreaterThan(0)
-        expect(light.color).toBe(light.foreground)
-        expect(light.clipped).toBeLessThanOrEqual(0)
-
-        browser.click(`${DRAWER} [data-slot="drawer-global"] [data-slot="theme-toggle"]`)
-        browser.waitForFunction(`!document.documentElement.classList.contains('light')`)
-        const dark = browser.waitForValue(`(() => {
-          const el = document.querySelector(${JSON.stringify(name)})
-          if (!el || document.documentElement.classList.contains('light')) return null
-          return getComputedStyle(el).color
-        })()`) as string
-        expect(dark).not.toBe(light.color)
-      } finally {
-        browser.setViewport(IPHONE.width, IPHONE.height)
-      }
-    })
-
-    it('navigates and closes when a drawer row is tapped', () => {
-      browser.goto(baseUrl + scoped('/'))
-      openDrawer()
-
-      browser.click(`${DRAWER} [data-slot="drawer-global-settings"]`)
-      browser.waitForFunction(GONE)
-
-      // Both halves: it routed, *and* the drawer is not still sitting on top of the new view.
-      expect(browser.url()).toBe(baseUrl + '/settings/global/appearance')
-      expect(browser.count(DRAWER)).toBe(0)
-    })
-
-    it('navigates from the tab bar', () => {
-      browser.goto(baseUrl + scoped('/'))
-      // Wait for bootstrap before tapping: it can replace the initial navigation tree.
-      browser.waitForFunction('window.__cezIdle === true')
-      // The views the drawer used to list: a tab is one tap from any list screen (#621).
-      browser.click(`[data-slot="mobile-tab-bar"] a[data-tab="/working"]`)
-      pathShown(browser, scoped('/working'))
-      browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]')?.textContent.includes('Working')`)
+      browser.screenshot(`${artifactsDir}/sheet-${name === 'Ground' ? 'ground' : 'switch'}-iphone.png`)
     })
 
     it('closes when the backdrop is tapped, without navigating', () => {
       browser.goto(baseUrl + scoped('/'))
-      openDrawer()
-
-      // Beside the 264px drawer, in the dimmed strip on the right. By coordinate because the
-      // overlay's own center point sits *under* the drawer, where a tap means something else.
-      browser.tapAt(IPHONE.width - 40, Math.round(IPHONE.height / 2))
-      browser.waitForFunction(GONE)
-
-      expect(browser.count(DRAWER)).toBe(0)
+      open(browser)
+      // By coordinate, in the dimmed strip at the top: the centre of the overlay is under the sheet.
+      browser.tapAt(Math.round(IPHONE.width / 2), 10)
+      waitForSheetGone(browser, sheet)
       expect(browser.url()).toBe(baseUrl + scoped('/needs-you'))
     })
 
     it('closes on Escape', () => {
       browser.goto(baseUrl + scoped('/'))
-      openDrawer()
-
-      browser.press('Escape')
-      browser.waitForFunction(GONE)
-      expect(browser.count(DRAWER)).toBe(0)
+      open(browser)
+      closeSheet(browser, sheet)
+      expect(browser.count(sheet)).toBe(0)
     })
+  })
 
-    it('is unreachable on a desktop viewport', () => {
-      browser.setViewport(DESKTOP.width, DESKTOP.height)
-      try {
-        browser.goto(baseUrl + scoped('/'))
-        // The trigger is `md:hidden`, so there is no way in — and the real sidebar is the nav.
-        expect(browser.waitForValue(visibilitySampleExpression('[data-slot="mobile-top-bar"]'), (visible: boolean | null) => visible === false)).toBe(false)
-        expect(browser.count(DRAWER)).toBe(0)
-        expect(browser.isVisible('[data-slot="sidebar"]')).toBe(true)
-      } finally {
-        browser.setViewport(IPHONE.width, IPHONE.height)
-      }
-    })
-
-    it('does not overflow the viewport while open', () => {
+  it('keeps the sheets out of a desktop viewport', () => {
+    browser.setViewport(DESKTOP.width, DESKTOP.height)
+    try {
       browser.goto(baseUrl + scoped('/'))
-      openDrawer()
+      // The openers are `md:hidden`, so there is no way in — and the real sidebar is the nav.
+      expect(browser.waitForValue(visibilitySampleExpression('[data-slot="mobile-top-bar"]'), (visible: boolean | null) => visible === false)).toBe(false)
+      expect(browser.waitForValue(visibilitySampleExpression('[data-slot="mobile-tab-bar"]'), (visible: boolean | null) => visible === false)).toBe(false)
+      expect(browser.count(`${SWITCH_SHEET}, ${GROUND_SHEET}`)).toBe(0)
+      expect(browser.isVisible('[data-slot="sidebar"]')).toBe(true)
+    } finally {
+      browser.setViewport(IPHONE.width, IPHONE.height)
+    }
+  })
 
-      // The drawer is `fixed` and 264px of a 390px viewport, but a stray `w-3/4`/`sm:max-w-sm`
-      // interaction or a too-wide nav row would push the document sideways.
-      const overflow = waitForSettledSample(browser,
-        `[document.documentElement.scrollWidth, window.innerWidth]`
-      ) as [number, number]
-      expect(overflow[0]).toBeLessThanOrEqual(overflow[1])
-    })
+  it('changes the theme from Ground, which stays open and readable at 360×640', () => {
+    const row = groundRow('/workflows')
+    const facts = () => waitForSettledSample(browser, `(() => {
+      const el = document.querySelector(${JSON.stringify(row)})
+      const label = el?.querySelector(':scope > span:last-child')
+      if (!label || label.getBoundingClientRect().width === 0) return null
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--foreground)'
+      document.body.appendChild(probe)
+      const foreground = getComputedStyle(probe).color
+      probe.remove()
+      return { text: label.textContent, color: getComputedStyle(label).color, foreground, clipped: label.scrollWidth - label.clientWidth }
+    })()`) as { text: string; color: string; foreground: string; clipped: number }
+    browser.setViewport(360, 640)
+    try {
+      browser.goto(baseUrl + scoped('/'))
+      setTheme('light')
+      openGroundSheet(browser)
+      const light = facts()
+      expect(light).toMatchObject({ text: 'Workflows', color: light.foreground })
+      expect(light.clipped).toBeLessThanOrEqual(0)
+
+      browser.click(`${GROUND_SHEET} [data-slot="theme-toggle"]`)
+      browser.waitForFunction(`!document.documentElement.classList.contains('light')`)
+      const dark = browser.waitForValue(`(() => {
+        const el = document.querySelector(${JSON.stringify(row)})
+        if (!el || document.documentElement.classList.contains('light')) return null
+        return getComputedStyle(el).color
+      })()`) as string
+      expect(dark).not.toBe(light.color)
+    } finally {
+      browser.setViewport(IPHONE.width, IPHONE.height)
+    }
+  })
+
+  it('navigates and closes when a row of Ground is tapped', () => {
+    browser.goto(baseUrl + scoped('/'))
+    openGroundSheet(browser)
+    browser.click(groundRow('/settings/global/appearance'))
+    waitForSheetGone(browser, GROUND_SHEET)
+    // Both halves: it routed, *and* the sheet is not still sitting on top of the new view.
+    expect(browser.url()).toBe(baseUrl + '/settings/global/appearance')
+    expect(browser.count(GROUND_SHEET)).toBe(0)
+  })
+
+  it('navigates from the tab bar', () => {
+    browser.goto(baseUrl + scoped('/'))
+    // Wait for bootstrap before tapping: it can replace the initial navigation tree.
+    browser.waitForFunction('window.__cezIdle === true')
+    browser.click(`[data-slot="mobile-tab-bar"] a[data-tab="/working"]`)
+    pathShown(browser, scoped('/working'))
+    expect(browser.waitForValue(currentTab, (tab: string | null) => tab === 'In flight')).toBe('In flight')
   })
 })

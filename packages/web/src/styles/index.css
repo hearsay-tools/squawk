@@ -23,9 +23,7 @@
 /* `no-hover:` — the device cannot hover, so a hover-revealed control would be UNREACHABLE.
  *
  * The pointer, not the viewport, is the honest axis. `md:` was the obvious spelling and it is
- * wrong twice over: the drawer keeps the sidebar's fixed 232px, so a width rule written for the
- * desktop column applies below `md` too, and a tablet in landscape is ≥md while still having no
- * hover at all. `(hover: none)` asks the actual question, and a desktop machine that merely HAS
+ * wrong: a tablet in landscape is ≥md while still having no hover at all. `(hover: none)` asks the actual question, and a desktop machine that merely HAS
  * a touchscreen still reports `hover: hover` for its primary pointer, so it keeps the quiet
  * hover-revealed affordance.
  *

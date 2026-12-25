@@ -137,7 +137,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
       `/1 needs you|1 finished/.test(document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="${mainProjectId}"] [data-slot="rail-project-state"]')?.textContent ?? '')`,
     )
 
-    // 2. Needs-you count rises live on desktop rail and phone menu when a remote task asks a question, then falls on answer.
+    // 2. Needs-you count rises live on desktop rail and the phone's elsewhere chip when a remote task asks a question, then falls on answer.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
     browser.waitForFunction(`document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"]') !== null`)
     const askRunId = await startRun(remoteOrigin, remoteProjectId, 'mock:cezar-ask mock:resume-cezar-done Remote question')
@@ -147,7 +147,7 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
       `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="attention-count"][data-signal-tone="amber"]')?.textContent === '1'`,
     )
     browser.setViewport(390, 844)
-    browser.waitForFunction(`document.querySelector('button[aria-label^="Open projects"]')?.getAttribute('aria-label')?.includes('1 needs you') === true`)
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="elsewhere-chip"]')?.getAttribute('aria-label')?.startsWith('1 task in other projects needs you') === true`)
     browser.setViewport(1440, 900)
 
     await answerRemoteAsk(remoteProjectId, askRunId)

@@ -7,6 +7,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
+import { closeSheet, GROUND_SHEET, openGroundSheet, openSwitchSheet, SWITCH_SHEET } from './phone-sheets.testkit'
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -97,23 +98,20 @@ describe('project header actions', () => {
     browser.setViewport(360, 640)
     browser.goto(`${fixture.url}/p/${fixture.project}/`)
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-    // The view tabs moved out of the drawer (#621): the tab bar holds Tasks/Activity/GitHub and its
-    // More sheet the rest, so "every view is reachable at 360px" is asserted there, at 44px.
+    // The tab bar has the stations and its Ground sheet the rest, so "every view is reachable at
+    // 360px" is asserted there, at 44px.
     const tabs = waitForSettledSample(browser, `Array.from(document.querySelectorAll('[data-slot="mobile-tab-bar"] a, [data-slot="mobile-tab-bar"] button')).map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }))`, value => Array.isArray(value) && value.length > 0) as Array<{ width: number; height: number }>
     expect(tabs.length).toBeGreaterThanOrEqual(3)
     expect(tabs.every(size => size.width >= 44 && size.height >= 44)).toBe(true)
-    browser.click('[data-slot="mobile-tab-bar"] [data-tab="more"]')
+    openGroundSheet(browser)
     // Automations arrives with health capabilities, after the permanent rows render.
-    const expectedRows = ['/git', '/skills', '/workflows', '/reports', '/settings', '/automations']
-    const rows = browser.waitForValue(`Array.from(document.querySelectorAll('[data-slot="more-sheet"] [data-slot="more-row"]')).map(el => el.getAttribute('data-more-row'))`, value => Array.isArray(value) && value.length === expectedRows.length) as string[]
+    const expectedRows = ['/git', '/skills', '/workflows', '/reports', '/settings', '/automations', '/tools', '/settings/global/appearance']
+    const rows = browser.waitForValue(`Array.from(document.querySelectorAll('${GROUND_SHEET} [data-slot="ground-group"] a')).map(el => el.getAttribute('href').replace(/^\\/p\\/[^/]+/, ''))`, value => Array.isArray(value) && value.length === expectedRows.length) as string[]
     expect([...rows].sort()).toEqual([...expectedRows].sort())
-    browser.press('Escape')
-    browser.waitForFunction(`document.querySelector('[data-slot="more-sheet"]') === null`)
-    // The drawer keeps the project menu, on the current project's row.
-    browser.click('[aria-label^="Open projects"]')
-    const drawer = '[data-slot="mobile-nav-drawer"]'
-    browser.waitForStable(`(() => { const el = document.querySelector('${drawer}'); return el ? el.getBoundingClientRect().left : null })()`, { holdMs: 150, matcher: value => value === 0 })
-    const trigger = `${drawer} [data-slot="drawer-project-current"] [data-slot="project-menu-trigger"]`
+    closeSheet(browser, GROUND_SHEET)
+    // The project switch has the project menu, on the current project's row.
+    openSwitchSheet(browser)
+    const trigger = `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${fixture.project}"] [data-slot="project-menu-trigger"]`
     const size = waitForSettledSample(browser, `(() => { const el = document.querySelector('${trigger}'); if (!el) return null; const box = el.getBoundingClientRect(); return { width: box.width, height: box.height, inLink: !!el.closest('a') } })()`) as { width: number; height: number; inLink: boolean }
     expect(size.width).toBeGreaterThanOrEqual(44)
     expect(size.height).toBeGreaterThanOrEqual(44)

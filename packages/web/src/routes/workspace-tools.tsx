@@ -11,6 +11,7 @@ import { Path } from '@/components/data-primitives'
 import { FormPage, pageShellDensity } from '@/components/page-shell'
 import { renderPluginError, skippedPluginKey } from '@/components/skipped-plugins-banner'
 import { StatusDot } from '@/components/status-dot'
+import { forgeNote } from '@/components/tools-menu'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
@@ -123,6 +124,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
   recheckStatus: string | null
   onRecheck: () => Promise<void>
 }) {
+  const forgeAbsence = health.data ? forgeNote(health.data) : null
   return (
     <section className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4" aria-labelledby="tools-heading">
       <div className="flex items-start justify-between gap-3">
@@ -158,6 +160,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
           </div>
         })}
       </dl> : null}
+      {forgeAbsence ? <p data-slot="forge-note" className="text-xs leading-relaxed text-muted-foreground">{forgeAbsence}</p> : null}
       {health.data?.checks.length === 0 ? <p className="text-sm text-muted-foreground">No tool diagnostics reported by this server.</p> : null}
       <div className="flex flex-wrap items-center gap-2.5">
         <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>

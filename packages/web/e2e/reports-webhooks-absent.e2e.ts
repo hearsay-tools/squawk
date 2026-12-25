@@ -11,6 +11,7 @@ import { mergeWriteWorkspaceConfig } from '../../cezar/src/workspace/config.ts'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { applyContrastQaVariant, contrastSampleExpression, type ContrastSample } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { closeSheet, GROUND_SHEET, groundRow, openGroundSheet } from './phone-sheets.testkit'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -114,15 +115,14 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   browser.press('Escape')
   browser.waitForFunction(`document.querySelector('[role="dialog"]') === null`)
 
-  // Mobile view tabs and More sheet.
+  // The tabs of the phone and its Ground sheet.
   browser.setViewport(390, 844)
   browser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"]') !== null`)
   expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/reports"]')).toBe(0)
-  browser.click('[data-slot="mobile-tab-bar"] button[data-tab="more"]')
-  browser.waitForFunction(`document.querySelector('[data-slot="more-sheet"] a[href$="/workflows"]') !== null`)
-  expect(browser.count('[data-slot="more-sheet"] a[href$="/reports"]')).toBe(0)
-  browser.press('Escape')
-  browser.waitForFunction(`document.querySelector('[data-slot="more-sheet"]') === null`)
+  openGroundSheet(browser)
+  expect(browser.count(groundRow('/workflows'))).toBe(1)
+  expect(browser.count(groundRow('/reports'))).toBe(0)
+  closeSheet(browser, GROUND_SHEET)
 
   // Direct /reports: Not Found with no /reports HTTP request and no reports:project: WS subscription.
   browser.setViewport(1440, 900)

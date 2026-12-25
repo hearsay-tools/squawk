@@ -128,7 +128,7 @@ function Group({ heading, label, slot, hostId, children }: { heading: React.Reac
 function HostHeading({ host }: { host: SwitchHost }) {
   return (
     <>
-      <HostHomeLink hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
+      <HostHomeLink hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm touch:min-w-tap touch:py-[14px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
       {host.state ? <HostStatePill state={host.state} className="ms-auto shrink-0 px-2 py-px" /> : null}
     </>
   )

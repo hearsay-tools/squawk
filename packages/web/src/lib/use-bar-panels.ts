@@ -4,14 +4,15 @@ import { useLocation, useNavigationType } from 'react-router'
 import type { BarPanel } from '@/components/station-bar/station-bar'
 import { pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
 
-/** Which panel of the bar is open: one at most. A navigation closes it. */
+/** Which panel of the bar is open: one at most. A navigation closes it. A page that writes its own
+ *  state to the address (a list writes its search text a moment after the last key) does not. */
 export function useBarPanels(): { openPanel: BarPanel | null; onOpenPanel: (panel: BarPanel | null) => void } {
   const { key, pathname } = useLocation()
   const navigationType = useNavigationType()
   const [opened, setOpened] = React.useState<{ panel: BarPanel; at: string; pathname: string } | null>(null)
   let current = opened
   if (opened && opened.at !== key) {
-    const samePage = navigationType === 'REPLACE' && isCanonicalRewrite(opened.pathname, pathname)
+    const samePage = navigationType === 'REPLACE' && (opened.pathname === pathname || isCanonicalRewrite(opened.pathname, pathname))
     current = samePage ? { ...opened, at: key, pathname } : null
     // Back restores an earlier key, so a panel left there would open again.
     setOpened(current)

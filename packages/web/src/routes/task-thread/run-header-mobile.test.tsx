@@ -135,8 +135,8 @@ describe('pushed task screen top bar', () => {
     expect(bar.querySelector('[data-slot="mobile-run-status"]')?.textContent).toBe('Running')
     expect(bar.textContent).not.toContain('running')
     // The project chrome is gone: this is a pushed screen, not a list.
-    expect(within(bar).queryByRole('button', { name: 'Search' })).toBeNull()
-    expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
+    expect(within(bar).queryByRole('button', { name: 'Find a task or page' })).toBeNull()
+    expect(bar.querySelector('[data-slot="project-switch"]')).toBeNull()
   })
 
   /** On a phone the run actions are a bottom sheet (hearsay-tools/squawk#4962): a click opens it. */
@@ -306,7 +306,7 @@ describe('pushed task screen top bar', () => {
   it('keeps the list route on the project top bar', () => {
     renderScreen('/')
     expect(topBar().getAttribute('data-mode')).toBeNull()
-    expect(within(topBar()).getByRole('button', { name: 'Search' })).toBeTruthy()
+    expect(within(topBar()).getByRole('button', { name: 'Find a task or page' })).toBeTruthy()
   })
 })
 

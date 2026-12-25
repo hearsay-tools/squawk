@@ -86,7 +86,7 @@ One row, 48 px, at 768 px and wider. From the left:
 | Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
 | Host chip | The state and name of a host that is offline or degraded (table below). Absent when no host is. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 | Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
-| New task | Link to `/new` (⌘N, `c`). | as today |
+| New task | Link to `/new` (⌘N, `c`). Neutral, not gold: the one colour in the bar is a count that asks (D24). | as today |
 | Ground | Opens the menu of §5. | `visibleNavItems`, `workspaceNavItems` |
 
 Station counts:
@@ -171,7 +171,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
 - Choosing a project goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** group has its own order and no drag.
-- **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices.
+- **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the switch.
 
 ### 5. The Ground menu and Ground pages
@@ -219,6 +219,7 @@ The functions of the removed parts have these homes:
 | The plugin task filter | The top of the thread's task list (§6) |
 | The plugin field `sidebarMark` | A mark on the row in the thread's task list (§6) |
 | The Tools warning dot | The **Tools** row of the Ground menu (§5) |
+| Why the GitHub page is absent | A line under the checks of the **Tools** page |
 | The branch | The thread header and the project switch (§4, §6) |
 
 ### 9. Keys
@@ -341,6 +342,8 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D20 | Where a section list goes | The width of the page decides, at about 900 px, not the width of the window (§5). The pickers of the phone serve narrow pages too. |
 | D21 | The reading column | Slice 1 promises 820 px at 1440 px with the task list open and the side pane closed. Today's side pane takes at least 30% of the width, so the promise with a side column beside it belongs to slice 5 (§6). |
 | D22 | Parts of slice 1 | Seven parts, the phone before the desktop and the removal last (Plan). Each stays small enough to review. The bar is not drawn in a dev build first: the unit tests cover it before it is mounted. |
+| D23 | Manage hosts | The row stays and opens the guide: the hosts section of `docs/remote-access.md`, in a new tab. The owner chose it on 2026-12-25. |
+| D24 | New task in the bar | Neutral, on the desktop and the phone: gold in the bar means only that a task needs the user. The primary button elsewhere does not change. The owner chose it on 2026-12-25. |
 
 ## Case tables
 

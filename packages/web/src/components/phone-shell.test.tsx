@@ -21,7 +21,7 @@ vi.mock('@/lib/keyboard-inset', async (importOriginal) => ({
   useKeyboardOpen: () => keyboard.open,
 }))
 
-/** jsdom has no layout: the responsive classes and the sizes are checked in `e2e/phone-shell.e2e.ts`. */
+/** jsdom has no layout: the sizes are checked in `e2e/mobile-projects.e2e.ts` and `e2e/mobile-tab-bar.e2e.ts`. */
 const media = { desktop: false, listeners: new Set<(event: { matches: boolean }) => void>() }
 beforeEach(() => {
   keyboard.open = false
@@ -210,6 +210,8 @@ describe.each(SHEETS)('the $name sheet', ({ name, button, sheet }) => {
     { from: '/p/default/', to: '/p/boot-repo/', replace: true, stays: true },
     { from: '/p/boot-repo/', to: '/p/boot-repo/needs-you', replace: true, stays: true },
     { from: '/p/default/', to: '/p/boot-repo/needs-you', replace: true, stays: true },
+    { from: '/p/x/finished', to: '/p/x/finished?q=parser', replace: true, stays: true },
+    { from: '/p/x/finished', to: '/p/x/finished?q=parser', replace: false, stays: false },
     { from: '/p/default/', to: '/p/other-repo/', replace: false, stays: false },
     { from: '/p/default/', to: '/p/boot-repo/tasks', replace: true, stays: false },
   ])('stays open only for a rewrite of the same page (hearsay-tools/cezarion#1129): $from to $to, replace $replace', async ({ from, to, replace, stays }) => {
@@ -218,7 +220,7 @@ describe.each(SHEETS)('the $name sheet', ({ name, button, sheet }) => {
     await settle()
     act(() => { void navigate(to, { replace }) })
     await settle()
-    expect([path(), sheet() !== null]).toEqual([to, stays])
+    expect([path(), sheet() !== null]).toEqual([to.split('?')[0], stays])
   })
 
   // Rule: Touch and phone rules (styles/accessibility.css): chrome clears the safe-area insets.

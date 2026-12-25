@@ -6,11 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { GROUND_SHEET as SHEET, GROUND_TAB, groundRow } from './phone-sheets.testkit'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
 /**
- * Swipe down to close a bottom sheet on the phone (the tab bar's More sheet). Real CDP touch
+ * Swipe down to close a bottom sheet on the phone (the Ground sheet of the tab bar). Real CDP touch
  * (`touchDrag`), so the browser's own panning and `touch-action` apply as on a phone: a long
  * pull closes, a short slow pull snaps back, and a pull that starts on a row closes the sheet
  * and does not follow the row's link.
@@ -18,8 +19,6 @@ import { waitForSettledSample } from './visual-ready'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/phone-sheet-swipe')
 const PHONE = { width: 360, height: 640 }
-const MORE_TAB = '[data-slot="mobile-tab-bar"] [data-tab="more"]'
-const SHEET = '[data-slot="more-sheet"]'
 
 let root: string
 let base: string
@@ -62,9 +61,9 @@ const settledBox = (selector: string) => waitForSettledSample<Box>(browser, `(()
   return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height), cx: Math.round(r.left + r.width / 2) }
 })()`)
 
-async function openMore(): Promise<Box> {
+async function openGround(): Promise<Box> {
   browser.goto(`${base}/p/${project}/`)
-  const tab = settledBox(MORE_TAB)
+  const tab = settledBox(GROUND_TAB)
   await browser.touchTapAt(tab.cx, tab.top + tab.height / 2)
   return settledBox(SHEET)
 }
@@ -81,15 +80,15 @@ describe('swipe down to close a phone bottom sheet', () => {
     for (const theme of ['light', 'dark']) {
       browser.goto(`${base}/p/${project}/`)
       browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
-      await openMore()
+      await openGround()
       const grabber = settledBox(`${SHEET} [data-slot="sheet-grabber"]`)
       expect(grabber.height).toBe(5)
-      browser.screenshot(join(artifacts, `more-sheet-${theme}.png`))
+      browser.screenshot(join(artifacts, `ground-sheet-${theme}.png`))
     }
   })
 
   it('a slow pull past 30% closes the sheet, from the grabber', async () => {
-    const sheet = await openMore()
+    const sheet = await openGround()
     const path = browser.url()
     // Read while the finger is down: the sheet follows it.
     const offset = await pull(sheet.cx, sheet.top + 12, sheet.height * 0.45, `(() => {
@@ -103,7 +102,7 @@ describe('swipe down to close a phone bottom sheet', () => {
   })
 
   it('a short fast flick closes the sheet', async () => {
-    const sheet = await openMore()
+    const sheet = await openGround()
     const x = sheet.cx
     const y = sheet.top + 12
     // 20% of the height, under the 30% threshold, in three moves 16ms apart (input time): a fling.
@@ -113,16 +112,16 @@ describe('swipe down to close a phone bottom sheet', () => {
   })
 
   it('a short slow pull snaps back to where the sheet rests', async () => {
-    const sheet = await openMore()
+    const sheet = await openGround()
     await pull(sheet.cx, sheet.top + 12, sheet.height * 0.15)
     const after = settledBox(SHEET)
     expect(after.bottom).toBe(sheet.bottom)
   })
 
   it('a pull that starts on a row closes the sheet without following the row link', async () => {
-    const sheet = await openMore()
+    const sheet = await openGround()
     const path = browser.url()
-    const row = settledBox(`${SHEET} [data-slot="more-row"][data-more-row="/git"]`)
+    const row = settledBox(groundRow('/git'))
     await pull(row.cx, row.top + row.height / 2, sheet.height * 0.45)
     browser.waitForFunction(`document.querySelector('${SHEET}') === null`)
     expect(browser.url()).toBe(path)
