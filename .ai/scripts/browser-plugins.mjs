@@ -41,7 +41,7 @@ const groups = [
     completion-strip component-places create-project embedded-cockpit-places github-core
     github-layout github-paging github-pr-review github-states home-recovery index-workload
     ios-sweep issue-linked-tasks mobile-projects mobile-tab-bar multi-question-cards needs-you-page
-    no-boot-project page-headings page-shell phone-ask-card plugin-screens project-order
+    no-boot-project page-headings page-shell phone-ask-card plugin-marketplace plugin-screens project-order
     project-rail project-sidebar question-tab quick-list remote-host-gateway-documents
     remote-plugin-screens repo-git reports-host-plugin reports-workload run-header-ci-wait
     selection-states settings-agent-config settings-agent-defaults settings-appearance
