@@ -49,7 +49,7 @@ Two small changes have no id. The "Unsaved changes" dot in Settings is neutral, 
 The drawing left eight points open. The spec decides each one (its D13, §1, §6 and §9):
 
 1. **Station glyphs** are muted. The only colour in the bar is a count that asks for something.
-2. **"2 elsewhere"** counts decisions, as `scopedSignal` sums today.
+2. **"2 elsewhere"** counts tasks that need the user, as `scopedSignal` sums today. The Tower pill counts decisions. The notes above say "decisions" for both; the spec names the unit of each.
 3. **The task list of E3** has one stored choice for the browser. With no stored choice it opens from 1,404 px, whether the instruments are open or not: one rule, not two.
 4. **`J` `K`** are one rule: the next and the previous item of the list at hand.
 5. **The arrival note (E10)** stays about 6 s and offers no answer: an answer given from a note has no evidence beside it.

@@ -75,7 +75,7 @@ One row, 48 px, at 768 px and wider. From the left:
 | Part | Shows | Source |
 | --- | --- | --- |
 | Project switch | Initials mark and project name. Opens the panel of §4. | `SidebarProjectHeader` data |
-| Elsewhere chip | Part of the project switch. The diamond and the count of decisions in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')` |
+| Elsewhere chip | Part of the project switch. The diamond and the number of tasks that need the user in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')`: `needsYou` and the unread failed count |
 | Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
 | Host chip | The state and name of a host that is offline or degraded. Absent while every host is healthy. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 | Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
@@ -86,17 +86,18 @@ Station counts:
 
 | Station | Glyph | Count |
 | --- | --- | --- |
-| Tower | Diamond | An amber pill with the diamond, the number of decisions and the age of the oldest ("3 · 14m"). Absent at zero. |
+| Tower | Diamond | An amber pill with the diamond, the number of decisions (`navCounts`, as the Needs you item counts today) and the age of the oldest ("3 · 14m"). Absent at zero. |
 | In flight | Filled dot | A plain muted number of running and holding tasks, with no pill. It is a fact, not an alert. Absent at zero. |
 | Hangar | Check | While a failed result is unread: the number of unread failed results, red, with the cross. Else the number of unread finished results, green, with the check. Absent at zero. |
 | Intake | The forge mark | None. |
 
 - The glyph before a station name is the glyph task rows use for that state, drawn muted. The only colour in the bar is a count that asks for something.
+- The Tower pill counts decisions and the elsewhere chip counts tasks, because those are the numbers the code has: `navCounts` counts decision rows of one project, and `ProjectSignal.needsYou` counts tasks. One task with two decisions is 2 on its own Tower and 1 in the chip of another project. The words for assistive technology and the project switch rows name the unit, so the two numbers are never read as one.
 - The Hangar count and its glyph state one fact. A red cross beside the sum of failed and finished results would read as that many failures, so `withCount`'s sum is not used here.
 - The station order is fixed and is the order of work: decide, watch, review, take new work. A station is a link; the current station has an underline and `aria-current="page"`.
 - A station whose item is absent (no forge: Intake) is not drawn. The others keep their order.
 - The stations are these four core items and no others. A plugin item is never a station on the desktop, whatever its `mobile` value: it is in the Ground menu (§5). Its `mobile` value keeps its meaning on the phone (§7).
-- The bar names every count for assistive technology in words: "3 tasks need you, the oldest for 14 minutes", "1 failed result unread", "2 decisions in other projects".
+- The bar names every count for assistive technology in words: "3 decisions wait, the oldest for 14 minutes", "1 failed result unread", "2 tasks in other projects need you".
 - Each station's tooltip gives its plain name and its key (§9). The bar draws no key hints.
 - The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header.
 - In the workspace scope the project switch reads **All projects**, the elsewhere chip is absent, and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
@@ -106,9 +107,10 @@ Station counts:
 
 The left edge of the screen shows that tasks need the user. Tower is the leftmost station, so the line is on the side the user goes to.
 
-- **The line.** A 4 px amber line on the full height of the left edge while `needsYou > 0`, on every page except Tower. It is not a control and carries no text. The words, the count and the click target are the Tower station in the bar.
-- **The glow.** When the count of decisions rises, the left edge shows a wide amber gradient once, for about 2 s, then settles to the line. A count that is different after the first load, a project switch or a scope change is not a rise. With `prefers-reduced-motion` the line appears with no glow. Nothing pulses in a loop.
-- **The arrival note.** With the glow, a note hangs from the Tower station for about 6 s: the title of the task, the kind of decision and a link "Open in Tower". It never takes focus, and assistive technology reads it as a polite live region. It carries no answer control: an answer needs its evidence beside it. On Tower itself no note shows.
+- **The line.** A 4 px amber line on the full height of the left edge while the Tower count of §1 is above zero, on every page except Tower. It is not a control and carries no text. The words, the count and the click target are the Tower station in the bar.
+- **An arrival** is a rise of the Tower count while the user watches one scope. The first loaded count, and a count that differs after a project switch or a scope change, is not an arrival. An arrival on Tower itself shows nothing: the page already lists the decision.
+- **The arrival note.** On each arrival a note hangs from the Tower station for about 6 s: the title of the task, the kind of decision, the Tower count and a link "Open in Tower". An arrival while a note shows replaces its content and starts the 6 s again. The note never takes focus, and assistive technology reads it as a polite live region. It carries no answer control: an answer needs its evidence beside it. The note does not depend on the glow.
+- **The glow.** On an arrival the left edge shows a wide amber gradient for about 2 s, then settles to the line. An arrival while the glow plays does not start it again. With `prefers-reduced-motion` no glow plays; the line and the note still show. Nothing pulses in a loop.
 - A failed result has no edge signal. It shows on the Hangar station.
 - The line reads the current scope: the project's count on a project route, the workspace count on a workspace route.
 - The phone has no edge line (§7).
@@ -121,7 +123,7 @@ Rules:
 
 1. **An aviation word names a place or one of three things:** the squawk code, the scope and the lock. States, actions and every other thing have plain words: task, decision, running, holding, finished, failed, unread results, issues, pull requests, automations.
 2. **One word names one product concept.** A word that names nothing the product records is not used.
-3. **The plain word stays in view.** Each station page starts with the station name as an eyebrow and a plain heading under it that states the count ("TOWER", then "3 tasks need you"). Each station's tooltip gives the plain name. The command palette finds a place by both words ("Hangar" and "Finished").
+3. **The plain word stays in view.** Each station page starts with the station name as an eyebrow and a plain heading under it that states the count ("HANGAR", then "4 unread results"). Each station's tooltip gives the plain name. The command palette finds a place by both words ("Hangar" and "Finished").
 4. **Machine names do not change:** routes, API fields, CLI words, webhook states and `ProjectSignal` fields.
 5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. Issue and pull request numbers stay in front of their titles.
 6. **A new word needs a row** in the table below, added by the spec that introduces it, and a reason why the plain word does not serve.
@@ -144,7 +146,7 @@ Words for later slices: **Scope** (the radar) and **Lock** (the task selected on
 A panel under the project switch, 600 px wide, opened by a click or `P`. It takes over what the rail does.
 
 - A search field filters projects and hosts. It has focus when the panel opens.
-- The first group is **Need you**: the other projects with a decision or an unread failed result, the oldest decision first. A row in this group names its host in its second line.
+- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result; the project whose task has waited longest is first. A row in this group names its host in its second line.
 - The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
 - **All projects** is the last row. It is the workspace scope and shows the summed counts.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
@@ -240,7 +242,7 @@ No key is active while the user types in a field, except Escape and the ⌘ keys
 | D10 | The mockups and the code | Where a mockup shows a control the code does not have, the code wins: the first mockup set's `NOTES.md` lists these under "Where the brief and the code differ". A slice that wants such a control specifies it. |
 | D11 | Ease of use first | The owner adopted the twelve refinements of the second mockup set on 2026-12-25, with two corrections: the Hangar count states one fact (§1), and the task list opens by default only where the reading column keeps 820 px (§6). The test for every screen: a person who has never seen the cockpit can say within five seconds what needs them and where to click. |
 | D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
-| D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts decisions, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
+| D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts tasks that need the user, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
 
 ## Case tables
 
@@ -272,15 +274,16 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | --- | --- | --- |
 | A project route, no decision waits, nothing unread | Four stations; Tower and Hangar have no count; In flight has its number, or none at zero | No line |
 | Decisions wait; the user is on In flight, Hangar, Intake, a thread or a Ground page | Tower has the amber pill with the count and the age | The line shows |
-| Decisions wait; the user is on Tower | The same pill; Tower is underlined | No line, no glow, no note |
-| The count of decisions rises while the user is not on Tower | The pill shows the new count | The glow plays once; the note shows for about 6 s with the newest decision; then the line |
-| The count rises by two or more in one update | The pill shows the new count | One glow; one note, for the newest decision; "3 tasks need you now" in the note gives the total |
-| The count rises again while a note shows | The pill shows the new count | The note changes to the newest decision and its 6 s start again; the glow does not start again while it plays |
+| Decisions wait; the user is on Tower | The same pill; Tower is underlined | No line; an arrival shows no glow and no note |
+| An arrival while the user is not on Tower | The pill shows the new count | The glow plays once; the note shows for about 6 s with the newest decision; then the line |
+| The count rises by two or more in one update | The pill shows the new count | One glow; one note, for the newest decision; the Tower count in the note gives the total |
+| An arrival while a note shows | The pill shows the new count | The note changes to the newest decision and its 6 s start again; the glow starts again only if it has ended |
 | The count falls, to zero or not | The pill shows the new count, or goes at zero | No glow, no note; at zero the line goes |
 | The first load of the page with decisions waiting | The pill shows | The line shows with no glow and no note: nothing arrived while the user watched |
 | The user changes the project or the scope | The counts of the new scope | The line follows the new scope; a different count after the change is not an arrival |
-| `prefers-reduced-motion` | Unchanged | The line appears with no glow; the note still shows |
-| The user types in a field when a decision arrives | Unchanged | The glow and the note show; focus stays in the field |
+| An arrival with `prefers-reduced-motion` | The pill shows the new count | No glow; the line shows; the note shows |
+| An arrival while the user types in a field | Unchanged | The glow and the note show; focus stays in the field |
+| One task of another project has two decisions | The elsewhere chip shows 1; that project's own Tower pill shows 2 | Unchanged |
 | A failed result is unread | Hangar shows the failed count, red, with the cross | No edge signal |
 | No forge | Three stations, no gap; `4` does nothing | Unchanged |
 | A plugin item with `mobile: 'tab'` | Not a station; it is in the Ground menu | Unchanged |
