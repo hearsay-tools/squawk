@@ -41,6 +41,7 @@ if(row.family === 'progress') {
  const {mode, transport} = row;
  // No prose is read (hearsay-tools/cezarion#1234, hearsay-tools/cezarion#2397): the turn the
  // progress message starts parks on the monitoring timer the live worker opens.
+// Registered as M26, M27.
 it(`${mode} ${mode === 'fresh' ? 'M26' : 'M27'} worker progress through an input ACK keeps monitoring with live workers (${transport === 'pipe-write' ? 'pipe-write ACK exemption: acceptance precedes provider response' : transport === 'protocol' ? 'delayed ACK' : 'ordinary ACK'})`, async () => {
         const exercise = async (release: () => void, responseHeld?: () => boolean) => {
           process.env.HSQ_DRY_RUN = '0';

@@ -24,6 +24,7 @@ export function deadlineCells(runners: string[], it: typeof registerTest = regis
   for (const runner of runners) {
     for (const [kind, row] of [['process', 'U29p'], ['peer', 'U29q']] as const) {
       for (const budget of [7, 40]) {
+        // Registered as U29p, U29q.
         it(`${runner} ${row} three empty ${kind} deadlines preserve budget ${budget}, including without a live session at the cap`, async () => {
           const external = processes();
           const clock = observationClock(() => /\bWaitEngine.armDeadline\b/.test(new Error().stack ?? ''));
