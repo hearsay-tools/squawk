@@ -28,8 +28,7 @@ function cacheKey({ forge, remote, login }: ProjectForge, number: number): strin
   return `${githubCallLogin(login ?? HOST_LOGIN).key ?? ''}\0${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
 }
 
-function cached(projectForge: ProjectForge, number: number, now: number): ForgePullRequest['state'] | undefined {
-  const key = cacheKey(projectForge, number);
+function cached(key: string, now: number): ForgePullRequest['state'] | undefined {
   const hit = cache.get(key);
   if (!hit) return undefined;
   if (now - hit.at < TTL[hit.state]) return hit.state;
@@ -37,20 +36,22 @@ function cached(projectForge: ProjectForge, number: number, now: number): ForgeP
   return undefined;
 }
 
-function remember(projectForge: ProjectForge, number: number, state: ForgePullRequest['state']): void {
-  const key = cacheKey(projectForge, number);
+function remember(key: string, state: ForgePullRequest['state']): void {
   cache.delete(key);
   cache.set(key, { at: Date.now(), state });
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
 }
 
 async function readState(projectForge: ProjectForge, number: number): Promise<ForgePullRequest['state'] | undefined> {
-  const hit = cached(projectForge, number, Date.now());
+  const key = cacheKey(projectForge, number);
+  const hit = cached(key, Date.now());
   if (hit) return hit;
   const { forge, remote, login } = projectForge;
   try {
     const pr = await reads(() => forge.readPullRequest({ ...remote, number }, undefined, login));
-    remember(projectForge, number, pr.state);
+    // After a change of the login, nobody can tell which login the forge read with.
+    if (cacheKey(projectForge, number) !== key) return readState(projectForge, number);
+    remember(key, pr.state);
     return pr.state;
   } catch {
     return undefined;
@@ -79,7 +80,7 @@ export function cachedPullRequestStatuses(projectForge: ProjectForge, numbers: I
   const now = Date.now();
   const prs: Record<number, ReferenceStatus> = {};
   for (const number of new Set(numbers)) {
-    const state = cached(projectForge, number, now);
+    const state = cached(cacheKey(projectForge, number), now);
     if (state) prs[number] = STATUS[state];
   }
   return { prs, issues: {} };

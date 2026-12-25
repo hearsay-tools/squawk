@@ -222,6 +222,8 @@ export interface GithubCallLogin {
   readonly gate: GithubRequestGate;
   /** The checked environment; undefined for the host login. Rejects when the login cannot be used. */
   environment(): Promise<ForgeLoginEnvironment | undefined>;
+  /** Throws when the setting or the token is no longer the one of this operation. */
+  assertCurrent(): void;
 }
 
 /** Runs nothing: the login that has it rejects before a request. */
@@ -232,24 +234,35 @@ export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
   let key: string | undefined;
   try { key = login.key(); } catch (error) {
     const reason = createHash('sha256').update(String(error)).digest('hex').slice(0, 16);
-    return { key: `unusable:${reason}`, usable: false, gate: unusableGate, environment: () => Promise.reject(unusable(error)) };
+    return { key: `unusable:${reason}`, usable: false, gate: unusableGate, environment: () => Promise.reject(unusable(error)), assertCurrent() { throw unusable(error); } };
   }
-  if (key === undefined) return { key, usable: true, gate: githubRequestGate, environment: async () => undefined };
+  if (key === undefined) return { key, usable: true, gate: githubRequestGate, environment: async () => undefined, assertCurrent() {} };
+  const changed = () => new GithubLoginChangedError('The Cockpit login of this project changed during the request. Try again.');
+  const assertCurrent = (): void => {
+    let current: string | undefined;
+    try { current = login.key(); } catch (error) { throw unusable(error); }
+    if (current !== key) throw changed();
+  };
   return {
     key,
     usable: true,
     gate: githubRequestGateFor(key),
     async environment() {
-      try {
-        const environment = await login.environment();
-        if (environment !== undefined && login.key() === key) return environment;
-      } catch (error) { throw unusable(error); }
-      throw new GithubLoginChangedError('The Cockpit login of this project changed during the request. Try again.');
+      let environment: ForgeLoginEnvironment | undefined;
+      try { environment = await login.environment(); } catch (error) { throw unusable(error); }
+      assertCurrent();
+      if (environment === undefined) throw changed();
+      return environment;
     },
+    assertCurrent,
   };
 }
 
-/** Run `request` under the gate of the login. The check of the login takes a permit of its own, so it comes before the permit of the request. */
+/**
+ * Run `request` under the gate of the login. The check of the login takes a permit of its own, so it
+ * comes before the permit of the request. `gh` reads the token from the folder when it starts, and the
+ * wait for the permit or for the end of a pause can be long, so the start compares the token again.
+ */
 export async function runGithubRequest<T>(
   login: GithubCallLogin,
   request: (checked: GithubCallLogin) => Promise<T>,
@@ -257,7 +270,13 @@ export async function runGithubRequest<T>(
 ): Promise<T> {
   if (login.key === undefined) return login.gate.run(() => request(login), options);
   const environment = await login.environment();
-  return login.gate.run(() => request({ ...login, environment: async () => environment }), options);
+  return login.gate.run(() => request({
+    ...login,
+    async environment() {
+      login.assertCurrent();
+      return environment;
+    },
+  }), options);
 }
 
 /** `overrides` over `base`; an undefined value removes the variable. */

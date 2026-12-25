@@ -47,7 +47,7 @@ function changingLogin(...keys: string[]): ForgeProjectLogin {
 }
 
 it('keeps the observation under the login that got the reply, when the login changes later', async () => {
-  await client({}, changingLogin('first:1', 'first:1', 'second:1')).mergeState(pr, new AbortController().signal);
+  await client({}, changingLogin('first:1', 'first:1', 'first:1', 'second:1')).mergeState(pr, new AbortController().signal);
   expect(mergedPullRequestObservations.get('first:1', identity)).toEqual({ ...identity, mergedAt: body.mergedAt });
   expect(mergedPullRequestObservations.get('second:1', identity)).toBeUndefined();
 });

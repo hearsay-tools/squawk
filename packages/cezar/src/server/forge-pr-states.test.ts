@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { ForgeProjectLogin } from '../core/forge-registry.ts';
 import { cachedPullRequestStatuses, forgetPullRequestStatuses, pullRequestRefStatuses } from './forge-pr-states.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge } from './forge-fixture.testkit.ts';
@@ -14,6 +14,18 @@ it('holds a state for the login that read it', async () => {
   await pullRequestRefStatuses(opened(login('first:1')), [7]);
   expect(cachedPullRequestStatuses(opened(login('first:1')), [7]).prs).toEqual({ 7: 'open' });
   expect(cachedPullRequestStatuses(opened(login('second:1')), [7]).prs).toEqual({});
+});
+
+it('reads again and holds no state of the first login when the login changes during the read', async () => {
+  let key = 'before:1';
+  const project = opened({ key: () => key, environment: async () => ({ env: {}, gitConfig: [] }) });
+  const read = vi.spyOn(project.forge, 'readPullRequest').mockImplementationOnce(async () => {
+    key = 'after:1';
+    return { number: 7, state: 'merged', headSha: 'a'.repeat(40), headRef: 'cez/a', baseRef: 'main' } as const;
+  });
+  expect(await pullRequestRefStatuses(project, [7])).toMatchObject({ prs: { 7: 'open' } });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(cachedPullRequestStatuses(opened(login('before:1')), [7]).prs).toEqual({});
 });
 
 it('answers and forgets with a login that cannot be read, so finished work does not fail on it', () => {

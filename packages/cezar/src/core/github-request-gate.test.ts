@@ -7,7 +7,7 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  githubRequestGate, githubRequestGateFor, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
+  ghCommand, githubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
 import { hostProject } from '../features/github/github-project.testkit.ts';
 
@@ -137,6 +137,20 @@ describe('GithubRequestGate', () => {
     releases.shift()!();
     await expect(waiting).resolves.toBe('answered');
     for (const release of releases) release();
+  });
+
+  it('starts no gh when the token changed while the request waited for its turn', async () => {
+    let key = 'queued:token-1';
+    const login = githubCallLogin({ key: () => key, environment: async () => ({ env: { GH_CONFIG_DIR: '/login' }, gitConfig: [] }) });
+    const releases = await Promise.all(Array.from({ length: GITHUB_REQUEST_LIMIT }, (_, index) => githubRequestGateFor(`ahead-${index}:t`).admit()));
+    const start = () => runGithubRequest(login, checked => ghCommand(checked, {}));
+    const queued = start().catch((error: unknown) => error);
+    await settle();
+    key = 'queued:token-2';
+    for (const release of releases) release();
+    expect(await queued).toBeInstanceOf(GithubLoginChangedError);
+    key = 'queued:token-1';
+    await expect(start()).resolves.toEqual({ file: 'gh', env: { GH_CONFIG_DIR: '/login' } });
   });
 
   it('doubles the pause for each further rate limit up to the maximum, and resets it after a reply', () => {
