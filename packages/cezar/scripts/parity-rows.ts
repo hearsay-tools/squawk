@@ -140,19 +140,19 @@ const PARITY_SOURCE = /(?:parity|harness|rows|cells|diagnostics)[\w.-]*\.(?:test
 
 const at = (file: string, index: number): SourceLocation => ({ file: `${SRC_PATH}${file}`, line: index + 1 });
 
-/** The families a row of a harness list joins by name: `parityRunners('<family>', … '<row>' …)`
- *  calls, and the two families whose rows their own tables compute. */
+/** Each row id a `parityRunners('<family>', … '<row>' …)` call of one file names, with that family. */
+function familyCalls(lines: readonly string[]): [string, ParityFamilyName][] {
+  return lines.flatMap(line => [...line.matchAll(/parityRunners\('([\w:-]+)',([^)]*)\)/g)]
+    .filter(call => call[1]! in PARITY_FAMILIES)
+    .flatMap(call => [...call[2]!.matchAll(/'([A-Z]{1,2}\d+[a-z]*)'/g)].map((row): [string, ParityFamilyName] => [row[1]!, call[1] as ParityFamilyName])));
+}
+
+/** The families a row of a harness list joins by name: `parityRunners` calls, and the two
+ *  families whose rows their own tables compute. */
 function namedFamilies(sources: readonly Source[]): Map<string, Set<ParityFamilyName>> {
   const families = new Map<string, Set<ParityFamilyName>>();
   const add = (id: string, family: ParityFamilyName) => families.set(id, (families.get(id) ?? new Set()).add(family));
-  for (const { lines } of sources) {
-    for (const line of lines) {
-      for (const call of line.matchAll(/parityRunners\('([\w:-]+)',([^)]*)\)/g)) {
-        if (!(call[1]! in PARITY_FAMILIES)) continue;
-        for (const row of call[2]!.matchAll(/'([A-Z]{1,2}\d+[a-z]*)'/g)) add(row[1]!, call[1] as ParityFamilyName);
-      }
-    }
-  }
+  for (const { lines } of sources) for (const [id, family] of familyCalls(lines)) add(id, family);
   for (const row of Object.values(CI_FAILURE_GROUPS).flat()) add(ciFailureRowId(row), 'ci-wait-failure');
   for (const title of collectResumeDiagnosticsTitles()) add(parityRowId(title)!, 'resume-diagnostics');
   return families;
@@ -223,6 +223,14 @@ function preferParity(locations: readonly SourceLocation[]): readonly SourceLoca
   return parity.length > 0 ? parity : locations;
 }
 
+/** Two rows under one id: the files that name one of this row's families for the id hold its
+ *  cells; with none, the files that name no other family do. */
+function cellsOfFamilies(cells: readonly SourceLocation[], id: string, families: ReadonlySet<ParityFamilyName>, sources: readonly Source[]): readonly SourceLocation[] {
+  const calls = new Map(sources.map(({ file, lines }) => [`${SRC_PATH}${file}`, familyCalls(lines).filter(([row]) => row === id)]));
+  const named = cells.filter(cell => calls.get(cell.file)!.some(([, family]) => families.has(family)));
+  return named.length > 0 ? named : cells.filter(cell => calls.get(cell.file)!.length === 0);
+}
+
 /** `harnessGroups` is the row ids each harness group registers (`harness-parity-inventory.testkit.ts`). */
 export function parityRowIndex(harnessGroups: ReadonlyMap<string, ReadonlySet<string>>): IndexedRow[] {
   const sources = testSources();
@@ -270,8 +278,10 @@ export function parityRowIndex(harnessGroups: ReadonlyMap<string, ReadonlySet<st
     const declared = kit.lines.flatMap((line, index) => line.includes(`id: '${row.id}'`) ? [at(row.kit, index)] : []);
     // A file that imports the row's kit numbers its cells by that kit; another can reuse the id.
     const own = (written.get(row.id) ?? []).filter(cell => ofKit.get(row.kit)!.has(cell.file));
-    const cells = [[...marked.get(row.id) ?? [], ...own], lists.flatMap(list => uses.get(list)!), written.get(row.id) ?? []]
+    const found = [[...marked.get(row.id) ?? [], ...own], lists.flatMap(list => uses.get(list)!), written.get(row.id) ?? []]
       .map(preferParity).find(locations => locations.length > 0) ?? [];
+    const shared = [...rows.values()].filter(other => other.id === row.id).length > 1;
+    const cells = [...shared ? cellsOfFamilies(found, row.id, families, sources) : found];
     // No family: the row's cells are in their own test file, on every built-in runner. A
     // `CONTROL_CRITERIA` entry is a bare id, so it has no cell until a file spells it.
     const registered = new Set(families.size > 0 ? [...families].flatMap(family => parityRunners(family, row.id))

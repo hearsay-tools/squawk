@@ -107,6 +107,12 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
     expect(rowOf('R92', 'core/harness-parity-core.testkit.ts').runners).toEqual(BUILT_IN_RUNNER_IDS);
   });
 
+  it('gives each of two rows under one id its own cells', () => {
+    const files = (kit: string) => rowOf('R92', kit).cells.map(cell => cell.file.slice(cell.file.lastIndexOf('/') + 1));
+    expect(files('core/harness-parity-rows.testkit.ts')).toEqual(['ci-wait-retry-parity.test.ts']);
+    expect(files('core/harness-parity-core.testkit.ts')).toEqual(['skill-provision-rows.testkit.ts']);
+  });
+
   it('leaves exempt runners out, joins the families of one row and adds the fixture seam rows', () => {
     expect(rowOf('U30').runners).toEqual(runnersWhere(facts => facts.nativeSubagents === 'reported'));
     expect(rowOf('R44').runners).toEqual(['opencode']);
