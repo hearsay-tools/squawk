@@ -1,5 +1,5 @@
 import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
-import { NOTE_MAX, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
+import { NOTE_MAX, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS, WAIT_MESSAGE_MAX } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
 import { REPORT_ISSUES_MAX, TASK_REPORT_LIMITS, type SquawkReportAnswer } from '@open-mercato/cezar-contract/task-report';
@@ -322,14 +322,22 @@ function registeredWaitIssue(issue: z.core.$ZodIssue, input: WaitInputDescriptor
   return path ? `\`${path}\`: ${message}` : message;
 }
 
-/** Refuse a registered kind's request with every failing field, from the kind's own schema and help. */
+/** Room for the last separator and the count of the failures left out. */
+const LEFT_OUT_MAX = 64;
+
+/** Refuse a registered kind's request with its failing fields, from the kind's own schema and help.
+ *  The text stays inside the answer's limit: a longer answer would read as an unknown outcome. */
 export function registeredWaitInvalidInput(input: WaitInputDescriptor | undefined, error: z.ZodError): string {
   const first = new Map<string, z.core.$ZodIssue>();
   for (const issue of error.issues) {
     const key = issue.path.length ? issue.path.join('.') : issue.message;
     if (!first.has(key)) first.set(key, issue);
   }
-  return `${[...first.values()].slice(0, REPORT_ISSUES_MAX).map(issue => registeredWaitIssue(issue, input).replace(/\.$/, '')).join('; ')}.`;
+  const failures = [...first.values()].map(issue => registeredWaitIssue(issue, input).replace(/\.$/, '').slice(0, WAIT_MESSAGE_MAX - LEFT_OUT_MAX));
+  let named = 1;
+  let text = failures[0] ?? 'Invalid arguments';
+  while (named < failures.length && text.length + failures[named]!.length < WAIT_MESSAGE_MAX - LEFT_OUT_MAX) text += `; ${failures[named++]}`;
+  return named < failures.length ? `${text}; and ${failures.length - named} more.` : `${text}.`;
 }
 
 /** A `squawk_wait` request that names its failing field or broken rule, never the value sent. */
