@@ -88,6 +88,9 @@ const deliveries = (prompts: string[], text: string) => prompts.filter(prompt =>
 /** The kinds that a delivered message or an accepted Continue answers. A question on its card is answered there. */
 const IN_TRANSCRIPT = QUESTION_KINDS.filter(kind => !onCardOnly(kind));
 
+/** A card exit is the card, then its event. */
+const CARD_EXIT_WRITES = 2;
+
 const ANSWERED: QuestionRecords = { ask: 'closed', card: undefined, wait: WAIT_PHASE.delivered, notice: 'gone', answers: [] };
 const CLOSED: QuestionRecords = { ...ANSWERED, wait: WAIT_PHASE.cancelled };
 /** A saved ask with a card also has that card to settle. */
@@ -101,6 +104,24 @@ describe('a crash inside `answered`', { timeout: 60_000 }, () => {
     { name: `the supervisor's queued answer reaches a ${kind} question`, kind, settle: (store, f, q) =>
       f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }, () => { deliver(store, q, [q.answerId]); }) },
   ]))('$name', scenario => expectAfterEveryWrite(scenario, answeredRecords(scenario.kind)));
+
+  /** No queued answer names the question to recovery. Until the close record is saved, a settled card
+   *  is all that says it was answered: recovery then converts the ask, which cancels its wait. */
+  it.each(IN_TRANSCRIPT.map(kind => ({ kind })))('a message answers a $kind question that has no queued answer', async ({ kind }) => {
+    const scenario: Scenario = {
+      name: '', kind,
+      before: (store, q) => { store.commitAgentInputs(q.runId, []); },
+      settle: (store, f, q) => f.settlement.answered(q.runId, q.askSeq, { answer: 'Use zod' }, () => { deliver(store, q, []); }),
+    };
+    const { landed } = await recovered(scenario, Number.POSITIVE_INFINITY);
+    for (let write = 1; write <= landed; write += 1) {
+      const { store, q } = await recovered(scenario, write);
+      const converted = store.eventLog.readEvents(q.runId).some(event => event.type === 'human-ask-closed' && event.askSeq === q.askSeq && event.reason === 'converted');
+      expect(converted).toBe(kind === 'saved-with-card' && write <= CARD_EXIT_WRITES);
+      expect({ afterWrite: write, ...questionRecords(store, q) })
+        .toEqual({ afterWrite: write, ...answeredRecords(kind), wait: converted ? WAIT_PHASE.cancelled : WAIT_PHASE.delivered });
+    }
+  });
 
   /** A session that opens delivers the messages saved for it, and the first one answers the question
    *  still open. Its run is running: every session opens after the `start` move. A message that is
