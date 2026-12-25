@@ -6,19 +6,14 @@ import { BoundedProjectPoller } from './bounded-project-poller.ts';
 import type { ForgePrMergeState } from '../core/forge-registry.ts';
 import type { ProjectForge } from './project-forge.ts';
 import {
-  cannotMergeReason,
   isMergeInFlight,
-  mergeBlocker,
+  mergeExpectedPullRequest,
   mergeInFlightMessage,
-  prOwnedByTask,
-  promoteDraftPullRequest,
   resolveMergeDriverFromForge,
-  selectMergeStrategy,
-  type MergeDriver,
-  type MergeStrategy,
+  type MergeRefusal,
+  type PullRequestMergeOutcome,
+  type ResolvedMergeDriver,
 } from './pr-merge-helpers.ts';
-
-export { cannotMergeReason };
 
 export interface CompletionActionDeps {
   projects(): Promise<readonly ArchiveProject[]>;
@@ -132,7 +127,7 @@ export class CompletionActionCoordinator extends BoundedProjectPoller<ArchivePro
 
   private async resolveMergeDriver(
     project: ArchiveProject, current: () => boolean,
-  ): Promise<{ ok: true; driver: MergeDriver; forgeId: string; repository: string } | { ok: false; result?: string }> {
+  ): Promise<({ ok: true } & ResolvedMergeDriver) | { ok: false; result?: string }> {
     const resolved = await this.deps.forge(project);
     if (!current()) return { ok: false };
     const driver = resolveMergeDriverFromForge(
@@ -145,43 +140,28 @@ export class CompletionActionCoordinator extends BoundedProjectPoller<ArchivePro
 
   private async mergeCreatedPullRequest(
     project: ArchiveProject, branch: string, identity: ArchivePullRequestIdentity,
-    resolved: { driver: MergeDriver; forgeId: string; repository: string }, head: string,
-    enqueueKey: string, current: () => boolean,
+    resolved: ResolvedMergeDriver, head: string, enqueueKey: string, current: () => boolean,
   ): Promise<string | undefined | true> {
-    const { driver, forgeId, repository } = resolved;
-    let result = await driver.prMergeState(identity.number, { refresh: true });
+    const outcome = await mergeExpectedPullRequest(resolved, { pr: identity, expectedHeadRef: branch, expectedHeadSha: head }, {
+      requirePassingChecks: true,
+      promoteDraft: true,
+      canProceed: current,
+      callerCheck: async (point, state) => {
+        if (point === 'live-state') return this.submittedHeadBlocker(state, enqueueKey, head);
+        // Re-read the local branch before the mutation; the forge re-reads remote state and intent.
+        return await this.deps.head(project, branch) === head ? undefined : 'The task branch changed. Wait for CI on the new head.';
+      },
+    });
+    // Blocks with the same text as every other read that throws.
+    if (outcome.kind === 'refused' && outcome.code === 'rate_limited') throw new Error(outcome.reason);
     if (!current()) return;
-    if (!result.available) return result.reason;
-    let state = result.mergeState;
-    const ownership = () => prOwnedByTask(state, branch, head, identity, repository);
-    if (!ownership()) return 'The PR branch or head differs from this task. Review and push the task branch before retrying.';
-    if (state.state === 'merged') { this.enqueuedHeads.delete(enqueueKey); return true; } // Reconcile a successful mutation whose response was lost.
-    if (state.state !== 'open') { this.enqueuedHeads.delete(enqueueKey); return 'The task PR is closed without a merge. Reopen it or turn off Auto-merge PR.'; }
-    if (isMergeInFlight(state)) { this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(state); } // Reconcile queued/auto-merge without repeating mutation or archiving early.
-    const queueGuard = this.mergeQueuePreSubmitBlocker(state, enqueueKey, head);
-    if (queueGuard) return queueGuard;
-    if (state.isDraft) {
-      const ready = await promoteDraftPullRequest(driver, forgeId, identity.number, {
-        expectedHeadSha: head,
-        expectedHeadRef: branch,
-        canProceed: current,
-      });
-      if (!ready || typeof ready === 'string') return ready;
-      result = ready;
-      state = result.mergeState;
-      if (!ownership()) return 'The PR changed while it was marked ready. Review its branch and head.';
-      if (isMergeInFlight(state)) { this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(state); }
-      const postReadyGuard = this.mergeQueuePreSubmitBlocker(state, enqueueKey, head);
-      if (postReadyGuard) return postReadyGuard;
-    }
-    const selection = selectMergeStrategy(driver, state, { requirePassingChecks: true });
-    if (!selection.ok) return selection.reason;
-    const blocker = mergeBlocker(state, { requirePassingChecks: true, strategy: selection.strategy });
-    if (blocker) return blocker;
-    return this.commitPullRequestMerge(project, driver, identity.number, branch, head, state, selection.strategy, enqueueKey, current);
+    return this.completionResult(outcome, enqueueKey, head);
   }
 
-  private mergeQueuePreSubmitBlocker(state: ForgePrMergeState, enqueueKey: string, head: string): string | undefined {
+  /** Never submit a head again that left the queue, or that this coordinator already submitted. */
+  private submittedHeadBlocker(state: ForgePrMergeState, enqueueKey: string, head: string): string | undefined {
+    // Somebody can queue the PR while it is marked ready.
+    if (isMergeInFlight(state)) { this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(state); }
     if (!state.requiresMergeQueue) return undefined;
     if (state.queueStateUnknown) return 'Could not confirm merge-queue state; retrying before automatic submission.';
     if (state.mergeQueueEvicted || this.enqueuedHeads.get(enqueueKey) === head) {
@@ -190,38 +170,29 @@ export class CompletionActionCoordinator extends BoundedProjectPoller<ArchivePro
     return undefined;
   }
 
-  private async commitPullRequestMerge(
-    project: ArchiveProject, driver: MergeDriver, number: number, branch: string, head: string,
-    state: ForgePrMergeState, strategy: MergeStrategy, enqueueKey: string, current: () => boolean,
-  ): Promise<string | undefined | true> {
-    // Re-read local branch before the mutation; the forge re-reads remote state and intent.
-    if (await this.deps.head(project, branch) !== head || !current()) return current() ? 'The task branch changed. Wait for CI on the new head.' : undefined;
-    if (strategy === 'enqueue') {
-      const queued = await driver.enqueuePR!(number, {
-        expectedHeadSha: head, expectedHeadRef: branch, requirePassingChecks: true, canProceed: current,
-      });
-      if (!current()) return;
-      if (!queued.queued) return queued.error;
-      this.enqueuedHeads.set(enqueueKey, head);
-      return 'PR is in the merge queue; waiting for merge to complete.';
+  /** true means merged; a text blocks the completion; undefined means intent changed. */
+  private completionResult(outcome: PullRequestMergeOutcome, enqueueKey: string, head: string): string | undefined | true {
+    switch (outcome.kind) {
+      case 'merged': return true;
+      case 'already-merged': this.enqueuedHeads.delete(enqueueKey); return true; // Reconcile a successful mutation whose response was lost.
+      case 'already-in-flight': this.enqueuedHeads.set(enqueueKey, head); return mergeInFlightMessage(outcome.state); // Never repeat the mutation or archive early.
+      case 'queued': this.enqueuedHeads.set(enqueueKey, head); return 'PR is in the merge queue; waiting for merge to complete.';
+      case 'armed': this.enqueuedHeads.set(enqueueKey, head); return 'Auto-merge is enabled on the PR; waiting for merge to complete.';
+      case 'failed': return outcome.error;
+      case 'cancelled': return undefined;
+      case 'refused':
+        if (outcome.code === 'closed') this.enqueuedHeads.delete(enqueueKey);
+        return 'reason' in outcome ? outcome.reason : REFUSAL_TEXT[outcome.code];
     }
-    if (strategy === 'auto-merge') {
-      const armed = await driver.enableAutoMerge!(number, {
-        ...(state.defaultMethod ? { method: state.defaultMethod } : {}),
-        expectedHeadSha: head, expectedHeadRef: branch, requirePassingChecks: true, canProceed: current,
-      });
-      if (!current()) return;
-      if (!armed.enabled) return armed.error;
-      this.enqueuedHeads.set(enqueueKey, head);
-      return 'Auto-merge is enabled on the PR; waiting for merge to complete.';
-    }
-    const merged = await driver.mergePR!(number, { method: state.defaultMethod!, expectedHeadSha: head,
-      expectedHeadRef: branch, requirePassingChecks: true, canProceed: current });
-    if (!current()) return;
-    if (!merged.merged) return merged.error;
-    return true;
   }
 }
+
+const REFUSAL_TEXT: Record<Exclude<MergeRefusal, { reason: string }>['code'], string> = {
+  target_mismatch: 'The PR branch or head differs from this task. Review and push the task branch before retrying.',
+  target_changed: 'The PR changed while it was marked ready. Review its branch and head.',
+  closed: 'The task PR is closed without a merge. Reopen it or turn off Auto-merge PR.',
+  draft: 'The PR is still a draft. Mark it ready or merge manually.',
+};
 
 function createdPullRequests(run: RunRecord): NonNullable<RunRecord['pullRequests']> {
   const created = run.pullRequests?.filter(pr => pr.source === 'created') ?? [];
