@@ -131,6 +131,17 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
     expect(lineAt(rowOf('R63').cells[0]!)).toContain('Registered as R61–R66');
   });
 
+  it('locates a cell for every row that one registers, computed titles included', () => {
+    // A new way to register a computed title fails here, until the script reads it.
+    expect(index.filter(row => row.cells.length === 0).map(row => row.id)).toEqual(['R27']);
+    const lines = (id: string) => rowOf(id).cells.map(lineAt).join('\n');
+    expect(lines('R98')).toContain("mode === 'continued' ? 'R98'");
+    expect(lines('I4')).toContain('= ANSWER_DELIVERY_CRITERIA;');
+    expect(lines('T1')).toContain('of WORKFLOW_TIMEOUT_CRITERIA)');
+    expect(lines('S36')).toContain("'S36 acknowledges");
+    expect(lines('U29p')).toContain("['process', 'U29p']");
+  });
+
   it('prints runners and locations in text and in --json', () => {
     const [cell] = rowOf('U3w').cells;
     expect(runParityRows(['--row', 'U3w'], groups).out).toEqual(expect.arrayContaining([

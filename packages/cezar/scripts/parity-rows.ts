@@ -101,8 +101,9 @@ export interface IndexedRow {
   readonly runners: readonly string[];
   /** The kit lines that declare the row. */
   readonly declared: readonly SourceLocation[];
-  /** The other lines that hold its cells: a title, a cell body by row id, or a registered range.
-   *  Empty for a row whose kit entry is all of its cell. Two kits' rows with one id show the same lines. */
+  /** The lines that register its cells: the ones that write its title or body by row id, else the
+   *  ones that turn its criteria list into cells, else the ones that spell its id. Empty when no file
+   *  registers it. Two kits' rows with one id can show the same lines. */
   readonly cells: readonly SourceLocation[];
   /** Exemption lists name a row by id only, so two kits' rows with one id show the same ones. */
   readonly exemptions: readonly IndexedExemption[];
@@ -175,25 +176,53 @@ const REGISTERED = /Registered as ([A-Z]+)(\d+)(?:[–/][A-Z]+(\d+))?/g;
 const CELL_TYPE = /=> \(\) => Promise<void>;$/;
 const COMMENT = /^\s*(?:\/\/|\/?\*)/;
 
-/** Every line that holds a row's cell, by row id, from one pass over the sources. */
-function cellLocations(sources: readonly Source[]): Map<string, SourceLocation[]> {
-  const cells = new Map<string, SourceLocation[]>();
+/** A string that is a row id, as a computed title takes it: `mode === 'fresh' ? 'R97' : 'R98'`. */
+const SPELLED = new RegExp(`'(${ROW})'`, 'g');
+/** Guards name rows and mocks declare exemptions from them: neither registers a cell. */
+const NO_CELLS = /(?:registration[\w.-]*\.test|inventory\.testkit|mock(?:\.testkit)?)\.ts$|(?:^|\/)harness-parity-cells\./;
+
+type Locations = Map<string, SourceLocation[]>;
+const addAt = (map: Locations, key: string, location: SourceLocation) => map.set(key, [...(map.get(key) ?? []), location]);
+
+/** The lines that write a row's title or body, and the lines that only spell its id, from one pass. */
+function cellLocations(sources: readonly Source[]): { written: Locations; spelled: Locations } {
+  const written: Locations = new Map();
+  const spelled: Locations = new Map();
   for (const { file, lines } of sources) {
     lines.forEach((line, index) => {
       const ids = new Set<string>();
       for (const [, prefix, from, to] of line.matchAll(REGISTERED)) {
         for (let row = Number(from); row <= Number(to ?? from); row++) ids.add(`${prefix}${row}`);
       }
-      if (!COMMENT.test(line) && !CELL_TYPE.test(line)) {
+      const code = !NO_CELLS.test(file) && !COMMENT.test(line) && !CELL_TYPE.test(line);
+      if (code) {
         for (const match of [...line.matchAll(TITLE), ...line.matchAll(BODY)]) {
           const id = (match[1] ?? match[2] ?? match[3])!;
           if (!line.includes(`id: '${id}'`)) ids.add(id);
         }
       }
-      for (const id of ids) cells.set(id, [...(cells.get(id) ?? []), at(file, index)]);
+      for (const id of ids) addAt(written, id, at(file, index));
+      // An exemption names its row, and a roll call of many ids checks the list: neither is a cell.
+      const named = code && !/\b(?:id|criterion):/.test(line) ? [...line.matchAll(SPELLED)] : [];
+      if (named.length < 5) for (const match of named) addAt(spelled, match[1]!, at(file, index));
     });
   }
-  return cells;
+  return { written, spelled };
+}
+
+/** The lines that turn a criteria list into cells: a loop over it, or a pick from it by position. */
+function listUses(sources: readonly Source[], list: string): SourceLocation[] {
+  const use = new RegExp(`(?:\\bof|=|\\.\\.\\.)\\s*${list}(?:\\b(?!\\.(?:map|find|every|some)))|\\b${list}(?:\\.filter\\(|\\[\\d)`);
+  const uses = sources.filter(({ file }) => !NO_CELLS.test(file)).flatMap(({ file, lines }) =>
+    lines.flatMap((line, index) => !COMMENT.test(line) && !line.includes('expect(') && use.test(line) ? [at(file, index)] : []));
+  const testkits = uses.filter(use => use.file.endsWith('.testkit.ts'));
+  return testkits.length > 0 ? testkits : uses;
+}
+
+/** The parity files' lines where any are among them: another test can number its own cases alike. */
+function preferParity(locations: readonly SourceLocation[]): readonly SourceLocation[] {
+  const parity = locations.filter(location => PARITY_SOURCE.test(location.file));
+  return parity.length > 0 ? parity : locations;
 }
 
 /** `harnessGroups` is the row ids each harness group registers (`harness-parity-inventory.testkit.ts`). */
@@ -201,7 +230,7 @@ export function parityRowIndex(harnessGroups: ReadonlyMap<string, ReadonlySet<st
   const sources = testSources();
   const named = namedFamilies(sources);
   const onFixture = fixtureSeamRows(sources);
-  const cellsById = cellLocations(sources);
+  const { written, spelled } = cellLocations(sources);
   const exemptions = new Map<string, IndexedExemption[]>();
   for (const kit of Object.values(KITS)) {
     for (const [, list] of exportedLists(kit, isExemption)) {
@@ -225,6 +254,13 @@ export function parityRowIndex(harnessGroups: ReadonlyMap<string, ReadonlySet<st
       }
     }
   }
+  // Each kit's own file and the files that import it.
+  const ofKit = new Map(Object.keys(KITS).map(kit => {
+    const imported = `/${kit.slice(kit.lastIndexOf('/') + 1)}'`;
+    return [kit, new Set(sources.filter(({ file, lines }) => file === kit || lines.some(line => line.includes(imported))).map(({ file }) => `${SRC_PATH}${file}`))];
+  }));
+  const listNames = new Set([...rows.values()].flatMap(row => [...row.lists]));
+  const uses = new Map([...listNames].map(list => [list, listUses(sources, list)]));
   return [...rows.values()].map(row => {
     const lists = [...row.lists];
     const families = new Set<ParityFamilyName>(lists.flatMap(list => LIST_FAMILIES[list] ?? []));
@@ -234,8 +270,10 @@ export function parityRowIndex(harnessGroups: ReadonlyMap<string, ReadonlySet<st
     }
     const kit = sources.find(source => source.file === row.kit)!;
     const declared = kit.lines.flatMap((line, index) => line.includes(`id: '${row.id}'`) ? [at(row.kit, index)] : []);
-    // A family's cells are in its parity files. Another test that names the same id is not one of them.
-    const cells = (cellsById.get(row.id) ?? []).filter(cell => families.size === 0 || PARITY_SOURCE.test(cell.file));
+    // A file that imports the row's kit numbers its cells by that kit; another can reuse the id.
+    const own = (written.get(row.id) ?? []).filter(cell => ofKit.get(row.kit)!.has(cell.file));
+    const cells = [own, lists.flatMap(list => uses.get(list)!), written.get(row.id) ?? [], spelled.get(row.id) ?? []]
+      .map(preferParity).find(locations => locations.length > 0) ?? [];
     // No family: the row's cells are in their own test file, on every built-in runner. A
     // `CONTROL_CRITERIA` entry is a bare id, so it has no cell until a file spells it.
     const registered = new Set(families.size > 0 ? [...families].flatMap(family => parityRunners(family, row.id))
