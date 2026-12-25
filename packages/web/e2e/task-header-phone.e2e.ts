@@ -229,6 +229,9 @@ const expectDropOrder = (h: Header) => {
   expect(h.chevron).toBe(true)
 }
 
+/** The chip counts the other fixture tasks that need the user, and leads to Tower. */
+const CONTROLS = ['Back', '5 other tasks need you: open Tower', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions']
+
 describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
   it('is two rows with no preview and no badge', () => {
     for (const width of WIDTHS) {
@@ -238,7 +241,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expectHitAreas(h)
       expect(h.preview).toBeNull()
       expect(h.badge).toBeNull()
-      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
+      expect(h.controls.map(c => c.name)).toEqual(CONTROLS)
       browser.screenshot(join(artifacts, `1-default-${width}.png`))
     }
   })
@@ -255,7 +258,7 @@ describe('the phone Session header (hearsay-tools/squawk#4581)', () => {
       expectHitAreas(h)
       // Preview is a tab in the tab row; the top bar keeps no Preview icon (hearsay-tools/squawk#4695).
       expect(h.preview?.name).toBe(preview)
-      expect(h.controls.map(c => c.name)).toEqual(['Back', expect.stringMatching(/^Copy @\d{4,}$/), expect.stringMatching(/^Session activity: /), 'Run actions'])
+      expect(h.controls.map(c => c.name)).toEqual(CONTROLS)
       expect(h.badge).toBe(badge)
       browser.screenshot(join(artifacts, `${id}-${width}.png`))
     }

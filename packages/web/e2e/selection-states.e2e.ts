@@ -12,6 +12,7 @@ import { seedRuns } from './seed-runs'
 import { installWatchers, WATCHED } from './component-places-plugin.testkit'
 import { clickInView, waitForSettledSample as rawSettledSample } from './visual-ready'
 import { normalizeColorExpression, normalizeColorSample } from './contrast'
+import { openSwitchSheet, SWITCH_SHEET } from './phone-sheets.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { applyContrastQaVariant, contrastQaVariants, type ContrastQaVariant, contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type ContrastSample } from './contrast'
@@ -106,68 +107,55 @@ function focus(selector: string): void {
  * #617 addendum 01c: one selection language. A selected nav item, New task on /new and a selected
  * task row resolve to the SAME fill; hover is the neutral row hover; badges follow their meaning.
  * The one exception is the open task in Needs you: it takes that fill's step in the block's amber.
- * Every value comes from the real stylesheet in this theme and density, in the desktop sidebar
- * and in the mobile drawer (the same nav component).
+ * Every value comes from the real stylesheet in this theme and density, in the desktop sidebar.
  */
 function checkNavSelection(variant: ContrastQaVariant, { base, projectId, nav: navSelector }: {
   base: string; projectId: string; nav: string
 }): void {
   variantId = variant.id
-  const mobile = variant.viewport.width === 360
-  const container = mobile ? '[role="dialog"] ' : ''
   const open = (path: string, ready: string) => {
     browser.setViewport(variant.viewport.width, variant.viewport.height)
     browser.goto(`${base}/p/${projectId}${path}`)
     browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
     applyContrastQaVariant(browser, variant)
     browser.moveTo(0, 0)
-    if (mobile) {
-      browser.click('[data-slot="mobile-top-bar"] button')
-      // The compact row is ready before the drawer finishes sliding (2026-09-29 mobile
-      // ultra hover reproduction); sample pointer coordinates only once its frame has settled.
-      browser.waitForStable(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().left ?? null`, { holdMs: 150, matcher: value => value === 0 })
-    }
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(container + ready)})?.getBoundingClientRect().width > 0`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(ready)})?.getBoundingClientRect().width > 0`)
   }
   const record = (target: string, state: string, min: number, property = 'color', source: 'element' | 'parent' = 'element') => {
     const sample = colorSample(contrastSampleExpression(target, property, source)) as ContrastSample
     samples.push({ variant: variantId, target, state, ...sample })
     expect(sample.ratio, `${state}: ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(min)
   }
-  checkNavBody(variant, { base, projectId, container, navSelector, open, record })
+  checkNavBody(variant, { base, projectId, navSelector, open, record })
   const count = '[data-slot="view-tabs"] a[href$="/needs-you"] [data-slot="count"]'
   open('/git', count)
-  expect(browser.text(container + count)).toBe('2')
-  record(container + count, 'Needs you task count', 4.5)
+  expect(browser.text(count)).toBe('2')
+  record(count, 'Needs you task count', 4.5)
   open('/tasks/one', count)
-  expect(browser.text(container + count)).toBe('2')
+  expect(browser.text(count)).toBe('2')
 }
 
 type Open = (path: string, ready: string) => void
 type Record_ = (target: string, state: string, min: number, property?: string, source?: 'element' | 'parent') => void
 const TRANSPARENT = 'rgba(0, 0, 0, 0)'
 
-function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector, open, record }: {
-  base: string; projectId: string; container: string; navSelector: string; open: Open; record: Record_
+function checkNavBody(variant: ContrastQaVariant, { base, navSelector, open, record }: {
+  base: string; projectId: string; navSelector: string; open: Open; record: Record_
 }): void {
-  const mobile = variant.viewport.width === 360
-  const nav = `${container}${navSelector}`
-  const currentNav = `${nav} a[aria-current="page"]`
-  const taskRow = `${container}[data-slot="task-row"][data-run-id="seen"][data-active="true"]`
-  type NavFacts = { bg: string; height: number }
+  const currentNav = `${navSelector} a[aria-current="page"]`
+  const taskRow = `[data-slot="task-row"][data-run-id="seen"][data-active="true"]`
+  type NavFacts = { bg: string }
   const navFacts = `(() => {
     const el = document.querySelector(${JSON.stringify(currentNav)}); if (!el) return null
-    return { bg: getComputedStyle(el).backgroundColor, height: el.getBoundingClientRect().height }
+    return { bg: getComputedStyle(el).backgroundColor }
   })()`
   open('/needs-you', `${navSelector} a[aria-current="page"]`)
   const f = browser.waitForStable(normalizeColorExpression(navFacts), { holdMs: 150, matcher: (v: NavFacts | null) => v !== null && v.bg !== TRANSPARENT }) as NavFacts
   const selectedFill = f.bg
-  // Below 48rem the unlayered floor keeps `nav a` at 44px in every density.
-  if (mobile) expect(f.height).toBeGreaterThanOrEqual(44)
   record(currentNav, 'selected nav label', 4.5)
   record(`${currentNav} svg`, 'selected nav icon', 3)
 
-  const skills = `${nav} a[href$="/skills"]`
+  const skills = `${navSelector} a[href$="/skills"]`
 
   type Surface = { bg: string }
   const surface = (selector: string) => `(() => {
@@ -197,25 +185,22 @@ function checkNavBody(variant: ContrastQaVariant, { base, container, navSelector
   expect(onSelected.bg).toBe(selectedFill)
 
   // New task on /new: the same fill as the selected nav item and the selected task row.
-  const newTask = `${container}[data-sidebar-item="new-task"]`
+  const newTask = `[data-sidebar-item="new-task"]`
   open('/new', '[data-sidebar-item="new-task"][aria-current="page"]')
   const composer = waitForSettledSample(browser, surface(newTask)) as Surface
   expect(composer.bg).toBe(selectedFill)
   record(newTask, 'new task on /new', 4.5)
 
-  // The footer's active icon sits on the selected fill. Desktop only:
-  // the drawer renders the same footer component, and its touch rules are not this slice's.
-  if (!mobile) {
-    browser.goto(`${base}/settings/global/appearance`)
-    const gear = '[data-slot="rail-global-settings"][aria-current="page"]'
-    // A cold navigation can hydrate default appearance after the QA override,
-    // restoring a 36px control while this variant expects ultra density's 27px.
-    browser.waitForStable(`document.querySelector(${JSON.stringify(gear)}) !== null && window.__cezIdle === true`, { holdMs: 150 })
-    applyContrastQaVariant(browser, variant)
-    const footer = waitForSettledSample(browser, surface(gear)) as Surface
-    expect(footer.bg).toBe(selectedFill)
-    record(`${gear} svg`, 'active footer icon', 3)
-  }
+  // The footer's active icon sits on the selected fill.
+  browser.goto(`${base}/settings/global/appearance`)
+  const gear = '[data-slot="rail-global-settings"][aria-current="page"]'
+  // A cold navigation can hydrate default appearance after the QA override,
+  // restoring a 36px control while this variant expects ultra density's 27px.
+  browser.waitForStable(`document.querySelector(${JSON.stringify(gear)}) !== null && window.__cezIdle === true`, { holdMs: 150 })
+  applyContrastQaVariant(browser, variant)
+  const footer = waitForSettledSample(browser, surface(gear)) as Surface
+  expect(footer.bg).toBe(selectedFill)
+  record(`${gear} svg`, 'active footer icon', 3)
 }
 
 describe('selection and control states (#171)', () => {
@@ -226,9 +211,8 @@ describe('selection and control states (#171)', () => {
       browser.goto(`${baseUrl}/p/${project}/tasks/one`)
       browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
       applyContrastQaVariant(browser, variant)
-      // The selected task row and nav item live in the desktop sidebar; the phone drawer no longer
-      // holds either (#621), so the phone's selected states are the skills list below and the tab
-      // bar's active tab (mobile-tab-bar.e2e.ts).
+      // The selected task row and nav item live in the desktop sidebar. The phone's selected states
+      // are the skills list below and the tab bar's active tab (mobile-tab-bar.e2e.ts).
       if (variant.viewport.width !== 360) {
         browser.waitForFunction(`document.querySelector('[data-slot="task-row"][data-active="true"]') !== null`)
         const row = `[data-slot="task-row"][data-active="true"]`
@@ -266,7 +250,7 @@ describe('selection and control states (#171)', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="skill-row"][data-skill="ship"] [data-slot="skill-detail"]')?.textContent.includes('ship')`)
     })
 
-    // The calmer sidebar row (#617). Desktop only: the drawer at 360px is the same component,
+    // The calmer sidebar row (#617). Desktop only: the phone has no sidebar,
     // and this spec's primaryHoverType=2 flag is what makes `hover:` CSS resolve at all.
     if (variant.viewport.width === 1440) it(`${variant.id}: the sidebar row keeps its geometry under the pointer and its ink readable (#617)`, () => {
       variantId = variant.id
@@ -404,18 +388,17 @@ describe('selection and control states (#171)', () => {
       variantId = variant.id
       browser.setViewport(variant.viewport.width, variant.viewport.height)
       const mobile = variant.viewport.width === 360
-      // The phone's multi-project navigation is the drawer's project list (#621): the current
-      // project's row carries the selection, on its wrapper's fill.
+      // The phone's multi-project navigation is the project switch: the row of the current project
+      // carries the selection, on its wrapper's fill.
       browser.goto(`${baseUrl}/p/${project}/needs-you`)
       browser.waitForFunction(`document.querySelector('${mobile ? '[data-slot="mobile-top-bar"]' : '[data-slot="project-header"]'}') !== null`)
       applyContrastQaVariant(browser, variant)
       if (mobile) {
-        browser.click('[data-slot="mobile-top-bar"] button[aria-label^="Open projects"]')
-        browser.waitForStable(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().left ?? null`, { holdMs: 150, matcher: value => value === 0 })
-        const current = '[data-slot="mobile-nav-drawer"] [data-slot="drawer-project"][aria-current="page"]'
-        browser.waitForFunction(`document.querySelector(${JSON.stringify(current)})?.getBoundingClientRect().width > 0`)
+        openSwitchSheet(browser)
+        const row = `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${project}"]`
+        const current = `${row} [data-slot="switch-link"][aria-current="page"]`
         selectedSurface(current, false)
-        expect(style('[data-slot="drawer-project-current"]').background).not.toBe('rgba(0, 0, 0, 0)')
+        expect(style(row).background).not.toBe('rgba(0, 0, 0, 0)')
         focus(current)
       } else {
         const nav = '[data-slot="sidebar"] nav a[aria-current="page"]'

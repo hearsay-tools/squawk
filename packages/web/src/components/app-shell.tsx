@@ -1,17 +1,19 @@
-import { ChevronDownIcon, FolderIcon, LayersIcon, MenuIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from '@/components/design-icons'
+import { FolderIcon, PlusIcon, SearchIcon, ShieldCheckIcon } from '@/components/design-icons'
 
-import { ChevronLeftIcon } from 'lucide-react'
 import * as React from 'react'
 import type { ReactNode } from 'react'
-import { useLocation, useNavigationType } from 'react-router'
+import { useLocation } from 'react-router'
 
 import { openCommandPalette } from '@/lib/command-palette-events'
-import { SessionLayoutOwnerContext, ShellSidebarWidthContext, SidebarNavigateContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, ShellSidebarWidthContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
-import { DrawerGlobal, DrawerIdentity, DrawerProjects, MenuButtonBadge, menuButtonLabel, type DrawerTools, type MobileProjectNav } from '@/components/mobile-projects'
-import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
+import type { MobileProjectNav } from '@/components/mobile-projects'
+import { MobileSheets } from '@/components/mobile-sheets'
+import { MobileTopBar, PushedTopBar, useShellBack } from '@/components/mobile-top-bar'
+import { groundGroups } from '@/components/ground-menu/ground-groups'
+import type { ProjectSwitchPanelProps } from '@/components/project-switch/project-switch-panel'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
-import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
+import { Link, pathnameProjectId } from '@/lib/project-router'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
 import { SidebarViewTabs, sidebarViews } from '@/components/sidebar-view-tabs'
 import { SidebarWorkspaceNav } from '@/components/sidebar-workspace-nav'
@@ -20,10 +22,8 @@ import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/
 import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-context'
 import { VersionChip } from '@/components/version-chip'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { pushedRouteList, visibleNavItems, workspaceNavItems, type Navigation, type NavCounts, type NavItem } from '@/components/nav-items'
-import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
-import { mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
+import { visibleNavItems, workspaceNavItems, type Navigation, type NavCounts, type NavItem } from '@/components/nav-items'
+import { isTaskSessionPathname, shellRoute, taskPathnameId } from '@/lib/app-shell-route'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -37,17 +37,16 @@ import {
   readStoredSidebarWidth,
   writeStoredSidebarWidth,
 } from '@/lib/sidebar-width'
+import { useBarPanels } from '@/lib/use-bar-panels'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
+import { groundWithoutTabs, phoneTabs } from '@/lib/phone-shell'
 import { scopedSignal, needsYouTabScope } from '@/lib/signal-scope'
+import { otherWaitingTasks, type StationData } from '@/lib/station-data'
+import { elsewhereSignal } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
-/** Tailwind's `md`. The drawer is the `<md` affordance, so this must stay in step with the
- *  `md:hidden` / `md:flex` classes below — they are the same breakpoint expressed twice, once
- *  for CSS and once for the state machine. */
-const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
-
 // Moved to `components/shell-contexts` and `lib/repo-chip`; kept importable from here.
-export { ShellSidebarWidthContext, useSidebarNavigate } from '@/components/shell-contexts'
+export { ShellSidebarWidthContext } from '@/components/shell-contexts'
 
 // The one home of the add-project menu is its own file; it stays importable from here.
 export { AddProjectMenu } from '@/components/add-project-menu'
@@ -81,8 +80,8 @@ export type AppShellProps = {
    *  the slot is generic and currently unused (the #391 skills promo it once held is gone,
    *  replaced by the opt-in Import panel on the Skills page). */
   banner?: ReactNode
-  /** The registry and every project's signal, for the phone's menu button and drawer (#620). Plain
-   *  data rather than a slot: the shell reads no query itself. Absent renders no project UI. */
+  /** The registry and every project's signal, for the project switch and its elsewhere chip. Plain
+   *  data rather than a slot: the shell reads no query itself. */
   mobileProjects?: MobileProjectNav | null | undefined
   projectHeader?: ReactNode
   /** Navigation belongs to the project displayed here, even on workspace routes. */
@@ -98,9 +97,12 @@ export type AppShellProps = {
   projectRail?: ReactNode
   /** `'false'` while viewing an offline remote host (marks held data as not live). */
   hostLive?: 'false' | undefined
-  /** The phone drawer's Tools row (#621): amber dot and forge note, derived from health by the
-   *  container. Null/absent renders no row, as `toolsMenu` renders no trigger without health. */
-  toolsStatus?: DrawerTools | null | undefined
+  /** What the stations show of the routed scope. Undefined until the tasks load. */
+  stationData?: StationData | undefined
+  /** `useProjectSwitch` and the project order, for the project switch. */
+  projectSwitch?: Pick<ProjectSwitchPanelProps, 'projectTarget' | 'onSwitchProject' | 'onReorder'> | undefined
+  /** `toolsBlocker(…)`: why a task cannot start, for the Tools row of the Ground sheet. */
+  toolsProblem?: string | null | undefined
 }
 
 /** The main transcript owns cached/tail arrival; every other routed surface uses shell-top. */
@@ -133,6 +135,45 @@ function shellNavCounts(
   return scope === null ? undefined : scopedSignal(mobileProjects, scope) ?? undefined
 }
 
+/** A shell without the router's project switch: a project opens its default page. */
+const NO_PROJECT_SWITCH: NonNullable<AppShellProps['projectSwitch']> = {
+  projectTarget: (projectId) => ({ href: `/p/${encodeURIComponent(projectId)}/needs-you`, verify: false }),
+  onSwitchProject: () => {},
+}
+
+/** The project the phone bar names. Undefined on `/`, which goes to a project as soon as the
+ *  registry names one. An address outside the registry keeps its own id, never another project's
+ *  name. */
+function barProject(projectId: string | null, nav: MobileProjectNav | null | undefined, repo: RepoChip | null): { id: string; name: string } | undefined {
+  if (projectId === null) return undefined
+  const listed = nav?.projects.find((project) => project.id === projectId)
+  if (listed) return { id: projectId, name: listed.name }
+  const registered = projectId !== 'default' && (nav?.projects.length ?? 0) > 0
+  return { id: projectId, name: registered ? projectId : repo?.name ?? projectId }
+}
+
+/** What the bars and the sheets show below `md`. Without a project (`workspace`), the phone has the
+ *  pages of the workspace: they are what there is to open. */
+function phoneNav({ workspace, currentProjectId, mobileProjects, repo, projectItems, workspaceItems, pathname }: {
+  workspace: boolean
+  currentProjectId: string | null
+  mobileProjects: AppShellProps['mobileProjects']
+  repo: RepoChip | null
+  projectItems: NavItem[]
+  workspaceItems: NavItem[]
+  pathname: string
+}) {
+  const nav = mobileProjects ?? null
+  const project = workspace ? null : barProject(currentProjectId, nav, repo)
+  const tabs = phoneTabs(workspace ? workspaceItems : projectItems)
+  return {
+    workspace, nav, project, tabs,
+    currentProjectId: workspace ? null : currentProjectId,
+    elsewhere: elsewhereSignal(nav, project?.id ?? null),
+    ground: groundWithoutTabs(groundGroups({ project: project ?? null, projectItems, workspaceItems, pathname }), tabs),
+  }
+}
+
 /**
  * The cockpit's app shell: a fixed sidebar plus a single scrolling main region.
  *
@@ -151,8 +192,8 @@ function shellNavCounts(
  *  - Safe-area insets are the shell's job, not each view's: left/right on the root, top on the
  *    mobile bar, bottom on the composer row (which stays mounted, so the home indicator always
  *    has its gutter even before Step R4 puts a composer in it).
- *  - Below `md` the sidebar is gone and its content moves, unchanged, into an overlay drawer
- *    (`MobileNavDrawer`). Same components, only the framing changes.
+ *  - Below `md` the sidebar is gone. A top bar with the project switch, the tab bar and the two
+ *    sheets of `MobileSheets` take its place.
  */
 export function AppShell({
   children,
@@ -175,7 +216,9 @@ export function AppShell({
   workspaceCounts,
   projectRail,
   hostLive,
-  toolsStatus,
+  stationData,
+  projectSwitch = NO_PROJECT_SWITCH,
+  toolsProblem = null,
 }: AppShellProps) {
   const { pathname, search } = useLocation()
   // The keyboard is up when the visual viewport shrank below the layout viewport — the same
@@ -187,14 +230,13 @@ export function AppShell({
   const counts = shellNavCounts(currentProjectId, sidebarWorkspace, mobileProjects, projectCounts, workspaceCounts)
   const workspaceNavCounts = sidebarWorkspace ? counts : undefined
   const projectItems = visibleNavItems({ forge: forgeAvailable, navigation, ...counts })
-  const tabItems = sidebarWorkspace ? workspaceNavItems(navigation, counts) : projectItems
-  const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, tabItems)
-  const [menuOpen, setMenuOpen] = React.useState(false)
+  const workspaceItems = workspaceNavItems(navigation, workspaceNavCounts)
+  const { activeTo, current: activeItem, newTask, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, sidebarWorkspace ? workspaceItems : projectItems)
+  const { openPanel, onOpenPanel } = useBarPanels()
   const [sessionLayoutOwned, setSessionLayoutOwned] = React.useState(false)
   // On the pushed task screen the routed `RunHeader` fills the top bar's slot through
   // `MobileRunBarSlotContext`.
   const [runBarSlot, setRunBarSlot] = React.useState<HTMLElement | null>(null)
-  const mobileNavTrigger = React.useRef<HTMLButtonElement | null>(null)
   const mainRef = React.useRef<HTMLElement>(null)
   const shellRef = React.useRef<HTMLDivElement>(null)
   const goBack = useShellBack()
@@ -212,112 +254,83 @@ export function AppShell({
     if (main) main.scrollTop = 0
   }, [scrollKey, routeOwnsArrival, gitRepositoryView])
 
-  // Close on route change. Without this the drawer survives the navigation it triggered and sits
-  // on top of the view the user just asked for — and back/forward and the ⌘K palette (Step 4.3)
-  // navigate without going through the drawer's own links at all.
-  //
-  // Two pathname changes are canonical in-place rewrites (REPLACE), not user navigations:
-  //   1. `/p/default/…` -> `/p/<boot>/…` once the registry names the boot project (`ProjectScopeRoute`).
-  //   2. `/p/<project>/` (or `/p/default/`) -> `/p/<project>/needs-you` when the project index route
-  //      canonicalizes to the default landing view (`hearsay-tools/squawk#5453`).
-  // The shell and its drawer already render the same project before the rewrite, so a drawer opened
-  // in the gap must stay open (hearsay-tools/cezarion#1129).
-  const navigationType = useNavigationType()
-  const menuPathname = React.useRef(pathname)
-  React.useEffect(() => {
-    const previous = menuPathname.current
-    menuPathname.current = pathname
-    if (previous === pathname) return
-    if (navigationType === 'REPLACE' && isInPlaceCanonicalRewrite(previous, pathname)) return
-    setMenuOpen(false)
-  }, [pathname, navigationType])
-
-  // The drawer must not outlive its breakpoint: widening past `md` reveals the real sidebar, and
-  // an open drawer would leave a focus-trapping modal over an already-visible nav.
-  React.useEffect(() => {
-    const query = window.matchMedia?.(DESKTOP_MEDIA_QUERY)
-    if (!query) return
-    if (query.matches) setMenuOpen(false)
-    const onChange = (event: MediaQueryListEvent) => {
-      if (event.matches) setMenuOpen(false)
-    }
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  }, [])
-
-  // The running and newest versions, as the footer chip and the drawer identity row show them.
+  // The running and newest versions, as the footer chip and the Ground sheet show them.
   const release: ReleaseInfo = { version, latestVersion }
   const scopedRepo = currentProjectId === null ? null : repo
-  const workspaceScope = mobileWorkspaceScope(pathname, currentProjectId, breadcrumb, navigation)
+  const phone = phoneNav({ workspace: sidebarWorkspace || !hasProjects, currentProjectId, mobileProjects, repo, projectItems, workspaceItems, pathname })
+  const tabBar = showTabBar && navPending !== 'registry' ? (
+    <MobileTabBar
+      tabs={phone.tabs} activeTo={activeTo} workspace={phone.workspace} data={stationData}
+      groundCurrent={phone.ground.some((group) => group.current !== null)} groundOpen={openPanel === 'ground'} onOpenGround={() => onOpenPanel('ground')}
+    />
+  ) : null
 
   return (
-    // The Sheet root renders no DOM of its own — it is the context that lets the top bar's menu
-    // button be a real SheetTrigger while the open state stays ours to close on navigation.
-    <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-      <div
-        ref={shellRef}
-        data-slot="app-shell"
-        data-host-live={hostLive}
-        className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
-      >
-        <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>
-          <DesktopSidebar
-            projectRail={projectRail}
-            activeTo={activeTo}
-            items={projectItems}
-            navigation={navigation}
-            repo={repo}
-            release={release}
-            taskQuickList={taskQuickList}
-            sessionScope={sessionScope}
-            toolsMenu={toolsMenu}
-            projectHeader={projectHeader}
-            sidebarProjectId={sidebarProjectId}
-            hasProjects={hasProjects}
-            workspace={sidebarWorkspace}
-            navPending={navPending}
+    <div
+      ref={shellRef}
+      data-slot="app-shell"
+      data-host-live={hostLive}
+      className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+    >
+      <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>
+        <DesktopSidebar
+          projectRail={projectRail}
+          activeTo={activeTo}
+          items={projectItems}
+          navigation={navigation}
+          repo={repo}
+          release={release}
+          taskQuickList={taskQuickList}
+          sessionScope={sessionScope}
+          toolsMenu={toolsMenu}
+          projectHeader={projectHeader}
+          sidebarProjectId={sidebarProjectId}
+          hasProjects={hasProjects}
+          workspace={sidebarWorkspace}
+          navPending={navPending}
+        />
+      </WorkspaceNavCountsContext.Provider>
+      <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
+        {pushed ? (
+          <PushedTopBar onSlot={setRunBarSlot} othersWaiting={keyboardOpen ? 0 : otherWaitingTasks(stationData, taskPathnameId(pathname))} />
+        ) : (
+          <MobileTopBar
+            project={phone.project} elsewhere={phone.elsewhere}
+            openPanel={openPanel} onOpenPanel={onOpenPanel} canCreateTask={hasProjects} creatingTask={newTask}
           />
-        </WorkspaceNavCountsContext.Provider>
-        {/* The drawer leaves a visible dismissal strip beside the shared navigation. */}
-        <MobileNavDrawer release={release} taskQuickList={taskQuickList} sidebarProjectId={sidebarProjectId} mobileProjects={mobileProjects} currentProjectId={currentProjectId} toolsStatus={toolsStatus} onNavigate={() => setMenuOpen(false)} onCloseAutoFocus={(event) => {
-          // Both mobile controls open the same drawer. Restore the actual opener, rather
-          // than Radix's single trigger ref (which otherwise points at the last mount).
-          if (mobileNavTrigger.current?.isConnected) {
-            event.preventDefault()
-            mobileNavTrigger.current.focus()
-          }
-        }} />
+        )}
+        <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
 
-        <div className="group/shell grid min-w-0 flex-1 grid-rows-[auto_auto_1fr_auto] overflow-hidden">
-          <MobileTopBar label={activeItem?.label} pushed={pushed ? { onSlot: setRunBarSlot } : null} repo={scopedRepo} workspace={workspaceScope} elsewhere={scopedSignal(mobileProjects, { kind: 'drawer', except: currentProjectId })} onTrigger={(button) => { mobileNavTrigger.current = button }} />
-          <DesktopBreadcrumb breadcrumb={breadcrumb} repo={scopedRepo} label={activeItem?.label} />
+        {banner ? (
+          <div data-slot="banner-slot" className="row-start-2">
+            {banner}
+          </div>
+        ) : null}
 
-          {banner ? (
-            <div data-slot="banner-slot" className="row-start-2">
-              {banner}
-            </div>
-          ) : null}
+        {/* Phone only: pull to refresh, and the left-edge swipe back. Before
+            `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
+        <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} onBack={goBack} />
+        <main
+          ref={mainRef}
+          data-slot="main"
+          {...mainRegionProps(pathname, search, sessionLayoutOwned)}
+        >
+          <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
+            <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
+              {/* Global settings lists the workspace pages with the sidebar's counts. */}
+              <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>{children}</WorkspaceNavCountsContext.Provider>
+            </MobileRunBarSlotContext.Provider>
+          </SessionLayoutOwnerContext.Provider>
+        </main>
 
-          {/* Phone only: pull to refresh, and the left-edge swipe (back or the drawer). Before
-              `<main>`, so the composer row stays its next sibling; the grid places both by row. */}
-          <ShellGestures mainRef={mainRef} shellRef={shellRef} pushed={pushed} menuOpen={menuOpen} onOpenMenu={() => setMenuOpen(true)} onBack={goBack} />
-          <main
-            ref={mainRef}
-            data-slot="main"
-            {...mainRegionProps(pathname, search, sessionLayoutOwned)}
-          >
-            <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
-              <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
-                {/* Global settings lists the workspace pages with the sidebar's counts. */}
-                <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>{children}</WorkspaceNavCountsContext.Provider>
-              </MobileRunBarSlotContext.Provider>
-            </SessionLayoutOwnerContext.Provider>
-          </main>
-
-          <ShellComposerRow showTabBar={showTabBar && hasProjects && navPending !== 'registry'} items={tabItems} activeTo={activeTo} mobileProjects={mobileProjects} currentProjectId={currentProjectId} workspace={sidebarWorkspace} repo={repo} />
-        </div>
+        <ShellComposerRow tabBar={tabBar} />
       </div>
-    </Sheet>
+      <MobileSheets
+        openPanel={openPanel} onOpenPanel={onOpenPanel}
+        projectSwitch={{ nav: phone.nav, currentProjectId: phone.currentProjectId, ...projectSwitch }}
+        ground={{ groups: phone.ground, toolsProblem, version, latestVersion }}
+      />
+    </div>
   )
 }
 
@@ -348,15 +361,7 @@ function DesktopBreadcrumb({ breadcrumb, repo, label }: {
  * inside main; shrinking that viewport keeps it reachable without an overlay. On a list screen
  * below `md` it also carries the tab bar.
  */
-function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, currentProjectId, workspace, repo }: {
-  showTabBar: boolean
-  items: NavItem[]
-  activeTo: string | null
-  mobileProjects?: MobileProjectNav | null | undefined
-  currentProjectId: string | null
-  workspace: boolean
-  repo: RepoChip | null
-}) {
+function ShellComposerRow({ tabBar }: { tabBar: ReactNode }) {
   return (
     <div
       data-slot="composer-row"
@@ -365,19 +370,10 @@ function ShellComposerRow({ showTabBar, items, activeTo, mobileProjects, current
       // the empty gutter it was.
       className={cn(
         'row-start-4 pb-[max(env(safe-area-inset-bottom),var(--kb,0px))]',
-        showTabBar && 'relative max-md:border-t max-md:border-border max-md:bg-sidebar',
+        tabBar && 'relative max-md:border-t max-md:border-border max-md:bg-sidebar',
       )}
     >
-      {showTabBar ? (
-        <div className="md:hidden">
-          <MobileTabBar
-            items={items}
-            activeTo={activeTo}
-            workspace={workspace}
-            projectName={workspace ? null : (mobileProjects?.projects.find((project) => project.id === currentProjectId)?.name ?? repo?.name ?? null)}
-          />
-        </div>
-      ) : null}
+      {tabBar ? <div className="md:hidden">{tabBar}</div> : null}
     </div>
   )
 }
@@ -441,7 +437,7 @@ function DesktopSidebar({ projectRail, ...nav }: NavProps & { projectRail?: Reac
  *
  * An inline `width` rather than a Tailwind class because the value is a number from state, and
  * the class is left off entirely below `md`, where `hidden` takes the element out of flow and the
- * drawer (a fixed 232px) is the sidebar instead.
+ * phone bars take over.
  */
 function Sidebar({ width, onWidthChange, ...props }: NavProps & SidebarResize) {
   return (
@@ -552,75 +548,9 @@ function SidebarResizeHandle({ width, onWidthChange }: SidebarResize) {
   )
 }
 
-/**
- * The `<md` drawer: projects and their current task sections (#811). Views live in the tab bar and
- * its More sheet, New task on the floating button and search
- * in the top bar, so the desktop `SidebarContent` is no longer rendered here. The three things
- * only it carried got new homes: Tools is a row in `DrawerGlobal`, the version is in the
- * identity row, and the project menu is the `…` on the current project.
- *
- * Radix's Dialog (via the Sheet primitive) supplies the parts that are easy to get wrong by hand:
- * `role="dialog"`, the accessible name, the focus trap, the Escape handler, the backdrop's
- * dismiss-on-tap, and `aria-hidden` on everything outside the portal — which is how it delivers
- * modality (it does not set `aria-modal`; `hideOthers` is the stronger guarantee).
- */
-function MobileNavDrawer({
-  onNavigate, onCloseAutoFocus, mobileProjects, currentProjectId, toolsStatus,
-  release, taskQuickList, sidebarProjectId,
-}: Pick<NavProps, 'sidebarProjectId' | 'taskQuickList' | 'release'> & {
-  onNavigate: () => void
-  onCloseAutoFocus?: React.ComponentProps<typeof SheetContent>['onCloseAutoFocus']
-  mobileProjects?: MobileProjectNav | null | undefined
-  currentProjectId: string | null
-  toolsStatus?: DrawerTools | null | undefined
-}) {
-  return (
-    <SheetContent
-      side="left"
-      data-slot="mobile-nav-drawer"
-      onCloseAutoFocus={onCloseAutoFocus}
-      overlayClassName="bg-[var(--nav-scrim)]"
-      showCloseButton={false}
-      // Same width and surface token as the desktop sidebar, and no padding of its own — its
-      // rows bring their own. `sm:max-w-none` sheds the primitive's sheet width cap.
-      className="w-[calc(100%-68px)] max-w-[334px] gap-0 border-border bg-sidebar p-0 sm:max-w-[334px] md:hidden"
-      // Nav needs no prose description, and Radix warns when it cannot find the one it links to.
-      aria-describedby={undefined}
-    >
-      {/* The dialog's accessible name. Visually redundant with the identity row below. */}
-      <SheetTitle className="sr-only">Navigation</SheetTitle>
-      <DrawerIdentity version={release.version} latestVersion={release.latestVersion} />
-      {/* One scroll: Projects, then the workspace links. The safe-area insets are the identity
-          row's and the global rows', so the content between them takes none of its own. */}
-      <div data-slot="drawer-scroll" className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        {mobileProjects ? <DrawerProjects nav={mobileProjects} currentProjectId={currentProjectId} onNavigate={onNavigate} /> : null}
-        {taskQuickList ? <SidebarNavigationScope projectId={sidebarProjectId} onNavigate={onNavigate}>
-          <div data-slot="drawer-tasks" className="border-t border-border px-[8px] py-[8px]">{taskQuickList}</div>
-        </SidebarNavigationScope> : null}
-      </div>
-      <DrawerGlobal onNavigate={onNavigate} tools={toolsStatus} />
-    </SheetContent>
-  )
-}
-
-/** Canonical in-place rewrites that preserve an open mobile drawer:
- *  - `/p/default/<rest>` -> `/p/<boot>/<rest>` (boot alias resolution)
- *  - `/p/<id>/` (or `/p/default/`) -> `/p/<id>/needs-you` (project index default landing redirect) */
-function isInPlaceCanonicalRewrite(previous: string, next: string): boolean {
-  const prevId = pathnameProjectId(previous)
-  const nextId = pathnameProjectId(next)
-  if (prevId === null || nextId === null) return false
-  const prevRest = stripProjectPrefix(previous)
-  const nextRest = stripProjectPrefix(next)
-  const isBootAlias = prevId === 'default' && nextId !== 'default'
-  if (isBootAlias && prevRest === nextRest) return true
-  return (nextId === prevId || isBootAlias) && prevRest === '/' && nextRest === '/needs-you'
-}
-
-/** Displayed-project navigation is shared by the desktop sidebar and the mobile task list. */
-function SidebarNavigationScope({ projectId, onNavigate, children }: {
+/** Navigation inside the sidebar belongs to the project displayed there. */
+function SidebarNavigationScope({ projectId, children }: {
   projectId?: string | undefined
-  onNavigate?: (() => void) | undefined
   children: React.ReactNode
 }) {
   const inheritedScope = useProjectScope()
@@ -630,14 +560,12 @@ function SidebarNavigationScope({ projectId, onNavigate, children }: {
     projectId,
     apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(projectId)}`,
   }
-  return <ProjectScopeContext.Provider value={scope}>
-    <SidebarNavigateContext.Provider value={onNavigate}>{children}</SidebarNavigateContext.Provider>
-  </ProjectScopeContext.Provider>
+  return <ProjectScopeContext.Provider value={scope}>{children}</ProjectScopeContext.Provider>
 }
 
 /**
  * Everything inside the sidebar: brand lockup, New task CTA, nav, quick-list, footer. Framed by
- * `Sidebar`, desktop only since #621. The phone drawer reuses the task list (#811).
+ * `Sidebar`, desktop only since #621.
  */
 function SidebarContent({
   navigation,
@@ -653,16 +581,10 @@ function SidebarContent({
   hasProjects = true,
   workspace,
   navPending,
-  onNavigate,
-}: NavProps & {
-  /** Fires on any in-drawer navigation. The route-change effect already closes the drawer for
-   *  every *changed* route; this also covers re-clicking the active item (per the spec, Tasks
-   *  navigates home even when already active), which changes no pathname at all. */
-  onNavigate?: (() => void) | undefined
-}) {
+}: NavProps) {
   const views = sidebarViews(hasProjects && !workspace, navPending === 'registry')
   return (
-    <SidebarNavigationScope projectId={sidebarProjectId} onNavigate={onNavigate}><div
+    <SidebarNavigationScope projectId={sidebarProjectId}><div
       data-slot="sidebar-content"
       // `@container/sidebar` (#788): the sidebar is no longer one fixed width, so what its rows
       // can afford to paint is a question about THIS column, not about the viewport. Everything
@@ -688,7 +610,7 @@ function SidebarContent({
                 the shell like any route (static-ui.ts). */}
             {/* `data-sidebar-item`, not `data-slot`: Slot would let it replace the Button's
                 `data-slot="button"`. */}
-            <Link to="/new" onClick={onNavigate} data-sidebar-item="new-task" aria-current={activeTo === '/new' ? 'page' : undefined}>
+            <Link to="/new" data-sidebar-item="new-task" aria-current={activeTo === '/new' ? 'page' : undefined}>
               <PlusIcon className="size-[15px]" aria-hidden="true" />
               New task
               {/* Decorative: the `c`-to-create accelerator is registered in the command palette.
@@ -707,16 +629,14 @@ function SidebarContent({
 
       {sessionScope ? <div className="shrink-0 px-3 pt-2">{sessionScope}</div> : null}
       {/* A global route has no project views: the rail switches projects (hearsay-tools/squawk#4947). */}
-      {views === 'shown' ? <SidebarViewTabs items={items} activeTo={activeTo} onNavigate={onNavigate} /> : null}
+      {views === 'shown' ? <SidebarViewTabs items={items} activeTo={activeTo} /> : null}
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
-        <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {views !== 'none' && navPending ? null : (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views !== 'none' && navPending ? null : (hasProjects ? (workspace ? <SidebarWorkspaceNav navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>
           ))}
-        </SidebarNavigateContext.Provider>
       </div>
 
       {/* The workspace nav lists Tools, so its footer does not repeat it. */}
@@ -772,164 +692,5 @@ function CommandPaletteHint() {
         {commandShortcutHint('k')}
       </kbd>
     </button>
-  )
-}
-
-/** Workspace scope trigger for global routes in `MobileTopBar`: opens `MobileNavDrawer` like the project picker. */
-function MobileWorkspaceScopeButton({ workspace, onTrigger }: {
-  workspace: MobileWorkspaceScopeInfo
-  onTrigger: (button: HTMLButtonElement) => void
-}) {
-  return (
-    <SheetTrigger asChild>
-      <button
-        type="button"
-        data-slot="mobile-workspace-scope"
-        aria-label={`Switch project: ${workspace.scope} · ${workspace.page}`}
-        onClick={(event) => onTrigger(event.currentTarget)}
-        className="flex h-tap min-w-0 flex-1 items-center justify-start gap-[10px] rounded-md text-start focus-visible:outline-2 focus-visible:outline-ring active:bg-muted/60"
-      >
-        <span aria-hidden="true" className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] border border-border bg-muted text-foreground">
-          <LayersIcon className="size-[15px]" />
-        </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[15px] leading-tight font-semibold text-foreground">{workspace.scope}</span>
-          <span data-slot="mobile-route-title" className="truncate text-xs leading-tight text-soft-foreground">{workspace.page}</span>
-        </span>
-        <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-soft-foreground" />
-      </button>
-    </SheetTrigger>
-  )
-}
-
-/** Mobile chrome (<md): the sidebar's replacement. Its menu button and scope control open `MobileNavDrawer`. */
-function MobileTopBar({ label, pushed, repo, workspace, elsewhere, onTrigger }: {
-  label: string | undefined
-  /** Non-null on a pushed screen (a task, a GitHub item): the bar swaps its project chrome for back / title /
-   *  actions. `onSlot` receives the element the routed view portals its content into. */
-  pushed: { onSlot: (slot: HTMLElement | null) => void } | null
-  repo: RepoChip | null
-  /** Global workspace scope on unscoped routes (`/tasks`, `/activity`, `/tools`, `/settings/global/*`). */
-  workspace: MobileWorkspaceScopeInfo | null
-  /** The other projects' four counts summed; null while activity is unknown. */
-  elsewhere: ProjectSignal | null
-  onTrigger: (button: HTMLButtonElement) => void
-}) {
-  if (pushed) return <PushedTopBar onSlot={pushed.onSlot} />
-  const routeTitle = label && label !== 'Squawk' ? label : null
-  return (
-    <header
-      data-slot="mobile-top-bar"
-      // `min-w-0`: a grid item sizes its column to its min-content by default, and a long project name
-      // (nowrap) would widen the whole shell past the phone. The name truncates instead.
-      className="row-start-1 min-w-0 border-b border-border bg-card pt-[env(safe-area-inset-top)] md:hidden"
-    >
-      <div className="flex h-[56px] min-w-0 items-center gap-[8px] px-[8px]">
-        {/* A real SheetTrigger rather than an onClick that flips our state: it is what registers
-            the button as the dialog's trigger, which is what Radix restores focus to on close —
-            with a bare onClick, closing the drawer drops focus on <body>. It also carries the
-            aria-haspopup / aria-expanded / aria-controls wiring for free. */}
-        <SheetTrigger asChild>
-          <Button
-            variant="ghost"
-            aria-label={menuButtonLabel(elsewhere)}
-            onClick={(event) => onTrigger(event.currentTarget)}
-            // 44 wide, and 44 tall on touch (the touch-target floor), down from 64: the icon at
-            // the left and the other projects' badge right against its edge, so the badge reads as
-            // the icon's and no longer floats toward the project avatar (hearsay-tools/squawk#4945).
-            className="w-[44px] shrink-0 justify-start rounded-md p-0 pl-[4px] text-foreground"
-          >
-            <span data-slot="mobile-menu-icon" className="relative flex">
-              <MenuIcon className="size-[20px]" aria-hidden="true" />
-              <MenuButtonBadge elsewhere={elsewhere} />
-            </span>
-          </Button>
-        </SheetTrigger>
-        {workspace ? (
-          <MobileWorkspaceScopeButton workspace={workspace} onTrigger={onTrigger} />
-        ) : repo ? (
-          <SheetTrigger asChild>
-            {/* No count, ever: a signal beside the project name would read as that project's. */}
-            <button type="button" data-slot="mobile-project-picker" aria-label={`Switch project: ${repo.name}`}
-              onClick={(event) => onTrigger(event.currentTarget)}
-              className="flex h-[44px] min-w-0 flex-1 items-center justify-start gap-[10px] rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring">
-              <span aria-hidden="true" className="flex size-[28px] shrink-0 items-center justify-center rounded-[8px] border border-soft-foreground bg-sidebar-row-selected text-xs leading-none font-semibold text-foreground">
-                {projectInitials(repo.name)}
-              </span>
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-[15px] leading-tight font-semibold text-foreground">{repo.name}</span>
-                {repo.branch ? <span className="truncate font-mono text-xs leading-tight text-soft-foreground">{repo.branch}</span> : null}
-              </span>
-              <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-soft-foreground" />
-            </button>
-          </SheetTrigger>
-        ) : null}
-        {workspace ? null : routeTitle ? (
-          // Beside a project the page title is redundant with the view itself, so it stays for
-          // screen readers only; with no project it is the bar's label.
-          <span data-slot="mobile-route-title" className={cn('truncate text-[15px] font-semibold text-foreground', repo ? 'sr-only' : 'min-w-0 flex-1 pl-[8px]')}>
-            {routeTitle}
-          </span>
-        ) : repo ? null : <span className="flex-1" />}
-        <Button
-          variant="ghost"
-          aria-label="Search"
-          data-slot="mobile-search"
-          onClick={() => openCommandPalette()}
-          size="icon"
-          className="ml-auto shrink-0 p-0 text-foreground"
-        >
-          <SearchIcon className="size-[19px]" aria-hidden="true" />
-        </Button>
-      </div>
-    </header>
-  )
-}
-
-/**
- * Back from a pushed screen, for its Back button and its edge swipe.
- *
- * Back returns to where the user came from when the app has in-app history (react-router's
- * `history.state.idx` counts entries pushed by this session), and falls to the screen's own list
- * (Tasks, or the GitHub list of an issue or a pull request) when the screen was opened cold — a
- * deep link or a reload — where `navigate(-1)` would leave the app.
- */
-function useShellBack(): () => void {
-  const navigate = useNavigate()
-  const { pathname, search } = useLocation()
-  return () => {
-    const idx = (window.history.state as { idx?: unknown } | null)?.idx
-    if (typeof idx === 'number' && idx > 0) navigate(-1)
-    else navigate(pushedRouteList(pathname, search) ?? '/')
-  }
-}
-
-/** The pushed screen's bar: back, then whatever the routed view publishes into the slot (a task's
- *  title, state line and run actions, a GitHub item's title and its hand-off — see
- *  `mobile-run-bar.tsx`). */
-function PushedTopBar({ onSlot }: { onSlot: (slot: HTMLElement | null) => void }) {
-  const goBack = useShellBack()
-  return (
-    <header
-      data-slot="mobile-top-bar"
-      data-mode="task"
-      className="row-start-1 min-w-0 border-b border-border bg-card pt-[env(safe-area-inset-top)] md:hidden"
-    >
-      {/* At least 56px: a two-line title and its status pill grow the bar and keep 8px above and below. */}
-      <div className="flex min-h-[56px] min-w-0 items-center gap-[4px] px-[8px] py-2">
-        <Button
-          variant="ghost"
-          aria-label="Back"
-          data-slot="mobile-back"
-          onClick={goBack}
-          size="icon"
-          className="shrink-0 p-0 text-foreground"
-        >
-          <ChevronLeftIcon className="size-[22px]" aria-hidden="true" />
-        </Button>
-        {/* The routed view's portal target; empty while the run loads. */}
-        <div data-slot="mobile-run-bar" ref={onSlot} className="flex min-w-0 flex-1 items-center gap-[4px]" />
-      </div>
-    </header>
   )
 }

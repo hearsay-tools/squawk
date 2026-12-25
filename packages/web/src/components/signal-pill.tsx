@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * The attention badge, shared by every surface that shows a project's signal: the desktop rail
- * (#618) and the mobile menu button and drawer rows (#620), and the phone’s task tabs. One form
+ * (#618). One form
  * and one colour set, so a mark reads the same wherever it appears; only placement and the ring
  * colour change, through the class props.
  *

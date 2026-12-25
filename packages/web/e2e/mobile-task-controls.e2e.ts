@@ -10,6 +10,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, getJson } from './agent-browser'
 import { dismissWithEscape, focusWithKeyboard } from './contrast'
 import { clearWithKeyboard } from './clear-field'
+import { closeSheet, GROUND_SHEET, openGroundSheet, openSwitchSheet, SWITCH_SHEET } from './phone-sheets.testkit'
 // fixture-server starts: 1
 
 let browser: AgentBrowser
@@ -21,7 +22,6 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/mo
 const search = '[aria-label="Search tasks"]'
 const tab = (view: string) => `[data-slot="overview-tab"][data-view="${view}"]`
 const actions = '[aria-label="Task actions"]'
-const drawer = '[data-slot="mobile-nav-drawer"]'
 const fixture = (id: string, status: RunRecord['status'], archived = false): RunRecord => ({
   id, title: `Needle ${id}`, task: `Needle ${id}`, workflow: 'quick-task', status,
   archived, createdAt: '2026-09-09T10:00:00Z', tokensUsed: 0, steps: [],
@@ -72,11 +72,11 @@ beforeEach(async () => {
 })
 
 describe('mobile Tasks controls', () => {
-  it('exposes search and view selection without opening the drawer', () => {
+  it('exposes search and view selection without opening a sheet', () => {
     expect(browser.isVisible(search)).toBe(true)
     expect(browser.isVisible(tab('active'))).toBe(true)
     expect(browser.isVisible(tab('archived'))).toBe(true)
-    expect(browser.count(drawer)).toBe(0)
+    expect(browser.count(`${SWITCH_SHEET}, ${GROUND_SHEET}`)).toBe(0)
     browser.fill(search, 'failed')
     const failed = browser.waitForValue(
       `[...document.querySelectorAll('[data-slot="task-card"]')].map(card => card.innerText)`,
@@ -92,22 +92,14 @@ describe('mobile Tasks controls', () => {
     expect(browser.waitForValue(visibilitySampleExpression(search), (visible: boolean | null) => visible === true)).toBe(true)
   })
 
-  it('retains the query and the view selection across drawer and resize', () => {
+  it('retains the query and the view selection across both sheets and a resize', () => {
     browser.fill(search, 'Needle')
     browser.click(tab('archived'))
-    browser.click('[aria-label^="Open projects"]')
-    settle(drawer)
-    // The drawer shows the sidebar's task list (#811), independently of the page's
-    // Active/Archived selection. Opening it must not overwrite the page's query or selection.
-    expect(browser.waitForValue(`document.querySelectorAll('${drawer} [data-slot="quick-list"]').length`, (count: number) => count === 1)).toBe(1)
-    // At 360px the list's header, with its count, stays on screen.
-    // Its parts are the title and the count (no obsolete All link; navigation items open pages).
-    expect(waitForSettledSample(browser, `[...document.querySelectorAll('${drawer} [data-slot="quick-list-header"] > *')].map(part => {
-      const box = part.getBoundingClientRect()
-      return box.width > 0 && box.left >= 0 && box.right <= innerWidth
-    })`)).toEqual([true, true])
-    browser.click('[aria-label="Close menu"]')
-    browser.waitForFunction(`document.querySelector('${drawer}') === null`)
+    openSwitchSheet(browser)
+    closeSheet(browser, SWITCH_SHEET)
+    openGroundSheet(browser)
+    closeSheet(browser, GROUND_SHEET)
+    expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')
     expect(browser.evaluate(`document.querySelector('${tab('archived')}').getAttribute('aria-pressed')`)).toBe('true')
     browser.setViewport(1440, 900)
     expect(browser.waitForValue(`document.querySelector('${search}').value`, (query: string) => query === 'Needle')).toBe('Needle')

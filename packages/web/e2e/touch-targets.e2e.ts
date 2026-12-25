@@ -14,6 +14,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { contrastSampleExpression, focusWithKeyboard, type ContrastSample } from './contrast'
 import { clearWithKeyboard } from './clear-field'
 import { openSessionActivityRow } from './session-activity'
+import { closeSheet, GROUND_SHEET, GROUND_TAB, groundRow, openGroundSheet, PROJECT_SWITCH, SWITCH_SHEET, waitForSheet } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
 // fixture-server starts: 1
 
@@ -80,7 +81,6 @@ function appearance(density: string, theme: string) {
 
 // The workbench grip and actions keep a small glyph box with an explicit 44px ::after hit region.
 // Measure that authored region, then region() verifies all eight perimeter points through elementFromPoint.
-// The mobile menu button is a real 64x44 box (#620), so it is measured as it is.
 const hitRectExpression = `(el) => {
   const box = el.getBoundingClientRect();
   if (!el.matches('[data-slot="wb-step-grip"], [data-slot="wb-step-remove"]')) return box;
@@ -214,11 +214,8 @@ describe('density-independent mobile action targets (#166)', () => {
         browser.waitForFunction(`document.querySelector('[data-slot="appearance-density"]') !== null`)
         appearance(density, theme)
         browser.evaluate(`document.querySelector('.settings-section-picker').open = true`)
-        for (const selector of ['[data-slot="settings-nav-mobile"] a:last-child', '[data-slot="appearance-density"] button:nth-child(2)', '[data-slot="mobile-nav-drawer"] [data-slot="drawer-global-settings"]', '[data-slot="mobile-nav-drawer"] a[data-slot="drawer-project"]']) {
-          if (selector.includes('mobile-nav-drawer') && !browser.count('[data-slot="mobile-nav-drawer"]')) {
-            browser.click('[aria-label^="Open projects"]')
-            browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().x === 0`)
-          }
+        for (const selector of ['[data-slot="settings-nav-mobile"] a:last-child', '[data-slot="appearance-density"] button:nth-child(2)', groundRow('/settings/global/appearance'), `${GROUND_SHEET} [data-slot="theme-toggle"]`]) {
+          if (selector.startsWith(GROUND_SHEET) && !browser.count(GROUND_SHEET)) openGroundSheet(browser)
           focusWithKeyboard(browser, selector)
           region(selector, true)
           // Focus, outline width, opacity and contrast come from one held observation.
@@ -238,11 +235,10 @@ describe('density-independent mobile action targets (#166)', () => {
         }
         browser.screenshot(`${artifacts}/focus-${density}-${theme}.png`, { viewport: true })
         // Icon-only view tabs have tooltips. Let the departed tab's tooltip
-        // close before Escape addresses the drawer rather than that nested layer.
+        // close before Escape addresses the sheet rather than that nested layer.
         browser.moveTo(0, 0)
         browser.waitForFunction(`document.querySelector('[data-slot="tooltip-content"]') === null`)
-        browser.press('Escape')
-        browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]') === null`)
+        closeSheet(browser, GROUND_SHEET)
       })
 
       // Rendering and hit regions change with width, density and theme, so every variant keeps
@@ -288,9 +284,9 @@ describe('density-independent mobile action targets (#166)', () => {
           if (!mobile) expect(region('[data-slot="model-pill"]', false).height).toBeGreaterThanOrEqual(36)
           browser.screenshot(`${artifacts}/${width}-${density}-${theme}-composer.png`, { viewport: true })
           if (mobile) {
-            tapEdge('[aria-label^="Open projects"]', true)
-            browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().x === 0`)
-            region('[aria-label="Close menu"]', true)
+            tapEdge(PROJECT_SWITCH, true)
+            waitForSheet(browser, SWITCH_SHEET)
+            region(`${SWITCH_SHEET} [data-slot="switch-project"] [data-slot="switch-link"]`, true)
           }
 
           browser.goto(`${baseUrl}/p/${project}/finished`)
@@ -413,14 +409,14 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
       appearance(density, theme)
       expect(browser.text('[data-slot="model-pill"]')).toBe(model)
       if (mobile) {
-        // Open the drawer from the keyboard: it moves focus to its first button, Close menu, and
-        // after a key that focus draws a ring. A Tab from outside the drawer cannot reach it.
-        focusWithKeyboard(browser, '[aria-label^="Open projects"]')
+        // Open Ground from the keyboard: it moves focus to its first row, and after a key that focus
+        // draws a ring. A Tab from outside the sheet cannot reach it. Escape gives the focus back.
+        focusWithKeyboard(browser, GROUND_TAB)
         browser.press('Enter')
-        browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().x === 0`)
-        expectFocusRing('[aria-label="Close menu"]')
-        browser.press('Enter')
-        browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]') === null`)
+        waitForSheet(browser, GROUND_SHEET)
+        expectFocusRing(groundRow('/git'))
+        closeSheet(browser, GROUND_SHEET)
+        expectFocusRing(GROUND_TAB)
       }
 
       browser.goto(`${baseUrl}/p/${project}/tasks/${runId}`)
@@ -579,8 +575,8 @@ describe('references on a device that cannot hover (#617 01b)', () => {
       expect(header.scroll).toBeLessThanOrEqual(header.inner)
       browser.screenshot(`${artifacts}/${width}-touch-header-references.png`, { viewport: true })
 
-      // The sidebar row is a `hover: none` affordance, not a width one, and the phone drawer no
-      // longer holds the quick list (#621): measure it in the desktop sidebar of this hover-less
+      // The sidebar row is a `hover: none` affordance, not a width one, and the phone has no
+      // quick list: measure it in the desktop sidebar of this hover-less
       // browser. The phone half of the test is the Session activity card above.
       browser.setViewport(1440, 900)
       browser.goto(`${baseUrl}/p/${project}`)

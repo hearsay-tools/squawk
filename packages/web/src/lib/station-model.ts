@@ -189,7 +189,7 @@ export interface ElsewhereSignal {
  * Null when nothing there needs the user, and while activity is unknown.
  */
 export function elsewhereSignal(nav: MobileProjectNav | null | undefined, projectId: string | null): ElsewhereSignal | null {
-  const signal = scopedSignal(nav, projectId === null ? { kind: 'otherHosts' } : { kind: 'drawer', except: projectId })
+  const signal = scopedSignal(nav, projectId === null ? { kind: 'otherHosts' } : { kind: 'elsewhere', except: projectId })
   if (!signal || signal.needsYou + signal.failedUnread === 0) return null
   return { needsYou: signal.needsYou, failedUnread: signal.failedUnread }
 }

@@ -9,12 +9,12 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { settleVisual } from './visual-ready'
 import { focusWithKeyboard } from './contrast'
 // fixture-server starts: 1
 
 /**
- * Sidebar task membership (every unarchived task, uncapped), unpinning focus + page reachability, desktop/mobile folding, and saved `sidebarLimits` tolerance
+ * Sidebar task membership (every unarchived task, uncapped), unpinning focus + page reachability, folding, and saved `sidebarLimits` tolerance
  * (hearsay-tools/squawk#5454).
  */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/sidebar-limits')
@@ -172,9 +172,9 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
-  it(`${width}px ${theme}: shows every unarchived task uncapped, folds headings without navigating, and omits removed controls`, () => {
-    browser.setViewport(width, width === 360 ? 640 : 900)
+for (const theme of ['light', 'dark']) {
+  it(`${theme}: shows every unarchived task uncapped, folds headings without navigating, and omits removed controls`, () => {
+    browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/settings`)
     browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
     browser.evaluate(`localStorage.setItem('cez-theme', '${theme}'); localStorage.removeItem('cez-sidebar-sections-collapsed'); document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
@@ -186,8 +186,7 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
 
     browser.goto(`${base}/p/${project}/needs-you`)
     browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
-    if (width === 360) browser.click('button[aria-label^="Open projects"]')
-    const container = width === 360 ? '[data-slot="drawer-tasks"]' : '[data-slot="sidebar"]'
+    const container = '[data-slot="sidebar"]'
     const state = browser.waitForValue<{
       buckets: string[]
       needsYouCount: number
@@ -234,18 +233,16 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     })
 
     settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
-    browser.screenshot(join(artifacts, `sidebar-${width}-${theme}.png`), { viewport: true })
+    browser.screenshot(join(artifacts, `sidebar-${theme}.png`), { viewport: true })
 
-    // Group headings remain fold/expand controls with 44px targets on mobile and never navigate.
+    // Group headings remain fold/expand controls and never navigate.
     const needsToggle = `${container} [data-bucket="Needs you"] [data-slot="section-toggle"]`
-    const toggleHeight = waitForSettledSample<number>(browser, `document.querySelector('${needsToggle}')?.getBoundingClientRect().height ?? null`)
-    if (width === 360) expect(toggleHeight).toBeGreaterThanOrEqual(44)
     const beforePath = browser.evaluate('location.pathname') as string
     browser.click(needsToggle)
     expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
     expect(browser.evaluate('location.pathname')).toBe(beforePath)
     settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
-    browser.screenshot(join(artifacts, `sidebar-folded-${width}-${theme}.png`), { viewport: true })
+    browser.screenshot(join(artifacts, `sidebar-folded-${theme}.png`), { viewport: true })
     browser.click(needsToggle)
     expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'true')).toBe('true')
   }, 120_000)

@@ -55,7 +55,7 @@ export function AddProjectMenu({
   /** Where this mount lives, as `data-origin` on the trigger, so a second mount (the rail) stays
    *  addressable. Not a `data-slot`: that would replace the Button's. */
   origin?: string
-  /** A visible label: the mobile drawer's row shows it beside the icon. Absent, the trigger is
+  /** A visible label: the row of the project switch shows it beside the icon. Absent, the trigger is
    *  the icon alone and the name is screen-reader only. */
   label?: string
   /** Wraps the icon in a framed box: the expanded project rail (#711) shows the collapsed rail's
@@ -80,7 +80,7 @@ export function AddProjectMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {/* The icon alone is a button (size `icon`). With a label it is a list row in the rail or
-            the drawer: the row class owns its height, like the sibling rows. */}
+            the project switch: the row class owns its height, like the sibling rows. */}
         {label ? (
           <button
             {...trigger}

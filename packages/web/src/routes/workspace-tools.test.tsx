@@ -10,11 +10,12 @@ const mocks = vi.hoisted(() => ({
   allAvailable: false,
   hint: 'Install the Codex CLI',
   version: '0.9',
+  forge: undefined as { kind: string; available: boolean; reason?: string } | null | undefined,
   extra: [] as Array<{ name: string; available: boolean; hint?: string }>,
   plugins: undefined as { loaded: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string }>; failed: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string; error: string }> } | undefined,
 }))
 vi.mock('@/api/queries', () => ({
-  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {}, ...(mocks.plugins ? { plugins: mocks.plugins } : {}) }, refetch: mocks.refetch, isFetching: false, isError: false }),
+  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {}, ...(mocks.forge === undefined ? {} : { forge: mocks.forge }), ...(mocks.plugins ? { plugins: mocks.plugins } : {}) }, refetch: mocks.refetch, isFetching: false, isError: false }),
   useProjects: () => ({ data: { projectsDir: '/local/home/squawk/projects' } }),
   useWorkspaceConfig: () => ({ data: { homeDir: '/local/home' } }),
 }))
@@ -25,7 +26,7 @@ vi.mock('@/api/runners', async (importOriginal) => {
 vi.mock('@/components/add-project-dialog', () => ({ AddProjectDialog: () => <div role="dialog" aria-label="Choose local folder" /> }))
 vi.mock('@/components/clone-project-dialog', () => ({ CloneProjectDialog: () => <div role="dialog" aria-label="Clone repository" /> }))
 vi.mock('@/components/create-project-dialog', () => ({ CreateProjectDialog: () => <div role="dialog" aria-label="New project" /> }))
-afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; mocks.plugins = undefined; vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; mocks.forge = undefined; mocks.plugins = undefined; vi.unstubAllGlobals() })
 
 describe('Workspace tools', () => {
   it('opens all three project flows from the shared workspace page', () => {
@@ -79,6 +80,16 @@ describe('Workspace tools', () => {
       expect(link.textContent).not.toContain('›')
       expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     }
+  })
+
+  it.each([
+    { forge: null, note: 'No GitHub remote detected — the GitHub page is hidden. Every plain-git feature still works.' },
+    { forge: { kind: 'github', available: false, reason: 'gh not logged in' }, note: 'GitHub is unreachable — gh not logged in. The GitHub page has no data until it comes back.' },
+    { forge: { kind: 'github', available: true }, note: undefined },
+  ])('says why the GitHub page is absent or empty, and nothing while GitHub answers: $note', ({ forge, note }) => {
+    mocks.forge = forge
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(container.querySelector('[data-slot="forge-note"]')?.textContent).toBe(note)
   })
 
   it('leads with tool diagnostics and keeps project onboarding compact below them', () => {

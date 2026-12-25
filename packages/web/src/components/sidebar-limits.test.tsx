@@ -1,6 +1,6 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -47,16 +47,15 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); localStorage.clear(); setApiScope(null); vi.unstubAllGlobals() })
 
-function renderSidebar(client: ReturnType<typeof createQueryClient>, surface: 'desktop' | 'mobile', projectId: string) {
+function renderSidebar(client: ReturnType<typeof createQueryClient>, projectId: string) {
   render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[`/p/${projectId}/`]}><SidebarOriginProvider>
     <AppShell sidebarProjectId={projectId} taskQuickList={<TaskQuickListContainer projectId={projectId} />}><p>route</p></AppShell>
   </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
-  if (surface === 'mobile') fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
-  const container = document.querySelector(surface === 'desktop' ? '[data-slot="sidebar"]' : '[data-slot="drawer-tasks"]')!
+  const container = document.querySelector('[data-slot="sidebar"]')!
   return () => Array.from(container.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))
 }
 
-it.each([['desktop', 'boot'], ['mobile', 'boot'], ['desktop', 'shop'], ['mobile', 'shop']] as const)('%s renders every unarchived task uncapped and requests matching references (project: %s)', async (surface, projectId) => {
+it.each(['boot', 'shop'])('renders every unarchived task uncapped and requests matching references (project: %s)', async (projectId) => {
   // Legacy stored sidebarLimits remain readable in cache/storage without capping Needs you.
   setApiScope('other')
   const client = createQueryClient()
@@ -67,7 +66,7 @@ it.each([['desktop', 'boot'], ['mobile', 'boot'], ['desktop', 'shop'], ['mobile'
     const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
     return new Response(JSON.stringify(body), { status: 200 })
   }))
-  const visible = renderSidebar(client, surface, projectId)
+  const visible = renderSidebar(client, projectId)
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   const numbers = () => [...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()
@@ -75,7 +74,7 @@ it.each([['desktop', 'boot'], ['mobile', 'boot'], ['desktop', 'shop'], ['mobile'
   expect(requested.some(url => url.includes('/p/other/ui-state'))).toBe(false)
 })
 
-it.each((['desktop', 'mobile'] as const).flatMap(surface => [null, [], 3, 'bad', { overall: -1, needsYou: 1, finished: 0, working: 1.5 }].map(sidebarLimits => ({ surface, sidebarLimits }))))('$surface ignores malformed stored sidebarLimits $sidebarLimits without error', async ({ surface, sidebarLimits }) => {
+it.each([null, [], 3, 'bad', { overall: -1, needsYou: 1, finished: 0, working: 1.5 }].map(sidebarLimits => ({ sidebarLimits })))('ignores malformed stored sidebarLimits $sidebarLimits without error', async ({ sidebarLimits }) => {
   const client = createQueryClient()
   client.setQueryData(['boot', 'ui-state'], { sidebarLimits })
   const requested: string[] = []
@@ -83,7 +82,7 @@ it.each((['desktop', 'mobile'] as const).flatMap(surface => [null, [], 3, 'bad',
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
     return new Response(JSON.stringify(url.endsWith('/projects') ? { projects: [project], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}))
   }))
-  const visible = renderSidebar(client, surface, 'boot')
+  const visible = renderSidebar(client, 'boot')
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   expect([...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()).toEqual(EXPECTED_ISSUES)

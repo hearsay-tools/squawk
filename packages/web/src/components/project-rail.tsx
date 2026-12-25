@@ -37,10 +37,10 @@ import { cn } from '@/lib/utils'
  * registered project gets a mark, and every mark carries the attention badge: one counter for its
  * most urgent state (amber needs you, red failed, violet working, green finished) and one dot for
  * the next (`AttentionBadge`, hearsay-tools/squawk#4882). The sidebar next to it stays
- * project-level. The whole column is `md`-up; below it the drawer carries the same signal (slice 4).
+ * project-level. The whole column is `md`-up; below it the project switch carries the same signal.
  *
  * On a wide screen it unfolds (#711) to 232px: the same marks and badges beside each project's full
- * name and its state in words, the mobile drawer's row at desktop scale. One toggle at the top of
+ * name and its state in words. One toggle at the top of
  * the bottom group switches; the choice is per browser (`lib/project-rail-expanded.ts`), and a
  * window too narrow to keep the main column at 640px shows the collapsed rail with no toggle.
  *
@@ -171,7 +171,7 @@ function ExpandedProjectRow({
           aria-hidden="true"
           data-slot="rail-mark"
           className={cn(
-            // Fill `--sidebar` on the current row, as in the drawer: the collapsed rail's selected
+            // Fill `--sidebar` on the current row: the collapsed rail's selected
             // fill would vanish into the row's.
             'relative flex size-9 shrink-0 items-center justify-center rounded-[9px] border text-[12px] leading-none font-semibold',
             current ? 'border-soft-foreground bg-sidebar text-foreground' : 'border-border bg-muted text-muted-foreground',
@@ -480,7 +480,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
       data-slot="project-rail"
       data-expanded={expanded ? 'true' : 'false'}
       style={{ width: expanded ? PROJECT_RAIL_EXPANDED_WIDTH : PROJECT_RAIL_COLLAPSED_WIDTH }}
-      // Outside the resizable sidebar width, and desktop only: below `md` the drawer is the nav.
+      // Outside the resizable sidebar width, and desktop only: below `md` the phone's bars are the nav.
       // The layout pushes: the column widens and the main area gives the width up.
       className={cn(
         'hidden shrink-0 flex-col overflow-hidden border-r border-border bg-background pt-3 pb-3.5 transition-[width] duration-[160ms] ease-out motion-reduce:transition-none md:flex',

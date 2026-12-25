@@ -106,7 +106,7 @@ describe('the list', () => {
     show()
     open()
     expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('parcel-pilot')])
-    expect(link('x').textContent).toContain('you are here')
+    expect(link('x').textContent).toContain('main · you are here')
     cleanup()
     show({ project: false })
     open()

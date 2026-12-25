@@ -31,14 +31,14 @@ export type WorkspaceSignals = {
 
 /**
  * The registry plus every project's four counts, read once for the whole shell. The desktop rail
- * and the mobile menu button and drawer all render from this one result, so they cannot disagree,
+ * and the project switch with its elsewhere chip all render from this one result, so they cannot disagree,
  * and the registry-change refresh below runs once, not once per surface. The hand-picked project
  * order (hearsay-tools/cezarion#438) is applied here for the same reason: one place, every surface.
  *
  * Every mark reads the SSE-patched workspace runs index — the current project's too. No WebSocket
  * topic: a cockpit without a working shared socket (another API origin, or a proxy that refuses
  * the upgrade) would see a WS-driven signal go stale. The index is observed at every width: the
- * rail is `md`-up but the drawer's rows and the menu button's pills are the phone's answer to
+ * rail is `md`-up but the project switch and its elsewhere chip are the phone's answer to
  * "which project needs me".
  *
  * Null until the registry answers, so a shell without a QueryClient answer renders no project UI.

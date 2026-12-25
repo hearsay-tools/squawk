@@ -73,7 +73,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
 
   return (
     <div ref={panel} data-slot="project-switch-panel" onKeyDown={(event) => { if (panel.current) moveInList(event, panel.current) }} className={cn('group/switch flex min-h-0 flex-col', className)}>
-      <label className="flex h-tap shrink-0 items-center gap-2 border-b border-border px-4">
+      <label data-slot="picker-search" className="flex h-tap shrink-0 items-center gap-2 border-b border-border px-4">
         <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-soft-foreground" />
         <input
           type="text" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a project or host" aria-label="Find a project or host"
@@ -128,7 +128,7 @@ function Group({ heading, label, slot, hostId, children }: { heading: React.Reac
 function HostHeading({ host }: { host: SwitchHost }) {
   return (
     <>
-      <HostHomeLink hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
+      <HostHomeLink hostId={host.id} state={host.state} active={host.open} className="min-w-0 truncate rounded-sm touch:min-w-tap touch:py-[14px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">{host.label}</HostHomeLink>
       {host.state ? <HostStatePill state={host.state} className="ms-auto shrink-0 px-2 py-px" /> : null}
     </>
   )

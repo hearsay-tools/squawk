@@ -15,6 +15,9 @@ import { cn } from '@/lib/utils'
 /** The controls of the bar beside its stations. Each hides its label when the row's `data-drop`
  *  names it (`useBarDrops`), and keeps its accessible name. */
 
+/** A button of the bar whose page is open. */
+const CURRENT_BUTTON = 'aria-[current=page]:border-control-border aria-[current=page]:bg-muted'
+
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
 
 /** A saved host that needs a look. A connected, connecting or paused host has no chip. */
@@ -76,7 +79,7 @@ export function SearchField() {
   return (
     <Button
       variant="outline" size="sm" onClick={openCommandPalette} aria-label="Find a task or page" title={`Find a task or page (${hint})`} data-slot="bar-search"
-      className="w-[280px] min-w-[150px] shrink justify-start border-control-border bg-background font-normal text-soft-foreground group-data-[drop~=search]/bar:w-auto group-data-[drop~=search]/bar:min-w-0 group-data-[drop~=search]/bar:shrink-0"
+      className="w-[280px] min-w-[150px] shrink justify-start border-control-border bg-background font-normal text-soft-foreground group-data-[drop~=search]/bar:w-auto group-data-[drop~=search]/bar:border-border group-data-[drop~=search]/bar:bg-card group-data-[drop~=search]/bar:min-w-0 group-data-[drop~=search]/bar:shrink-0"
     >
       <SearchIcon aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate text-start group-data-[drop~=search]/bar:hidden">Find a task or page</span>
@@ -85,9 +88,10 @@ export function SearchField() {
   )
 }
 
+/** Neutral: gold in the bar means only that a task needs the user. */
 export function NewTaskLink({ current }: { current: boolean }) {
   return (
-    <Button asChild size="sm">
+    <Button asChild variant="outline" size="sm" className={CURRENT_BUTTON}>
       <Link to="/new" aria-label="New task" title="New task (C)" aria-current={current ? 'page' : undefined} data-bar-item="new-task">
         <PlusIcon aria-hidden="true" />
         <span className="group-data-[drop~=new-task]/bar:hidden">New task</span>
@@ -101,7 +105,7 @@ export function GroundButton({ current, open, className, ...props }: ComponentPr
   return (
     <Button
       variant="outline" size="sm" aria-haspopup="menu" aria-expanded={open} aria-label="Ground" aria-current={current ? 'page' : undefined} title="Ground: every other page"
-      className={cn('aria-[current=page]:border-control-border aria-[current=page]:bg-muted aria-expanded:bg-muted', className)}
+      className={cn(CURRENT_BUTTON, 'aria-expanded:bg-muted', className)}
       {...props}
       data-slot="ground-button"
     >

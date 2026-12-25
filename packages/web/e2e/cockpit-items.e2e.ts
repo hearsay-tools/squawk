@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { GROUND_SHEET, openGroundSheet } from './phone-sheets.testkit'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { openSessionActivity, openSessionActivityRow } from './session-activity'
@@ -74,12 +75,10 @@ it.each(['default', 'disabled'])('keeps desktop, phone and automation history co
   expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings'])
 
   browser.setViewport(390, 844)
-  browser.click('[data-slot="mobile-tab-bar"] button[data-tab="more"]')
-  settleVisual(browser, '[data-slot="more-sheet"] a[href$="/workflows"]')
-  expect(browser.count('[data-slot="mobile-tab-bar"] a[data-tab="/working"]')).toBe(1)
-  expect(browser.count('[data-slot="mobile-tab-bar"] a[data-tab="/finished"]')).toBe(1)
-  expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="more-sheet"] a')].map(a => a.textContent.trim())`))
-    .toEqual(['Git', 'Skills', 'Workflows', 'Reports', 'Project settings', ...automation])
+  openGroundSheet(browser)
+  expect(browser.waitForValue(`['/working', '/finished'].map(tab => document.querySelectorAll('[data-slot="mobile-tab-bar"] a[data-tab="' + tab + '"]').length)`)).toEqual([1, 1])
+  expect(browser.evaluate(`[...document.querySelectorAll('${GROUND_SHEET} [data-slot="ground-group"] a')].map(a => a.textContent.trim())`))
+    .toEqual(['Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings', 'Tools', 'Global settings'])
 
   browser.setViewport(1440, 900)
   browser.goto(`${project}/tasks/${runId}`)

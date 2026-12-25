@@ -15,12 +15,10 @@ import { remoteProjectSignal } from '@/lib/remote-project-signal'
 import { cn } from '@/lib/utils'
 
 /**
- * Multi-host sections for the desktop project rail and the mobile navigation drawer
- * (spec § Architecture 4, hearsay-tools/squawk#4540).
+ * Multi-host sections for the desktop project rail (spec § Architecture 4, hearsay-tools/squawk#4540).
  *
  * Uses existing primitives: `HostStatePill` (`Pill` + `StatusDot`), the rail's `size-9` / `52px`
- * project marks, and the drawer's `44px+` row grammar. Links to another host are plain `<a>` tags
- * (full page load, Decision 11); links within the active host are rendered by the caller's
+ * project marks. Links to another host are plain `<a>` tags (full page load, Decision 11); links within the active host are rendered by the caller's
  * router-driven section so SPA navigation, project order, and live signals stay intact.
  */
 export interface RailHostsData {
@@ -279,16 +277,6 @@ export function RailHostsWarning({ warning, expanded }: { warning?: string | und
   )
 }
 
-/** Warning notice for mobile drawer when `<config>/hosts.json` cannot be parsed. */
-export function DrawerHostsWarning({ warning }: { warning?: string | undefined }) {
-  if (!warning) return null
-  return (
-    <p data-slot="drawer-hosts-warning" role="alert" className="px-[10px] py-1 text-xs text-muted-foreground">
-      {warning}
-    </p>
-  )
-}
-
 /**
  * Multi-host project list for the desktop rail when at least one remote host is saved.
  * Renders "This server" first, then each saved host in alphabetical order.
@@ -361,166 +349,5 @@ export function RailHostsContent({
 
       <RailHostsWarning warning={hostsData.warning} expanded={expanded} />
     </>
-  )
-}
-
-function DrawerRemoteProjectRow({
-  hostId,
-  hostLabel,
-  project,
-  hostSignals,
-}: {
-  hostId: string | null
-  hostLabel: string
-  project: ProjectListEntry
-  hostSignals?: HostSignalsSnapshot | null | undefined
-}) {
-  const { showSignal, signal, known, label, href, initials } = buildRemoteProjectDisplay(
-    hostId,
-    hostLabel,
-    project,
-    hostSignals,
-  )
-  return (
-    <a
-      href={href}
-      data-slot="drawer-project"
-      data-host-id={hostId ?? 'local'}
-      data-project-id={project.id}
-      aria-label={label}
-      className={cn(
-        'flex h-[64px] min-w-0 items-center gap-[12px] rounded-[10px] px-[10px] text-foreground hover:bg-sidebar-row-hover',
-        FOCUS_RING,
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className="relative flex size-[40px] shrink-0 items-center justify-center rounded-[10px] border border-transparent bg-muted text-[13px] leading-none font-semibold text-muted-foreground"
-      >
-        {initials}
-        {showSignal ? (
-          <AttentionBadge signal={signal} ring="border-sidebar" />
-        ) : null}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
-        <span className="truncate text-[14.5px] leading-tight font-semibold">{project.name}</span>
-        {showSignal ? (
-          <ProjectStateWords
-            signal={signal}
-            known={known}
-            current={false}
-            slot="drawer-project-state"
-            className="flex-wrap gap-x-[6px] text-xs leading-tight"
-          />
-        ) : null}
-      </span>
-    </a>
-  )
-}
-
-function DrawerHostHeader({
-  hostId,
-  label,
-  active,
-  host,
-  onNavigate,
-}: {
-  hostId: string | null
-  label: string
-  active: boolean
-  host?: HostProjectsEntry
-  onNavigate: () => void
-}) {
-  const inner = (
-    <>
-      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-soft-foreground">{label}</span>
-      {host ? <HostStatePill state={host.state} className="shrink-0" /> : null}
-    </>
-  )
-  const className = cn(
-    'flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-[10px] hover:bg-sidebar-row-hover',
-    FOCUS_RING,
-  )
-  return (
-    <HostHomeLink hostId={hostId} state={host?.state} active={active} onClick={active ? onNavigate : undefined} data-slot="drawer-host-header" className={className}>
-      {inner}
-    </HostHomeLink>
-  )
-}
-
-/** Mobile drawer multi-host project groups (44px+ touch targets, plain `<a>` across hosts). */
-export function DrawerHostsContent({
-  hostsData,
-  activeProjects,
-  onNavigate,
-}: {
-  hostsData: RailHostsData
-  activeProjects: React.ReactNode
-  onNavigate: () => void
-}) {
-  const activeHostId = getActiveHostId()
-  const orderedHosts = orderHosts(hostsData.hosts)
-  const localActive = activeHostId === null
-
-  return (
-    <div data-slot="drawer-hosts" className="flex flex-col gap-1 px-[8px] pb-[8px]">
-      <div data-slot="drawer-host-group" data-host-id="local" className="flex flex-col gap-[2px]">
-        <DrawerHostHeader hostId={null} label="This server" active={localActive} onNavigate={onNavigate} />
-        {localActive ? (
-          activeProjects
-        ) : hostsData.localProjects.length > 0 ? (
-          hostsData.localProjects.map((project) => (
-            <DrawerRemoteProjectRow
-              key={project.id}
-              hostId={null}
-              hostLabel="This server"
-              project={project}
-              hostSignals={hostsData.hostSignals}
-            />
-          ))
-        ) : (
-          <p data-slot="drawer-host-empty" data-host-id="local" className="px-[10px] py-1 text-xs text-soft-foreground">
-            No projects
-          </p>
-        )}
-      </div>
-
-      {orderedHosts.map((host) => {
-        const active = activeHostId === host.id
-        return (
-          <div
-            key={host.id}
-            data-slot="drawer-host-group"
-            data-host-id={host.id}
-            data-host-state={host.state}
-            className="flex flex-col gap-[2px] border-t border-border pt-1"
-          >
-            <DrawerHostHeader hostId={host.id} label={host.label} active={active} host={host} onNavigate={onNavigate} />
-            {active ? (
-              activeProjects
-            ) : host.state !== 'connected' ? null : host.projects === null ? (
-              <p data-slot="drawer-host-projects-error" data-host-id={host.id} className="px-[10px] py-1 text-xs text-muted-foreground">
-                Could not load projects
-              </p>
-            ) : host.projects.length === 0 ? (
-              <p data-slot="drawer-host-empty" data-host-id={host.id} className="px-[10px] py-1 text-xs text-soft-foreground">
-                No projects
-              </p>
-            ) : (
-              host.projects.map((project) => (
-                <DrawerRemoteProjectRow
-                  key={project.id}
-                  hostId={host.id}
-                  hostLabel={host.label}
-                  project={project}
-                  hostSignals={hostsData.hostSignals}
-                />
-              ))
-            )}
-          </div>
-        )
-      })}
-      <DrawerHostsWarning warning={hostsData.warning} />
-    </div>
   )
 }

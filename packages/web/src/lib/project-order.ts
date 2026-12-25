@@ -2,7 +2,7 @@
  * The one answer to "in what order do the projects go?" (hearsay-tools/cezarion#438, a port of
  * open-mercato/cezar#952 adapted to this fork's project rail).
  *
- * Every surface that lists the registry reads this rule: the desktop rail and the mobile drawer
+ * Every surface that lists the registry reads this rule: the desktop rail and the project switch
  * (both through `useWorkspaceSignals`) and the ⌘K palette. A registry listed in two different
  * orders in the same cockpit is a bug the user reads as a glitch. The palette layers its own
  * "active project last" rule on top; it does not re-sort.

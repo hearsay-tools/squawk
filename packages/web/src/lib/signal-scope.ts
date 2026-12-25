@@ -6,16 +6,16 @@ import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
 /**
  * Which projects a count covers. Every attention count in the shell reads `scopedSignal`, so a
  * badge never counts tasks its destination does not list:
- * - `project`: one project of the open server: a rail mark, a drawer row or Needs you.
+ * - `project`: one project of the open server: a rail mark or Needs you.
  * - `workspaceNeedsYou`: the open server's runs index, including on the root host.
- * - `drawer`: every project the drawer lists (the open server's, This server's and each
- *   connected host's) except `except`. The menu button: it opens the drawer, not a task list.
+ * - `elsewhere`: every project the project switch lists (the open server's, This server's and each
+ *   connected host's) except `except`. The elsewhere chip: it opens the switch, not a task list.
  * - `otherHosts`: every project beyond the open server.
  */
 export type SignalScope =
   | { kind: 'project'; projectId: string }
   | { kind: 'workspaceNeedsYou' }
-  | { kind: 'drawer'; except: string | null }
+  | { kind: 'elsewhere'; except: string | null }
   | { kind: 'otherHosts' }
 
 /** The summed signal of the projects `scope` covers. Null while activity is unknown. */

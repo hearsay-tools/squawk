@@ -164,9 +164,8 @@ describe('sidebar reference status (#677)', () => {
       browser = AgentBrowser.open(`sidebar-reference-touch-${process.pid}`)
       browser.goto(base)
       mockForge()
-      // The inert row is a `hover: none` affordance, not a width one. The phone drawer no longer
-      // holds the quick list (#621), so the rows are measured in the desktop sidebar of this
-      // hover-less browser; the 360px half of the test is the task header below.
+      // The inert row is a `hover: none` affordance, not a width one. The phone has no
+      // quick list, so the rows are measured in the desktop sidebar of this hover-less browser; the 360px half of the test is the task header below.
       browser.setViewport(1440, 900)
       browser.setReducedMotion()
       for (const theme of ['dark', 'light']) {

@@ -100,7 +100,7 @@ const linkOf = (row: Element | undefined) => row?.querySelector('a') ?? null
  * The sidebar's archive actions for one project's list. The address is the same one
  * `usePinRun` takes: both the request and the invalidated cache belong to that project.
  */
-export function useSidebarArchive(address: ProjectAddress | undefined, onArchived?: () => void) {
+export function useSidebarArchive(address: ProjectAddress | undefined) {
   const projectId = address?.projectId
   const writer = useRunCacheWriter()
   const [sweeping, setSweeping] = React.useState<ArchiveFinishedScope | null>(null)
@@ -141,8 +141,6 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
           void refresh(scope)
           offerUndo(archivedToastMessage({ title: runTitle(run) }), scope, [run.id], wasPinned ? [run.id] : [])
           restoreFocus()
-          // A modal drawer must close before its root-level Undo can receive keyboard focus.
-          onArchived?.()
           return true
         },
         (error: Error) => {
@@ -174,7 +172,6 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
           // moment ago may be in it, and Undo restores it too.
           if (ids.length > 0) offerUndo(archivedToastMessage({ count: ids.length }), scope, ids, pinnedIds)
           restoreFocus()
-          if (ids.length > 0) onArchived?.()
         },
         (error: Error) => toast(error.message, { tone: 'danger' }),
       )

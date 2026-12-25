@@ -255,7 +255,7 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     // The status line under the title is the Session activity trigger; Rename is a menu item
     // (hearsay-tools/squawk#4581).
     expect(facts.controls.map(control => control.name)).toEqual([
-      'Back', expect.stringMatching(/^Copy @\d{4,}(?:\.\d+)*$/), expect.stringMatching(/^Session activity: /), `Parent task ${parentId}`, 'Run actions',
+      'Back', '1 other task needs you: open Tower', expect.stringMatching(/^Copy @\d{4,}(?:\.\d+)*$/), expect.stringMatching(/^Session activity: /), `Parent task ${parentId}`, 'Run actions',
     ])
     for (const [index, control] of facts.controls.entries()) {
       expect(control.height).toBeGreaterThanOrEqual(44)

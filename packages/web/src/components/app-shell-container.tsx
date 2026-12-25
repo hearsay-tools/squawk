@@ -25,12 +25,11 @@ import { ProjectRail, ProjectRailPlaceholder } from '@/components/project-rail'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { useWorkspaceSignals } from '@/components/use-workspace-signals'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
-import { ToolsMenu, forgeNote, toolsBlocker } from '@/components/tools-menu'
+import { ToolsMenu, toolsBlocker } from '@/components/tools-menu'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
-import { workingRoots } from '@/lib/working-run'
-import { projectSignal, projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
-import { needsYouDecisionCount } from '@/lib/needs-you-model'
+import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
+import { indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
 import { WorkspaceProjectContext, pathnameProjectId, useActiveProjectId } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
@@ -38,10 +37,6 @@ import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
-// Unlike the rail, page counts overlap: a live task with optional actions also appears on Working.
-function navCounts(runs: readonly RunSummary[]): ProjectSignal {
-  return { ...projectSignal(runs), needsYou: needsYouDecisionCount(runs), inMotion: workingRoots(runs).length }
-}
 
 // The index disables structural sharing. Keep count objects stable across unrelated event ticks.
 function indexCountsSelector(projectId?: string | null) {
@@ -272,6 +267,24 @@ function useNavCounts(
 }
 
 /**
+ * What the phone's stations show: of the routed project, or of every project on a workspace route.
+ * `mergeStationData` says which source has which count.
+ */
+function useStationData(projectId: string | null, listsProject: boolean): StationData | undefined {
+  const selectIndex = useMemo(() => {
+    const select = stableStationData()
+    return (index: RunsIndexResponse) => {
+      const runs = indexRuns(index, projectId)
+      return runs && select(runs)
+    }
+  }, [projectId])
+  const selectProject = useMemo(() => stableStationData(), [])
+  const index = useRunsIndex(true, undefined, selectIndex).data
+  const project = useProjectRuns(projectId ?? '', projectId !== null && listsProject, selectProject).data
+  return useMemo(() => mergeStationData(index, project), [index, project])
+}
+
+/**
  * The app shell, wired to live data.
  *
  * AppShell stays presentational. This container reads health for repo/version/update state,
@@ -292,8 +305,8 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { navigation, cockpitScreens } = shellHealth ?? {}
   const projectsQuery = useProjects()
   const registry = projectsQuery.data
-  // The registry and every project's counts, read once: the rail (md+) and the phone's menu button
-  // and drawer paint from this one result.
+  // The registry and every project's counts, read once: the rail (md+) and the phone's
+  // project switch paint from this one result.
   const workspace = useWorkspaceSignals()
   const hostConnection = useHostConnection()
   const activeHostStatus = useActiveHostStatus()
@@ -302,7 +315,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const prefixedHostSignals = useMainHostsSignals({ enabled: hostPrefixed })
   const railHostSignals = workspace?.hostSignals ?? (hostPrefixed ? (prefixedHostSignals.data ?? null) : undefined)
   // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
-  // Align the open remote host's rail/drawer state with `useActiveHostStatus()` so the rail pill
+  // Align the open remote host's state with `useActiveHostStatus()` so the rail pill
   // and the offline banner never disagree (one fact, one treatment).
   const hostsData = toRailHostsData(
     useMainHostsProjects().data,
@@ -321,6 +334,13 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     projectId,
     registry,
     projectQueriesEnabled,
+  )
+  // The index files the boot project's tasks under its id, never under the `default` alias.
+  const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId
+  const stationData = useStationData(openProjectId, projectQueriesEnabled)
+  const phoneProjects = useMemo(
+    () => mobileProjects && { ...mobileProjects, signals: withOpenSignal(mobileProjects.signals, openProjectId, stationData) },
+    [mobileProjects, openProjectId, stationData],
   )
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
@@ -372,11 +392,13 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           hostLive={hostOffline ? 'false' : undefined}
           {...projectSlots}
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
-          mobileProjects={mobileProjects}
+          mobileProjects={phoneProjects}
           projectCounts={projectCounts}
           workspaceCounts={workspaceCounts}
           toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
-          toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
+          toolsProblem={health.data ? toolsBlocker(health.data, runners.data) : null}
+          stationData={stationData}
+          projectSwitch={{ projectTarget: projectSwitch.target, onSwitchProject: (id) => void projectSwitch.go(id), onReorder: workspace?.canReorder ? workspace.onReorder : undefined }}
           projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceCounts)}
         >
           {children}

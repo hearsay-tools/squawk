@@ -7,7 +7,7 @@ import { hostStatePresentation } from '@/lib/host-state'
 import { cn } from '@/lib/utils'
 
 /**
- * Shared visual form of a remote host's state across the rail, mobile drawer, offline banner,
+ * Shared visual form of a remote host's state across the rail, project switch, offline banner,
  * host status strip, and host-not-found page. Built directly on `<Pill>` + `<StatusDot>`.
  */
 export function HostStatePill({

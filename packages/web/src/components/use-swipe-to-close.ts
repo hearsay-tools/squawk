@@ -6,7 +6,9 @@ import * as React from 'react'
  *
  *  - A drag starts on the sheet's top area (the grabber row, TOP_AREA_PX tall), or anywhere in
  *    the sheet while every scroller between the finger and the sheet is scrolled to its top.
- *    It never starts in a text field, a contenteditable, or a horizontal scroller.
+ *    It never starts in a text field, a contenteditable, or a horizontal scroller, and it gives
+ *    way to a row that is dragged inside the sheet (`data-dragging`). A press in a dialog, menu
+ *    or popover that opened from the sheet starts none: React sends the events of a portal here.
  *  - The sheet stays still until the finger has travelled AXIS_LOCK_PX. A mostly horizontal or
  *    an upward first move gives the gesture up for good, so the content scrolls as usual.
  *  - Released past CLOSE_RATIO of the sheet's height, or on a downward fling, it closes;
@@ -65,7 +67,7 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 
 /** Walk from the pressed element up to the sheet: may a pull-down start here? */
 function canStartAt(target: Element, sheet: HTMLElement, inTopArea: boolean): boolean {
-  if (target.closest(FIELD)) return false
+  if (!sheet.contains(target) || target.closest(FIELD)) return false
   // The sheet itself counts: a sheet that scrolls its own content is a scroller too.
   for (let el: Element | null = target; el; el = el === sheet ? null : el.parentElement) {
     if (!(el instanceof HTMLElement)) continue
@@ -159,9 +161,19 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     }
   }
 
+  /** A row is dragged inside the sheet. A mouse can lock the axis before the row's drag starts, so
+   *  every move and the release ask again. */
+  const rowDragged = () => Boolean(node?.querySelector('[data-dragging]'))
+
   const onPointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const g = gesture.current
     if (g?.pointerId !== event.pointerId || g.axis === 'other') return
+    if (rowDragged()) {
+      if (g.axis === 'down') snapBack()
+      g.axis = 'other'
+      swallowUntil.current = 0
+      return
+    }
     const dy = event.clientY - g.y0
     if (g.axis === null) {
       g.axis = lockAxis(event.clientX - g.x0, dy)
@@ -182,7 +194,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     if (g.axis !== 'down') return
     swallowUntil.current = Date.now() + SUPPRESS_CLICK_MS
     const offset = Math.max(0, event.clientY - g.y0)
-    if (released && shouldClose(g, offset, event.clientY, event.timeStamp)) {
+    if (released && !rowDragged() && shouldClose(g, offset, event.clientY, event.timeStamp)) {
       setState({ offset, phase: 'closing' })
       onCloseRef.current()
     } else {

@@ -17,7 +17,17 @@ export function isToolsPathname(pathname: string): boolean {
 
 /** True when `pathname` is any tab of a task (`/p/:projectId/tasks/:id/*`). */
 export function isTaskPathname(pathname: string): boolean {
-  return matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname) !== null
+  return taskPathnameId(pathname) !== null
+}
+
+/** The task whose tab `pathname` is, or null. Decoded, as `useParams` gives it to the task screen. */
+export function taskPathnameId(pathname: string): string | null {
+  const id = matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname)?.params.id ?? null
+  try {
+    return id && decodeURIComponent(id)
+  } catch {
+    return id // The router keeps a malformed address as it is.
+  }
 }
 
 /** The app shell's route-dependent choices: which nav item is active and which mobile chrome shows. */

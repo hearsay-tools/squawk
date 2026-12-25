@@ -116,9 +116,9 @@ describe('sidebar nav selection (#619)', () => {
     expect(finished.getAttribute('aria-current')).toBe('page')
   })
 
-  it('leaves the mobile drawer without a nav list, so only the desktop tab is selected (#621)', () => {
+  it('leaves the sheets of the phone without a nav list, so only the desktop tab is selected (#621)', () => {
     renderShell('/p/acme/working')
-    fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ground' }))
     const selected = document.querySelectorAll('nav[aria-label="Main"] a[aria-current="page"]')
     expect(selected).toHaveLength(1)
   })

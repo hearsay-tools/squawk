@@ -17,8 +17,6 @@
     "packages/web/src/components/github-item-detail.test.tsx": 14,
     "packages/web/src/components/host-state-restore.test.tsx": 14,
     "packages/web/src/components/last-location-controller.test.tsx": 1,
-    "packages/web/src/components/mobile-projects.test.tsx": 1,
-    "packages/web/src/components/mobile-sidebar-tasks.test.tsx": 1,
     "packages/web/src/components/project-switch.integration.test.tsx": 1,
     "packages/web/src/components/provider-banner-container.test.tsx": 1,
     "packages/web/src/components/rail-hosts.test.tsx": 1,

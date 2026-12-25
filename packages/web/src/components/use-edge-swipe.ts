@@ -3,9 +3,8 @@ import * as React from 'react'
 import { bindTouchGesture, releaseVelocity, startsInIgnoredTarget, swallowNextClick, vibrate } from '@/components/gesture-guards'
 
 /**
- * A rightward swipe that starts at the left edge of the phone shell. The shell uses it twice: on a
- * pushed screen it goes back, on a list screen it opens the nav drawer. Touch events only, no
- * dependency; the pattern of `use-swipe-to-archive.ts`.
+ * A rightward swipe that starts at the left edge of the phone shell: the way back from a pushed
+ * screen. Touch events only, no dependency; the pattern of `use-swipe-to-archive.ts`.
  *
  *  - Only a touch that starts within EDGE_PX of the root's content edge, or in its left padding,
  *    is a candidate. The gesture stays still until the finger has travelled AXIS_LOCK_PX; a

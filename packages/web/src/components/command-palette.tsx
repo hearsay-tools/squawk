@@ -301,7 +301,7 @@ export function partitionTasks(tasks: readonly PaletteTask[]): {
  * The rail's order, then the ACTIVE project dropped to the end.
  *
  * The order itself is not computed here: it is `lib/project-order.ts`, the same module the
- * project rail and the mobile drawer use, so the user's hand-picked order
+ * project rail and the project switch use, so the user's hand-picked order
  * (hearsay-tools/cezarion#438, port of open-mercato/cezar#952) reaches the palette and the
  * palette cannot invent a second order for the same registry. Only the active-project rule is the
  * palette's own — this group exists to LEAVE the current project, so selecting the one you are

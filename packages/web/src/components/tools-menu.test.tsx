@@ -303,7 +303,7 @@ describe('forgeNote', () => {
 
   it('a null forge explains the hidden tab as a missing GitHub remote', () => {
     expect(forgeNote(HEALTH)).toContain('No GitHub remote detected')
-    expect(forgeNote(HEALTH)).toContain('GitHub tab is hidden')
+    expect(forgeNote(HEALTH)).toContain('GitHub page is hidden')
   })
 
   it('an unavailable driver carries the server reason verbatim', () => {
@@ -312,7 +312,7 @@ describe('forgeNote', () => {
       forge: { kind: 'github', available: false, reason: 'gh not logged in' },
     })
     expect(note).toContain('gh not logged in')
-    expect(note).toContain('GitHub tab is hidden')
+    expect(note).not.toContain('hidden')
   })
 
   it('renders in the open menu when the forge is absent, and not when it works', async () => {
@@ -340,11 +340,12 @@ describe('ToolsMenu in the app shell', () => {
     )
   }
 
-  it('leaves the dropdown to the desktop footer: the drawer has its own Tools row (#621)', async () => {
+  it('leaves the dropdown to the desktop footer: the Ground sheet has its own Tools row (#621)', async () => {
     renderShell()
-    fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ground' }))
 
-    const drawer = await screen.findByRole('dialog', { name: 'Navigation' })
-    expect(drawer.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
+    const sheet = await screen.findByRole('dialog', { name: 'Ground' })
+    expect(within(sheet).getByRole('link', { name: 'Tools' })).toBeTruthy()
+    expect(sheet.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
   })
 })

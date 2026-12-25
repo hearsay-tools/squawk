@@ -1,7 +1,7 @@
 # Squawk on your phone
 
-Use your phone's browser. The cockpit has a mobile layout with a tab bar, a
-**More** sheet and swipe actions. It shows the same tasks,
+Use your phone's browser. The cockpit has a mobile layout with a tab bar, two
+sheets and swipe actions. It shows the same tasks,
 conversations, questions and reviews as the desktop browser. Agents keep running
 on your server.
 
@@ -35,15 +35,37 @@ come back to the cockpit after you switch apps or lock the phone, it updates its
 live stream. If a list looks out of date, pull it down to refresh it. A refresh
 never runs a task again.
 
+## Move around
+
+The top bar has the project switch, search and **New task**. Tap the project name
+to open the project switch: your projects and hosts, **All projects** and
+**Add project**. The projects that need you are first. When other projects need
+you, their counts are beside the name.
+
+The tab bar has the pages of your tasks, with one count at most on each tab:
+
+| Tab | Page | Count |
+| --- | --- | --- |
+| **Tower** | Needs you | The decisions that wait for you |
+| **In flight** | Working | The tasks that run or hold |
+| **Hangar** | Finished | The failed results you have not opened, or the finished ones when none failed |
+| **Intake** | GitHub, for a project on GitHub | None |
+| **Ground** | Opens a sheet with every other page: Git, Skills, Workflows, Settings, Tools and the pages of plugins. The theme and the version are there too. | None |
+
+A plugin page can have its own tab while a place is free.
+
+An open task has no tab bar. When other tasks of the project need you, their
+number is beside the back button. Tap it to open Tower. It is hidden while the
+keyboard is open.
+
 ## Gestures
 
 | Gesture | Where | What it does |
 | --- | --- | --- |
 | Pull down | A list screen, scrolled to the top | Refreshes the live data without a page reload. |
-| Swipe right from the left edge | A list screen | Opens the menu. |
 | Swipe right from the left edge | An open task or one of its commits, in the home-screen app | Goes back. In a browser tab, use the browser's own back gesture. |
-| Swipe down | A bottom sheet, such as **More** | Closes the sheet. |
-| Swipe left | A finished task in the sidebar, the project task list or **All tasks** | Shows **Archive**. A long swipe archives the task. |
+| Swipe down | A bottom sheet, such as **Ground** | Closes the sheet. |
+| Swipe left | A finished task in the task list of a project or of **All projects** | Shows **Archive**. A long swipe archives the task. |
 
 A gesture that starts in a text field or in an area that scrolls sideways does
 nothing.

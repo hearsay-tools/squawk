@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useMainHostsProjects } from '@/api/hosts'
 import { AppShell } from '@/components/app-shell'
-import { DrawerProjects, type MobileProjectNav } from '@/components/mobile-projects'
+import type { MobileProjectNav } from '@/components/mobile-projects'
 import { ProjectRail } from '@/components/project-rail'
 import type { RailHostsData } from '@/components/rail-hosts'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -52,7 +52,7 @@ describe('ProjectRail with saved hosts', () => {
     expect(screen.queryByText('This server')).toBeNull()
     cleanup()
 
-    // Corrupt hosts.json warning with zero hosts renders in desktop rail, mobile drawer, and UnknownHostRoute
+    // Corrupt hosts.json warning with zero hosts renders in the desktop rail and UnknownHostRoute
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
     localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
     const warning = 'hosts.json could not be parsed; no hosts were loaded.'
@@ -60,12 +60,10 @@ describe('ProjectRail with saved hosts', () => {
     render(
       <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}>
         <ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={warnData} />
-        <DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: warnData }} currentProjectId="local-app" onNavigate={() => {}} />
         <UnknownHostRoute hostId="alpha" hosts={[]} warning={warning} />
       </MemoryRouter></ThemeProvider></QueryClientProvider>,
     )
     expect(document.querySelector('[data-slot="rail-hosts-warning"]')?.textContent).toBe(warning)
-    expect(document.querySelector('[data-slot="drawer-hosts-warning"]')?.textContent).toBe(warning)
     expect(document.querySelector('[data-slot="unknown-host-warning"]')?.textContent).toBe(warning)
   })
 
@@ -104,19 +102,15 @@ describe('ProjectRail with saved hosts', () => {
     expect(seenUrls).toEqual(['/api/v1/hosts/projects'])
   })
 
-  it('shows host state and failed-projects cue in collapsed rail and mobile drawer', () => {
+  it('shows host state and failed-projects cue in the collapsed rail', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}><ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} /><DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: HOSTS_DATA }} currentProjectId="local-app" onNavigate={() => {}} /></MemoryRouter></ThemeProvider></QueryClientProvider>)
+    render(<QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}><ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={HOSTS_DATA} /></MemoryRouter></ThemeProvider></QueryClientProvider>)
     const betaCollapsed = document.querySelector('[data-slot="rail-host-header"][data-host-id="beta"]') as HTMLElement
     expect(betaCollapsed.getAttribute('data-projects-error')).toBe('true')
     expect(betaCollapsed.getAttribute('aria-label')).toBe('Beta Host — Could not load projects')
-    const drawer = document.querySelector('[data-slot="drawer-hosts"]') as HTMLElement
-    expect(within(drawer).getByText('This server')).toBeTruthy()
-    expect(within(drawer).getByText('Could not load projects')).toBeTruthy()
-    expect(within(drawer).getByRole('link', { name: 'Remote API (Alpha Host)' }).getAttribute('href')).toBe('/h/alpha/p/remote-api/')
   })
 
-  it('paints remote host needs-you pills in desktop rail, mobile drawer, and the menu button scope while skipping stale hosts', () => {
+  it('paints remote host needs-you pills in the desktop rail and the elsewhere scope while skipping stale hosts', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
     localStorage.setItem(PROJECT_RAIL_EXPANDED_STORAGE_KEY, '1')
     const hostSignals: HostSignalsSnapshot = {
@@ -130,24 +124,20 @@ describe('ProjectRail with saved hosts', () => {
     render(
       <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter initialEntries={['/p/local-app/']}>
         <ProjectRail projects={[makeProject('local-app', 'Local App')]} signals={new Map()} version="0.19.0" hostsData={hostsData} />
-        <DrawerProjects nav={{ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }} currentProjectId="local-app" onNavigate={() => {}} />
       </MemoryRouter></ThemeProvider></QueryClientProvider>,
     )
     const railRemote = document.querySelector('[data-slot="rail-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
     expect(railRemote.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(railRemote.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
-    const drawerRemote = document.querySelector('[data-slot="drawer-project"][data-host-id="alpha"][data-project-id="remote-api"]') as HTMLElement
-    expect(drawerRemote.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
-    expect(drawerRemote.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
-    expect(scopedSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }, { kind: 'drawer', except: 'local-app' })).toEqual({
+    expect(scopedSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData }, { kind: 'elsewhere', except: 'local-app' })).toEqual({
       needsYou: 2, failedUnread: 0, inMotion: 1, finishedUnread: 0,
     })
-    // A disconnected/unlisted host in hostSignals is excluded from the menu button scope.
+    // A disconnected/unlisted host in hostSignals is excluded from the elsewhere scope.
     const disconnectedHostsData: RailHostsData = {
       ...hostsData,
       hosts: [makeHostProjectsEntry('alpha', 'unreachable', null, 'Alpha Host')],
     }
-    expect(scopedSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: disconnectedHostsData }, { kind: 'drawer', except: 'local-app' })).toEqual({
+    expect(scopedSignal({ projects: [makeProject('local-app', 'Local App')], signals: new Map(), hostsData: disconnectedHostsData }, { kind: 'elsewhere', except: 'local-app' })).toEqual({
       needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0,
     })
   })
@@ -166,7 +156,7 @@ describe('ProjectRail with saved hosts', () => {
       },
       knownHosts: new Set(['alpha', 'beta']),
       byHost: new Map([
-        // Active host alpha is also in hostSignals — the menu button scope must not double-count it.
+        // Active host alpha is also in hostSignals — the elsewhere scope must not double-count it.
         ['alpha', new Map([
           ['remote-api', { needsYou: 5, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
           ['alpha-other', { needsYou: 0, failedUnread: 1, inMotion: 0, finishedUnread: 0 }],
@@ -191,11 +181,10 @@ describe('ProjectRail with saved hosts', () => {
     render(
       <QueryClientProvider client={queryClient}><ThemeProvider><MemoryRouter basename="/h/alpha" initialEntries={['/h/alpha/p/remote-api/']}>
         <ProjectRail projects={activeProjects} signals={activeSignals} version="0.19.0" hostsData={hostsData} />
-        <DrawerProjects nav={{ projects: activeProjects, signals: activeSignals, hostsData }} currentProjectId="remote-api" onNavigate={() => {}} />
       </MemoryRouter></ThemeProvider></QueryClientProvider>,
     )
 
-    // "This server" rows render both counts and idle in desktop rail and mobile drawer.
+    // "This server" rows render both counts and idle in the desktop rail.
     const railCezar = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
     expect(railCezar.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
     expect(railCezar.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('2 needs you')
@@ -205,17 +194,14 @@ describe('ProjectRail with saved hosts', () => {
     const railNotes = document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="notes"]') as HTMLElement
     expect(railNotes.querySelector('[data-slot="rail-project-state"]')?.textContent).toBe('idle')
 
-    const drawerCezar = document.querySelector('[data-slot="drawer-project"][data-host-id="local"][data-project-id="cezar"]') as HTMLElement
-    expect(drawerCezar.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('2')
-    expect(drawerCezar.querySelector('[data-slot="drawer-project-state"]')?.textContent).toContain('2 needs you')
 
     // Other remote host (beta) also renders counts.
     const railBeta = document.querySelector('[data-slot="rail-project"][data-host-id="beta"][data-project-id="beta-app"]') as HTMLElement
     expect(railBeta.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('1')
     expect(railBeta.querySelector('[data-slot="rail-project-state"]')?.textContent).toContain('1 needs you')
 
-    // The menu button scope = alpha-other (1 failed) + This server (2 needsYou, 3 inMotion, 1 finished) + beta (1 needsYou); remote-api (5) excluded.
-    expect(scopedSignal({ projects: activeProjects, signals: activeSignals, hostsData }, { kind: 'drawer', except: 'remote-api' })).toEqual({
+    // The elsewhere scope = alpha-other (1 failed) + This server (2 needsYou, 3 inMotion, 1 finished) + beta (1 needsYou); remote-api (5) excluded.
+    expect(scopedSignal({ projects: activeProjects, signals: activeSignals, hostsData }, { kind: 'elsewhere', except: 'remote-api' })).toEqual({
       needsYou: 3, failedUnread: 1, inMotion: 3, finishedUnread: 1,
     })
 
@@ -254,14 +240,15 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     },
   })
 
+  // On a global route the pages count the open server, so the chip has the other hosts only.
   const cases = [
-    { label: 'root project route', prefix: '', path: '/p/api/needs-you', workingHref: '/p/api/working', tasks: '2', menu: String(1 + 5 + 2) },
-    { label: 'root global route', prefix: '', path: '/tools', workingHref: '/working', tasks: '3', menu: String(3 + 5 + 2) },
-    { label: 'host project route', prefix: '/h/alpha', path: '/p/api/needs-you', workingHref: '/h/alpha/p/api/working', tasks: '2', menu: String(1 + 3 + 2) },
-    { label: 'host global route', prefix: '/h/alpha', path: '/tools', workingHref: '/h/alpha/working', tasks: '3', menu: String(3 + 3 + 2) },
+    { label: 'root project route', prefix: '', path: '/p/api/needs-you', workingHref: '/p/api/working', tasks: '2', elsewhere: 1 + 5 + 2 },
+    { label: 'root global route', prefix: '', path: '/tools', workingHref: '/working', tasks: '3', elsewhere: 5 + 2 },
+    { label: 'host project route', prefix: '/h/alpha', path: '/p/api/needs-you', workingHref: '/h/alpha/p/api/working', tasks: '2', elsewhere: 1 + 3 + 2 },
+    { label: 'host global route', prefix: '/h/alpha', path: '/tools', workingHref: '/h/alpha/working', tasks: '3', elsewhere: 3 + 2 },
   ]
 
-  it.each(cases)('$label: Working opens $workingHref and Needs you counts $tasks; the menu button counts $menu', ({ prefix, path, workingHref, tasks, menu }) => {
+  it.each(cases)('$label: Working opens $workingHref and the sidebar counts $tasks; the elsewhere chip has $elsewhere', ({ prefix, path, workingHref, tasks, elsewhere }) => {
     if (prefix) initHostContext({ pathname: `${prefix}${path}` })
     render(
       <ThemeProvider><MemoryRouter {...(prefix ? { basename: prefix } : {})} initialEntries={[`${prefix}${path}`]}>
@@ -270,8 +257,7 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     )
     const tab = document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/working"]')!
     expect(tab.getAttribute('href')).toBe(workingHref)
-    expect(document.querySelector('[data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe(tasks)
-    const menuButton = screen.getByRole('button', { name: /^Open projects/ })
-    expect(menuButton.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe(menu)
+    expect(document.querySelector('[data-slot="elsewhere-chip"]')?.textContent).toBe(`${elsewhere}elsewhere`)
+    expect(document.querySelector('[data-slot="sidebar"] [data-slot="count"]')?.textContent).toBe(tasks)
   })
 })

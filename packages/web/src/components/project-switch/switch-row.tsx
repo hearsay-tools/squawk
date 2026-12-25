@@ -24,7 +24,7 @@ const linkClass = (lead: boolean) => cn(
 )
 
 /** The row of the open page, with the edge mark that the Ground menu gives its own. */
-const CURRENT_CLASS = 'relative bg-muted before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-foreground'
+const CURRENT_CLASS = 'relative bg-muted before:pointer-events-none before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-foreground'
 
 const linkProps = (lead: boolean, current: boolean) => ({
   'data-slot': SWITCH_LINK_SLOT,
@@ -85,7 +85,7 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
   const body = (
     <RowBody
       mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
-      details={[showHost ? row.hostLabel : null, current ? 'you are here' : null, project.branch ? <span className="font-mono">{project.branch}</span> : null]}
+      details={[showHost ? row.hostLabel : null, project.branch ? <span data-slot="switch-branch" className="font-mono">{project.branch}</span> : null, current ? 'you are here' : null]}
     />
   )
   return (
