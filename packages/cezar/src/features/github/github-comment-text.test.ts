@@ -41,12 +41,14 @@ describe('readableCommentText', () => {
   });
 
   it('reads a long hostile comment in linear time', () => {
-    // Linear reading takes a few milliseconds at this size; quadratic reading takes several seconds.
+    // CPU time of this thread, so a busy host adds nothing. At this size linear reading takes a few
+    // milliseconds and quadratic reading takes several seconds.
     const size = 100_000;
     for (const part of ['<!--', '![', '`', '~', '```\n', '<img ', '<a']) {
-      const start = performance.now();
+      const start = process.threadCpuUsage();
       readableCommentText(part.repeat(size / part.length), size);
-      expect(performance.now() - start, part).toBeLessThan(1_000);
+      const { user, system } = process.threadCpuUsage(start);
+      expect((user + system) / 1_000, part).toBeLessThan(500);
     }
   });
 });
