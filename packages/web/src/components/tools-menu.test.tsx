@@ -312,7 +312,7 @@ describe('forgeNote', () => {
       forge: { kind: 'github', available: false, reason: 'gh not logged in' },
     })
     expect(note).toContain('gh not logged in')
-    expect(note).toContain('GitHub page is hidden')
+    expect(note).not.toContain('hidden')
   })
 
   it('renders in the open menu when the forge is absent, and not when it works', async () => {

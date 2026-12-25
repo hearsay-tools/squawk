@@ -81,7 +81,7 @@ export function forgeNote(health: HealthResponse): string | null {
   if (!health.forge) {
     return 'No GitHub remote detected — the GitHub page is hidden. Every plain-git feature still works.'
   }
-  return `GitHub is unreachable — ${health.forge.reason ?? 'unknown reason'}. The GitHub page is hidden until it comes back.`
+  return `GitHub is unreachable — ${health.forge.reason ?? 'unknown reason'}. The GitHub page has no data until it comes back.`
 }
 
 export function ToolsMenu({

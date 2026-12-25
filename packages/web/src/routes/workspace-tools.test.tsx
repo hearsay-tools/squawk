@@ -84,9 +84,9 @@ describe('Workspace tools', () => {
 
   it.each([
     { forge: null, note: 'No GitHub remote detected — the GitHub page is hidden. Every plain-git feature still works.' },
-    { forge: { kind: 'github', available: false, reason: 'gh not logged in' }, note: 'GitHub is unreachable — gh not logged in. The GitHub page is hidden until it comes back.' },
+    { forge: { kind: 'github', available: false, reason: 'gh not logged in' }, note: 'GitHub is unreachable — gh not logged in. The GitHub page has no data until it comes back.' },
     { forge: { kind: 'github', available: true }, note: undefined },
-  ])('says why the GitHub page is absent, and nothing while GitHub answers: $note', ({ forge, note }) => {
+  ])('says why the GitHub page is absent or empty, and nothing while GitHub answers: $note', ({ forge, note }) => {
     mocks.forge = forge
     const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
     expect(container.querySelector('[data-slot="forge-note"]')?.textContent).toBe(note)
