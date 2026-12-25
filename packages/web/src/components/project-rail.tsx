@@ -1,4 +1,4 @@
-import { GripVerticalIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react'
+import { PanelLeftCloseIcon, PanelLeftOpenIcon } from 'lucide-react'
 import * as React from 'react'
 import { Link as RouterLink, useLocation } from 'react-router'
 
@@ -15,9 +15,11 @@ import { useTheme } from '@/components/theme-provider'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { pathnameProjectId, scopeTo } from '@/lib/project-router'
+import { followProject } from '@/lib/follow-project'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
 import { AttentionBadge, SEGMENT_CLASS } from '@/components/signal-pill'
 import { scopedSignal } from '@/lib/signal-scope'
+import { dragClass, ProjectGrip, ReorderableProjects, type ProjectSort } from '@/components/project-switch/reorderable-projects'
 import { ProjectStateWords } from '@/components/project-state-words'
 import { RailHostsContent, RailHostsWarning, type RailHostsData } from '@/components/rail-hosts'
 import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
@@ -29,8 +31,6 @@ import {
   writeStoredRailExpanded,
 } from '@/lib/project-rail-expanded'
 import { cn } from '@/lib/utils'
-
-const SortableRailProjects = React.lazy(() => import('./project-rail-sortable'))
 
 /**
  * The project rail (#618): a 60px, workspace-level column left of the desktop sidebar. Every
@@ -55,28 +55,6 @@ const SortableRailProjects = React.lazy(() => import('./project-rail-sortable'))
  * the workspace ui-state (`lib/use-project-order.ts`) and arrives here already applied.
  */
 
-/** What a row needs from the rail's `useSortable` call. Absent when the rail cannot reorder. */
-export type RailSort = {
-  setNodeRef: (element: HTMLElement | null) => void
-  setActivatorNodeRef: (element: HTMLElement | null) => void
-  style: React.CSSProperties
-  /** Pointer and keyboard listeners, on the row wrapper: pointerdown from anywhere in the row
-   *  bubbles up to it, and dnd-kit only lifts on a key when the target is the activator. */
-  listeners: Record<string, unknown> | undefined
-  /** dnd-kit's aria attributes, for the activator. */
-  attributes: Record<string, unknown>
-  isDragging: boolean
-  position: number
-  total: number
-}
-
-/** The lifted row, faded in place and above its neighbours (no overlay copy: the row moves). */
-function dragClass(sort: RailSort | undefined) {
-  // No iOS link callout on a sortable row: a long press there lifts the project instead.
-  if (sort === undefined) return undefined
-  return sort.isDragging ? 'relative z-10 opacity-40 [-webkit-touch-callout:none]' : '[-webkit-touch-callout:none]'
-}
-
 /** One project's row: 52px tall so the badge's counter and dot never touch its neighbours. */
 function ProjectMark({
   project,
@@ -96,7 +74,7 @@ function ProjectMark({
   target: ProjectSwitchTarget
   onSwitchProject?: ((projectId: string) => void) | undefined
   onSelectProject?: ((projectId: string) => void) | undefined
-  sort?: RailSort | undefined
+  sort?: ProjectSort | undefined
 }) {
   const label = projectSignalLabel(project.name, signal, { unknown: !known })
   return (
@@ -120,15 +98,7 @@ function ProjectMark({
           // `role="button"`. No room for a grip at 60px, so Space on the mark lifts it.
           aria-describedby={sort?.attributes['aria-describedby'] as string | undefined}
           to={target.href}
-          onClick={(event) => {
-            // New-tab/window gestures must not change the sidebar in this window.
-            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-            onSelectProject?.(project.id)
-            if (target.verify && onSwitchProject) {
-              event.preventDefault()
-              onSwitchProject(project.id)
-            }
-          }}
+          onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject })}
           aria-label={label}
           title={label}
           aria-current={current ? 'page' : undefined}
@@ -170,7 +140,7 @@ function ExpandedProjectRow({
   target: ProjectSwitchTarget
   onSwitchProject?: ((projectId: string) => void) | undefined
   onSelectProject?: ((projectId: string) => void) | undefined
-  sort?: RailSort | undefined
+  sort?: ProjectSort | undefined
 }) {
   // The words are on screen, so no tooltip; the accessible name still spells all four counts.
   const label = projectSignalLabel(project.name, signal, { unknown: !known })
@@ -188,14 +158,7 @@ function ExpandedProjectRow({
     >
       <RouterLink
         to={target.href}
-        onClick={(event) => {
-          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-          onSelectProject?.(project.id)
-          if (target.verify && onSwitchProject) {
-            event.preventDefault()
-            onSwitchProject(project.id)
-          }
-        }}
+        onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject })}
         aria-label={label}
         aria-current={current ? 'page' : undefined}
         className={cn(
@@ -232,36 +195,8 @@ function ExpandedProjectRow({
           />
         </span>
       </RouterLink>
-      {sort ? <RailGrip name={project.name} sort={sort} /> : null}
+      {sort ? <ProjectGrip slot="rail-project-grip" name={project.name} sort={sort} /> : null}
     </div>
-  )
-}
-
-/**
- * The expanded row's reorder handle: a real `<button>` carrying dnd-kit's attributes, which is
- * what makes Space-lift / arrows-move / Space-drop work without a pointer. A SIBLING of the row's
- * link, never a child — a button inside a link is invalid. Positioned over the row's right edge
- * so the row's hover fill runs under it.
- *
- * Ink only on hover or focus where hovering exists, so a list of projects does not read as a list
- * of grab handles; always visible under `(hover: none)`, where neither will ever happen.
- */
-function RailGrip({ name, sort }: { name: string; sort: RailSort }) {
-  return (
-    <button
-      type="button"
-      ref={sort.setActivatorNodeRef}
-      data-slot="rail-project-grip"
-      {...sort.attributes}
-      aria-label={`Reorder ${name}, position ${sort.position} of ${sort.total}`}
-      className={cn(
-        'absolute top-1/2 right-0.5 flex h-10 w-5 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded text-soft-foreground opacity-0 outline-none transition-opacity hover:text-foreground motion-reduce:transition-none',
-        'focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        'group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100',
-      )}
-    >
-      <GripVerticalIcon aria-hidden="true" className="size-3.5" />
-    </button>
   )
 }
 
@@ -503,17 +438,6 @@ function RailBottom({ roomToExpand, expanded, toggle, railId, page, links }: {
   )
 }
 
-/** Capture focus before React removes the static rows during the sortable handover. */
-function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
-  children: React.ReactNode; rememberFocus: () => void; restoreFocus: () => void
-}) {
-  React.useLayoutEffect(() => {
-    restoreFocus()
-    return rememberFocus
-  }, [rememberFocus, restoreFocus])
-  return <>{children}</>
-}
-
 export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation, workspaceCounts }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
@@ -535,45 +459,15 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   const workspacePage = activeNavPath(pathname, links)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)
-  const pendingFocus = React.useRef<{ link: HTMLAnchorElement; projectId: string } | null>(null)
-  const rememberFocus = React.useCallback(() => {
-    const link = document.activeElement
-    if (!(link instanceof HTMLAnchorElement) || !projectsRef.current?.contains(link)) return
-    const projectId = link.closest<HTMLElement>('[data-project-id]')?.dataset.projectId
-    if (projectId) pendingFocus.current = { link, projectId }
-  }, [])
-  const restoreFocus = React.useCallback(() => {
-    const previous = pendingFocus.current
-    pendingFocus.current = null
-    if (!previous || previous.link.isConnected || document.activeElement !== document.body) return
-    const rows = projectsRef.current?.querySelectorAll<HTMLElement>('[data-project-id]') ?? []
-    for (const row of rows) {
-      if (row.dataset.projectId === previous.projectId) {
-        row.querySelector<HTMLAnchorElement>('a')?.focus({ preventScroll: true })
-        break
-      }
-    }
-  }, [])
-  const sortable = canReorder && onReorder !== undefined && projects.length > 1
-  const renderProject = (project: ProjectListEntry, sort?: RailSort) => {
+  const renderProject = (project: ProjectListEntry, sort?: ProjectSort) => {
     const Row = expanded ? ExpandedProjectRow : ProjectMark
     return <Row key={project.id} project={project} signal={scopedSignal({ projects, signals }, { kind: 'project', projectId: project.id }) ?? undefined} known={signals !== null}
       current={project.id === currentProjectId} target={projectTarget(project.id)}
       onSwitchProject={onSwitchProject} onSelectProject={onSelectProject} sort={sort} />
   }
-  const staticProjects = (
-    <StaticRailProjects rememberFocus={rememberFocus} restoreFocus={restoreFocus}>
-      {projects.map((project) => renderProject(project))}
-    </StaticRailProjects>
-  )
-
   const activeProjectsSection = (
     <>
-      {sortable ? (
-        <React.Suspense fallback={staticProjects}>
-          <SortableRailProjects projects={projects} onReorder={onReorder} renderProject={renderProject} onReady={restoreFocus} />
-        </React.Suspense>
-      ) : staticProjects}
+      <ReorderableProjects projects={projects} onReorder={canReorder ? onReorder : undefined} renderProject={renderProject} list={projectsRef} />
       <RailAddProject expanded={expanded} />
     </>
   )

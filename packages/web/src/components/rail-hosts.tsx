@@ -1,16 +1,17 @@
 import { AlertCircleIcon, ServerIcon } from 'lucide-react'
 import * as React from 'react'
-import { Link as RouterLink } from 'react-router'
 
 import type { HostProjectsEntry, ProjectListEntry } from '@open-mercato/cezar-api-client'
+import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
 import { ProjectStateWords } from '@/components/project-state-words'
 import { AttentionBadge } from '@/components/signal-pill'
 import { StatusDot } from '@/components/status-dot'
-import { getActiveHostId, hostHomeHref, hostProjectHref } from '@/lib/host-context'
+import { getActiveHostId, hostProjectHref } from '@/lib/host-context'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { hostStatePresentation, orderHosts } from '@/lib/host-state'
-import { projectInitials, projectSignalLabel, type ProjectSignal } from '@/lib/project-signal'
+import { projectInitials, projectSignalLabel } from '@/lib/project-signal'
+import { remoteProjectSignal } from '@/lib/remote-project-signal'
 import { cn } from '@/lib/utils'
 
 /**
@@ -33,30 +34,13 @@ export interface RailHostsData {
 const TEXT_IN = 'motion-safe:rail-text-in'
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
-function resolveRemoteProjectSignal(
-  hostId: string | null,
-  projectId: string,
-  hostSignals: HostSignalsSnapshot | null | undefined,
-): { showSignal: boolean; signal: ProjectSignal | undefined; known: boolean } {
-  if (hostSignals === undefined) return { showSignal: false, signal: undefined, known: false }
-  if (hostId === null) {
-    if (hostSignals === null) return { showSignal: true, signal: undefined, known: false }
-    if (!hostSignals.local) return { showSignal: false, signal: undefined, known: false }
-    const known = hostSignals.local.known
-    return { showSignal: true, signal: known ? hostSignals.local.byProject.get(projectId) : undefined, known }
-  }
-  const known = hostSignals !== null && hostSignals.knownHosts.has(hostId)
-  const signal = known ? hostSignals.byHost.get(hostId)?.get(projectId) : undefined
-  return { showSignal: true, signal, known }
-}
-
 function buildRemoteProjectDisplay(
   hostId: string | null,
   hostLabel: string,
   project: ProjectListEntry,
   hostSignals?: HostSignalsSnapshot | null | undefined,
 ) {
-  const { showSignal, signal, known } = resolveRemoteProjectSignal(hostId, project.id, hostSignals)
+  const { showSignal, signal, known } = remoteProjectSignal(hostId, project.id, hostSignals)
   const baseLabel = `${project.name} (${hostLabel})`
   return {
     showSignal,
@@ -184,36 +168,19 @@ function CollapsedHostHeader({
     FOCUS_RING,
   )
 
-  if (active) {
-    return (
-      <RouterLink
-        to="/"
-        data-slot="rail-host-header"
-        data-host-id={hostId ?? 'local'}
-        data-host-state={host?.state}
-        data-projects-error={projectsFailed ? 'true' : undefined}
-        aria-label={title}
-        title={title}
-        className={className}
-      >
-        {inner}
-      </RouterLink>
-    )
-  }
-
   return (
-    <a
-      href={hostHomeHref(hostId)}
+    <HostHomeLink
+      hostId={hostId}
+      state={host?.state}
+      active={active}
       data-slot="rail-host-header"
-      data-host-id={hostId ?? 'local'}
-      data-host-state={host?.state}
       data-projects-error={projectsFailed ? 'true' : undefined}
       aria-label={title}
       title={title}
       className={className}
     >
       {inner}
-    </a>
+    </HostHomeLink>
   )
 }
 
@@ -242,30 +209,10 @@ function ExpandedHostHeader({
     TEXT_IN,
   )
 
-  if (active) {
-    return (
-      <RouterLink
-        to="/"
-        data-slot="rail-host-header"
-        data-host-id={hostId ?? 'local'}
-        data-host-state={host?.state}
-        className={className}
-      >
-        {inner}
-      </RouterLink>
-    )
-  }
-
   return (
-    <a
-      href={hostHomeHref(hostId)}
-      data-slot="rail-host-header"
-      data-host-id={hostId ?? 'local'}
-      data-host-state={host?.state}
-      className={className}
-    >
+    <HostHomeLink hostId={hostId} state={host?.state} active={active} data-slot="rail-host-header" className={className}>
       {inner}
-    </a>
+    </HostHomeLink>
   )
 }
 
@@ -494,30 +441,10 @@ function DrawerHostHeader({
     'flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-[10px] hover:bg-sidebar-row-hover',
     FOCUS_RING,
   )
-  if (active) {
-    return (
-      <RouterLink
-        to="/"
-        onClick={onNavigate}
-        data-slot="drawer-host-header"
-        data-host-id={hostId ?? 'local'}
-        data-host-state={host?.state}
-        className={className}
-      >
-        {inner}
-      </RouterLink>
-    )
-  }
   return (
-    <a
-      href={hostHomeHref(hostId)}
-      data-slot="drawer-host-header"
-      data-host-id={hostId ?? 'local'}
-      data-host-state={host?.state}
-      className={className}
-    >
+    <HostHomeLink hostId={hostId} state={host?.state} active={active} onClick={active ? onNavigate : undefined} data-slot="drawer-host-header" className={className}>
       {inner}
-    </a>
+    </HostHomeLink>
   )
 }
 

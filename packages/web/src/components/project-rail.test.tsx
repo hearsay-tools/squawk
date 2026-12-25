@@ -15,7 +15,7 @@ vi.mock('./create-project-dialog', () => ({
   CreateProjectDialog: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="New project"><input aria-label="Project name" /></div> : null,
 }))
 
-vi.mock('./project-rail-sortable', async (importOriginal) => {
+vi.mock('./project-switch/sortable-projects', async (importOriginal) => {
   await sortableChunk.pending
   return importOriginal()
 })
