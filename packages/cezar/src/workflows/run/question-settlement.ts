@@ -65,11 +65,11 @@ export class QuestionSettlement {
   constructor(private readonly store: RunStore, private readonly host: QuestionSettlementHost) {}
 
   /**
-   * An input that answers the question was delivered. Order: the close record in the transcript,
-   * the other queued answers, the card, the notice, `commit`, the live turn.
+   * An input that answers the question was delivered. Order: the card, the close record in the
+   * transcript, the other queued answers, the notice, `commit`, the live turn.
    *
    * `commit` is the caller's own delivery commit, which settles the wait. The close record goes
-   * first: a crash before `commit` replays the input as the one that closed the question, and
+   * before it: a crash before `commit` replays the input as the one that closed the question, and
    * recovery settles the wait. The opening turn passes no `commit`: its answer and its handled
    * opening input are one commit that must be saved first, and its turn end reads the flag.
    */
@@ -96,8 +96,8 @@ export class QuestionSettlement {
   }
 
   /**
-   * The question ends unanswered. Returns whether it closed. Order: the notice, the waits, the close
-   * record, the queued answers, the card, the live turn. A refused wait write leaves the question
+   * The question ends unanswered. Returns whether it closed. Order: the notice, the waits, the card,
+   * the close record, the queued answers, the live turn. A refused wait write leaves the question
    * open for the next sweep. `detail` is noted in the transcript before the close.
    *
    * A question that lives on its card has no wait and no queued answer: the notice, then the card
@@ -130,11 +130,13 @@ export class QuestionSettlement {
     }) !== undefined;
   }
 
-  /** The close record, the other queued answers, then the card of an ask in the transcript. */
+  /** The card of an ask in the transcript, the close record, then the other queued answers. The card
+   *  goes first: recovery completes an open ask whose card is settled, and leaves the open card of a
+   *  closed ask as it is, because a converted ask looks the same. */
   private closeRecords(runId: string, close: AskCloseEvent): void {
     const answerText = close.type === 'human-input-delivered' ? this.answerText(runId, close) : undefined;
-    closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
     settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText);
+    closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
   }
 
   private answerText(runId: string, input: QuestionAnswerInput): string | undefined {

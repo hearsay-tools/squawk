@@ -11,7 +11,7 @@ import { crashStore, setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { createFixtureManager, drainFixtureManagers } from './fixture-claude.testkit.ts';
 import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
-import { askQuestion, dieAfterWrites, onCardOnly, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './run/question-settlement.testkit.ts';
+import { askQuestion, dieAfterWrites, onCardOnly, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './run/question-settlement.testkit.ts';
 
 sealTestRunners();
 
@@ -59,6 +59,7 @@ async function recovered(scenario: Scenario, writes: number): Promise<{ landed: 
   await manager.recover();
   await vi.waitFor(() => {
     expect(questionRecords(store, q).answers).toEqual([]);
+    expect(store.getRun(q.runId)!.continuationMessage).toBeUndefined();
     expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.queued);
     expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.running);
   }, { timeout: 15_000 });
@@ -80,21 +81,27 @@ async function expectAfterEveryWrite(scenario: Scenario, records: QuestionRecord
 const deliver = (store: RunStore, q: AskedQuestion, inputIds: string[]) =>
   store.commitOutcome(q.runId, [{ kind: 'delivered', inputIds, at: new Date().toISOString() }, { kind: 'answered', askSeq: q.askSeq }]);
 
+/** The kinds that a delivered message or an accepted Continue answers. A question on its card is answered there. */
+const IN_TRANSCRIPT = QUESTION_KINDS.filter(kind => !onCardOnly(kind));
+
 const ANSWERED: QuestionRecords = { ask: 'closed', card: undefined, wait: WAIT_PHASE.delivered, notice: 'gone', answers: [] };
 const CLOSED: QuestionRecords = { ...ANSWERED, wait: WAIT_PHASE.cancelled };
+/** A saved ask with a card also has that card to settle. */
+const answeredRecords = (kind: QuestionKind): QuestionRecords => ({ ...ANSWERED, card: kind === 'saved-with-card' ? 'submitted' : undefined });
+const closedRecords = (kind: QuestionKind): QuestionRecords => onCardOnly(kind) ? CARD_CLOSED : { ...CLOSED, card: kind === 'saved-with-card' ? 'cleared' : undefined };
 const CARD_CLOSED: QuestionRecords = { ask: 'card', card: 'cleared', wait: undefined, notice: 'gone', answers: [] };
 
 describe('a crash inside `answered`', { timeout: 60_000 }, () => {
-  it.each((['saved', 'gate', 'fallback'] as const).flatMap((kind): Scenario[] => [
+  it.each(IN_TRANSCRIPT.flatMap((kind): Scenario[] => [
     { name: `a message answers a ${kind} question`, kind, settle: (store, f, q) => f.settlement.answered(q.runId, q.askSeq, { answer: 'Use zod' }, () => { deliver(store, q, []); }) },
     { name: `the supervisor's queued answer reaches a ${kind} question`, kind, settle: (store, f, q) =>
       f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }, () => { deliver(store, q, [q.answerId]); }) },
-  ]))('$name', scenario => expectAfterEveryWrite(scenario, ANSWERED));
+  ]))('$name', scenario => expectAfterEveryWrite(scenario, answeredRecords(scenario.kind)));
 
   /** A session that opens delivers the messages saved for it, and the first one answers the question
    *  still open. Its run is running: every session opens after the `start` move. A message that is
    *  not replayed joins the opening prompt instead. */
-  it.each((['saved', 'gate'] as const).flatMap(kind => [true, false].map(replayAfterOpen => ({ kind, replayAfterOpen }))))(
+  it.each((['saved', 'saved-with-card', 'gate'] as const).flatMap(kind => [true, false].map(replayAfterOpen => ({ kind, replayAfterOpen }))))(
     'a saved message (replayed after open: $replayAfterOpen) answers a $kind question and reaches the agent once', async ({ kind, replayAfterOpen }) => {
       const messageId = randomUUID();
       const text = `mock:agent-echo saved message ${messageId}`;
@@ -113,7 +120,7 @@ describe('a crash inside `answered`', { timeout: 60_000 }, () => {
       for (let write = 1; write <= whole.landed; write += 1) {
         const { store, q, prompts } = await recovered(scenario, write);
         expect({ afterWrite: write, ...questionRecords(store, q), reached: prompts().filter(prompt => prompt.includes(messageId)).length })
-          .toEqual({ afterWrite: write, ...ANSWERED, reached: write < whole.landed ? 1 : 0 });
+          .toEqual({ afterWrite: write, ...answeredRecords(kind), reached: write < whole.landed ? 1 : 0 });
       }
     });
 });
@@ -139,29 +146,36 @@ describe('the opening turn of an accepted Continue ends', { timeout: 60_000 }, (
 });
 
 describe('a crash inside `accepted`', { timeout: 60_000 }, () => {
-  it.each((['saved', 'gate'] as const).map(kind => ({ kind })))('a Continue answers a $kind question', async ({ kind }) => {
-    const { store, q, landed } = await recovered({
+  it.each(IN_TRANSCRIPT.map(kind => ({ kind })))('a Continue answers a $kind question', async ({ kind }) => {
+    const scenario: Scenario = {
       name: '', kind,
       before: (dying, asked) => {
         const id = `continue-${randomUUID()}`;
-        dying.updateRun(asked.runId, { continuationMessage: { id, text: 'mock:agent-echo use zod', origin: 'human', createdAt: new Date().toISOString() } });
+        setRunStatus(dying, asked.runId, RUN_STATUS.queued, { continuationMessage: { id, text: 'mock:agent-echo the Continue answer', origin: 'human', createdAt: new Date().toISOString() } });
         recordQuestionAnswerBinding(dying, asked.runId, id, asked.askSeq);
       },
-      settle: (_store, f, asked) => f.settlement.accepted(asked.runId, asked.askSeq, { answer: 'use zod' }),
-    }, 1);
-    expect(landed).toBe(1);
-    expect(questionRecords(store, q)).toEqual(ANSWERED);
+      settle: (_store, f, asked) => f.settlement.accepted(asked.runId, asked.askSeq, { answer: 'the Continue answer' }),
+    };
+    const { landed } = await recovered(scenario, Number.POSITIVE_INFINITY);
+    // Recovery withdraws Squawk's own wait; it does not answer it.
+    const wait = kind === 'fallback' ? WAIT_PHASE.cancelled : WAIT_PHASE.delivered;
+    for (let write = 1; write <= landed; write += 1) {
+      const { store, q, prompts } = await recovered(scenario, write);
+      expect({ afterWrite: write, ...questionRecords(store, q), reached: prompts().filter(prompt => prompt.includes('the Continue answer')).length })
+        .toEqual({ afterWrite: write, ...answeredRecords(kind), wait, reached: 1 });
+    }
   });
 });
 
 describe('a crash inside `closed`', { timeout: 60_000 }, () => {
-  /** A failed parent keeps its workers, and recovery closes their questions. */
+  /** A failed parent keeps its workers, and recovery closes their questions. A gate is not one of
+   *  them: it is never routed to the parent, and only Finish closes it. */
   const parentFailed = (store: RunStore, q: AskedQuestion) => { setRunStatus(store, q.parentId, RUN_STATUS.failed); };
 
-  it.each((['saved', 'fallback', 'card', 'native'] as const).map((kind): Scenario => ({
+  it.each(QUESTION_KINDS.filter(kind => kind !== 'gate').map((kind): Scenario => ({
     name: `the parent of a ${kind} question failed`, kind, before: parentFailed,
     settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'parent-stopped'); },
-  })))('$name', scenario => expectAfterEveryWrite(scenario, onCardOnly(scenario.kind) ? CARD_CLOSED : CLOSED));
+  })))('$name', scenario => expectAfterEveryWrite(scenario, closedRecords(scenario.kind)));
 
   it('a fallback question is superseded', () => expectAfterEveryWrite({
     name: '', kind: 'fallback', settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'superseded'); },
@@ -170,14 +184,17 @@ describe('a crash inside `closed`', { timeout: 60_000 }, () => {
 
 describe('a crash inside an operator Finish', { timeout: 60_000 }, () => {
   /** The crash loses the Finish itself, so the question may still stand: a second Finish closes it. */
-  it.each((['gate', 'card', 'native'] as const).map(kind => ({ kind })))('the next Finish settles a $kind question', async ({ kind }) => {
+  it.each(QUESTION_KINDS.map(kind => ({ kind })))('the next Finish settles a $kind question', async ({ kind }) => {
     const scenario: Scenario = { name: '', kind, settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'finish'); },
       before: (store, q) => { store.commitAgentInputs(q.runId, []); } };
     const { landed } = await recovered(scenario, Number.POSITIVE_INFINITY);
     for (let write = 1; write <= landed; write += 1) {
       const { store, dir, q } = await recovered(scenario, write);
       settlementOver(store, dir).settlement.closed(q.runId, q.askSeq, 'finish');
-      expect({ afterWrite: write, ...questionRecords(store, q) }).toEqual({ afterWrite: write, ...(onCardOnly(kind) ? CARD_CLOSED : CLOSED) });
+      const records = questionRecords(store, q);
+      // Recovery makes a saved ask that is still open into a card, and Finish then clears it.
+      const card = kind === 'saved' && records.card ? 'cleared' : closedRecords(kind).card;
+      expect({ afterWrite: write, ...records }).toEqual({ afterWrite: write, ...closedRecords(kind), card });
     }
   });
 });
