@@ -1,11 +1,15 @@
 import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bundleInputProblem, checkPackedPlugin, quotedSquawkEntries, readImports, shippedImportProblem, squawkImportProblem, type CheckOptions } from './check.ts';
 import { runPluginsCommand } from './cli.ts';
+import { COCKPIT_LIBRARIES } from './cockpit-modules.ts';
 import { cleanPluginProjects, pluginProject, PLUGIN_SOURCES, SCREEN_SOURCES, tempFolder } from './plugin-project.testkit.ts';
-import { readPluginProject } from './plugin-project.ts';
+import { readPluginProject, runningCockpitLibraries } from './plugin-project.ts';
+import { parseSemVer } from './semver.ts';
+import { cockpitLibraries as builtLibraries } from '../../scripts/build-plugin-screens.mjs';
 
 afterEach(cleanPluginProjects);
 
@@ -134,6 +138,58 @@ describe('hsq plugins check: the package', () => {
       'package.json: has the peer dependencies react, which no install supplies (peer-dependency)',
       'package.json: has the lifecycle script prepare, which Squawk does not run (lifecycle-script)',
     ]);
+  });
+
+  describe('the versions of the cockpit libraries', () => {
+    const cockpitLibraries = { react: '19.2.7', 'react-dom': '19.2.7', 'react-router': '7.18.1', '@tanstack/react-query': '5.101.2' };
+    const screen = { source: { 'src/screen/index.tsx': 'export default () => null;\n' }, packed: { 'dist/screen.mjs': '' } };
+    const installs = (versions: Record<string, string>) => problems({
+      source: { ...screen.source, ...Object.fromEntries(Object.entries(versions).map(([name, version]) => [`node_modules/${name}/package.json`, JSON.stringify({ name, version })])) },
+      packed: screen.packed, cockpitLibraries, squawkVersion: '0.20.0',
+    });
+
+    it.each([
+      ['the same version', '7.18.1'],
+      ['another patch version', '7.18.9'],
+      ['an older minor version', '7.2.0'],
+    ])('accepts %s', async (_case, version) => {
+      expect(await installs({ 'react-router': version })).toEqual([]);
+    });
+
+    it.each([
+      ['a newer minor version', '7.19.0'],
+      ['a newer major version', '8.5.5'],
+      ['an older major version', '6.30.0'],
+    ])('refuses %s and prints the command that installs the correct one', async (_case, version) => {
+      expect(await installs({ 'react-router': version, react: '19.2.7' })).toEqual([
+        `package.json: installs react-router ${version}, but the cockpit of Squawk 0.20.0 has react-router 7.18.1. Run: npm install --save-dev --save-exact react-router@7.18.1 (cockpit-version)`,
+      ]);
+    });
+
+    it('names all wrong libraries in one command', async () => {
+      expect(await installs({ react: '19.3.1', 'react-dom': '19.3.1', 'react-router': '7.18.1', '@tanstack/react-query': '5.108.9' })).toEqual([
+        'package.json: installs react 19.3.1, react-dom 19.3.1, @tanstack/react-query 5.108.9, but the cockpit of Squawk 0.20.0 has react 19.2.7, react-dom 19.2.7, @tanstack/react-query 5.101.2. '
+        + 'Run: npm install --save-dev --save-exact react@19.2.7 react-dom@19.2.7 @tanstack/react-query@5.101.2 (cockpit-version)',
+      ]);
+    });
+
+    it('does not look at a plugin without a screen', async () => {
+      expect(await problems({ source: { 'node_modules/react/package.json': '{"name":"react","version":"18.0.0"}' }, cockpitLibraries })).toEqual([]);
+    });
+
+    it('reads the versions beside the built module, and a source checkout says how to get them', () => {
+      const root = pluginProject({ 'dist/plugin/cockpit-libraries.json': JSON.stringify(cockpitLibraries), 'src/plugin/x.ts': '' });
+      const at = (path: string) => pathToFileURL(join(root, path)).href;
+      expect(runningCockpitLibraries(at('dist/plugin/plugin-project.js'))).toEqual(cockpitLibraries);
+      expect(() => runningCockpitLibraries(at('src/plugin/plugin-project.ts'))).toThrow('A source checkout has no list of cockpit libraries');
+      expect(() => runningCockpitLibraries(at('dist/plugin-project.js'))).toThrow('Install it again');
+    });
+
+    it('has a version for each library in the build of this checkout', () => {
+      const versions = builtLibraries();
+      expect(Object.keys(versions)).toEqual(COCKPIT_LIBRARIES);
+      for (const [name, version] of Object.entries(versions)) expect(parseSemVer(version), name).toBeDefined();
+    });
   });
 
   it('refuses a file outside the known set, and names a file that is not in the package', async () => {

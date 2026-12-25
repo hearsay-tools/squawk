@@ -3,28 +3,35 @@ import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { ImportKind, Message } from 'esbuild';
-import { COCKPIT_MODULES } from './cockpit-modules.ts';
+import { COCKPIT_LIBRARIES, COCKPIT_MODULES } from './cockpit-modules.ts';
 import { assertAcceptedPackage } from './installer.ts';
 import { runningSquawkVersion } from './loader.ts';
 import { PluginManifestError, SQUAWK_PACKAGE_NAMES } from './manifest.ts';
-import { packPlugin, pluginEsbuild, PluginProjectError, readPluginProject, SCREEN_FOLDER, type PluginProject } from './plugin-project.ts';
+import {
+  installedPackage, packPlugin, pluginEsbuild, PluginProjectError, readPluginProject, runningCockpitLibraries, SCREEN_FOLDER, type PluginProject,
+} from './plugin-project.ts';
 import { ENTRY_STABILITY } from './public-entries.ts';
 import { bundleScreen, screenAssetNames, screenEntries, type ScreenTools } from './screen-build.ts';
+import { parseSemVer, satisfiesRange } from './semver.ts';
 import { runCommand } from './sources.ts';
 
 /** The rules of `hsq plugins check`. A name is stable: a plugin's own scripts can read it from `--json`. */
-export type PackageRule =
+export const PACKAGE_RULES = [
   /** `hsq plugins install` refuses the package. */
-  | 'manifest'
+  'manifest',
   /** A file has an error, so no other rule can read it. */
-  | 'syntax'
-  | 'peer-dependency'
-  | 'lifecycle-script'
-  | 'package-files'
-  | 'squawk-entry'
-  | 'computed-import'
-  | 'shipped-import'
-  | 'bundle-source';
+  'syntax',
+  'peer-dependency',
+  'lifecycle-script',
+  'package-files',
+  'squawk-entry',
+  'computed-import',
+  'shipped-import',
+  'bundle-source',
+  /** A screen is built and tested with a library that the cockpit has in another version. */
+  'cockpit-version',
+] as const;
+export type PackageRule = typeof PACKAGE_RULES[number];
 
 /** One reason why a package is not ready. `file` is relative to the plugin, with `/` separators. */
 export interface PackageProblem {
@@ -40,6 +47,8 @@ export interface CheckOptions {
   readonly allowUnstable?: boolean;
   /** The version that `engines.squawk` must match. Default: the running Squawk. */
   readonly squawkVersion?: string;
+  /** The version of each cockpit library, by package name. Default: those of the running Squawk. */
+  readonly cockpitLibraries?: Readonly<Record<string, string>>;
 }
 
 type Json = Readonly<Record<string, unknown>>;
@@ -49,8 +58,8 @@ const SQUAWK = '@hearsay-tools/squawk';
 const INTERNAL_NAMES = ['@open-mercato/', '@wjarka/cezarion'];
 const LIFECYCLE_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare', 'prepublish', 'prepublishOnly', 'prepack', 'postpack'];
 const ALLOWED_FILE = /^(?:package\.json|(?:README|LICENSE|CHANGELOG)[^/]*|(?:dist|node_modules)\/.+)$/;
-/** A second copy of these in a screen breaks its hooks, routes or queries. */
-const ONE_COPY_PACKAGES = ['react', 'react-dom', 'scheduler', 'react-router', '@tanstack/react-query'];
+/** `scheduler` is a part of React that no plugin installs itself. */
+const ONE_COPY_PACKAGES = [...COCKPIT_LIBRARIES, 'scheduler'];
 const CONSTANTS_FILE = 'src/constants.ts';
 
 const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -197,6 +206,30 @@ function manifestProblems({ project: { manifest }, packed, options }: Checked): 
   return problems;
 }
 
+/** Whether the cockpit has what a screen can use of `version`: the same major version, and no older minor version. */
+function cockpitHas(cockpit: string, version: string): boolean {
+  const built = parseSemVer(version);
+  return built !== undefined && satisfiesRange(cockpit, `^${built.major}.${built.minor}.0`);
+}
+
+/** npm does not compare these versions, because Squawk declares no dependency on the libraries. */
+function versionProblems({ project: { root }, screens, options }: Checked): PackageProblem[] {
+  const installed = screens.length === 0 ? [] : COCKPIT_LIBRARIES.flatMap(name => {
+    const folder = installedPackage(root, name);
+    return folder ? [{ name, version: String((JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Json).version) }] : [];
+  });
+  if (installed.length === 0) return [];
+  const cockpit = options.cockpitLibraries ?? runningCockpitLibraries();
+  const wrong = installed.filter(({ name, version }) => !cockpitHas(cockpit[name]!, version));
+  if (wrong.length === 0) return [];
+  const has = wrong.map(({ name }) => `${name} ${cockpit[name]}`).join(', ');
+  return [{
+    file: 'package.json', rule: 'cockpit-version',
+    message: `installs ${wrong.map(({ name, version }) => `${name} ${version}`).join(', ')}, but the cockpit of Squawk ${options.squawkVersion ?? runningSquawkVersion()} has ${has}. `
+      + `Run: npm install --save-dev --save-exact ${wrong.map(({ name }) => `${name}@${cockpit[name]}`).join(' ')}`,
+  }];
+}
+
 /** Every file that an install needs, as a pattern on the packed files. */
 function requiredFiles({ project, screens }: Checked): Array<{ file: string; pattern: RegExp }> {
   const exact = (file: string) => ({ file, pattern: new RegExp(`^${file.replaceAll('.', '\\.')}$`) });
@@ -293,7 +326,7 @@ export async function checkPackedPlugin(project: PluginProject, packed: string, 
   const checked: Checked = { project, packed, options, files: filesBelow(packed), screens, esbuild: await pluginEsbuild(project) };
   return [
     ...problems,
-    ...manifestProblems(checked), ...fileProblems(checked),
+    ...manifestProblems(checked), ...versionProblems(checked), ...fileProblems(checked),
     ...(await Promise.all([sourceProblems(checked), shippedProblems(checked), bundleProblems(checked)])).flat(),
   ];
 }

@@ -4,7 +4,7 @@
  * In the cockpit, the page supplies every library. To typecheck and test a plugin, its author installs
  * `react`, `react-dom`, `react-router`, `@tanstack/react-query` and, for the test kit,
  * `@testing-library/react`, in the versions the cockpit is built with. Squawk declares none of them,
- * so npm does not check the versions.
+ * so `hsq plugins check` compares the versions, not npm.
  */
 import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react'
 import type { LinkProps, NavigateFunction } from 'react-router'

@@ -46,7 +46,10 @@ import { checkRunSlotsRegistration, registerRunSlots, type RunSlots } from '../r
 import { checkWaitKindRegistration, registerWaitKind, type WaitKindRow } from '../workflows/run/wait-kind-registry.ts';
 import { checkStepKindRegistration, registerStepKind, type StepKindDefinition } from '../workflows/step-kind-registry.ts';
 
-/** The register calls a plugin's setup function receives. Each call stages; nothing is live until setup ends. */
+/**
+ * The register calls a plugin's setup function receives. Each call stages; nothing is live until setup ends.
+ * Each one has a row in docs/plugins.md § What a plugin can add (test/unit/plugin-docs.test.ts).
+ */
 export interface SquawkPluginApi {
   registerRunner(definition: RunnerDefinition): void;
   registerAgentTool(tool: AgentToolDefinition): void;

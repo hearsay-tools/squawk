@@ -4,3 +4,4 @@ export function compileScreenStyle(entry: string, stylePath?: string): Promise<s
 export function screenAssets(id: string, entry: string): Promise<string[]>;
 export function buildScreen(entry: string, out: string): Promise<void>;
 export function cockpitTheme(): string;
+export function cockpitLibraries(): Record<string, string>;
