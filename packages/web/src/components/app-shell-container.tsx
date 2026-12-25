@@ -29,7 +29,7 @@ import { ToolsMenu, toolsBlocker } from '@/components/tools-menu'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
-import { indexRuns, navCounts, stableStationData, type StationData } from '@/lib/station-data'
+import { indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
 import { WorkspaceProjectContext, pathnameProjectId, useActiveProjectId } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
@@ -268,18 +268,20 @@ function useNavCounts(
 
 /**
  * What the phone's stations show: of the routed project, or of every project on a workspace route.
- * It reads the runs index first, as the project switch does, so the open project's row and its
- * Tower tab show one state at one time. The project's own list answers where the index does not.
+ * `mergeStationData` says which source has which count.
  */
 function useStationData(projectId: string | null, listsProject: boolean): StationData | undefined {
   const selectIndex = useMemo(() => {
     const select = stableStationData()
-    return (index: RunsIndexResponse) => select(indexRuns(index, projectId))
+    return (index: RunsIndexResponse) => {
+      const runs = indexRuns(index, projectId)
+      return runs && select(runs)
+    }
   }, [projectId])
   const selectProject = useMemo(() => stableStationData(), [])
   const index = useRunsIndex(true, undefined, selectIndex).data
   const project = useProjectRuns(projectId ?? '', projectId !== null && listsProject, selectProject).data
-  return index ?? project
+  return useMemo(() => mergeStationData(index, project), [index, project])
 }
 
 /**
@@ -334,7 +336,12 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     projectQueriesEnabled,
   )
   // The index files the boot project's tasks under its id, never under the `default` alias.
-  const stationData = useStationData(projectId === 'default' ? bootProjectId ?? projectId : projectId, projectQueriesEnabled)
+  const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId
+  const stationData = useStationData(openProjectId, projectQueriesEnabled)
+  const phoneProjects = useMemo(
+    () => mobileProjects && { ...mobileProjects, signals: withOpenSignal(mobileProjects.signals, openProjectId, stationData) },
+    [mobileProjects, openProjectId, stationData],
+  )
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
     return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin, worktreePath: run.worktreePath } : undefined
@@ -385,7 +392,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           hostLive={hostOffline ? 'false' : undefined}
           {...projectSlots}
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
-          mobileProjects={mobileProjects}
+          mobileProjects={phoneProjects}
           projectCounts={projectCounts}
           workspaceCounts={workspaceCounts}
           toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}

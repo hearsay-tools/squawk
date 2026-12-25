@@ -1070,16 +1070,26 @@ describe('project rail wiring', () => {
     await waitFor(() => expect(count()).toMatch(/^3/))
   })
 
-  it('takes the counts from the list of the project while the index does not answer', async () => {
+  it.each([
+    { when: 'the index does not answer', index: {}, row: 'counts unknown', age: undefined },
+    { when: 'the server could not read the project for the index', index: { '/api/v1/workspace/runs-index': { ...railIndex([]), unread: ['cezar'] } }, row: '1 task needs you', age: '14m' },
+  ])('takes the counts from the list of the project while $when', async ({ index, row, age }) => {
     serve({
+      ...index,
       '/api/v1/health': HEALTH,
       '/api/v1/projects': TWO_PROJECTS,
       '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [run({ id: 'c1' })],
+      '/api/v1/p/cezar/run-summaries': [run({ id: 'c1' }), { ...run({ id: 'c2', status: RUN_STATUS.waiting }), humanWaitSince: new Date(NOW - 14 * 60_000).toISOString() }],
       '/api/v1/p/shop/run-summaries': [],
     })
     renderShell('/p/cezar/')
     expect(await screen.findByRole('link', { name: 'In flight, 1 running or holding task' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Tower, 1 decision waits, for 14 minutes' })).toBeTruthy()
+    // The row of the open project agrees, or says that it does not know.
+    fireEvent.click(document.querySelector('[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]')!)
+    const open = document.querySelector('[data-slot="project-switch-sheet"] [data-project-id="cezar"]')!
+    expect(open.textContent).toContain(row)
+    expect(open.querySelector('[data-slot="switch-age"]')?.textContent).toBe(age)
   })
 
   // #621: the amber dot is derived from the same health the desktop ToolsMenu reads.
@@ -1223,6 +1233,8 @@ it('counts a finished task with a live worker on Working in the project navigati
   })
   renderShell('/p/cezar/working')
   await waitFor(() => expect(mainNav().getByRole('link', { name: 'Working' }).getAttribute('aria-description')).toBe('3 working'))
+  // The index has no workers, so the tab of the phone needs the list too.
+  expect(document.querySelector('[data-tab="/working"]')?.getAttribute('aria-label')).toBe('In flight, 3 running or holding tasks')
 })
 
 it('does not render shell chrome for unrelated token ticks or active-task usage', async () => {

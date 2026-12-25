@@ -54,6 +54,7 @@ function renderShell(entry: string, props: Partial<AppShellProps> = {}) {
 
 const decisions = (count: number): AppShellProps['stationData'] => ({
   counts: { needsYou: count, failedUnread: 0, inMotion: 0, finishedUnread: 0 },
+  signal: { needsYou: count, failedUnread: 0, inMotion: 0, finishedUnread: 0 },
   decisions: Array.from({ length: count }, (_, index) => ({ key: String(index), title: 'Ask', kind: 'Permission', since: minutesAgo(5), askedAt: minutesAgo(1) })),
   waitingTaskIds: [],
 })

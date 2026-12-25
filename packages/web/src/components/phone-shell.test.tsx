@@ -126,7 +126,7 @@ describe('the top bar of a list screen', () => {
 
 const ask = (key: string) => ({ key, title: key, kind: 'Permission', since: new Date(SWITCH_NOW - 14 * 60_000).toISOString(), askedAt: new Date(SWITCH_NOW).toISOString() })
 /** The open task and one other wait. The other one asks for two decisions. */
-const TWO_WAIT = { counts: signalOf({ needsYou: 3 }), decisions: [ask('a'), ask('b'), ask('c')], waitingTaskIds: ['open', 'other'] }
+const TWO_WAIT = { counts: signalOf({ needsYou: 3 }), signal: signalOf({ needsYou: 2 }), decisions: [ask('a'), ask('b'), ask('c')], waitingTaskIds: ['open', 'other'] }
 
 describe('the chip of a pushed screen', () => {
   const chip = () => slot('others-waiting')

@@ -3,7 +3,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { otherWaitingTasks, stableStationData, stationData } from '@/lib/station-data'
+import { mergeStationData, otherWaitingTasks, stableStationData, stationData } from '@/lib/station-data'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 const NOW = Date.UTC(2026, 11, 25, 12)
@@ -30,6 +30,12 @@ describe('stationData', () => {
     expect(['asks', 'works', null].map((open) => otherWaitingTasks(data, open))).toEqual([1, 2, 2])
     expect(otherWaitingTasks(undefined, 'asks')).toBe(0)
   })
+})
+
+it('takes In flight from the list, which has the workers, and every other count from the index', () => {
+  const [index, list] = [stationData(RUNS), stationData([run('works'), run('works-too')])]
+  expect(mergeStationData(index, list)).toEqual({ ...index, counts: { ...index.counts, inMotion: 2 } })
+  expect([mergeStationData(index, undefined), mergeStationData(undefined, list)]).toEqual([index, list])
 })
 
 it('keeps the object while an unrelated event changes nothing in it', () => {

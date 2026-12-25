@@ -14,7 +14,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: SWITCH_NOW }) })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 const data = (counts: Partial<ProjectSignal>, decisionMinutes: readonly number[] = []): StationData => ({
-  counts: signalOf(counts), waitingTaskIds: [],
+  counts: signalOf(counts), signal: signalOf(counts), waitingTaskIds: [],
   decisions: decisionMinutes.map((minutes) => {
     const since = new Date(SWITCH_NOW - minutes * 60_000).toISOString()
     return { key: String(minutes), title: 'Ask', kind: 'Permission', since, askedAt: since }
