@@ -165,13 +165,7 @@ describe('desktop sidebar scope on global routes (hearsay-tools/squawk#4881)', (
     expect(within(workspace).getByRole('link', { current: 'page' }).textContent).toBe(current)
   })
 
-  it('keeps a global route\'s own sidebar list, such as global settings sections', () => {
-    renderShell('/settings/global/appearance', { ...props, sidebarList: <p data-slot="settings-list">sections</p> })
-    expect(sidebar().querySelector('[data-slot="settings-list"]')).not.toBeNull()
-    expect(within(sidebar()).queryByRole('navigation', { name: 'Workspace' })).toBeNull()
-  })
-
-  it.each(['/p/acme/needs-you', '/p/acme/working', '/p/acme/finished', '/p/acme/git'])('keeps the project task quick-list on the project route %s', (entry) => {
+  it.each(['/p/acme/needs-you', '/p/acme/working', '/p/acme/finished', '/p/acme/git', '/p/acme/github', '/p/acme/settings/agent-defaults'])('keeps the project task quick-list on the project route %s', (entry) => {
     renderShell(entry, { ...props, taskQuickList: <p data-slot="acme-tasks">Tasks 4</p> })
     expect(sidebar().querySelector('[data-slot="task-quick-list"] [data-slot="acme-tasks"]')).not.toBeNull()
     expect(within(sidebar()).queryByRole('navigation', { name: 'Workspace' })).toBeNull()

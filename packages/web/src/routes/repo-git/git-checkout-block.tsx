@@ -20,8 +20,8 @@ import { cn } from '@/lib/utils'
 import { checkoutTracking, fetchedAgo, GIT_SECTION_PATH } from './git-sections'
 import { useGitCheckout } from './use-git-checkout'
 
-/** The board's two sizes of one card: the desktop sidebar's, and the phone's above the Git
- *  section pills, kept compact so the section's own list still starts on the first screen. */
+/** The board's two sizes of one card: the section list's, and the one above the Git section
+ *  pills, kept compact so the section's own list still starts on the first screen. */
 const SIZES = {
   sidebar: {
     card: 'gap-[8px] rounded-[8px] p-[10px]',
@@ -54,16 +54,15 @@ const SIZES = {
  * the last fetch, hidden when the base has no upstream); and, when the checkout is dirty, a link
  * to its uncommitted files.
  *
- * `scope` is explicit: the desktop sidebar renders above the `ProjectScopeProvider`.
+ * `scope` is the explicit project scope.
  */
-export function GitCheckoutBlock({ scope, repo, info, variant, changesActive = false, onNavigate }: {
+export function GitCheckoutBlock({ scope, repo, info, variant, changesActive = false }: {
   scope: string
   repo: RepoResponse
   info: RepoInfo
   variant: 'sidebar' | 'screen'
-  /** The sidebar is on the uncommitted-files page, so its entry wears the selected state. */
+  /** The section list is on the uncommitted-files page, so its entry wears the selected state. */
   changesActive?: boolean
-  onNavigate?: (() => void) | undefined
 }) {
   const size = SIZES[variant]
   const checkout = useGitCheckout(scope, info)
@@ -115,7 +114,7 @@ export function GitCheckoutBlock({ scope, repo, info, variant, changesActive = f
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
-              <Link to={GIT_SECTION_PATH.branches} data-slot="git-branch-menu-all" onClick={onNavigate}>
+              <Link to={GIT_SECTION_PATH.branches} data-slot="git-branch-menu-all">
                 Create or find a branch…
               </Link>
             </DropdownMenuItem>
@@ -182,7 +181,6 @@ export function GitCheckoutBlock({ scope, repo, info, variant, changesActive = f
           to={GIT_SECTION_PATH.changes}
           data-slot="git-uncommitted"
           aria-current={changesActive ? 'page' : undefined}
-          onClick={onNavigate}
           className={cn(
             'flex min-w-0 items-center border-t border-border text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
             size.dirty,

@@ -9,13 +9,13 @@ import { commitsToday } from './git-sections'
 
 /**
  * The counts on the Git section rows (issue 08 §C): Not landed is `counts.notLanded` from
- * `GET /repo/branches/counts`, never the full classification — the sidebar is always mounted, and
+ * `GET /repo/branches/counts`, never the full classification — the list is mounted on every Git page, and
  * the full list costs a diff stat per branch (hearsay-tools/cezarion#2029). Cleanup is the
  * worktrees' total size on disk (the same `/worktrees` entry the Cleanup card reads, so the two
  * never disagree), or the safe-to-delete branch count when the size degraded. All branches is the
  * server's `allBranches`, the names the All branches list joins, or `/repo`'s own names until it
- * answers. On the phone only, as the board draws it, Recently on main counts the commits that
- * landed today. `scope` is explicit (the sidebar sits above the `ProjectScopeProvider`).
+ * answers. On the pills only, as the board draws it, Recently on main counts the commits that
+ * landed today. `scope` is explicit.
  */
 export function useGitSectionCounts(scope: string, repo: RepoResponse | null, variant: 'sidebar' | 'pills'): Record<GitListSection, string | null> {
   const worktrees = useProjectWorktrees(scope)

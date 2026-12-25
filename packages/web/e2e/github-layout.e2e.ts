@@ -9,6 +9,8 @@ import { pathShown } from './route-shown'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
+/** Wide enough for the rows' one-line form (`@4xl`, 896px) beside the rail, the sidebar and the filter list. */
+const WIDE = { width: 1720, height: 900 }
 
 let browser: GitHubFixture['browser']
 let baseUrl: GitHubFixture['baseUrl']
@@ -135,7 +137,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
 )
 
 describe('the GitHub tab against the live dry-run server', () => {
-  it.each([REVIEW_PHONE, DESKTOP].flatMap(viewport =>
+  it.each([REVIEW_PHONE, DESKTOP, WIDE].flatMap(viewport =>
     (['light', 'dark'] as const).flatMap(theme =>
       (['comfortable', 'ultra'] as const).map(density => ({ viewport, theme, density })),
     ),
@@ -263,6 +265,11 @@ describe('the GitHub tab against the live dry-run server', () => {
           // A narrow list clamps the title and wraps the facts under the labels.
           expect(facts.titleLines).toBe(2)
           expect(facts.titleClamped).toBe(true)
+          expect(facts.metaBelowLabels).toBe(true)
+        } else if (viewport.width === DESKTOP.width) {
+          // Beside the filter list the row keeps its stacked form, and the whole title fits.
+          expect(facts.titleClamped).toBe(false)
+          expect(facts.titleOverflowing).toBe(false)
           expect(facts.metaBelowLabels).toBe(true)
         } else {
           // A wide list shows the whole title and keeps the facts in one line beside it.

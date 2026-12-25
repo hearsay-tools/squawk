@@ -47,14 +47,13 @@ export const NAV_UPDATE_DOT_CLASS = 'size-[6px] rounded-full bg-info'
 export const FOOTER_ICON_ACTIVE_CLASS = 'bg-sidebar-row-selected text-foreground hover:bg-sidebar-row-selected'
 
 /*
- * The per-view sidebar lists (#622): Settings, GitHub and Git all build their body from these,
+ * The per-page section lists (#622): Settings, GitHub and Git all build their body from these,
  * so the three cannot drift apart. Numbers are the design board's (`cezarion-session.pen`,
  * "Sidebar v3 · per-project views" and "Sidebar v4 · project rail"), in fixed px so a density
  * that shrinks `--spacing` cannot shrink a list the mockups draw at one size.
  *
- * The body is the board's 12px-padded column with 12px between its children (the heading bar and
- * each group); the padding lives on the shell's scroll container (`project-task-navigation`) so
- * the Tasks list and these bodies share one inset. A group is a column of rows 1px apart, led by
+ * The body is a column with 12px between its children (the heading bar and each group); the page's
+ * first column (`components/section-page.css`) pads it. A group is a column of rows 1px apart, led by
  * its label (2px above, 4px below the text).
  */
 export const SIDEBAR_LIST_BODY_CLASS = 'flex flex-col gap-[12px]'

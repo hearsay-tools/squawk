@@ -13,11 +13,13 @@ import { focusWithKeyboard } from './contrast'
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { SHOWN_URL, searchShown } from './route-shown'
+import { expectSectionPage } from './section-page.testkit'
 // fixture-server starts: 1
 
 /**
- * #622 (GitHub slice): the GitHub view's own sidebar (desktop) and filter pills above the list
- * (phone, hearsay-tools/squawk#5169), in a real browser against its own fixture server.
+ * #622 (GitHub slice): the GitHub page's filter list (its first column on a wide page,
+ * hearsay-tools/squawk#5570) and the filter pills above the issues on a narrow one
+ * (hearsay-tools/squawk#5169), in a real browser against its own fixture server.
  *
  * The fixture server is a dry-run Squawk whose project has a `github.com/example/sidebar-fixture`
  * remote and a hand-written `runs.json`; the GitHub payloads are served through Chrome's network
@@ -228,7 +230,7 @@ const EXPECTED_COUNTS = {
 
 const EXPECTED_ZEROS = { assigned: '0', 'no-task': '0', 'has-task': '0', all: '0', review: '0', mine: '0', failing: '0', 'all-prs': '0' }
 
-describe('GitHub desktop sidebar (#622)', () => {
+describe('GitHub filter list (#622), the first column of the page (hearsay-tools/squawk#5570)', () => {
   it('lists all eight filters with honest counts, joined to same-project, non-archived, same-repo tasks', async () => {
     await remember('issues')
     browser.setViewport(DESKTOP.width, DESKTOP.height)
@@ -423,17 +425,25 @@ describe('GitHub desktop sidebar (#622)', () => {
     }
   })
 
-  it('shows the task sidebar on other views and the settings sidebar in Settings, never the GitHub one', async () => {
+  it('shows the list on a wide page and the pills on a narrow one, never both (hearsay-tools/squawk#5570)', async () => {
+    await remember('issues')
+    expectSectionPage(browser, {
+      url: `${base}${scoped('/github?filter=all')}`, ready: ROWS,
+      list: SIDEBAR, picker: PILLS, shot: `${artifactsDir}/section-page-github`,
+    })
+  }, 90_000)
+
+  it('keeps the task list in the shell on every view, and the GitHub filters on the GitHub page only', async () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    // Git has its own sidebar since the Git slice of #622 (git-sidebar.e2e.ts); the Tasks view still
-    // carries the task list.
     browser.goto(`${base}${scoped('/')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null`)
     expect(browser.count(SIDEBAR)).toBe(0)
 
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="task-quick-list"]') === null`)).toBe(true)
+    expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
+    browser.waitForFunction(`document.querySelectorAll('[data-slot="task-quick-list"]').length === 1`)
+    expect(browser.count('[data-slot="section-page"] [data-slot="task-quick-list"]')).toBe(0)
 
     browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
@@ -601,7 +611,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
 
     // A resize to desktop and back keeps the filter.
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() === true`)
     expect(browser.waitForValue(currentJs(SIDEBAR), sameJson(['no-task']))).toEqual(['no-task'])
     browser.setViewport(PHONE.width, PHONE.height)
     expect(browser.waitForValue(rowNumbersJs, sameJson([102, 104, 105, 106]))).toEqual([102, 104, 105, 106])
@@ -679,11 +689,11 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
     expect(browser.waitForValue(rowNumbersJs, sameJson([201, 202]))).toEqual([201, 202])
   }, 90_000)
 
-  it('is keyboard operable on the desktop sidebar too', () => {
+  it('is keyboard operable in the filter list too', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${ISSUES.length}`)
-    expect(browser.count(PILLS)).toBe(0)
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(PILLS)}).checkVisibility()`)).toBe(false)
     focusWithKeyboard(browser, `${SIDEBAR} [data-gh-filter="has-task"]`)
     expect(waitForSettledSample(browser, `Boolean(document.activeElement?.matches(':focus-visible') && document.activeElement.getAttribute('data-gh-filter') === 'has-task')`)).toBe(true)
     browser.press('Enter')
@@ -717,7 +727,7 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
   it('lays the one-column list out, without the pills, after the phone list is resized to desktop', () => {
     openList()
     browser.setViewport(DESKTOP.width, DESKTOP.height)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null && document.querySelector(${JSON.stringify(PILLS)}) === null`)
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)})?.checkVisibility() === true && document.querySelector(${JSON.stringify(PILLS)})?.checkVisibility() === false`)
     const facts = waitForSettledSample<Record<string, boolean>>(browser, `(() => {
       const list = document.querySelector('[data-slot="gh-list"]');
       const header = document.querySelector('[data-slot="gh-header"]');

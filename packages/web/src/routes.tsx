@@ -24,10 +24,12 @@ import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
+import { GithubLayout } from './routes/github/github-sidebar'
 import { NewTaskRoute } from './routes/new-task'
 import { migrateLegacyBootDraft } from './routes/new-task-draft'
 import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
+import { GitLayout } from './routes/repo-git/git-sidebar'
 import { RepoGitLoading } from './routes/repo-git/repo-git-loading'
 import { SkillsLoading } from './routes/skills-loading'
 import { UnknownProjectRoute } from './routes/unknown-project'
@@ -37,6 +39,8 @@ import { TaskGithubItemLoading } from './routes/task-github/task-github-loading'
 // Static on purpose: the tabs' own Suspense fallbacks must render at once. The layout is thin; the
 // run header, Session and every pane are lazy chunks (task-preview-layout.tsx).
 import { TaskPreviewLayout } from './routes/task-thread/preview/task-preview-layout'
+// Static, like the loading surfaces: a section list shows while its page's chunk loads.
+import { SettingsLayout } from './routes/settings/settings-sidebar'
 import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, visibleSettingsSections, type SettingsSectionId } from './routes/settings/registry'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
@@ -475,112 +479,116 @@ function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
           /git/commits (+ /:sha, one commit inside Recently on
           main), /git/not-landed (issue 08), /git/cleanup, /git/branches, and /git/changes (the main tree's uncommitted
           files, from the checkout block). */}
-      <Route
-        path="git"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="main" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/commits"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="main" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/commits/:sha"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="main" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/not-landed"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="not-landed" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/cleanup"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="cleanup" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/branches"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="branches" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="git/changes"
-        element={
-          <Suspense fallback={<RepoGitLoading />}>
-            <RepoGitRoute section="changes" />
-          </Suspense>
-        }
-      />
+      <Route element={<GitLayout />}>
+        <Route
+          path="git"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="main" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/commits"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="main" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/commits/:sha"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="main" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/not-landed"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="not-landed" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/cleanup"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="cleanup" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/branches"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="branches" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="git/changes"
+          element={
+            <Suspense fallback={<RepoGitLoading />}>
+              <RepoGitRoute section="changes" />
+            </Suspense>
+          }
+        />
+      </Route>
       {/* The GitHub tab (R6 Step 1.1): issues and PRs are separate list URLs, each item a
           deep link. The nav item is forge-gated in the shell; the routes stay reachable so a
           pasted link renders the honest unavailable explainer instead of a 404. The bare
           `/github` is the one URL that restores the last-selected tab (#417) — `/github/prs`
           and the `:n` deep links are always exactly what they say. */}
-      <Route
-        path="github"
-        element={
-          <Suspense fallback={<GithubLoading />}>
-            {/* `GithubRoute` itself, with `index`, rather than a wrapper component: React
-                reconciles by element type, so any other type here would unmount the route on
-                the hop to `github/issues/:n` and reset its search text — losing the very
-                cross-state hit the user clicked (#730). The `prs` pair below already renders
-                one type across its two paths, which is why it never had that bug. */}
-            <GithubRoute view="issues" index />
-          </Suspense>
-        }
-      />
-      <Route
-        path="github/prs"
-        element={
-          <Suspense fallback={<GithubLoading />}>
-            <GithubRoute view="prs" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="github/issues/:n"
-        element={
-          <Suspense fallback={<GithubLoading />}>
-            <GithubRoute view="issues" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="github/prs/:n"
-        element={
-          <Suspense fallback={<GithubLoading />}>
-            <GithubRoute view="prs" />
-          </Suspense>
-        }
-      />
-      <Route
-        path="github/prs/:n/changes"
-        element={
-          <Suspense fallback={<GithubLoading />}>
-            <GithubRoute view="prs" changes />
-          </Suspense>
-        }
-      />
+      <Route element={<GithubLayout />}>
+        <Route
+          path="github"
+          element={
+            <Suspense fallback={<GithubLoading />}>
+              {/* `GithubRoute` itself, with `index`, rather than a wrapper component: React
+                  reconciles by element type, so any other type here would unmount the route on
+                  the hop to `github/issues/:n` and reset its search text — losing the very
+                  cross-state hit the user clicked (#730). The `prs` pair below already renders
+                  one type across its two paths, which is why it never had that bug. */}
+              <GithubRoute view="issues" index />
+            </Suspense>
+          }
+        />
+        <Route
+          path="github/prs"
+          element={
+            <Suspense fallback={<GithubLoading />}>
+              <GithubRoute view="prs" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="github/issues/:n"
+          element={
+            <Suspense fallback={<GithubLoading />}>
+              <GithubRoute view="issues" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="github/prs/:n"
+          element={
+            <Suspense fallback={<GithubLoading />}>
+              <GithubRoute view="prs" />
+            </Suspense>
+          }
+        />
+        <Route
+          path="github/prs/:n/changes"
+          element={
+            <Suspense fallback={<GithubLoading />}>
+              <GithubRoute view="prs" changes />
+            </Suspense>
+          }
+        />
+      </Route>
       {/* The skills catalog (R6 Step 1.4) — its own top-level surface, no settings sub-nav.
           `/settings/skills` redirects here (below) so pasted links keep working. */}
       <Route
@@ -614,15 +622,17 @@ function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
           honest 404s until the section ships (notifications unhides in Step 1.7).
           Only the PROJECT-scoped sections live here (multi-project spec, step 3.5); the
           global ones are the top-level `/settings/global/*` block below. */}
-      <Route path="settings" element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsIndexRoute /></Suspense>} />
+      <Route element={<SettingsLayout scope="project" />}>
+        <Route path="settings" element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsIndexRoute /></Suspense>} />
+        {settingsEntries('project', settings).map((section) => (
+          <Route
+            key={section.id}
+            path={`settings/${section.id}`}
+            element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsSectionRoute section={section} scope="project" /></Suspense>}
+          />
+        ))}
+      </Route>
       <Route path="settings/skills" element={<SettingsSkillsRedirect />} />
-      {settingsEntries('project', settings).map((section) => (
-        <Route
-          key={section.id}
-          path={`settings/${section.id}`}
-          element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsSectionRoute section={section} scope="project" /></Suspense>}
-        />
-      ))}
       {/* Preserve scoped bookmarks to sections now owned by the workspace. */}
       {visibleSettingsSections('global').map((section) => (
         <Route
@@ -706,13 +716,15 @@ export function appRouteTree(settings?: ReturnType<typeof useSettingsSections>) 
 
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}
       <Route path="/settings/global" element={<Redirect to={GLOBAL_SETTINGS_HOME} replace />} />
-      {settingsEntries('global', settings).map((section) => (
-        <Route
-          key={section.id}
-          path={settingsSectionPath('global', section.id)}
-          element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsSectionRoute section={section} scope="global" /></Suspense>}
-        />
-      ))}
+      <Route element={<SettingsLayout scope="global" />}>
+        {settingsEntries('global', settings).map((section) => (
+          <Route
+            key={section.id}
+            path={settingsSectionPath('global', section.id)}
+            element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsSectionRoute section={section} scope="global" /></Suspense>}
+          />
+        ))}
+      </Route>
 
       <Route path="*" element={<ScreenFallback scope="workspace" />} />
     </Routes>

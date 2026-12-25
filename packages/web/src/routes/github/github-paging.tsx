@@ -68,7 +68,14 @@ export function useStartMargin(container: HTMLElement | null, owner: HTMLElement
     }
     measure()
     window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    // The page's own width moves the rows too: below the section list's width the filter pills show
+    // above them (`SectionPage`), with no window resize.
+    const observer = container && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (container) observer?.observe(container)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
   }, [container, owner])
   return startMargin
 }

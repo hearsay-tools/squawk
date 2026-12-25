@@ -66,8 +66,6 @@ export type AppShellProps = {
   version?: string | null
   /** The npm registry's newer version, when the server's update check found one (#368). */
   latestVersion?: string | null
-  /** View-specific desktop navigation; unconverted views fall back to the task list. */
-  sidebarList?: ReactNode
   /** Step 3.3's grouped task quick-list. */
   taskQuickList?: ReactNode
   sessionScope?: ReactNode
@@ -163,7 +161,6 @@ export function AppShell({
   repo = null,
   version = null,
   latestVersion = null,
-  sidebarList,
   taskQuickList,
   sessionScope,
   toolsMenu,
@@ -189,6 +186,7 @@ export function AppShell({
   const currentProjectId = pathnameProjectId(pathname)
   const sidebarWorkspace = currentProjectId === null && pathname !== '/'
   const counts = shellNavCounts(currentProjectId, sidebarWorkspace, mobileProjects, projectCounts, workspaceCounts)
+  const workspaceNavCounts = sidebarWorkspace ? counts : undefined
   const projectItems = visibleNavItems({ forge: forgeAvailable, navigation, ...counts })
   const tabItems = sidebarWorkspace ? workspaceNavItems(navigation, counts) : projectItems
   const { activeTo, current: activeItem, pushed, showTabBar, gitRepositoryView } = shellRoute(pathname, search, keyboardOpen, tabItems)
@@ -263,7 +261,7 @@ export function AppShell({
         data-host-live={hostLive}
         className="flex h-dvh overflow-hidden bg-background text-foreground pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
       >
-        <WorkspaceNavCountsContext.Provider value={sidebarWorkspace ? counts : undefined}>
+        <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>
           <DesktopSidebar
             projectRail={projectRail}
             activeTo={activeTo}
@@ -271,7 +269,6 @@ export function AppShell({
             navigation={navigation}
             repo={repo}
             release={release}
-            sidebarList={sidebarList}
             taskQuickList={taskQuickList}
             sessionScope={sessionScope}
             toolsMenu={toolsMenu}
@@ -312,7 +309,8 @@ export function AppShell({
           >
             <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
-                {children}
+                {/* Global settings lists the workspace pages with the sidebar's counts. */}
+                <WorkspaceNavCountsContext.Provider value={workspaceNavCounts}>{children}</WorkspaceNavCountsContext.Provider>
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>
@@ -394,7 +392,6 @@ type NavProps = {
   items: NavItem[]
   repo: RepoChip | null
   release: ReleaseInfo
-  sidebarList?: ReactNode
   taskQuickList?: ReactNode
   sessionScope?: ReactNode
   toolsMenu?: ReactNode
@@ -649,7 +646,6 @@ function SidebarContent({
   items,
   repo,
   release,
-  sidebarList,
   taskQuickList,
   sessionScope,
   toolsMenu,
@@ -716,7 +712,7 @@ function SidebarContent({
       <div data-slot="project-task-navigation" className={'min-h-0 flex-1 overflow-y-auto overscroll-contain p-3'}>
         <SidebarNavigateContext.Provider value={onNavigate}>
           {/* A global route lists the workspace pages, never one project's tasks (hearsay-tools/squawk#4913). */}
-          {views !== 'none' && navPending ? null : sidebarList ?? (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
+          {views !== 'none' && navPending ? null : (hasProjects ? (workspace ? <SidebarWorkspaceNav onNavigate={onNavigate} navigation={navigation} /> : <div data-slot="task-quick-list">{taskQuickList}</div>) : (
             <div data-slot="sidebar-empty-projects" className="px-2 py-4 text-xs text-soft-foreground">
               Add a repository from the main view or project rail to see its tasks here.
             </div>
@@ -725,7 +721,7 @@ function SidebarContent({
       </div>
 
       {/* The workspace nav lists Tools, so its footer does not repeat it. */}
-      <SidebarFooter toolsMenu={workspace && hasProjects && !sidebarList ? null : toolsMenu} release={release} />
+      <SidebarFooter toolsMenu={workspace && hasProjects ? null : toolsMenu} release={release} />
     </div></SidebarNavigationScope>
   )
 }

@@ -3,7 +3,7 @@ import * as React from 'react'
 
 import { DEFAULT_SIDEBAR_WIDTH } from '@/lib/sidebar-width'
 
-/** Shared by the workspace sidebar and the same links inside the global settings slot. */
+/** Shared by the workspace sidebar and the same links in the section list of global settings. */
 export const WorkspaceNavCountsContext = React.createContext<NavCounts | undefined>(undefined)
 
 /** The desktop sidebar's current width, for the project rail (#711): it may unfold only while the

@@ -237,7 +237,7 @@ describe('Pull request filters', () => {
     stub({ search: (q) => { queries.push(q); return { available: true, items: [pr(11)] } } })
     renderAt('/github/prs?filter=failing')
     await waitFor(() => expect(numbers()).toEqual([11]))
-    expect(queries).toEqual(['is:open status:failure'])
+    expect(queries).toContain('is:open status:failure')
   })
 
   it('shows the reason, not an empty list, when the search is unavailable', async () => {
@@ -256,13 +256,15 @@ describe('Pull request filters', () => {
 })
 
 describe('a blocked filter never lets the cross-state search leak rows', () => {
+  const COUNT_QUERIES = new Set(['is:open review-requested:@me', 'is:open status:failure'])
   const type = (label: string, value: string) =>
     fireEvent.change(screen.getByRole('searchbox', { name: label }), { target: { value } })
 
   it('unavailable runs + typed text: no forge search, no Found on GitHub rows', async () => {
-    const sent = stub({
+    const queries: string[] = []
+    stub({
       runs: 'error',
-      search: () => ({ available: true, items: [issue(77, { title: 'Unrelated closed hit' })] }),
+      search: (q) => { queries.push(q); return { available: true, items: [issue(77, { title: 'Unrelated closed hit' })] } },
     })
     renderAt('/github?filter=no-task')
     await screen.findByText(/task list is unavailable/)
@@ -270,21 +272,24 @@ describe('a blocked filter never lets the cross-state search leak rows', () => {
     type('Search issues', 'unrelated')
     await act(async () => { await vi.advanceTimersByTimeAsync(900) })
     vi.useRealTimers()
-    expect(sent.some((path) => path.includes('/github/search'))).toBe(false)
+    // The two qualifier searches behind the filter counts, and nothing for the typed text.
+    expect(new Set(queries)).toEqual(COUNT_QUERIES)
     expect(document.querySelector('[data-slot="gh-search-hits"]')).toBeNull()
     expect(numbers()).toEqual([])
     expect(document.querySelector('[data-slot="gh-filter-gate"]')).not.toBeNull()
   })
 
   it('unknown identity + typed text behaves the same for Mine', async () => {
-    const sent = stub({ gh: { ...GITHUB, viewerLogin: undefined }, search: () => ({ available: true, items: [pr(88)] }) })
+    const queries: string[] = []
+    stub({ gh: { ...GITHUB, viewerLogin: undefined }, search: (q) => { queries.push(q); return { available: true, items: [pr(88)] } } })
     renderAt('/github/prs?filter=mine')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-filter-gate"]')).not.toBeNull())
     vi.useFakeTimers()
     type('Search prs', 'anything')
     await act(async () => { await vi.advanceTimersByTimeAsync(900) })
     vi.useRealTimers()
-    expect(sent.some((path) => path.includes('/github/search'))).toBe(false)
+    // The two qualifier searches behind the filter counts, and nothing for the typed text.
+    expect(new Set(queries)).toEqual(COUNT_QUERIES)
     expect(numbers()).toEqual([])
   })
 
@@ -334,7 +339,7 @@ describe('filter list (#622)', () => {
     const sidebar = document.querySelector('[data-slot="github-sidebar"]')!
     expect(screen.getByRole('region', { name: 'GitHub' })).toBe(sidebar)
     // The board's three pull-request rows plus All open, kept on purpose as the Issues row's twin.
-    expect([...document.querySelectorAll('[data-gh-filter]')].map((row) => row.getAttribute('data-gh-filter')))
+    expect([...sidebar.querySelectorAll('[data-gh-filter]')].map((row) => row.getAttribute('data-gh-filter')))
       .toEqual(['assigned', 'no-task', 'has-task', 'all', 'review', 'mine', 'failing', 'all-prs'])
   })
 
@@ -389,12 +394,13 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     expect(document.querySelector('[data-slot="gh-filter-pills"] [data-gh-filter="mine"]')?.getAttribute('href')).toBe('/github/prs?filter=mine&q=fix')
   })
 
-  it('desktop draws no filter pills: the sidebar holds the filters', async () => {
+  // A desktop window can hold a narrow page: `section-page.css` hides the pills beside the list.
+  it('desktop keeps the filter pills for a narrow page', async () => {
     setDesktop(true)
     stub()
     renderAt('/github?filter=all')
     await waitFor(() => expect(numbers()).toEqual([1, 2, 3, 4]))
-    expect(document.querySelector('[data-slot="gh-filter-pills"]')).toBeNull()
+    expect(document.querySelector('[data-slot="gh-filter-pills"]')?.className.split(/\s+/)).toContain('section-picker')
   })
 
   it('the phone list header names the list and holds an icon Refresh; the search box and Labels share one line', async () => {

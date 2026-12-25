@@ -1,0 +1,56 @@
+/* A page with its own section list (spec 2026-12-18-four-stations-shell §5). The page's own width
+ * decides, never the window's: the rail, the sidebar and a side pane all change it. From 900px the
+ * list is the first column; below that the page shows its section picker. `display: none` takes the
+ * other one out of the tab order and the accessibility tree. */
+[data-slot='section-page'] {
+  display: flex;
+  min-width: 0;
+  min-height: 100%;
+  container: section-page / inline-size;
+}
+
+[data-slot='section-page-content'] {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+
+/* The shell's own `min-height: 100%` has no definite height to read here. */
+[data-slot='section-page-content'] > [data-slot='page-shell'] {
+  flex: 1 0 auto;
+}
+
+[data-slot='section-page-list'] {
+  display: none;
+}
+
+@container section-page (min-width: 900px) {
+  /* The rows' own 10px inset puts their text on the page's 36px gutter. */
+  [data-slot='section-page-list'] {
+    display: block;
+    position: sticky;
+    inset-block-start: 0;
+    flex: none;
+    align-self: flex-start;
+    width: 254px;
+    /* The height of `<main>` (below), so a long list scrolls by itself and its last row is
+       reachable while the page is long too. */
+    max-height: 100cqb;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block: 28px;
+    padding-inline: 26px 0;
+  }
+
+  [data-slot='section-page-list'] ~ [data-slot='section-page-content'] .section-picker {
+    display: none;
+  }
+}
+
+/* `100cqb` needs a container with a definite height. `<main>` has one: the shell's grid sizes it. */
+@media (min-width: 768px) {
+  [data-slot='main']:has(> [data-slot='section-page']) {
+    container-type: size;
+  }
+}
