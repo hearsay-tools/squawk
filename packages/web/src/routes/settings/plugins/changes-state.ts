@@ -125,7 +125,7 @@ function follow(flow: ReviewFlow | null, operation: PluginOperation | null): Rev
     // The status line tells the end of a change that worked.
     return operation.state === 'succeeded' && !isReview(flow.subject) ? null : { ...flow, operation }
   }
-  if (hasEnded(flow.operation)) return !flow.open && removes(operation, flow.subject) ? null : flow
+  if (hasEnded(flow.operation)) return removes(operation, flow.subject) ? null : flow
   return flow.open ? { ...flow, gone: lostCause(operation) } : null
 }
 

@@ -135,7 +135,6 @@ describe('a finished review', () => {
 
   it.each<[string, ChangesEvent[]]>([
     ['another tab starts an operation', [answered(running('2', A))]],
-    ['another tab removes its plugin', [answered(removed('2'))]],
     ['the server restarts', [answered(null)]],
   ])('stays open while %s', (_event, events) => {
     expect(shown(after(open, ...events))).toEqual({ ...kept, open: true })
@@ -162,6 +161,7 @@ describe('a finished review', () => {
     ['the person closes it', [{ type: 'opened' }, { type: 'closed' }]],
     ['the removal of its own plugin succeeds', [...start('2', REMOVE_NOTES), answered(removed('2'))]],
     ['another tab removes its plugin', [answered(removed('2'))]],
+    ['its plugin is removed while it is open', [{ type: 'opened' }, answered(removed('2'))]],
   ])('goes when %s', (_event, events) => {
     expect(after(closed, ...events).flow).toBeNull()
   })

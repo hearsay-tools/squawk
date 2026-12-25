@@ -145,11 +145,11 @@ describe('the Installed tab', () => {
     retry.focus()
     let answer = () => {}
     server.heldList = new Promise(resolve => { answer = resolve })
+    server.installed = { plugins: [NOTES] }
     await settle(5_100)
     expect(screen.getByRole('heading', { name: 'The installed plugins did not load' })).toBeTruthy()
     expect(document.activeElement).toBe(retry)
     expect(retry.textContent).toBe('Retrying…')
-    server.installed = { plugins: [NOTES] }
     answer()
     await settle()
     expect(plugin('notes')).not.toBeNull()

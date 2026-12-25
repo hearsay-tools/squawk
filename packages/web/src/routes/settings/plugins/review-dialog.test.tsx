@@ -303,11 +303,13 @@ describe('a review that is ready behind its button', () => {
     await openReview()
   })
 
-  it('goes when the person removes its plugin', async () => {
+  it.each(['closed', 'open'])('goes when the person removes its plugin, with its window %s at the end', async window => {
     await remove('notes')
+    if (window === 'open') await openReview()
     server.succeed({ kind: 'removed', id: 'notes' })
     await nextRead()
     expect(status()).toContain('Removed notes.')
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull()
   })
 

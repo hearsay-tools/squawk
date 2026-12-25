@@ -90,8 +90,9 @@ export class PluginServer {
   }
 
   private async list(): Promise<Response> {
+    const answer = this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed)
     await this.heldList
-    return this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed)
+    return answer
   }
 
   private async read(): Promise<Response> {
