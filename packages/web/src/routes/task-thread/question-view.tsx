@@ -1,13 +1,10 @@
 import './question-view.css'
-import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 
-import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
-import { AskCard, AskContext, type AskCardFold } from './ask-card'
+import { AskContext } from './ask-card'
 import { TaskFileScope } from './task-file-scope'
-import type { ThreadAsk } from './thread-state'
 
 const MEASURE = 'mx-auto w-full max-w-[var(--measure)] px-[14px] md:px-6'
 
@@ -57,7 +54,6 @@ export function QuestionViewLayout({
   contextTs,
   attachments = null,
   card,
-  cardRef,
 }: {
   runId: string
   context: string | undefined
@@ -66,7 +62,6 @@ export function QuestionViewLayout({
   /** Drawn under the context, in the same scroll region. */
   attachments?: ReactNode
   card: ReactNode
-  cardRef?: RefObject<HTMLDivElement | null> | undefined
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
   useFooterBlockSize(viewRef)
@@ -87,7 +82,6 @@ export function QuestionViewLayout({
         </div>
       ) : null}
       <div
-        ref={cardRef}
         data-slot="question-view-card"
         data-has-context={above ? 'true' : undefined}
         className={cn(
@@ -98,107 +92,5 @@ export function QuestionViewLayout({
         <div className={MEASURE}>{card}</div>
       </div>
     </div>
-  )
-}
-
-/**
- * Fold state for the Question view's card when context is shown above it: folds the card to one
- * row so the reader gets the whole view for long context, on both phone and desktop. Keyed by
- * question id so a new question always arrives open.
- */
-function useQuestionFold(
-  askId: string,
-  canFold: boolean,
-  cardRef: RefObject<HTMLDivElement | null>,
-): AskCardFold | undefined {
-  const [foldedAskId, setFoldedAskId] = useState<string | undefined>(undefined)
-  const folded = canFold && foldedAskId === askId
-  return useMemo<AskCardFold | undefined>(() => {
-    if (!canFold) return undefined
-    return {
-      folded,
-      onFoldChange: (next) => {
-        flushSync(() => setFoldedAskId(next ? askId : undefined))
-        cardRef.current?.querySelector<HTMLElement>(next ? '[data-slot="ask-folded-row"]' : '[data-slot="ask-fold"]')
-          ?.focus({ preventScroll: true })
-      },
-    }
-  }, [askId, canFold, cardRef, folded])
-}
-
-type AskCardProps = ComponentProps<typeof AskCard>
-
-export type QuestionViewProps = Pick<
-  AskCardProps,
-  'run' | 'draftKey' | 'projectId' | 'onShowOrigin' | 'renderFreeTextReply' | 'onStop' | 'stopping' | 'onFinish' | 'finishing' | 'delivery' | 'optionsDelivery' | 'onAnswered'
-> & {
-  /** The pending question the view answers. */
-  ask: ThreadAsk
-  /**
-   * Offer `Write a reply`. Uses this card's own `AnswerDraft` (shared with Session's dock card
-   * for the same question). Turn it off in the Activity pages' triage drawer.
-   */
-  allowReply?: boolean | undefined
-  /** Replace the default card in the pinned slot. */
-  card?: ReactNode
-}
-
-/**
- * The Activity triage drawer keeps its existing question layout: its context, and
- * the same answer controls as Session's pinned card. The answer draft belongs to the question id,
- * so this card and Session's show one draft.
- */
-export function QuestionView({ run, ask, card, ...cardProps }: QuestionViewProps) {
-  const cardRef = useRef<HTMLDivElement>(null)
-  return (
-    <QuestionViewLayout
-      runId={run.id}
-      context={ask.context}
-      contextTs={ask.ts}
-      cardRef={cardRef}
-      card={card ?? <QuestionViewCard run={run} ask={ask} cardRef={cardRef} {...cardProps} />}
-    />
-  )
-}
-
-function QuestionViewCard({
-  run,
-  ask,
-  draftKey,
-  cardRef,
-  projectId,
-  onShowOrigin,
-  allowReply = true,
-  renderFreeTextReply,
-  onStop,
-  stopping,
-  onFinish,
-  finishing,
-  delivery,
-  optionsDelivery,
-  onAnswered,
-}: Omit<QuestionViewProps, 'card'> & { cardRef: RefObject<HTMLDivElement | null> }) {
-  const phone = !useIsDesktop()
-  const fold = useQuestionFold(draftKey ?? ask.id, Boolean(ask.context), cardRef)
-  return (
-    <AskCard
-      ask={ask}
-      draftKey={draftKey}
-      run={run}
-      projectId={projectId}
-      surface="question"
-      replyMode={allowReply}
-      renderFreeTextReply={allowReply ? renderFreeTextReply : undefined}
-      onShowOrigin={onShowOrigin}
-      onStop={onStop}
-      stopping={stopping}
-      onFinish={onFinish}
-      finishing={finishing}
-      delivery={delivery}
-      optionsDelivery={optionsDelivery}
-      onAnswered={onAnswered}
-      fold={fold}
-      compact={phone}
-    />
   )
 }

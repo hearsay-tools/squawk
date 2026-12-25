@@ -401,6 +401,29 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
   })
 })
 
+describe('AskCard on the Needs you action view', () => {
+  it('has the pinned card\'s controls, with Show where it was asked in place of Show context', () => {
+    const [onShowOrigin, onStop, onFinish] = [vi.fn(), vi.fn(), vi.fn()]
+    render(withRunners(<MemoryRouter>
+      <AskCard ask={{ ...singleAsk, context: 'Why' }} run={activeRun} surface="question" replyMode onShowOrigin={onShowOrigin} onStop={onStop} onFinish={onFinish} />
+    </MemoryRouter>))
+    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Write a reply' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '+ Add comment' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
+    for (const [name, action] of [['Show where it was asked', onShowOrigin], ['Stop', onStop], ['Finish', onFinish]] as const) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(action).toHaveBeenCalledOnce()
+    }
+  })
+
+  it('shows the options and no mode switch when the host takes no reply', () => {
+    render(withRunners(<MemoryRouter><AskCard ask={singleAsk} run={activeRun} surface="question" replyMode={false} /></MemoryRouter>))
+    expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
+    expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('options')
+  })
+})
+
 describe('AskCard — answering after the session has ended', () => {
   it('a closed run resumes instead of replying, with the same answer text', async () => {
     renderAsk(singleAsk, closedRun)
@@ -1091,6 +1114,19 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
     // Only a phone's Needs you tab keeps it compact.
     expect(context.className.split(' ')).toContain('max-md:in-data-[slot=question-view-context]:text-sm')
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
+  })
+})
+
+describe('AskContext actions (hearsay-tools/squawk#5130)', () => {
+  it('has its time and the same Copy actions as an agent response', () => {
+    // real-clock: the time is a fixed label; no check reads the age.
+    const { container } = render(<MemoryRouter><AskContext text="Both limiters are wired." ts="2026-12-03T10:15:00.000Z" /></MemoryRouter>)
+    expect(container.querySelector('time')).not.toBeNull()
+    const copy = screen.getByRole('button', { name: 'Copy reply' })
+    expect(copy.textContent).toBe('Copy')
+    expect(screen.getByRole('button', { name: 'Copy reply as markdown' }).textContent).toBe('Copy markdown')
+    // A phone shows the icons on the label's line, and keeps the names for a screen reader.
+    expect(copy.querySelector('[aria-live]')?.className).toBe('max-md:sr-only')
   })
 })
 
