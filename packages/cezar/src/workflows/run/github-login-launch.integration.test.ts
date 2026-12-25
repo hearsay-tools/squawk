@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../features/github/built-in-forges.testkit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
@@ -48,12 +49,27 @@ describe('a launch with an Agents login', () => {
     expect(resolveLaunchParts).not.toHaveBeenCalled();
   });
 
+  const preamble = async () => {
+    const state = createActiveRun({ cwd: f.repo, pendingHumanAsk: false, autonomous: false });
+    const context = { repoRoot: f.repo, dataDir: f.dataDir, home: f.home, store: { getRun: () => ({ id: 'root' }), queries: { listWorkersOf: () => [] } } } as never;
+    return { state, launched: await launchPreamble(context, { launchSettings: {} } as never, 'root', state, {}, 'codex') };
+  };
+
+  it.each([
+    ['is corrupt', () => '{', /cannot be used: .*corrupt/],
+    ['has no login with the selected name', (store: string) => JSON.stringify({ ...JSON.parse(store), logins: [] }), /cannot be used: .*'bot' is missing/],
+  ])('fails the step, not as a crash, when the login store %s', async (_label, change, reason) => {
+    f.select();
+    writeFileSync(f.home.githubLogins, change(readFileSync(f.home.githubLogins, 'utf8')));
+    const { state, launched } = await preamble();
+    expect(launched).toMatchObject({ stale: false, refusal: expect.stringMatching(reason) });
+    expect(state.liveSession.agentsLogin).toBeUndefined();
+  });
+
   it('fails the step with the reason, not as a crash', async () => {
     f.select();
     f.answers('proxied', HOST_USER);
-    const state = createActiveRun({ cwd: f.repo, pendingHumanAsk: false, autonomous: false });
-    const context = { repoRoot: f.repo, dataDir: f.dataDir, home: f.home, store: { getRun: () => ({ id: 'root' }), queries: { listWorkersOf: () => [] } } } as never;
-    const launched = await launchPreamble(context, { launchSettings: {} } as never, 'root', state, {}, 'codex');
+    const { state, launched } = await preamble();
     expect(launched).toMatchObject({ stale: false, refusal: expect.stringMatching(/^The session did not start.*answered as host-user\. Without a proxy: .*HTTP 401/) });
     expect(state.liveSession.revokeLaunch).toBeUndefined();
     expect(state.liveSession.agentsLogin).toBeUndefined();

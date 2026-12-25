@@ -184,9 +184,10 @@ function authorEntries(repoRoot: string, dataDir: string, identity: ForgeLoginId
 /** Resolve and verify the project's Agents login. No selection, or a dry run, gives undefined with no request to GitHub. */
 export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string, home: Home): Promise<GithubAgentsLogin | undefined> {
   if (productEnv('DRY_RUN') === '1') return undefined;
-  const login = githubAgentsLogin(home, repoRoot);
-  if (!login) return undefined;
+  let login: GithubLogin | undefined;
   try {
+    login = githubAgentsLogin(home, repoRoot);
+    if (!login) return undefined;
     const configDir = githubLoginPath(login);
     const support = projectForgeLogin(repoRoot, configDir);
     const { route, identity } = await verify(support, login, configDir);
@@ -202,7 +203,8 @@ export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string
       },
     };
   } catch (error) {
-    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${login.account.login} ('${login.id}') cannot be used: ${reasonOf(error)}`, { cause: error });
+    const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
+    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
   }
 }
 

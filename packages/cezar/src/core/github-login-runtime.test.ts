@@ -76,7 +76,7 @@ describe('the check of an Agents login', () => {
     writeFileSync(join(f.configDir, 'hosts.yml'), 'github.com:\n    user: acme-bot\n');
     await expect(resolve()).rejects.toThrow(/acme-bot\[bot\].*no token/);
     writeFileSync(f.home.githubLogins, '{');
-    await expect(resolve()).rejects.toThrow(/corrupt/);
+    await expect(resolve()).rejects.toThrow(/^The session did not start\. The Agents login of this project cannot be used: .*corrupt/);
   });
 });
 
