@@ -13,7 +13,6 @@ import { InstallCommand } from './install-command'
 import { InstalledTab } from './installed-list'
 import { Marketplace, useMarketplaceSearch } from './marketplace'
 import { OperationStatus } from './operation-status'
-import { progressText, subjectOf } from './operation-text'
 import { usePluginsTab, type PluginsTab } from './plugins-tab'
 import { RemovePluginDialog } from './remove-plugin'
 import { ReviewDialog } from './review-dialog'
@@ -71,12 +70,15 @@ function HostPlugins() {
   const allowed = admin === true
   const readOnly = admin === false
   const installed = usePluginsInstalled(tab === 'installed')
-  const { state, failure, busy, request, open, close } = usePluginChanges(allowed)
+  const { state, failure, busy, running, request, open, close } = usePluginChanges(admin)
   const [removing, setRemoving] = useState<InstalledPlugin | null>(null)
   const search = useMarketplaceSearch()
   const { panel, remember, returnFocus } = useReturnFocus()
   const manifestError = installed.data?.manifestError
   const canChange = allowed && manifestError === undefined
+  const blocked = { running, damaged: manifestError ?? null }
+  const off = busy || !canChange
+  if (removing && !allowed) setRemoving(null)
   const plugins = installed.data?.plugins ?? []
 
   return (
@@ -84,7 +86,7 @@ function HostPlugins() {
       <RemoteSettingsNotice risk="Plugins run inside Squawk with all of its file access and agent logins" />
       {readOnly ? <NoGrant /> : null}
       {manifestError === undefined ? null : <ManifestError text={manifestError} />}
-      <OperationStatus state={state} failure={failure} plugins={plugins} onOpen={() => { remember(); open() }} />
+      {allowed ? <OperationStatus state={state} failure={failure} plugins={plugins} onOpen={() => { remember(); open() }} /> : null}
       <Tabs value={tab} onValueChange={value => showTab(value as PluginsTab)} className="gap-5">
         <TabsList aria-label="Plugins">
           <TabsTrigger value="installed">Installed</TabsTrigger>
@@ -102,10 +104,9 @@ function HostPlugins() {
         </TabsContent>
       </Tabs>
       {allowed && state.flow ? (
-        <ReviewDialog flow={state.flow} plugins={plugins} busy={busy} onRequest={request} onClose={close} returnFocus={returnFocus}
-          running={state.operation?.state === 'running' ? progressText(subjectOf(state.operation.request)) : null} />
+        <ReviewDialog flow={state.flow} plugins={plugins} busy={off} blocked={blocked} onRequest={request} onClose={close} returnFocus={returnFocus} />
       ) : null}
-      <RemovePluginDialog plugin={removing} onClose={() => setRemoving(null)} onRemove={id => request({ action: 'remove', id })}
+      <RemovePluginDialog plugin={removing} busy={off} blocked={blocked} onClose={() => setRemoving(null)} onRemove={id => request({ action: 'remove', id })}
         returnFocus={returnFocus} />
     </>
   )

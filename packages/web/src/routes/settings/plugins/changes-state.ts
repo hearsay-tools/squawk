@@ -28,7 +28,7 @@ export interface ReviewFlow {
   readonly operation: PluginOperation | null
   /** The review that the running change installs. */
   readonly review: FinishedReview | null
-  /** Why the server did not start the step. */
+  /** Why the server did not start the step. A refused install or update goes back to its finished review. */
   readonly refusal: string | null
   /** Set when the page lost the step before its end. */
   readonly gone: LostCause | null
@@ -41,6 +41,8 @@ export type ChangesEvent =
   | { readonly type: 'answered'; readonly operation: PluginOperation | null }
   | { readonly type: 'opened' }
   | { readonly type: 'closed' }
+  /** The page closed the dialog, not the person. */
+  | { readonly type: 'hidden' }
 
 export type EndedOperation = Exclude<PluginOperation, { state: 'running' }>
 export const hasEnded = (operation: PluginOperation | null): operation is EndedOperation => operation !== null && operation.state !== 'running'
@@ -74,9 +76,10 @@ export function reduceChanges(state: ChangesState, event: ChangesEvent): Changes
       const watched = { id: operation.id, subject: subjectOf(operation.request), mine: true, ended: false }
       return answered({ ...state, watched, flow: flow && flow.id === null ? { ...flow, id: operation.id } : flow }, operation)
     }
-    case 'refused': return { ...state, flow: flow?.id === null && flow.open ? { ...flow, refusal: event.text } : openFlow(flow) }
+    case 'refused': return { ...state, flow: flow?.id === null ? refusedFlow(flow, event.text) : flow }
     case 'answered': return answered(state, event.operation)
     case 'opened': return { ...state, flow: flow && { ...flow, open: true } }
+    case 'hidden': return { ...state, flow: flow && { ...flow, open: false } }
     case 'closed': return { ...state, flow: flow && isPending(flow) ? { ...flow, open: false } : null }
   }
 }
@@ -86,10 +89,14 @@ export function isPending({ refusal, gone, operation }: ReviewFlow): boolean {
   return refusal === null && gone === null && !hasEnded(operation)
 }
 
-const openFlow = (flow: ReviewFlow | null) => flow?.open && flow.id !== null ? flow : null
+function refusedFlow(flow: ReviewFlow, refusal: string): ReviewFlow | null {
+  const { review } = flow
+  if (review) return { ...flow, subject: subjectOf(review.request), id: review.id, operation: review, review: null, refusal }
+  return flow.open ? { ...flow, refusal } : null
+}
 
 function requestedFlow(flow: ReviewFlow | null, subject: PluginSubject): ReviewFlow | null {
-  if (subject.action === 'remove') return openFlow(flow)
+  if (subject.action === 'remove') return flow
   return { subject, id: null, open: true, operation: null, review: isReview(subject) ? null : finishedReview(flow?.operation ?? null), refusal: null, gone: null }
 }
 
@@ -108,13 +115,17 @@ function watch({ watched, lost, operation: before }: ChangesState, operation: Pl
   return { watched, lost: operation !== null && operation.id !== before?.id ? null : lost }
 }
 
+/** Whether the plugin of an update is gone, so its review has nothing left to update. */
+const removes = (operation: PluginOperation | null, subject: PluginSubject): boolean =>
+  operation?.state === 'succeeded' && operation.result.kind === 'removed' && 'id' in subject && operation.result.id === subject.id
+
 function follow(flow: ReviewFlow | null, operation: PluginOperation | null): ReviewFlow | null {
   if (!flow || flow.id === null) return flow
   if (operation?.id === flow.id) {
     // The status line tells the end of a change that worked.
     return operation.state === 'succeeded' && !isReview(flow.subject) ? null : { ...flow, operation }
   }
-  if (hasEnded(flow.operation)) return flow
+  if (hasEnded(flow.operation)) return removes(operation, flow.subject) ? null : flow
   return flow.open ? { ...flow, gone: lostCause(operation) } : null
 }
 

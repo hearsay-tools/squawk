@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
 import type {
   PluginOperation, PluginOperationErrorCode, PluginOperationRequest, PluginOperationResult, PluginsInstalledResponse,
@@ -33,13 +33,17 @@ export class PluginServer {
   heldList: Promise<void> | null = null
   readonly started: PluginOperationRequest[] = []
   private count = 0
+  private health: ReturnType<typeof useHealth> | undefined
+  private readonly healthReaders = new Set<() => void>()
   private routes: InstalledApiRoutes | undefined
 
   /** Install the routes. `admin`: `settingsAdmin` of this cockpit. */
   listen(capabilities: { settingsAdmin?: boolean; remoteSettingsAdmin?: boolean } = { settingsAdmin: true }): this {
     vi.useFakeTimers({ now: NOW })
     sessionStorage.clear()
-    vi.mocked(useHealth).mockReturnValue({ data: { version: '0.20.0', capabilities } } as ReturnType<typeof useHealth>)
+    this.allow(capabilities)
+    const subscribe = (read: () => void) => { this.healthReaders.add(read); return () => this.healthReaders.delete(read) }
+    vi.mocked(useHealth).mockImplementation(() => useSyncExternalStore(subscribe, () => this.health!))
     this.routes = installApiRoutes([
       { method: 'GET', path: /\/plugins\/marketplace/, respond: () => jsonResponse(this.marketplace) },
       { method: 'GET', path: /\/plugins\/installed$/, respond: () => this.list() },
@@ -47,6 +51,12 @@ export class PluginServer {
       { method: 'POST', path: /\/plugins\/operations$/, respond: ({ body }) => this.start(body as PluginOperationRequest) },
     ], { unmatched: pendingResponse })
     return this
+  }
+
+  /** Change what this cockpit may do. */
+  allow(capabilities: { settingsAdmin?: boolean; remoteSettingsAdmin?: boolean }): void {
+    this.health = { data: { version: '0.20.0', capabilities } } as ReturnType<typeof useHealth>
+    act(() => this.healthReaders.forEach(read => read()))
   }
 
   close(): void {
@@ -80,8 +90,9 @@ export class PluginServer {
   }
 
   private async list(): Promise<Response> {
+    const answer = this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed)
     await this.heldList
-    return this.installed instanceof Response ? this.installed.clone() : jsonResponse(this.installed)
+    return answer
   }
 
   private async read(): Promise<Response> {

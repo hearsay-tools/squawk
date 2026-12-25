@@ -65,7 +65,8 @@ export function useStartPluginOperation({ onStarted, onRefused }: {
   })
 }
 
+/** Reads the installed list again. A read from before the change never lands after it. */
 export function useRefreshPluginsInstalled(): () => void {
   const client = useQueryClient()
-  return () => { void client.invalidateQueries({ queryKey: INSTALLED_KEY }) }
+  return () => { void client.cancelQueries({ queryKey: INSTALLED_KEY }).then(() => client.invalidateQueries({ queryKey: INSTALLED_KEY })) }
 }

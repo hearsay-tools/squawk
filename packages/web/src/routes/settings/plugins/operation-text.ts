@@ -34,6 +34,18 @@ export function progressText(subject: PluginSubject): string {
   }
 }
 
+/** What stops each change of a plugin now. */
+export interface Blocked {
+  /** What runs, without an end mark. */
+  readonly running: string | null
+  /** The sentence of the server about a damaged `plugins.json`. */
+  readonly damaged: string | null
+}
+
+/** Why the button `label` of a dialog is off. */
+export const offReason = (label: string, { running, damaged }: Blocked): string | null =>
+  damaged ?? (running === null ? null : `${label} is off until this ends: ${running}.`)
+
 /** What a change means for the commands and for this cockpit. */
 const afterChange = () => `New \`${productCommand()}\` commands use this change now. This cockpit uses it after you restart \`${productCommand()} serve\`.`
 
