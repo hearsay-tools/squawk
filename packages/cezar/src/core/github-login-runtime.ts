@@ -201,6 +201,7 @@ async function askGithub(support: ForgeLogin, login: GithubLogin, configDir: str
   if (sameAccount(answered, login.account)) return passed('host', answered);
   // Another account: a proxy can have put its own token in place of the folder's.
   let direct: string;
+  let cause: unknown;
   try {
     const identity = await ask('direct');
     if (sameAccount(identity, login.account)) return passed('direct', identity);
@@ -208,8 +209,9 @@ async function askGithub(support: ForgeLogin, login: GithubLogin, configDir: str
   } catch (error) {
     if (error instanceof ForgeRateLimitedError) throw error;
     direct = reasonOf(error);
+    cause = error;
   }
-  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`);
+  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`, { cause });
 }
 
 /** A Git config file for the author of one account. The content is fixed, so launches can share it. */

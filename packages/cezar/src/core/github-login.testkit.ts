@@ -52,6 +52,7 @@ case "$*" in
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 case ",$NO_PROXY," in *,github.com,*) route=direct ;; *) route=proxied ;; esac
+[ ! -f '${offline}-'"$route" ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 echo "$route token=[$GH_TOKEN$GITHUB_TOKEN]" >> '${calls}'
 if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
 `, { mode: 0o755 });
@@ -107,8 +108,8 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
     reply(match: string, body: unknown, folder?: string): void { answer(match, 'out', typeof body === 'string' ? body : JSON.stringify(body), folder); },
     /** `gh` fails with `stderr` for these calls. */
     refuse(match: string, stderr: string, folder?: string): void { answer(match, 'error', stderr, folder); },
-    /** GitHub does not answer from now on. */
-    goOffline(): void { writeFileSync(offline, ''); },
+    /** GitHub does not answer from now on, or only not for the account check on one route. */
+    goOffline(route?: 'proxied' | 'direct'): void { writeFileSync(route ? `${offline}-${route}` : offline, ''); },
     /** The calls that are no account check: the login folder, or `host`, and the arguments. */
     requests: (): { folder: string; args: string }[] => existsSync(requests)
       ? readFileSync(requests, 'utf8').trim().split('\n').map(line => { const [folder = '', args = ''] = line.split('\t'); return { folder, args }; })
