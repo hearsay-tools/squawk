@@ -156,8 +156,8 @@ Release your plugin on npm. Users then install a built package, and can ask for 
    npx hsq plugins inspect @scope/my-squawk-plugin --name release-check
    ```
 
-   Your Squawk already has a plugin with this id, from its folder. `--name` gives the package another id in this command
-   only. Users do not need it.
+   `inspect` refuses a plugin that is already installed, such as the one from your folder. With `--name`, the package gets
+   another id in this command only. Users do not need it.
 
 Users install it with `hsq plugins install @scope/my-squawk-plugin`. To accept only the files that they reviewed, they add
 `--expect-digest` with the digest that `inspect` shows
