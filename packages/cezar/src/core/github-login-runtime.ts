@@ -4,8 +4,8 @@ import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
-import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
-import { forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity } from './forge-registry.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
+import { forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin } from './forge-registry.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
 
@@ -19,6 +19,10 @@ const AUTHOR_VARS = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME'
 
 export class GithubAgentsLoginError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
+}
+
+export class GithubCockpitLoginError extends Error {
+  constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubCockpitLoginError'; }
 }
 
 /** A verified Agents login of one launch. */
@@ -232,6 +236,57 @@ export function githubAuthorEnv({ name, email }: { name: string; email: string }
     env: Object.fromEntries(AUTHOR_VARS.map(variable => [variable, undefined])),
     gitConfig: [['user.name', name], ['user.email', email], ['commit.gpgsign', 'false']],
   }, process.env);
+}
+
+function cockpitLoginError(login: GithubLogin | undefined, error: unknown): GithubCockpitLoginError {
+  const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
+  return new GithubCockpitLoginError(`The Cockpit login ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
+}
+
+/** Run `use` with the project's Cockpit login. No selection, or a dry run, gives undefined. An error names the login. */
+async function withCockpitLogin<T>(repoRoot: string, home: Home, use: (login: GithubLogin) => Promise<T>): Promise<T | undefined> {
+  if (productEnv('DRY_RUN') === '1') return undefined;
+  let login: GithubLogin | undefined;
+  try {
+    login = githubCockpitLogin(home, repoRoot);
+    return login && await use(login);
+  } catch (error) { throw cockpitLoginError(login, error); }
+}
+
+/**
+ * The project's Cockpit login for the `gh` calls of a forge. `gh` takes the token from the login's
+ * folder and the repository by name, so this does not check which login `git` uses for the remote:
+ * `resolveGithubCockpitGitEnv` does.
+ */
+export function githubCockpitProjectLogin(repoRoot: string, home: Home, support: ForgeLogin): ForgeProjectLogin {
+  return {
+    key() {
+      if (productEnv('DRY_RUN') === '1') return undefined;
+      let login: GithubLogin | undefined;
+      try {
+        login = githubCockpitLogin(home, repoRoot);
+        return login && `${login.id}:${githubLoginToken(githubLoginPath(login)).fingerprint}`;
+      } catch (error) { throw cockpitLoginError(login, error); }
+    },
+    environment: () => withCockpitLogin(repoRoot, home, async login => {
+      const configDir = githubLoginPath(login);
+      const { route } = await verify(support, login, configDir);
+      return support.environment(configDir, route, process.env);
+    }),
+  };
+}
+
+/** What to set over the process environment for the `git` commands of one cockpit action: the login
+ *  and its author. An undefined value removes the variable. Undefined for the host login. */
+export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home): Promise<Record<string, string | undefined> | undefined> {
+  return withCockpitLogin(repoRoot, home, async login => {
+    const configDir = githubLoginPath(login);
+    const support = projectForgeLogin(repoRoot, configDir);
+    const { route, identity } = await verify(support, login, configDir);
+    const { env, gitConfig } = support.environment(configDir, route, process.env);
+    const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
+    return { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
+  });
 }
 
 export function clearGithubLoginVerificationCache(): void { checks.clear(); }

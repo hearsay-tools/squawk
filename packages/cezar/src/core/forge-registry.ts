@@ -57,6 +57,15 @@ export interface ForgeLogin {
   whoAmI(environment: ForgeLoginEnvironment): Promise<ForgeLoginIdentity>;
 }
 
+/** The login that the cockpit uses for one project. Each member reads the setting again, so a change applies at the next call. */
+export interface ForgeProjectLogin {
+  /** Tells the data of this login apart: another login or another token gives another key. Undefined
+   *  for the host login. It makes no request. Throws when the login cannot be read. */
+  key(): string | undefined;
+  /** The checked environment of one call; undefined for the host login. Rejects when the login cannot be used. */
+  environment(): Promise<ForgeLoginEnvironment | undefined>;
+}
+
 export interface ForgeAvailability {
   available: boolean;
   /** Human-readable hint when unavailable. */

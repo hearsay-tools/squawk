@@ -54,8 +54,8 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
       try {
         const checked = 'clear' in input ? undefined : await checkedLogin(root, input);
         await mergeWriteGithubLogins(home, store => {
-          const { [root]: project, ...projects } = store.projects;
-          if (!checked) return { ...store, projects };
+          const project = store.projects[root] ?? { agents: {}, cockpit: {} };
+          if (!checked) return { ...store, projects: { ...store.projects, [root]: { ...project, agents: {} } } };
           // A folder that now holds another account is a new login. Other projects keep the one they chose, which then refuses to launch.
           const known = store.logins.find(login => 'loginId' in input ? login.id === input.loginId
             : login.account.id === checked.account.id && expandTilde(login.configDir) === expandTilde(checked.configDir));
@@ -64,7 +64,7 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
           return {
             ...store,
             logins: known ? store.logins.map(entry => entry.id === id ? login : entry) : [...store.logins, login],
-            projects: { ...projects, [root]: { ...project, agents: { ...project?.agents, login: id } } },
+            projects: { ...store.projects, [root]: { ...project, agents: { ...project.agents, login: id } } },
           };
         });
         return c.json(response(root));

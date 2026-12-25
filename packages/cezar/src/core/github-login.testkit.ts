@@ -57,9 +57,9 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
   token('ghs_1_first');
   return {
     root, repo, home, configDir, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
-    /** Select the login for the repository's agents. */
-    select(account: Account = BOT): void {
-      Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { agents: { login: 'bot' } } } });
+    /** Select the login for the repository's agents, or for the cockpit. */
+    select(account: Account = BOT, setting: 'agents' | 'cockpit' = 'agents'): void {
+      Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { [setting]: { login: 'bot' } } } });
     },
     calls: (): string[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
     /** The environment that an agent process gets for a session overlay. */

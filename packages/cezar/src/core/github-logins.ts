@@ -16,8 +16,10 @@ const githubLoginSchema = z.object({
   account: z.object({ login: z.string().min(1).max(200), id: z.number().int().positive() }),
 }).passthrough();
 
+const settingSchema = z.object({ login: z.string().regex(GITHUB_LOGIN_ID_RE).optional() }).passthrough();
 const projectSchema = z.object({
-  agents: z.object({ login: z.string().regex(GITHUB_LOGIN_ID_RE).optional() }).passthrough().default({}),
+  agents: settingSchema.default({}),
+  cockpit: settingSchema.default({}),
 }).passthrough();
 
 export const githubLoginStoreSchema = z.object({
@@ -65,14 +67,22 @@ export async function mergeWriteGithubLogins(
   }, [home.githubLogins]);
 }
 
-/** Resolve the configured Agents login for a project. A dangling selection is an error. */
-export function githubAgentsLogin(home: Home, projectRoot: string): GithubLogin | undefined {
+/** The login that a project's setting names; undefined for the host login. A missing login is an error. */
+function selectedLogin(home: Home, projectRoot: string, setting: 'agents' | 'cockpit'): GithubLogin | undefined {
   const store = loadGithubLogins(home);
-  const selected = store.projects[resolve(projectRoot)]?.agents.login;
+  const selected = store.projects[resolve(projectRoot)]?.[setting].login;
   if (selected === undefined) return undefined;
   const login = store.logins.find(entry => entry.id === selected);
-  if (!login) throw new GithubLoginStoreError(`GitHub Agents login '${selected}' is missing from ${home.githubLogins}`);
+  if (!login) throw new GithubLoginStoreError(`GitHub ${setting === 'agents' ? 'Agents' : 'Cockpit'} login '${selected}' is missing from ${home.githubLogins}`);
   return login;
+}
+
+export function githubAgentsLogin(home: Home, projectRoot: string): GithubLogin | undefined {
+  return selectedLogin(home, projectRoot, 'agents');
+}
+
+export function githubCockpitLogin(home: Home, projectRoot: string): GithubLogin | undefined {
+  return selectedLogin(home, projectRoot, 'cockpit');
 }
 
 export function githubLoginPath(login: GithubLogin): string {
