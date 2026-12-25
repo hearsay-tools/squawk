@@ -663,7 +663,6 @@ describe('TasksOverview — usage cells', () => {
         <GlobalEventsProvider>
           <MemoryRouter>
             <TasksOverview
-              mode="finished"
               runs={runs}
               view={view}
               onViewChange={vi.fn()}

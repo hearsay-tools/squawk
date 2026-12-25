@@ -115,6 +115,12 @@ export function bucketOf(run: RunSummary, view: ListView): BucketLabel {
   return 'Finished'
 }
 
+/** Whether a run belongs on a Finished page: finished work, and every archived run whatever its
+ *  status. */
+export function isFinishedOrArchived(run: RunSummary): boolean {
+  return run.archived || bucketOf(run, 'active') === 'Finished'
+}
+
 /**
  * What every surface calls a run — the R1-marked plug-in point, now wired (R2 Step 2.4).
  *

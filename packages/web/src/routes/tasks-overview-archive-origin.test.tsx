@@ -22,7 +22,7 @@ describe('archived pages past the window', () => {
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview mode="finished" runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
+          <TasksOverview runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -38,7 +38,7 @@ describe('archived pages past the window', () => {
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview mode="finished" runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
+          <TasksOverview runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
             archivedPages={{ ...searched, plainHasMore: false }}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
@@ -214,7 +214,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const view = (query: string) => (
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview mode="finished" {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
+          <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
@@ -238,7 +238,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const view = (query: string) => (
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview mode="finished" {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
+          <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>

@@ -88,7 +88,6 @@ export function renderOverview(
   const onRename = props.onRename ?? vi.fn()
   const overview = (
             <TasksOverview
-              mode="finished"
               runs={[]}
               view="active"
               taskFilters={[AUTOMATIONS_FILTER]}

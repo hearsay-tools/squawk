@@ -45,7 +45,7 @@ const VIEW_TAB =
   'inline-flex min-h-tap max-md:min-w-tap max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
-/** Active or Archived on a task list, with the number of tasks it holds. */
+/** Finished or Archived on a task list, with the number of tasks it holds. */
 export function ViewTab({
   view,
   current,
@@ -78,26 +78,24 @@ export function ViewTab({
   )
 }
 
-/** Shared Active / Archived tab strip mounted in Tier 1 of Project Tasks and Global Tasks. */
+/** The Finished / Archived tab strip in Tier 1 of both Finished pages. */
 export function TaskViewTabs({
   view,
   onSelect,
   activeCount,
   archivedCount,
-  activeLabel = 'Active',
   trailing,
 }: {
   view: ListView
   onSelect: (view: ListView) => void
   activeCount: number | string
   archivedCount: number | string
-  activeLabel?: string
   trailing?: ReactNode
 }) {
   return (
     <div data-slot="tasks-view-tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <ViewTab view="active" current={view} onSelect={onSelect} count={activeCount}>
-        {activeLabel}
+        Finished
       </ViewTab>
       <ViewTab view="archived" current={view} onSelect={onSelect} count={archivedCount}>
         Archived
@@ -142,8 +140,8 @@ export function RunnerName({ runner }: { runner: string }) {
 }
 
 /**
- * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Project Tasks
- * and Global Tasks. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
+ * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Finished
+ * pages. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
  * header stays compact above the first row.
  */
 export function TaskBulkActions({
@@ -592,7 +590,7 @@ export function useTaskHeaderScope(
 
 /**
  * The header fields every task list shares: the title with its `· scope` suffix (desktop only;
- * the mobile top bar already names the scope), and Tier 1, the Active/Archived tabs, behind the
+ * the mobile top bar already names the scope), and Tier 1, the page's tabs, behind the
  * scope wait of `useTaskHeaderScope`.
  */
 export function taskListHeader({
@@ -620,18 +618,16 @@ export function taskListHeader({
 }
 
 export function tasksOverviewHeader({
-  title = 'Project tasks',
   scope,
   status,
   secondaryActions,
 }: {
-  title?: string
   scope: { scope: ReactNode; ready: boolean }
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
-    ...taskListHeader({ title, scope, status }),
+    ...taskListHeader({ title: 'Finished', scope, status }),
     secondaryActions,
     primaryAction: (
       <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
@@ -649,10 +645,9 @@ export function tasksOverviewSparseFooter(
   visibleCount: number,
   view: ListView,
   needle: string,
-  mode: 'tasks' | 'finished' = 'tasks',
 ) {
   if (!ready || visibleCount <= 0 || needle !== '') return undefined
-  const label = view === 'archived' ? 'archived' : mode === 'finished' ? 'finished' : 'active'
+  const label = view === 'archived' ? 'archived' : 'finished'
   return (
     <PageShellSparseFooter
       summary={`${visibleCount} ${label} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
@@ -789,14 +784,12 @@ export function TasksEmptyState({
   origin = 'all',
   taskFilters,
   onShowAll,
-  mode = 'tasks',
 }: {
   view: ListView
   query: string
   origin?: TaskOrigin
   taskFilters?: readonly CockpitTaskFilterItem[] | undefined
   onShowAll?: () => void
-  mode?: 'tasks' | 'finished'
 }) {
   const needle = query.trim()
   const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
@@ -831,8 +824,8 @@ export function TasksEmptyState({
           icon={<ListChecksIcon />}
           tone="primary"
           backdrop
-          title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
-          subtitle={mode === 'finished' ? 'Completed tasks appear here.' : 'Describe a task to get started.'}
+          title="No finished tasks yet"
+          subtitle="Completed tasks appear here."
           actions={
             <Button asChild>
               <Link to="/new">
