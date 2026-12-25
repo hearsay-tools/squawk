@@ -35,6 +35,13 @@ describe('cez remote-settings', () => {
     expect(ports()).toEqual([4322]);
   });
 
+  it('says in the warning and in the help that the grant allows plugin changes', async () => {
+    const lines: string[] = [];
+    expect(await runRemoteSettingsCommand(['--help'], env, { stdout: line => lines.push(line) }, testHome(env))).toBe(0);
+    expect(lines.join('\n')).toContain('change plugins');
+    expect(REMOTE_SETTINGS_WARNING).toContain('install, update and remove Squawk plugins');
+  });
+
   it('enable without --port grants the only remote cockpit running on loopback', async () => {
     const { code, body } = await run(['enable'], [{ url: 'http://127.0.0.1:4321', localHandoff: true, settingsAdmin: true }, remote(4325)]);
     expect(code).toBe(0);

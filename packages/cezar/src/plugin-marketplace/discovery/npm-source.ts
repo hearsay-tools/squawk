@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { isPackageName, readSquawkEngine } from '../../plugin/manifest.ts';
+import { readSquawkEngine } from '../../plugin/manifest.ts';
 import { cleanAuthorText } from './author-text.ts';
 import { isPluginVersion, jsonReply, MAX_MANIFEST_BYTES, MAX_SEARCH_BYTES, PLUGIN_KEYWORD, searchText } from './registry-reply.ts';
-import { claimedRepository } from './provenance.ts';
+import { claimedRepository, npmSourceName } from './provenance.ts';
 import type { MarketplaceSource } from './source-reader.ts';
 
 /** Plugins on the npm registry (spec 2026-12-25-plugin-marketplace § Discovery). */
@@ -21,9 +21,8 @@ export type NpmDetail = z.infer<typeof npmDetailSchema>;
 
 const searchReplySchema = z.object({ objects: z.array(z.object({ package: z.unknown() })) });
 const searchPackageSchema = z.object({
-  // `hsq plugins install` reads a leading `-` as an option, and a shell expands a leading `~`.
-  // The command and npm itself read a name that ends like an archive as a file.
-  name: z.string().refine(name => isPackageName(name) && !/^[-~]|\.(?:tgz|tar\.gz)$/.test(name)),
+  // Only a name that a review accepts too: no option, no host path and no archive.
+  name: z.string().refine(name => npmSourceName(name) === name),
   version: z.string().refine(isPluginVersion),
   keywords: z.array(z.unknown()).refine(keywords => keywords.includes(PLUGIN_KEYWORD)),
   description: z.unknown().optional(),

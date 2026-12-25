@@ -53,14 +53,16 @@ records the commands and the test cockpit for plugin authors.
 - **What the trust step protects against:**
   - Running plugin code, lifecycle scripts, or git hooks before you review the package metadata and
     digest.
-  - Installing or updating without an explicit host-CLI answer (`--yes` is required without a
-    terminal), or from inside a Squawk task (`hsq plugins install`, `update`, and `remove` refuse
+  - Installing or updating without an explicit answer. On the command line, `--yes` is required without a
+    terminal. A cockpit request must hold the digest of the reviewed files.
+  - Installing, updating or removing from inside a Squawk task (`hsq plugins install`, `update`, and `remove` refuse
     when `HSQ_TASK_ID` is set).
   - Storing or printing credentials in a git source URL (Squawk refuses them without printing the
     URL).
-  - Changing plugin state from the cockpit or HTTP API: no route installs, updates, or removes
-    plugins, and `/api/v1/home/recovery/*` refuses `plugins.json` on both local and hosted
-    cockpits (`HSQ_REMOTE=1`).
+  - Changing plugins from a hosted cockpit (`HSQ_REMOTE=1`) that the host operator did not allow:
+    the change routes answer 409 until someone runs `hsq remote-settings enable` on the host. A grant
+    that exists already allows them too. `/api/v1/home/recovery/*` refuses `plugins.json` on every
+    cockpit.
   - Booting an untrusted, tampered, corrupt, or version-mismatched installed package: Squawk checks
     the trust record, `engines.squawk`, and the SHA-256 tree digest before `import()`, skips any
     plugin that fails a check, and keeps its ID reserved so a folder in `<config>/plugins/` cannot
@@ -73,6 +75,10 @@ records the commands and the test cockpit for plugin authors.
     logins, and its cockpit screens run in the cockpit browser origin.
 - To add, update, remove, or restore plugins, run `hsq plugins` or `hsq backup restore plugins.json`
   on the host outside a task, or change `<config>/plugins/` on the host, then restart `hsq serve`.
+- The HTTP API of a local cockpit, or of a hosted one with the grant, can also review, install, update
+  and remove plugins (`/api/v1/plugins/operations`). It takes only an npm package or
+  `https://github.com/<owner>/<repo>[#ref]`, and it installs only the files that the review showed.
+  Restart `hsq serve` after a change. Everyone whom such a cockpit admits can run code on the host.
 
 ## Install, update and remove a plugin
 

@@ -17,7 +17,7 @@ export interface RegistryEndpoints {
   readonly githubRaw: string;
 }
 
-const PUBLIC_REGISTRIES: RegistryEndpoints = {
+export const PUBLIC_REGISTRIES: RegistryEndpoints = {
   npm: 'https://registry.npmjs.org',
   githubApi: 'https://api.github.com',
   githubRaw: 'https://raw.githubusercontent.com',
