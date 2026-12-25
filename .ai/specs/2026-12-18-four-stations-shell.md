@@ -330,7 +330,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 
 ### Stage cases
 
-Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slice 1 shows a stage.
+Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slice 1 shows a stage. In every row the task is a one-step task whose status is not `review`, unless the row says otherwise.
 
 | Case | Derived | Declared | Shown |
 | --- | --- | --- | --- |
@@ -357,6 +357,8 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | The agent changes a file, then reports `stage: verify` in the same turn | Build, recorded before the report is stored | Verify, newer | Verify |
 | The agent reports `stage: verify`, then reverts its only changed file | Plan, newer | Verify, older | Plan |
 | Checks go from pending to failed | Verify, unchanged: nothing is recorded | Build, from a report newer than the last recorded change | Build |
+| The status is `review` and the checks of every created pull request passed | Verify: the `review` status wins over passed checks | Any | The newer of the two |
+| The status leaves `review` and the checks of every created pull request passed | Deliver; the status change is recorded | Any older value | Deliver |
 | The summary has not loaded the check state of a created pull request | Verify, by the table of §10 | Any | The newer of the two |
 | A created pull request has no checks at all | Deliver: nothing is pending | Any | The newer of the two |
 
