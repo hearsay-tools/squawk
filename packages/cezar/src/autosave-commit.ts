@@ -74,6 +74,9 @@ function hasConflictMarkers(text: string): boolean {
   return false;
 }
 
+/** The author of an autosave that no known person or login made. */
+export const NEUTRAL_AUTHOR = { name: 'squawk', email: 'squawk@local' };
+
 /** Serialize all autosave entry points, including periodic/final flush overlap. */
 const autosaves = new Map<string, Promise<AutosaveResult>>();
 
@@ -131,7 +134,7 @@ async function autosaveTaskConfig(dir: string, git: AutosaveGitFn): Promise<{ id
     values.set(split < 0 ? entry : entry.slice(0, split), split < 0 ? '' : entry.slice(split + 1));
   }
   const identityArgs = values.get('user.name')?.trim() && values.get('user.email')?.trim()
-    ? [] : ['-c', 'user.name=cezar', '-c', 'user.email=cezar@local'];
+    ? [] : ['-c', `user.name=${NEUTRAL_AUTHOR.name}`, '-c', `user.email=${NEUTRAL_AUTHOR.email}`];
   return { identityArgs, hasSigning: values.has('commit.gpgsign') };
 }
 
@@ -145,9 +148,8 @@ async function autosaveSigningArgs(dir: string, hasSigning: boolean, git: Autosa
 }
 
 /** Commit as the CURRENT git user, so the branch's commits (and any PR opened from it) are
- * attributed to the real author and pass CLA / attribution checks. The old hardcoded
- * `cezar <cezar@local>` identity made every autosave look like a non-GitHub user. Fall back to
- * that identity ONLY when the machine has no git identity configured — otherwise `git commit`
+ * attributed to the real author and pass CLA / attribution checks. Fall back to
+ * `NEUTRAL_AUTHOR` ONLY when the machine has no git identity configured — otherwise `git commit`
  * would fail and the autosave (the run's recovery point) would be lost. */
 async function autosaveIdentityArgs(dir: string, git: AutosaveGitFn): Promise<string[] | 'failed'> {
   const name = await git(dir, ['config', 'user.name']);
@@ -155,7 +157,7 @@ async function autosaveIdentityArgs(dir: string, git: AutosaveGitFn): Promise<st
   const email = await git(dir, ['config', 'user.email']);
   if (!email.ok && email.code !== 1) return 'failed';
   return (name.ok && name.stdout.trim() && email.ok && email.stdout.trim())
-    ? [] : ['-c', 'user.name=cezar', '-c', 'user.email=cezar@local'];
+    ? [] : ['-c', `user.name=${NEUTRAL_AUTHOR.name}`, '-c', `user.email=${NEUTRAL_AUTHOR.email}`];
 }
 
 async function commitAutosaveOnHead(

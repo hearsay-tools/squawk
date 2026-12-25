@@ -24,6 +24,7 @@
  */
 
 import { isValidTimeZone, zonedParts, zonedWallTimeToUtc } from '@open-mercato/cezar-contract/zoned-time';
+import { isAgentsLoginRefusal } from './launch-refusal.ts';
 
 export interface UsageLimitHit {
   /** When the provider says the limit lifts. Never in the past — a stale instant clamps to now. */
@@ -78,7 +79,7 @@ const UNIT_MS: Record<string, number> = {
  * Never throws: this runs on the failure path of every run, where a second failure helps nobody.
  */
 export function parseUsageLimit(message: string | undefined, now = Date.now()): UsageLimitHit | null {
-  if (!message) return null;
+  if (!message || isAgentsLoginRefusal(message)) return null;
   const marker = CLAUDE_MARKER_RE.exec(message);
   if (marker) {
     const raw = Number(marker[1]);

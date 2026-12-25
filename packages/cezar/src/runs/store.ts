@@ -876,6 +876,7 @@ export class RunStore {
       'workspace' in patch ||
       'workspaceRemoval' in patch ||
       'worktreeReclaimedAt' in patch ||
+      'agentsLogin' in patch ||
       'cards' in patch ||
       'report' in patch ||
       [patch.archiveWhenDone, patch.autoMergePr, patch.allowWorkers, patch.allowMessaging, patch.wakeLimit].some(value => value !== undefined);

@@ -22,6 +22,8 @@ export interface Home {
   readonly workspaceConfig: string;
   readonly workspaceUiState: string;
   readonly agentAccounts: string;
+  /** Saved GitHub folder logins and per-project Agents login selections. */
+  readonly githubLogins: string;
   /** Saved remote hosts registry, `<config>/hosts.json`. */
   readonly hosts: string;
   readonly remoteSettings: string;
@@ -55,6 +57,7 @@ export function kindHomePaths(roots: HomeRoots, layout: HomeLayout, platform: No
     workspaceConfig: join(config, 'config.json'),
     workspaceUiState: join(state, 'ui-state.json'),
     agentAccounts: join(config, 'agent-accounts.json'),
+    githubLogins: join(config, 'github-logins.json'),
     remoteSettings: join(config, 'remote-settings'),
     serverInstances,
     versions: join(data, 'versions'),

@@ -10,6 +10,7 @@ import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
 import { buildChildEnv } from '../../core/agent-env.ts';
 import { disposeExecution, ExecutionPolicyError, prepareExecution } from '../../core/execution-policy-registry.ts';
+import { GithubAgentsLoginError } from '../../core/github-login-runtime.ts';
 import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { sessionInstructions } from '../../session-instructions.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
@@ -102,9 +103,10 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
 /** A launch's provisioning. Installs the mutable launch cleanup owner on `state.liveSession`
  *  synchronously before awaiting any launch part so mid-launch Stop revokes every token issued so
  *  far (spec 2026-12-03 P5). `refusal`: the lifecycle tools could not start
- *  (hearsay-tools/cezarion#2397) or the task's execution policy refused (ADR 0090), so this launch
- *  spawns nothing; its launch parts are already revoked and the caller settles the run with the
- *  message. `scope` is the one every process of the session starts in. */
+ *  (hearsay-tools/cezarion#2397), the task's execution policy refused (ADR 0090) or the Agents
+ *  login failed its check, so this launch spawns nothing; its launch parts are already revoked and
+ *  the caller settles the run with the message. `scope` is the one every process of the session
+ *  starts in. */
 export async function launchPreamble(
   context: RunModuleContext,
   deps: LaunchPreambleDeps,
@@ -123,11 +125,15 @@ export async function launchPreamble(
   try {
     // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
     launchParts = await launchContext.launchParts(context, deps.launchSettings, runId, profileEnv, runner, cleanup);
+    state.liveSession.captureAgentsLogin(launchParts.agentsLogin);
     brief = await launchBrief(context, deps, runId, opening, runner);
   } catch (error) {
     cleanup.revokeAll();
     if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
-    throw error;
+    if (!(error instanceof GithubAgentsLoginError)) throw error;
+    const none: ResolvedLaunchParts = { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll, revokeSession: () => undefined };
+    // The check waits for GitHub, so a Stop or Finish can come before its refusal.
+    return { launchParts: none, ciTools: undefined, stale: launchStale(context, deps, runId, state, none, undefined), refusal: error.message };
   }
   if (launchStale(context, deps, runId, state, launchParts, undefined)) {
     return { launchParts, ciTools: undefined, stale: true };

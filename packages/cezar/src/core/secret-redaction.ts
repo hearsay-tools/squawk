@@ -52,6 +52,7 @@ const SK_BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[bfnrtv]|\\x[0-9A-Fa-f]
 /** Well-known credential shapes, independent of the host env. */
 const TOKEN_PATTERNS: readonly RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub PAT / OAuth / server / user / refresh
+  /ghs_[A-Za-z0-9]+_[A-Za-z0-9._~-]{20,}/g, // GitHub App installation token
   /github_pat_[A-Za-z0-9_]{20,}/g, // GitHub fine-grained PAT
   new RegExp(`${SK_BOUNDARY}sk-ant-[A-Za-z0-9-_]{20,}`, 'g'), // Anthropic
   new RegExp(`${SK_BOUNDARY}sk-[A-Za-z0-9-_]{20,}`, 'g'), // OpenAI & compatible

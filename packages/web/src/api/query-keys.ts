@@ -70,6 +70,10 @@ export const queryKeys = {
   get config() {
     return [queryScope(), 'config'] as const
   },
+  /** Settings → GitHub login (`GET /github/login`). */
+  get githubLogin() {
+    return [queryScope(), 'github-login'] as const
+  },
   get agentConfig() {
     return [queryScope(), 'agent-config'] as const
   },

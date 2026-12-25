@@ -314,6 +314,8 @@ export const runRecordSchema = z.object({
   /** The composer's per-task agent account (spec 2026-07-29-agent-profiles), applying to steps
    *  on `runner`. Absent = the run follows the project's own selection. */
   agentProfile: z.string().optional(),
+  /** GitHub Agents login used by the last successful launch. */
+  agentsLogin: z.object({ login: z.string().min(1), id: z.number().int().positive() }).optional(),
   /** Echo of the extra system prompt the run used (POST override or config default). */
   systemPrompt: z.string().optional(),
   /** Legacy generated-inbox preference, retained only to read historical run records. */

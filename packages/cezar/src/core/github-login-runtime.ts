@@ -1,0 +1,237 @@
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gitSync } from '../git-command.ts';
+import type { Home } from '../home/home.ts';
+import { expandTilde } from '../paths.ts';
+import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
+import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
+import { forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity } from './forge-registry.ts';
+import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
+import { productEnv } from './product-env.ts';
+
+const CHECK_TTL_MS = 60 * 60 * 1000;
+type Route = 'host' | 'direct';
+type CachedCheck = { fingerprint: string; at: number; route: Route; identity: ForgeLoginIdentity };
+const checks = new Map<string, CachedCheck>();
+
+/** An author set in the environment wins over every Git config entry. */
+const AUTHOR_VARS = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'];
+
+export class GithubAgentsLoginError extends Error {
+  constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
+}
+
+/** A verified Agents login of one launch. */
+export interface GithubAgentsLogin {
+  identity: ForgeLoginIdentity;
+  /** The variables that make a session use the login, to set last over `sessionEnv`. */
+  overlay(sessionEnv: Record<string, string>, backend: string): Record<string, string>;
+}
+
+/** `login` over `base`: the values to set, the names to remove, and `gitConfig` after the entries
+ *  that `base` has. Git applies the entries in order, so the login's entries win. */
+function layer(login: ForgeLoginEnvironment, base: NodeJS.ProcessEnv): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...login.env };
+  const inherited = Number(base.GIT_CONFIG_COUNT ?? 0);
+  let count = Number.isInteger(inherited) && inherited > 0 ? inherited : 0;
+  for (const [key, value] of login.gitConfig) {
+    env[`GIT_CONFIG_KEY_${count}`] = key;
+    env[`GIT_CONFIG_VALUE_${count}`] = value;
+    count += 1;
+  }
+  env.GIT_CONFIG_COUNT = String(count);
+  return env;
+}
+
+function redactRemote(remote: string): string {
+  try {
+    const url = new URL(remote);
+    if (!url.username && !url.password) return remote;
+    url.username = '***';
+    url.password = '';
+    return url.toString();
+  } catch { return remote; }
+}
+
+function originUrls(repoRoot: string, env: Record<string, string | undefined>, push: boolean): string[] {
+  const args = ['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'];
+  return gitSync(args, { cwd: repoRoot, env, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
+    .split(/\r?\n/).map(url => url.trim()).filter(Boolean);
+}
+
+/**
+ * Whether Git sends an `Authorization` header of its own to the address. Git reads only the entries
+ * with the longest matching URL, so the login's reset for the host does not reach a header that is
+ * saved for one repository or owner.
+ */
+function sendsSavedHeader(repoRoot: string, env: Record<string, string | undefined>, address: string): boolean {
+  try {
+    return gitSync(['config', '--get-urlmatch', 'http.extraheader', address], { cwd: repoRoot, env, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== '';
+  } catch (error) {
+    // Git exits 1 when no entry matches.
+    if ((error as { status?: unknown }).status === 1) return false;
+    throw new GithubAgentsLoginError('git cannot read the http.extraheader setting for the remote origin', { cause: error });
+  }
+}
+
+/** Whether `~/.netrc` has a login for the host. Curl gives Git that login before Git asks a credential
+ *  helper. A `default` entry is a login for every host. */
+function netrcNames(host: string): boolean {
+  let text: string;
+  try { text = readFileSync(expandTilde('~/.netrc'), 'utf8'); } catch { return false; }
+  const tokens = (text.replace(/^\s*#.*$/gm, '').match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(token => token.replace(/^"(.*)"$/s, '$1'));
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!.toLowerCase();
+    if (token === 'default' || (token === 'machine' && tokens[i + 1]?.toLowerCase() === host)) return true;
+    // The next token is a value: a password can be the word `default`.
+    if (['machine', 'login', 'password', 'account'].includes(token)) i += 1;
+  }
+  return false;
+}
+
+/**
+ * The forge login support of the project's `origin`. Refuses a remote on which Git would use a login
+ * of its own. It asks Git for the addresses with the login's environment applied, so an SSH host
+ * alias, a user name in the URL and an `insteadOf` rule of the host all show as what Git will use.
+ */
+export function projectForgeLogin(repoRoot: string, configDir: string): ForgeLogin {
+  let configured: string[];
+  try { configured = originUrls(repoRoot, {}, false); }
+  catch (error) { throw new GithubAgentsLoginError('A GitHub login needs a remote named origin, and git cannot read one in this project', { cause: error }); }
+  const matched = configured[0] === undefined ? null : forgeForRemote(configured[0]);
+  const support = matched?.forge.login;
+  const env = support ? layer(support.environment(configDir, 'host', process.env), process.env) : undefined;
+  let effective: string[];
+  try { effective = env ? [...originUrls(repoRoot, env, false), ...originUrls(repoRoot, env, true)] : configured; }
+  catch (error) { throw new GithubAgentsLoginError('git cannot read the push address of the remote origin', { cause: error }); }
+  for (const address of effective) {
+    let url: URL | undefined;
+    try { url = new URL(address); } catch { /* An SCP-style or local address. */ }
+    if (support && url?.protocol === 'https:' && !url.username && !url.password && forgeForRemote(address)?.forge === matched?.forge) continue;
+    throw new GithubAgentsLoginError(
+      `The project cannot use a GitHub login: git uses ${redactRemote(address)} for the remote origin, which chooses its own login. `
+      + 'Use a plain github.com address with no user name, password or SSH host alias, and no insteadOf rule that changes it');
+  }
+  if ([...new Set(effective)].some(address => sendsSavedHeader(repoRoot, env!, address))) {
+    throw new GithubAgentsLoginError('The project cannot use a GitHub login: the git config has an http.extraheader for the address of the remote origin, and git sends that header in place of the login. Remove that entry');
+  }
+  const host = matched!.remote.host;
+  if (netrcNames(host)) throw new GithubAgentsLoginError(`The project cannot use a GitHub login: ~/.netrc has a login for ${host}, and git uses that one first`);
+  return support!;
+}
+
+function reasonOf(error: unknown): string {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
+  const text = typeof stderr === 'string' && stderr.trim() ? stderr : error instanceof Error ? error.message : String(error);
+  return text.trim().split('\n')[0]!;
+}
+
+function whoAmI(support: ForgeLogin, configDir: string, route: Route): Promise<ForgeLoginIdentity> {
+  return support.whoAmI(support.environment(configDir, route, process.env));
+}
+
+const sameAccount = (a: ForgeLoginIdentity, b: ForgeLoginIdentity): boolean => a.id === b.id;
+
+/**
+ * The account of a folder that has no recorded account yet. A proxy can put its own token in place
+ * of the folder's, and GitHub then answers with the account of the proxy. So an answer other than
+ * the user in the folder's `hosts.yml` counts only when the direct route gives it.
+ */
+export async function identifyGithubLoginFolder(support: ForgeLogin, configDir: string): Promise<ForgeLoginIdentity> {
+  const { user } = githubLoginToken(configDir);
+  let answered: string;
+  try {
+    const identity = await whoAmI(support, configDir, 'host');
+    if (identity.login.toLowerCase() === user.toLowerCase()) return identity;
+    answered = `GitHub answered as ${identity.login}`;
+  } catch (error) { answered = reasonOf(error); }
+  try { return await whoAmI(support, configDir, 'direct'); }
+  catch (error) {
+    throw new GithubAgentsLoginError(`GitHub did not confirm the login ${user} of ${configDir}. With the network settings of the host: ${answered}. Directly: ${reasonOf(error)}`, { cause: error });
+  }
+}
+
+async function verify(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
+  const { fingerprint } = githubLoginToken(configDir);
+  const cached = checks.get(login.id);
+  if (cached && cached.fingerprint === fingerprint && sameAccount(cached.identity, login.account) && Date.now() - cached.at < CHECK_TTL_MS) return cached;
+  const passed = (route: Route, identity: ForgeLoginIdentity): CachedCheck => {
+    const check = { fingerprint, at: Date.now(), route, identity };
+    checks.set(login.id, check);
+    return check;
+  };
+  const answered = await whoAmI(support, configDir, 'host');
+  if (sameAccount(answered, login.account)) return passed('host', answered);
+  // Another account: a proxy can have put its own token in place of the folder's.
+  let direct: string;
+  try {
+    const identity = await whoAmI(support, configDir, 'direct');
+    if (sameAccount(identity, login.account)) return passed('direct', identity);
+    direct = `GitHub answered as ${identity.login}`;
+  } catch (error) { direct = reasonOf(error); }
+  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`);
+}
+
+/** A Git config file for the author of one account. The content is fixed, so launches can share it. */
+function authorConfigFile(dataDir: string, identity: ForgeLoginIdentity): string {
+  const dir = join(dataDir, 'github-login');
+  const file = join(dir, `${identity.id}-${identity.login.replace(/[^A-Za-z0-9_.-]/g, '_')}.gitconfig`);
+  const { name, email } = githubLoginAuthor(identity);
+  const content = `[user]\n\tname = "${name}"\n\temail = "${email}"\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n`;
+  try { if (readFileSync(file, 'utf8') === content) return file; } catch { /* Not written yet. */ }
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, content, { mode: 0o600 });
+  renameSync(temporary, file);
+  return file;
+}
+
+export function githubLoginAuthor(identity: ForgeLoginIdentity): { name: string; email: string } {
+  return { name: identity.login, email: `${identity.id}+${identity.login}@users.noreply.github.com` };
+}
+
+/** The author entries for the checkout and its worktrees only, so a repository that a test makes keeps its own author. */
+function authorEntries(repoRoot: string, dataDir: string, identity: ForgeLoginIdentity): Array<[string, string]> {
+  const common = realpathSync(gitSync(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: repoRoot, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+  const pattern = common.replace(/[\\*?[\]]/g, String.raw`\$&`);
+  const file = authorConfigFile(dataDir, identity);
+  // The main checkout has the common directory itself as its Git directory; a linked worktree has one below it.
+  return [[`includeIf.gitdir:${pattern}.path`, file], [`includeIf.gitdir:${pattern}/**.path`, file]];
+}
+
+/** Resolve and verify the project's Agents login. No selection, or a dry run, gives undefined with no request to GitHub. */
+export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string, home: Home): Promise<GithubAgentsLogin | undefined> {
+  if (productEnv('DRY_RUN') === '1') return undefined;
+  let login: GithubLogin | undefined;
+  try {
+    login = githubAgentsLogin(home, repoRoot);
+    if (!login) return undefined;
+    const configDir = githubLoginPath(login);
+    const support = projectForgeLogin(repoRoot, configDir);
+    const { route, identity } = await verify(support, login, configDir);
+    const author = authorEntries(repoRoot, dataDir, identity);
+    return {
+      identity,
+      overlay(sessionEnv, backend) {
+        const child = buildChildEnv({ backend, extraEnv: sessionEnv });
+        const environment = support.environment(configDir, route, child);
+        const env = layer({ env: environment.env, gitConfig: [...environment.gitConfig, ...author] }, child);
+        const entries = [...Object.entries(env), ...AUTHOR_VARS.map(name => [name, undefined] as const)];
+        return Object.fromEntries(entries.map(([name, value]) => value === undefined ? [unsetEnvKey(name), ''] : [name, value]));
+      },
+    };
+  } catch (error) {
+    const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
+    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
+  }
+}
+
+/** The environment of an autosave: the author only. It needs no token, so a failed login never blocks a save. */
+export function githubAuthorEnv({ name, email }: { name: string; email: string }): Record<string, string | undefined> {
+  return layer({
+    env: Object.fromEntries(AUTHOR_VARS.map(variable => [variable, undefined])),
+    gitConfig: [['user.name', name], ['user.email', email], ['commit.gpgsign', 'false']],
+  }, process.env);
+}
+
+export function clearGithubLoginVerificationCache(): void { checks.clear(); }

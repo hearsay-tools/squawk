@@ -62,7 +62,7 @@ describe('autosave batched probes', () => {
     git('config', '--unset-all', 'user.name');
     git('config', '--unset-all', 'user.email');
     expect(await save()).toBe('committed');
-    expect(git('log', '-1', '--format=%an <%ae>')).toBe('cezar <cezar@local>');
+    expect(git('log', '-1', '--format=%an <%ae>')).toBe('squawk <squawk@local>');
   });
 
   it.runIf(process.platform !== 'win32')('does not publish after a failed batched config read', async () => {

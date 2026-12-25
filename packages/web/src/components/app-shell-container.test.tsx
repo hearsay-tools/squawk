@@ -1202,7 +1202,7 @@ it('shows the project and global Settings groups instead of tasks on a project s
   expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe('/p/shop/settings/agent-defaults')
   // The project group leads with General, the project index.
   expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/p/shop/settings')
-  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
+  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'GitHub login', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
   await expectGlobalSettingsGroup('/p/shop/settings/agent-defaults')
   // A project page keeps "This project" first (hearsay-tools/squawk#4934).
   const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))

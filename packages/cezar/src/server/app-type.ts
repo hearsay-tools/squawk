@@ -5,6 +5,7 @@ import type { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import type { createForgeRoutes } from './forge-routes.ts';
 import type { createHomeRecoveryRoutes } from './home-recovery-routes.ts';
 import type { createLiveRoutes } from './live-routes.ts';
+import type { createGithubLoginRoutes } from './github-login-routes.ts';
 import type { createModelsRoutes } from './models-routes.ts';
 import type {
   createAgentConfigRoutes,
@@ -58,6 +59,7 @@ type MountedProjectRoutes<Prefix extends string> =
   & Mounted<ReturnType<typeof createRepoRoutes>, Prefix>
   & Mounted<ReturnType<typeof createConfigRoutes>, Prefix>
   & Mounted<ReturnType<typeof createAgentConfigRoutes>, Prefix>
+  & Mounted<ReturnType<typeof createGithubLoginRoutes>, Prefix>
   & Mounted<ReturnType<typeof createSessionContextRoutes>, Prefix>;
 
 type MountedWorkspaceRoutes<Prefix extends string> =
