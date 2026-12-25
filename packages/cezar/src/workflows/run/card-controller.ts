@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   CARD_OPEN_LIMIT,
-  CARD_OUTCOME_SUMMARY_MAX,
   cardPullRequestFromRecord,
   hasPendingCardDelivery,
   isOpenCardPhase,
@@ -38,6 +37,7 @@ import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-ca
 import { isAgentQuestionCard, recordQuestionAnswer } from './question-cards.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
+import { stripDeliveryPending } from '../../runs/card-exits.ts';
 import { redactPatch } from '../../runs/record-write-rules.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
@@ -58,8 +58,8 @@ import {
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
   reconcileCardBarrier,
-  settleSubmittedBlockingCard,
 } from './card-barrier.ts';
+import { applyCardBarrierEffect, applyCardExit, writeCardExits } from './card-exit-apply.ts';
 import {
   deliverCardOutcome as deliverCardOutcomeHelper,
   notifySupervisorOfWorkerCard as notifySupervisorOfWorkerCardHelper,
@@ -77,8 +77,6 @@ import {
   laterTimestamp,
   reopenedCard,
   sameCardContent,
-  stripDeliveryPending,
-  stripSubmitScratch,
   supervisorCardNoticeId,
 } from './card-helpers.ts';
 import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
@@ -114,6 +112,11 @@ function runContextOf(run: RunRecord): CardRunContext {
     pullRequests: run.pullRequests,
     worktreePath: run.worktreePath,
   };
+}
+
+/** Who a submit or a dismiss names on the card it closes. */
+function resolverOf(actor: TaskActor): 'parent' | 'operator' {
+  return isTaskActor(actor) ? 'parent' : 'operator';
 }
 
 export class CardController {
@@ -429,36 +432,14 @@ export class CardController {
     if (isNativeQuestionCard(target) && this.host.isLiveNativeSession?.(run.id)) {
       return { ok: false, code: 'invalid_request', message: 'A live native question cannot be cleared; answer it instead.', open_cards: openCards };
     }
-    const now = new Date().toISOString();
-    const cleared: SupervisorCard = {
-      ...stripSubmitScratch(target),
-      phase: 'cleared',
-      resolvedAt: now,
-      resolvedBy: 'agent',
-      updatedAt: now,
-    };
-    const updatedList = pruneClosedCards(
-      existingCards.map((card) => (card.id === target.id ? cleared : card)),
-      barrierReferencedCardIds(run),
-    );
-    const committed = this.persistCards(run.id, updatedList);
-    if (target.blocking && this.host.waitEngine) {
-      detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, run.id, target.id);
-    }
-    const saved = committed?.cards?.find((card) => card.id === cleared.id) ?? cleared;
-    this.context.store.eventLog.appendEvent(run.id, {
-      type: 'card.cleared',
-      cardId: saved.id,
-      kind: saved.kind,
-      resolvedBy: 'agent',
-    });
+    const saved = applyCardExit(this.context.store, this.host.waitEngine, run.id, { cardId: target.id, exit: 'agent-clear' })?.card ?? target;
     const askSeq = questionCardAskSeq(target);
     if (askSeq !== undefined) this.host.retireQuestionNotice?.(run.id, askSeq);
     return {
       ok: true,
       action: 'clear',
       card: saved,
-      open_cards: openCardsOf(committed ?? { cards: updatedList }),
+      open_cards: openCardsOf(this.context.store.getRun(run.id) ?? run),
     };
   }
 
@@ -618,7 +599,7 @@ export class CardController {
   ): SubmitCardResponse {
     if (actor.kind === 'operator' && isAgentQuestionCard(submittedCard)) this.host.resetBudgetForHumanAnswer?.(runId);
     if (submittedCard.blocking && this.host.waitEngine) {
-      detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, runId, cardId);
+      applyCardBarrierEffect(this.context.store, this.host.waitEngine, runId, 'submit-delivered', submittedCard);
     }
     this.host.afterNativeQuestionAnswered?.(runId);
     const latest = this.context.store.getRun(runId)?.cards?.find((entry) => entry.id === cardId) ?? submittedCard;
@@ -637,7 +618,7 @@ export class CardController {
     if (actor.kind === 'operator' && isAgentQuestionCard(submittedCard)) this.host.resetBudgetForHumanAnswer?.(runId);
     if (submittedCard.blocking) {
       const barrier = this.host.waitEngine
-        ? settleSubmittedBlockingCard(this.context.store, this.host.waitEngine, runId, submittedCard)
+        ? applyCardBarrierEffect(this.context.store, this.host.waitEngine, runId, 'submit', submittedCard)
         : { barrierResolved: false };
       const latestRun = this.context.store.getRun(runId);
       const latest = latestRun?.cards?.find((entry) => entry.id === cardId) ?? submittedCard;
@@ -677,28 +658,8 @@ export class CardController {
     if (card.phase !== 'open') {
       throw new CardActionError(409, 'incompatible_state', `Card is already ${card.phase}.`);
     }
-    const now = new Date().toISOString();
-    const resolvedBy = isTaskActor(actor) ? 'parent' : 'operator';
-    const dismissed: SupervisorCard = {
-      ...stripSubmitScratch(card),
-      phase: 'dismissed',
-      resolvedAt: now,
-      resolvedBy,
-      updatedAt: now,
-    };
-    const nextCards = pruneClosedCards(
-      (run.cards ?? []).map((entry) => (entry.id === cardId ? dismissed : entry)),
-      barrierReferencedCardIds(run),
-    );
-    const committed = this.persistCards(runId, nextCards);
-    const saved = committed?.cards?.find((entry) => entry.id === cardId) ?? dismissed;
-    this.context.store.eventLog.appendEvent(runId, {
-      type: 'card.dismissed',
-      cardId: saved.id,
-      kind: saved.kind,
-      resolvedBy,
-    });
-    return { dismissed: true, card: saved };
+    const [dismissed] = writeCardExits(this.context.store, runId, [{ cardId, exit: 'dismiss', resolvedBy: resolverOf(actor) }]);
+    return { dismissed: true, card: dismissed ?? card };
   }
 
   /** Startup recovery pass across all unarchived runs holding open/submitting cards or pending delivery. */
@@ -934,46 +895,25 @@ export class CardController {
     expectedToken: string | undefined,
     actor: TaskActor,
     result: CardExecutionResult,
-    options?: { readonly detachFromBarrier?: boolean },
   ): { card: SupervisorCard; runStatus: RunRecord['status'] } {
     const run = this.requireClaimedRun(runId);
     const card = this.requireCard(run, cardId);
     if (card.phase !== 'submitting' || (expectedToken !== undefined && card.submitToken !== expectedToken)) {
       throw new CardActionError(409, 'incompatible_state', 'Card submission token no longer matches.');
     }
-    const now = new Date().toISOString();
-    const resolvedBy = isTaskActor(actor) ? 'parent' : 'operator';
-    const deliveryPending = card.blocking ? undefined : deliveryIntentFor(card, run.status);
-    const committedPr = cardPullRequestFromRecord(card.effectiveTarget) ?? card.pr;
-    const base = stripSubmitScratch(card);
-    const { waitId: _waitId, ...detachedBase } = base;
-    const submitted: SupervisorCard = {
-      ...(result.immediateDelivery || options?.detachFromBarrier ? detachedBase : base),
-      ...(committedPr ? { pr: committedPr } : {}),
-      phase: 'submitted',
-      resolvedAt: now,
-      resolvedBy,
-      outcomeSummary: result.outcomeSummary.slice(0, CARD_OUTCOME_SUMMARY_MAX),
-      ...(result.outcomeData !== undefined ? { outcomeData: result.outcomeData } : {}),
-      ...(deliveryPending !== undefined ? { deliveryPending } : {}),
-      updatedAt: now,
-    };
-    const followUp = followUpCard(submitted, result);
-    const nextCards = pruneClosedCards(
-      (run.cards ?? []).flatMap((entry) => (entry.id === cardId ? [submitted, ...(followUp ? [followUp] : [])] : [entry])),
-      barrierReferencedCardIds(run),
-    );
-    const committed = this.persistCards(runId, nextCards);
-    const saved = committed?.cards?.find((entry) => entry.id === cardId) ?? submitted;
-    this.context.store.eventLog.appendEvent(runId, {
-      type: 'card.submitted',
-      cardId: saved.id,
-      kind: saved.kind,
-      resolvedBy,
-      outcomeSummary: saved.outcomeSummary,
-    });
+    let followUp: SupervisorCard | undefined;
+    const [submitted] = writeCardExits(this.context.store, runId, [{
+      cardId,
+      exit: result.immediateDelivery ? 'submit-delivered' : 'submit',
+      resolvedBy: resolverOf(actor),
+      outcomeSummary: result.outcomeSummary,
+      outcomeData: result.outcomeData,
+      deliveryPending: card.blocking ? undefined : deliveryIntentFor(card, run.status),
+      pr: cardPullRequestFromRecord(card.effectiveTarget),
+      followUp: (closed) => (followUp = followUpCard(closed, result)),
+    }]);
     if (followUp) this.announceNewCard(run, followUp);
-    return { card: saved, runStatus: (committed ?? run).status };
+    return { card: submitted ?? card, runStatus: (this.context.store.getRun(runId) ?? run).status };
   }
 
   private clearDeliveryPending(runId: string, cardId: string): void {

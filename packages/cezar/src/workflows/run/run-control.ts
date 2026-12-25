@@ -16,7 +16,7 @@ import { queuedStartAt } from '../run-scheduling.ts';
 import { stepKind, type WorkflowDef } from '../types.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
-import { clearBlockingCardsOnStop } from './card-barrier.ts';
+import { clearBlockingCardsOnStop } from './card-exit-apply.ts';
 import { isRestartPrompt, REFUSAL_DISCARDED_NOTE, RESTART_CONTINUATION_PROMPT, WAITS_DISCARDED_NOTE } from './constants.ts';
 import type { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { withCutOff } from './cut-off-work.ts';

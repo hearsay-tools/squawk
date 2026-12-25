@@ -6,6 +6,7 @@ import {
 import { cardKind, cardSweeps, type CardSweep, type CardSweepBatch, type CardForgeServices, type CardOpenCheck } from '../core/card-kind-registry.ts';
 import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { INBOX_LIMIT } from '../core/uuid-from.ts';
+import { stripDeliveryPending } from '../runs/card-exits.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
 import {
@@ -14,7 +15,6 @@ import {
   commitAutoClearedCards,
   formatAutoClearCardNotice,
   noticeParentRunId,
-  stripDeliveryPending,
   type AutoClearMatch,
 } from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';

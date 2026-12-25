@@ -6,20 +6,13 @@ import {
   CARD_OUTCOME_SUMMARY_MAX,
   CARD_TITLE_MAX,
   isOpenCardPhase,
-  pruneClosedCards,
   supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
-import {
-  barrierReferencedCardIds,
-  detachBlockingCardFromBarrier,
-  openCardBarrierWait,
-  settleSubmittedBlockingCard,
-} from './card-barrier.ts';
-import { stripSubmitScratch } from './card-helpers.ts';
+import { applyCardExit } from './card-exit-apply.ts';
 import type { WaitEngine } from './wait-engine.ts';
 
 /**
@@ -196,8 +189,13 @@ function closedCardOutcome(
 ): Pick<SupervisorCard, 'outcomeSummary' | 'outcomeData'> | Record<string, never> {
   if (close.phase === 'submitted') return answerOutcome(target, close.answer ?? '');
   return close.outcomeSummary !== undefined
-    ? { outcomeSummary: close.outcomeSummary.slice(0, CARD_OUTCOME_SUMMARY_MAX) }
+    ? { outcomeSummary: close.outcomeSummary }
     : {};
+}
+
+function closeExit(close: QuestionCardClose): 'question-close' | 'question-answer' | 'question-answer-delivered' {
+  if (close.phase === 'cleared') return 'question-close';
+  return close.barrier === 'outcome' ? 'question-answer' : 'question-answer-delivered';
 }
 
 /** Close one open `question` card with a text answer or unanswered, and record it on the barrier.
@@ -209,36 +207,21 @@ export function closeQuestionCard(
   cardId: string,
   close: QuestionCardClose,
 ): { card: SupervisorCard; barrierResolved: boolean } | undefined {
-  const run = store.getRun(runId);
-  const target = run?.cards?.find((card) => card.id === cardId);
-  if (!run || !target || target.phase !== (close.from ?? 'open')) return undefined;
-  const now = new Date().toISOString();
-  const base = stripSubmitScratch(target);
-  const { waitId: _waitId, ...detachedBase } = base;
-  const closed: SupervisorCard = supervisorCardSchema.parse({
-    ...(close.barrier === 'detach' ? detachedBase : base),
-    phase: close.phase,
-    resolvedAt: now,
+  const target = store.getRun(runId)?.cards?.find((card) => card.id === cardId);
+  if (!target || target.phase !== (close.from ?? 'open')) return undefined;
+  return applyCardExit(store, waitEngine, runId, {
+    cardId,
+    exit: closeExit(close),
     resolvedBy: close.resolvedBy,
     ...closedCardOutcome(target, close),
-    updatedAt: now,
+  }, {
+    queueWake: close.queueWake,
+    beforeBarrier: (closed) => {
+      recordQuestionAnswer(store, runId, closed, close.recordUserMessage ?? close.barrier === 'outcome', close.images);
+      const askSeq = questionCardAskSeq(closed);
+      if (close.askClosed !== undefined && askSeq !== undefined) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: close.askClosed });
+    },
   });
-  store.updateRun(runId, {
-    cards: pruneClosedCards(run.cards!.map((card) => (card.id === cardId ? closed : card)), barrierReferencedCardIds(run)),
-  });
-  store.eventLog.appendEvent(runId, close.phase === 'submitted'
-    ? { type: 'card.submitted', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, outcomeSummary: closed.outcomeSummary }
-    : { type: 'card.cleared', cardId, kind: closed.kind, resolvedBy: close.resolvedBy, ...(closed.outcomeSummary !== undefined ? { outcomeSummary: closed.outcomeSummary } : {}) });
-  recordQuestionAnswer(store, runId, closed, close.recordUserMessage ?? close.barrier === 'outcome', close.images);
-  const askSeq = questionCardAskSeq(closed);
-  if (close.askClosed !== undefined && askSeq !== undefined) store.eventLog.appendEvent(runId, { type: 'human-ask-closed', askSeq, reason: close.askClosed });
-  const inBarrier = openCardBarrierWait(store.getRun(runId))?.cardIds.includes(cardId) === true;
-  if (!waitEngine || !inBarrier) return { card: closed, barrierResolved: false };
-  if (close.phase === 'submitted' && close.barrier === 'outcome') {
-    return { card: closed, barrierResolved: settleSubmittedBlockingCard(store, waitEngine, runId, closed).barrierResolved };
-  }
-  detachBlockingCardFromBarrier(store, waitEngine, runId, cardId, close.queueWake === false ? { queueWake: false } : undefined);
-  return { card: closed, barrierResolved: false };
 }
 
 /** The question card an answer addresses (spec R3): the card of `askSeq` when given, else the one

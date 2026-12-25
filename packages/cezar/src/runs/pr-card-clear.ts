@@ -6,6 +6,7 @@ import {
 import { uuidFrom } from '../core/uuid-from.ts';
 import { cardSweeps } from '../core/card-kind-registry.ts';
 import type { RunRecord } from './store.ts';
+import { stripDeliveryPending, stripSubmitScratch } from './card-exits.ts';
 import { cardBarrierReferencedCardIds } from './wait-helpers.ts';
 
 /**
@@ -20,22 +21,6 @@ export function cardOutcomeNoticeId(runId: string, cardId: string): string {
 /** Deterministic ID of the lifecycle notice delivered to a live run when a PR merge auto-clears a card. */
 export function cardAutoClearNoticeId(runId: string, cardId: string): string {
   return uuidFrom(`supervisor-card-auto-clear:${runId}:${cardId}`);
-}
-
-export function stripSubmitScratch(card: SupervisorCard): SupervisorCard {
-  const {
-    submitToken: _token,
-    submitStartedAt: _startedAt,
-    submittedValues: _values,
-    effectiveTarget: _target,
-    ...clean
-  } = card;
-  return clean;
-}
-
-export function stripDeliveryPending(card: SupervisorCard): SupervisorCard {
-  const { deliveryPending: _pending, ...clean } = card;
-  return clean;
 }
 
 export interface PendingFinishCardClear {

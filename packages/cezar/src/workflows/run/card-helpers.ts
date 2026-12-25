@@ -13,28 +13,14 @@ import type { CardExecutionResult } from '../../core/card-kind-registry.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunWrites } from '../../runs/ports.ts';
-import {
-  cardAutoClearNoticeId,
-  cardOutcomeNoticeId,
-  silentAutoClearPrCardsForPendingFinish,
-  stripDeliveryPending,
-  stripSubmitScratch,
-  type PendingFinishCardClear,
-} from '../../runs/pr-card-clear.ts';
+import { stripSubmitScratch } from '../../runs/card-exits.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
 import { barrierReferencedCardIds } from './card-barrier.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { familyOf } from './run-guards.ts';
 
-export {
-  cardAutoClearNoticeId,
-  cardOutcomeNoticeId,
-  silentAutoClearPrCardsForPendingFinish,
-  stripDeliveryPending,
-  stripSubmitScratch,
-  type PendingFinishCardClear,
-};
+export { cardAutoClearNoticeId, cardOutcomeNoticeId } from '../../runs/pr-card-clear.ts';
 
 /** Pure helpers for `CardController` (`card-controller.ts`). */
 
