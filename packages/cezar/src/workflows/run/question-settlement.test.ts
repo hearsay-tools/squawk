@@ -9,7 +9,7 @@ import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit'
 import { RunStore } from '../../runs/store.ts';
 import { openCardBarrierWait } from './card-barrier.ts';
 import { askClosedEvent, isOpenQuestionAnswer, retireStaleQueuedAnswers } from './pending-question-answer.ts';
-import { askQuestion, onCardOnly, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './question-settlement.testkit.ts';
+import { askQuestion, onCardOnly, openQuestion, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './question-settlement.testkit.ts';
 
 /** One table for the settlement of a question (hearsay-tools/squawk#5876): each verb on each kind of
  *  question, and what every record it left says afterwards. */
@@ -180,29 +180,43 @@ describe('a refused write after the card of a saved ask is closed', () => {
   });
 });
 
-describe('recovery of a wait whose question was answered', () => {
+describe('recovery of a wait whose question closed', () => {
   const closeOnly = (q: AskedQuestion, closingInputId?: string) =>
     store.eventLog.appendEvent(q.runId, askClosedEvent({ type: 'human-input-delivered', askSeq: q.askSeq, closingInputId }));
 
   it('settles the wait, and a refused write leaves it for the next recovery', () => {
     const q = askQuestion(store, f, 'gate');
-    expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(false);
+    const read = vi.spyOn(store.eventLog, 'readEvents');
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(false);
+    expect(read).not.toHaveBeenCalled();
     store.commitAgentInputs(q.runId, []);
     closeOnly(q);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(store, 'commitOutcome').mockImplementationOnce(() => { throw new Error('disk full'); });
-    expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(false);
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(false);
     expect(questionRecords(store, q).wait).toBe(WAIT_PHASE.open);
-    expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(true);
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(true);
     expect(questionRecords(store, q).wait).toBe(WAIT_PHASE.delivered);
+  });
+
+  it('settles each wait as its own question closed', () => {
+    const q = askQuestion(store, f, 'saved');
+    store.commitAgentInputs(q.runId, []);
+    closeOnly(q);
+    const unanswered = openQuestion(store, f, q.runId, 'saved');
+    store.eventLog.appendEvent(q.runId, askClosedEvent({ type: 'human-ask-closed', askSeq: unanswered, reason: 'finish' }));
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(true);
+    expect(store.getRun(q.runId)!.waits).toBeUndefined();
+    expect(questionRecords(store, q).wait).toBe(WAIT_PHASE.delivered);
+    expect(questionRecords(store, { ...q, askSeq: unanswered }).wait).toBe(WAIT_PHASE.cancelled);
   });
 
   it('keeps the wait while the answer is still queued to the waiting run', () => {
     const q = askQuestion(store, f, 'saved');
     closeOnly(q, q.answerId);
-    expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(false);
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(false);
     store.commitOutcome(q.runId, { kind: 'delivered', inputIds: [q.answerId, q.otherAnswerId], at: new Date().toISOString() });
-    expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(true);
+    expect(f.humanWaits.settleClosedQuestionWaits(q.runId)).toBe(true);
   });
 });
 

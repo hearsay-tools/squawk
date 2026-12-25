@@ -101,7 +101,7 @@ export interface RunRecoveryPeers {
   readonly autoResumeScheduler: Pick<AutoResumeScheduler, 'reconcileAutoResumes'>;
   readonly waitEngine: WaitEngine;
   readonly workerScratchCleanup: Pick<TaskScratchCleanup, 'recover' | 'schedule'>;
-  readonly humanWaits: Pick<HumanWaits, 'withdrawSquawkHumanWaits' | 'settleAnsweredQuestionWaits' | 'unsurfacedHumanWait' | 'surfaceHumanWait'>;
+  readonly humanWaits: Pick<HumanWaits, 'withdrawSquawkHumanWaits' | 'settleClosedQuestionWaits' | 'unsurfacedHumanWait' | 'surfaceHumanWait'>;
   readonly inboxClaims: Pick<InboxClaims, 'armInboxClaimExpiry'>;
   readonly orphans: Pick<TaskOrphans, 'armOrphanReprobe'>;
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
@@ -406,7 +406,7 @@ export class RunRecovery {
     // A worker no process survived for is a closed session: Squawk's fallback question goes as at an
     // idle close, and the worker recovers as its plain park did (hearsay-tools/cezarion#1301).
     if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.peers.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
-    if (this.peers.humanWaits.settleAnsweredQuestionWaits(run.id)) run = this.context.store.getRun(run.id)!;
+    if (this.peers.humanWaits.settleClosedQuestionWaits(run.id)) run = this.context.store.getRun(run.id)!;
     // A run saved with an open ask converts once into an open question card on the card barrier
     // (hearsay-tools/squawk#5226, spec §7). A question card whose ask was saved and whose card
     // write was not is restored on its barrier.
@@ -557,7 +557,7 @@ export class RunRecovery {
       // A message the recovery window held back is a wake of its own (hearsay-tools/cezarion#1235).
       else if (['running', 'waiting', 'queued'].includes(run.status) && this.peers.wakeAdmission.owesWake(run)) this.peers.wakeAdmission.queueWaitWake(run.id);
       // The wake above may carry the answer that closed a question: the wait it needed goes now.
-      this.peers.humanWaits.settleAnsweredQuestionWaits(run.id);
+      this.peers.humanWaits.settleClosedQuestionWaits(run.id);
     }
   }
 }

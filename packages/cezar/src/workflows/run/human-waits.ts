@@ -210,20 +210,24 @@ export class HumanWaits {
     if (ids.length) this.host.waitEngine.cancel(runId, ids);
   }
 
-  /** A crash between an answer's close record and its delivery commit leaves the wait shown for the
-   *  answered question open (hearsay-tools/squawk#5876). Recovery settles it as answered, before a
-   *  saved wait can open its question again. While that answer is still queued to a waiting run, the
-   *  wait stays: only a run with a wait takes the Continue that delivers it. A refused write leaves
-   *  the wait for the next recovery. */
-  settleAnsweredQuestionWaits(runId: string): boolean {
+  /** A crash or a refused write can leave the wait shown for a closed question open
+   *  (hearsay-tools/squawk#5876). Recovery settles it, before a saved wait can open its question
+   *  again: as answered when the transcript closed the question with a delivered input, as cancelled
+   *  when the question closed unanswered. While an answer is still queued to a waiting run, the wait
+   *  stays: only a run with a wait takes the Continue that delivers it. A refused write leaves the
+   *  wait open. */
+  settleClosedQuestionWaits(runId: string): boolean {
     const { store } = this.context;
     const run = store.getRun(runId);
     const { projectionIds } = store.transcriptFacts.transcriptFacts(runId);
-    const ids = WAIT_KINDS.human.selectOpen(run?.waits ?? [])
-      .filter(wait => wait.askSeq !== undefined && isAskClosed(projectionIds, wait.askSeq)).map(wait => wait.id);
-    if (!run || !ids.length) return false;
+    const waits = WAIT_KINDS.human.selectOpen(run?.waits ?? [])
+      .filter(wait => wait.askSeq !== undefined && isAskClosed(projectionIds, wait.askSeq));
+    if (!run || !waits.length) return false;
     if (run.status === 'waiting' && run.agentInputs?.some(input => !input.deliveredAt && questionAnswerState(store, runId, input) === 'closed')) return false;
-    try { return store.commitOutcome(runId, { kind: 'answered', waitIds: ids }).answered.length > 0; }
+    const events = store.eventLog.readEvents(runId);
+    const closedBy = (askSeq: number) => events.find(event => typeof event.projectionId === 'string' && isAskClosed([event.projectionId], askSeq))?.type;
+    const ids = (answered: boolean) => waits.filter(wait => (closedBy(wait.askSeq!) === 'human-input-delivered') === answered).map(wait => wait.id);
+    try { return store.commitOutcome(runId, [{ kind: 'answered', waitIds: ids(true) }, { kind: 'cancelled', waitIds: ids(false) }]).settled.length > 0; }
     catch (error) { console.warn(`[hsq] human wait checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); return false; }
   }
 

@@ -100,7 +100,8 @@ function waitingWorker(store: RunStore, parentId: string, path: string, baseline
   return worker.id;
 }
 
-function openQuestion(store: RunStore, f: SettlementFixture, runId: string, kind: QuestionKind): number {
+/** Opens one question of `kind` on `runId`, with its wait or card. Returns its `askSeq`. */
+export function openQuestion(store: RunStore, f: SettlementFixture, runId: string, kind: QuestionKind): number {
   const state = f.active.get(runId)!;
   if (kind === 'card') {
     const { cardId } = f.questionCards.openAskCard(runId, { context: 'Two parsers fit.', questions: QUESTIONS }, state);

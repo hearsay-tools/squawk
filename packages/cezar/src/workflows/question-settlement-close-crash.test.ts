@@ -1,16 +1,15 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
-import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isOpenCardPhase } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeHumanWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { crashStore, setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
-import { PROSE_HUMAN_GATE } from '../runs/transcript-facts.ts';
 import { echoAgent } from './echo-agent.testkit.ts';
 import { createFixtureManager, waitForProduct } from './fixture-claude.testkit.ts';
 import { afterEveryWrite, closedRecords, crashProject, type Recovered, type Scenario } from './question-settlement-crash.testkit.ts';
 import type { WorkflowDef } from './types.ts';
-import { QUESTION_KINDS, questionRecords, settlementOver, type QuestionKind } from './run/question-settlement.testkit.ts';
+import { onCardOnly, openQuestion, QUESTION_KINDS, questionRecords, settlementOver, type QuestionKind } from './run/question-settlement.testkit.ts';
 import type { QuestionEndReason } from './run/question-settlement.ts';
 
 sealTestRunners();
@@ -130,15 +129,14 @@ describe('a crash inside an operator Finish', { timeout: 60_000 }, () => {
 const ONE_STEP: WorkflowDef = { name: 'one-step', source: 'built-in', steps: [{ id: 'task', name: 'Task', prompt: '{{task}}' }] };
 
 describe('an operator Finish while the store refuses to cancel the wait', { timeout: 60_000 }, () => {
-  /** Finish on a task whose saved gate is open, while the store refuses `refusals` cancellations. */
-  async function finished(live: boolean, refusals: number) {
+  /** Finish on a task whose question of `kind` is open, while the store refuses `refusals` cancellations. */
+  async function finished(live: boolean, refusals: number, kind: QuestionKind = 'gate') {
     const { root, dir } = crashProject();
     const open = () => { const store = RunStore.open(dir, { keepLive: true }); return { store, manager: createFixtureManager(store, root, { createRunner: echoAgent().createRunner }) }; };
     let { store, manager } = open();
     const { id } = manager.startRun(ONE_STEP, { task: 'ask', worktree: false });
     await waitForProduct(manager, store, () => store.getRun(id)!.status === RUN_STATUS.waiting);
-    const askSeq = store.eventLog.appendEvent(id, { type: 'note', code: PROSE_HUMAN_GATE, message: 'waiting for a human response' }).seq;
-    store.commitWait(id, makeHumanWait({ id: randomUUID(), askSeq }));
+    const askSeq = openQuestion(store, settlementOver(store, dir), id, kind);
     const reopen = async () => { store.persistence.flush(); crashStore(store); ({ store, manager } = open()); await manager.recover(); };
     if (!live) await reopen();
     expect(manager.isActive(id)).toBe(live);
@@ -155,12 +153,13 @@ describe('an operator Finish while the store refuses to cancel the wait', { time
     const seen = () => { const run = store.getRun(id)!; return { status: run.status,
       closed: store.eventLog.readEvents(id).filter(event => event.type === 'human-ask-closed' && event.askSeq === askSeq).map(event => event.reason),
       waits: [...(run.waits ?? []), ...(run.lastWaits ?? [])].filter(wait => 'askSeq' in wait && wait.askSeq === askSeq).map(wait => wait.phase) }; };
+    const openQuestions = () => ({ ask: store.transcriptFacts.transcriptFacts(id).pendingGateSeq, cards: (store.getRun(id)!.cards ?? []).filter(card => isOpenCardPhase(card.phase)).length });
     vi.restoreAllMocks();
     const finishAgain = async () => {
       expect(manager.finish(id)).toBe(true);
       await waitForProduct(manager, store, () => store.getRun(id)!.status === RUN_STATUS.done);
     };
-    return { seen, reopen, finishAgain };
+    return { seen, openQuestions, reopen, finishAgain };
   }
 
   it('a live session: the ask closes, and the task rests on the wait until the next Finish', async () => {
@@ -168,6 +167,16 @@ describe('an operator Finish while the store refuses to cancel the wait', { time
     expect(seen()).toEqual({ status: RUN_STATUS.waiting, closed: ['finish'], waits: [WAIT_PHASE.open] });
     await finishAgain();
     expect(seen()).toEqual({ status: RUN_STATUS.done, closed: ['finish'], waits: [WAIT_PHASE.cancelled] });
+  });
+
+  /** Squawk's own wait ends with its session, so a fallback question leaves the task done before the restart. */
+  it.each(QUESTION_KINDS.filter(kind => !onCardOnly(kind)).map(kind => ({ kind })))('a live session, then a restart: the wait of a $kind question ends as cancelled, and the question stays closed', async ({ kind }) => {
+    const { seen, openQuestions, reopen } = await finished(true, 2, kind);
+    const status = kind === 'fallback' ? RUN_STATUS.done : RUN_STATUS.waiting;
+    expect(seen()).toEqual({ status, closed: ['finish'], waits: [kind === 'fallback' ? WAIT_PHASE.cancelled : WAIT_PHASE.open] });
+    await reopen();
+    expect(seen()).toEqual({ status, closed: ['finish'], waits: [WAIT_PHASE.cancelled] });
+    expect(openQuestions()).toEqual({ ask: undefined, cards: 0 });
   });
 
   it('no session: the task is done, and recovery cancels the wait that stays', async () => {
