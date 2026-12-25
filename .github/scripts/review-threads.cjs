@@ -22,11 +22,12 @@ function appendThreads(threads, ids, nodes) {
     ids.add(node.id); threads.push(node);
   }
 }
-async function listReviewThreads({ github, owner, repo, pullNumber }) {
+// A caller that needs more fields passes its own `query`, with the same variables and page.
+async function listReviewThreads({ github, owner, repo, pullNumber, query = REVIEW_THREADS_QUERY }) {
   const threads = [], cursors = new Set(), ids = new Set();
   let cursor = null;
   for (let index = 0; index < 100; index++) {
-    const data = await github.graphql(REVIEW_THREADS_QUERY, { owner, repo, number: pullNumber, cursor });
+    const data = await github.graphql(query, { owner, repo, number: pullNumber, cursor });
     const page = data?.repository?.pullRequest?.reviewThreads;
     requirePage(page, data);
     appendThreads(threads, ids, page.nodes);
