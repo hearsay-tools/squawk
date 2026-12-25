@@ -237,13 +237,13 @@ function ThreadFacts({ thread, forge, about }: { thread: ReviewThreadRead; forge
 function ThreadHeading({ thread, forge, about }: { thread: ReviewThreadRead | undefined; forge: string; about: string }) {
   const read = thread?.state === 'read' ? thread : undefined
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-xs max-md:min-h-tap max-md:py-0.5 touch:min-h-tap touch:py-0.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-xs max-md:min-h-tap max-md:pt-0.5 max-md:pb-2.5 touch:min-h-tap">
       <h4 className="text-[13px] font-semibold whitespace-nowrap">{about}</h4>
       {read ? (
         <>
-          <Path wrap value={read.line ? `${read.path}:${read.line}` : read.path} className="min-w-0 text-muted-foreground" />
-          {read.isResolved ? <Pill dot="success">Resolved</Pill> : null}
-          {read.isOutdated ? <Pill title="The code of this thread changed after it was written">Outdated</Pill> : null}
+          <Path wrap value={read.line ? `${read.path}:${read.line}` : read.path} className="min-w-0 text-muted-foreground max-md:order-1 max-md:basis-full" />
+          {read.isResolved ? <Pill dot="success" className="max-md:order-1">Resolved</Pill> : null}
+          {read.isOutdated ? <Pill title="The code of this thread changed after it was written" className="max-md:order-1">Outdated</Pill> : null}
           <span className="ms-auto flex">
             <ForgeLink quiet href={read.comments[0]!.url} about={about}>
               <span className="max-md:sr-only">Open thread on {forge}</span>
