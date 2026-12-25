@@ -1,5 +1,5 @@
 import type { Home } from './home.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { registryCount } from './registry-content.ts';
 import { homeChanged } from './changes.ts';
 import { flagResetFromBackup, flagResetOnWrite } from './reset-detection.ts';
@@ -9,7 +9,8 @@ import { assertSquawkHomeWriteIsSandboxed } from '../paths.ts';
 import { assertHomeReadable, assertHomeWritable, createInstallMarker, readInstallMarker, underTestRunner } from './install-marker.ts';
 import { digest, OUTSIDE_WRITE_ENFORCEMENT, readBytes, VersionLog, type OutsideWrite } from './version-log.ts';
 import { withHomeLock } from './write-lock.ts';
-import { assertHomePaths } from './boundary.ts';
+import { assertHomePath, assertHomePaths } from './boundary.ts';
+import { replacePrivate } from './private-files.ts';
 import { homeEntryAuthorization, registryFiles, seedHomeRegistry } from './entry-authorization.ts';
 import { homePathLocation } from './file-location.ts';
 import { assertNoMigration } from './migration-guard.ts';
@@ -20,6 +21,14 @@ export function homeFileRoot(path: string): string {
   // An explicit HSQ_HOME may itself be named remote-settings, mcp-tokens or server-instances.
   try { if (readInstallMarker(parent)) return parent; } catch { return parent; }
   return ['remote-settings', 'mcp-tokens', 'server-instances'].includes(basename(parent)) ? dirname(parent) : parent;
+}
+
+/** Replace or delete (`null`) a `<state>` file the cockpit rebuilds by itself: private and atomic, with
+ *  no journal, backup or recovery. The caller holds the lock that orders its writers. */
+export function replaceRebuiltState(home: Home, name: string, value: object | null): void {
+  const path = assertHomePath(home.state, join(home.state, name));
+  if (value === null) rmSync(path, { force: true });
+  else replacePrivate(path, `${JSON.stringify(value)}\n`, { layout: home.layout });
 }
 
 /** Registry files only. No ambient paths, no user settings, no layout selection. */

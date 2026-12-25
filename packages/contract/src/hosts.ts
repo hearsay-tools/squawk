@@ -413,7 +413,7 @@ export type HostGatewayErrorResponse = z.infer<typeof hostGatewayErrorResponseSc
  *
  * `projects` is:
  * - `[...]` when the host is connected and its project list was read (`[]` = no projects),
- * - `[]` when the host is not connected,
+ * - the last list read from the host when it is not connected (`[]` when none is saved),
  * - `null` when the host was connected but reading its projects failed (timeout, non-2xx,
  *   malformed JSON, or response > 1 MiB), so the rail can distinguish "no projects" from
  *   "could not read".
@@ -426,6 +426,13 @@ export const hostProjectsEntrySchema = z.object({
 });
 export type HostProjectsEntry = z.infer<typeof hostProjectsEntrySchema>;
 
+/** `<state>/host-projects.json`: the last project list read from each saved host, by host id.
+ *  `addedAt` is the host's own, so a host removed and added again does not take the old list. */
+export const hostProjectsFileSchema = z.object({
+  hosts: z.record(hostIdSchema, z.object({ addedAt: z.string(), projects: z.array(projectListEntrySchema) })),
+});
+export type HostProjectsFile = z.infer<typeof hostProjectsFileSchema>;
+
 /** `GET /api/v1/hosts/projects` response: local projects plus every saved host's state and projects. */
 export const hostsProjectsResponseSchema = z.object({
   local: z.object({
@@ -437,7 +444,7 @@ export const hostsProjectsResponseSchema = z.object({
 });
 export type HostsProjectsResponse = z.infer<typeof hostsProjectsResponseSchema>;
 
-/** Per-project non-zero signal counts keyed by project id (omitted projects are idle when `known` is true). */
+/** Per-project non-zero signals keyed by project id (omitted projects are idle when `known` is true). */
 export const projectSignalsRecordSchema = z.record(z.string(), projectSignalSchema);
 export type ProjectSignalsRecord = z.infer<typeof projectSignalsRecordSchema>;
 

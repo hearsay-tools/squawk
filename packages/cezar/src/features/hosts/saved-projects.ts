@@ -1,0 +1,72 @@
+/**
+ * The last project list read from each saved host (`<state>/host-projects.json`), so a host that is
+ * offline when the cockpit starts still names its projects (hearsay-tools/squawk#5912).
+ *
+ * The file is a copy the next read of a connected host replaces, so losing it costs nothing: every
+ * failure here means "no saved list", never an error. An entry belongs to one saved host, by `id`
+ * and `addedAt`, so a host removed and added again does not get its old list. `registry.ts` writes
+ * it, with the lock of `hosts.json` held.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  hostProjectsFileSchema,
+  type HostEntry,
+  type HostProjectsFile,
+} from '@hearsay-tools/squawk/plugin/contract/hosts';
+import type { ProjectListEntry } from '@hearsay-tools/squawk/plugin/contract/projects';
+
+export const SAVED_HOST_PROJECTS_FILE = 'host-projects.json';
+
+/** The home's `<state>` folder, which holds the file. */
+interface StateHome {
+  readonly state: string;
+}
+
+/** One saved host and the project list a live read of it answered. */
+export interface HostProjectsRead {
+  entry: HostEntry;
+  projects: ProjectListEntry[];
+}
+
+export function savedHostProjectsPath(home: StateHome): string {
+  return join(home.state, SAVED_HOST_PROJECTS_FILE);
+}
+
+function readFile(home: StateHome): HostProjectsFile['hosts'] | undefined {
+  try {
+    return hostProjectsFileSchema.parse(JSON.parse(readFileSync(savedHostProjectsPath(home), 'utf8'))).hosts;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The saved project list of each of `hosts` that has one, by host id. */
+export function readSavedHostProjects(home: StateHome, hosts: readonly HostEntry[]): Map<string, ProjectListEntry[]> {
+  const saved = readFile(home) ?? {};
+  return new Map(hosts.flatMap(({ id, addedAt }) => {
+    const entry = saved[id];
+    return entry?.addedAt === addedAt ? [[id, entry.projects] as const] : [];
+  }));
+}
+
+/**
+ * The file after `reads`, without the lists of hosts not in `hosts`: `null` when no list is left, and
+ * `undefined` when the file already says so.
+ */
+export function nextSavedHostProjects(
+  home: StateHome,
+  hosts: readonly HostEntry[],
+  reads: readonly HostProjectsRead[],
+): HostProjectsFile | null | undefined {
+  const lists = readSavedHostProjects(home, hosts);
+  for (const { entry, projects } of reads) lists.set(entry.id, projects);
+  const next: HostProjectsFile['hosts'] = {};
+  for (const { id, addedAt } of hosts) {
+    const projects = lists.get(id);
+    if (projects) next[id] = { addedAt, projects };
+  }
+  if (isDeepStrictEqual(readFile(home), next)) return undefined;
+  return Object.keys(next).length > 0 ? { hosts: next } : null;
+}

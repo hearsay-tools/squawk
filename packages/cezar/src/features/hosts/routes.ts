@@ -27,10 +27,9 @@ import {
   type ProjectSignalsRecord,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
-  emptyProjectSignal,
+  changeProjectSignal,
   isZeroProjectSignal,
   projectSignal,
-  runSignalCategory,
 } from '@hearsay-tools/squawk/plugin/contract/project-signal';
 import { projectsResponseSchema, type ProjectListEntry } from '@hearsay-tools/squawk/plugin/contract/projects';
 import { runsSearchQuerySchema } from '@hearsay-tools/squawk/plugin/contract/runs';
@@ -50,12 +49,14 @@ import {
   addHost,
   readHostsRegistry,
   removeHost,
+  saveHostProjects,
   updateHost,
 } from './registry.ts';
 import {
   searchConnectedHosts,
   type HostSearchFetcher,
 } from './runs-search.ts';
+import { readSavedHostProjects } from './saved-projects.ts';
 import { readSshConfigAliases } from './ssh-config.ts';
 import { hostEntryFingerprint, type HostRuntimeSnapshot } from './supervisor.ts';
 
@@ -184,6 +185,7 @@ async function fetchRemoteProjectsList(
   }
 }
 
+/** The host's state and, when it is connected and answered, its live project list; else `null`. */
 async function readRemoteHostProjects(
   entry: HostEntry,
   deps: {
@@ -196,7 +198,7 @@ async function readRemoteHostProjects(
   const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
   if (!admitted.ok || !deps.fetchApp) {
     const state = admitted.ok ? 'connected' : admitted.state;
-    return { id: entry.id, label: entry.label, state, projects: state === 'connected' ? null : [] };
+    return { id: entry.id, label: entry.label, state, projects: null };
   }
   const signal = AbortSignal.any([deps.requestSignal, deps.deadline(entry.id)]);
   const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
@@ -205,6 +207,24 @@ async function readRemoteHostProjects(
   }
   const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? 'connected';
   return { id: entry.id, label: entry.label, state: latestState, projects: null };
+}
+
+/**
+ * Turn the settled per-host reads into the response: save each live list, and answer the saved one
+ * for a host that is not connected. `reads[i]` is the read of `entries[i]`. Membership is rechecked
+ * once here, so a host removed or replaced (changed sshAlias, port, or addedAt) during the call is
+ * omitted.
+ */
+function settleHostProjects(home: Home, entries: readonly HostEntry[], reads: readonly HostProjectsEntry[]): HostProjectsEntry[] {
+  saveHostProjects(home, reads.flatMap(({ projects }, index) => projects ? [{ entry: entries[index]!, projects }] : []));
+  const current = readHostsRegistry(home).hosts;
+  const saved = readSavedHostProjects(home, current);
+  const currentById = new Map(current.map((entry) => [entry.id, entry]));
+  return reads.flatMap((read, index) => {
+    const host = currentById.get(read.id);
+    if (!host || hostEntryFingerprint(host) !== hostEntryFingerprint(entries[index]!)) return [];
+    return [read.state === 'connected' ? read : { ...read, projects: saved.get(read.id) ?? [] }];
+  });
 }
 
 function fallbackHostsRunsIndexSnapshot(
@@ -291,16 +311,11 @@ function deriveHostsSignalsFromSnapshot(
 ): { hosts: HostSignalsEntry[]; warning?: string | undefined } {
   const byHost = new Map<string, ProjectSignalsRecord>();
   for (const run of snapshot.runs) {
-    const category = runSignalCategory(run);
-    if (!category) continue;
-    let hostMap = byHost.get(run.hostId);
-    if (!hostMap) {
-      hostMap = {};
-      byHost.set(run.hostId, hostMap);
-    }
-    const existing = hostMap[run.projectId] ?? emptyProjectSignal();
-    existing[category] += 1;
-    hostMap[run.projectId] = existing;
+    const hostMap = byHost.get(run.hostId) ?? {};
+    const signal = changeProjectSignal(hostMap[run.projectId], undefined, run, () => []);
+    if (!signal) continue;
+    hostMap[run.projectId] = signal;
+    byHost.set(run.hostId, hostMap);
   }
   const hosts: HostSignalsEntry[] = snapshot.hosts.map((host) => {
     const known = host.state === 'connected' && host.loaded && !host.stale;
@@ -401,20 +416,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
           ),
         ),
       ]);
-      // Recheck membership once after all per-host reads settle so any host removed or replaced
-      // (changed sshAlias, port, or addedAt) during the call is omitted from the response.
-      const hosts = rawHosts.length === 0
-        ? []
-        : (() => {
-            const currentById = new Map(readHostsRegistry(home).hosts.map((entry) => [entry.id, entry]));
-            return rawHosts.filter((host, index) => {
-              const saved = loaded.hosts[index];
-              const current = currentById.get(host.id);
-              return current !== undefined
-                && saved !== undefined
-                && hostEntryFingerprint(current) === hostEntryFingerprint(saved);
-            });
-          })();
+      const hosts = rawHosts.length === 0 ? [] : settleHostProjects(home, loaded.hosts, rawHosts);
       return c.json(
         {
           local,
