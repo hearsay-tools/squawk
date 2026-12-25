@@ -1,7 +1,35 @@
+import * as React from 'react'
+import { Link } from 'react-router'
+import type { CockpitTaskFilterItem, ProjectListEntry } from '@open-mercato/cezar-api-client'
+
+import { HostBadge } from '@/components/host-state-pill'
+import {
+  NO_FILTERS,
+  filterGlobalTasks,
+  groupGlobalTasks,
+  hasActiveFilters,
+  tasksExcludingFacet,
+  toGlobalTasks,
+  truncatedProjectNames,
+  withOrigin,
+  type GlobalTask,
+  type GlobalTaskFilters,
+  type GroupBy,
+  type TaskGroup,
+} from '@/lib/global-tasks'
+import { hostProjectHref } from '@/lib/host-context'
+import { scopeTo } from '@/lib/project-router'
+import { isFinishedOrArchived, type ListView } from '@/lib/task-groups'
+import { globalTaskToTaskModel, startOfLocalDay } from '@/lib/task-model'
+import { originCounts } from '@/lib/task-origin'
+import { useNow } from '@/lib/use-now'
+import { revealedBySearch, useTaskListFolds } from '@/lib/use-task-list-folds'
+import { FinishedPage } from './finished-page'
+import type { FinishedEmpty, FinishedFixed, FinishedLoad, FinishedSource } from './finished-source'
+import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
+import { useGlobalBulkActions } from './global-tasks-hosts'
 import {
   BulkActionErrorAlert,
-  GlobalTasksEmptyState,
-  GlobalTasksLoadError,
   HostIndexStatusStrip,
   HostSearchMoreMatches,
   OtherProjects,
@@ -10,73 +38,257 @@ import {
   defaultNewTaskProject,
   type HostIndexStatusEntry,
 } from './global-tasks-states'
-import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
-import { useGlobalBulkActions } from './global-tasks-hosts'
+import { awaitingFirstAnswer } from './task-list-parts'
 import { useTaskRowActions } from './task-row-actions'
 import { buildGlobalReferenceRequests, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
-import { TaskListFocusBoundary } from '@/components/task-list-items'
-import './task-lists.css'
-import {
-  TaskBulkActions,
-  TaskControlStrip,
-  taskListHeader,
-  useTaskHeaderScope,
-  TaskViewTabs,
-  areAllGroupsCollapsed,
-  awaitingFirstAnswer,
-} from './task-list-parts'
-import {
-  PageShellActionButton,
-  PageShellSparseFooter,
-  TablePage,
-  pageShellDensity,
-} from '@/components/page-shell'
-import { PlusIcon } from '@/components/design-icons'
-import * as React from 'react'
-import { Link } from 'react-router'
-import type {
-  CockpitTaskFilterItem,
-  RunnersResponse,
-} from '@open-mercato/cezar-api-client'
-import { Count } from '@/components/data-primitives'
-import { HostBadge } from '@/components/host-state-pill'
-import { ReferenceStatusProvider } from '@/components/reference-status'
-import { StatusGroupSection } from '@/components/task-status-groups'
-import { TaskTable } from '@/components/task-table'
-import { Button } from '@/components/ui/button'
-import { taskReferences } from '@/lib/tasks-table'
-import {
-  NO_FILTERS,
-  filterGlobalTasks,
-  groupGlobalTasks,
-  hasActiveFilters,
-  tasksExcludingFacet,
-  toGlobalTasks,
-  withOrigin,
-  truncatedProjectNames,
-  type GlobalTask,
-  type GlobalTaskFilters,
-  type GroupBy,
-  type TaskGroup,
-} from '@/lib/global-tasks'
-import { hostProjectHref } from '@/lib/host-context'
-import { scopeTo } from '@/lib/project-router'
-import type { NormalizedExpandedColumns } from '@/lib/task-columns'
-import { BUCKET_ORDER, isFinishedOrArchived, type BucketLabel, type ListView } from '@/lib/task-groups'
-import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
-import {
-  groupTaskRows,
-  originCounts,
-  type TaskOrigin,
-  type TaskStatusGroup,
-} from '@/lib/task-origin'
-import { useTaskListFolds } from '@/lib/use-task-list-folds'
-import { useNow } from '@/lib/use-now'
-import { cn } from '@/lib/utils'
 
-/** The header's scope suffix: how many projects (and hosts) the list spans, as one phrase,
- *  so the header's `·` separator stays the only dot in the title. */
-function globalTasksScope(projectCount: number, hostCount: number): React.ReactNode {
+const WORKSPACE_LIST: FinishedFixed = {
+  route: 'global-finished',
+  groupIdPrefix: 'global-group',
+  countSlot: 'global-tasks-count',
+  search: {
+    label: 'Search tasks across projects',
+    placeholder: { desktop: 'Search every project…', phone: 'Search every project…' },
+  },
+  loadingLabel: null,
+  footerAction: 'Start a task',
+  table: {
+    scopedLinks: false,
+    liveUsageSource: 'snapshot',
+    showProject: true,
+    tableSlot: 'global-tasks-table',
+    rowSlot: 'global-task-row',
+    cardSlot: 'global-task-row',
+  },
+}
+
+type WorkspaceData = ReturnType<typeof useWorkspaceTasksBootstrap>
+
+/** The workspace's Finished page at `/finished` (hearsay-tools/squawk#4377). */
+export function WorkspaceFinishedRoute() {
+  return <FinishedPage source={useWorkspaceFinishedSource()} />
+}
+
+function useWorkspaceFinishedSource(): FinishedSource {
+  const data = useWorkspaceTasksBootstrap({ preserveRenderer: true })
+  const { filters, metrics, originsKnown, projects, remote, setQueryDraft, taskFilters, taskTableColumns, view } = data
+  const now = useNow(30_000)
+  const { tasks, visible, rows, sections } = useWorkspaceRows(data, now)
+  const { tabCounts, originTotals } = useWorkspaceCounts(tasks, visible, filters, view, taskFilters)
+  const truncated = useTruncatedProjects(data)
+  const unread = useUnreadProjects(data)
+  const origin = filters.origin ?? 'all'
+  const bulk = useGlobalBulkActions({ tasks, origin, filters })
+  const filtered = hasActiveFilters(filters)
+  const newTaskProject = defaultNewTaskProject(projects.data)
+  const moreMatches = React.useMemo(
+    () => remote.extraSearchHits.filter((hit) => isFinishedOrArchived(hit.run)),
+    [remote.extraSearchHits],
+  )
+  const load = workspaceLoad(data)
+  const unexplained = moreMatches.length === 0 && (filtered || unread.length === 0)
+
+  return {
+    fixed: WORKSPACE_LIST,
+    load,
+    now,
+    rows,
+    view,
+    setView: data.setView,
+    scope: {
+      label: workspaceScope(useProjectCount(data), remote.savedHosts.length),
+      pending: awaitingFirstAnswer(projects),
+    },
+    newTaskTo: newTaskProject === null ? null : scopeTo(newTaskProject ?? 'default', '/new'),
+    tabCounts,
+    count: {
+      text: `${rows.length} of ${tasks.length}${truncated.length > 0 ? ' loaded' : ''}`,
+      quiet: !filtered && truncated.length === 0,
+    },
+    search: { text: data.queryDraft, set: setQueryDraft },
+    origin: {
+      value: origin,
+      set: (next) => data.setFilters((current) => withOrigin(current, next)),
+      counts: originTotals,
+      filters: taskFilters,
+      known: originsKnown,
+    },
+    bulk: {
+      unread: bulk.unread,
+      finished: bulk.finished,
+      archivePending: bulk.archivePending,
+      markReadPending: bulk.markReadPending,
+      onMarkAllRead: bulk.onMarkAllRead,
+      onArchiveFinished: bulk.onArchiveFinished,
+    },
+    folds: useTaskListFolds('global', view, revealedBySearch(filters.query)),
+    columns: {
+      expanded: taskTableColumns.expandedColumns,
+      toggle: taskTableColumns.toggleColumn,
+      pending: taskTableColumns.isPending,
+    },
+    metrics,
+    actions: useTaskRowActions(),
+    references: { requests: React.useMemo(() => buildGlobalReferenceRequests(visible), [visible]) },
+    empty: unexplained ? workspaceEmpty(view, filtered, remote.hostStatusEntries) : undefined,
+    footer: filtered
+      ? undefined
+      : `Showing ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'} across registered projects.`,
+    facets: {
+      open: data.filterDetailsOpen,
+      toggle: (
+        <FiltersToggleButton
+          open={data.filterDetailsOpen}
+          narrowing={data.narrowing}
+          onClick={() => data.setFilterDetailsOpen((open) => !open)}
+        />
+      ),
+      bar: <WorkspaceFacets data={data} tasks={tasks} visible={visible} />,
+    },
+    sections,
+    notices: (
+      <>
+        <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
+        <WorkspaceUnreadNotice unread={unread} onRetry={() => retryWorkspace(data)} />
+        <HostIndexStatusStrip
+          entries={remote.hostStatusEntries}
+          excludedBulkHosts={bulk.excludedBulkHosts}
+          searchUnanswered={remote.searchUnanswered}
+          searchTruncated={remote.searchTruncated}
+          searchError={remote.searchError}
+          searchWarning={remote.searchWarning}
+          error={remote.statusError}
+          onRetry={remote.retryStatus}
+        />
+        <TruncatedNotice projects={truncated} perProjectLimit={data.index.data?.perProjectLimit} />
+      </>
+    ),
+    afterList: (
+      <>
+        {load.state === 'ready' ? <HostSearchMoreMatches hits={moreMatches} now={now} /> : null}
+        <OtherProjects registry={data.registry} />
+      </>
+    ),
+  }
+}
+
+function retryWorkspace({ index, projects }: WorkspaceData) {
+  void index.refetch()
+  void projects.refetch()
+}
+
+function workspaceLoad(data: WorkspaceData): FinishedLoad {
+  const error = data.index.error ?? data.projects.error
+  if (error) {
+    return {
+      state: 'page-failed',
+      title: 'Tasks across projects did not load',
+      message: error.message,
+      retry: () => retryWorkspace(data),
+    }
+  }
+  return { state: data.index.data === undefined ? 'loading' : 'ready' }
+}
+
+/** Every finished task of the workspace, the ones in view, and their rows and sections. */
+function useWorkspaceRows(
+  { filters, groupBy, indexRuns, metrics, registry, remote, runners, view }: WorkspaceData,
+  now: number,
+) {
+  const tasks = React.useMemo(
+    () => toGlobalTasks(indexRuns, registry, remote.remoteInput).filter((task) => isFinishedOrArchived(task.run)),
+    [indexRuns, registry, remote.remoteInput],
+  )
+  const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view), [tasks, filters, view])
+  const today = startOfLocalDay(now)
+  const toRow = React.useCallback(
+    (task: GlobalTask) =>
+      globalTaskToTaskModel({
+        task,
+        runners: runners.data,
+        now: today,
+        showTokens: metrics.tokens,
+        showCost: metrics.cost,
+      }),
+    [runners.data, today, metrics.tokens, metrics.cost],
+  )
+  const rows = React.useMemo(() => visible.map(toRow), [visible, toRow])
+  const sections = React.useMemo<FinishedSource['sections']>(
+    () =>
+      groupBy === 'none'
+        ? undefined
+        : {
+            by: groupBy,
+            items: groupGlobalTasks(visible, groupBy).map((group) => ({
+              key: group.key,
+              heading: <SectionHeading group={group} by={groupBy} />,
+              rows: group.tasks.map(toRow),
+            })),
+          },
+    [groupBy, visible, toRow],
+  )
+  return { tasks, visible, rows, sections }
+}
+
+function useWorkspaceCounts(
+  tasks: readonly GlobalTask[],
+  visible: readonly GlobalTask[],
+  filters: GlobalTaskFilters,
+  view: ListView,
+  taskFilters: readonly CockpitTaskFilterItem[],
+) {
+  const origin = filters.origin ?? 'all'
+  const originTotals = React.useMemo(
+    () =>
+      originCounts(
+        (origin === 'all' ? visible : tasksExcludingFacet(tasks, filters, view, 'origin')).map((task) => task.run),
+        view,
+        taskFilters,
+      ),
+    [origin, tasks, visible, filters, view, taskFilters],
+  )
+  const tabCounts = React.useMemo(() => {
+    const runs = tasks.map((task) => task.run)
+    return {
+      active: originCounts(runs, 'active', taskFilters)[origin] ?? 0,
+      archived: originCounts(runs, 'archived', taskFilters)[origin] ?? 0,
+    }
+  }, [tasks, origin, taskFilters])
+  return { originTotals, tabCounts }
+}
+
+/** Distinct `(hostId, projectId)` pairs across the local registry, live host projects and
+ *  cached remote rows, so identical ids on different hosts count separately and stale rows
+ *  keep their project counted while a host is temporarily disconnected. */
+function useProjectCount({ registry, remote: { savedHosts, remoteInput } }: WorkspaceData): number {
+  return React.useMemo(() => {
+    if (savedHosts.length === 0) return registry.length
+    const keys = new Set<string>(registry.map((project) => `\u0000${project.id}`))
+    for (const host of savedHosts) {
+      for (const project of host.projects ?? []) keys.add(`${host.id}\u0000${project.id}`)
+    }
+    for (const run of remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
+    return keys.size
+  }, [registry, savedHosts, remoteInput])
+}
+
+function useTruncatedProjects({ index, registry, remote }: WorkspaceData): string[] {
+  return React.useMemo(
+    () => [...truncatedProjectNames(index.data?.truncated ?? [], registry), ...remote.remoteTruncated],
+    [index.data?.truncated, registry, remote.remoteTruncated],
+  )
+}
+
+function useUnreadProjects({ index, registry }: WorkspaceData): string[] {
+  return React.useMemo(() => {
+    const names = new Map(registry.map((project) => [project.id, project.name]))
+    return (index.data?.unread ?? []).map((id) => names.get(id) ?? id)
+  }, [index.data?.unread, registry])
+}
+
+/** How many projects (and hosts) the list spans, as one phrase, so the header's `·` separator
+ *  stays the only dot in the title. */
+function workspaceScope(projectCount: number, hostCount: number): React.ReactNode {
   if (projectCount <= 0 && hostCount <= 0) return null
   return (
     <span className="tabular-nums">
@@ -86,594 +298,108 @@ function globalTasksScope(projectCount: number, hostCount: number): React.ReactN
   )
 }
 
-function globalTasksHeader({
-  scope,
-  newTaskProject,
-  status,
-  secondaryActions,
-}: {
-  scope: { scope: React.ReactNode; ready: boolean }
-  newTaskProject: string | null | undefined
-  status: React.ReactNode
-  secondaryActions: React.ReactNode
-}) {
-  return {
-    ...taskListHeader({ title: 'Finished', scope, status }),
-    secondaryActions,
-    ...(newTaskProject !== null
-      ? {
-          primaryAction: (
-            <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-              <Link to={scopeTo(newTaskProject ?? 'default', '/new')}>
-                <PlusIcon aria-hidden="true" />
-                New task
-              </Link>
-            </PageShellActionButton>
-          ),
-        }
-      : {}),
-  }
-}
-
-function GlobalTasksCount({
-  visible,
-  total,
-  filtered,
-  truncated,
-}: {
-  visible: number
-  total: number
-  filtered: boolean
-  truncated: boolean
-}) {
-  return (
-    <span
-      data-slot="global-tasks-count"
-      className={cn(
-        'self-center text-xs text-soft-foreground tabular-nums',
-        !filtered && !truncated && 'sr-only',
-      )}
-    >
-      {visible} of {total}
-      {truncated ? ' loaded' : ''}
-    </span>
-  )
-}
-
-function globalTasksSparseFooter(
-  ready: boolean,
-  visibleCount: number,
+/** What an empty workspace list honestly means, given how it got empty. */
+function workspaceEmpty(
+  view: ListView,
   filtered: boolean,
-  newTaskProject: string | null | undefined,
-) {
-  if (!ready || visibleCount <= 0 || filtered) return undefined
-  return (
-    <PageShellSparseFooter
-      summary={`Showing ${visibleCount} ${visibleCount === 1 ? 'task' : 'tasks'} across registered projects.`}
-      actions={
-        newTaskProject !== null ? (
-          <Button variant="outline" size="sm" asChild>
-            <Link to={scopeTo(newTaskProject ?? 'default', '/new')}>Start a task</Link>
-          </Button>
-        ) : undefined
+  hosts: readonly HostIndexStatusEntry[],
+): FinishedEmpty {
+  if (filtered) {
+    return {
+      kind: 'search-miss',
+      title: 'No matching tasks',
+      subtitle: 'No task in any project matches these filters.',
+    }
+  }
+  const loading = hosts.some((host) => host.kind === 'loading')
+  const offline = hosts.some((host) => host.kind === 'offline')
+  if (loading || offline) return { kind: 'no-tasks', ...hostsEmptyText(loading, offline) }
+  return view === 'archived'
+    ? {
+        kind: 'archive',
+        title: 'Nothing archived yet',
+        subtitle: 'Finished tasks you archive land here, from every project.',
       }
-    />
-  )
+    : { kind: 'no-tasks', title: 'No finished tasks yet', subtitle: 'Completed tasks across projects appear here.' }
 }
 
-/**
- * The workspace's Finished page at `/finished` (hearsay-tools/squawk#4377).
- *
- * Shares the two-tier `<TablePage>` chrome, `<TaskControlStrip>`, `<TaskColumnsPopover>`,
- * `<TaskBulkActions>`, and `<TaskTable />` primitives with a project's Finished page, adding
- * automatic project badges, cross-project pinning, column selection, and origin+Project/Tag-scoped
- * bulk actions.
- */
-export function WorkspaceFinishedRoute() {
-  const {
-    desktop,
-    projects,
-    runners,
-    metrics,
-    index,
-    taskTableColumns,
-    unifiedColumns,
-    groupBy,
-    view,
-    remote,
-    filters,
-    taskFilters,
-    originsKnown,
-    commit,
-    setFilters,
-    setGroupBy,
-    setView,
-    toggle,
-    clearFacet,
-    narrowing,
-    filterDetailsOpen,
-    setFilterDetailsOpen,
-    queryDraft,
-    setQueryDraft,
-    registry,
-    indexRuns,
-  } = useWorkspaceTasksBootstrap({ preserveRenderer: true })
-  const now = useNow(30_000)
+function hostsEmptyText(loading: boolean, offline: boolean): Pick<FinishedEmpty, 'title' | 'subtitle'> {
+  if (!loading) {
+    return {
+      title: 'No tasks available yet',
+      subtitle: 'No local tasks yet. Offline hosts are not connected and have no cached tasks.',
+    }
+  }
+  return offline
+    ? {
+        title: 'No tasks available yet',
+        subtitle: 'Connected hosts are loading and offline hosts have no cached tasks.',
+      }
+    : {
+        title: 'Loading remote host tasks…',
+        subtitle: 'No local tasks yet. Tasks from connected remote hosts are loading.',
+      }
+}
 
-  const allProjects = React.useMemo(
+function WorkspaceFacets({
+  data,
+  tasks,
+  visible,
+}: {
+  data: WorkspaceData
+  tasks: readonly GlobalTask[]
+  visible: readonly GlobalTask[]
+}) {
+  const { registry, remote } = data
+  const projects = React.useMemo<readonly ProjectListEntry[]>(
     () => (remote.remoteProjectsFlat.length === 0 ? registry : [...registry, ...remote.remoteProjectsFlat]),
     [registry, remote.remoteProjectsFlat],
   )
-  // Count distinct `(hostId, projectId)` pairs across local registry, live host projects, and
-  // cached/stale remote rows so identical ids on different hosts count separately and stale rows
-  // keep their project counted while a host is temporarily disconnected.
-  const projectCount = React.useMemo(() => {
-    if (remote.savedHosts.length === 0) return registry.length
-    const keys = new Set<string>(registry.map((project) => `\u0000${project.id}`))
-    for (const host of remote.savedHosts) {
-      for (const project of host.projects ?? []) keys.add(`${host.id}\u0000${project.id}`)
-    }
-    for (const run of remote.remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
-    return keys.size
-  }, [registry, remote.savedHosts, remote.remoteInput])
-  const allTasks = React.useMemo(
-    () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
-    [indexRuns, registry, remote.remoteInput],
-  )
-  const tasks = React.useMemo(() => allTasks.filter((task) => isFinishedOrArchived(task.run)), [allTasks])
-  const unreadProjects = React.useMemo(() => {
-    const names = new Map(registry.map((project) => [project.id, project.name]))
-    return (index.data?.unread ?? []).map((id) => names.get(id) ?? id)
-  }, [index.data?.unread, registry])
-  const { visible, originTotals, statusGroups, folds } = useStatusGroups({
-    tasks,
-    filters,
-    view,
-    groupBy,
-    taskFilters,
-  })
-  const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
-  const showReferences = React.useMemo(() => {
-    if (groupBy === 'none') {
-      return statusGroups.some(
-        (group) =>
-          !folds.isCollapsed(group.label) &&
-          group.rows.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-      )
-    }
-    return groups.some((group) =>
-      group.tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-    )
-  }, [groupBy, statusGroups, groups, folds])
-  const origin = filters.origin ?? 'all'
-  const tabCounts = React.useMemo(() => {
-    const runs = tasks.map((task) => task.run)
-    return {
-      active: originCounts(runs, 'active', taskFilters)[origin] ?? 0,
-      archived: originCounts(runs, 'archived', taskFilters)[origin] ?? 0,
-    }
-  }, [tasks, origin, taskFilters])
-  const setOrigin = (next: TaskOrigin) => setFilters((current) => withOrigin(current, next))
-
-  const bulk = useGlobalBulkActions({ tasks, origin, filters })
-  const rowActions = useTaskRowActions()
-
-  const referenceRequests = React.useMemo(() => buildGlobalReferenceRequests(visible), [visible])
-  const extraSearchHits = React.useMemo(
-    () => remote.extraSearchHits.filter((hit) => isFinishedOrArchived(hit.run)),
-    [remote.extraSearchHits],
-  )
-  const truncated = React.useMemo(
-    () => [...truncatedProjectNames(index.data?.truncated ?? [], registry), ...remote.remoteTruncated],
-    [index.data?.truncated, registry, remote.remoteTruncated],
-  )
-
-  const loadError = index.error ?? projects.error
-  const headerScope = useTaskHeaderScope(
-    globalTasksScope(projectCount, remote.savedHosts.length),
-    awaitingFirstAnswer(projects),
-    !loadError,
-  )
-  if (loadError) {
-    return (
-      <GlobalTasksLoadError
-        groupBy={groupBy}
-        filterDetailsOpen={filterDetailsOpen}
-        message={loadError.message}
-        onRetry={() => {
-          void index.refetch()
-          void projects.refetch()
-        }}
-      />
-    )
-  }
-
-  const density = index.data === undefined ? 'full' : pageShellDensity(visible.length)
-  const filtersToggle = (
-    <FiltersToggleButton
-      open={filterDetailsOpen}
-      narrowing={narrowing}
-      onClick={() => setFilterDetailsOpen((open) => !open)}
+  return (
+    <FilterBar
+      filters={data.filters}
+      onToggle={data.toggle}
+      onClearFacet={data.clearFacet}
+      onClearAll={() => {
+        data.setQueryDraft('')
+        data.commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
+      }}
+      groupBy={data.groupBy}
+      onGroupByChange={data.setGroupBy}
+      projects={projects}
+      hosts={remote.hostFilterOptions}
+      tasks={tasks}
+      visible={visible}
+      view={data.view}
     />
   )
+}
 
-  const bulkActionProps = {
-    view,
-    unread: bulk.unread,
-    finished: bulk.finished,
-    archivePending: bulk.archivePending,
-    markReadPending: bulk.markReadPending,
-    onMarkAllRead: bulk.onMarkAllRead,
-    onArchiveFinished: bulk.onArchiveFinished,
-  }
-  const newTaskProject = defaultNewTaskProject(projects.data)
-  const unloadedHosts = remote.hostStatusEntries.filter((entry) => entry.kind !== 'stale')
-
-  return (
-    <TablePage
-      route="global-finished"
-      density={density}
-      headerSpacing="compact"
-      rootProps={{
-        'data-presentation': groupBy === 'none' ? 'summary' : 'cards',
-        'data-filter-details': String(filterDetailsOpen),
-      }}
-      bodyClassName="gap-3"
-      header={globalTasksHeader({
-        scope: headerScope,
-        newTaskProject,
-        status: (
-          <TaskViewTabs
-            view={view}
-            onSelect={setView}
-            activeCount={tabCounts.active}
-            archivedCount={tabCounts.archived}
-            trailing={
-              <GlobalTasksCount
-                visible={visible.length}
-                total={tasks.length}
-                filtered={hasActiveFilters(filters)}
-                truncated={truncated.length > 0}
-              />
-            }
-          />
-        ),
-        secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
-      })}
-      sparseFooter={globalTasksSparseFooter(
-        index.data !== undefined,
-        visible.length,
-        hasActiveFilters(filters),
-        newTaskProject,
-      )}
-    >
-      <TaskListFocusBoundary
-        layout={`${groupBy}:${desktop}`}
-        revision={groups}
-        visibilityRevision={JSON.stringify([
-          BUCKET_ORDER.map(folds.isCollapsed),
-          view,
-          taskTableColumns.expandedColumns,
-        ])}
-        className="flex min-w-0 flex-1 flex-col gap-3"
+/** A project's section links to that project's own Finished page; the others name their value. */
+function SectionHeading({ group, by }: { group: TaskGroup; by: GroupBy }) {
+  if (by !== 'project') return group.label
+  const projectId = group.projectId ?? group.key
+  if (group.hostId === undefined) {
+    return (
+      <Link
+        to={scopeTo(projectId, '/finished')}
+        data-slot="group-project-link"
+        className="hover:text-foreground hover:underline"
       >
-        <TaskControlStrip
-          query={queryDraft}
-          onQueryChange={setQueryDraft}
-          searchPlaceholder="Search every project…"
-          searchLabel="Search tasks across projects"
-          origin={origin}
-          originCounts={originTotals}
-          taskFilters={taskFilters}
-          originsKnown={originsKnown}
-          onOriginChange={setOrigin}
-          columns={unifiedColumns}
-          showReferences={showReferences}
-          expandedColumns={taskTableColumns.expandedColumns}
-          columnsPending={taskTableColumns.isPending}
-          onToggleColumn={taskTableColumns.toggleColumn}
-          groupLabels={statusGroups.map((group) => group.label)}
-          allGroupsCollapsed={areAllGroupsCollapsed(statusGroups.map((group) => group.label), folds.isCollapsed)}
-          onSetAllFolds={folds.setAll}
-          extraControls={filtersToggle}
-          mobileOriginOpen={filterDetailsOpen || origin !== 'all'}
-          mobileActions={<TaskBulkActions surface="mobile" {...bulkActionProps} />}
-        />
-
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <FilterBar
-            filters={filters}
-            onToggle={toggle}
-            onClearFacet={clearFacet}
-            onClearAll={() => {
-              setQueryDraft('')
-              commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
-            }}
-            groupBy={groupBy}
-            onGroupByChange={setGroupBy}
-            projects={allProjects}
-            hosts={remote.hostFilterOptions}
-            tasks={tasks}
-            visible={visible}
-            view={view}
-          />
-
-          <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
-
-          <WorkspaceUnreadNotice
-            unread={unreadProjects}
-            onRetry={() => {
-              void index.refetch()
-              void projects.refetch()
-            }}
-          />
-
-          <HostIndexStatusStrip
-            entries={remote.hostStatusEntries}
-            excludedBulkHosts={bulk.excludedBulkHosts}
-            searchUnanswered={remote.searchUnanswered}
-            searchTruncated={remote.searchTruncated}
-            searchError={remote.searchError}
-            searchWarning={remote.searchWarning}
-            error={remote.statusError}
-            onRetry={remote.retryStatus}
-          />
-
-          <TruncatedNotice projects={truncated} perProjectLimit={index.data?.perProjectLimit} />
-
-          {index.data === undefined ? (
-            <div role="status" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
-              Loading tasks…
-            </div>
-          ) : (
-            <>
-              {visible.length === 0 && extraSearchHits.length > 0 ? null : (
-                <GlobalTaskResults
-                  view={view}
-                  filtered={hasActiveFilters(filters)}
-                  visibleCount={visible.length}
-                  unloadedHosts={unloadedHosts}
-                  unreadProjects={unreadProjects}
-                  referenceRequests={referenceRequests}
-                  lists={{
-                    desktop,
-                    groupBy,
-                    view,
-                    statusGroups,
-                    groups,
-                    folds,
-                    showReferences,
-                    expandedColumns: taskTableColumns.expandedColumns,
-                    now,
-                    runners: runners.data,
-                    showTokens: metrics.tokens,
-                    showCost: metrics.cost,
-                    onTogglePin: view === 'archived' ? undefined : rowActions.togglePin,
-                    onQuickArchive: rowActions.archive,
-                    onArchive: rowActions.setArchived,
-                    onSwipeArchive: rowActions.archive,
-                    onSetRead: rowActions.setRead,
-                    busy: rowActions.busy,
-                  }}
-                />
-              )}
-              <HostSearchMoreMatches hits={extraSearchHits} now={now} />
-            </>
-          )}
-          <OtherProjects registry={registry} />
-        </div>
-      </TaskListFocusBoundary>
-    </TablePage>
-  )
-}
-
-function GlobalTaskResults({
-  view,
-  filtered,
-  visibleCount,
-  unloadedHosts,
-  unreadProjects = [],
-  referenceRequests,
-  lists,
-}: {
-  view: ListView
-  filtered: boolean
-  visibleCount: number
-  unloadedHosts: readonly HostIndexStatusEntry[]
-  unreadProjects?: readonly string[]
-  referenceRequests: React.ComponentProps<typeof ReferenceStatusProvider>['requests']
-  lists: React.ComponentProps<typeof GroupedTaskLists>
-}) {
-  if (visibleCount === 0) {
-    if (unreadProjects.length > 0 && !filtered) return null
-    return <GlobalTasksEmptyState view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
-  }
-  return (
-    <ReferenceStatusProvider requests={referenceRequests}>
-      <GroupedTaskLists {...lists} />
-    </ReferenceStatusProvider>
-  )
-}
-
-function GroupedTaskLists({
-  desktop,
-  groupBy,
-  view,
-  statusGroups,
-  groups,
-  folds,
-  expandedColumns,
-  now,
-  runners,
-  showTokens,
-  showCost,
-  onTogglePin,
-  onQuickArchive,
-  onArchive,
-  onSwipeArchive,
-  onSetRead,
-  busy,
-  showReferences,
-}: {
-  showReferences: boolean
-  desktop: boolean
-  groupBy: GroupBy
-  view: ListView
-  statusGroups: TaskStatusGroup<GlobalTask>[]
-  groups: readonly TaskGroup[]
-  folds: ReturnType<typeof useTaskListFolds>
-  expandedColumns: NormalizedExpandedColumns
-  now: number
-  runners: RunnersResponse | undefined
-  showTokens: boolean
-  showCost: boolean
-  onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
-  onQuickArchive: (item: TaskRowModel) => void
-  onArchive: (item: TaskRowModel, archived: boolean) => void
-  onSwipeArchive: (item: TaskRowModel) => Promise<unknown>
-  onSetRead: (item: TaskRowModel, read: boolean) => void
-  busy: boolean
-}) {
-  const density = desktop ? ('table' as const) : ('card' as const)
-
-  const toModels = (tasks: readonly GlobalTask[]) =>
-    tasks.map((task) =>
-      globalTaskToTaskModel({
-        task,
-        runners,
-        now,
-        showTokens,
-        showCost,
-      }),
+        {group.label}
+      </Link>
     )
-
-  const sharedTableProps = {
-    density,
-    now,
-    showReferences,
-    expandedColumns,
-    showTokens,
-    showCost,
-    scopedLinks: false as const,
-    liveUsageSource: 'snapshot' as const,
-    onTogglePin,
-    onQuickArchive,
-    onArchive,
-    onSwipeArchive,
-    onSetRead,
-    busy,
-    tableSlot: 'global-tasks-table',
-    rowSlot: 'global-task-row',
-    cardSlot: 'global-task-row',
   }
-
   return (
     <>
-      {groupBy === 'none'
-        ? statusGroups.map((group) => {
-            const collapsed = folds.isCollapsed(group.label)
-            return (
-              <StatusGroupSection
-                key={group.label}
-                id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
-                label={group.label}
-                count={group.rows.length}
-                members={group.label === 'Finished' ? group.rows.map((task) => task.run) : []}
-                folded={folds.isFolded(group.label)}
-                collapsed={collapsed}
-                onToggle={() => folds.toggle(group.label)}
-              >
-                {collapsed ? null : (
-                  <TaskTable
-                    {...sharedTableProps}
-                    items={toModels(group.rows)}
-                    showProject
-                  />
-                )}
-              </StatusGroupSection>
-            )
-          })
-        : groups.map((group, index) => {
-            const orderedTasks =
-              view === 'archived'
-                ? group.tasks
-                : [...group.tasks].sort((a, b) => Number(Boolean(b.run.pinned)) - Number(Boolean(a.run.pinned)))
-            return (
-              <section key={group.key} data-slot="task-group" data-group-key={group.key}>
-                <h2 className="mb-1.5 flex items-center gap-2 text-[12px] font-semibold tracking-[0.04em] text-soft-foreground uppercase">
-                  {groupBy === 'project' ? (
-                    group.hostId !== undefined ? (
-                      <>
-                        <a
-                          href={`${hostProjectHref(group.hostId, group.projectId ?? group.key)}finished`}
-                          data-slot="group-project-link"
-                          className="hover:text-foreground hover:underline"
-                        >
-                          {group.label}
-                        </a>
-                        <HostBadge label={group.hostLabel ?? group.hostId} hostId={group.hostId} className="normal-case tracking-normal" />
-                      </>
-                    ) : (
-                      <Link
-                        to={scopeTo(group.projectId ?? group.key, '/finished')}
-                        data-slot="group-project-link"
-                        className="hover:text-foreground hover:underline"
-                      >
-                        {group.label}
-                      </Link>
-                    )
-                  ) : (
-                    group.label
-                  )}
-                  <Count value={orderedTasks.length} className="font-mono text-xs font-medium" />
-                </h2>
-                <TaskTable
-                  {...sharedTableProps}
-                  items={toModels(orderedTasks)}
-                  showHeader={index === 0}
-                  showProject={groupBy !== 'project'}
-                />
-              </section>
-            )
-          })}
+      <a
+        href={`${hostProjectHref(group.hostId, projectId)}finished`}
+        data-slot="group-project-link"
+        className="hover:text-foreground hover:underline"
+      >
+        {group.label}
+      </a>
+      <HostBadge label={group.hostLabel ?? group.hostId} hostId={group.hostId} className="normal-case tracking-normal" />
     </>
   )
-}
-
-function useStatusGroups({
-  tasks,
-  filters,
-  view,
-  groupBy,
-  taskFilters,
-}: {
-  tasks: readonly GlobalTask[]
-  filters: GlobalTaskFilters
-  view: ListView
-  groupBy: GroupBy
-  taskFilters: readonly CockpitTaskFilterItem[]
-}) {
-  const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view), [tasks, filters, view])
-  const originTotals = React.useMemo(
-    () =>
-      originCounts(
-        (filters.origin === undefined || filters.origin === 'all'
-          ? visible
-          : tasksExcludingFacet(tasks, filters, view, 'origin')
-        ).map((task) => task.run),
-        view,
-        taskFilters,
-      ),
-    [tasks, visible, filters, view, taskFilters],
-  )
-  const statusGroups = React.useMemo(
-    () => (groupBy === 'none' ? groupTaskRows(visible, view) : []),
-    [groupBy, visible, view],
-  )
-  const revealed = React.useMemo(
-    () => new Set<BucketLabel>(filters.query.trim() !== '' ? statusGroups.map((group) => group.label) : []),
-    [filters.query, statusGroups],
-  )
-  const folds = useTaskListFolds('global', view, revealed)
-  return { visible, originTotals, statusGroups, folds }
 }
