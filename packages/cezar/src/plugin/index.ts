@@ -27,6 +27,7 @@ export type {
   ForgeLoginIdentity,
   ForgeOpenInput,
   ForgeProjectLogin,
+  ForgeUsedToken,
   ForgeMergeInput,
   ForgeMergeMethod,
   ForgeMergeResult,

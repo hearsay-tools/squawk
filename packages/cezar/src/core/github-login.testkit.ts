@@ -17,7 +17,8 @@ export const HOST_USER: Account = { login: 'host-user', id: 7 };
  * login folder: `direct` when GitHub is in NO_PROXY, `proxied` otherwise. It is a proxy that can
  * put its own token in place of the folder's. Any other call goes to the request log with the login
  * folder it used, and gets the reply that the test set. A file in `tokens` with the name of a token
- * answers `viewer` for that token. The test file seals the GitHub forge itself.
+ * answers `viewer` for that token; without one, GitHub refuses each call with a token of an App. As
+ * the real `gh`, this one takes `GH_TOKEN` before the token of the folder. The test file seals the GitHub forge itself.
  */
 export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-github-login-')));
@@ -39,10 +40,12 @@ export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') 
 case "$1 $2" in
   "auth git-credential") cat >/dev/null; [ "$3" = get ] && printf 'username=x\\npassword=%s\\n' "$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml")"; exit 0 ;;
 esac
+token=\${GH_TOKEN:-$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml" 2>/dev/null)}
 case "$*" in
   *"viewer { login databaseId }"*) ;;
   *)
     printf '%s\t%s\n' "\${GH_CONFIG_DIR:-host}" "$(printf '%s' "$*" | tr '\n\t' '  ')" >> '${requests}'
+    case "$token" in ghs_123456_*) [ -f '${tokens}'/"$token" ] || { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; } ;; esac
     for match in '${replies}'/*.match; do
       [ -f "$match" ] || continue
       reply="\${match%.match}"
@@ -58,7 +61,6 @@ case ",$NO_PROXY," in *,github.com,*) route=direct ;; *) route=proxied ;; esac
 [ ! -f '${offline}-'"$route" ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 echo "$route token=[$GH_TOKEN$GITHUB_TOKEN]" >> '${calls}'
 [ ! -f "$GH_CONFIG_DIR/$route.limited" ] || { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
-token=$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml" 2>/dev/null)
 if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; elif [ -n "$token" ] && [ -f '${tokens}'/"$token" ]; then cat '${tokens}'/"$token"; else echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
 `, { mode: 0o755 });
   vi.stubEnv('HOME', userHome);
@@ -139,7 +141,9 @@ while read -r command service; do
       password=$(printf 'protocol=https\\nhost=github.com\\n\\n' | GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= SSH_ASKPASS= git credential fill 2>/dev/null | sed -n 's/^password=//p')
       login=host
       [ -n "$password" ] && [ "$password" = "$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml")" ] && login=bot
+      case "$password" in ghs_123456_*) [ -f '${tokens}'/"$password" ] || login=refused ;; esac
       echo "$1 $service $login" >> '${sent}'
+      [ "$login" != refused ] || { echo "remote: Invalid username or token." >&2; exit 1; }
       unset GIT_DIR GIT_WORK_TREE GIT_PREFIX
       printf '\\n'
       exec "$service" "${root}/$1.git" ;;
@@ -149,7 +153,7 @@ done
 `, { mode: 0o755 });
       return bare;
     },
-    /** What the served remotes got: `<remote> <git service> <the login of the credential>`. */
+    /** What the served remotes got: `<remote> <git service> <the login of the credential>`, or `refused` for a token that GitHub does not accept. */
     sent: (): string[] => existsSync(sent) ? readFileSync(sent, 'utf8').trim().split('\n') : [],
     calls: (): string[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
     /** The environment that an agent process gets for a session overlay. */

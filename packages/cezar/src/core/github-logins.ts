@@ -130,11 +130,8 @@ function selectedLogin(home: Home, projectRoot: string, setting: GithubLoginSett
   return githubLoginChoice(login, level, permissions);
 }
 
-/** The Agents login of a project. A GitHub App is for the cockpit only: a session does not get new tokens. */
-export function githubAgentsLogin(home: Home, projectRoot: string): GithubFolderLogin | undefined {
-  const choice = selectedLogin(home, projectRoot, 'agents');
-  if (choice?.kind === 'github-app') throw new GithubLoginStoreError(`The GitHub App '${choice.login.id}' is for the cockpit only`);
-  return choice?.login;
+export function githubAgentsLogin(home: Home, projectRoot: string): GithubLoginChoice | undefined {
+  return selectedLogin(home, projectRoot, 'agents');
 }
 
 export function githubCockpitLogin(home: Home, projectRoot: string): GithubLoginChoice | undefined {
@@ -151,8 +148,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Read the active GitHub token without ever returning it. */
+/** The active GitHub token of a login folder as a hash. */
 export function githubLoginToken(configDir: string, host = 'github.com'): { user: string; id: number | undefined; fingerprint: string } {
+  const { value: _value, ...rest } = readGithubLoginToken(configDir, host);
+  return rest;
+}
+
+/** `value` is the token itself. Only the environment of one check may hold it. */
+export function readGithubLoginToken(configDir: string, host = 'github.com'): { user: string; id: number | undefined; fingerprint: string; value: string } {
   const hosts = resolve(expandTilde(configDir), 'hosts.yml');
   if (!existsSync(hosts)) throw new GithubLoginStoreError(`GitHub login folder has no hosts.yml: ${configDir}`);
   let parsed: unknown;
@@ -169,5 +172,5 @@ export function githubLoginToken(configDir: string, host = 'github.com'): { user
   const token = typeof tokenValue === 'string' ? tokenValue.trim() : '';
   if (!user || !token) throw new GithubLoginStoreError(`GitHub login has no token for ${host}: ${configDir}`);
   const id = typeof entry.user_id === 'number' && Number.isInteger(entry.user_id) ? entry.user_id : undefined;
-  return { user, id, fingerprint: createHash('sha256').update(token).digest('hex').slice(0, 16) };
+  return { user, id, fingerprint: createHash('sha256').update(token).digest('hex').slice(0, 16), value: token };
 }

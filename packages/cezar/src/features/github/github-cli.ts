@@ -5,7 +5,7 @@ import { parse as parseYaml } from 'yaml';
 import type { ForgeProjectLogin, ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
-import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
+import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, repeatRefused, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
 import { projectOrigin, projectRemote, setProjectRemote, type GitRemoteAnswer } from './project-remote.ts';
 
 const DEFAULT_GITHUB_HOST = 'github.com';
@@ -278,9 +278,14 @@ export function gh(repoRoot: string, args: string[], timeout: number, signal: Ab
   return runGh(login, args, { cwd: repoRoot, env: overlaidEnv(process.env, context.env), timeout, signal });
 }
 
-/** The program and the environment of a `gh` call that its caller starts. Rejects when the login cannot be used. */
-export function projectGhCommand({ login }: GithubProject, base: NodeJS.ProcessEnv): ReturnType<typeof ghCommand> {
-  return ghCommand(githubCallLogin(login), base);
+/** Run one `gh` call outside the request gate. A token that GitHub refuses is replaced once. */
+export function runUngated<T>(context: GithubContext, request: (context: GithubContext) => Promise<T>): Promise<T> {
+  return repeatRefused(context.login, login => request({ ...context, login }));
+}
+
+/** `runUngated` for a caller that starts `gh` itself, with this program and environment. */
+export function runGhCommand<T>({ login }: GithubProject, base: NodeJS.ProcessEnv, start: (command: Awaited<ReturnType<typeof ghCommand>>) => Promise<T>): Promise<T> {
+  return repeatRefused(githubCallLogin(login), async checked => start(await ghCommand(checked, base)));
 }
 
 /** Run one interactive GitHub operation through the gate of the login with interactive priority and fail-fast pause. */

@@ -1,8 +1,8 @@
 import { productEnv } from '../core/product-env.ts';
-import { runGit } from '../git-command.ts';
+import { gitExited, runGit, type RunGitError } from '../git-command.ts';
 import type { RepoPullBranchesResponse, RepoPullConfirmation, RepoPullError, RepoPullInput, RepoPullResponse } from '@open-mercato/cezar-contract';
 import { isSafeGitRef } from '../git-refs.ts';
-import type { GitLogin } from './cockpit-git-login.ts';
+import { gitOnRemote, type GitLogin } from './cockpit-git-login.ts';
 import { formatGitFailure } from './git-failure.ts';
 
 const mutating = new Set<string>();
@@ -97,7 +97,11 @@ export async function pullRepoCheckout(
     }
     // The CLI flag overrides pull.autoStash as well as merge/rebase.autoStash on every
     // supported Git version. Preserve the repo's merge/ff/rebase policy, never stash edits.
-    const output = await git(root, ['pull', '--no-autostash'], as.env);
+    const pulled = await gitOnRemote(as, loginOfPull, env => git(root, ['pull', '--no-autostash'], env)
+      .then(output => ({ output, exited: false }), (error: RunGitError) => ({ error, exited: gitExited(error) })));
+    if (!pulled.ok) return { ok: false, value: { error: pulled.error } };
+    if ('error' in pulled.result) throw pulled.result.error;
+    const { output } = pulled.result;
     return { ok: true, value: { branch, pulled: true, summary: output.split(/[\r\n]+/)[0]?.slice(0, 500) || 'Pull completed.' } };
   } catch (error) {
     return { ok: false, value: { error: reason(error) } };

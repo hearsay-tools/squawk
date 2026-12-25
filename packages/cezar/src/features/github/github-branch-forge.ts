@@ -9,7 +9,7 @@ import { productEnv } from '../../core/product-env.ts';
 import type { ForgeCommitPullRequests, ForgeOpenPullRequests, ForgeProjectLogin } from '../../core/forge-registry.ts';
 import { branchReadQueue, clientPrStates, type BranchForge, type ForgePr } from '../../server/repo-branch-forge.ts';
 import { fetchGithubRefStatus } from './github-ref-status.ts';
-import { gh, githubContext, type GithubContext } from './github-cli.ts';
+import { gh, githubContext, runUngated, type GithubContext } from './github-cli.ts';
 import { resolveContextRepoHandle } from './github-repo-handle.ts';
 import { ghGraphqlArgs, type GraphqlRunner } from './github-shared.ts';
 
@@ -184,7 +184,7 @@ export interface GithubBranchForgeDeps {
 }
 
 function defaultGraphql(repoRoot: string, context: GithubContext): GraphqlRunner {
-  return (query, variables) => gh(repoRoot, ghGraphqlArgs(query, variables), 30_000, undefined, context);
+  return (query, variables) => runUngated(context, checked => gh(repoRoot, ghGraphqlArgs(query, variables), 30_000, undefined, checked));
 }
 
 const openListings = new Map<string, { at: number; answer: Promise<ForgeOpenPullRequests> }>();

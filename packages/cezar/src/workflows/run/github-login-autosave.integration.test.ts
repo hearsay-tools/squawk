@@ -62,6 +62,13 @@ describe('the author of an autosave', () => {
     expect(notes).not.toHaveBeenCalledWith(expect.stringMatching(/warning/));
   });
 
+  it('is the selected GitHub App when no launch succeeded, with no request to GitHub', async () => {
+    const account = { login: 'acme[bot]', id: 987 };
+    writeFileSync(f.home.githubLogins, JSON.stringify({ version: 1, logins: [{ id: 'app-5', kind: 'github-app', appId: 5, account }], projects: { [f.repo]: { agents: { login: 'app-5', level: 'contribute' } } } }));
+    await expect(savedBy('no launch')).resolves.toBe('acme[bot]|987+acme[bot]@users.noreply.github.com|acme[bot]');
+    expect(f.calls()).toEqual([]);
+  });
+
   it.each([
     ['is corrupt', '{'],
     ['names a login that is gone', JSON.stringify({ version: 1, logins: [], projects: {} })],

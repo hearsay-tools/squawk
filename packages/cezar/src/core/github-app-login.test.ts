@@ -25,12 +25,12 @@ beforeEach(async () => {
 });
 afterEach(async () => { await app.close(); vi.useRealTimers(); f.dispose(); });
 
-const choose = (level: GithubAppLevel, permissions?: GithubAppPermissions, setting: 'cockpit' | 'agents' = 'cockpit') => mergeWriteGithubLogins(f.home, store => ({
-  ...store, projects: { [f.repo]: { cockpit: {}, agents: {}, [setting]: { login: LOGIN_ID, level, ...(permissions ? { permissions } : {}) } } },
+const choose = (level: GithubAppLevel, permissions?: GithubAppPermissions) => mergeWriteGithubLogins(f.home, store => ({
+  ...store, projects: { [f.repo]: { agents: {}, cockpit: { login: LOGIN_ID, level, ...(permissions ? { permissions } : {}) } } },
 }));
 const login = () => githubCockpitProjectLogin(f.repo, f.home, githubAppSupport(f.repo)!);
 const folder = async (): Promise<string> => (await login().environment())!.env.GH_CONFIG_DIR!;
-const gitEnv = (remote?: string) => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, f.repo, remote === undefined ? undefined : async () => remote);
+const gitEnv = (remote?: string) => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, f.repo, remote === undefined ? undefined : async () => remote).then(git => git?.env);
 const files = (dir: string): string[] => existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort() : [];
 
 describe('the token of a GitHub App', () => {
@@ -246,10 +246,9 @@ describe('a GitHub App login', () => {
     expect(app.requests).toEqual([]);
   });
 
-  it('is not for agents, and never works without a level', async () => {
-    await choose('read', undefined, 'agents');
-    await expect(resolveGithubAgentsLogin(f.repo, f.dataDir, f.home)).rejects.toThrow(/for the cockpit only/);
-    await mergeWriteGithubLogins(f.home, store => ({ ...store, projects: { [f.repo]: { agents: {}, cockpit: { login: LOGIN_ID } } } }));
+  it('never works without a level', async () => {
+    await mergeWriteGithubLogins(f.home, store => ({ ...store, projects: { [f.repo]: { agents: { login: LOGIN_ID }, cockpit: { login: LOGIN_ID } } } }));
+    await expect(resolveGithubAgentsLogin(f.repo, f.dataDir, f.home)).rejects.toThrow(/needs a level/);
     await expect(gitEnv()).rejects.toThrow(/needs a level/);
     expect(app.requests).toEqual([]);
   });
