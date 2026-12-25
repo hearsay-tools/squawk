@@ -9,23 +9,38 @@ import type { Listed } from './source-reader.ts';
 type ListedPackage = Listed<NpmItem, NpmDetail>;
 type ListedRepository = Listed<GithubItem, GithubDetail>;
 
+/** What both sources list for one query. */
+export interface Listings {
+  readonly packages: readonly ListedPackage[];
+  readonly repositories: readonly ListedRepository[];
+}
+
 /**
  * One list of both sources (spec 2026-12-25-plugin-marketplace § Discovery). A package and a
  * repository become one entry only when each names the other; an unproved claim changes neither.
+ * `saved` holds the lists without a query: a match finds its other side there too.
  */
-export function mergeListings(
-  packages: readonly ListedPackage[], repositories: readonly ListedRepository[], squawkVersion: string,
-): PluginMarketplaceEntry[] {
-  const byFullName = new Map(repositories.map(repository => [repository.item.fullName.toLowerCase(), repository]));
+export function mergeListings(matched: Listings, saved: Listings, squawkVersion: string): PluginMarketplaceEntry[] {
+  const packages = union(matched.packages, saved.packages, ({ item }) => item.name);
+  const repositories = union(matched.repositories, saved.repositories, ({ item }) => item.fullName.toLowerCase());
+  const matches = new Set<ListedPackage | ListedRepository>([...matched.packages, ...matched.repositories]);
   const paired = new Set<ListedRepository>();
-  const npmEntries = packages.map(listed => {
-    const repository = byFullName.get(listed.detail?.repository?.toLowerCase() ?? '');
+  const npmEntries = [...packages.values()].flatMap(listed => {
+    const repository = repositories.get(listed.detail?.repository?.toLowerCase() ?? '');
     const proved = repository?.detail?.packageName === listed.item.name ? repository : undefined;
+    if (!matches.has(listed) && !(proved && matches.has(proved))) return [];
     if (proved) paired.add(proved);
-    return npmEntry(listed, proved, squawkVersion);
+    return [npmEntry(listed, proved, squawkVersion)];
   });
-  const githubEntries = repositories.filter(repository => !paired.has(repository)).map(repository => githubEntry(repository, squawkVersion));
+  const githubEntries = matched.repositories.filter(repository => !paired.has(repository)).map(repository => githubEntry(repository, squawkVersion));
   return [...npmEntries, ...githubEntries];
+}
+
+/** The matches by key, then the saved results that are no match. */
+function union<T>(matched: readonly T[], saved: readonly T[], key: (listed: T) => string): Map<string, T> {
+  const all = new Map(matched.map(listed => [key(listed), listed]));
+  for (const listed of saved) if (!all.has(key(listed))) all.set(key(listed), listed);
+  return all;
 }
 
 function npmEntry({ item, detail }: ListedPackage, repository: ListedRepository | undefined, squawkVersion: string): PluginMarketplaceEntry {

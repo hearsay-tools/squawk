@@ -70,7 +70,11 @@ export class PluginDiscovery {
     const npm = this.npm.snapshot(query);
     const github = this.github.snapshot(query);
     return {
-      entries: mergeListings(npm.listed, github.listed, this.version),
+      entries: mergeListings(
+        { packages: npm.listed, repositories: github.listed },
+        { packages: this.npm.snapshot('').listed, repositories: this.github.snapshot('').listed },
+        this.version,
+      ),
       sources: { npm: npm.status, github: github.status },
     };
   }

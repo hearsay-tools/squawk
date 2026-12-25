@@ -104,6 +104,40 @@ describe('merge and pairing', () => {
   });
 });
 
+describe('pairing under a query that matches one source only', () => {
+  const found = async (from: PluginDiscovery, query: string) => (await browse(from, query)).entries.map(({ id, github, installSource }) => [id, github?.fullName, installSource]);
+  beforeEach(() => {
+    registries.packages = [{ name: 'clock', manifest: { repository: 'ann/timepiece' } }, { name: 'fake', manifest: { repository: 'ann/other' } }];
+    registries.repositories = [
+      { full_name: 'ann/timepiece', files: { 'package.json': pluginManifest('clock'), ...BUILT } }, { full_name: 'ann/other', files: { 'package.json': pluginManifest('other'), ...BUILT } },
+    ];
+  });
+
+  it('shows the saved pair as its npm entry, whichever side matches, with no request for the other side', async () => {
+    const marketplace = discovery();
+    await browse(marketplace);
+    now += 20 * MINUTE;
+    for (const query of ['clock', 'timepiece']) {
+      registries.take();
+      expect(await found(marketplace, query)).toEqual([['npm:clock', 'ann/timepiece', 'clock']]);
+      expect(registries.take().sort()).toEqual([`GET api/search/repositories?q=topic:squawk-plugin ${query}&per_page=100`, `GET npm/-/v1/search?text=keywords:squawk-plugin ${query}&size=100`]);
+    }
+  });
+
+  it('keeps a saved claim that the other side does not prove apart', async () => {
+    const marketplace = discovery();
+    await browse(marketplace);
+    expect(await found(marketplace, 'fake')).toEqual([['npm:fake', undefined, 'fake']]);
+    expect(await found(marketplace, 'other')).toEqual([['github:ann/other', 'ann/other', 'https://github.com/ann/other']]);
+  });
+
+  it('shows only the side that matches when no list without a query is saved', async () => {
+    const marketplace = discovery();
+    expect(await found(marketplace, 'clock')).toEqual([['npm:clock', undefined, 'clock']]);
+    expect(await found(marketplace, 'timepiece')).toEqual([['github:ann/timepiece', 'ann/timepiece', 'https://github.com/ann/timepiece']]);
+  });
+});
+
 describe('tiers', () => {
   it.each([
     ['@hearsay-tools/notes', 'official'], ['@hearsay-tools-x/notes', 'third-party'], ['@mallory/hearsay-tools', 'third-party'], ['hearsay-tools', 'third-party'],

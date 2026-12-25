@@ -176,6 +176,7 @@ not compatible. The page says why.
 
 **Pairing** needs both directions: the npm manifest's `repository` names the GitHub repository, and the `package.json` in that
 repository has the name of the npm package. An unproved claim gives no link and no stars.
+For a query, each match also finds its pair in the saved list without a query, with no new request, and a proved pair always shows as its npm entry.
 
 **Text from authors** is plain text: control and bidirectional characters removed, at most 300 characters for a
 description. Squawk builds every link itself from the npm name or the GitHub full name. It never shows an
