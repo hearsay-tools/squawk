@@ -7,7 +7,7 @@ import { matchesOrigin, parseOrigin, type TaskOrigin } from './task-origin'
 /** The status sections the sidebar lists for `origin`: every unarchived task. A finished task
  *  stays until it is archived; opening it does not remove it. Needs you ignores the filter. */
 export function sidebarBuckets(runs: readonly RunSummary[], origin: TaskOrigin): QuickListBucket[] {
-  const buckets = groupRuns(runs.filter((run) => !run.archived), 'active', undefined, SIDEBAR_BUCKET_ORDER)
+  const buckets = groupRuns(runs.filter((run) => !run.archived), 'active', SIDEBAR_BUCKET_ORDER)
   if (origin === 'all') return buckets
   return buckets
     .map((bucket) => {

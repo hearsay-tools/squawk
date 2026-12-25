@@ -1,4 +1,4 @@
-import { rowTasks, type TaskStatusGroup } from './task-origin'
+import type { TaskStatusGroup } from './task-origin'
 import { runWorkflowLabel } from '@open-mercato/cezar-api-client/contract/run-labels'
 import type { ArchiveFinishedScope, ProcessUsage, RunRecord, RunSummary, RunStatus } from '@open-mercato/cezar-api-client'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -477,13 +477,13 @@ export function usageCells(
   }
 }
 
-/** Use the same reference availability for the Project Tasks table and its column picker. */
+/** Use the same reference availability for a project's Finished table and its column picker. */
 export function projectTaskReferencesVisible(
   groups: TaskStatusGroup<RunSummary>[],
   isCollapsed: (label: BucketLabel) => boolean,
   detailedTable = false,
 ): boolean {
   return detailedTable || groups.filter((group) => !isCollapsed(group.label)).some((group) =>
-    group.rows.flatMap(rowTasks).some((run) => taskReference(run) !== undefined),
+    group.rows.some((run) => taskReference(run) !== undefined),
   )
 }

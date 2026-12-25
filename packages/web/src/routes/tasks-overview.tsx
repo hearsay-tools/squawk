@@ -69,16 +69,14 @@ import {
   type TaskColumnDefinition,
   type TaskColumnId,
 } from '@/lib/task-columns'
-import { ARCHIVED_WINDOW, BUCKET_ORDER, bucketOf, listCounts, runTitle, withArchivedPages, type BucketLabel, type ListView } from '@/lib/task-groups'
+import { ARCHIVED_WINDOW, BUCKET_ORDER, isFinishedOrArchived, listCounts, runTitle, withArchivedPages, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { projectRunToTaskModel } from '@/lib/task-model'
 import {
   archivedTabCount,
-  groupMembers,
   groupProjectRuns,
   matchesOrigin,
   originCounts,
   originFilterParam,
-  rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
@@ -118,20 +116,10 @@ export type ArchivedPages = {
 
 const EMPTY_TASK_FILTERS: readonly CockpitTaskFilterItem[] = []
 
-const MODE_COPY = {
-  tasks: { route: 'tasks', title: 'Project tasks', activeLabel: 'Active' },
-  finished: { route: 'finished', title: 'Finished', activeLabel: 'Finished' },
-} as const
-
-function runsForMode(runs: RunSummary[] | undefined, mode: 'tasks' | 'finished'): RunSummary[] {
-  if (!runs) return []
-  return mode === 'finished' ? runs.filter((run) => run.archived || bucketOf(run, 'active') === 'Finished') : runs
-}
-
 /**
- * The Project Tasks overview at `/p/:projectId/` (hearsay-tools/squawk#4377).
+ * A project's Finished page at `/p/:projectId/finished` (hearsay-tools/squawk#4377).
  *
- * Uses two-tier chrome inside `<TablePage>` (Tier 1: title, scope, Active/Archived tabs, bulk
+ * Uses two-tier chrome inside `<TablePage>` (Tier 1: title, scope, Finished/Archived tabs, bulk
  * actions, New task CTA; Tier 2: search, origin filter, Columns popover, fold controls) and
  * renders both desktop summary rows and mobile cards through the shared `<TaskTable />` component.
  * The optional `Resource columns` detailed table remains available from the Columns popover.
@@ -167,7 +155,6 @@ export function TasksOverview({
   urlQuery = '',
   onQueryChange,
   foldScope = 'project',
-  mode = 'tasks',
 }: {
   runs: RunSummary[] | undefined
   view: ListView
@@ -202,7 +189,6 @@ export function TasksOverview({
   urlQuery?: string
   onQueryChange?: TasksQueryWriter
   foldScope?: string
-  mode?: 'tasks' | 'finished'
 }) {
   const [query, setQuery] = useUrlQuery(urlQuery, onQueryChange)
   React.useEffect(() => {
@@ -211,8 +197,7 @@ export function TasksOverview({
   const [origin, setOrigin] = useOriginOrOwn(originProp, onOriginChange, taskFilters, originsKnown)
   const [detailedTable, setDetailedTable] = React.useState(false)
   const desktop = useIsDesktop()
-  const copy = MODE_COPY[mode]
-  const all = React.useMemo(() => runsForMode(runs, mode), [runs, mode])
+  const all = React.useMemo(() => (runs ?? []).filter(isFinishedOrArchived), [runs])
   const derived = React.useMemo(
     () => deriveProjectTaskGroups({ all, view, query, origin, archivedPages, archivedTotal, taskFilters }),
     [all, view, query, origin, archivedPages, archivedTotal, taskFilters],
@@ -237,19 +222,17 @@ export function TasksOverview({
   return (
     <TaskTitleEditorProvider runs={archivedPages ? [...all, ...archivedPages.runs] : all} onRename={onRename}>
       <TablePage
-        route={copy.route}
+        route="finished"
         density={tasksOverviewDensity(runs, derived.visibleCount)}
         headerSpacing="compact"
         rootProps={tasksOverviewRootProps(detailedTable)}
         bodyClassName="gap-3"
         header={tasksOverviewHeader({
-          title: copy.title,
           scope: useTaskHeaderScope(projectName, projectScopePending),
           status: (
             <TaskViewTabs
               view={view}
               onSelect={onViewChange}
-              activeLabel={copy.activeLabel}
               activeCount={derived.activeCount}
               archivedCount={derived.archivedCount}
               trailing={
@@ -261,7 +244,7 @@ export function TasksOverview({
           ),
           secondaryActions: <TaskBulkActions surface="desktop" {...bulkActionProps} />,
         })}
-        sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle, mode)}
+        sparseFooter={tasksOverviewSparseFooter(runs !== undefined, derived.visibleCount, view, needle)}
       >
         <TaskListFocusBoundary
           layout={`${desktop}:${detailedTable}`}
@@ -296,7 +279,6 @@ export function TasksOverview({
               <TasksLoading error={error} onRetry={onRetry} />
             ) : (
               <ProjectTaskResults
-                mode={mode}
                 view={view}
                 query={query}
                 origin={origin}
@@ -314,7 +296,6 @@ export function TasksOverview({
                   expandedColumns,
                   onToggleColumn,
                   columnsPending,
-                  showArchive: mode === 'finished',
                   onTogglePin: pinToggle,
                   onArchiveRun,
                   now,
@@ -360,7 +341,7 @@ function deriveProjectTaskGroups({
     '',
   )
   const inOrigin = (run: RunSummary) => matchesOrigin(run, origin)
-  const groups = groupProjectRuns([...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin), view, all)
+  const groups = groupProjectRuns([...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin), view)
   const withPages = withArchivedPages(all, archivedPages?.query === '' ? archivedPages.runs : [])
   const archivedFull = listCounts(all).archived >= ARCHIVED_WINDOW
   const scoped = all.filter(inOrigin)
@@ -368,7 +349,7 @@ function deriveProjectTaskGroups({
     groups,
     needle,
     revealed: new Set<BucketLabel>(needle ? groups.map((group) => group.label) : []),
-    visibleCount: groups.reduce((total, group) => total + groupMembers(group).length, 0),
+    visibleCount: groups.reduce((total, group) => total + group.rows.length, 0),
     originTotals: originCounts(withPages, view, taskFilters),
     activeCount: originCounts(all, 'active', taskFilters)[origin] ?? 0,
     archivedCount: archivedTabCount(all, withPages, origin, archivedPages?.plainHasMore, archivedTotal, taskFilters),
@@ -379,7 +360,6 @@ function deriveProjectTaskGroups({
 }
 
 function ProjectTaskResults({
-  mode = 'tasks',
   view,
   query,
   origin,
@@ -389,7 +369,6 @@ function ProjectTaskResults({
   folds,
   grouped,
 }: {
-  mode?: 'tasks' | 'finished'
   view: ListView
   query: string
   origin: TaskOrigin
@@ -397,49 +376,41 @@ function ProjectTaskResults({
   onShowAll: () => void
   groups: TaskStatusGroup<RunSummary>[]
   folds: ReturnType<typeof useTaskListFoldsFromUrl>
-  grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'group' | 'showHeader' | 'showReference'>
+  grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'rows' | 'showReference'>
 }) {
   if (groups.length === 0) {
-    return <TasksEmptyState mode={mode} view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
+    return <TasksEmptyState view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
   }
-  const open = groups.filter((group) => !folds.isCollapsed(group.label))
   const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
   return (
     <div className="flex flex-col gap-3">
-      {groups.map((group) => {
-        const members = groupMembers(group)
-        return (
-          <StatusGroupSection
-            key={group.label}
-            id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
-            label={group.label}
-            count={members.length}
-            members={members}
-            folded={folds.isFolded(group.label)}
-            collapsed={folds.isCollapsed(group.label)}
-            onToggle={() => folds.toggle(group.label)}
-          >
-            <GroupedTasks group={group} showHeader={group === open[0]} showReference={showReference} {...grouped} />
-          </StatusGroupSection>
-        )
-      })}
+      {groups.map((group) => (
+        <StatusGroupSection
+          key={group.label}
+          id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
+          label={group.label}
+          count={group.rows.length}
+          members={group.rows}
+          folded={folds.isFolded(group.label)}
+          collapsed={folds.isCollapsed(group.label)}
+          onToggle={() => folds.toggle(group.label)}
+        >
+          <GroupedTasks rows={group.rows} showReference={showReference} {...grouped} />
+        </StatusGroupSection>
+      ))}
     </div>
   )
 }
 
-type GroupedTask = { run: RunSummary; queuePosition: number | null }
-
 function GroupedTasks({
-  showHeader,
   showReference,
   desktop,
-  group,
+  rows,
   detailedTable,
   columns,
   expandedColumns,
   onToggleColumn,
   columnsPending,
-  showArchive,
   onTogglePin,
   onArchiveRun,
   now,
@@ -447,16 +418,14 @@ function GroupedTasks({
   showCost,
   runners,
 }: {
-  showHeader: boolean
   showReference: boolean
   desktop: boolean
-  group: TaskStatusGroup<RunSummary>
+  rows: readonly RunSummary[]
   detailedTable: boolean
   columns: readonly TaskColumnDefinition[]
   expandedColumns: NormalizedExpandedColumns
   onToggleColumn: (id: TaskColumnId) => void
   columnsPending: boolean
-  showArchive: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
   now: number
@@ -464,19 +433,11 @@ function GroupedTasks({
   showCost: boolean
   runners?: RunnersResponse | undefined
 }) {
-  const rows: GroupedTask[] = React.useMemo(
-    () =>
-      group.rows.flatMap((row) =>
-        rowTasks(row).map((run) => ({ run, queuePosition: run.status === 'queued' ? row.queuePosition : null })),
-      ),
-    [group.rows],
-  )
   const models = React.useMemo(
     () =>
-      rows.map(({ run, queuePosition }) =>
+      rows.map((run) =>
         projectRunToTaskModel({
           run,
-          queuePosition,
           runners,
           now,
           showTokens,
@@ -518,13 +479,12 @@ function GroupedTasks({
                 />
               ))}
             </div>
-            <TaskListItems itemSize={76} items={rows} itemKey={({ run }) => run.id}>
-              {({ run, queuePosition }, index) => (
+            <TaskListItems itemSize={76} items={rows} itemKey={(run) => run.id}>
+              {(run, index) => (
                 <TableRow
                   rowIndex={index + 2}
                   run={run}
-                  queuePosition={queuePosition}
-                  onQuickArchive={showArchive ? onArchiveRun : undefined}
+                  onQuickArchive={onArchiveRun}
                   onTogglePin={onTogglePin}
                   now={now}
                   columns={columns}
@@ -543,7 +503,6 @@ function GroupedTasks({
       items={models}
       density={desktop ? 'table' : 'card'}
       now={now}
-      showHeader={showHeader}
       showProject={false}
       showReferences={showReference}
       expandedColumns={expandedColumns}
@@ -553,7 +512,7 @@ function GroupedTasks({
       liveUsageSource="stream"
       allowRename={desktop}
       onTogglePin={onTogglePin ? handleTogglePin : undefined}
-      onQuickArchive={showArchive && onArchiveRun ? handleSwipeArchive : undefined}
+      onQuickArchive={onArchiveRun ? handleSwipeArchive : undefined}
       onSwipeArchive={onArchiveRun ? handleSwipeArchive : undefined}
     />
   )
@@ -562,7 +521,6 @@ function GroupedTasks({
 const TableRow = React.memo(function TableRow({
   rowIndex,
   run,
-  queuePosition,
   onQuickArchive,
   onTogglePin,
   now,
@@ -571,7 +529,6 @@ const TableRow = React.memo(function TableRow({
 }: {
   rowIndex: number
   run: RunSummary
-  queuePosition: number | null
   onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   now: number
@@ -600,22 +557,13 @@ const TableRow = React.memo(function TableRow({
       {columns.map((column) => {
         if (column.id === 'memory') return null
         if (column.id === 'cpu') {
-          const cpuExpanded = isColumnExpanded('cpu', expandedColumns)
-          const memoryExpanded = isColumnExpanded('memory', expandedColumns)
-          return queuePosition !== null && (cpuExpanded || memoryExpanded) ? (
-            <div
-              role="cell"
+          return (
+            <UsageTds
               key={column.id}
-              data-slot="queue-note"
-              data-column-id="cpu-memory"
-              aria-colspan={2}
-              style={{ gridColumn: 'span 2' }}
-              className={cn(TD_BASE, 'text-right font-mono text-xs text-supporting-foreground')}
-            >
-              #{queuePosition} in queue
-            </div>
-          ) : (
-            <UsageTds key={column.id} run={run} cpuExpanded={cpuExpanded} memoryExpanded={memoryExpanded} />
+              run={run}
+              cpuExpanded={isColumnExpanded('cpu', expandedColumns)}
+              memoryExpanded={isColumnExpanded('memory', expandedColumns)}
+            />
           )
         }
         return (
@@ -829,7 +777,7 @@ function TitleCell({
   )
 }
 
-export function TasksOverviewRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finished' } = {}) {
+export function ProjectFinishedRoute() {
   const runs = useRuns()
   const runners = useRunners()
   const health = useHealth()
@@ -886,7 +834,6 @@ export function TasksOverviewRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finis
   return (
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
       <TasksOverview
-        mode={mode}
         runs={runs.data}
         runners={runners.data}
         projectName={projectName}
@@ -922,8 +869,4 @@ export function TasksOverviewRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finis
       />
     </ReferenceStatusProvider>
   )
-}
-
-export function ProjectFinishedRoute() {
-  return <TasksOverviewRoute mode="finished" />
 }

@@ -258,12 +258,10 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
 
 /** What an empty global list honestly means, given how it got empty. */
 export function GlobalTasksEmptyState({
-  mode = 'tasks',
   view,
   filtered,
   unloadedHosts = [],
 }: {
-  mode?: 'tasks' | 'finished'
   view: ListView
   filtered: boolean
   unloadedHosts?: readonly HostIndexStatusEntry[]
@@ -311,8 +309,8 @@ export function GlobalTasksEmptyState({
       heading="h2"
       icon={<ListChecksIcon />}
       tone="neutral"
-      title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
-      subtitle={mode === 'finished' ? 'Completed tasks across projects appear here.' : 'Start a task in any project and it shows up here.'}
+      title="No finished tasks yet"
+      subtitle="Completed tasks across projects appear here."
     />
   )
 }
@@ -326,7 +324,7 @@ export function GlobalTasksLoadError({ groupBy, filterDetailsOpen, message, onRe
 }) {
   return (
     <TablePage
-      route="global-tasks"
+      route="global-finished"
       density="empty"
       rootProps={{
         'data-presentation': groupBy === 'none' ? 'summary' : 'cards',

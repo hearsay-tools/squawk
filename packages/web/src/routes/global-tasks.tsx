@@ -67,12 +67,11 @@ import {
 import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import type { NormalizedExpandedColumns } from '@/lib/task-columns'
-import { BUCKET_ORDER, bucketOf, type BucketLabel, type ListView } from '@/lib/task-groups'
+import { BUCKET_ORDER, isFinishedOrArchived, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
   originCounts,
-  rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
@@ -140,7 +139,7 @@ function useIndexedRunMutation<V extends IndexedRunTarget>({
   })
 }
 
-/** The All tasks scope suffix: how many projects (and hosts) the list spans, as one phrase,
+/** The header's scope suffix: how many projects (and hosts) the list spans, as one phrase,
  *  so the header's `·` separator stays the only dot in the title. */
 function globalTasksScope(projectCount: number, hostCount: number): React.ReactNode {
   if (projectCount <= 0 && hostCount <= 0) return null
@@ -153,20 +152,18 @@ function globalTasksScope(projectCount: number, hostCount: number): React.ReactN
 }
 
 function globalTasksHeader({
-  title = 'All tasks',
   scope,
   newTaskProject,
   status,
   secondaryActions,
 }: {
-  title?: string
   scope: { scope: React.ReactNode; ready: boolean }
   newTaskProject: string | null | undefined
   status: React.ReactNode
   secondaryActions: React.ReactNode
 }) {
   return {
-    ...taskListHeader({ title, scope, status }),
+    ...taskListHeader({ title: 'Finished', scope, status }),
     secondaryActions,
     ...(newTaskProject !== null
       ? {
@@ -229,13 +226,6 @@ function globalTasksSparseFooter(
   )
 }
 
-/**
- * Global Tasks page at `/tasks` (hearsay-tools/squawk#4377).
- *
- * Shares the two-tier `<TablePage>` chrome, `<TaskControlStrip>`, `<TaskColumnsPopover>`,
- * `<TaskBulkActions>`, and `<TaskTable />` primitives with Project Tasks, adding automatic project
- * badges, cross-project pinning, column selection, and origin+Project/Tag-scoped bulk actions.
- */
 function useGlobalRowActions() {
   const { mutate: mutateArchive, mutateAsync: archiveAsync, isPending: archivePending } = useArchiveIndexedRun()
   const { mutate: mutateRead, isPending: readPending } = useReadIndexedRun()
@@ -280,19 +270,15 @@ function useGlobalRowActions() {
   }
 }
 
-const GLOBAL_MODE_COPY = {
-  tasks: { route: 'global-tasks', title: 'All tasks', activeLabel: 'Active' },
-  finished: { route: 'global-finished', title: 'Finished', activeLabel: 'Finished' },
-} as const
-
-function globalTasksForMode(tasks: GlobalTask[], mode: 'tasks' | 'finished'): GlobalTask[] {
-  return mode === 'finished'
-    ? tasks.filter((task) => task.run.archived || bucketOf(task.run, 'active') === 'Finished')
-    : tasks
-}
-
-export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finished' } = {}) {
-  const copy = GLOBAL_MODE_COPY[mode]
+/**
+ * The workspace's Finished page at `/finished` (hearsay-tools/squawk#4377).
+ *
+ * Shares the two-tier `<TablePage>` chrome, `<TaskControlStrip>`, `<TaskColumnsPopover>`,
+ * `<TaskBulkActions>`, and `<TaskTable />` primitives with a project's Finished page, adding
+ * automatic project badges, cross-project pinning, column selection, and origin+Project/Tag-scoped
+ * bulk actions.
+ */
+export function WorkspaceFinishedRoute() {
   const {
     desktop,
     projects,
@@ -339,15 +325,11 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
     for (const run of remote.remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
     return keys.size
   }, [registry, remote.savedHosts, remote.remoteInput])
-  const allIndexRuns = React.useMemo(
-    () => (remote.remoteInput ? [...indexRuns, ...remote.remoteInput.runs] : indexRuns),
-    [indexRuns, remote.remoteInput],
-  )
   const allTasks = React.useMemo(
     () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
     [indexRuns, registry, remote.remoteInput],
   )
-  const tasks = React.useMemo(() => globalTasksForMode(allTasks, mode), [allTasks, mode])
+  const tasks = React.useMemo(() => allTasks.filter((task) => isFinishedOrArchived(task.run)), [allTasks])
   const unreadProjects = React.useMemo(() => {
     const names = new Map(registry.map((project) => [project.id, project.name]))
     return (index.data?.unread ?? []).map((id) => names.get(id) ?? id)
@@ -357,7 +339,6 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
     filters,
     view,
     groupBy,
-    index: allIndexRuns,
     taskFilters,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
@@ -366,9 +347,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
       return statusGroups.some(
         (group) =>
           !folds.isCollapsed(group.label) &&
-          group.rows.some((row) =>
-            rowTasks(row).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-          ),
+          group.rows.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
       )
     }
     return groups.some((group) =>
@@ -390,11 +369,8 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
 
   const referenceRequests = React.useMemo(() => buildGlobalReferenceRequests(visible), [visible])
   const extraSearchHits = React.useMemo(
-    () =>
-      mode === 'finished'
-        ? remote.extraSearchHits.filter((hit) => hit.run.archived || bucketOf(hit.run, 'active') === 'Finished')
-        : remote.extraSearchHits,
-    [mode, remote.extraSearchHits],
+    () => remote.extraSearchHits.filter((hit) => isFinishedOrArchived(hit.run)),
+    [remote.extraSearchHits],
   )
   const truncated = React.useMemo(
     () => [...truncatedProjectNames(index.data?.truncated ?? [], registry), ...remote.remoteTruncated],
@@ -444,7 +420,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
 
   return (
     <TablePage
-      route={copy.route}
+      route="global-finished"
       density={density}
       headerSpacing="compact"
       rootProps={{
@@ -453,14 +429,12 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
       }}
       bodyClassName="gap-3"
       header={globalTasksHeader({
-        title: copy.title,
         scope: headerScope,
         newTaskProject,
         status: (
           <TaskViewTabs
             view={view}
             onSelect={setView}
-            activeLabel={copy.activeLabel}
             activeCount={tabCounts.active}
             archivedCount={tabCounts.archived}
             trailing={
@@ -564,7 +538,6 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
             <>
               {visible.length === 0 && extraSearchHits.length > 0 ? null : (
                 <GlobalTaskResults
-                  mode={mode}
                   view={view}
                   filtered={hasActiveFilters(filters)}
                   visibleCount={visible.length}
@@ -585,7 +558,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
                     showTokens: metrics.tokens,
                     showCost: metrics.cost,
                     onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
-                    onQuickArchive: mode === 'finished' ? rowActions.onSwipeArchive : undefined,
+                    onQuickArchive: rowActions.onSwipeArchive,
                     onArchive: rowActions.onArchive,
                     onSwipeArchive: rowActions.onSwipeArchive,
                     onSetRead: rowActions.onSetRead,
@@ -604,7 +577,6 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
 }
 
 function GlobalTaskResults({
-  mode = 'tasks',
   view,
   filtered,
   visibleCount,
@@ -613,7 +585,6 @@ function GlobalTaskResults({
   referenceRequests,
   lists,
 }: {
-  mode?: 'tasks' | 'finished'
   view: ListView
   filtered: boolean
   visibleCount: number
@@ -624,7 +595,7 @@ function GlobalTaskResults({
 }) {
   if (visibleCount === 0) {
     if (unreadProjects.length > 0 && !filtered) return null
-    return <GlobalTasksEmptyState mode={mode} view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
+    return <GlobalTasksEmptyState view={view} filtered={filtered} unloadedHosts={unloadedHosts} />
   }
   return (
     <ReferenceStatusProvider requests={referenceRequests}>
@@ -666,20 +637,18 @@ function GroupedTaskLists({
   showTokens: boolean
   showCost: boolean
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
-  onQuickArchive: ((item: TaskRowModel) => void) | undefined
+  onQuickArchive: (item: TaskRowModel) => void
   onArchive: (item: TaskRowModel, archived: boolean) => void
   onSwipeArchive: (item: TaskRowModel) => Promise<unknown>
   onSetRead: (item: TaskRowModel, read: boolean) => void
   busy: boolean
 }) {
-  const open = statusGroups.filter((group) => !folds.isCollapsed(group.label))
   const density = desktop ? ('table' as const) : ('card' as const)
 
-  const toModels = (tasks: readonly { task: GlobalTask; queuePosition: number | null }[]) =>
-    tasks.map(({ task, queuePosition }) =>
+  const toModels = (tasks: readonly GlobalTask[]) =>
+    tasks.map((task) =>
       globalTaskToTaskModel({
         task,
-        queuePosition,
         runners,
         now,
         showTokens,
@@ -718,7 +687,7 @@ function GroupedTaskLists({
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
                 count={group.rows.length}
-                members={group.label === 'Finished' ? group.rows.map((row) => row.run.run) : []}
+                members={group.label === 'Finished' ? group.rows.map((task) => task.run) : []}
                 folded={folds.isFolded(group.label)}
                 collapsed={collapsed}
                 onToggle={() => folds.toggle(group.label)}
@@ -726,17 +695,7 @@ function GroupedTaskLists({
                 {collapsed ? null : (
                   <TaskTable
                     {...sharedTableProps}
-                    items={group.rows.map((row) =>
-                      globalTaskToTaskModel({
-                        task: row.run,
-                        queuePosition: row.run.run.status === 'queued' ? row.queuePosition : null,
-                        runners,
-                        now,
-                        showTokens,
-                        showCost,
-                      }),
-                    )}
-                    showHeader={group === open[0]}
+                    items={toModels(group.rows)}
                     showProject
                   />
                 )}
@@ -779,7 +738,7 @@ function GroupedTaskLists({
                 </h2>
                 <TaskTable
                   {...sharedTableProps}
-                  items={toModels(orderedTasks.map((task) => ({ task, queuePosition: null })))}
+                  items={toModels(orderedTasks)}
                   showHeader={index === 0}
                   showProject={groupBy !== 'project'}
                 />
@@ -795,14 +754,12 @@ function useStatusGroups({
   filters,
   view,
   groupBy,
-  index,
   taskFilters,
 }: {
   tasks: readonly GlobalTask[]
   filters: GlobalTaskFilters
   view: ListView
   groupBy: GroupBy
-  index: readonly (RunIndexEntry & { hostId?: string | undefined })[]
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view), [tasks, filters, view])
@@ -819,8 +776,8 @@ function useStatusGroups({
     [tasks, visible, filters, view, taskFilters],
   )
   const statusGroups = React.useMemo(
-    () => (groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []),
-    [groupBy, visible, view, index],
+    () => (groupBy === 'none' ? groupIndexedTasks(visible, view) : []),
+    [groupBy, visible, view],
   )
   const revealed = React.useMemo(
     () => new Set<BucketLabel>(filters.query.trim() !== '' ? statusGroups.map((group) => group.label) : []),
@@ -828,23 +785,4 @@ function useStatusGroups({
   )
   const folds = useTaskListFolds('global', view, revealed)
   return { visible, originTotals, statusGroups, folds }
-}
-
-export function WorkspaceFinishedRoute() {
-  return <GlobalTasksRoute mode="finished" />
-}
-
-/** A project's tag chip, quiet muted pill used in FilterBar and metadata. */
-export function TagChip({ tag, className }: { tag: string; className?: string | undefined }) {
-  return (
-    <span
-      data-slot="project-tag"
-      className={cn(
-        'inline-flex max-w-full items-center truncate rounded-full bg-muted px-1.5 py-px text-xs font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      {tag}
-    </span>
-  )
 }

@@ -6,7 +6,6 @@ import { CheckCheckIcon, ListChecksIcon, MoreHorizontalIcon, SearchXIcon, XIcon 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { queryKeys, useArchivedRuns } from '@/api/queries'
-import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { CenteredState } from '@/components/centered-state'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
@@ -45,7 +44,7 @@ const VIEW_TAB =
   'inline-flex min-h-tap max-md:min-w-tap max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
-/** Active or Archived on a task list, with the number of tasks it holds. */
+/** Finished or Archived on a task list, with the number of tasks it holds. */
 export function ViewTab({
   view,
   current,
@@ -78,26 +77,24 @@ export function ViewTab({
   )
 }
 
-/** Shared Active / Archived tab strip mounted in Tier 1 of Project Tasks and Global Tasks. */
+/** The Finished / Archived tab strip in Tier 1 of both Finished pages. */
 export function TaskViewTabs({
   view,
   onSelect,
   activeCount,
   archivedCount,
-  activeLabel = 'Active',
   trailing,
 }: {
   view: ListView
   onSelect: (view: ListView) => void
   activeCount: number | string
   archivedCount: number | string
-  activeLabel?: string
   trailing?: ReactNode
 }) {
   return (
     <div data-slot="tasks-view-tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <ViewTab view="active" current={view} onSelect={onSelect} count={activeCount}>
-        {activeLabel}
+        Finished
       </ViewTab>
       <ViewTab view="archived" current={view} onSelect={onSelect} count={archivedCount}>
         Archived
@@ -136,14 +133,9 @@ export function BranchChip({ branch }: { branch: string }) {
   return <Path value={branch} variant="chip" />
 }
 
-/** A runner's name as its definition in `GET /api/v1/runners` gives it; the id until the list answers. */
-export function RunnerName({ runner }: { runner: string }) {
-  return runnerDisplayName(useRunners().data, runner)
-}
-
 /**
- * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Project Tasks
- * and Global Tasks. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
+ * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Finished
+ * pages. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
  * header stays compact above the first row.
  */
 export function TaskBulkActions({
@@ -154,8 +146,7 @@ export function TaskBulkActions({
   markReadPending = false,
   onMarkAllRead,
   onArchiveFinished,
-  focusReturnRef,
-  surface = 'both',
+  surface,
 }: {
   view: ListView
   unread: number
@@ -164,15 +155,14 @@ export function TaskBulkActions({
   markReadPending?: boolean
   onMarkAllRead: () => void
   onArchiveFinished: () => void
-  focusReturnRef?: React.RefObject<HTMLElement | null>
   /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
-  surface?: 'both' | 'desktop' | 'mobile'
+  surface: 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
   const sweepable = finished > 0 || archivePending
-  const showDesktop = surface !== 'mobile'
-  const showMobile = surface !== 'desktop'
+  const showDesktop = surface === 'desktop'
+  const showMobile = surface === 'mobile'
 
   // A CSS-hidden Radix menu would keep its modal focus trap after a desktop resize.
   React.useEffect(() => {
@@ -237,8 +227,7 @@ export function TaskBulkActions({
               if (archiveSelected.current || window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches) {
                 event.preventDefault()
                 archiveSelected.current = false
-                const root = focusReturnRef?.current ?? document
-                root.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
+                document.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
               }
             }}
           >
@@ -273,7 +262,7 @@ function columnCheckboxLabel(column: TaskColumnDefinition): string {
   return column.summaryLabel ?? column.label
 }
 
-/** Shared column selector popover for Project Tasks and Global Tasks. */
+/** Shared column selector popover for both Finished pages. */
 export function TaskColumnsPopover({
   columns,
   expandedColumns,
@@ -349,8 +338,8 @@ export function tasksSearchPlaceholder(desktop: boolean): string {
 }
 
 /**
- * Shared Tier 2 control strip for Project Tasks and Global Tasks: search input, compact origin
- * filter, optional route-specific controls (e.g. Global Tasks Filters button), Columns popover, and
+ * Shared Tier 2 control strip for both Finished pages: search input, compact origin
+ * filter, optional route-specific controls (e.g. the workspace page's Filters button), Columns popover, and
  * compact group fold controls in one horizontal bar.
  */
 function TaskSearchInput({
@@ -477,7 +466,7 @@ export function TaskControlStrip({
   allGroupsCollapsed?: boolean | undefined
   onSetAllFolds?: ((labels: readonly BucketLabel[], folded: boolean) => void) | undefined
   extraControls?: ReactNode
-  /** When controlled by a parent filter toggle (Global Tasks), gates mobile OriginFilter visibility. */
+  /** When controlled by a parent filter toggle (the workspace page), gates mobile OriginFilter visibility. */
   mobileOriginOpen?: boolean | undefined
   /** Mobile-only overflow trigger placed beside Search and Filters on Tier 2. */
   mobileActions?: ReactNode
@@ -592,7 +581,7 @@ export function useTaskHeaderScope(
 
 /**
  * The header fields every task list shares: the title with its `· scope` suffix (desktop only;
- * the mobile top bar already names the scope), and Tier 1, the Active/Archived tabs, behind the
+ * the mobile top bar already names the scope), and Tier 1, the page's tabs, behind the
  * scope wait of `useTaskHeaderScope`.
  */
 export function taskListHeader({
@@ -620,18 +609,16 @@ export function taskListHeader({
 }
 
 export function tasksOverviewHeader({
-  title = 'Project tasks',
   scope,
   status,
   secondaryActions,
 }: {
-  title?: string
   scope: { scope: ReactNode; ready: boolean }
   status: ReactNode
   secondaryActions: ReactNode
 }) {
   return {
-    ...taskListHeader({ title, scope, status }),
+    ...taskListHeader({ title: 'Finished', scope, status }),
     secondaryActions,
     primaryAction: (
       <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
@@ -649,10 +636,9 @@ export function tasksOverviewSparseFooter(
   visibleCount: number,
   view: ListView,
   needle: string,
-  mode: 'tasks' | 'finished' = 'tasks',
 ) {
   if (!ready || visibleCount <= 0 || needle !== '') return undefined
-  const label = view === 'archived' ? 'archived' : mode === 'finished' ? 'finished' : 'active'
+  const label = view === 'archived' ? 'archived' : 'finished'
   return (
     <PageShellSparseFooter
       summary={`${visibleCount} ${label} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
@@ -789,14 +775,12 @@ export function TasksEmptyState({
   origin = 'all',
   taskFilters,
   onShowAll,
-  mode = 'tasks',
 }: {
   view: ListView
   query: string
   origin?: TaskOrigin
   taskFilters?: readonly CockpitTaskFilterItem[] | undefined
   onShowAll?: () => void
-  mode?: 'tasks' | 'finished'
 }) {
   const needle = query.trim()
   const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
@@ -831,8 +815,8 @@ export function TasksEmptyState({
           icon={<ListChecksIcon />}
           tone="primary"
           backdrop
-          title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
-          subtitle={mode === 'finished' ? 'Completed tasks appear here.' : 'Describe a task to get started.'}
+          title="No finished tasks yet"
+          subtitle="Completed tasks appear here."
           actions={
             <Button asChild>
               <Link to="/new">

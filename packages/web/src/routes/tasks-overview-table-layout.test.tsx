@@ -8,6 +8,7 @@ import { GlobalEventsProvider } from '@/api/global-events'
 import { queryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProcessUsage, RunSummary } from '@open-mercato/cezar-api-client'
+import type { ListView } from '@/lib/task-groups'
 import { TasksOverview } from '@/routes/tasks-overview'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -100,9 +101,11 @@ describe('TasksOverview — the table', () => {
     expect(onToggleColumn).not.toHaveBeenCalled()
   })
 
-  it('renders one row per run, in the sidebar order (Needs you, Working, Finished)', () => {
+  it('renders one row per finished run, in the sidebar order, and no row for a run in flight', () => {
     renderOverview({
       runs: [
+        run({ id: 'stopped1', title: 'Stopped', status: RUN_STATUS.cancelled }),
+        run({ id: 'fail1', title: 'Broke', status: RUN_STATUS.failed }),
         run({ id: 'done1', title: 'Old done', createdAt: ago(3 * 3_600_000) }),
         run({ id: 'rev1', title: 'Needs review', status: RUN_STATUS.review }),
         run({ id: 'run1', title: 'Running now', status: RUN_STATUS.running }),
@@ -111,7 +114,7 @@ describe('TasksOverview — the table', () => {
     const ids = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
       el.getAttribute('data-run-id')
     )
-    expect(ids).toEqual(['rev1', 'run1', 'done1'])
+    expect(ids).toEqual(['done1', 'fail1', 'stopped1'])
   })
 
   it('names the full resource figures in the compact desktop columns', () => {
@@ -141,12 +144,14 @@ describe('TasksOverview — the table', () => {
   })
 
   it('says the run status through the attention pill', () => {
+    // Archiving keeps the status, so the Archived tab can show every one of them.
     renderOverview({
+      view: 'archived',
       runs: [
-        run({ id: 'w', status: RUN_STATUS.waiting }),
-        run({ id: 'v', status: RUN_STATUS.review }),
-        run({ id: 'd', status: RUN_STATUS.done }),
-        run({ id: 'f', status: RUN_STATUS.failed }),
+        run({ id: 'w', status: RUN_STATUS.waiting, archived: true }),
+        run({ id: 'v', status: RUN_STATUS.review, archived: true }),
+        run({ id: 'd', status: RUN_STATUS.done, archived: true }),
+        run({ id: 'f', status: RUN_STATUS.failed, archived: true }),
       ],
     })
     const pillOf = (id: string) => tableRow(id)?.querySelector('[data-slot="pill"]')
@@ -158,11 +163,12 @@ describe('TasksOverview — the table', () => {
 
   it('shows a usage-limit hold as "Usage limit" with its time, not as a failure', () => {
     // The record is `waiting` with an appointment (hearsay-tools/cezarion#1236): neutral, still,
-    // and carrying the instant the way a queued row carries its position.
+    // and carrying the instant. An archived hold keeps both.
     renderOverview({
+      view: 'archived',
       runs: [
-        run({ id: 'sched', status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 45 * 60_000).toISOString() }),
-        run({ id: 'broke', status: RUN_STATUS.failed }),
+        run({ id: 'sched', archived: true, status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 45 * 60_000).toISOString() }),
+        run({ id: 'broke', archived: true, status: RUN_STATUS.failed }),
       ],
     })
     const pillOf = (id: string) => tableRow(id)?.querySelector('[data-slot="pill"]')
@@ -175,18 +181,17 @@ describe('TasksOverview — the table', () => {
     expect(pillOf('broke')?.textContent).toBe('Failed')
   })
 
-  it('shows a queued issue reference before the agent starts', () => {
+  it('shows the issue reference of a task without a pull request', () => {
     renderOverview({
       runs: [
         run({
-          id: 'queued-issue',
-          status: RUN_STATUS.queued,
+          id: 'plain-issue',
           issueNumber: 554,
           referencedIssueUrl: 'https://github.com/open-mercato/cezar/issues/554',
         }),
       ],
     })
-    const chip = tableRow('queued-issue')?.querySelector('[data-slot="issue-chip"]')
+    const chip = tableRow('plain-issue')?.querySelector('[data-slot="issue-chip"]')
     expect(chip?.textContent).toBe('#554')
     expect(chip?.getAttribute('href')).toBe('https://github.com/open-mercato/cezar/issues/554')
     expect(chip?.getAttribute('aria-label')).toContain('Open the issue')
@@ -198,7 +203,6 @@ describe('TasksOverview — the table', () => {
         run({
           id: 'full',
           title: 'Structured changes endpoint',
-          status: RUN_STATUS.review,
           workflow: 'feat',
           branch: 'cez/8f31ab02',
           diffStat: { adds: 128, dels: 14, files: 6 },
@@ -210,13 +214,13 @@ describe('TasksOverview — the table', () => {
           createdAt: ago(40 * 60_000),
           startedAt: ago(12 * 60_000),
         }),
-        run({ id: 'bare', title: 'Bare minimum', status: RUN_STATUS.waiting, createdAt: ago(26 * 60_000) }),
+        run({ id: 'bare', title: 'Bare minimum', status: RUN_STATUS.failed, createdAt: ago(26 * 60_000) }),
       ],
     })
 
     // Status | Task | Workflow | Branch | ± | PR | IN/OUT | Cost | CPU | Mem | Started
     expect(cellsOf('full')).toEqual([
-      'Needs review',
+      'Done',
       'Structured changes endpoint',
       'feat',
       'cez/8f31ab02',
@@ -231,7 +235,7 @@ describe('TasksOverview — the table', () => {
     // No branch, no PR, no diff recorded, no cost yet — dashes, not zeros (a pre-R2 record has
     // no diffStat, and `+0 −0` would claim a measurement that never happened). Started falls
     // back to createdAt.
-    expect(cellsOf('bare')).toEqual(['Needs you', 'Bare minimum', 'default', '—', '—', '—', '— / —', '—', '—', '—', '26m'])
+    expect(cellsOf('bare')).toEqual(['Failed', 'Bare minimum', 'default', '—', '—', '—', '— / —', '—', '—', '—', '26m'])
     const diff = tableRow('full')?.querySelector('[data-slot="diff-stat"]')
     expect(diff?.getAttribute('title')).toBe('+128 −14 across 6 files')
     // Nothing was narrowed here, so nothing claims it was (#751).
@@ -244,7 +248,6 @@ describe('TasksOverview — the table', () => {
         run({
           id: 'reviewer',
           title: 'Review PR 694',
-          status: RUN_STATUS.review,
           branch: 'cez/d8ff6490',
           diffStat: { adds: 1, dels: 0, files: 1, repointed: true },
           createdAt: ago(20 * 60_000),
@@ -261,13 +264,12 @@ describe('TasksOverview — the table', () => {
     )
   })
 
-  it('removes token/cost headers and cells while preserving table and queue semantics', () => {
+  it('removes token/cost headers and cells while preserving table semantics', () => {
     renderOverview({
       showTokens: false,
       showCost: false,
       runs: [
         run({ id: 'hidden', title: 'Hidden metrics', tokensUsed: 184_700, costUsd: 0.31 }),
-        run({ id: 'queued-hidden', status: RUN_STATUS.queued, tokensUsed: 12_000, costUsd: 0.02 }),
       ],
     })
 
@@ -286,24 +288,17 @@ describe('TasksOverview — the table', () => {
       '—',
       '1m',
     ])
-
-    const queued = tableRow('queued-hidden') as HTMLElement
-    expect(queued.querySelectorAll('[role=cell]')).toHaveLength(8)
-    expect(queued.querySelector('[data-slot="queue-note"]')?.getAttribute('aria-colspan')).toBe('2')
-    expect(queued.textContent).not.toContain('12.0k')
-    expect(queued.textContent).not.toContain('$0.02')
   })
 
-  it('shows folded CPU and Memory cells instead of a queue note when both are folded', () => {
+  it('shows folded CPU and Memory cells when both are folded', () => {
     renderOverview({
       expandedColumns: { cpu: false, memory: false },
-      runs: [run({ id: 'queued-folded', status: RUN_STATUS.queued })],
+      runs: [run({ id: 'folded' })],
     })
 
-    const queued = tableRow('queued-folded') as HTMLElement
-    expect(queued.querySelector('[data-slot="queue-note"]')).toBeNull()
+    const row = tableRow('folded') as HTMLElement
     for (const column of ['cpu', 'memory']) {
-      const cell = queued.querySelector(`[role=cell][data-column-id="${column}"]`)
+      const cell = row.querySelector(`[role=cell][data-column-id="${column}"]`)
       expect(cell?.getAttribute('data-folded')).toBe('true')
       expect(cell?.textContent).toBe('')
     }
@@ -312,24 +307,21 @@ describe('TasksOverview — the table', () => {
   it.each([
     { expandedColumns: { cpu: true, memory: false }, expanded: 'cpu', folded: 'memory' },
     { expandedColumns: { cpu: false, memory: true }, expanded: 'memory', folded: 'cpu' },
-  ])('keeps the queue note when $expanded is expanded', ({ expandedColumns, folded }) => {
+  ])('keeps the $expanded cell open while $folded is folded', ({ expandedColumns, expanded, folded }) => {
     renderOverview({
       expandedColumns,
-      runs: [run({ id: 'queued-partly-folded', status: RUN_STATUS.queued })],
+      runs: [run({ id: 'partly-folded' })],
     })
 
-    const queued = tableRow('queued-partly-folded') as HTMLElement
-    expect(queued.querySelector('[data-slot="queue-note"]')?.getAttribute('aria-colspan')).toBe('2')
-    expect(queued.querySelector(`[role=cell][data-column-id="${folded}"]`)).toBeNull()
+    const row = tableRow('partly-folded') as HTMLElement
+    expect(row.querySelector(`[role=cell][data-column-id="${expanded}"]`)?.getAttribute('data-usage-kind')).toBe('none')
+    expect(row.querySelector(`[role=cell][data-column-id="${folded}"]`)?.getAttribute('data-folded')).toBe('true')
   })
 
-  it('keeps headers and normal/queued rows logically aligned when several columns are folded', () => {
+  it('keeps headers and rows logically aligned when several columns are folded', () => {
     renderOverview({
       expandedColumns: { branch: false, workflow: false, cpu: false, memory: false },
-      runs: [
-        run({ id: 'aligned', branch: 'feat/aligned' }),
-        run({ id: 'aligned-queue', status: RUN_STATUS.queued, branch: 'feat/queued' }),
-      ],
+      runs: [run({ id: 'aligned', branch: 'feat/aligned' })],
     })
 
     const headerIds = [...document.querySelector('[data-slot="tasks-table"]')!.querySelectorAll('[role=columnheader]')].map((header) =>
@@ -339,8 +331,6 @@ describe('TasksOverview — the table', () => {
       [...(tableRow(id)?.querySelectorAll('[role=cell]') ?? [])].map((cell) => cell.getAttribute('data-column-id'))
 
     expect(logicalRowIds('aligned')).toEqual(headerIds)
-    expect(logicalRowIds('aligned-queue')).toEqual(headerIds)
-    expect(tableRow('aligned-queue')?.querySelector('[data-slot="queue-note"]')).toBeNull()
     expect(document.querySelector('[role=columnheader][data-column-id="cpu"]')?.getAttribute('data-folded')).toBe('true')
     expect(document.querySelector('[role=columnheader][data-column-id="memory"]')?.getAttribute('data-folded')).toBe('true')
   })
@@ -450,7 +440,7 @@ describe('TasksOverview — the table', () => {
 
   it('links the PR chip out without hijacking it, while a row click opens the task', () => {
     renderOverview({
-      runs: [run({ id: 'pr1', title: 'Has a PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/o/r/pull/7' })],
+      runs: [run({ id: 'pr1', title: 'Has a PR', pullRequestUrl: 'https://github.com/o/r/pull/7' })],
     })
 
     const chip = within(tableRow('pr1') as HTMLElement).getByRole('link', {
@@ -471,22 +461,12 @@ describe('TasksOverview — the table', () => {
     expect(location()).toBe('/tasks/pr1')
   })
 
-  it('shows a queued run its place in the queue, spanning the live columns', () => {
-    renderOverview({
-      runs: [
-        run({ id: 'q1', title: 'Alpha', status: RUN_STATUS.queued, createdAt: ago(120_000) }),
-        run({ id: 'q2', title: 'Beta', status: RUN_STATUS.queued, createdAt: ago(60_000) }),
-      ],
-    })
-    const note = tableRow('q2')?.querySelector('[data-slot="queue-note"]')
-    expect(note?.textContent).toBe('#2 in queue')
-    expect(note?.getAttribute('aria-colspan')).toBe('2')
-    // The note replaces the CPU/Mem cells — a queued run has no process to measure.
-    expect(tableRow('q2')?.querySelectorAll('[data-usage]')).toHaveLength(0)
-    expect(tableRow('q1')?.querySelector('[data-slot="queue-note"]')?.textContent).toBe('#1 in queue')
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'beta' } })
-    expect(tableRow('q1')).toBeNull()
-    expect(tableRow('q2')?.querySelector('[data-slot="queue-note"]')?.textContent).toBe('#2 in queue')
+  it('gives an archived run that is still queued its usage cells, not a place in the queue', () => {
+    renderOverview({ view: 'archived', runs: [run({ id: 'q1', status: RUN_STATUS.queued, archived: true })] })
+    expect(tableRow('q1')?.querySelectorAll('[data-usage]')).toHaveLength(2)
+    expect(tableRow('q1')?.querySelector('[data-slot="queue-note"]')).toBeNull()
+    setOverviewDesktop(false)
+    expect(card('q1')?.querySelector('[data-slot="queue-note"]')).toBeNull()
   })
 })
 
@@ -556,7 +536,7 @@ describe('TasksOverview — inline rename from the table (spec step 15)', () => 
   it('wraps the pending ask text on desktop rows and mobile cards', () => {
     const text = 'How should the API handle requests if the rate-limit store is unreachable: fail open or fail closed?'
     setOverviewDesktop(true)
-    renderOverview({ runs: [{ ...run({ id: 'ask1', status: RUN_STATUS.waiting }), statePreview: { kind: 'ask', text } }] }, false)
+    renderOverview({ view: 'archived', runs: [{ ...run({ id: 'ask1', status: RUN_STATUS.waiting, archived: true }), statePreview: { kind: 'ask', text } }] }, false)
     const slot = (el: Element | null) => el?.querySelector<HTMLElement>('[data-slot="task-state-preview"]')
     const row = slot(document.querySelector('[data-slot="task-summary-row"][data-run-id="ask1"]'))
     expect(row?.className).toContain('line-clamp-2')
@@ -578,17 +558,15 @@ describe('TasksOverview — pinned tasks (#935)', () => {
     const onTogglePin = vi.fn()
     renderOverview({
       runs: [
-        run({ id: 'waiting', status: RUN_STATUS.waiting }),
         run({ id: 'newer', status: RUN_STATUS.done }),
         run({ id: 'kept', status: RUN_STATUS.done, pinned: true, createdAt: ago(3 * 3_600_000) }),
-        run({ id: 'running', status: RUN_STATUS.running }),
       ],
       onTogglePin,
     })
     const order = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
       el.getAttribute('data-run-id'),
     )
-    expect(order).toEqual(['waiting', 'running', 'kept', 'newer'])
+    expect(order).toEqual(['kept', 'newer'])
   })
 
   it('toggles from the row and from the card, reporting the state asked for', () => {
@@ -675,7 +653,7 @@ describe('TasksOverview — usage cells', () => {
     FakeEventSource.last = undefined
   })
 
-  function renderWithUsage(runs: RunSummary[]) {
+  function renderWithUsage(runs: RunSummary[], view: ListView = 'active') {
     const client = createQueryClient()
     // The workspace stream stamps every frame with its owner (step 3.1); unscoped, the filter
     // compares stamps against health's bootProject — seed what the first fetch would establish.
@@ -686,7 +664,7 @@ describe('TasksOverview — usage cells', () => {
           <MemoryRouter>
             <TasksOverview
               runs={runs}
-              view="active"
+              view={view}
               onViewChange={vi.fn()}
               onArchiveFinished={vi.fn()}
               onMarkAllRead={vi.fn()}
@@ -705,8 +683,9 @@ describe('TasksOverview — usage cells', () => {
   const usageCell = (id: string, column: 'cpu' | 'mem') =>
     tableRow(id)?.querySelector(`[data-usage="${column}"]`)
 
-  it('emphasizes live CPU/Mem for a running run, from the usage stream', () => {
-    renderWithUsage([run({ id: 'live1', status: RUN_STATUS.running })])
+  it('emphasizes live CPU/Mem for an archived run that still runs, from the usage stream', () => {
+    // Archiving does not stop a run (`POST /runs/:id/archive` takes any status).
+    renderWithUsage([run({ id: 'live1', status: RUN_STATUS.running, archived: true })], 'archived')
 
     // Before the first tick: nothing to say, honestly.
     expect(usageCell('live1', 'cpu')?.textContent).toBe('—')
@@ -736,21 +715,21 @@ describe('TasksOverview — usage cells', () => {
 })
 
 describe('TasksOverview — header', () => {
-  it('shows the Active/Archived tabs with counts and reports a flip', () => {
+  it('shows the Finished/Archived tabs with counts and reports a flip', () => {
     const { onViewChange } = renderOverview({
-      runs: [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.done, archived: true })],
+      runs: [run({ status: RUN_STATUS.running }), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.done, archived: true })],
     })
-    const active = screen.getByRole('button', { name: /^Active/ })
+    const finished = document.querySelector('[data-slot="overview-tab"][data-view="active"]') as HTMLElement
     const archived = document.querySelector('[data-slot="overview-tab"][data-view="archived"]') as HTMLElement
-    expect(active.textContent).toBe('Active · 2')
+    expect(finished.textContent).toBe('Finished · 2')
     expect(archived.textContent).toBe('Archived · 1')
-    expect(active.getAttribute('aria-pressed')).toBe('true')
+    expect(finished.getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.click(archived)
     expect(onViewChange).toHaveBeenCalledWith('archived')
   })
 
-  it('offers Archive finished only while finished runs exist, and only on the Active tab', () => {
+  it('offers Archive finished only while finished runs exist, and only on the Finished tab', () => {
     const { onArchiveFinished, unmount } = renderOverview({
       runs: [run({ status: RUN_STATUS.done }), run({ status: RUN_STATUS.running })],
     })
@@ -846,16 +825,16 @@ describe('TasksOverview — empty and loading states', () => {
     expect(document.querySelector('[data-slot="tasks-empty"]')).toBeNull()
     expect(document.querySelector('[data-slot="tasks-table"]')).toBeNull()
     // The header is still there: the surface exists, only its data is pending.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Project tasks')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   })
 
-  it('celebrates no-tasks-yet: the twinkle backdrop and a New-task action', () => {
+  it('celebrates no-finished-tasks-yet: the twinkle backdrop and a New-task action', () => {
     renderOverview({ runs: [] })
     const empty = document.querySelector<HTMLElement>('[data-slot="tasks-empty"]')
     if (!empty) throw new Error('no empty state rendered')
 
     expect(empty.getAttribute('data-empty-kind')).toBe('no-tasks')
-    expect(within(empty).getByRole('heading', { name: 'No tasks yet' })).not.toBeNull()
+    expect(within(empty).getByRole('heading', { name: 'No finished tasks yet' })).not.toBeNull()
     // Scoped inside the state — the mobile FAB is also a link named "New task".
     expect(within(empty).getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/new')
     // The hero moment: this is the one overview state that gets the decorative backdrop.
@@ -902,9 +881,9 @@ describe('TasksOverview — mobile cards and FAB', () => {
   it('renders the same runs as cards, in the same order', () => {
     renderOverview({
       runs: [
-        run({ id: 'rev1', status: RUN_STATUS.review }),
+        run({ id: 'stopped1', status: RUN_STATUS.cancelled }),
         run({ id: 'done1', status: RUN_STATUS.done }),
-        run({ id: 'q1', status: RUN_STATUS.queued }),
+        run({ id: 'fail1', status: RUN_STATUS.failed }),
       ],
     })
     const rowIds = [...document.querySelectorAll('[data-slot="task-table-row"]')].map((el) =>
@@ -914,7 +893,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
       el.getAttribute('data-run-id')
     )
     expect(rowIds).toEqual([])
-    expect(cardIds).toEqual(['rev1', 'q1', 'done1'])
+    expect(cardIds).toEqual(['done1', 'fail1', 'stopped1'])
   })
 
   it('packs a card with the pill, the meta row and the age', () => {
@@ -924,7 +903,6 @@ describe('TasksOverview — mobile cards and FAB', () => {
           id: 'c1',
           title: 'add a structured changes endpoint',
           titleSummary: 'Structured changes endpoint',
-          status: RUN_STATUS.review,
           workflow: 'feat',
           branch: 'cez/8f31ab02',
           diffStat: { adds: 128, dels: 14, files: 6 },
@@ -939,7 +917,7 @@ describe('TasksOverview — mobile cards and FAB', () => {
       ],
     })
     const c = card('c1') as HTMLElement
-    expect(c.querySelector('[data-slot="pill"]')?.textContent).toBe('Needs review')
+    expect(c.querySelector('[data-slot="pill"]')?.textContent).toBe('Done')
     // The card names the run by the summary too — every surface reads through runTitle.
     expect(within(c).getByRole('link', { name: 'Structured changes endpoint' }).getAttribute('href')).toBe(
       '/tasks/c1'
@@ -961,8 +939,8 @@ describe('TasksOverview — mobile cards and FAB', () => {
     renderOverview(
       {
         runs: [
-          run({ id: 'own', title: 'Own PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/o/r/pull/402' }),
-          run({ id: 'foreign', title: 'Foreign PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/x/y/pull/8' }),
+          run({ id: 'own', title: 'Own PR', pullRequestUrl: 'https://github.com/o/r/pull/402' }),
+          run({ id: 'foreign', title: 'Foreign PR', pullRequestUrl: 'https://github.com/x/y/pull/8' }),
         ],
       },
       false,
@@ -1004,11 +982,6 @@ describe('TasksOverview — mobile cards and FAB', () => {
     expect(card('c2')?.querySelector('[data-slot="diff-stat"]')).toBeNull()
   })
 
-  it('shows a queued card its queue place instead of branch/tokens', () => {
-    renderOverview({ runs: [run({ id: 'q1', status: RUN_STATUS.queued })] })
-    expect(card('q1')?.querySelector('[data-slot="queue-note"]')?.textContent).toBe('#1 in queue')
-  })
-
   it('navigates on card tap, except through the PR chip', () => {
     renderOverview({
       runs: [run({ id: 'c1', title: 'Tap me', pullRequestUrl: 'https://github.com/o/r/pull/9' })],
@@ -1035,7 +1008,7 @@ it('hides owned worker rows without changing ordinary titles', () => {
 })
 
 describe('design frame 4 task summary', () => {
-  it('shows the Reference column only while an open group has a reference, and names the columns once', () => {
+  it('shows the Reference column only while a listed task has a reference', () => {
     const headers = (table: Element) => [...table.querySelectorAll('[role=columnheader]')].map((cell) => cell.textContent)
     const { unmount } = renderOverview({ runs: [run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
     expect(headers(document.querySelector('[data-slot="tasks-summary"]')!)).toEqual(['Task', 'Workflow', 'Changes', 'Usage', 'Started'])
@@ -1043,12 +1016,10 @@ describe('design frame 4 task summary', () => {
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).checked).toBe(false)
     expect((screen.getByRole('checkbox', { name: /Reference/ }) as HTMLInputElement).disabled).toBe(true)
     unmount()
-    renderOverview({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554, status: RUN_STATUS.running }), run({ id: 'finished', title: 'Finished', status: RUN_STATUS.done })], expandedColumns: {} }, false)
-    const tables = [...document.querySelectorAll('[data-slot="tasks-summary"]')]
-    expect(tables.length).toBeGreaterThan(1)
-    // Every group keeps the same columns; only the first shows their names.
-    for (const table of tables) expect(headers(table)).toEqual(['Task', 'Workflow', 'Changes', 'Reference', 'Usage', 'Started'])
-    expect(tables.map((table) => table.querySelector('[data-slot="task-table-head"]')!.classList.contains('sr-only'))).toEqual([false, ...tables.slice(1).map(() => true)])
+    renderOverview({ runs: [run({ id: 'with-issue', title: 'Has an issue', issueNumber: 554 }), run({ id: 'plain', title: 'No reference' })], expandedColumns: {} }, false)
+    const table = document.querySelector('[data-slot="tasks-summary"]')!
+    expect(headers(table)).toEqual(['Task', 'Workflow', 'Changes', 'Reference', 'Usage', 'Started'])
+    expect(table.querySelector('[data-slot="task-table-head"]')!.classList.contains('sr-only')).toBe(false)
   })
 
   it('keeps the status pill on the meta line under the title without Direct task noise', () => {
@@ -1107,7 +1078,7 @@ it('opens mobile telemetry facts without navigating away from the task list', ()
 it('keeps the task header visible and retries a failed task list', () => {
   const onRetry = vi.fn()
   renderOverview({ runs: undefined, error: 'Task list unavailable', onRetry })
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Project tasks')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(onRetry).toHaveBeenCalledOnce()
 })
