@@ -202,7 +202,7 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
     Assert<Exact<z.infer<typeof githubLoginResponseSchema>, DeleteGithubApp200>>,
     Assert<Exact<z.infer<typeof githubAppPermissionsResponseSchema>, GithubAppPermissions200>>,
     Assert<Exact<z.infer<typeof githubAppOwnerResponseSchema>, GithubAppOwner200>>,
-    Assert<Exact<z.infer<typeof startGithubAppResponseSchema>, StartGithubApp200>>,
+    Assert<WireExact<z.infer<typeof startGithubAppResponseSchema>, StartGithubApp200>>,
     Assert<Exact<z.infer<typeof finishGithubAppRegistrationResponseSchema>, FinishGithubAppRegistration200>>,
     // providers, models, open targets
     Assert<Exact<z.infer<typeof providerStatusResponseSchema>, ProviderStatus200>>,
