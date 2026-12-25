@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
@@ -362,14 +363,17 @@ export async function checkGithubAppChoice(home: Home, choice: GithubLoginChoice
 /** What to set over the process environment for the `git` commands of one cockpit action: the login
  *  and its author. An undefined value removes the variable. Undefined for the host login. `checkout`
  *  is where the action runs `git`: a worktree can have Git settings of its own. `remote` gives the
- *  one that the action uses, and runs only for a set login. */
+ *  one that the action uses, and runs only for a set login. The checks can take some requests, so a
+ *  setting that changed in that time stops the action: the user can have removed a right. */
 export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
   return withCockpitLogin(repoRoot, home, async choice => {
     const { support, configDir } = await gitLoginFolder(home, choice, repoRoot, checkout, await remote());
     const { route, identity } = await verify(support, choice.login, configDir);
     const { env, gitConfig } = support.environment(configDir, route, process.env);
     const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
-    return { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
+    const result = { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
+    if (!isDeepStrictEqual(githubCockpitLogin(home, repoRoot), choice)) throw new GithubAgentsLoginError('the setting changed during the check. Try again');
+    return result;
   });
 }
 

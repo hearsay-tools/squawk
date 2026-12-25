@@ -18,7 +18,6 @@ let app: GithubAppServer;
 const closing: Array<{ close(): unknown }> = [];
 beforeEach(async () => {
   f = githubLoginFixture();
-  for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) vi.stubEnv(name, undefined);
   app = await githubAppServer(f);
 });
 afterEach(async () => { for (const server of closing.splice(0)) server.close(); await app.close(); f.dispose(); });

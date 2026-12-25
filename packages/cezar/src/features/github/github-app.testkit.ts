@@ -3,6 +3,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
+import { vi } from 'vitest';
 import type { ForgeLoginApp } from '@hearsay-tools/squawk/plugin';
 import type { githubLoginFixture } from '../../core/github-login.testkit.ts';
 import { forgesSealed, registerForge, sealForges } from '../../core/forge-registry.ts';
@@ -66,6 +67,8 @@ if (!forgesSealed()) {
 
 /** GitHub for one App: it checks each JWT, and the fake `gh` of the fixture knows the tokens that it gave. */
 export async function githubAppServer(f: ReturnType<typeof githubLoginFixture>) {
+  // The proxy of a developer's host must not get these requests.
+  for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) vi.stubEnv(name, undefined);
   const requests: AppRequest[] = [];
   const fixed = new Map<string, FixedReply>();
   const github = {

@@ -207,6 +207,17 @@ describe('a GitHub App login', () => {
     expect(f.git(['status', '--porcelain', '--untracked-files=all'])).toBe(before);
   });
 
+  it.each([
+    ['another level', () => choose('read')],
+    ['no login', () => mergeWriteGithubLogins(f.home, store => ({ ...store, projects: {} }))],
+  ])('gives a git action no login when the setting changes to %s during the check', async (_setting, change) => {
+    await choose('contribute');
+    // An action names its remote after Squawk has read the setting, and before the requests of the check.
+    const env = resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, f.repo, async () => { await change(); return 'origin'; });
+    await expect(env).rejects.toThrow(/the setting changed during the check\. Try again/);
+    expect(app.tokens).toHaveLength(1);
+  });
+
   it('refuses a remote that is another repository before a request', async () => {
     await choose('contribute');
     f.git(['remote', 'add', 'fork', 'https://github.com/other/demo.git']);

@@ -273,6 +273,9 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   names another remote, both stop, and the error says that Git failed. When a `git` action finds another address, Squawk
   asks Git again. When the remote of the action really is another repository, Squawk stops before it asks for a token or
   runs `git`, and names the reason.
+- **A change during an action.** When the login or its level changes while Squawk checks the login for a `gh` call or a
+  `git` action, the action stops before it starts, and the error says to try again. So it never uses a right that the
+  user removed in that time.
 - **Key and tokens.** The key is `<config>/github-apps/app-<App ID>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
   it out. Squawk changes the key file and the login record in one transaction under the lock of the home. All requests to
   GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to
