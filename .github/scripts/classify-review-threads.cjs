@@ -148,10 +148,18 @@ function fixEvidence(names, reviewed, history) {
   return { reason: null, commits };
 }
 
-const CONCEDES = /\bI(?:['’]m| am|['’]ve| have)? withdr(?:aw|awing|awn|ew)\b|\bfinding (?:is|has been) withdrawn\b|\byou['’]re (?:right|correct)\b/i;
+// Only words that say the finding itself is wrong. An app also writes "Agreed. The gap is valid" or
+// "The rule intentionally accepts this", which tolerates a real problem.
+const CONCEDES = new RegExp([
+  String.raw`\bI(?:['’]m| am|['’]ve| have)? (?:withdr(?:aw|awing|awn|ew)|retract(?:ing|ed)?)\b|\bfinding (?:is|has been) withdrawn\b`,
+  String.raw`\byou(?:['’]re| are) (?:right|correct)\b|\bI was (?:wrong|mistaken)\b|\b(?:is|was) a false positive\b`,
+  String.raw`\bmy (?:\w+ )?(?:finding|comment|suggestion|review) (?:is|was) (?:wrong|incorrect|mistaken|invalid)\b`,
+  String.raw`\bagreed?\b[^.\n]*\b(?:no (?:further )?changes? (?:is|are) needed|not an? (?:bug|issue|problem|defect))\b`,
+  String.raw`^\s*(?:@[\w-]+[,:]?\s+)?(?:I agree|agreed)[.!]?\s*$`,
+].join('|'), 'i');
 // Words that make a concession conditional or only partial.
 const HEDGES = /\b(?:if|unless|once|until|but|although|would|could|cannot)\b|n['’]t\b/i;
-const OBJECTS = /\b(?:finding|issue|concern|part|gap|case)s?\b[^.\n]*\bremains?\b|\b(?:still|however|unaddressed)\b|(?:\bnot|n['’]t) (?:marking|mark|withdraw(?:ing)?)\b/i;
+const OBJECTS = /\b(?:finding|issue|concern|bug|part|gap|case)s?\b[^.\n]*\b(?:remains?|is (?:valid|real))\b|\b(?:still|however|unaddressed)\b|(?:\bnot|n['’]t) (?:marking|mark|withdraw(?:ing)?)\b/i;
 
 /** How the app that opened the thread answered the last agent reply. */
 function appAnswer(thread, app, replyIndex, reactions) {

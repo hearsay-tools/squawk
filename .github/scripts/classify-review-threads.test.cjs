@@ -131,6 +131,18 @@ test('invalid: the agent says no change is needed and the app agrees', async () 
     'You asked me to withdraw this. The bug is reproducible.', "You're right about the default, but the bug is reproducible."]) {
     assert.equal(await declined(refusal), 'insufficient-evidence', refusal);
   }
+  for (const agreement of ['You are right. This path never runs.', 'You are correct. The caller holds the lock.', 'I agree.', '@wjarka Agreed!',
+    'I agree that no change is needed.', 'Agreed, this is not a bug.', 'This was a false positive.', 'My finding was incorrect.', 'My earlier comment is wrong.',
+    'I retract this finding.', 'I was wrong about the lock.', 'Your explanation is valid. I withdraw this finding.']) {
+    assert.equal(await declined(agreement), 'invalid', agreement);
+  }
+  // An app that tolerates a real problem does not say that its finding is wrong.
+  for (const tolerated of ['Agreed. The accessibility gap is valid and documented.', 'I agree this is a real bug.', 'I agree with the trade-off.',
+    'Understood. The rule intentionally accepts this false positive to avoid more machinery.', 'This is intentional.', 'Acknowledged.', 'Understood.',
+    'This is not a false positive.', 'My finding was not incorrect.', 'I agree that no change is needed here, but the caller has the same bug.',
+    'You are right that it is documented. The finding is valid.']) {
+    assert.equal(await declined(tolerated), 'insufficient-evidence', tolerated);
+  }
   const folded = (text) => `<details>\nAnalysis <details>inner</details> of what remains\n</details>\n\n${text}\n\n<details>It still holds.</details>`;
   assert.equal(await declined(folded('I withdraw this finding.')), 'invalid');
   assert.equal(await declined(folded('Noted.')), 'insufficient-evidence');

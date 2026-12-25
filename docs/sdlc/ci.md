@@ -191,7 +191,7 @@ It writes JSON to stdout and a summary to stderr. Each thread gets one group:
 | --- | --- |
 | `verified-fix` | The last agent reply says "Fixed in `<commit>`", the commit is on the head and comes after the reviewed commit, the reply names no unfinished part, and the app has no open objection |
 | `deferred-small` | The last agent reply leaves the finding undone, and the app rated it Minor, Trivial, P2 or P3 |
-| `invalid` | The last agent reply declines the finding, and the app withdraws it or resolves the thread |
+| `invalid` | The last agent reply declines the finding, and the app says that its finding is wrong or resolves the thread. An app that only accepts the trade-off does not count |
 | `human-or-unknown` | A person opened the thread or replied, or an app that is not CodeRabbit, Cubic, Greptile or Codex opened it, replied or resolved it |
 | `insufficient-evidence` | Everything else. `reason` says what is missing |
 
