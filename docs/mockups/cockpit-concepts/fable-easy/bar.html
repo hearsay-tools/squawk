@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations, ease-of-use variant · the bar</title>
+<link rel="stylesheet" href="concept.css">
+<link rel="stylesheet" href="easy.css">
+</head>
+<body class="desk alert" data-page="bar">
+<!-- E1 reference screen: the approved bar and the refined bar, one above the other, in five states. -->
+<div id="desk"><div class="barref" id="barref"></div></div>
+<script src="easy.js"></script>
+<script>
+/* The approved bar, copied from ../fable/concept.js. o: need, fail (unread failed here), ok (unread finished), eNeed, eFail. */
+const pillIf=(n,cls)=>n?`<span class="pill ${cls}"><i class="g ${cls}"></i>${n}</span>`:'';
+function approvedBar(o){
+  const tower=o.need?pillIf(o.need,'need'):'<span class="pill zero">clear</span>';
+  return `
+  <button class="proj"><span class="avatar">pp</span><b>parcel-pilot</b><span class="mono dim">main</span><svg class="i"><use href="#i-down"/></svg></button>
+  <button class="others"><span>+4</span>${pillIf(o.eNeed,'need')}${pillIf(7,'run')}${pillIf(o.eFail,'fail')}</button>
+  <nav class="stations">
+    <a class="stn" aria-current="page"><kbd>1</kbd>Tower ${tower}</a>
+    <a class="stn"><kbd>2</kbd>In flight ${pillIf(9,'run')}</a>
+    <a class="stn"><kbd>3</kbd>Hangar ${pillIf(o.fail,'fail')}${pillIf(o.ok,'ok')}</a>
+    <a class="stn"><kbd>4</kbd>Intake <span class="pill zero">12</span></a>
+  </nav>
+  <span class="sp"></span>
+  <a class="lockchip"><svg class="i"><use href="#i-lock"/></svg><span class="mono">@7640</span><i class="g run"></i></a>
+  <button class="search"><svg class="i"><use href="#i-search"/></svg><kbd>⌘K</kbd></button>
+  <button class="btn pri"><svg class="i"><use href="#i-plus"/></svg>New task</button>
+  <button class="btn ghost gbtn"><svg class="i"><use href="#i-grid"/></svg>Ground</button>
+  <button class="hostchip"><i class="dot"></i>harbor-01</button>`;
+}
+const STATES=[
+ {name:'Decisions wait',note:'3 here, the oldest for 14m. 2 more in other projects. Approved: 6 count pills, "+4", the lock chip and the host. Refined: 2 pills, 1 plain number, 1 chip.',
+  old:{need:3,ok:3,eNeed:2}, easy:{failed:0,unread:3,eFail:0}},
+ {name:'Calm',note:'Nothing needs you, here or elsewhere. Refined: no pill and no chip. The bar is quiet when the work is.',
+  old:{}, easy:{need:0,failed:0,unread:0,eNeed:0,eFail:0}},
+ {name:'A failed result is unread',note:'1 failed and 3 finished results are unread here; 1 failed result elsewhere. Hangar shows the failed count while a failed result is unread, else the unread count in green. Red is on Hangar and on the chip only.',
+  old:{fail:1,ok:3,eFail:1}, easy:{need:0,eNeed:0}},
+ {name:'A host is offline',note:'The refined bar shows a host only when one needs a look. The approved bar shows the current host at all times and has no offline state.',
+  old:{need:3,ok:3,eNeed:2}, easy:{failed:0,unread:3,eFail:0,host:'night-owl offline'}},
+];
+const pair=(o,e,cls='',ecls='')=>`<div class="bwrap ${cls?'n900':''}"><span class="tag">APPROVED</span><header class="bar ${cls}">${approvedBar(o)}</header></div>`+
+  `<div class="bwrap ref ${cls?'n900':''}"><span class="tag">REFINED</span><header class="bar easy ${ecls}" data-fixed="1">${barHTML(e)}</header></div>`;
+document.getElementById('barref').innerHTML=STATES.map(s=>`<section class="bstate"><div class="row"><b>${s.name}</b><span>${s.note}</span></div>${pair(s.old,s.easy)}</section>`).join('')+
+ `<section class="bstate"><div class="row"><b>The window is 900 px wide</b><span>The fullest state: decisions wait and a failed result is unread, here and elsewhere.</span></div><div class="b900"><div style="display:flex;flex-direction:column;gap:12px">${pair({need:3,fail:1,ok:3,eNeed:2,eFail:1},{},'old900','w900')}</div>
+ <p><b style="color:var(--text)">Approved:</b> the drop order of the spec (key hints, host name, branch) still needs <span id="oldw">more</span> px, so the bar clips on the right.<br><b style="color:var(--text)">Refined:</b> every station and every count stays. The word "elsewhere" and the age go first. Below about 1,200 px the search field becomes a button, then Ground loses its label.</p></div></section>`;
+document.querySelectorAll('.bar.easy .stn:first-child').forEach(e=>e.setAttribute('aria-current','page'));
+document.getElementById('oldw').textContent=document.querySelector('.bar.old900').scrollWidth;
+</script>
+</body>
+</html>

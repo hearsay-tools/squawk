@@ -1,0 +1,220 @@
+/* Ease-of-use variant. concept.css is an unchanged copy of the approved stylesheet; every change is in this file.
+ * The refined bar has the class "easy", so bar.html can draw the approved bar beside it from the same CSS. */
+
+/* ---------- E1: the bar ---------- */
+.bar.easy{gap:8px}
+.bar.easy .psw{display:flex;align-items:stretch;height:34px;border:1px solid var(--border);border-radius:9px;background:var(--bg);flex:none}
+.bar.easy .psw:has([aria-expanded=true]){border-color:var(--control)}
+.bar.easy .proj{border:0;background:none;height:32px;padding:0 9px 0 4px}
+.bar.easy .else{display:flex;align-items:center;gap:9px;padding:0 11px 0 10px;border-left:1px solid var(--border);font:600 12px/1 var(--mono)}
+.bar.easy .else span{display:inline-flex;align-items:center;gap:5px}
+.bar.easy .else .en{color:var(--amber-text)} .bar.easy .else .ef{color:var(--red-text)}
+.bar.easy .else .g.need{width:8px;height:8px}
+.bar.easy .else .w{font:500 12px/1 var(--sans);color:var(--muted)}
+.bar.easy .stations{margin-left:8px;gap:0}
+.bar.easy .stn{gap:8px;padding:0 13px;font-size:13.5px}
+.bar.easy .stn[aria-current=page]::after{left:10px;right:10px}
+.sg{display:inline-block;flex:none;width:9px;height:9px;color:var(--muted)}
+.sg.need{background:currentColor;transform:rotate(45deg) scale(.86);border-radius:1.5px}
+.sg.run{background:currentColor;border-radius:50%}
+.sg.ok{width:auto;height:auto;font:700 13px/1 var(--sans)} .sg.ok::before{content:"✓"}
+svg.i.sgh{width:14px;height:14px;color:var(--muted)}
+.stn[aria-current=page] .sg,.stn[aria-current=page] .sgh,.pt.on .sg,.pt.on .sgh{color:var(--text)}
+.bar.easy .stn .num{font:600 12.5px/1 var(--mono);color:var(--muted)}
+.bar.easy .stn .pill{height:20px;padding:0 7px;font-size:11.5px}
+.bar.easy .stn .pill .age{font-weight:500;white-space:pre}
+.bar.easy .search{flex:0 1 280px;min-width:0;height:32px;padding:0 8px 0 10px;border-color:var(--control);color:var(--muted);font-size:13px}
+.bar.easy .search .st{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.bar.easy .gbtn .dn{width:12px;height:12px;color:var(--muted);margin-left:-2px}
+.bar.easy .gbtn[aria-expanded=true]{background:var(--card2);border-color:var(--control)}
+.hostdown{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px;border-radius:8px;border:1px solid var(--border);font:500 12px/1 var(--sans);color:var(--text2);flex:none}
+/* The drop order (measured: all parts need 1,397 px; see NOTES.md). A real build uses container queries; the mockup uses a class. */
+.bar.easy.w900{gap:6px;padding:0 10px}
+.bar.easy.w900 .else .w,.bar.easy.w900 .age,.bar.easy.w900 .gbtn .dn{display:none}
+.bar.easy.w900 .stn{padding:0 7px}
+.bar.easy.w900 .search{flex:none;width:32px;padding:0;justify-content:center}
+.bar.easy.w900 .search .st,.bar.easy.w900 .search kbd,.bar.easy.w900 .gbtn .lb{display:none}
+.bar.easy.w900 .gbtn{padding:0 8px}
+
+/* ---------- E2: one ambient line; it glows once when a decision arrives ---------- */
+.edge{position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--amber);z-index:20;display:none;pointer-events:none}
+.edge::before{content:"";position:absolute;left:0;top:0;bottom:0;width:170px;background:linear-gradient(90deg,color-mix(in oklch,var(--amber) 42%,transparent),transparent);opacity:0}
+body.alert:not([data-st="0"]) .edge{display:block}
+body[data-s=switch] .edge,body[data-s=bar] .edge{display:none}
+body.arrive .edge::before{animation:edgeglow 2s ease-out 1 both}
+body.arrive.shot .edge::before{animation:none;opacity:1}
+@keyframes edgeglow{0%{opacity:0}15%{opacity:1}55%{opacity:.85}100%{opacity:0}}
+/* E10: the arrival note hangs from the Tower station for a few seconds */
+.arrnote{position:absolute;left:286px;top:6px;z-index:35;width:356px;display:none;flex-direction:column;gap:7px;padding:12px 14px;background:var(--card);border:1px solid var(--amber);border-radius:12px;box-shadow:var(--shadow);font-size:13px}
+.arrnote::before{content:"";position:absolute;left:34px;top:-6px;width:10px;height:10px;background:var(--card);border-left:1px solid var(--amber);border-top:1px solid var(--amber);transform:rotate(45deg)}
+.arrnote b{font:650 14.5px/1.3 var(--sans)}
+.arrnote .sub{color:var(--text2);font-size:12.5px}
+body.arrive .arrnote{display:flex}
+
+/* ---------- E11: one page skeleton. Station name as an eyebrow, then a plain heading. ---------- */
+.zh .cap{margin-bottom:5px;color:var(--text2)}
+.keys{color:var(--muted);font-size:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.keys span{display:inline-flex;gap:5px;align-items:center}
+.cd2{font-family:var(--mono);color:var(--dis)}
+
+/* ---------- E4: Tower ---------- */
+body.alert #st-tower,body.calm #st-tower{padding-left:56px}
+.tw2{display:grid;grid-template-columns:680px minmax(0,1fr);gap:72px;height:100%}
+.focus{display:flex;flex-direction:column;gap:14px;min-width:0}
+.dec{background:var(--card);border:1px solid var(--amber);border-radius:14px;padding:18px 20px 14px;display:flex;flex-direction:column;gap:11px;box-shadow:0 0 0 1px color-mix(in srgb,var(--amber) 35%,transparent)}
+.dec h3{font:650 18px/1.3 var(--sans)}
+.dec .q{color:var(--text2);font-size:14px;line-height:1.5}
+.olist{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--bg)}
+.olist .o{display:flex;align-items:center;gap:10px;min-height:42px;padding:6px 12px 6px 14px;font-size:13.5px;border-top:1px solid var(--border);text-align:left}
+.olist .o:first-child{border-top:0}
+.olist .o .rb{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--control);flex:none}
+.olist .o.on{background:var(--card2);box-shadow:inset 3px 0 0 var(--amber);font-weight:600}
+.olist .o.on .rb{border-color:var(--amber);background:radial-gradient(circle,var(--amber) 0 3.5px,transparent 4.5px)}
+.olist .o .ent{margin-left:auto;display:inline-flex;gap:6px;align-items:center;font:500 11.5px/1 var(--sans);color:var(--text2)}
+.olist .o.ph{color:var(--muted)}
+.drow{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 16px 12px 20px;border:1px solid var(--border);border-radius:12px;font-size:13.5px}
+.drow .ttl{font-weight:600;display:block}
+.drow .sub{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+.tside{display:flex;flex-direction:column;gap:18px;min-width:0;max-width:470px;width:100%;justify-self:center}
+.tside .lines{margin-top:4px}
+.retlink{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border:1px solid var(--control);border-radius:12px;background:var(--card);font-size:14px}
+.retlink b{font-weight:650}
+.retlink .sub{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;margin-top:2px}
+.retlink svg.i{width:18px;height:18px;color:var(--teal-text)}
+.sech{font:600 10.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:8px 0 -6px}
+.r3{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--border);font-size:13px}
+.r3:first-child{border-top:0}
+.r3 .sub{display:block;font:500 11px/1.4 var(--mono);color:var(--muted)}
+.r3 .meta{font:500 11px/1 var(--mono);color:var(--muted);white-space:nowrap}
+.r3.sel{background:var(--card);box-shadow:-12px 0 0 var(--card),12px 0 0 var(--card);border-radius:2px}
+.r3.unread .ttl{font-weight:650}
+
+/* ---------- the scope: same look, fewer labels ---------- */
+.scope.easy .blip.lock .lbl{max-width:190px;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.2 var(--sans);padding:3px 6px}
+.scope.easy.bare text:not(.sector){display:none}
+.scope.easy.bare .blip.run .g,.scope.easy.bare .blip.hold .g{opacity:.8}
+.scope.easy .blip.hov::after{content:"";position:absolute;inset:-3px;border:1.5px solid var(--text);border-radius:50%}
+.scope.easy .blip.lock.hov::after{border:0;border-radius:0}
+.scope.easy .tip{width:220px;left:auto;right:18px;top:18px}
+.scope.easy .blip.left .tip{left:18px;right:auto}
+.scope.easy .blip.lock{z-index:5}
+.r3 .g.ok,.r3 .g.fail,.lrow .g.ok,.lrow .g.fail{font-size:13px}
+.scope.easy .tip b{font-weight:600;display:block}
+
+/* ---------- E5: In flight. The list and the scope together, no switch. ---------- */
+.fl2{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:56px;height:100%}
+.fmain{display:flex;flex-direction:column;min-width:0;min-height:0;gap:8px}
+.flist{display:flex;flex-direction:column;min-height:0;position:relative}
+.fgh{display:grid;grid-template-columns:14px minmax(0,1fr) 168px 96px;gap:14px;align-items:center;padding:14px 12px 7px;font:600 10.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.fgh .g{grid-column:1} .fgh .c2{text-align:right}
+.frow{display:grid;grid-template-columns:14px minmax(0,1fr) 168px 96px;gap:14px;align-items:center;padding:9px 12px;border-top:1px solid var(--border);font-size:13.5px;cursor:pointer;border-radius:0}
+.frow .ttl{font-weight:600;display:block;overflow:hidden;text-overflow:ellipsis}
+.frow .out{display:block;font:500 11.5px/1.5 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.frow .stg{display:flex;align-items:center;gap:10px;font:500 11px/1 var(--mono);color:var(--text2);white-space:nowrap}
+.frow .tm{font:500 12px/1 var(--mono);color:var(--text2);text-align:right;white-space:nowrap}
+.frow .tm.late{color:var(--text);font-weight:700}
+.frow.hov{background:var(--card)}
+.frow.sel{background:var(--card2);box-shadow:inset 3px 0 0 var(--text)}
+.frow.dense{padding:6px 12px;font-size:13px}
+.frow.dense .ttl{font-weight:550}
+.sbar{display:inline-flex;gap:3px;flex:none}
+.sbar i{width:15px;height:5px;border-radius:2px;background:var(--card2);border:1px solid var(--border)}
+.sbar i.done{background:var(--muted);border-color:var(--muted)}
+.sbar i.now{background:var(--violet);border-color:var(--violet)}
+.sbar i.held{background:transparent;border:1.5px solid var(--violet)}
+.sbar.one i{width:69px}
+.fscroll{overflow:hidden;position:relative;min-height:0;flex:1;margin-right:-14px;padding-right:14px}
+.fscroll::after{content:"";position:absolute;left:0;right:14px;bottom:0;height:44px;background:linear-gradient(transparent,var(--bg));pointer-events:none}
+.fscroll .thumb2{position:absolute;right:2px;top:6px;width:5px;height:58%;border-radius:3px;background:var(--control);opacity:.7}
+body:not([data-s=flight-30]) .fscroll::after,body:not([data-s=flight-30]) .thumb2{display:none}
+.fside{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;align-items:center}
+.fside .cap2{margin:0;font-size:11.5px;line-height:1.45}
+.lockc.easy{align-self:stretch;padding:14px 16px;gap:10px;border-radius:12px}
+.lockc.easy h3{font:650 15px/1.3 var(--sans)}
+.lockc.easy .tail{padding:7px 10px;font-size:11px}
+.lockc.easy .disc{padding:7px 0;grid-template-columns:64px minmax(0,1fr) 12px}
+.lockc.easy .steer{height:32px}
+
+/* ---------- E3: the task list beside a thread ---------- */
+body[data-s=thread-closed] #v-thread,body[data-s=tower-arrival] #v-thread{display:block}
+.tb2{display:grid;grid-template-columns:248px minmax(0,1fr);height:100%}
+/* body.nolist: the list is closed. easy.js sets it: closed by default below 1,404 px (248 + 24 + 820 + 24 + 288), or by the user. */
+body.nolist .tb2{grid-template-columns:minmax(0,1fr)}
+body.nolist .tlist,body.nolist .only-list,body:not(.nolist) .only-nolist{display:none}
+.tlist{border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;padding:6px 8px 8px 12px;background:var(--card)}
+.lgh{display:flex;align-items:baseline;gap:8px;padding:12px 8px 5px;font:600 10.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.lgh .n{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:500}
+.lrow{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:1px 8px;align-items:center;padding:5px 8px;border-radius:8px;min-height:40px}
+.lrow .g{grid-row:1;justify-self:center}
+.lrow .ttl{grid-column:2/4;font-size:13px;font-weight:500;color:var(--text)}
+.lrow .f{grid-column:2;font:500 10.5px/1.2 var(--mono);color:var(--muted)}
+.lrow .c{grid-column:3;font:500 10.5px/1.2 var(--mono);color:var(--dis)}
+.lrow.unread .ttl{font-weight:650}
+.lrow.on{background:var(--card2);box-shadow:inset 0 0 0 1px var(--control)}
+.lrow.on .ttl{font-weight:650}
+.lrow.fresh{box-shadow:inset 0 0 0 1px var(--amber)}
+.lrow .new{font-size:9px;padding:2px 4px}
+.lmore{padding:8px 8px 0 28px;font-size:12px;color:var(--muted)}
+.lfoot{display:flex;gap:8px;padding:8px 8px 0;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted)}
+.thd.easy{padding:0 16px 0 12px;gap:10px}
+.thd.easy .cd2{font-size:12px}
+.tb3{display:grid;grid-template-columns:minmax(0,1fr) 288px;min-height:0}
+.wnote{position:absolute;z-index:6;right:300px;top:64px;font:500 11px/1.4 var(--mono);color:var(--muted);text-align:right}
+
+/* ---------- E6: Ground pages have no tab row ---------- */
+body[data-s=ground-menu] #v-settings{display:block}
+.gpage.easy{grid-template-rows:minmax(0,1fr)}
+.gmenu{position:absolute;right:12px;top:6px;z-index:40;width:292px;background:var(--card);border:1px solid var(--control);border-radius:12px;box-shadow:var(--shadow);display:none;padding-bottom:8px}
+body[data-s=ground-menu] .gmenu{display:block}
+.gmenu .mi{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:0 14px;min-height:34px;font-size:13px}
+.gmenu .mi.cur{background:var(--card2);box-shadow:inset 2px 0 0 var(--text);font-weight:600}
+.gmenu .gl{padding:12px 14px 5px}
+.gmenu .gl.t{border-top:1px solid var(--border);margin-top:6px}
+.gmenu kbd{background:none}
+
+/* ---------- E8: the project switch leads with what needs the user ---------- */
+#pop-switch.easy .pfilter{color:var(--text);border-bottom-color:var(--teal-text);box-shadow:0 1px 0 var(--teal-text)}
+#pop-switch.easy .pfilter .ph{color:var(--muted)}
+#pop-switch.easy .prow{grid-template-columns:28px minmax(0,1fr) auto}
+#pop-switch.easy .prow.hi{background:var(--card2)}
+.grouprow{display:flex;align-items:center;gap:8px;padding:12px 14px 4px;font:600 10.5px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--amber-text)}
+.grouprow .m{margin-left:auto;letter-spacing:0;text-transform:none;font-weight:500;color:var(--muted)}
+.pfact{font:500 12px/1 var(--mono);color:var(--muted)}
+.pfact.need{color:var(--amber-text);font-weight:600;display:inline-flex;gap:6px;align-items:center}
+.pfact.fail{color:var(--red-text);font-weight:600;display:inline-flex;gap:6px;align-items:center}
+
+/* ---------- E7: Hangar and Intake ---------- */
+.itk.easy .ir{grid-template-columns:46px minmax(0,1fr) 150px 108px}
+
+/* ---------- bar.html: the reference screen ---------- */
+.barref{height:100vh;overflow:hidden;padding:14px 0 0;display:flex;flex-direction:column;gap:14px}
+.bstate{display:flex;flex-direction:column;gap:12px}
+.bstate>.row{padding:0 16px;gap:12px;height:20px}
+.bstate>.row b{font:650 14px/1 var(--sans)}
+.bstate>.row span{color:var(--muted);font-size:12.5px}
+.bwrap{position:relative;border-top:1px solid var(--border)}
+.bwrap .bar{overflow:hidden}
+.bwrap .tag{position:absolute;right:16px;top:-8px;z-index:31;font:700 9.5px/1 var(--mono);letter-spacing:.1em;padding:3px 6px;border-radius:4px;background:var(--card2);border:1px solid var(--control);color:var(--text2)}
+.bwrap.ref .tag{background:var(--teal);border-color:var(--teal);color:var(--teal-ink)}
+.bwrap.n900{width:900px;border-right:1px solid var(--border)}
+.b900{display:grid;grid-template-columns:900px minmax(0,1fr);gap:0 20px;align-items:center}
+.b900 p{color:var(--muted);font-size:12.5px;line-height:1.5;padding-right:20px}
+/* the approved bar at 900 px, with the drop order of the spec (§1) */
+.bar.old900 .stn kbd,.bar.old900 .proj .mono,.bar.old900 .search kbd{display:none}
+.bar.old900 .hostchip{font-size:0;gap:0}
+
+/* ---------- E9: phone ---------- */
+.phone .pcue::before{display:none}
+.pbar.easy .psw{display:flex;align-items:stretch;height:36px;border:1px solid var(--border);border-radius:9px;background:var(--bg);min-width:0}
+.pbar.easy .proj{border:0;background:none;height:34px;min-width:0}
+.pbar.easy .else{display:flex;align-items:center;gap:8px;padding:0 9px;border-left:1px solid var(--border);font:600 12px/1 var(--mono)}
+.pbar.easy .else span{display:inline-flex;align-items:center;gap:4px}
+.pbar.easy .else .en{color:var(--amber-text)} .pbar.easy .else .ef{color:var(--red-text)}
+.pbar.easy .else .g.need{width:8px;height:8px}
+.ptabs.easy .pt{gap:5px;font-size:11px}
+.ptabs.easy .pt .top{display:flex;align-items:center;gap:6px;height:20px}
+.ptabs.easy .pt .num{font:600 12px/1 var(--mono);color:var(--muted)}
+.phone .olist .o{min-height:46px}
+.phone .dec{padding:14px 14px 12px}
+.phone .dec h3{font-size:16px}
+.phone .drow{grid-template-columns:12px minmax(0,1fr) auto;padding:12px 12px 12px 14px}
