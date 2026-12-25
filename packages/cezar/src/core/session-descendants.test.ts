@@ -57,3 +57,13 @@ it.runIf(process.platform === 'linux').each([1, 2])('reaps a zombie leader only 
   const scope = descendants(); scope.capture(); scope.signal('SIGTERM');
   expect(kill.mock.calls).toEqual(threads > 1 ? [[200, 'SIGTERM']] : []);
 });
+
+it.runIf(process.platform === 'linux')('returns the pids that still run, also one that refuses the signal', () => {
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+  const scope = descendants(); scope.capture();
+  expect(scope.signal('SIGTERM')).toEqual([200]);
+  kill.mockImplementationOnce(() => { throw new Error('EPERM'); });
+  expect(scope.signal('SIGKILL')).toEqual([200]);
+  state.alive.delete(200);
+  expect(scope.signal('SIGKILL')).toEqual([]);
+});

@@ -74,10 +74,13 @@ import { registerProject } from '../workspace/projects.ts';
 import { validatePluginSetup, type SquawkPlugin } from './api.ts';
 import type { CockpitTaskAction, CockpitTaskTabGroup } from './index.ts';
 import { commandEnv, runCapturedCommand, runnableCommand, type PluginTestCommandResult } from './test-kit-command.ts';
+import { startPluginTestCockpit, type PluginTestCockpit, type PluginTestCockpitOptions } from './test-kit-cockpit.ts';
 import { createWorker, openQuestion, readProjectKeys, writeProjectKeys, type AskQuestionInput, type PluginTestQuestion } from './test-kit-task.ts';
 
 /** A navigation item as the cockpit receives it. */
 export type CockpitNavigationItem = Omit<CockpitNavigationDefinition, 'enabled'>;
+export { startPluginTestCockpit };
+export type { PluginTestCockpit, PluginTestCockpitOptions };
 export type { AskQuestionInput, CockpitTaskAction, CockpitTaskTabGroup, PluginTestCommandResult, PluginTestQuestion };
 export type PluginTestTaskBadge = Awaited<ReturnType<typeof evaluateTaskBadges>>[number];
 export type PluginTestTaskRowLabel = ReturnType<typeof evaluateTaskRowLabels>[number];
