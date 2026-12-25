@@ -136,9 +136,10 @@ const GLOBAL_SECTIONS = [
   'appearance',
   'preferences',
   'resources',
-  // Agents (install, version, accounts; hearsay-tools/squawk#4094) sit beside Projects: both
+  // Agents (install, version, accounts; hearsay-tools/squawk#4094), Plugins and Projects
   // describe the machine and the person at it, not any one repo.
   'agents',
+  'plugins',
   'projects',
 ]
 

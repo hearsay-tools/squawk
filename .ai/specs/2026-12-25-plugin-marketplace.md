@@ -303,8 +303,8 @@ that someone adds or deletes while the server runs shows after a restart.
 ### The page
 
 `/settings/global/plugins` has the tabs **Installed** and **Marketplace**, linked from Workspace tools and the
-skipped-plugins banner. The id `plugins` is reserved, so a settings section of a plugin cannot take this
-address. The page uses existing parts of the cockpit:
+skipped-plugins banner. The id of each core settings section, `plugins` included, is reserved, so a settings
+section of a plugin cannot take its address. The page uses existing parts of the cockpit:
 
 | Element | Existing part |
 | --- | --- |

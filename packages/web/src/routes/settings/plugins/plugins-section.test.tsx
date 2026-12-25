@@ -111,6 +111,15 @@ describe('an entry', () => {
     expect(within(entry(plugin.name)).queryByRole('button', { name: /^Copy/ }) !== null).toBe(plugin.installCommand !== null)
   })
 
+  it('shows the text of an author as plain text', async () => {
+    const text = '<b>Free</b> <a href="https://example.test">https://example.test</a>'
+    answer = () => marketplace([{ ...REPORTS, description: text, deprecated: text }])
+    await open()
+    expect(screen.getByText(text).childElementCount).toBe(0)
+    expect(screen.getByText(`Deprecated: ${text}`).childElementCount).toBe(0)
+    expect(within(entry(REPORTS.name)).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([REPORTS.github!.url])
+  })
+
   it('leaves the running version out while it is unknown', async () => {
     vi.mocked(useHealth).mockReturnValue({ data: undefined } as ReturnType<typeof useHealth>)
     answer = () => marketplace([TOO_NEW])
