@@ -67,8 +67,8 @@ const tabs = () => [...slot('mobile-tab-bar')!.children].map((tab) => tab.getAtt
 const switchButton = () => within(bar()).getByRole('button', { name: /^Switch project/, hidden: true })
 const groundTab = () => slot('mobile-tab-bar')!.querySelector<HTMLButtonElement>('[data-tab="ground"]')!
 const SHEETS = [
-  { name: 'Switch project', button: switchButton, sheet: () => slot('project-switch-sheet') },
-  { name: 'Ground', button: groundTab, sheet: () => slot('ground-sheet') },
+  { name: 'Switch project', button: switchButton, sheet: () => slot('project-switch-sheet'), first: () => within(slot('project-switch-sheet')!).getByRole('textbox') },
+  { name: 'Ground', button: groundTab, sheet: () => slot('ground-sheet'), first: () => within(slot('ground-sheet')!).getAllByRole('link')[0] },
 ]
 const openGround = () => { fireEvent.click(groundTab()); return within(slot('ground-sheet')!) }
 const openSwitch = () => { fireEvent.click(switchButton()); return within(slot('project-switch-sheet')!) }
@@ -157,7 +157,7 @@ describe('the chip of a pushed screen', () => {
   })
 })
 
-describe.each(SHEETS)('the $name sheet', ({ name, button, sheet }) => {
+describe.each(SHEETS)('the $name sheet', ({ name, button, sheet, first }) => {
   const open = () => { button().focus(); fireEvent.click(button()) }
 
   it('is a named dialog that its control opens and announces', () => {
@@ -171,10 +171,10 @@ describe.each(SHEETS)('the $name sheet', ({ name, button, sheet }) => {
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
   })
 
-  it('takes the focus, and Escape closes it and gives the focus back', async () => {
+  it('takes the focus on its first control, and Escape closes it and gives the focus back', async () => {
     show()
     open()
-    await waitFor(() => expect(sheet()!.contains(document.activeElement)).toBe(true))
+    await waitFor(() => expect(document.activeElement).toBe(first()))
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(sheet()).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(button()))

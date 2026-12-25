@@ -70,6 +70,11 @@ function BarSheet({ slot, title, titleClassName, open, opener, onClose, children
         onEscapeKeyDown={(event) => {
           if (content.current?.querySelector('[data-dragging]')) event.preventDefault()
         }}
+        // Radix skips links when it looks for the first control: Ground would open on its last row.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          content.current?.querySelector<HTMLElement>('input, a[href], button')?.focus({ preventScroll: true })
+        }}
         // The opener is no SheetTrigger, so Radix has nothing to give the focus back to.
         onCloseAutoFocus={(event) => {
           event.preventDefault()
