@@ -24,7 +24,7 @@ The spec fixes the shell, the names and the order of work. It specifies slice 1 
 ## Out of scope
 
 - **Machine names and routes.** `/needs-you`, `/working`, `/finished` and `/github` keep their paths. The `needs-you` webhook state, `hsq task wait --for attention`, the attention rungs, `ProjectSignal` field names and CLI words do not change. Only labels in the cockpit change.
-- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout and code, with one exception: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5). The page changes of the second mockup set (the Tower focus column, the In flight list beside the scope, the title-first rows on station pages) belong to slices 2 to 4.
+- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout, with two exceptions: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5), and the thread header shows the branch (§6). The page changes of the second mockup set (the Tower focus column, the In flight list beside the scope, the title-first rows on station pages) belong to slices 2 to 4.
 - **The radar with stages (slice 4).** `RunSummary` carries no stage and no time of last output (see Evidence). The radar's two axes need new contract data and a measurement first.
 - **Swipe between stations on the phone (slice 6).** A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes.
 - **A fighter-cockpit look.** No head-up overlay, gauges or bezels. Both concept rounds rejected them: they cost space and contrast and compete with the thread text.
@@ -35,35 +35,42 @@ The spec fixes the shell, the names and the order of work. It specifies slice 1 
 For slice 1:
 
 - **Outcome:** At 768 px and wider, the cockpit shows one 48 px bar and no project rail, sidebar or breadcrumb header. The bar holds the project switch with the elsewhere chip, the four stations with one count each at most, the search field, **New task** and the **Ground** menu. A station page is as wide as the window. A thread has a 248 px task list with titles that the user can close; closed, the thread is as wide as the window. A 4 px amber line on the left edge shows while tasks need the user and the user is not on Tower.
-- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: a project with three decisions and one unread failure; a project with none; the project switch open with two hosts, one offline; the Ground menu open with one plugin item of each scope. One E2E measures `main.clientWidth === window.innerWidth` on a station page at 1440 px. One E2E checks at 900 px, in the fullest state, that the bar has no horizontal overflow and shows every station and count. Unit tests for the bar model, the edge-line rule and the project-switch model.
+- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: a project with three decisions and one unread failure; a project with none; the project switch open with two hosts, one offline; the Ground menu open with one plugin item of each scope. One E2E measures `main.clientWidth === window.innerWidth` on a station page at 1440 px. One E2E measures an 820 px reading column in a thread at 1440 px with the task list open and the side pane closed. One E2E checks at 900 px, in the fullest state, that the bar has no horizontal overflow and shows every station and count. Unit tests for the bar model, the edge-line rule and the project-switch model. The structural checks of the Plan pass.
 - **Failure:** A station whose feature is absent is not in the bar: without a forge the bar has three stations and no gap. A project on an offline host stays in the project switch with unknown counts and is not counted in the elsewhere chip.
 
 ## Evidence
 
-Verified against `main` at `61b1ea528`.
+Verified against `main` at `2813020d2`.
 
 - **Three shell parts before the page:** the root is a flex row of `DesktopSidebar` (rail slot, then the sidebar) and a main column whose first row is the breadcrumb (`packages/web/src/components/app-shell.tsx:260-320`). The breadcrumb is `h-16` (`:328-346`).
 - **Widths:** the rail is 60 px, or 232 px expanded (`PROJECT_RAIL_COLLAPSED_WIDTH`, `PROJECT_RAIL_EXPANDED_WIDTH`, `packages/web/src/lib/project-rail-expanded.ts:13-14`). The sidebar is 264 to 420 px (`MIN_SIDEBAR_WIDTH`, `MAX_SIDEBAR_WIDTH`, `packages/web/src/lib/sidebar-width.ts:21-23`) and has no collapsed state. 1440 − 60 − 264 = 1116.
 - **The breakpoint:** `DESKTOP_MEDIA_QUERY = '(min-width: 768px)'` (`app-shell.tsx:48`), repeated in `mobile-tab-bar.tsx:13`.
-- **The navigation list:** `NAV_ITEMS` has Needs you 10, Working 15, Finished 20, Git 30, GitHub 40 (forge only), Skills 60, Workflows 70, Settings 90 (`packages/web/src/components/nav-items.ts:34-47`). `WORKSPACE_ITEMS` has the three task pages, Tools and Global settings (`:49-55`). `mergeItems` adds plugin items of the matching scope, sorted by `order` then `id` (`:81-90`).
-- **Station counts exist:** `withCount` gives Needs you an amber count, Working a violet count and Finished the sum of unread failed and unread finished, red when any failed (`nav-items.ts:65-79`). The values come from `navCounts`: decisions, not tasks, for Needs you (`app-shell-container.tsx:43-46`, `lib/needs-you-model.ts:79-85`).
-- **Counts for other projects exist:** `scopedSignal` with `'drawer'` sums every project except the current one, plus connected hosts (`packages/web/src/lib/signal-scope.ts:25-27`). The phone menu badge uses it (`app-shell.tsx:296`).
+- **The navigation list:** `NAV_ITEMS` has Needs you 10, Working 15, Finished 20, Git 30, GitHub 40 (forge only), Skills 60, Workflows 70, Settings 90 (`packages/web/src/components/nav-items.ts:34-47`). `WORKSPACE_ITEMS` has the three task pages, Tools and Global settings (`:49-55`). `mergeItems` adds plugin items of the matching scope, sorted by `order` then `id` (`:82-91`).
+- **Station counts exist:** `withCount` gives Needs you an amber count, Working a violet count and Finished the sum of unread failed and unread finished, red when any failed (`nav-items.ts:66-80`). The values come from `navCounts` (`app-shell-container.tsx:44-47`): decisions, not tasks, for Needs you (`lib/needs-you-model.ts:79-85`), and working root tasks for Working (`lib/working-run.ts`, hearsay-tools/squawk#5872). A finished parent with a live worker counts as Working.
+- **Counts for other projects exist:** `scopedSignal` with `'drawer'` sums every project except the current one, plus connected hosts (`packages/web/src/lib/signal-scope.ts:25-27`). The phone menu badge uses it (`app-shell.tsx:296`). With `except: null` it also sums the projects of the open server.
 - **What the rail carries:** projects with a signal badge, reorder by drag (`project-rail-sortable.tsx`), add project (`add-project-menu.tsx:112-124`), hosts with "This server" first (`rail-hosts.tsx:349-412`), the workspace links and the theme toggle (`project-rail.tsx:453-534`). A link to another host is a full page load (`rail-hosts.tsx:20-23`).
-- **What the sidebar carries:** the project header, Search, **New task**, the view tabs, the task list in the groups Needs you, Working, Finished, Archived (`app-shell.tsx:646-731`, `lib/task-groups.ts:21-30`), and a footer with the Tools menu and the version chip (`:734-745`). On `/settings`, `/github` and `/git` the container swaps the task list for a section list of that page (`app-shell-container.tsx:140-170`).
+- **What the sidebar carries:** the project header, Search, **New task**, the view tabs, the task list in the groups Needs you, Working and Finished (`app-shell.tsx:646-731`), and a footer with the Tools menu and the version chip (`:734-745`). On `/settings`, `/github` and `/git` the container swaps the task list for a section list of that page (`app-shell-container.tsx:140-170`). The list has no Archived group: a finished task stays until it is archived (`lib/sidebar-origin.ts:9-23`, hearsay-tools/squawk#5824).
+- **Functions that live only in the sidebar on the desktop:** the project menu with Mark all read, Open in, Copy path and Project settings (`sidebar-project-header.tsx:131-204`); the plugin task filter at the top of the task list (`sidebar-origin-filter.tsx`); the plugin field `sidebarMark`, a mark on a task row (`task-quick-list.tsx:643`, `docs/plugins.md:846-848`); and the warning dot on Tools, which shows when no agent CLI or not the default runner is found (`tools-menu.tsx:48-60`).
+- **Section pickers on the phone:** below 768 px the three pages already show their sections in the page: a disclosure in Settings (`routes/settings/settings-shell.tsx:96-119`), the checkout block and a pill strip in Git (`routes/repo-git/git-screen.tsx:20-29`), and filter pills in GitHub (`routes/github/github.tsx:463-468`).
+- **The thread header draws no branch** (`routes/task-thread/run-header.tsx`). The branch is in the Activity dock only (`routes/task-thread/run-activity-dock.tsx:616-654`).
+- **The thread's side pane** is off until the user turns it on (`routes/task-thread/preview/task-page.ts:163`). It shows from 1,280 px (`routes/task-thread/preview/use-media-query.ts:4`) and takes 30 to 75% of the width (`routes/task-thread/preview/preview-memory.ts:17-19`). The 288 px side column is only in the mockup. The reading column is 820 px by default (`--measure`, `styles/index.css:228`).
+- **Projects of a host that is not connected are lost:** `GET /hosts/projects` sends `projects: []` for it (`packages/cezar/src/features/hosts/routes.ts:187-208`, `packages/contract/src/hosts.ts`). No code saves the last known list.
+- **Only a human wait has a start time:** `humanWaitSince` is set from an open wait of kind `human` (`packages/contract/src/runs.ts:804-812`). The Needs you list uses the finish, start or creation time of the task for a permission or a review (`lib/needs-you-model.ts:68`). The host signals hold four counts for each project and no time (`packages/contract/src/project-signal.ts:12-17`).
+- **Host states:** the contract has ten (`HOST_STATES`, `packages/contract/src/hosts.ts`). `lib/host-state.ts:19-90` gives each a label and a dot.
 - **Every route renders inside the shell:** `AppShellContainer` wraps `AppRoutes` (`app.tsx:73-75`). `/new` has no active item and is not full-screen (`nav-items.ts:110-112`).
 - **Project switch target:** `projectSwitchTarget` returns the project's remembered page when the router serves it, else `/needs-you` (`packages/web/src/lib/project-switch.ts:45-70`). Storage keys are `cez-last-location` and `cez-project-locations`, per host (`lib/last-location.ts:20`, `:186`).
 - **The phone shell:** a 56 px top bar (`app-shell.tsx:853`), a 54 px tab bar with at most five `mobile: 'tab'` items and a More button (`mobile-tab-bar.tsx:20-24`, `:89`, `:115-130`), and a drawer with projects, the task list and the global links (`mobile-projects.tsx`, `app-shell.tsx:571-608`).
-- **Horizontal gestures today:** a swipe from the left edge opens the drawer, or goes back on a pushed screen (`shell-gestures.tsx:12-39`); a swipe left on a finished row archives it (`task-quick-list.tsx:469`, `task-table.tsx:758`). The table is in `docs/mobile.md:38-49`.
-- **The command palette** reaches views, projects, tasks, unread finished tasks, skills and one action; ⌘K opens it and ⌘N or `c` starts a task (`command-palette.tsx:312-322`, `:474-626`). It has no row for Tools or Global settings.
+- **Horizontal gestures today:** a swipe from the left edge opens the drawer, or goes back on a pushed screen (`shell-gestures.tsx:12-39`); a swipe left on a finished row archives it (`task-quick-list.tsx:401`, `task-table.tsx:771`). The table is in `docs/mobile.md:38-49`.
+- **The command palette** reaches views, projects, tasks, unread finished tasks, skills and one action; ⌘K opens it and ⌘N or `c` starts a task (`command-palette.tsx:335-345`, `:500-676`). `c` is the only page-wide key with no modifier today. It is ignored in a field, but not while a dialog is open (`lib/use-command-shortcut.ts:88-94`). It has no row for Tools or Global settings.
 - **The radar today** shows only when Needs you is empty (`routes/needs-you/page.tsx:114-115`). It has 16 running slots and 12 holding slots; running tasks above the limit are not drawn (`clear-skies-radar.tsx:26-66`, `:136-180`).
-- **No stage, no time of last output:** `RunSummary` has `workflow`, `currentStepId`, `statePreview`, `startedAt`, `humanWaitSince` and `waitingOn` (`packages/contract/src/runs.ts:534-662`). Step kinds and `workflowCursor` are on `RunRecord` only (`:87-127`, `:254`, `:464`). No field holds the time of the last output. The Activity contract has the latest tool call and a tool-call rate (`packages/contract/src/activity.ts:42-48`, `:165-167`).
+- **No stage, no time of last output:** `RunSummary` has `workflow`, `currentStepId`, `statePreview`, `startedAt`, `humanWaitSince` and `waitingOn` (`packages/contract/src/runs.ts:556-668`). Step kinds and `workflowCursor` are on `RunRecord` only (`:87-128`, `:267`). No field holds the time of the last output. The Activity contract has the latest tool call and a tool-call rate (`packages/contract/src/activity.ts:42-48`, `:165-167`).
 - **Tests that name the rail or the sidebar:** about 30 unit files and about 43 browser E2E files, among them `project-rail`, `project-sidebar`, `quick-list`, `settings-sidebar`, `git-sidebar`, `github-sidebar`, `mobile-projects` and `phone-shell-gestures`. `styles/token-contrast.test.ts:107-115` checks the sidebar row tokens.
 - **The earlier naming rule:** [the Needs you spec](2026-12-15-needs-you-page.md) allowed aviation words "only where they cannot be misread" and rejected an aviation label for the page (§1, D1, D9). §3 below replaces that rule.
 - **Concept measurements:** the mockup bar is 48 px and a station page is 1440 px wide at 1440 px (`docs/mockups/cockpit-concepts/fable/NOTES.md`). The phone gains no width.
 - **Measurements of the second mockup set** (`docs/mockups/cockpit-concepts/fable-easy/NOTES.md`, its `bar` screen):
   - The first bar design, with the lock chip, the host and three pill groups, needs 1,231 px in its fullest state after its own drop order. It clips at 900 px.
   - The bar of §1 needs 1,397 px with every part at full size and fits at 900 px with the drop order of §1.
-  - In a thread at 1440 px, the 248 px task list, the 820 px reading column and the 288 px instruments fit. At 1280 px the list and the instruments leave about 696 px for the reading column.
+  - In a thread at 1440 px, the 248 px task list, the 820 px reading column and the 288 px instruments of the mockup fit. At 1280 px the list and the instruments leave about 696 px for the reading column.
 - **A key conflict in the first design:** its Tower screen answers a question with `1` and `2`, and its bar switches stations with `1` to `4`. §9 removes the conflict.
 
 ## Design
@@ -75,9 +82,9 @@ One row, 48 px, at 768 px and wider. From the left:
 | Part | Shows | Source |
 | --- | --- | --- |
 | Project switch | Initials mark and project name. Opens the panel of §4. | `SidebarProjectHeader` data |
-| Elsewhere chip | Part of the project switch. The diamond and the number of tasks that need the user in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')`: `needsYou` and the unread failed count |
+| Elsewhere chip | Part of the project switch. The diamond and the number of tasks that need the user in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')`: `needsYou` and the unread failed count. On **All projects**: the same counts of the other hosts only |
 | Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
-| Host chip | The state and name of a host that is offline or degraded. Absent while every host is healthy. Opens the panel of §4 at the hosts. | `rail-hosts` data |
+| Host chip | The state and name of a host that is offline or degraded (table below). Absent when no host is. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 | Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
 | New task | Link to `/new` (⌘N, `c`). | as today |
 | Ground | Opens the menu of §5. | `visibleNavItems`, `workspaceNavItems` |
@@ -86,10 +93,20 @@ Station counts:
 
 | Station | Glyph | Count |
 | --- | --- | --- |
-| Tower | Diamond | An amber pill with the diamond, the number of decisions (`navCounts`, as the Needs you item counts today) and the age of the oldest ("3 · 14m"). Absent at zero. |
-| In flight | Filled dot | A plain muted number of running and holding tasks, with no pill. It is a fact, not an alert. Absent at zero. |
+| Tower | Diamond | An amber pill with the diamond, the number of decisions (`navCounts`, as the Needs you item counts today) and the age of the oldest wait ("3 · 14m", from the wait times of §11). Absent at zero. |
+| In flight | Filled dot | A plain muted number of running and holding tasks, with no pill. A finished parent with a live worker counts, as in `navCounts`. It is a fact, not an alert. Absent at zero. |
 | Hangar | Check | While a failed result is unread: the number of unread failed results, red, with the cross. Else the number of unread finished results, green, with the check. Absent at zero. |
 | Intake | The forge mark | None. |
+
+Host chip states, from `lib/host-state.ts`:
+
+| Host state | Chip |
+| --- | --- |
+| `connected` | None |
+| `connecting` | None: it ends without the user |
+| `paused` | None: the user paused it |
+| `unreachable`, `needs-node`, `not-hosted`, `identity-changed`, `cannot-persist` | Offline |
+| `version-mismatch`, `several-servers` | Degraded |
 
 - The glyph before a station name is the glyph task rows use for that state, drawn muted. The only colour in the bar is a count that asks for something.
 - The Tower pill counts decisions and the elsewhere chip counts tasks, because those are the numbers the code has: `navCounts` counts decision rows of one project, and `ProjectSignal.needsYou` counts tasks. One task with two decisions is 2 on its own Tower and 1 in the chip of another project. The words for assistive technology and the project switch rows name the unit, so the two numbers are never read as one.
@@ -99,8 +116,8 @@ Station counts:
 - The stations are these four core items and no others. A plugin item is never a station on the desktop, whatever its `mobile` value: it is in the Ground menu (§5). Its `mobile` value keeps its meaning on the phone (§7).
 - The bar names every count for assistive technology in words: "3 decisions wait, the oldest for 14 minutes", "1 failed result unread", "2 tasks in other projects need you".
 - Each station's tooltip gives its plain name and its key (§9). The bar draws no key hints.
-- The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header.
-- In the workspace scope the project switch reads **All projects**, the elsewhere chip is absent, and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
+- The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header (§6).
+- In the workspace scope the project switch reads **All projects**. The elsewhere chip counts only other hosts, because the stations already count every project of the open one, and is absent when the other hosts need nothing. The stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
 - The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label; a host chip loses its name and keeps its state dot. Every station name and every count stays at 768 px.
 
 ### 2. The edge line
@@ -146,11 +163,12 @@ Words for later slices: **Scope** (the radar) and **Lock** (the task selected on
 A panel under the project switch, 600 px wide, opened by a click or `P`. It takes over what the rail does.
 
 - A search field filters projects and hosts. It has focus when the panel opens.
-- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result; the project whose task has waited longest is first. A row in this group names its host in its second line.
+- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result. Projects with a task that needs the user are first, the longest wait first. Projects with only an unread failed result follow, the oldest failure first. A project whose host does not send the time is last in its part. A row in this group names its host in its second line.
 - The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
 - **All projects** is the last row. It is the workspace scope and shows the summed counts.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
-- A project on an offline host stays in the list with unknown counts.
+- The row of the current project has a "…" menu: mark all read, open in an app and copy path. These are the actions of today's project menu, with the same conditions. Its link to the project settings goes: **Settings** is in the Ground menu.
+- A project on a host that is not connected stays in the list, from the list the server saved (§11). Its counts are unknown and it is not in the elsewhere chip. The host header shows the state.
 - Choosing a project goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** group has its own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices.
@@ -158,18 +176,21 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 
 ### 5. The Ground menu and Ground pages
 
-- The menu lists, in two groups, every navigation item that is not a station: the project group (Git, Skills, Workflows, Settings and project-scope plugin items) and the workspace group (Tools, Global settings and workspace-scope plugin items). Each group keeps the `order` sort. The current page is marked.
+- The menu lists, in two groups, every navigation item that is not a station: the project group (Git, Skills, Workflows, Settings and project-scope plugin items) and the workspace group (Tools, Global settings and workspace-scope plugin items). Each group keeps the `order` sort. The current page is marked. The **Tools** row has the warning dot that Tools has in the sidebar footer today, under the same condition.
 - A third group holds the theme toggle and the version chip from the sidebar footer.
-- A Ground page is the bar and the page, with no shell row between them. The **Ground** button is marked as current and no station is underlined. The Ground menu moves between Ground pages. A station click leaves; Escape goes to the station the user came from.
-- `/settings`, `/git` and `/github` lose the sidebar section list. Each page draws its own section list as its first column, with the same items and links. This is the one page change slice 1 makes.
+- A Ground page is the bar and the page, with no shell row between them. The **Ground** button is marked as current and no station is underlined. The Ground menu moves between Ground pages. A station click leaves, and so does Escape.
+- Escape goes to the station the user came from. With no earlier station, for example after a direct link, it goes to Tower. Escape does nothing while a field has focus, while settings are unsaved, or when an open menu, panel or dialog used it.
+- `/settings`, `/git` and `/github` lose the sidebar section list. Each page draws its own section list, with the same items and links. The list is the first column when the page has about 900 px or more. The page's own width decides (a container query), not the window's. Below that width the page shows the section picker it has on the phone today.
 - The command palette gains rows for Tools and Global settings, so it reaches every Ground page.
 
 ### 6. Threads
 
-- A thread keeps its header and tabs. The breadcrumb's facts move: the task title is in the thread header already; the branch is in the thread header and in the project switch panel.
-- **The task list** is a 248 px column on the left of every thread. It lists the project's tasks in the groups and order of today's sidebar list (Needs you, Working, Finished with unread results first; no Archived). A row has the state glyph, the title on one line, one muted fact (the wait word, or the time since the task started or finished) and the squawk code as secondary text. A click opens that task. The row of the open task is marked.
+- A thread keeps its header and tabs. The breadcrumb's facts move: the task title is in the thread header already, and slice 1 adds the branch of the task to the thread header. The branch of the project is in the project switch panel.
+- **The task list** is a 248 px column on the left of every thread. It lists the project's tasks in the groups and order of today's sidebar list (Needs you, Working, Finished with unread results first). A finished task stays until it is archived. A row has the state glyph, the title on one line, one muted fact (the wait word, or the time since the task started or finished) and the squawk code as secondary text. A click opens that task. The row of the open task is marked.
+- Pin and archive stay as row actions of the list. The plugin task filter is at the top of the list, with its stored choice. A row draws the mark of a plugin label with `sidebarMark`; the public field keeps its name.
 - A button in the thread header and `[` open and close the list. Closed, it takes no width. The choice is stored for the browser, not for each project.
-- With no stored choice, the list is open when the window is at least 1,404 px wide and closed below. That is the width at which the list, the 820 px reading column and the 288 px side column of the thread fit with their gutters (248 + 24 + 820 + 24 + 288).
+- With no stored choice, the list is open when the window is at least 1,404 px wide and closed below. That is the width at which the list, the 820 px reading column and the 288 px side column of slice 5 fit with their gutters (248 + 24 + 820 + 24 + 288).
+- At 1440 px, with the list open and the side pane closed, the reading column is 820 px. The side pane of today does not change in slice 1. Slice 5 brings the 288 px side column and the requirement that it fits beside the list and the reading column.
 - `J` and `K` open the next and the previous task of the list (§9).
 - The list is the answer to the largest cost of this change: outside a thread no task list is always in view. See D3.
 
@@ -181,13 +202,24 @@ Below 768 px in slice 1:
 - The tab bar keeps its items and order, with the labels of §3 and the counts of §1: one count at most for each tab. At most five `mobile: 'tab'` items, as `phoneItems` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
 - The drawer and its left-edge swipe are removed. On a pushed screen the left-edge swipe still goes back.
 - The edge line, the glow and the arrival note are not drawn on the phone. On a list screen the tab bar shows the counts.
-- On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon and the count when other tasks of the project need the user; a tap goes to Tower. The chip does not count the task on the screen.
+- On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon when other tasks of the project need the user; a tap goes to Tower. The chip counts tasks, not decisions, and does not count the task on the screen.
 - While the keyboard is open, no chip shows, as today: the user is writing.
 - Row swipes do not change.
 
 ### 8. What slice 1 removes
 
 `project-rail*.tsx`, the desktop sidebar as a shell part, the breadcrumb header, the mobile drawer, the sidebar width and rail expansion stores (`cez-sidebar-width`, `cez-project-rail-expanded`) and the per-project sidebar group folds (`cez-sidebar-collapsed`, `cez-sidebar-sections-collapsed`). The browser keys are left in place unread; nothing migrates them. The sidebar's task list rows are reused by the thread's task list (§6).
+
+The functions of the removed parts have these homes:
+
+| Function | Home |
+| --- | --- |
+| Mark all read, open in an app, copy path | The "…" menu on the current project's row in the project switch (§4) |
+| Pin, archive | Row actions in the thread's task list (§6) |
+| The plugin task filter | The top of the thread's task list (§6) |
+| The plugin field `sidebarMark` | A mark on the row in the thread's task list (§6) |
+| The Tools warning dot | The **Tools** row of the Ground menu (§5) |
+| The branch | The thread header and the project switch (§4, §6) |
 
 ### 9. Keys
 
@@ -196,15 +228,17 @@ One key has one meaning on every page.
 | Key | Does |
 | --- | --- |
 | `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
-| `J`, `K` | The next and the previous item of the list at hand: the task list in a thread, the rows of a station page. |
+| `J`, `K` | The next and the previous item of the list at hand. In slice 1 that is only the task list in a thread. The rows of a station page follow with the slice that changes that page. |
 | `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. |
 | `[` | Open or close the task list in a thread. |
 | `P` | Open the project switch. |
 | ⌘K | Open the command palette. |
 | ⌘N, `c` | New task. |
-| Escape | Close the open panel; on a Ground page, go to the station the user came from. |
+| Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-No key is active while the user types in a field, except Escape and the ⌘ keys.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. The keys live in one table in the code, and a test checks that each has one meaning.
+
+In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
 ### 10. Stages (for slice 4)
 
@@ -235,25 +269,51 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 
 **The other two fields need no agent.** The time of the last output and the last output line come from the event stream the run already writes.
 
+### 11. Server data (for slice 1)
+
+The bar and the project switch show three facts that the server does not send today (see Evidence).
+
+- **The projects of a host that is not connected.** The server saves the last project list it read from each saved host. While the host is not connected, `GET /hosts/projects` sends that list with the host's state. The state tells the cockpit that the list is not live, that its counts are unknown and that they are not in the elsewhere chip. The saved list survives a restart of the server. When the user removes the host, its saved list goes too. A missing or unreadable saved list gives an empty list and no error.
+- **The start of every wait that needs the user.** Each task that needs the user carries the time its wait began, for a permission and a review too. The age in the Tower pill and the order of the **Need you** group (§4) use this time. The Needs you page uses it in place of the start or finish time of the task.
+- **Times in the host signals.** For each project, the host signals carry the start of the longest wait and the time of the oldest unread failed result. The order of the **Need you** group needs both for a project on another host.
+
+The times are optional fields. A remote host that does not send them still shows its projects and counts, and its projects sort last in their part of the **Need you** group (§4).
+
 ## Plan
 
 | Slice | Content | Needs first |
 | --- | --- | --- |
-| 1 | The shell: bar, edge line with glow and arrival note, project switch, Ground menu, the task list in threads, phone top bar and sheets. Pages unchanged, except the section lists of §5. | This spec |
+| 1 | The server data of §11, then the shell: bar, edge line with glow and arrival note, project switch, Ground menu, the task list in threads, phone top bar and sheets. Pages unchanged, except the section lists of §5 and the branch in the thread header (§6). | This spec |
 | 2 | Tower: one focus column with the first decision open and the others one row each; answers as a list (§9); a small scope and two plain lines beside it; the calm state with a link back to the task the user opened last. One row and one frame for every card kind (`cards`). The page skeleton of §3 rule 3 on every station. | Slice 1 in use |
 | 3 | Hangar (unread results first, read results as a list) and Intake (issues, pull requests, automations as sources), with title-first rows. New task as a panel over the station (`new-task`), so an issue stays in view while the user writes. | Slice 1 |
 | 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. | The measurement below, and the contract change of §10: the stage from two sources, the time of the last output and the last output line |
-| 5 | Thread: an instrument column, and a decision card beside the evidence it refers to. | Slice 1 |
+| 5 | Thread: a 288 px instrument column that fits beside the open task list and the 820 px reading column from 1,404 px, and a decision card beside the evidence it refers to. | Slice 1 |
 | 6 | Phone: swipe between stations. | One rule for row swipes and station swipes |
 
 **The measurement before slice 4.** Render the scope rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many dots collide and from what count the scope must cluster. The list beside the scope finds a named task, so the scope's job is the picture: what is quiet, what is stuck, how the work is spread. Slice 4 starts only with these numbers, with a `stage` on every step of every bundled workflow (§10), and with two counts from real tasks: how long after a change `diffStat` and the check state reach the task summary, and how many running tasks sent a `squawk_report` in their first ten minutes. If the first number is above about 30 s, the derived stage needs its facts pushed, not polled. The list half of the page needs the same new contract data and no measurement.
 
-**Order inside slice 1.** One PR cannot carry it: about 73 test files name the parts that go. The work splits by file set so that parts can run in parallel:
+**Order inside slice 1.** One PR cannot carry it: about 73 test files name the parts that go. The work splits into seven parts by file set, so that parts can run in parallel:
 
-1. The bar model and the bar, behind the current shell (drawn above the breadcrumb in a dev build only), with its unit tests.
-2. The project switch panel and the Ground menu, with their unit tests.
-3. Section lists inside `/settings`, `/git` and `/github`.
-4. The switch: the shell draws the bar, the thread's task list and the edge line; the rail, sidebar, breadcrumb and drawer go; E2E files move to the new selectors. `main` is usable at shipped defaults after each of 1 to 3, and after 4 as a whole.
+| Part | Content | Needs first |
+| --- | --- | --- |
+| a | The server data of §11 | None |
+| b | The bar model, the bar, the edge line and the arrival note, with the table of bare keys and the known-gap list below | None |
+| c | The section lists inside `/settings`, `/git` and `/github`. The sidebar then keeps its task list on these pages. | None |
+| d | The project switch panel and the Ground menu, and the two new rows of the command palette | a, b |
+| e | The phone shell: top bar, tab bar and the two sheets. The drawer is no longer mounted. | b, d |
+| f | The desktop switch: the shell mounts the bar, the edge line and the thread's task list, and stops mounting the rail, the sidebar and the breadcrumb. E2E files move to the new selectors. | a, b, c, d, e |
+| g | The removal of the old code and stores (§8) | f |
+
+Parts a, b and c run in parallel. The shipped shell does not mount the components of b and d before e and f. `main` is usable at shipped defaults after each part. Between e and f, the phone has the labels of §3 and the desktop has the labels of today.
+
+**Structural checks.** Each check is a test that stays in the repository.
+
+| Criterion | Check | Part |
+| --- | --- | --- |
+| Every navigation item, plugin items included, is exactly one of a station or a Ground row | A unit test over the core items and plugin items of both scopes and every `mobile` value | d |
+| No source module or E2E file refers to a removed shell part | A unit test with a known-gap list of files. The list starts full in part b, only gets shorter, and is empty after part g. | b to g |
+| Every bare key has one meaning | A unit test over the one table that holds the keys (§9) | b |
+| No section is lost | A unit test that each registered section of `/settings`, `/git` and `/github` is in the list of its page | c |
 
 ## Decisions
 
@@ -264,7 +324,7 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | D3 | The task list | The always-visible list is given up outside threads. Inside a thread a list with titles keeps one-click switching. A 56 px rack of marks and codes was drawn first and rejected: people know a task by its title, not by its code. It replaces D8 of the Needs you spec. |
 | D4 | Routes | Labels change, routes do not. A renamed route would break saved links for no gain. The author's proposal. |
 | D5 | The edge | One amber line on the left, a glow and a note when a decision arrives. Two edge tabs with rotated text were drawn first and rejected: one sat on a side that moved with the current station, both repeated a number the bar shows, and a wide band that stays for hours teaches the user to ignore it. A fixed glow on one side was rejected earlier: it says that something is wrong, not where. |
-| D6 | Order of work | The shell first with pages unchanged except the section lists of §5, then Tower. The radar waits for a measurement and for data. |
+| D6 | Order of work | The shell first with pages unchanged except the section lists of §5 and the branch in the thread header, then Tower. The radar waits for a measurement and for data. |
 | D7 | The fighter-cockpit look | Not built (see Out of scope). |
 | D8 | Density | One primary zone for each screen; secondary facts are plain lines or sit behind a row, a hover or the lock. The owner asked for lower density without losing facts on 2026-12-18. |
 | D9 | Phone | Slice 1 keeps the tab bar and replaces the drawer with two sheets. Swipe between stations waits for slice 6. The author's proposal. |
@@ -273,6 +333,14 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
 | D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts tasks that need the user, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
 | D14 | Where a stage comes from | Facts first, the agent's report second (§10). The owner chose it on 2026-12-25. A stage set only by `squawk_report` was not chosen: reports come at milestones, so the stage goes stale between them; agents on different runners follow a prompt rule unevenly; and a report can contradict the facts. Facts alone were not chosen: they cannot see a settled plan or a local verification. |
+| D15 | Data the server does not send | Slice 1 starts with server data (§11): the saved project list of a host that is not connected, and the start of every wait. Without them, the projects of an offline host vanish from the switch and the age of a permission or a review is wrong. The owner approved D15 to D22 on 2026-12-25. |
+| D16 | Functions that only the sidebar has | Each gets one home in the new shell (§8). `sidebarMark` keeps its public name, so plugins do not change. |
+| D17 | Escape and bare keys | Escape never loses text or unsaved settings, and always has a target: Tower when there is no earlier station (§5). Bare keys are off while a menu, panel or dialog is open. `J` and `K` start in the thread's task list only, because slice 1 does not change the station pages (§9). |
+| D18 | Which hosts the bar names | Only a host that is offline or degraded (table in §1). A host that connects or that the user paused asks for nothing. |
+| D19 | Counts of other projects | On **All projects** the elsewhere chip counts other hosts only, so no task is counted twice in the bar. In the **Need you** group a wait comes before a failure (§4). The phone chip on a pushed screen counts tasks, as the elsewhere chip does (§7). |
+| D20 | Where a section list goes | The width of the page decides, at about 900 px, not the width of the window (§5). The pickers of the phone serve narrow pages too. |
+| D21 | The reading column | Slice 1 promises 820 px at 1440 px with the task list open and the side pane closed. Today's side pane takes at least 30% of the width, so the promise with a side column beside it belongs to slice 5 (§6). |
+| D22 | Parts of slice 1 | Seven parts, the phone before the desktop and the removal last (Plan). Each stays small enough to review. The bar is not drawn in a dev build first: the unit tests cover it before it is mounted. |
 
 ## Case tables
 
@@ -292,6 +360,12 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | Open a thread with no stored task list choice, window narrower than 1,404 px | None | The task list is closed; the header button opens it |
 | Close the task list, then open another thread, another project or reload | The stored choice: closed | The task list is closed at every width |
 | Open the task list in a narrow window, then reload | The stored choice: open | The task list is open at every width of the desktop shell |
+| Start the server with a saved host offline | The last project list read from that host, from the server | The host's projects in the project switch with unknown counts; the host header shows the state |
+| The host connects again | The saved list is replaced by the list the host sends | The live projects and counts |
+| Start the server with no readable saved list for an offline host | None | The host header with its state and no projects; no error |
+| Remove a saved host | Its saved project list is deleted | The host and its projects are gone |
+| Press Escape on a Ground page opened from a station | None: the earlier station of this visit | That station |
+| Press Escape on a Ground page opened by a direct link | None | Tower |
 | A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width |
 
 The station underline and the **Ground** mark derive from the route, and on a thread route from the state of its task: when the task changes state, the underline moves with it. No store holds the current station.
@@ -318,15 +392,36 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | No forge | Three stations, no gap; `4` does nothing | Unchanged |
 | A plugin item with `mobile: 'tab'` | Not a station; it is in the Ground menu | Unchanged |
 | A Ground page | **Ground** is marked; no station is underlined | As on a station other than Tower |
-| The workspace scope | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
+| The workspace scope; no other host needs the user or has an unread failed result | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
+| The workspace scope; two tasks on another connected host need the user | **All projects**; the elsewhere chip shows 2; no Intake | The line reads the workspace count |
 | A host is offline or degraded | The host chip shows between the stations and the search field | Unchanged |
-| Every host is healthy | No host chip | Unchanged |
+| Every host is connected, connecting or paused | No host chip | Unchanged |
+| A finished parent task has a live worker | In flight counts the parent | Unchanged |
 | The window is narrower than the parts need, a host chip shows | The drop order of §1 runs to its end: search is an icon button, the word "elsewhere" and the age are gone, **Ground** and **New task** have no label; the host chip keeps its state dot and loses its name last | Unchanged |
 | The window is 768 px wide in the fullest state | Every station name and every count shows; no horizontal overflow | Unchanged |
 | Below 768 px, a list screen | The phone top bar and the tab bar with one count for each tab | No line, no glow, no note |
-| Below 768 px, a pushed screen, other tasks need the user | The pushed bar shows the chip with the diamond and the count | No line, no glow, no note |
+| Below 768 px, a pushed screen, one other task needs the user and has two decisions | The pushed bar shows the chip with the diamond and 1 | No line, no glow, no note |
 | Below 768 px, the keyboard is open | No chip | No line, no glow, no note |
 | The counts have not loaded yet | The stations show with no counts | No line; the first loaded count is not an arrival |
+
+### Panel, key and page cases
+
+Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
+
+| Case | Result |
+| --- | --- |
+| Three other projects: A waits for 5 minutes, B waits for 20 minutes, C has only an unread failed result from yesterday | The **Need you** group shows B, A, C |
+| Two other projects have only an unread failed result | The project with the older failure is first |
+| Two other projects wait; the host of one does not send the start of its wait | The project with a known start is first; the other follows, before any project with only a failed result |
+| The Tools check finds no agent CLI, or not the default runner | The **Tools** row of the Ground menu has the warning dot |
+| Escape on a Ground page while a field has focus | The page stays |
+| Escape on a Ground page while settings are unsaved | The page and the unsaved values stay |
+| Escape on a Ground page while a menu, panel or dialog is open | The overlay closes; the page stays |
+| A bare key while a menu, panel or dialog is open | Nothing |
+| `J` or `K` on a station page | Nothing in slice 1 |
+| A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |
+| A Ground page with sections, the page narrower | The section picker; no first column |
+| A thread at 1440 px, the task list open, the side pane closed | The reading column is 820 px |
 
 ### Stage cases
 
@@ -377,3 +472,9 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | This spec before 2026-12-25, §3: the words Strip and Lock in use after slice 1, and the reserved words Apron, Departures, Arrivals and Autopilot. | Dropped because of D2 and D11. Lock stays as a word for slice 4. |
 | This spec before 2026-12-25, §5: the 44 px Ground row with a link back and the Ground pages as tabs. | Dropped because of D11: it was a third navigation level and repeated the stations. |
 | This spec before 2026-12-25, §6: the 56 px strip rack and its widened state. | Dropped because of D3. The task list of §6 replaces it. |
+| This spec at hearsay-tools/squawk#5907, §1: on **All projects** the elsewhere chip is absent. | Dropped because of D19. It counts other hosts there. |
+| This spec at hearsay-tools/squawk#5907, §5: each page always draws its section list as its first column, and this is the one page change of slice 1. | Dropped because of D20 and D16. The page width decides, and the thread header gets the branch. |
+| This spec at hearsay-tools/squawk#5907, §6: the 288 px side column fits beside the task list and the reading column in slice 1. | Moved to slice 5 because of D21. The 1,404 px default stays. |
+| This spec at hearsay-tools/squawk#5907, §9: `J` and `K` move in the rows of a station page, from slice 1. | Moved to the slices that change the station pages because of D17. |
+| This spec at hearsay-tools/squawk#5907, §9: Escape is active while the user types in a field. | Kept for an open menu, panel or dialog. Dropped for leaving a Ground page because of D17. |
+| This spec at hearsay-tools/squawk#5907, Plan: four parts, with the bar drawn above the breadcrumb in a dev build only. | Dropped because of D22. The seven parts of the Plan replace them. |
