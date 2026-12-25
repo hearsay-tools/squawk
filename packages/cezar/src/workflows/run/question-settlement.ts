@@ -2,7 +2,7 @@ import { isOpenCardPhase, type SupervisorCard } from '@open-mercato/cezar-contra
 import type { HumanAskClosedEvent } from '@open-mercato/cezar-contract/events';
 import type { RunStore } from '../../runs/store.ts';
 import { pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { closeAsk, type AskCloseEvent } from './pending-question-answer.ts';
+import { closeAsk, isAskClosed, type AskCloseEvent } from './pending-question-answer.ts';
 import { settleQuestionCardOnAcceptedAnswer, settleQuestionCardOnAskClose } from './question-card-bridge.ts';
 import { closeQuestionCard, NATIVE_ASK_SUPERSEDED_NOTE, questionCardOfAsk } from './question-cards.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -142,18 +142,23 @@ export class QuestionSettlement {
   /** The card of an ask in the transcript, the close record, the other queued answers, then the card
    *  barrier. The card goes first: recovery completes an open ask whose card is settled, and leaves
    *  the open card of a closed ask as it is, because a converted ask looks the same. The barrier goes
-   *  last: when it resolves, its wake can start work at once, and that work reads the ask. A queued
-   *  answer that cannot be retired does not hold the barrier: the ask is closed, so the stale-answer
-   *  guard (`retireStaleQueuedAnswers`) retires it before the next delivery. */
+   *  last: when it resolves, its wake can start work at once, and that work reads the ask.
+   *
+   *  Only a refused close record holds the barrier. A queued answer is retired in two writes, the
+   *  input and then its `question-answer-retired` event. When either is refused, the ask is closed
+   *  already, so the failure is logged and the close goes on. The stale-answer guard
+   *  (`retireStaleQueuedAnswers`) retires the answers that are still queued before the next delivery.
+   *  An answer whose event was refused is off the queue; only its line in the transcript is missing. */
   private closeRecords(runId: string, close: AskCloseEvent): void {
     const answerText = close.type === 'human-input-delivered' ? this.answerText(runId, close) : undefined;
     let recorded = false;
     const recordClose = () => {
       recorded = true;
-      closeAsk(this.store, (id, input) => {
-        try { this.host.retireInput(id, input); }
-        catch (error) { console.warn(`[hsq] queued question answer not retired: ${error instanceof Error ? error.message : String(error)}`); }
-      }, runId, close);
+      try { closeAsk(this.store, (id, input) => { this.host.retireInput(id, input); }, runId, close); }
+      catch (error) {
+        if (!isAskClosed(this.store.transcriptFacts.transcriptFacts(runId).projectionIds, close.askSeq)) throw error;
+        console.warn(`[hsq] queued question answer not retired: ${error instanceof Error ? error.message : String(error)}`);
+      }
     };
     settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText, { beforeBarrier: recordClose });
     if (!recorded) recordClose();

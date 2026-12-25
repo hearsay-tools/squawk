@@ -8,7 +8,7 @@ import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { openCardBarrierWait } from './card-barrier.ts';
-import { askClosedEvent, retireStaleQueuedAnswers } from './pending-question-answer.ts';
+import { askClosedEvent, isOpenQuestionAnswer, retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { askQuestion, onCardOnly, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './question-settlement.testkit.ts';
 
 /** One table for the settlement of a question (hearsay-tools/squawk#5876): each verb on each kind of
@@ -149,6 +149,23 @@ describe('a refused write after the card of a saved ask is closed', () => {
     expect(questionRecords(store, q)).toMatchObject({ ask: 'closed', notice: 'gone', answers: ['answer', 'other'] });
     expect(openCardBarrierWait(store.getRun(q.runId))).toBeUndefined();
     refused.mockRestore();
+    retireStaleQueuedAnswers(store, (id, input) => f.workerQuestions.retireUnreadParentQuestion(id, input), q.runId);
+    expect(questionRecords(store, q).answers).toEqual(left);
+  });
+
+  it.each(verbs)('$verb: a refused retirement event does not stop the close, and no answer to it reaches the next question', ({ settle, left }) => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    const append = store.eventLog.appendEvent.bind(store.eventLog);
+    const refused = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => { if (event.type === 'question-answer-retired') throw new Error('disk full'); return append(id, event); });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    settle(q);
+    expect(refused.mock.calls.filter(([, event]) => event.type === 'question-answer-retired')).toHaveLength(1);
+    expect(questionRecords(store, q)).toMatchObject({ ask: 'closed', notice: 'gone' });
+    expect(openCardBarrierWait(store.getRun(q.runId))).toBeUndefined();
+    refused.mockRestore();
+    const next = store.eventLog.appendEvent(q.runId, { type: 'ask.requested', requestId: randomUUID(), questions: [{ header: 'Next', question: 'Which linter?' }] }).seq;
+    expect(store.transcriptFacts.transcriptFacts(q.runId).pendingAsk?.seq).toBe(next);
+    expect(store.getRun(q.runId)!.agentInputs?.filter(input => isOpenQuestionAnswer(store, q.runId, input))).toEqual([]);
     retireStaleQueuedAnswers(store, (id, input) => f.workerQuestions.retireUnreadParentQuestion(id, input), q.runId);
     expect(questionRecords(store, q).answers).toEqual(left);
   });
