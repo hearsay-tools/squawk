@@ -10,6 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 import { BOT, githubLoginFixture } from '../core/github-login.testkit.ts';
 import { projectLogins } from '../core/project-forge-login.ts';
 import { createRunner } from '../core/runner-registry.ts';
@@ -136,7 +137,7 @@ async function start(beforeServer?: () => void) {
   const session = { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen' };
   const cards = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
     active: new Map([[carded.id, { liveSession: session } as never]]),
-    forge: createCoreCardForgeServices(f.repo, projectLogins(f.repo, f.home)), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never,
+    forge: createCoreCardForgeServices(f.repo, projectLogins(f.repo, f.home)), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never,
   });
   const created = await cards.handleAction(carded.id, { action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: 13, branch: 'cez/task', expectedHeadSha: head, brief: { summary: 'Fix', verified: [{ how: 'Tests' }] } } }, 'gen');
   if (!created.ok) throw new Error(created.message);
