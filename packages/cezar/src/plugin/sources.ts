@@ -1,8 +1,9 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { SessionDescendants } from '../core/session-descendants.ts';
 import { PluginManifestError, isPackageName, packageTreeFiles } from './manifest.ts';
 import type { InstalledPluginSource } from './trust-store.ts';
 
@@ -28,20 +29,40 @@ export class PluginSourceError extends Error {
   }
 }
 
+export interface CommandOptions {
+  readonly cwd: string;
+  readonly env: NodeJS.ProcessEnv;
+  /** An abort stops the program and the processes it started. The run then settles once they have ended. */
+  readonly signal?: AbortSignal;
+}
+
 /** Runs one program without a shell. Rejects when it exits non-zero. */
-export type CommandRunner = (command: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => Promise<{ stdout: string }>;
+export type CommandRunner = (command: string, args: readonly string[], options: CommandOptions) => Promise<{ stdout: string }>;
 
 const COMMAND_TIMEOUT_MS = 10 * 60_000;
+const STOP_GRACE_MS = 2_000;
 const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 const MAX_TAR_ENTRIES = 100_000;
 
+/** SIGTERM for `child` and its descendants, then SIGKILL. git leaves its transport helper running when it ends. */
+function stopCommand(child: ChildProcess): void {
+  new SessionDescendants(child).terminate(STOP_GRACE_MS);
+  child.kill('SIGTERM');
+  const kill = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
+  child.once('close', () => clearTimeout(kill));
+}
+
 /** The default runner: `execFile`, never a shell, with a timeout. */
-export const runCommand: CommandRunner = (command, args, { cwd, env }) => new Promise((resolvePromise, reject) => {
-  execFile(command, [...args], { cwd, env, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+export const runCommand: CommandRunner = (command, args, { cwd, env, signal }) => new Promise((resolvePromise, reject) => {
+  signal?.throwIfAborted();
+  const stop = () => stopCommand(child);
+  const child = execFile(command, [...args], { cwd, env, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    signal?.removeEventListener('abort', stop);
     if (error) reject(new PluginSourceError(`${command} ${args[0] ?? ''} failed: ${(stderr || error.message).trim()}`));
     else resolvePromise({ stdout });
   });
+  signal?.addEventListener('abort', stop, { once: true });
 });
 
 // ---- Parsing -----------------------------------------------------------------------------

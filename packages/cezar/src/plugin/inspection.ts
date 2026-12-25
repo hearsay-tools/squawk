@@ -19,7 +19,7 @@ import {
   type PluginCommandContext,
   type ReviewedPackage,
 } from './installer.ts';
-import { requestForSource, type PluginSourceRequest } from './sources.ts';
+import { requestForSource, runCommand, type CommandRunner, type PluginSourceRequest } from './sources.ts';
 import type { InstalledPluginEntry } from './trust-store.ts';
 
 /**
@@ -37,28 +37,32 @@ export interface PluginInspection extends ReviewedPackage {
 
 const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
-/** Fetch and check `request` in a private temporary folder, which goes away also when a signal stops the process. */
+/**
+ * Fetch and check `request` in a private temporary folder. A stop signal ends the fetch first, then
+ * the folder goes away, and then the signal ends the process.
+ */
 async function withCandidate<T>(context: PluginCommandContext, request: PluginSourceRequest, use: (candidate: Candidate) => T): Promise<T> {
   // A folder source is compared with this path by its real one.
   const stage = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-inspect-')));
-  const removeStage = () => {
-    for (const signal of STOP_SIGNALS) process.removeListener(signal, stop);
-    rmSync(stage, { recursive: true, force: true });
-  };
+  const stopping = new AbortController();
+  let stoppedBy: NodeJS.Signals | undefined;
   const stop = (signal: NodeJS.Signals) => {
-    try {
-      removeStage();
-    } finally {
-      process.kill(process.pid, signal);
-    }
+    stoppedBy ??= signal;
+    stopping.abort();
   };
-  for (const signal of STOP_SIGNALS) process.once(signal, stop);
+  for (const signal of STOP_SIGNALS) process.on(signal, stop);
+  const run: CommandRunner = (command, args, options) => (context.run ?? runCommand)(command, args, { ...options, signal: stopping.signal });
   try {
-    const candidate = await buildCandidate(context, request, stage);
+    const candidate = await buildCandidate({ ...context, run }, request, stage);
     await context.onStep?.('staged');
     return use(candidate);
   } finally {
-    removeStage();
+    for (const signal of STOP_SIGNALS) process.removeListener(signal, stop);
+    try {
+      rmSync(stage, { recursive: true, force: true });
+    } finally {
+      if (stoppedBy) process.kill(process.pid, stoppedBy);
+    }
   }
 }
 

@@ -1,10 +1,12 @@
 // real-clock: trust records hold a fixed ISO time from context.now; no check compares them with the clock.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { childEnv, storeRoot } from '../home/store.testkit.ts';
 import type { PluginErrorCode } from './command-error.ts';
@@ -101,8 +103,6 @@ describe('hsq plugins inspect <source>', () => {
     expect(refused).toMatchObject({ code, message: (error as Error).message });
   });
 
-  it('refuses a damaged plugins.json and a legacy home before it fetches', async () => {
-    const damaged = await usedHome();
   it.skipIf(process.platform === 'win32')('refuses a folder that holds the plugin store also when a link leads to the home', async () => {
     const root = storeRoot();
     const home = Home.sandbox(root);
@@ -113,6 +113,8 @@ describe('hsq plugins inspect <source>', () => {
       .rejects.toMatchObject({ code: 'fetch-failed', message: expect.stringMatching(/contains the Squawk plugin store/) });
   });
 
+  it('refuses a damaged plugins.json and a legacy home before it fetches', async () => {
+    const damaged = await usedHome();
     Home.seedBytes(damaged, damaged.pluginsManifest, Buffer.from('{'));
     const ctx = context(damaged, { run: noFetch });
     await expect(withoutTrace(damaged, () => inspectSource('@fixture/greeter', {}, ctx))).rejects.toMatchObject({ code: 'manifest-invalid' });
@@ -215,22 +217,43 @@ describe('hsq plugins inspect: independent of other commands and of the package'
     expect(readdirSync(markers)).toEqual(['entry-module']);
   }, 60_000);
 
-  it.skipIf(process.platform === 'win32').each(['SIGINT', 'SIGTERM', 'SIGHUP'])('removes its stage when %s stops it, and still ends by that signal', async signal => {
+  it.skipIf(process.platform === 'win32').each<{ program: string; signal: NodeJS.Signals; source: (url: string) => string }>([
+    { program: 'git', signal: 'SIGINT', source: url => `git+${url}/org/repo` },
+    { program: 'git', signal: 'SIGTERM', source: url => `git+${url}/org/repo` },
+    { program: 'git', signal: 'SIGHUP', source: url => `git+${url}/org/repo` },
+    { program: 'npm', signal: 'SIGTERM', source: () => '@fixture/greeter' },
+  ])('$signal to it alone during a $program fetch ends the download, then its stage, then itself by that signal', async ({ signal, source }) => {
     const home = await usedHome();
+    const disconnected: Promise<unknown>[] = [];
+    // It accepts every request and never answers, so the fetch runs until something stops it.
+    const server = createServer(() => undefined).on('connection', socket => { disconnected.push(once(socket, 'close')); });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const module = (path: string) => JSON.stringify(fileURLToPath(new URL(path, import.meta.url)));
     const roots = { config: home.config, state: home.state, data: home.data, runtime: home.runtime, cache: home.cache };
     const code = `const { inspectSource } = await import(${module('./inspection.ts')});
 const { kindHomePaths } = await import(${module('../home/home.ts')});
-const { readdirSync } = await import('node:fs');
 const home = kindHomePaths(${JSON.stringify(roots)}, 'split', process.platform);
 const io = { out() {}, err() {}, isTTY: false, confirm: async () => false };
-await inspectSource(${JSON.stringify(writePlugin(join(work, 'greeter')))}, {}, { home, io, cwd: process.cwd(), env: process.env, squawkVersion: '0.19.0', bundledIds: () => [],
-  onStep: () => { console.log(readdirSync(process.env.TMPDIR).filter(name => name.startsWith('hsq-plugin-inspect-')).length); process.kill(process.pid, ${JSON.stringify(signal)}); return new Promise(resolve => setTimeout(resolve, 60_000)); } });`;
-    const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], {
-      cwd: fileURLToPath(new URL('../..', import.meta.url)), env: childEnv({ TMPDIR: temp }), encoding: 'utf8',
+const env = ${JSON.stringify(gitEnv({ npm_config_offline: 'false', npm_config_registry: url }))};
+await inspectSource(${JSON.stringify(source(url))}, {}, { home, io, cwd: process.cwd(), env, squawkVersion: '0.19.0', bundledIds: () => [] });`;
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], {
+      cwd: fileURLToPath(new URL('../..', import.meta.url)), env: childEnv({ TMPDIR: temp }), stdio: 'ignore',
     });
-    expect({ signal: child.signal, stagesBefore: child.stdout }).toEqual({ signal, stagesBefore: '1\n' });
+    onTestFinished(() => {
+      child.kill('SIGKILL');
+      server.closeAllConnections();
+      server.close();
+    });
+    const exited = once(child, 'exit');
+    await Promise.race([once(server, 'request'), exited]);
+    expect(inspectStages()).toHaveLength(1);
+    child.kill(signal);
+    expect(await exited).toEqual([null, signal]);
     expect(inspectStages()).toEqual([]);
+    expect(disconnected.length).toBeGreaterThan(0);
+    await Promise.all(disconnected);
   }, 60_000);
 });
 
