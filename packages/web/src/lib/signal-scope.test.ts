@@ -48,6 +48,7 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
     { scope: { kind: 'workspaceNeedsYou' }, root: 3, host: 3, why: 'Needs you counts only the open server at root and under a host prefix' },
     { scope: { kind: 'drawer', except: null }, root: 3 + 5 + 2, host: 3 + 3 + 2, why: 'the menu button on a global route' },
     { scope: { kind: 'drawer', except: 'api' }, root: 1 + 5 + 2, host: 1 + 3 + 2, why: 'the menu button on api' },
+    { scope: { kind: 'otherHosts' }, root: 5 + 2, host: 3 + 2, why: 'never the projects of the open server' },
   ]
   for (const prefix of ['root', 'host'] as const) {
     it.each(cases)(`${prefix}: $scope.kind $why`, ({ scope, root, host }) => {

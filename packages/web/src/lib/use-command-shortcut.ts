@@ -1,5 +1,7 @@
 import * as React from 'react'
 
+import type { BareKey } from './bare-keys'
+
 /**
  * The one "cmd-or-ctrl + key" helper (spec, cross-cutting keyboard rule): macOS and
  * Windows/Linux modifiers are always registered together, never as two separate bindings that
@@ -114,8 +116,9 @@ export function commandShortcutHint(
 /**
  * Register a global bare-`key` shortcut for the component's lifetime. No `preventDefault` — a
  * lone letter has no browser default to claim. Mirrors `useCommandShortcut`'s ref plumbing.
+ * It also fires while a dialog is open; `useBareKeys` does not.
  */
-export function useKeyShortcut(key: string, handler: (event: KeyboardEvent) => void): void {
+export function useKeyShortcut(key: BareKey, handler: (event: KeyboardEvent) => void): void {
   const handlerRef = React.useRef(handler)
   React.useLayoutEffect(() => {
     handlerRef.current = handler
