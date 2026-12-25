@@ -303,7 +303,7 @@ function classifySelection(status, paths, ignore, io, consumerOptions) {
 
 /**
  * Squeal's verdict on the changed paths within `waitMs`. It waits on pending edited test files
- * first, then remaining direct importers, then near-consumer tests in chunks of `DIRECT_WAIT_CHUNK`,
+ * first, then remaining direct importers, then near-consumer tests (guards first) in chunks of `DIRECT_WAIT_CHUNK`,
  * then the whole selection with the time left. `deleted` names the changed paths git reports as
  * deleted: they go to Squeal too, so the tests that read them stay selected, but they are never
  * unmatched.
@@ -323,7 +323,9 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   const pending = early.selected.filter(f => f.state !== 'current');
   const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
   const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
-  const consumerWaiting = pending.filter(f => early.consumers.has(f.path)).map(f => f.path);
+  const pendingPaths = new Set(pending.map(f => f.path));
+  // In nearConsumers' order, guards first: the wait may end before the last chunk.
+  const consumerWaiting = [...early.consumers].filter(p => pendingPaths.has(p));
   const promoted = await waitDirectBatches([
     ...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK),
     ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK),
@@ -338,6 +340,9 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   const { direct, consumers } = classifySelection(last.status, paths, ignore, io, consumerOptions);
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint, p => consumers.has(p));
+  // The report names only the first files, so it takes the same order.
+  const order = [...consumers];
+  verdict.pendingConsumers.sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));
   const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
   return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
 }

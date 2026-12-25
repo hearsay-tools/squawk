@@ -224,3 +224,73 @@ test('nearConsumers matches barrels loaded via dynamic import, require, importAc
     ['src/dyn.test.ts', 'src/cjs.test.ts', 'src/actual.test.ts', 'src/partial-mock.test.ts', 'src/partial-mock-bare.test.ts'],
   );
 });
+
+// hearsay-tools/squawk#5891: prepr passed while these selected tests had no local result, and CI failed them.
+test('nearConsumers matches guard tests by name and tests whose squeal.config.json inputs row matches a changed path, guards with a row first', t => {
+  const root = tree(t, {
+    'squeal.config.json': JSON.stringify({ inputs: {
+      'src/{ports-guard,scan}.test.ts': ['src/**/*.ts'],
+      'src/docs-reader.test.ts': ['docs/**'],
+    } }),
+    'src/a.ts': 'export const a = 1;\n',
+    'src/barrel.ts': "export { a } from './a';\n",
+    'src/barrel.test.ts': "import { a } from './barrel';\n",
+    'src/host-guard.test.ts': "import './other';\n",
+    'src/card.guard.test.tsx': "import './other';\n",
+    'src/scan.test.ts': "import './other';\n",
+    'src/ports-guard.test.ts': "import './other';\n",
+    'src/docs-reader.test.ts': "import './other';\n",
+    'src/safeguard.test.ts': "import './other';\n",
+    'src/guard-rail.test.ts': "import './other';\n",
+  });
+  const candidates = [
+    'src/barrel.test.ts', 'src/host-guard.test.ts', 'src/card.guard.test.tsx', 'src/scan.test.ts',
+    'src/ports-guard.test.ts', 'src/docs-reader.test.ts', 'src/safeguard.test.ts', 'src/guard-rail.test.ts',
+  ];
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/a.ts']),
+    ['src/ports-guard.test.ts', 'src/host-guard.test.ts', 'src/card.guard.test.tsx', 'src/scan.test.ts', 'src/barrel.test.ts'],
+  );
+  assert.deepEqual(
+    nearConsumers(root, ['src/ports-guard.test.ts', 'src/scan.test.ts', 'src/docs-reader.test.ts'], ['docs/deleted.md']),
+    ['src/ports-guard.test.ts', 'src/docs-reader.test.ts'],
+  );
+});
+
+test('nearConsumers matches the tests that run every runner when a runner mock changes, and only then', t => {
+  const src = 'packages/cezar/src';
+  const root = tree(t, {
+    [`${src}/core/every-runner.testkit.ts`]: "import './register-all-runners.testkit.ts';\n",
+    [`${src}/core/harness-parity.testkit.ts`]: "import './every-runner.testkit.ts';\n\nexport * from './harness-parity-core.testkit.ts';\n",
+    [`${src}/core/harness-parity-core.testkit.ts`]: 'export const HARNESS_ADAPTERS = {};\n',
+    [`${src}/core/permission-recovery.test.ts`]: "import { HARNESS_ADAPTERS } from './harness-parity.testkit.ts';\n",
+    [`${src}/core/delivery.test.ts`]: "import './every-runner.testkit.ts';\n",
+    [`${src}/core/runner-skills-parity.test.ts`]: "import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';\n",
+    [`${src}/core/unrelated.test.ts`]: "import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';\n",
+    [`${src}/runners/pi/pi-recovery.test.ts`]: "import { HARNESS_ADAPTERS } from '../../core/harness-parity.testkit.ts';\n",
+    [`${src}/runners/pi/session-pi-parity.test.ts`]: "import { HARNESS_ADAPTERS } from '../../core/harness-parity-core.testkit.ts';\n",
+  });
+  const multiRunner = [
+    `${src}/core/permission-recovery.test.ts`, `${src}/core/delivery.test.ts`,
+    `${src}/core/runner-skills-parity.test.ts`, `${src}/runners/pi/pi-recovery.test.ts`,
+  ];
+  const candidates = [...multiRunner, `${src}/core/unrelated.test.ts`, `${src}/runners/pi/session-pi-parity.test.ts`];
+  const mocks = [
+    `${src}/runners/claude/mock.ts`, `${src}/runners/fixture/mock.testkit.ts`, `${src}/runners/codex/__fixtures__/mock-codex-app-server.mjs`,
+    'packages/cezar/scripts/mock-claude.mjs', 'packages/cezar/scripts/mock-skill-data/claude.mjs',
+  ];
+  for (const mock of mocks) assert.deepEqual(nearConsumers(root, candidates, [mock]), multiRunner, mock);
+  for (const other of [`${src}/runners/claude/mapper.ts`, `${src}/runners/claude/mock.test.ts`, 'packages/cezar/scripts/record-mock-wires.mjs']) {
+    assert.deepEqual(nearConsumers(root, candidates, [other]), [], other);
+  }
+});
+
+test('nearConsumers matches the tests CI failed first in this repository', () => {
+  const root = path.join(import.meta.dirname, '..');
+  const ports = 'packages/cezar/src/runs/ports-guard.test.ts';
+  const recovery = 'packages/cezar/src/core/permission-recovery.test.ts';
+  assert.deepEqual(nearConsumers(root, [recovery, ports], ['packages/cezar/src/core/new.testkit.ts']), [ports]);
+  for (const mock of ['packages/cezar/scripts/mock-claude.mjs', 'packages/cezar/src/runners/claude/mock.ts']) {
+    assert.ok(nearConsumers(root, [recovery], [mock]).includes(recovery), mock);
+  }
+});

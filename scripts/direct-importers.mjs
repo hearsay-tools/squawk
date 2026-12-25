@@ -1,16 +1,25 @@
 // The test files that read a changed file directly (hearsay-tools/squawk#3940), and the
 // near-consumer test files that reach a changed file through a barrel re-export, a 1-hop testkit,
-// or a companion consumer module (hearsay-tools/squawk#5711). `npm run prepr` waits for direct
+// or a companion consumer module (hearsay-tools/squawk#5711), that guard the repository by scanning
+// it, or that run every runner when a runner mock changes (hearsay-tools/squawk#5891). `npm run prepr` waits for direct
 // readers and fails without their verdict; it promotes near-consumer tests within its wait bound
 // and surfaces any still pending with a copyable Squeal command, while reporting distant transitive
 // files as pending for CI.
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { join, matchesGlob, posix } from 'node:path';
+import { readInputs } from './test-inputs.mjs';
 
 const CODE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 const TESTKIT = /\.testkit\.[^/]+$/;
 const TEST_SUFFIX = /\.test\.[^.]+$/;
 const FILE_EXT = /\.[^.]+$/;
+const GUARD_TEST = /[-.]guard\.test\.[^./]+$/;
+/** The kit that registers every built-in runner: a test that loads it runs all of them. */
+const EVERY_RUNNER = /(?:^|\/)every-runner\.testkit\.ts$/;
+const PARITY_TEST = /(?:^|[-./])parity[^/]*\.test\.[^./]+$/;
+const RUNNER_DIR = /^packages\/cezar\/src\/runners\//;
+/** A runner's mock data, its mock fixtures, and the mock scripts with the modules they load. */
+const RUNNER_MOCK = /^packages\/cezar\/(?:src\/runners\/[^/]+\/(?:mock(?:\.testkit)?\.ts|__fixtures__\/mock-[^/]+)|scripts\/mock-.+)$/;
 const MAX_BARREL_DEPTH = 2;
 const ALIASES = [
   ['@open-mercato/cezar-api-client', 'packages/api-client/src'],
@@ -319,14 +328,59 @@ function isNearConsumerTest(testFile, ctx) {
   return false;
 }
 
+/** A test for whether a `squeal.config.json` `inputs` row declares that a test file reads a changed path. */
+function inputsMatcher(root, changed) {
+  const keys = readInputs(root)
+    .filter(({ globs }) => changed.some(path => globs.some(glob => matchesGlob(path, glob))))
+    .map(({ test }) => test);
+  return file => keys.some(key => matchesGlob(file, key));
+}
+
 /**
- * The paths in `candidateTestFiles` that are near consumers of a changed file via a symbol-matched
- * barrel re-export (up to 2 hops), a 1-hop `*.testkit.*` wrapper, or as the companion test of a
- * module that directly consumes a changed file (hearsay-tools/squawk#5711). Pass `{ readBase }` to
- * union merge-base exports of changed files so removed or renamed exports stay matched.
+ * Whether a test runs every runner: it loads the every-runner kit, directly or through one testkit,
+ * or it is a parity test outside the folder of a single runner.
+ */
+function isMultiRunnerTest(testFile, ctx) {
+  if (PARITY_TEST.test(testFile) && !RUNNER_DIR.test(testFile)) return true;
+  const targetsOf = file => extractImports(file, ctx.readCode(file) ?? '', ctx.resolve).map(imp => imp.target);
+  return targetsOf(testFile).some(target =>
+    EVERY_RUNNER.test(target) || (TESTKIT.test(target) && targetsOf(target).some(nested => EVERY_RUNNER.test(nested))));
+}
+
+/** The wait order of a near consumer, lowest first, or null when the test file is not one. */
+function consumerRank(file, { ctx, readsInput, mockChanged }) {
+  const guard = GUARD_TEST.test(file);
+  const declared = readsInput(file);
+  if (guard && declared) return 0;
+  if (guard || declared) return 1;
+  if (mockChanged && isMultiRunnerTest(file, ctx)) return 2;
+  return isNearConsumerTest(file, ctx) ? 3 : null;
+}
+
+/**
+ * The paths in `candidateTestFiles`, which Squeal selected for `changed`, that are near consumers:
+ *
+ * - a guard test (`*-guard.test.*`, `*.guard.test.*`), or a test whose `squeal.config.json` `inputs`
+ *   row matches a changed path: it scans files that no import names (hearsay-tools/squawk#5891);
+ * - a test that runs every runner, when a runner mock changed (hearsay-tools/squawk#5891);
+ * - a test that reaches a changed file via a symbol-matched barrel re-export (up to 2 hops), a 1-hop
+ *   `*.testkit.*` wrapper, or as the companion test of a module that directly consumes a changed
+ *   file (hearsay-tools/squawk#5711). Pass `{ readBase }` to union merge-base exports of changed files
+ *   so removed or renamed exports stay matched.
+ *
+ * They come back in that order, so that a wait with a time limit reaches the guards first. A guard
+ * that also has a matching `inputs` row is first of all. Each group keeps the order of the candidates.
  */
 export function nearConsumers(root, candidateTestFiles, changed, { readBase } = {}) {
   if (!candidateTestFiles.length || !changed.length) return [];
-  const ctx = createGraphContext(root, changed, readBase);
-  return candidateTestFiles.filter(file => isNearConsumerTest(file, ctx));
+  const rules = {
+    ctx: createGraphContext(root, changed, readBase),
+    readsInput: inputsMatcher(root, changed),
+    mockChanged: changed.some(path => RUNNER_MOCK.test(path)),
+  };
+  return candidateTestFiles
+    .map(file => ({ file, rank: consumerRank(file, rules) }))
+    .filter(({ rank }) => rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ file }) => file);
 }

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { nearConsumers } from './direct-importers.mjs';
 import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
@@ -518,6 +519,28 @@ test('pending near-consumer tests keep prepr passing while surfacing files and a
   assert.match(r.report, /- pass: Squeal: 1 affected test file\(s\) current and passing/);
   assert.match(r.report, /- pending consumers: 2 near-consumer test file\(s\) have no result \(2 queued waiting for CPU at load 31\.5 on 24 CPUs\): src\/consumer-a\.test\.tsx, src\/consumer b\.test\.tsx\. Check them: `squeal status --wait 60000 src\/consumer-a\.test\.tsx 'src\/consumer b\.test\.tsx'`/);
   assert.match(r.report, /- pending: 1 transitively affected test file\(s\) have no result \(1 queued waiting for CPU at load 31\.5 on 24 CPUs\); CI decides\./);
+});
+
+// hearsay-tools/squawk#5891: with the real classification, not a stub of it.
+test('prepr waits on a guard test first, then on multi-runner tests of a changed mock, and names both while they are pending', async () => {
+  const guard = 'packages/cezar/src/runs/ports-guard.test.ts';
+  const recovery = 'packages/cezar/src/core/permission-recovery.test.ts';
+  const parity = Array.from({ length: DIRECT_WAIT_CHUNK }, (_, i) => `packages/cezar/src/core/a-${i}-parity.test.ts`);
+  const far = 'packages/cezar/src/core/far.test.ts';
+  const mock = 'packages/cezar/src/runners/claude/mock.ts';
+  const io = fakeIo({
+    files: `${mock}\0`,
+    direct: () => [],
+    consumers: (files, changed, options) => nearConsumers(path.join(import.meta.dirname, '..'), files, changed, options),
+    responses: { squeal: { code: 3, out: live([...parity, recovery, far, guard].map(cpuQueued), doneLint), err: '' } },
+  });
+  const r = await prepr({ io, waitMs: 120_000, mode: 'tests' });
+  const waits = io.calls.filter(c => c[2] === '--wait').map(c => c.slice(5));
+  assert.deepEqual(waits, [[guard, ...parity.slice(0, -1)], [parity.at(-1), recovery], [mock]]);
+  assert.equal(r.failed, false, r.report);
+  const line = r.report.split('\n').find(l => l.startsWith('- pending consumers: '));
+  assert.match(line, new RegExp(`^- pending consumers: ${DIRECT_WAIT_CHUNK + 2} near-consumer test file\\(s\\) have no result \\([^)]*\\): ${guard}, `));
+  assert.match(r.report, /- pending: 1 transitively affected/);
 });
 
 test('pendingConsumerLine caps the listed names and copyable command at PENDING_CONSUMER_COMMAND_CAP', () => {
