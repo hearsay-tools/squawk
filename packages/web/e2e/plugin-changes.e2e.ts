@@ -104,7 +104,7 @@ async function acceptReview(version: string) {
 }
 
 describe('plugin changes', () => {
-  it('refuses a package that changed after its review, then installs the new review', { timeout: 120_000 }, async () => {
+  it('installs only what was reviewed, runs it after a restart, then updates and removes it', { timeout: 180_000 }, async () => {
     publish('1.0.0')
     browser.goto(`${url}/settings/global/plugins?tab=marketplace`)
     browser.click('[data-slot="plugin-direct-source"] button')
@@ -119,16 +119,12 @@ describe('plugin changes', () => {
     waitForStatus('Installed notes 1.1.0.')
     browser.goto(`${url}/settings/global/plugins`)
     expect(row()).toEqual(['pending-install', 'Version 1.1.0.'])
-  })
 
-  it('runs the plugin after a restart', { timeout: 90_000 }, async () => {
     await restart()
     browser.goto(`${url}/settings/global/plugins`)
     expect(row()).toEqual(['active', 'Version 1.1.0.'])
     expect(browser.waitForValue(textOf('#plugin-operation-status'), value => value === '')).toBe('')
-  })
 
-  it('updates and removes it', { timeout: 120_000 }, async () => {
     publish('1.2.0')
     await runOperation('[data-action="plugin-update"]')
     waitForText(DIALOG, 'Installed version1.1.0')
