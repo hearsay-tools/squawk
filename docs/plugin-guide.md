@@ -10,6 +10,7 @@ You need Node.js 24.21 or later, npm, Git, a GitHub account, and an npm account 
 > **Squawk versions.** `hsq plugins build`, `check`, `compat` and `inspect` are not in the stable version 0.20.0. They
 > are in the `dev` and `nightly` builds. The template installs such a build in its `node_modules`, so run these commands
 > there with `npx hsq`. To use them outside a plugin, run `npx -p @hearsay-tools/squawk@nightly hsq plugins --help`.
+> `hsq plugins compat` cannot test your plugin with 0.20.0, because that version has no `build` and no test cockpit.
 
 A plugin runs inside Squawk, with all of its permissions and logins. Read
 [what the trust step protects against](plugins.md#trust-a-plugin-runs-as-squawk).

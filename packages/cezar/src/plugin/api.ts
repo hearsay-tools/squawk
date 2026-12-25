@@ -61,9 +61,9 @@ export interface SquawkPluginApi {
   registerHttpRoute(route: HttpRouteDefinition): void;
   registerCockpitScreen(screen: CockpitScreenDefinition): void;
   registerCockpitComponent(component: CockpitComponentDefinition): void;
-  /** Link to a built-in page, your own screen or a literal GET handler from this setup. */
+  /** Link to your own screen or a literal GET handler from this setup. */
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
-  /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
+  /** Return text with an optional link to your own screen or GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
   /** Add a bounded, noninteractive task-header badge. */
   registerCockpitTaskBadge(provider: CockpitTaskBadgeDefinition): void;

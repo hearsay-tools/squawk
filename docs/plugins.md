@@ -184,14 +184,16 @@ can break it; from 1.0, only a major release can. An **unstable** entry can chan
 | `@hearsay-tools/squawk/plugin/pi-rpc` | Unstable |
 | `@hearsay-tools/squawk/plugin/acp` | Unstable |
 
-[Exports of the stable entries](plugin-entries.md) names what each stable entry exports. The first line of each entry's declaration file states its status. An installed plugin names the
-Squawk versions it works with in `engines.squawk`. Squawk refuses to install a plugin whose range does
-not include the running version, and skips an installed one after an upgrade. Prerelease Squawk builds
-(such as `0.19.0-nightly.20261222.1` or `0.19.1-pr42.1`) match a range set by their base
-`major.minor.patch` unless that set explicitly names a prerelease tag on the same `major.minor.patch`
-(in which case prerelease tags compare strictly). So a plugin with `engines.squawk: "^0.19.0"` loads
-on `0.19.0-nightly.*` and `0.19.1-nightly.*`, and is skipped on `0.20.0-nightly.*`. A host-folder
-plugin has no version check: check it after each upgrade.
+[Exports of the stable entries](plugin-entries.md) names what each stable entry exports. The first line
+of each entry's declaration file states its status.
+
+An installed plugin names the Squawk versions it works with in `engines.squawk`. Squawk refuses to
+install a plugin whose range does not include the running version, and skips an installed one after
+an upgrade. Prerelease Squawk builds (such as `0.19.0-nightly.20261222.1` or `0.19.1-pr42.1`) match
+a range set by their base `major.minor.patch` unless that set explicitly names a prerelease tag on
+the same `major.minor.patch` (in which case prerelease tags compare strictly). So a plugin with
+`engines.squawk: "^0.19.0"` loads on `0.19.0-nightly.*` and `0.19.1-nightly.*`, and is skipped on
+`0.20.0-nightly.*`. A host-folder plugin has no version check: check it after each upgrade.
 
 ## What a plugin can add
 
@@ -220,7 +222,7 @@ The setup function of a plugin receives an API object. Each of its functions add
 | `registerLiveTopic` | A channel that sends changes to open pages | Type `LiveTopicDefinition` |
 | `registerCapability` | A name in `/api/v1/health` that tells the cockpit what the server can do | Type `CapabilityDefinition` |
 | `registerServerHook` | Work that starts and stops with `hsq serve` | Type `ServerHookDefinition` |
-| `registerCliCommand` | A command `hsq <name>` | [Write a plugin](#write-a-plugin) |
+| `registerCliCommand` | A command `hsq <name>` | [Write a plugin](#write-a-plugin), [Commands that call the cockpit](#commands-that-call-the-cockpit) |
 | `registerAgentTool` | A tool that agents can call | Type `AgentToolDefinition` |
 | `registerLaunchPart` | Variables and instructions for each agent that starts | Type `LaunchPartDefinition` |
 | `onRunLifecycle` | A function that Squawk calls when a task starts, changes or ends | Type `RunLifecycleHandlers` |
@@ -260,6 +262,9 @@ export default function setup(api) {
 ```
 
 The API object has a function for [each part](#what-a-plugin-can-add). The setup function may be `async`.
+
+Keep the three modes of this command in your plugin. With `parseMode: 'subcommand'`, the command reads its own
+arguments. The other values of `parseMode`, `homeMode` and `runtimeMode` are for the commands of Squawk itself.
 
 A wait kind gets [`note`](waits.md#notes-and-repeats) from Squawk: do not declare the field, or
 the registration fails. When the kind's `inputSchema` refuses a request, the agent reads the field
@@ -383,8 +388,8 @@ An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kin
 - **Blocking.** A blocking card holds the task until it is closed, and needs `defaultNotify: 'while-open'`.
 - **The answer.** `submitSchema` validates it, and then `execute` does the work. The agent reads `outcomeSummary`. A
   `CardSubmitRefusalError` shows its message and keeps the card open.
-- **Checks.** `checkCreate` can refuse a card. `checkOpen` runs again while the card is open, and closes it when it is no
-  longer useful.
+- **Checks.** `checkCreate` can refuse a card. `checkOpen` checks an open card again, and two `blocked` results in a row
+  close it. It runs only for a card that a `sweep` includes, so also give the kind a `sweep` (type `CardSweep`).
 
 ### Browser screens
 
@@ -795,9 +800,8 @@ the label and destination. An optional synchronous `enabled(env)` predicate can 
 A `route` opens a new tab. Register the exact GET handler in the same setup. Use literal
 segments under `/api/v1/` with letters, digits, underscores and hyphens. No URL parameters,
 patterns or arbitrary URLs. If another route handles the GET first, the server omits the
-navigation item or task line. A `page` target opens an existing cockpit page in place:
-`/reports`, `/activity` or `/automations`. Task links can also open an automation log.
-Registering a link does not add a page to the cockpit.
+navigation item or task line. A `page` target opens a screen in place. Register that screen in the
+same setup: a link cannot open a page of Squawk or of another plugin.
 
 `render(run, env)` runs synchronously on the server. It receives the task ID, status and
 optional `automationId`. Return `null` to omit the line or `{ text, link? }` to show it.
