@@ -1,6 +1,6 @@
 import type { WireExact } from './contract-parity-wire.testkit.ts';
 import type { InferRequestType, InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -30,9 +30,9 @@ import type { createHostsRoutes } from '../features/hosts/routes.ts';
  * Compile-time; `npm run typecheck` enforces it.
  */
 describe('src/contract host schemas match HostsAppType and the real handlers', () => {
-  const client = hc<AppType | HostsAppType>('http://127.0.0.1');
+  const client = createSquawkClient<AppType | HostsAppType>({ baseUrl: 'http://127.0.0.1' });
   type HostsHandler = ReturnType<typeof createHostsRoutes>;
-  const handler = hc<HostsHandler>('http://127.0.0.1');
+  const handler = createSquawkClient<HostsHandler>({ baseUrl: 'http://127.0.0.1' });
 
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
   type Exact<Schema, Route> = Mutual<Schema, Route>;

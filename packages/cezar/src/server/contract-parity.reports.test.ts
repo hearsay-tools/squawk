@@ -1,5 +1,5 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -23,8 +23,8 @@ import type { createReportsRoutes } from '../../../../plugins/reports/src/routes
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
 describe('src/contract report schemas match ReportsAppType and the real handlers', () => {
-  const client = hc<AppType | ReportsAppType>('http://127.0.0.1');
-  const handler = hc<ReturnType<typeof createReportsRoutes>>('http://127.0.0.1');
+  const client = createSquawkClient<AppType | ReportsAppType>({ baseUrl: 'http://127.0.0.1' });
+  const handler = createSquawkClient<ReturnType<typeof createReportsRoutes>>({ baseUrl: 'http://127.0.0.1' });
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';

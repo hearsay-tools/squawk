@@ -27,7 +27,7 @@ export function typecheckProjects(root) {
         visit(target, npm[1], [...stack, key]);
         continue;
       }
-      const tsc = /^tsc --noEmit(?: -p ([\w./-]+))?$/.exec(part);
+      const tsc = /^tsc --noEmit(?: --checkers \d+)?(?: -p ([\w./-]+))?$/.exec(part);
       if (!tsc) throw new Error(`Unsupported typecheck command: ${part}`);
       const config = posix(relative(root, resolve(root, directory, tsc[1] ?? 'tsconfig.json')));
       projects.set(config, { config });

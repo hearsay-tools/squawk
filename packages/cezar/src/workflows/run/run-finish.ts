@@ -304,7 +304,7 @@ export class RunFinish {
    * Refused, the answer says what to do first, and nothing is recorded. The gate, in order: the
    * session, a root finish, the user's question, input still owed to the agent
    * (`input_pending`), then the completion gate: for a root its workers' questions, live workers
-   * and uncollected results. The turn end re-checks the completion gate (`deferParentCompletion`).
+   * and uncollected results, then the registered completion obligations. The turn end re-checks the completion gate (`deferParentCompletion`).
    */
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer {
     const parsed = squawkDoneRequestSchema.parse(request);
