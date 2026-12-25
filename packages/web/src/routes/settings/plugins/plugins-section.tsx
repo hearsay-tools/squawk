@@ -1,5 +1,5 @@
 import { PuzzleIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { PluginMarketplaceEntry, PluginMarketplaceResponse } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
 import { useActiveHostStatus } from '@/api/hosts'
 import { usePluginMarketplace, useRetryPluginMarketplace } from '@/api/plugin-marketplace'
@@ -9,6 +9,7 @@ import { SearchIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { getActiveHostId } from '@/lib/host-context'
 import { productCommand } from '@/lib/product-name'
+import { useSettled } from '../use-settled'
 import { InstallCommand } from './install-command'
 import { MarketplaceFilters, matchesFilters, NO_FILTERS } from './marketplace-filters'
 import { awaitsFirstAnswer, isUnavailable, MarketplaceList, MarketplaceSkeleton, SourceNotices } from './marketplace-list'
@@ -40,20 +41,10 @@ function RemoteHostPlugins() {
   )
 }
 
-/** `value` after it stayed the same for `delayMs`. */
-function useSettledValue(value: string, delayMs: number): string {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return settled
-}
-
 function Marketplace() {
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState(NO_FILTERS)
-  const query = useSettledValue(search.trim(), SEARCH_DELAY_MS)
+  const query = useSettled(search.trim(), SEARCH_DELAY_MS)
   const results = useRef<HTMLElement>(null)
   const marketplace = usePluginMarketplace(query)
   const clear = () => {

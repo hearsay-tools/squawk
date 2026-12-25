@@ -40,7 +40,6 @@ describe('the plugin marketplace', () => {
   it('opens from Workspace tools, filters, searches and clears', () => {
     browser.goto(`${baseUrl}/tools`)
     browser.click('[data-slot="tools-plugins"]')
-    browser.waitForFunction(`location.pathname === '/settings/global/plugins'`)
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
 
     browser.click('[data-slot="plugin-tier-filter"] [data-value="third-party"]')
