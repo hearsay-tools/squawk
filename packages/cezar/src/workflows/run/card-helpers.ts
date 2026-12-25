@@ -2,9 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   CARD_CHANGED_CODE,
-  CARD_OUTCOME_SUMMARY_MAX,
-  pruneClosedCards,
-  supervisorCardSchema,
   type CardDeliveryPending,
   type SquawkActionSetRequest,
   type SupervisorCard,
@@ -13,10 +10,9 @@ import type { CardExecutionResult } from '../../core/card-kind-registry.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunWrites } from '../../runs/ports.ts';
-import { stripSubmitScratch } from '../../runs/card-exits.ts';
+import { closeCards, stripSubmitScratch, type CardExitEvent } from '../../runs/card-exits.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { finishing, historyDeleting } from '../../runs/task-rights.ts';
-import { barrierReferencedCardIds } from './card-barrier.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { familyOf } from './run-guards.ts';
 
@@ -197,32 +193,20 @@ export function canReceiveAutoClearNotice(run: RunRecord, card: Pick<SupervisorC
   return !(run.delegation?.role === 'worker' && run.delegation.destroy);
 }
 
-/** Persist matched auto-cleared PR cards for the background `card-auto-clear` sweep. */
+/** Persist matched auto-cleared PR cards for the background `card-auto-clear` sweep. Returns the
+ *  events for the caller to write: the sweep writes them last. */
 export function commitAutoClearedCards(
   store: Pick<RunWrites, 'updateRun'>,
   run: RunRecord,
   matched: readonly AutoClearMatch[],
   now: string,
-): void {
-  const reasons = new Map(matched.map((entry) => [entry.card.id, entry.reason]));
-  const updatedCards = pruneClosedCards(
-    (run.cards ?? []).map((card) => {
-      if (!reasons.has(card.id)) return card;
-      const reason = reasons.get(card.id);
-      const deliveryPending = canReceiveAutoClearNotice(run, card) ? ('notify' as const) : undefined;
-      // The notice reads the reason from `outcomeSummary`, so a merged clear must not keep an old one.
-      const { outcomeSummary: _previous, ...base } = stripSubmitScratch(card);
-      return supervisorCardSchema.parse({
-        ...base,
-        phase: 'cleared',
-        resolvedAt: now,
-        resolvedBy: 'auto-clear',
-        ...(reason ? { outcomeSummary: reason.slice(0, CARD_OUTCOME_SUMMARY_MAX) } : {}),
-        ...(deliveryPending ? { deliveryPending } : {}),
-        updatedAt: now,
-      });
-    }),
-    barrierReferencedCardIds(run),
-  );
-  store.updateRun(run.id, { cards: updatedCards.length > 0 ? updatedCards : undefined });
+): readonly CardExitEvent[] {
+  const { cards, events } = closeCards(run, matched.map(({ card, reason }) => ({
+    cardId: card.id,
+    exit: 'auto-clear',
+    outcomeSummary: reason || undefined,
+    deliveryPending: canReceiveAutoClearNotice(run, card) ? 'notify' : undefined,
+  })), now);
+  store.updateRun(run.id, { cards });
+  return events;
 }

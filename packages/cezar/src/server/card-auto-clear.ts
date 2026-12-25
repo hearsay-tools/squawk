@@ -8,7 +8,7 @@ import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { INBOX_LIMIT } from '../core/uuid-from.ts';
 import { stripDeliveryPending } from '../runs/card-exits.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
-import { barrierReferencedCardIds, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
+import { barrierReferencedCardIds, barrierWithoutCards, openCardBarrierWait } from '../workflows/run/card-barrier.ts';
 import {
   canReceiveAutoClearNotice,
   cardAutoClearNoticeId,
@@ -150,25 +150,11 @@ function detachColdBarrierWait(store: RunStore, runId: string, clearedBlockingId
   const run = store.getRun(runId);
   const barrier = openCardBarrierWait(run);
   if (!barrier) return;
-  const clearedSet = new Set(clearedBlockingIds);
-  const remaining = barrier.cardIds.filter((id) => !clearedSet.has(id));
-  if (remaining.length === barrier.cardIds.length) return;
-  if (remaining.length > 0 || (barrier.outcomes && barrier.outcomes.length > 0)) {
-    store.commitWait(runId, { ...barrier, cardIds: remaining });
-    return;
-  }
-  store.commitOutcome(runId, { kind: 'cancelled', waitIds: [barrier.id] });
-}
-
-function appendAutoClearEvents(store: RunStore, runId: string, matched: readonly AutoClearMatch[]): void {
-  for (const { card } of matched) {
-    store.eventLog.appendEvent(runId, {
-      type: 'card.cleared',
-      cardId: card.id,
-      kind: card.kind,
-      resolvedBy: 'auto-clear',
-    });
-  }
+  const detached = barrierWithoutCards(barrier, clearedBlockingIds);
+  if (!detached) return;
+  // No wait engine runs here: a barrier left with outcomes alone stays open, and recovery resolves it.
+  if (detached.next === 'cancel') store.commitOutcome(runId, { kind: 'cancelled', waitIds: [barrier.id] });
+  else store.commitWait(runId, detached.wait);
 }
 
 /** Clear the open cards `select` picks on a single run under its family claim. */
@@ -191,7 +177,7 @@ function clearCardsOnRun(
   if (matched.length === 0) return 0;
 
   const now = new Date().toISOString();
-  commitAutoClearedCards(store, fresh, matched, now);
+  const events = commitAutoClearedCards(store, fresh, matched, now);
 
   // Reconcile blocking barriers and live notices before best-effort audit events so an event-log
   // write error can never leave a stale blocking card barrier wait or skip notice delivery.
@@ -201,7 +187,7 @@ function clearCardsOnRun(
     else detachColdBarrierWait(store, runId, clearedBlockingIds);
   }
   deliverAutoClearNotices(store, store.getRun(runId) ?? fresh, matched, now, manager);
-  appendAutoClearEvents(store, runId, matched);
+  for (const event of events) store.eventLog.appendEvent(runId, event);
   return matched.length;
 }
 
