@@ -51,6 +51,14 @@ describe('collectSecretValues', () => {
 });
 
 describe('redactSecrets', () => {
+  it.each([
+    ['one word', `ghs_${'A1b2'.repeat(9)}`],
+    ['an app id and a JWT', `ghs_1234567_${'eyJh'.repeat(6)}.${'eyJp'.repeat(6)}.${'a-b_c'.repeat(9)}`],
+  ])('hides a GitHub App token that is %s, also in a push address', (_label, token) => {
+    expect(redactSecrets(`GH_TOKEN=${token} https://x-access-token:${token}@github.com/a/b`, []))
+      .toBe(`GH_TOKEN=${REDACTED} https://x-access-token:${REDACTED}@github.com/a/b`);
+  });
+
   afterEach(() => clearRuntimeSecrets());
 
   it('scrubs concrete host secret values found in text', () => {
