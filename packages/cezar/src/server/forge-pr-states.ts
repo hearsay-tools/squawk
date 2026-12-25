@@ -23,8 +23,8 @@ const TTL: Record<ForgePullRequest['state'], number> = { open: OPEN_TTL_MS, clos
 const cache = new Map<string, { at: number; state: ForgePullRequest['state'] }>();
 const reads = readQueue(4);
 
-function cacheKey({ forge, remote }: ProjectForge, number: number): string {
-  return `${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
+function cacheKey({ forge, remote, login }: ProjectForge, number: number): string {
+  return `${login?.key() ?? ''}\0${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
 }
 
 function cached(projectForge: ProjectForge, number: number, now: number): ForgePullRequest['state'] | undefined {
@@ -46,9 +46,9 @@ function remember(projectForge: ProjectForge, number: number, state: ForgePullRe
 async function readState(projectForge: ProjectForge, number: number): Promise<ForgePullRequest['state'] | undefined> {
   const hit = cached(projectForge, number, Date.now());
   if (hit) return hit;
-  const { forge, remote } = projectForge;
+  const { forge, remote, login } = projectForge;
   try {
-    const pr = await reads(() => forge.readPullRequest({ ...remote, number }));
+    const pr = await reads(() => forge.readPullRequest({ ...remote, number }, undefined, login));
     remember(projectForge, number, pr.state);
     return pr.state;
   } catch {

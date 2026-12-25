@@ -3,6 +3,7 @@ import { prepareHomeLifecycle } from '../home/entry.ts';
 import { defined } from '../core/defined.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
 import { CardAutoClearCoordinator } from './card-auto-clear.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
@@ -127,7 +128,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
       return sharedContexts.withMaintenanceStore(project.id, (store, valid) =>
         work(store, id => sharedContexts.peek(project.id)?.manager.isActive(id) ?? false, valid));
     }, () => undefined),
-    lookup: (_root, identities, signal) => mergedPullRequestsByHost(identities, signal),
+    lookup: (root, identities, signal) => mergedPullRequestsByHost(identities, signal, projectLogins(root, deps.home)),
   });
   const archiveOnMerge = new ArchiveOnMergeCoordinator(archiveDeps);
   const completionActions = new CompletionActionCoordinator({
@@ -137,12 +138,13 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
     head: (project, branch) => getBranchHead(project.root, branch),
   });
   const cardAutoClear = new CardAutoClearCoordinator({
+    lookup: archiveDeps.lookup,
     projects: archiveDeps.projects,
     withStore: (project, work) => archiveDeps.withStore(project, (store, _active, valid) => work(store, valid)),
     activeManager: (project) => (deps.repoRoot !== undefined && deps.manager && project.root === deps.repoRoot
       ? deps.manager
       : sharedContexts.peek(project.id)?.manager),
-    forge: (project) => createCoreCardForgeServices(project.root, projectForge),
+    forge: (project) => createCoreCardForgeServices(project.root, projectLogins(project.root, deps.home), projectForge),
   });
   // Injected contexts (tests) skip `prepareManager`.
   sharedContexts.onContextBuilt(addressManager);

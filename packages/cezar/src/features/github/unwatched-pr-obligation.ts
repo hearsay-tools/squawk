@@ -6,6 +6,8 @@ import type { CompletionObligationDefinition } from '../../core/completion-oblig
 import { parsePullRequestUrl, pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { isPrWait } from '../../runs/wait-helpers.ts';
+import { githubCallLogin, HOST_LOGIN } from './github-cli.ts';
+import { githubForge } from './github-forge.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 
 /**
@@ -63,7 +65,7 @@ export const githubUnwatchedPrObligation: CompletionObligationDefinition = {
   id: 'github:unwatched-pr',
   bypassOnHumanFinish: true,
   requiresSessionCredential: false,
-  evaluate({ run, stepScoped, incomingRefused, refusedOnceCodes }) {
+  evaluate({ run, stepScoped, incomingRefused, refusedOnceCodes, logins }) {
     if (stepScoped) return undefined;
     const alreadyRefused = refusedOnceCodes ? refusedOnceCodes.has('pr_unwatched_open') : incomingRefused;
     if (alreadyRefused) return undefined;
@@ -71,9 +73,11 @@ export const githubUnwatchedPrObligation: CompletionObligationDefinition = {
     if (created.length === 0) return undefined;
     const openWatched = openPrWaitKeys(run);
     const terminal = settledTerminalPrKeys(run);
+    // With a login that cannot be read, no observation counts.
+    const loginKey = githubCallLogin(logins?.(githubForge) ?? HOST_LOGIN).key;
     const unwatched = created.some((pr) => {
       const key = pullRequestKey(pr);
-      return !openWatched.has(key) && !terminal.has(key) && !mergedPullRequestObservations.get(pr);
+      return !openWatched.has(key) && !terminal.has(key) && !mergedPullRequestObservations.get(loginKey, pr);
     });
     if (!unwatched) return undefined;
     return {

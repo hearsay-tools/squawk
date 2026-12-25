@@ -2,7 +2,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { __clearPrListCacheForTests, COMMITS_PER_QUERY, createGithubBranchForge, fetchCommitBatch, fetchHeadBatch, fetchOpenPrs, githubBranchForge, HEADS_PER_QUERY, OPEN_PRS_PAGES_MAX, OPEN_PRS_PER_LISTING } from './github-branch-forge.ts';
+import { __clearPrListCacheForTests, COMMITS_PER_QUERY, createGithubBranchForge, fetchCommitBatch, fetchHeadBatch, fetchOpenPrs, HEADS_PER_QUERY, OPEN_PRS_PAGES_MAX, OPEN_PRS_PER_LISTING } from './github-branch-forge.ts';
+import { HOST_LOGIN } from './github-cli.ts';
 import { classifyBranches } from '../../server/repo-branches.ts';
 import { commit, git, owners, runRecord, taskBranch } from '../../server/repo-branches.testkit.ts';
 
@@ -44,7 +45,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
 
   it('is unavailable when a batch fails, so the classifier reports PR state unknown', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '');
-    const forge = createGithubBranchForge({
+    const forge = createGithubBranchForge(HOST_LOGIN, {
       handle: async () => ({ owner: 'acme', name: 'demo' }),
       graphql: () => async () => { throw new Error('GitHub unreachable'); },
     });
@@ -74,7 +75,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
     let unblock!: () => void;
     const release = new Promise<void>((resolve) => { unblock = resolve; });
     let calls = 0;
-    const forge = createGithubBranchForge({ handle: async () => ({ owner: 'o', name: 'n' }), graphql: () => async (_q, vars) => {
+    const forge = createGithubBranchForge(HOST_LOGIN, { handle: async () => ({ owner: 'o', name: 'n' }), graphql: () => async (_q, vars) => {
       if (++calls === 4) start();
       await release;
       const entries = Object.entries(vars).filter(([key]) => /^h\d+$/.test(key));
@@ -99,7 +100,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
   it('asks in batches, serves a repeat from the cache, and is unavailable without a repository handle', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '');
     const queries: string[][] = [];
-    const forge = createGithubBranchForge({
+    const forge = createGithubBranchForge(HOST_LOGIN, {
       handle: async () => ({ owner: 'acme', name: 'demo' }),
       graphql: () => async (_query, variables) => {
         const heads = Object.entries(variables).filter(([key]) => /^h\d+$/.test(key)).map(([, value]) => String(value));
@@ -116,7 +117,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
     expect(queries).toHaveLength(3);
     expect(again.prs).toHaveLength(heads.length);
 
-    const noHandle = createGithubBranchForge({ handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
+    const noHandle = createGithubBranchForge(HOST_LOGIN, { handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
     expect(await noHandle.prsForHeads('/other', ['cez/x'])).toEqual({ available: false, prs: [], incomplete: new Set(['cez/x']) });
   });
 });
@@ -156,7 +157,7 @@ describe('per-commit PR lookup', () => {
   it('asks in batches, serves a repeat from the cache, and is unavailable without a repository handle or after a failed batch', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '');
     const queries: string[][] = [];
-    const forge = createGithubBranchForge({
+    const forge = createGithubBranchForge(HOST_LOGIN, {
       handle: async () => ({ owner: 'acme', name: 'demo' }),
       graphql: () => async (_query, variables) => {
         const commits = Object.entries(variables).filter(([key]) => /^c\d+$/.test(key)).map(([, value]) => String(value));
@@ -173,9 +174,9 @@ describe('per-commit PR lookup', () => {
     expect(queries).toHaveLength(2);
     expect(again.prs.get(sha(1))?.map((pr) => pr.number)).toEqual([1]);
 
-    const noHandle = createGithubBranchForge({ handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
+    const noHandle = createGithubBranchForge(HOST_LOGIN, { handle: async () => null, graphql: () => async () => { throw new Error('never asked'); } });
     expect(await noHandle.prsForCommits('/other', [sha(1)])).toEqual({ available: false, prs: new Map(), incomplete: new Set([sha(1)]) });
-    const down = createGithubBranchForge({ handle: async () => ({ owner: 'o', name: 'n' }), graphql: () => async () => { throw new Error('GitHub unreachable'); } });
+    const down = createGithubBranchForge(HOST_LOGIN, { handle: async () => ({ owner: 'o', name: 'n' }), graphql: () => async () => { throw new Error('GitHub unreachable'); } });
     expect(await down.prsForCommits('/down', [sha(1)])).toMatchObject({ available: false, incomplete: new Set([sha(1)]) });
   });
 });
@@ -232,7 +233,7 @@ describe('the open-PR listing of branch rows (hearsay-tools/squawk#4378)', () =>
     vi.stubEnv('HSQ_DRY_RUN', '');
     let calls = 0;
     let fail = true;
-    const forge = createGithubBranchForge({
+    const forge = createGithubBranchForge(HOST_LOGIN, {
       handle: async () => ({ owner: 'acme', name: 'demo' }),
       graphql: () => async () => {
         calls++;
@@ -287,7 +288,7 @@ describe('the default forge, against a repository with more than 500 PRs', () =>
 
     const { payload } = await classifyBranches({
       root, runs: owners([runRecord('oldest01-1', 'done')]), isActive: () => false,
-      currentBranch: 'main', hasRemote: true, forge: githubBranchForge,
+      currentBranch: 'main', hasRemote: true, forge: createGithubBranchForge(HOST_LOGIN),
     });
     expect(payload.branches.find((b) => b.name === 'cez/oldest01')?.class).toBe('merged');
     expect(payload.prStateKnown).toBe(true);

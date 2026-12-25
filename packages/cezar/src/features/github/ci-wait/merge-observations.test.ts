@@ -12,7 +12,7 @@ beforeEach(() => mergedPullRequestObservations.clear());
 
 it('publishes the verified merge observation while retaining fresh head metadata', async () => {
   expect(await client().mergeState(pr, new AbortController().signal)).toMatchObject({ state: 'MERGED', headSha: pr.headSha });
-  expect(mergedPullRequestObservations.get(identity)).toEqual({ ...identity, mergedAt: body.mergedAt });
+  expect(mergedPullRequestObservations.get(undefined, identity)).toEqual({ ...identity, mergedAt: body.mergedAt });
 });
 
 it.each([
@@ -21,21 +21,21 @@ it.each([
   { url: 'https://github.com/org/repo/pull/43' },
 ])('rejects a same-number response from a different repository: %j', async patch => {
   await expect(client(patch).mergeState(pr, new AbortController().signal)).rejects.toMatchObject({ code: 'malformed_data' });
-  expect(mergedPullRequestObservations.get(identity)).toBeUndefined();
+  expect(mergedPullRequestObservations.get(undefined, identity)).toBeUndefined();
 });
 
 it.each([{ mergedAt: null }, { mergedAt: '2999-01-01T00:00:00Z' }, { state: 'CLOSED' }])('does not share incomplete or invalid archive evidence: %j', async patch => {
   await client(patch).mergeState(pr, new AbortController().signal);
-  expect(mergedPullRequestObservations.get(identity)).toBeUndefined();
+  expect(mergedPullRequestObservations.get(undefined, identity)).toBeUndefined();
 });
 
 it('rejects malformed merge timestamps without publishing them', async () => {
   await expect(client({ mergedAt: 'yesterday' }).mergeState(pr, new AbortController().signal)).rejects.toMatchObject({ code: 'malformed_data' });
-  expect(mergedPullRequestObservations.get(identity)).toBeUndefined();
+  expect(mergedPullRequestObservations.get(undefined, identity)).toBeUndefined();
 });
 
 it('does not publish the synthetic merge time from a dry-run client', async () => {
   const dry = new GithubCiClient({ env: { ...process.env, HSQ_DRY_RUN: '1' } });
   expect(await dry.mergeState(pr, new AbortController().signal)).toMatchObject({ state: 'MERGED' });
-  expect(mergedPullRequestObservations.get(identity)).toBeUndefined();
+  expect(mergedPullRequestObservations.get(undefined, identity)).toBeUndefined();
 });

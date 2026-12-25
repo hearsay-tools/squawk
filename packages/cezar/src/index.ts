@@ -122,7 +122,7 @@ main({
      */
     const openBootStore = (repoRoot: string) => {
       try {
-        return openStore(repoRoot, { keepLive: true });
+        return openStore(home, repoRoot, { keepLive: true });
       } catch (error) {
         if (!(error instanceof RunStoreOpenError)) throw error;
         console.error(`\n  ✗ ${error.message}\n`);

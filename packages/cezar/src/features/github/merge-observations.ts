@@ -17,7 +17,12 @@ export function matchesGithubPullRequest(expected: ArchivePullRequestIdentity, r
   return actual?.length === 1 && pullRequestKey(actual[0]!) === pullRequestKey(expected);
 }
 
+function entryKey(loginKey: string | undefined, identity: ArchivePullRequestIdentity): string {
+  return JSON.stringify([loginKey ?? null, pullRequestKey(identity)]);
+}
+
 /** Only immutable GitHub facts belong here. No glyphs, negative results, CI or eligibility.
+ * Each fact belongs to the login that read it: another login can have no access to the repository.
  * Process-local and bounded: eviction/restart falls back to the existing background lookup. */
 export class MergedPullRequestObservations {
   private readonly entries = new Map<string, MergedPullRequest>();
@@ -26,10 +31,10 @@ export class MergedPullRequestObservations {
     if (!Number.isSafeInteger(capacity) || capacity < 1) throw new Error('Invalid observation capacity');
   }
 
-  observe(expected: ArchivePullRequestIdentity, raw: unknown, now = Date.now()): MergedPullRequest | undefined {
+  observe(loginKey: string | undefined, expected: ArchivePullRequestIdentity, raw: unknown, now = Date.now()): MergedPullRequest | undefined {
     const parsed = observationSchema.safeParse(raw);
     if (!parsed.success || !matchesGithubPullRequest(expected, parsed.data) || Date.parse(parsed.data.mergedAt) > now) return undefined;
-    const key = pullRequestKey(expected);
+    const key = entryKey(loginKey, expected);
     const fact = this.entries.get(key) ?? Object.freeze(mergedPullRequestSchema.parse({
       owner: expected.owner.toLowerCase(), repo: expected.repo.toLowerCase(), number: expected.number, mergedAt: parsed.data.mergedAt,
     }));
@@ -39,8 +44,8 @@ export class MergedPullRequestObservations {
     return fact;
   }
 
-  get(identity: ArchivePullRequestIdentity): MergedPullRequest | undefined {
-    const key = pullRequestKey(identity);
+  get(loginKey: string | undefined, identity: ArchivePullRequestIdentity): MergedPullRequest | undefined {
+    const key = entryKey(loginKey, identity);
     const fact = this.entries.get(key);
     if (fact) {
       this.entries.delete(key);

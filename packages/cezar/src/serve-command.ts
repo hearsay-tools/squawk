@@ -28,7 +28,7 @@ import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownersh
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
 import { ForgeCacheCoordinator, createCachedProjectForgeResolver, createWriteThroughLiveProjectForgeResolver } from './server/forge-cache-client.ts';
 import { ForgeCacheStore } from './server/forge-cache-store.ts';
-import { heldPullRequestReader, resolveLiveProjectForge, type ProjectForgeResolver } from './server/project-forge.ts';
+import { heldPullRequestReader, liveProjectForgeResolver, type ProjectForgeResolver } from './server/project-forge.ts';
 import { prepareProject } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
@@ -246,13 +246,14 @@ async function bootServe(
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
   const forgeCacheCoordinator = new ForgeCacheCoordinator(() => new ForgeCacheStore({ home }));
   parts.forgeCacheCoordinator = forgeCacheCoordinator;
-  const cachedProjectForge = createCachedProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
+  const liveProjectForge = liveProjectForgeResolver(home);
+  const cachedProjectForge = createCachedProjectForgeResolver(liveProjectForge, forgeCacheCoordinator);
   const bootProject = repoRoot === undefined
     ? undefined
     : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop, cachedProjectForge });
   const providerAuth = new deps.ProviderAuthService();
   const discovery = deps.createHostDiscovery(providerAuth, home);
-  const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
+  const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(liveProjectForge, forgeCacheCoordinator);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
     discovery,

@@ -13,6 +13,7 @@ vi.mock('./project-remote.ts', async (original) => ({
 }));
 import { __clearRepoHandleCacheForTests, __clearRefStatusCacheForTests, createGithubProjectClient, discoverRepoHandle,
   resolveRepoHandle, fetchGithub, fetchGithubRefStatus, forgetRefStatus } from './github.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const DISCOVERY_STATUS = z.enum(REPO_HANDLE_DISCOVERY_STATUSES).enum;
 
@@ -61,8 +62,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 describe('shared GitHub discovery and status misses', () => {
   it('shares list discovery with status and skips discovery on a fresh list refresh', async () => {
-    const list = fetchGithub('/shared', true);
-    const status = fetchGithubRefStatus('/shared', { issues: [1] });
+    const list = fetchGithub(hostProject('/shared'), true);
+    const status = fetchGithubRefStatus(hostProject('/shared'), { issues: [1] });
     await waitForCalls(discoveries, 1);
     expect(discoveries()).toHaveLength(1);
     answer(discoveries()[0]!);
@@ -76,7 +77,7 @@ describe('shared GitHub discovery and status misses', () => {
     expect((await list).available).toBe(true);
     expect(await status).toMatchObject({ available: true, issues: { 1: 'open' } });
     const count = calls.length;
-    const refresh = fetchGithub('/shared', true);
+    const refresh = fetchGithub(hostProject('/shared'), true);
     await waitForCalls(() => calls.filter(c => c.args.join(' ').includes('issues(first')), 2);
     await waitForCalls(() => calls.filter(c => c.args.join(' ').includes('pullRequests(first')), 2);
     for (const c of calls.slice(count)) answer(c, listReply(c));
@@ -86,9 +87,9 @@ describe('shared GitHub discovery and status misses', () => {
   });
 
   it('coalesces identical and overlapping references while returning only requested numbers', async () => {
-    const a = fetchGithubRefStatus('/overlap', { issues: [1, 2] });
-    const b = fetchGithubRefStatus('/overlap', { prs: [2], issues: [3] });
-    const c = fetchGithubRefStatus('/overlap', { issues: [1, 2] });
+    const a = fetchGithubRefStatus(hostProject('/overlap'), { issues: [1, 2] });
+    const b = fetchGithubRefStatus(hostProject('/overlap'), { prs: [2], issues: [3] });
+    const c = fetchGithubRefStatus(hostProject('/overlap'), { issues: [1, 2] });
     await waitForCalls(discoveries, 1);
     expect(discoveries()).toHaveLength(1);
     answer(discoveries()[0]!); await waitForCalls(queries, 2);
@@ -101,8 +102,8 @@ describe('shared GitHub discovery and status misses', () => {
   });
 
   it.each(['discovery', 'query'])('preserves concurrent %s failures and allows retry', async (stage) => {
-    const a = fetchGithubRefStatus('/failure', { issues: [1] });
-    const b = fetchGithubRefStatus('/failure', { issues: [1] });
+    const a = fetchGithubRefStatus(hostProject('/failure'), { issues: [1] });
+    const b = fetchGithubRefStatus(hostProject('/failure'), { issues: [1] });
     await waitForCalls(discoveries, 1);
     expect(discoveries()).toHaveLength(1);
     answer(discoveries()[0]!, 'owner/repo', stage === 'discovery' ? new Error('HTTP 401: Bad credentials') : null);
@@ -110,7 +111,7 @@ describe('shared GitHub discovery and status misses', () => {
     if (stage === 'query') { expect(queries()).toHaveLength(1); answer(queries()[0]!, '', new Error('HTTP 401: Bad credentials')); }
     expect(await a).toMatchObject({ available: false, reason: 'HTTP 401: Bad credentials' });
     expect(await b).toEqual(await a);
-    const retry = fetchGithubRefStatus('/failure', { issues: [1] });
+    const retry = fetchGithubRefStatus(hostProject('/failure'), { issues: [1] });
     if (stage === 'discovery') { await waitForCalls(discoveries, 2); answer(discoveries()[1]!); }
     await waitForCalls(queries, stage === 'query' ? 2 : 1);
     statuses(queries().at(-1)!);
@@ -119,8 +120,8 @@ describe('shared GitHub discovery and status misses', () => {
 
   it('cancels one discovery subscriber without cancelling another owner', async () => {
     const controller = new AbortController();
-    const a = discoverRepoHandle('/cancel', controller.signal);
-    const b = resolveRepoHandle('/cancel');
+    const a = discoverRepoHandle(hostProject('/cancel'), controller.signal);
+    const b = resolveRepoHandle(hostProject('/cancel'));
     await waitForCalls(discoveries, 1);
     expect(discoveries()).toHaveLength(1);
     controller.abort();
@@ -133,24 +134,24 @@ describe('shared GitHub discovery and status misses', () => {
   it('aborts an unowned discovery and prevents late publication over a replacement', async () => {
     vi.useFakeTimers();
     const controller = new AbortController();
-    const a = discoverRepoHandle('/abandon', controller.signal);
+    const a = discoverRepoHandle(hostProject('/abandon'), controller.signal);
     await waitForCalls(discoveries, 1);
     controller.abort();
     expect(await a).toEqual({ status: DISCOVERY_STATUS.cancelled });
     expect(discoveries()[0]!.signal?.aborted).toBe(true);
-    const b = resolveRepoHandle('/abandon');
+    const b = resolveRepoHandle(hostProject('/abandon'));
     await waitForCalls(discoveries, 2);
     answer(discoveries()[1]!, 'new/repo');
     expect(await b).toEqual({ owner: 'new', name: 'repo' });
     answer(discoveries()[0]!, 'old/repo');
     // The cancelled subscriber has settled; drain its late promise completion without real time.
     await vi.advanceTimersByTimeAsync(0);
-    expect(await resolveRepoHandle('/abandon')).toEqual({ owner: 'new', name: 'repo' });
+    expect(await resolveRepoHandle(hostProject('/abandon'))).toEqual({ owner: 'new', name: 'repo' });
   });
 
   it('keeps repository roots isolated even when their handles match', async () => {
-    const a = fetchGithubRefStatus('/a', { issues: [1] });
-    const b = fetchGithubRefStatus('/b', { issues: [1] });
+    const a = fetchGithubRefStatus(hostProject('/a'), { issues: [1] });
+    const b = fetchGithubRefStatus(hostProject('/b'), { issues: [1] });
     await waitForCalls(discoveries, 2);
     expect(discoveries()).toHaveLength(2);
     discoveries().forEach(c => answer(c)); await waitForCalls(queries, 2);
@@ -159,27 +160,27 @@ describe('shared GitHub discovery and status misses', () => {
     expect((await a).available).toBe(true); expect((await b).available).toBe(true);
   });
   it('keeps successful overlapping references when another batch fails', async () => {
-    const a = fetchGithubRefStatus('/partial', { issues: [1] });
-    const b = fetchGithubRefStatus('/partial', { issues: [1, 2] });
+    const a = fetchGithubRefStatus(hostProject('/partial'), { issues: [1] });
+    const b = fetchGithubRefStatus(hostProject('/partial'), { issues: [1, 2] });
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 2);
     statuses(queries()[0]!); answer(queries()[1]!, '', new Error('HTTP 503'));
     expect(await a).toMatchObject({ available: true, issues: { 1: 'open' } });
     expect(await b).toMatchObject({ available: false, reason: 'HTTP 503' });
-    const retry = fetchGithubRefStatus('/partial', { issues: [1, 2] }); await waitForCalls(queries, 3);
+    const retry = fetchGithubRefStatus(hostProject('/partial'), { issues: [1, 2] }); await waitForCalls(queries, 3);
     statuses(queries().at(-1)!);
     expect(await retry).toMatchObject({ available: true, issues: { 1: 'open', 2: 'open' } });
   });
 
   it('keeps strict diagnostics when discovery is also owned by a fail-open caller', async () => {
-    const a = discoverRepoHandle('/missing');
-    const b = fetchGithubRefStatus('/missing', { issues: [1] });
+    const a = discoverRepoHandle(hostProject('/missing'));
+    const b = fetchGithubRefStatus(hostProject('/missing'), { issues: [1] });
     await waitForCalls(discoveries, 1);
     expect(discoveries()).toHaveLength(1);
     answer(discoveries()[0]!, '', Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
     expect(await a).toEqual({ status: 'unknown' });
     expect(await b).toMatchObject({ available: false, reason: 'gh CLI not found — install it and run `gh auth login`' });
-    const retry = resolveRepoHandle('/missing');
+    const retry = resolveRepoHandle(hostProject('/missing'));
     await waitForCalls(discoveries, 2);
     answer(discoveries()[1]!);
     expect(await retry).toEqual({ owner: 'owner', name: 'repo' });
@@ -190,11 +191,11 @@ describe('shared GitHub discovery and status misses', () => {
     const unknownPr = JSON.stringify({
       data: { repository: { r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } } } },
     });
-    const old = fetchGithubRefStatus('/invalidate', { prs: [1] });
+    const old = fetchGithubRefStatus(hostProject('/invalidate'), { prs: [1] });
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 1);
-    forgetRefStatus('/invalidate', 1);
-    const fresh = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 2);
+    forgetRefStatus(hostProject('/invalidate'), 1);
+    const fresh = fetchGithubRefStatus(hostProject('/invalidate'), { prs: [1] }); await waitForCalls(queries, 2);
     expect(queries()).toHaveLength(2);
     answer(queries()[1]!, unknownPr);
     expect(await fresh).toMatchObject({ available: true, prs: { 1: 'ready' }, recheckAfterMs: 5_000 });
@@ -202,24 +203,24 @@ describe('shared GitHub discovery and status misses', () => {
     vi.advanceTimersByTime(61_000);
     answer(queries()[0]!, unknownPr);
     await old;
-    const backedOff = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 3);
+    const backedOff = fetchGithubRefStatus(hostProject('/invalidate'), { prs: [1] }); await waitForCalls(queries, 3);
     answer(queries()[2]!, unknownPr);
     expect(await backedOff).toMatchObject({ available: true, recheckAfterMs: 60_000 });
     // branchPushed resets mergeabilityUnknownSince so the next UNKNOWN restarts the 5s fast cadence.
     createGithubProjectClient({ repoRoot: '/invalidate' }).branchPushed([1]);
-    const afterPush = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 4);
+    const afterPush = fetchGithubRefStatus(hostProject('/invalidate'), { prs: [1] }); await waitForCalls(queries, 4);
     answer(queries()[3]!, unknownPr);
     expect(await afterPush).toMatchObject({ available: true, recheckAfterMs: 5_000 });
   });
 
   it('bounds retained reference ownership and completes overflow without evicting live owners', async () => {
-    const requests = Array.from({ length: 6 }, (_, batch) => fetchGithubRefStatus('/bounded', {
+    const requests = Array.from({ length: 6 }, (_, batch) => fetchGithubRefStatus(hostProject('/bounded'), {
       issues: Array.from({ length: 100 }, (_, n) => batch * 100 + n + 1),
     }));
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 4);
-    const first = fetchGithubRefStatus('/bounded', { issues: [1] });
-    const overflow = fetchGithubRefStatus('/bounded', { issues: [600] });
+    const first = fetchGithubRefStatus(hostProject('/bounded'), { issues: [1] });
+    const overflow = fetchGithubRefStatus(hostProject('/bounded'), { issues: [600] });
     queries().slice(0, 4).forEach(statuses);
     await waitForCalls(queries, 7);
     expect(queries()).toHaveLength(7); // #1 still joins; #600 exceeds the ownership bound
@@ -229,9 +230,9 @@ describe('shared GitHub discovery and status misses', () => {
 
   it.each(['GH_CONFIG_DIR', 'GH_HOST'])('isolates discovery and status ownership across %s contexts', async (setting) => {
     vi.stubEnv(setting, 'first');
-    const a = fetchGithubRefStatus('/account', { issues: [1] });
+    const a = fetchGithubRefStatus(hostProject('/account'), { issues: [1] });
     vi.stubEnv(setting, 'second');
-    const b = fetchGithubRefStatus('/account', { issues: [1] });
+    const b = fetchGithubRefStatus(hostProject('/account'), { issues: [1] });
     await waitForCalls(discoveries, 2);
     expect(discoveries()).toHaveLength(2);
     discoveries().forEach(c => answer(c)); await waitForCalls(queries, 2);
@@ -240,7 +241,7 @@ describe('shared GitHub discovery and status misses', () => {
     queries().forEach(statuses);
     expect((await a).available).toBe(true); expect((await b).available).toBe(true);
     vi.stubEnv(setting, 'third');
-    const c = fetchGithubRefStatus('/account', { issues: [1] });
+    const c = fetchGithubRefStatus(hostProject('/account'), { issues: [1] });
     await waitForCalls(discoveries, 3);
     expect(discoveries()).toHaveLength(3);
     answer(discoveries()[2]!); await waitForCalls(queries, 3); statuses(queries()[2]!);
@@ -252,12 +253,12 @@ describe('shared GitHub discovery and status misses', () => {
     const unknownPr = JSON.stringify({
       data: { repository: { r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } } } },
     });
-    const holders = Array.from({ length: 5 }, (_, batch) => fetchGithubRefStatus('/overflow', {
+    const holders = Array.from({ length: 5 }, (_, batch) => fetchGithubRefStatus(hostProject('/overflow'), {
       issues: Array.from({ length: 100 }, (_, n) => batch * 100 + n + 1),
     }));
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 4);
-    const overflow = fetchGithubRefStatus('/overflow', { prs: [600] });
+    const overflow = fetchGithubRefStatus(hostProject('/overflow'), { prs: [600] });
     queries().slice(0, 4).forEach(statuses);
     await waitForCalls(queries, 6);
     const overflowQuery = queries().find(c => c.args.join(' ').includes('number: 600)'))!;
@@ -269,7 +270,7 @@ describe('shared GitHub discovery and status misses', () => {
     expect(await overflow).toMatchObject({ available: true, prs: { 600: 'ready' }, recheckAfterMs: 5_000 });
     vi.advanceTimersByTime(61_000);
     // Because the overflow flight did not seed mergeabilityUnknownSince, the next read starts a fresh 5s window.
-    const next = fetchGithubRefStatus('/overflow', { prs: [600] }); await waitForCalls(queries, 7);
+    const next = fetchGithubRefStatus(hostProject('/overflow'), { prs: [600] }); await waitForCalls(queries, 7);
     answer(queries()[6]!, unknownPr);
     expect(await next).toMatchObject({ available: true, prs: { 600: 'ready' }, recheckAfterMs: 5_000 });
   });

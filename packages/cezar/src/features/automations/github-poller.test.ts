@@ -30,7 +30,7 @@ describe('GithubPoller', () => {
   afterEach(() => vi.useRealTimers());
   it('uses a fixed executable and argument array and rejects foreign repository rows', async () => {
     const run = vi.fn(async () => JSON.stringify({ items: [item, { ...item, node_id: 'foreign', repository_url: 'https://api.github.com/repos/evil/demo' }] }));
-    const result = await new GithubPoller({ run }).poll('acme', 'demo', definition);
+    const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition);
     expect(run).toHaveBeenCalledWith('gh', expect.arrayContaining(['api', '--method', 'GET', '/search/issues']));
     expect(result.candidates).toHaveLength(1);
     expect(result.candidates[0]).toMatchObject({ repo: 'acme/demo', number: 7, title: 'A  title' });
@@ -64,7 +64,7 @@ describe('GithubPoller', () => {
       }
       return JSON.stringify({ items: [query.includes('is:pr') ? pullRequest : item] });
     });
-    const result = await new GithubPoller({ run }).poll('acme', 'demo', {
+    const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
       ...definition,
       events: ['pull_request.opened', 'issue.labeled'],
       filters: { ...definition.filters, changedLabels: ['triage'] },
@@ -126,7 +126,7 @@ describe('GithubPoller', () => {
 
   it('advances its scan cursor across locally filtered rows', async () => {
     const run = vi.fn(async () => JSON.stringify({ items: [item] }));
-    const result = await new GithubPoller({ run }).poll('acme', 'demo', {
+    const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
       ...definition,
       filters: { ...definition.filters, excludeLabels: ['bug'] },
     });
@@ -148,7 +148,7 @@ describe('GithubPoller', () => {
       ]);
       return JSON.stringify({ items: [{ ...item, labels: [{ name: 'bug' }, { name: 'urgent' }] }] });
     });
-    const poller = new GithubPoller({ run });
+    const poller = new GithubPoller({ login: undefined, run });
     let historyScan;
     const events: string[] = [];
     try {
@@ -181,7 +181,7 @@ describe('GithubPoller', () => {
     const since = new Date(now - 3_600_000).toISOString();
     const transition = new Date(now - 2 * 86_400_000).toISOString();
     const rule = { ...definition, events: ['issue.opened', 'issue.labeled'] as const, filters: { ...definition.filters, includeExisting: true } };
-    const poller = new GithubPoller({ run: async (_exe, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
       if (args.some((arg) => arg.includes('/timeline'))) return JSON.stringify([{ id: 1, event: 'labeled', created_at: transition, label: { name: 'bug' } }]);
       const query = args.find((arg) => arg.startsWith('q='))!;
       return JSON.stringify({ items: query.includes('updated:') ? [{ ...item, updated_at: new Date(now + 86_400_000).toISOString() }] : [] });
@@ -195,7 +195,7 @@ describe('GithubPoller', () => {
 
   it('makes progress across locally excluded historical rows', async () => {
     const rule = { ...definition, filters: { ...definition.filters, includeExisting: true, maxRecords: 1, excludeLabels: ['ignored'] } };
-    const poller = new GithubPoller({ run: async () => JSON.stringify({ items: [{ ...item, labels: [{ name: 'ignored' }] }, { ...item, number: 8, node_id: 'I_two' }] }) });
+    const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ items: [{ ...item, labels: [{ name: 'ignored' }] }, { ...item, number: 8, node_id: 'I_two' }] }) });
     const first = await poller.poll('acme', 'demo', rule, { since: '2026-07-25T00:00:00.000Z' });
     expect(first.candidates.map(candidate => candidate.number)).toEqual([8]);
     expect(first.historyScan).toBeUndefined();
@@ -212,7 +212,7 @@ describe('GithubPoller', () => {
     const addedAt = new Date(now - 2 * 3_600_000).toISOString();
     const removedAt = new Date(now - 3_600_000).toISOString();
     const issue = { ...item, created_at: new Date(now - 3 * 3_600_000).toISOString(), updated_at: removedAt, labels: [] };
-    const poller = new GithubPoller({ run: async (_exe, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
       if (args.some((arg) => arg.includes('/timeline'))) return JSON.stringify([
         { id: 1, event: 'labeled', created_at: addedAt, label: { name: 'bug' } },
         { id: 2, event: 'unlabeled', created_at: removedAt, label: { name: 'bug' } },
@@ -242,7 +242,7 @@ describe('GithubPoller', () => {
     ];
     const labelPoller = (timeline: unknown[], now: number) => {
       const issue = { ...item, created_at: new Date(now - 3 * 3_600_000).toISOString(), updated_at: new Date(now - 3_600_000).toISOString(), labels: [] };
-      return new GithubPoller({ run: async (_exe, args) => args.some((arg) => arg.includes('/timeline'))
+      return new GithubPoller({ login: undefined, run: async (_exe, args) => args.some((arg) => arg.includes('/timeline'))
         ? JSON.stringify(timeline)
         : JSON.stringify({ items: [issue] }) });
     };
@@ -291,7 +291,7 @@ describe('GithubPoller', () => {
       { id: 1_000 + from + index, event: 'commented', created_at: at, body: 'x' }));
     const pagedPoller = (issues: Array<{ number: number; nodeId: string; pages: (page: number) => unknown[] }>, now: number) => {
       const timelineCalls: Array<{ number: number; page: number }> = [];
-      const poller = new GithubPoller({ run: async (_exe, args) => {
+      const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
         const path = args.find((arg) => arg.includes('/timeline'));
         if (path) {
           const number = Number(path.split('/').at(-2));
@@ -367,7 +367,7 @@ describe('GithubPoller', () => {
 
   it('reports provider search limits instead of marking an unvisited historical page complete', async () => {
     const rule = { ...definition, filters: { ...definition.filters, includeExisting: true, maxRecords: 100 } };
-    const poller = new GithubPoller({ run: async () => JSON.stringify({ items: Array.from({ length: 100 }, () => item) }) });
+    const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ items: Array.from({ length: 100 }, () => item) }) });
     await expect(poller.poll('acme', 'demo', rule, { historyScan: { since: '2026-07-25T00:00:00.000Z', until: '2026-07-27T00:00:00.000Z', source: 0, page: 10, item: 0, event: 0 } })).rejects.toThrow('1000-item limit');
   });
 
@@ -380,7 +380,7 @@ describe('GithubPoller', () => {
 });
 
 it.each([undefined, 'unknown'])('a fresh launch read cannot authorize an item with state %s', async (state) => {
-  const poller = new GithubPoller({ run: async () => JSON.stringify({ state, labels: [{ name: 'bug' }] }) });
+  const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ state, labels: [{ name: 'bug' }] }) });
   const candidate = { eventId: 'e', event: 'issue.opened' as const, timestamp: item.created_at, tieBreaker: 'I',
     repo: 'acme/demo', nodeId: 'I', number: 7, title: 'x', url: item.html_url, author: 'alice', assignees: [], labels: ['bug'] };
   await expect(poller.matchesCurrentLabels(candidate, definition)).rejects.toThrow();
@@ -426,7 +426,7 @@ it.each([
   const run = vi.fn(async () => JSON.stringify({ state, labels: labels.map(name => ({ name })) }));
   const candidate = { ...filterCandidate, labels: ['stale'] };
   const rule = { ...definition, filters: { ...definition.filters, allLabels: ['bug'], authors: ['alice'] } };
-  expect(await new GithubPoller({ run }).matchesCurrentLabels(candidate, rule)).toBe(allowed);
+  expect(await new GithubPoller({ login: undefined, run }).matchesCurrentLabels(candidate, rule)).toBe(allowed);
   expect(run).toHaveBeenCalledExactlyOnceWith('gh', ['api', 'repos/acme/demo/issues/7']);
   expect(candidate.labels).toEqual(['stale']);
 });
@@ -446,7 +446,7 @@ it.each(['mixed', 'issues', 'prs'] as const)('builds an exact %s query and strip
 it('normalizes all visible opened-item fields and bounds control-free titles', async () => {
   const title = '\u0000\u001f\u007f' + 'x'.repeat(501);
   const run = async () => JSON.stringify({ items: [{ ...item, title, assignees: [{ login: 'first' }, { login: 'second' }], labels: [{ name: 'one' }, { name: 'two' }] }] });
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', definition, {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition, {
     historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0 },
   });
   expect(result).toEqual({
@@ -483,7 +483,7 @@ it('keeps a resumed scan immutable and filters timestamps at both inclusive boun
   const run = vi.fn(async () => JSON.stringify({ items: [item, ...times.map((created_at, index) => ({
     ...item, node_id: `I_${index}`, created_at,
   }))] }));
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', definition, { historyScan });
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition, { historyScan });
   expect(result.candidates.map(row => row.nodeId)).toEqual(['I_1', 'I_2']);
   expect(result.cursor).toEqual({ timestamp: until, tieBreaker: 'I_2' });
   expect(result.truncated).toBe(false);
@@ -501,7 +501,7 @@ it('keeps the latest cursor and sorts candidates by timestamp then identity', as
     { ...item, node_id: 'Z', created_at: later },
     { ...item, node_id: 'B' }, { ...item, node_id: 'A' },
   ] });
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', definition, {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition, {
     historyScan: { since: item.created_at, until: later, source: 0, page: 1, item: 0, event: 0 },
   });
   expect(result.candidates.map(row => row.nodeId)).toEqual(['A', 'B', 'Z']);
@@ -510,7 +510,7 @@ it('keeps the latest cursor and sorts candidates by timestamp then identity', as
 
 it('advances a tied cursor by identity and retains an existing higher cursor', async () => {
   const run = async () => JSON.stringify({ items: [{ ...item, node_id: 'Z' }, { ...item, node_id: 'B' }] });
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', definition, {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition, {
     historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0,
       cursor: { timestamp: item.created_at, tieBreaker: 'A' } },
   });
@@ -521,7 +521,7 @@ it('drains a full search page before requesting the next page', async () => {
   const run = vi.fn(async (_exe: string, args: readonly string[]) => JSON.stringify({
     items: args.includes('page=1') ? Array.from({ length: 100 }, (_, index) => ({ ...item, node_id: `I_${index}` })) : [item],
   }));
-  const poller = new GithubPoller({ run });
+  const poller = new GithubPoller({ login: undefined, run });
   const rule = { ...definition, filters: { ...definition.filters, maxRecords: 100 } };
   const first = await poller.poll('acme', 'demo', rule, { since: item.created_at });
   expect(first.candidates).toHaveLength(100);
@@ -537,7 +537,7 @@ it.each([false, true])('reports the exact label-history request bound (includeEx
   const run = async (_exe: string, args: readonly string[]) => args.some(arg => arg.includes('/timeline'))
     ? JSON.stringify(Array.from({ length: 100 }, () => ({ event: 'commented' })))
     : JSON.stringify({ items: [item] });
-  const poll = new GithubPoller({ run }).poll('acme', 'demo', {
+  const poll = new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
     ...definition, events: ['issue.labeled'], filters: { ...definition.filters, includeExisting },
   }, { since: item.created_at });
   await expect(poll).rejects.toMatchObject({
@@ -561,7 +561,7 @@ process.stdout.write(JSON.stringify({ items: [item] }));
   await writeFile(join(directory, 'gh'), script, { mode: 0o755 });
   vi.stubEnv('PATH', directory + ':' + process.env.PATH);
   try {
-    const result = await new GithubPoller().poll('acme', 'demo', definition, {
+    const result = await new GithubPoller({ login: undefined }).poll('acme', 'demo', definition, {
       historyScan: { since, until: since, source: 0, page: 1, item: 0, event: 0 },
     });
     expect(result.candidates).toEqual([expect.objectContaining({ number: 7, title: 'x'.repeat(500) })]);
@@ -573,7 +573,7 @@ process.stdout.write(JSON.stringify({ items: [item] }));
 
 it('searches both opened families together without restricting the item kind', async () => {
   const run = vi.fn(async () => JSON.stringify({ items: [item, { ...item, node_id: 'PR_one', pull_request: {} }] }));
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
     ...definition, events: ['issue.opened', 'pull_request.opened'],
   }, { historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0 } });
   expect(result.candidates.map(row => row.event)).toEqual(['issue.opened', 'pull_request.opened']);
@@ -586,7 +586,7 @@ it('searches both opened families together without restricting the item kind', a
 
 it('skips pull requests in label searches without reading their timeline', async () => {
   const run = vi.fn(async () => JSON.stringify({ items: [{ ...item, pull_request: {} }] }));
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
     ...definition, events: ['issue.labeled'],
   }, { historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0 } });
   expect(result).toEqual({ candidates: [], truncated: false, pages: 1, cursor: undefined });
@@ -601,7 +601,7 @@ it('reads label timelines with exact provider arguments and ignores non-object e
   const run = vi.fn(async (_exe: string, args: readonly string[]) => args.some(arg => arg.includes('/timeline'))
     ? JSON.stringify([null, 1, 'text', true, { event: 'commented' }, { event: 'labeled', created_at: item.created_at, label: { name: 'bug' } }])
     : JSON.stringify({ items: [item] }));
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', { ...definition, events: ['issue.labeled'] }, {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', { ...definition, events: ['issue.labeled'] }, {
     historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0 },
   });
   expect(result.candidates).toHaveLength(1);
@@ -622,7 +622,7 @@ it.each([
   const since = '2026-07-26T00:00:00.000Z';
   const until = '2026-07-26T06:00:00.000Z';
   const run = vi.fn(async (_executable: string, _args: readonly string[]) => JSON.stringify({ items: [] }));
-  await new GithubPoller({ run }).poll('acme', 'demo', {
+  await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
     ...definition,
     events: [event],
     filters: { ...definition.filters, authors: ['alice'] },
@@ -634,7 +634,7 @@ it.each([
 
 it('resumes a schema-valid timestamp-only cursor and adds the next identity', async () => {
   const run = async () => JSON.stringify({ items: [item] });
-  const result = await new GithubPoller({ run }).poll('acme', 'demo', definition, {
+  const result = await new GithubPoller({ login: undefined, run }).poll('acme', 'demo', definition, {
     historyScan: { since: item.created_at, until: item.created_at, source: 0, page: 1, item: 0, event: 0,
       cursor: { timestamp: item.created_at } },
   });
@@ -645,7 +645,7 @@ it('names the exact field and index of a malformed timeline timestamp', async ()
   const run = async (_exe: string, args: readonly string[]) => args.some(arg => arg.includes('/timeline'))
     ? JSON.stringify([{ event: 'commented' }, { event: 'labeled', created_at: 'bad', label: { name: 'bug' } }])
     : JSON.stringify({ items: [item] });
-  await expect(new GithubPoller({ run }).poll('acme', 'demo', {
+  await expect(new GithubPoller({ login: undefined, run }).poll('acme', 'demo', {
     ...definition, events: ['issue.labeled'],
   }, { since: item.created_at })).rejects.toMatchObject({
     message: 'GitHub returned a malformed label change at acme/demo#7 timeline entry 1 (labeled): created_at: Invalid ISO datetime',

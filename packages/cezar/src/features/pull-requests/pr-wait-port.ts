@@ -5,8 +5,8 @@
  */
 import { ciPrIdentitySchema, type CiPrIdentity, type PrWaitUntil, type PrWatchTrigger } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import { pullRequestUrlParts } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgePullRequest } from '../../core/forge-registry.ts';
-import { PrWaitError, PrWaitRefusal, type ForgeMergeState, type PrWaitPort, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
+import { forgeForPullRequest, ForgeRateLimitedError, type ForgeDefinition, type ForgeProjectLogin, type ForgePullRequest, type ProjectLogins } from '../../core/forge-registry.ts';
+import { PrWaitError, PrWaitRefusal, type ForgeFeedbackReadOptions, type ForgeMergeState, type PrWaitPort, type ForgeWorkflowRuns } from '../../core/forge-pr-wait.ts';
 export type { PrWaitPort } from '../../core/forge-pr-wait.ts';
 import { stripTerminal } from '../../ci-wait/text.ts';
 
@@ -43,9 +43,9 @@ function headOf(forge: ForgeDefinition, pr: ForgePullRequest): string {
 }
 
 /** `resolvePullRequest` without the member: the URL's identity and the head `readPullRequest` reports. */
-async function resolveByRead(forge: ForgeDefinition, url: string, signal: AbortSignal): Promise<CiPrIdentity> {
+async function resolveByRead(forge: ForgeDefinition, url: string, signal: AbortSignal, login: ForgeProjectLogin | undefined): Promise<CiPrIdentity> {
   const identity = identityOf(forge, url);
-  const pr = await forge.readPullRequest(identity, signal);
+  const pr = await forge.readPullRequest(identity, signal, login);
   const parsed = ciPrIdentitySchema.safeParse({ prUrl: forge.pullRequestUrl(identity), repository: `${identity.owner}/${identity.repo}`,
     prNumber: identity.number, headSha: headOf(forge, pr) });
   if (!parsed.success) throw new PrWaitRefusal('malformed_data', `Forge ${forgeName(forge)} returned an invalid pull request URL.`);
@@ -53,27 +53,29 @@ async function resolveByRead(forge: ForgeDefinition, url: string, signal: AbortS
 }
 
 /** `readMergeState` without the member: the state `readPullRequest` reports, with no mergeability. */
-async function mergeStateByRead(forge: ForgeDefinition, pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeState> {
-  const read = await forge.readPullRequest(identityOf(forge, pr.prUrl), signal);
+async function mergeStateByRead(forge: ForgeDefinition, pr: CiPrIdentity, signal: AbortSignal, login: ForgeProjectLogin | undefined): Promise<ForgeMergeState> {
+  const read = await forge.readPullRequest(identityOf(forge, pr.prUrl), signal, login);
   const mergedAt = read.mergedAt !== undefined && !Number.isNaN(Date.parse(read.mergedAt)) ? new Date(read.mergedAt).toISOString() : undefined;
   return { headSha: headOf(forge, read), state: STATES[read.state] ?? 'OPEN', ...(read.state === 'merged' && mergedAt ? { mergedAt } : {}) };
 }
 
-/** The PR wait port of one forge definition. */
-export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
-  const { resolvePullRequest, readMergeState, readChecks, watchChecks, workflowRuns, mergeProgress, requiredContexts, readLifecycle, readFeedback } = forge;
+/** The PR wait port of one forge definition, with the login of the project that waits. */
+export function prWaitPortOf(forge: ForgeDefinition, login?: ForgeProjectLogin): PrWaitPort {
+  const { readFeedback } = forge;
+  const passed = <R>(read: ((pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin) => Promise<R>) | undefined) =>
+    read && guarded(forge, (pr: CiPrIdentity, signal: AbortSignal) => read.call(forge, pr, signal, login));
+  const reads = {
+    readChecks: passed(forge.readChecks), watchChecks: passed(forge.watchChecks), workflowRuns: passed(forge.workflowRuns),
+    mergeProgress: passed(forge.mergeProgress), requiredContexts: passed(forge.requiredContexts), readLifecycle: passed(forge.readLifecycle),
+    readFeedback: readFeedback && guarded(forge, (pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions) => readFeedback.call(forge, pr, signal, options, login)),
+  };
   return {
     forge: forge.id,
     label: forge.label,
-    resolve: guarded(forge, resolvePullRequest ? resolvePullRequest.bind(forge) : (url: string, signal: AbortSignal) => resolveByRead(forge, url, signal)),
-    readPullRequest: guarded(forge, readMergeState ? readMergeState.bind(forge) : (pr: CiPrIdentity, signal: AbortSignal) => mergeStateByRead(forge, pr, signal)),
-    ...(readChecks ? { readChecks: guarded(forge, readChecks.bind(forge)) } : {}),
-    ...(watchChecks ? { watchChecks: guarded(forge, watchChecks.bind(forge)) } : {}),
-    ...(workflowRuns ? { workflowRuns: guarded(forge, workflowRuns.bind(forge)) } : {}),
-    ...(mergeProgress ? { mergeProgress: guarded(forge, mergeProgress.bind(forge)) } : {}),
-    ...(requiredContexts ? { requiredContexts: guarded(forge, requiredContexts.bind(forge)) } : {}),
-    ...(readLifecycle ? { readLifecycle: guarded(forge, readLifecycle.bind(forge)) } : {}),
-    ...(readFeedback ? { readFeedback: guarded(forge, readFeedback.bind(forge)) } : {}),
+    resolve: guarded(forge, (url: string, signal: AbortSignal) => forge.resolvePullRequest?.(url, signal, login) ?? resolveByRead(forge, url, signal, login)),
+    ...(login ? { login } : {}),
+    readPullRequest: guarded(forge, (pr: CiPrIdentity, signal: AbortSignal) => forge.readMergeState?.(pr, signal, login) ?? mergeStateByRead(forge, pr, signal, login)),
+    ...Object.fromEntries(Object.entries(reads).filter(([, read]) => read !== undefined)) as Partial<PrWaitPort>,
   };
 }
 
@@ -81,12 +83,12 @@ export function prWaitPortOf(forge: ForgeDefinition): PrWaitPort {
  * The port of the forge that serves a PR URL's host (spec decision 1 applied to the URL). Throws
  * `unsupported_host` when no forge matches, also for a stored wait whose forge plugin is gone.
  */
-export function forgePrWaitPort(url: string): PrWaitPort {
+export function forgePrWaitPort(url: string, logins?: ProjectLogins): PrWaitPort {
   const parts = pullRequestUrlParts(url);
   if (!parts) throw new PrWaitError('invalid_request', 'Provide an HTTPS pull request URL.');
   const forge = forgeForPullRequest(parts);
   if (!forge) throw new PrWaitError('unsupported_host', 'No forge serves the host of this pull request URL.');
-  return prWaitPortOf(forge);
+  return prWaitPortOf(forge, logins?.(forge));
 }
 
 /**

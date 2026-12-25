@@ -21,7 +21,7 @@ export function describeAutomationToolsParity(runner: string): void {
     it(`${runner} A1 creates paused and previews on fresh, Continue and recovered sessions`, async () => {
       nativeWire(runner);
       const automationStore = AutomationStore.open(join(root, 'automations'));
-      const project = (): AutomationServiceProject => ({ id: 'test', root, automationStore, store, manager });
+      const project = (): AutomationServiceProject => ({ logins: () => undefined, id: 'test', root, automationStore, store, manager });
       const service = createAutomationService({ home: testHome(), timeZone: () => 'UTC',
         scheduleHandle: () => ({ projectId: 'test', store: automationStore, timeZone: 'UTC' }),
         emitChange: () => {}, changed: () => {}, githubAvailability: async () => ({ available: true }), hasGithubRemote: async () => true,

@@ -1,16 +1,12 @@
-import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { parse as parseYaml } from 'yaml';
-import type { ForgeLoginEnvironment, ForgeRemote } from '@hearsay-tools/squawk/plugin';
+import type { ForgeProjectLogin, ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
-import { GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
+import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
 import { projectRemote, setProjectRemote } from './project-remote.ts';
-
-const exec = promisify(execFile);
 
 const DEFAULT_GITHUB_HOST = 'github.com';
 
@@ -19,8 +15,18 @@ export interface GithubAuthFingerprint {
   persistOnDisk: boolean;
 }
 
+export { githubCallLogin, HOST_LOGIN };
+
+/** One project as the driver calls GitHub for it. */
+export interface GithubProject {
+  readonly repoRoot: string;
+  readonly login: ForgeProjectLogin;
+}
+
 export interface GithubContext {
   key: string;
+  /** The login of the project when the operation started. */
+  login: GithubCallLogin;
   env: { GH_HOST: string | undefined; GH_CONFIG_DIR: string | undefined };
   remote: ForgeRemote | null;
   authFingerprint: string;
@@ -217,78 +223,90 @@ export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null
 
 /**
  * Full GitHub cache context combining checkout root, live matched remote, `GH_HOST`, `GH_CONFIG_DIR`,
- * and local `authFingerprint` (never bare `[repoRoot, GH_HOST, GH_CONFIG_DIR]`).
+ * and the identity: the key of the project's login, or the local `authFingerprint` of the host login
+ * (never bare `[repoRoot, GH_HOST, GH_CONFIG_DIR]`). Never throws: with a login that cannot be used,
+ * each request of the context rejects with the reason.
  */
 export function githubContext(
-  repoRoot: string,
+  { repoRoot, login: projectLogin }: GithubProject,
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
   const configs = readLocalGitConfigs(repoRoot);
   const remote = projectRemote(repoRoot, configs.join('\0'), remoteOfConfigs(configs)) ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
-  const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
-  const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);
+  const login = githubCallLogin(projectLogin);
+  const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: login.key === undefined ? sourceEnv.GH_CONFIG_DIR : undefined };
+  const auth = login.key === undefined
+    ? resolveGithubAuthFingerprint(sourceEnv, effectiveHost)
+    : { fingerprint: `login:${login.key}`, persistOnDisk: login.usable };
   const remoteTuple = remote
     ? [remote.host.toLowerCase(), remote.owner.toLowerCase(), remote.repo.toLowerCase()]
     : [null, null, null];
   const key = JSON.stringify([repoRoot, ...remoteTuple, effectiveHost, env.GH_CONFIG_DIR ?? null, auth.fingerprint]);
-  return { key, env, remote, authFingerprint: auth.fingerprint, persistOnDisk: auth.persistOnDisk };
+  return { key, login, env, remote, authFingerprint: auth.fingerprint, persistOnDisk: auth.persistOnDisk };
 }
 
-/** Fail fast before starting any interactive discovery/read when the shared gate is paused. */
-export function assertInteractiveGithubGateReady(): void {
-  const until = githubRequestGate.pausedUntil();
+/** Fail fast before starting any interactive discovery/read when the gate of the login is paused. */
+export function assertInteractiveGithubGateReady({ login }: GithubContext): void {
+  const until = login.gate.pausedUntil();
   if (until !== undefined) throw new GithubRateLimitedError(until);
 }
 
-export async function gh(repoRoot: string, args: string[], timeout = 15_000, signal?: AbortSignal, context?: GithubContext | ForgeLoginEnvironment): Promise<string> {
-  const overrides: Record<string, string | undefined> = context ? context.env : {};
-  const mergedEnv = context ? { ...process.env, ...overrides } : undefined;
-  if (mergedEnv) for (const [key, value] of Object.entries(mergedEnv)) if (value === undefined) delete mergedEnv[key];
-  const { stdout } = await exec('gh', args, {
-    cwd: repoRoot,
-    ...(mergedEnv ? { env: mergedEnv } : {}),
-    timeout,
-    maxBuffer: 50 * 1024 * 1024,
-    ...(signal ? { signal } : {}),
-  });
-  return stdout;
+export function gh(repoRoot: string, args: string[], timeout: number, signal: AbortSignal | undefined, context: GithubContext): Promise<string> {
+  // `GH_HOST` of the context wins: a login folder can hold more than one host.
+  const { key, environment } = context.login;
+  const login: GithubCallLogin = key === undefined ? context.login : {
+    ...context.login,
+    async environment() {
+      const checked = await environment();
+      return checked && { ...checked, env: { ...checked.env, GH_HOST: context.env.GH_HOST } };
+    },
+  };
+  return runGh(login, args, { cwd: repoRoot, env: overlaidEnv(process.env, context.env), timeout, signal });
 }
 
-/** Run one interactive GitHub operation through `githubRequestGate` with interactive priority and fail-fast pause. */
+/** The program and the environment of a `gh` call that its caller starts. Rejects when the login cannot be used. */
+export function projectGhCommand({ login }: GithubProject, base: NodeJS.ProcessEnv): ReturnType<typeof ghCommand> {
+  return ghCommand(githubCallLogin(login), base);
+}
+
+/** Run one interactive GitHub operation through the gate of the login with interactive priority and fail-fast pause. */
 export function runInteractiveGate<T>(
-  request: () => Promise<T>,
+  context: GithubContext,
+  request: (context: GithubContext) => Promise<T>,
   onSpawn?: () => void,
   signal?: AbortSignal,
 ): Promise<T> {
-  return githubRequestGate.run(
-    () => {
+  return runGithubRequest(
+    context.login,
+    login => {
       onSpawn?.();
-      return request();
+      return request({ ...context, login });
     },
     { priority: 'interactive', whenPaused: 'throw', ...(signal ? { signal } : {}) },
   );
 }
 
-/** Run one background GitHub operation through `githubRequestGate` with fail-fast pause. */
+/** Run one background GitHub operation through the gate of the login with fail-fast pause. */
 export function runBackgroundGateFailFast<T>(
-  request: () => Promise<T>,
+  context: GithubContext,
+  request: (context: GithubContext) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  return githubRequestGate.run(request, { whenPaused: 'throw', ...(signal ? { signal } : {}) });
+  return runGithubRequest(context.login, login => request({ ...context, login }), { whenPaused: 'throw', ...(signal ? { signal } : {}) });
 }
 
-/** Run one interactive `gh` read through `githubRequestGate` with interactive priority and fail-fast pause. */
+/** Run one interactive `gh` read through the gate of the login with interactive priority and fail-fast pause. */
 export function ghInteractive(
   repoRoot: string,
   args: string[],
-  timeout = 15_000,
-  signal?: AbortSignal,
-  context?: GithubContext,
+  timeout: number,
+  signal: AbortSignal | undefined,
+  context: GithubContext,
   onSpawn?: () => void,
 ): Promise<string> {
-  return runInteractiveGate(() => gh(repoRoot, args, timeout, signal, context), onSpawn, signal);
+  return runInteractiveGate(context, checked => gh(repoRoot, args, timeout, signal, checked), onSpawn, signal);
 }
 
 /** A repository as `gh` takes it by name. Without a name `gh` selects one itself, and in a fork with

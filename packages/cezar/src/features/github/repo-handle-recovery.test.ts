@@ -21,6 +21,7 @@ import { RunStore } from '../../runs/store.ts';
 /** The GitHub client of a root, whatever its remote: the mocked gh answers for it. */
 const githubClient = async (repoRoot: string) => createGithubProjectClient({ repoRoot });
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, resolveRepoHandle } from './github.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const foreignPr = 'https://github.com/other/repo/pull/42';
 const foreignIssue = 'https://github.com/other/repo/issues/43';
@@ -106,7 +107,7 @@ describe('live repository identity recovery', () => {
     execFileMock.mockImplementation(reply(null)); // gh installed or a remote added
     await vi.advanceTimersByTimeAsync(60_000);
     expect(execFileMock).toHaveBeenCalledTimes(1); // live background discovery has stopped
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'service' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'service' });
     expect(execFileMock).toHaveBeenCalledTimes(2); // demand-driven cold lookup can recover
   });
 
@@ -140,7 +141,7 @@ describe('live repository identity recovery', () => {
     execFileMock.mockImplementationOnce(reply(new Error('timeout'))).mockImplementation(reply(null));
     armRepoHandle(store.repoScope, root, githubClient, controller.signal);
     await vi.advanceTimersByTimeAsync(0);
-    await resolveRepoHandle(root);
+    await resolveRepoHandle(hostProject(root));
     await vi.advanceTimersByTimeAsync(1000);
     const run = create(store);
     store.eventLog.appendEvent(run.id, { type: 'result', result: foreignPr });
@@ -181,10 +182,10 @@ describe('live repository identity recovery', () => {
     store.persistence.flush();
     const before = readPersistedText(root);
     execFileMock.mockImplementation(reply(null, 'replacement/repo'));
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'replacement', name: 'repo' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'replacement', name: 'repo' });
     release(null, { stdout: 'acme/service', stderr: '' });
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'replacement', name: 'repo' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'replacement', name: 'repo' });
     expect(store.getRun(run.id)?.referencedPullRequestUrl).toBe(foreignPr);
     expect(readPersistedText(root)).toBe(before);
   });

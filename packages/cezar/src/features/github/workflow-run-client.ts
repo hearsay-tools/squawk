@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import { githubRequestGate } from '../../core/github-request-gate.ts';
+import type { ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { CiGithubError, GithubCiClient } from './ci-wait/github.ts';
 import { commitSha, type WorkflowRequest } from './workflow-run-request.ts';
 
@@ -44,9 +44,10 @@ function pages<T extends { id: number }>(text: string, key: string, schema: z.Zo
 }
 
 export class WorkflowRunClient {
-  private readonly client = new GithubCiClient({ gate: githubRequestGate });
+  private readonly client: GithubCiClient;
   private readonly repo: string;
-  constructor(private readonly target: WorkflowRequest, private readonly signal: AbortSignal) {
+  constructor(private readonly target: WorkflowRequest, private readonly signal: AbortSignal, login?: ForgeProjectLogin) {
+    this.client = new GithubCiClient({ login });
     this.repo = `repos/${target.repository}`;
   }
 

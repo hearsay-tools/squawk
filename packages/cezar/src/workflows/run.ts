@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { CardForgeServices, CardSubmitOptions } from '../core/card-kind-registry.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
 import { createCoreCardForgeServices } from './run/card-forge.ts';
 import { fallbackProjectWriteError, projectPaths } from '../project-paths.ts';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -187,7 +188,7 @@ export class RunManager {
     this.#context = { skillCatalog: options.skillCatalog, home: options.home, createRunner: options.createRunner, timings: options.timings, store, repoRoot, dataDir: this.#dataDir, semaphore: this.#semaphore, disposed: () => this.#disposed, work: options.work ?? new TrackedWork(), sweepBranches: options.sweepBranches };
     const facade = this;
     this.#modules = composeRunModules(this.#context, {
-      cardForge: options.cardForge ?? createCoreCardForgeServices(repoRoot),
+      cardForge: options.cardForge ?? createCoreCardForgeServices(repoRoot, projectLogins(repoRoot, options.home)),
       heldPullRequests: options.heldPullRequests,
       briefForge: options.briefForge,
       unreadInputGraceMs: () => unreadInputGraceMs,

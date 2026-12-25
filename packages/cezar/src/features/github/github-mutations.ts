@@ -17,7 +17,7 @@ import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { gh, ghRepository, githubContext, type GithubContext } from './github-cli.ts';
+import { gh, ghRepository, githubContext, type GithubContext, type GithubProject } from './github-cli.ts';
 import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
@@ -28,7 +28,7 @@ import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './gith
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
 import { canonicalRepoRef, forgetRepoHandle } from './github-repo-handle.ts';
-import { githubRequestGate, isGithubRateLimit } from '../../core/github-request-gate.ts';
+import { githubCallLogin, GithubLoginUnusableError, isGithubRateLimit, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import {
   assertInteractiveGithubGateReady,
   firstLine,
@@ -97,7 +97,7 @@ async function fetchSupersedingRuns(
 }
 
 export async function fetchPrMergeState(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   refresh = false,
@@ -126,19 +126,20 @@ export async function fetchPrMergeState(
     };
   }
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
-  const context = githubContext(repoRoot);
+  const { repoRoot } = project;
+  const context = githubContext(project);
   const key = mergeKey(context, repoRef, number);
   return mergeStateFlights.run(key, refresh, async (isCurrent) => {
     try {
-      assertInteractiveGithubGateReady();
+      assertInteractiveGithubGateReady(context);
       const prOut = await runInteractiveGh('prMergeState', repoRoot, [
         'pr', 'view', String(number), '--repo', ghRepository(repoRef), '--json',
         'id,number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,mergedAt,autoMergeRequest',
       ], 15_000, undefined, context);
       const parsedPr = mergePrSchema.parse(JSON.parse(prOut));
-      if (!matchesGithubPullRequest({ ...repoRef, number }, parsedPr)) { forgetRepoHandle(repoRoot); return { available: false, reason: 'GitHub returned a different pull request.' }; }
+      if (!matchesGithubPullRequest({ ...repoRef, number }, parsedPr)) { forgetRepoHandle(project); return { available: false, reason: 'GitHub returned a different pull request.' }; }
       if (parsedPr.id && isCurrent()) storePrNodeId(key, parsedPr.id);
-      mergedPullRequestObservations.observe({ ...repoRef, number }, parsedPr);
+      mergedPullRequestObservations.observe(context.login.key, { ...repoRef, number }, parsedPr);
       const [policyOut, requirements, extraRuns] = await Promise.all([
         runInteractiveGh('prMergeState', repoRoot, ['api', `repos/${repoRef.owner}/${repoRef.repo}`], 15_000, undefined, context),
         fetchGithubMergeRequirements((args) => runInteractiveGh('prMergeState', repoRoot, args, 15_000, undefined, context), repoRef.owner, repoRef.repo, parsedPr.baseRefName, number),
@@ -158,8 +159,8 @@ export async function fetchPrMergeState(
   });
 }
 
-export function evictGithubProjectCaches(repoRoot: string): void {
-  const contextKey = githubContext(repoRoot).key;
+export function evictGithubProjectCaches(project: GithubProject): void {
+  const contextKey = githubContext(project).key;
   const prefix = `${contextKey}\0`;
   evictGithubListCaches(contextKey);
   evictGithubCommentCaches(contextKey);
@@ -201,15 +202,20 @@ function mergePullRequestPreflight(current: ForgePrMergeState, input: ForgeMerge
   return null;
 }
 
+/** One `gh` call of a mutation, outside the request gate. */
+function ghOfProject(project: GithubProject, args: string[]): Promise<string> {
+  return gh(project.repoRoot, args, 15_000, undefined, githubContext(project));
+}
+
 async function mergeActiveCiConflict(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   current: ForgePrMergeState,
   input: ForgeMergeInput,
 ): Promise<ForgeMergeResult | null> {
   if (!(input.requirePassingChecks && productEnv('DRY_RUN') !== '1')) return null;
   if (!repoRef) return { merged: false, status: 404, error: 'GitHub repository not found.' };
-  const active = parseActiveWorkflowRuns(await gh(repoRoot, activeWorkflowRunsArgs({
+  const active = parseActiveWorkflowRuns(await ghOfProject(project, activeWorkflowRunsArgs({
     repository: `${repoRef.owner}/${repoRef.repo}`, headSha: current.headSha,
   })));
   if (input.canProceed?.() === false) return mergeCancelledResult();
@@ -218,55 +224,56 @@ async function mergeActiveCiConflict(
 }
 
 async function executeGithubMerge(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ForgeMergeInput,
   current: ForgePrMergeState,
 ): Promise<ForgeMergeResult> {
   if (productEnv('DRY_RUN') === '1') {
-    evictGithubProjectCaches(repoRoot);
+    evictGithubProjectCaches(project);
     return { merged: true, number, url: current.url, method: input.method, mergeCommitSha: 'abcdef0123456789abcdef0123456789abcdef01' };
   }
   if (!repoRef) return { merged: false, status: 404, error: 'GitHub repository not found.' };
   if (input.canProceed?.() === false) return mergeCancelledResult();
-  const out = await gh(repoRoot, [
+  const out = await ghOfProject(project, [
     'api', '--method', 'PUT', `repos/${repoRef.owner}/${repoRef.repo}/pulls/${number}/merge`,
     '-f', `merge_method=${input.method}`, '-f', `sha=${input.expectedHeadSha}`,
   ]);
   const result = ghMergeResultSchema.parse(JSON.parse(out));
   if (!result.merged) return mergeConflictResult(result.message ?? 'GitHub refused the merge.', 'github-blocked', current);
-  evictGithubProjectCaches(repoRoot);
+  evictGithubProjectCaches(project);
   return { merged: true, number, url: current.url, method: input.method, ...(result.sha ? { mergeCommitSha: result.sha } : {}) };
 }
 
 function mergePullRequestFailure(error: unknown): ForgeMergeResult {
+  if (error instanceof GithubLoginUnusableError) return { merged: false, status: 403, error: error.message };
   const message = firstLine(error instanceof Error ? error.message : String(error));
   const status = /403|permission|forbidden/i.test(message) ? 403 : /404|not found/i.test(message) ? 404 : 502;
   return { merged: false, status, error: status === 403 ? 'GitHub permission denied.' : status === 404 ? 'Pull request or repository not found.' : 'GitHub could not complete the merge.' };
 }
 
 export async function mergePullRequest(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ForgeMergeInput,
 ): Promise<ForgeMergeResult> {
-  const key = `${repoRoot}:${number}`;
+  const key = `${project.repoRoot}:${number}`;
   if (mergeInflight.has(key)) return { merged: false, status: 409, error: 'A merge is already in progress.', code: 'concurrent' };
   mergeInflight.add(key);
   try {
     if (input.canProceed?.() === false) return mergeCancelledResult();
-    const ref = await canonicalRepoRef(repoRoot, repoRef);
-    const fresh = await fetchPrMergeState(repoRoot, ref, number, true);
+    const ref = await canonicalRepoRef(project, repoRef);
+    const fresh = await fetchPrMergeState(project, ref, number, true);
     if (input.canProceed?.() === false) return mergeCancelledResult();
     if (!fresh.available) return { merged: false, status: 502, error: fresh.reason };
     const current = fresh.mergeState;
     const preflight = mergePullRequestPreflight(current, input);
     if (preflight) return preflight;
-    const ciConflict = await mergeActiveCiConflict(repoRoot, ref, current, input);
+    const ciConflict = await mergeActiveCiConflict(project, ref, current, input);
     if (ciConflict) return ciConflict;
-    return await executeGithubMerge(repoRoot, ref, number, input, current);
+    return await executeGithubMerge(project, ref, number, input, current);
   } catch (error) {
     return mergePullRequestFailure(error);
   } finally {
@@ -307,10 +314,10 @@ type QueueMutationFailure = {
   current?: ForgePrMergeState;
 };
 
-function classifyGraphqlMutationMessage(message: string, current?: ForgePrMergeState): QueueMutationFailure {
+function classifyGraphqlMutationMessage(message: string, gate: GithubRequestGate, current?: ForgePrMergeState): QueueMutationFailure {
   const line = firstLine(message);
   if (isGithubRateLimit(line)) {
-    githubRequestGate.record(true);
+    gate.record(true);
     return { status: 429, code: 'rate-limited', error: 'GitHub rate limit exceeded; wait and retry.' };
   }
   if (/expected.*head|head.*oid|head.*mismatch|head.*changed|head branch was modified/i.test(line)) {
@@ -337,21 +344,22 @@ function parseGraphqlErrorFromStdout(stdout: unknown): string | undefined {
 
 class MutationCancelledError extends Error {}
 
-function classifyQueueMutationError(error: unknown, fallbackMessage: string, current?: ForgePrMergeState): QueueMutationFailure {
+function classifyQueueMutationError(error: unknown, gate: GithubRequestGate, fallbackMessage: string, current?: ForgePrMergeState): QueueMutationFailure {
   if (error instanceof MutationCancelledError) {
     return { status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
   }
   if (error instanceof ForgeRateLimitedError) {
     return { status: 429, code: 'rate-limited', error: error.message };
   }
+  if (error instanceof GithubLoginUnusableError) return { status: 403, error: error.message };
   const stdoutMsg = parseGraphqlErrorFromStdout((error as { stdout?: unknown } | null)?.stdout);
-  if (stdoutMsg) return classifyGraphqlMutationMessage(stdoutMsg, current);
+  if (stdoutMsg) return classifyGraphqlMutationMessage(stdoutMsg, gate, current);
   const stderr = (error as { stderr?: unknown } | null)?.stderr;
   const text = typeof stderr === 'string' && stderr.trim()
     ? firstLine(stderr)
     : firstLine(error instanceof Error ? error.message : String(error));
   if (isGithubRateLimit(text)) {
-    githubRequestGate.record(true);
+    gate.record(true);
     return { status: 429, code: 'rate-limited', error: 'GitHub rate limit exceeded; wait and retry.' };
   }
   if (/expected.*head|head.*oid|head.*mismatch|head.*changed|head branch was modified/i.test(text)) {
@@ -363,30 +371,30 @@ function classifyQueueMutationError(error: unknown, fallbackMessage: string, cur
 }
 
 async function runGatedGraphql(
-  repoRoot: string,
+  project: GithubProject,
   query: string,
   variables: Record<string, string | number>,
   canProceed?: () => boolean,
 ): Promise<string> {
   if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const args = ghGraphqlArgs(query, variables);
-  return githubRequestGate.run(() => {
+  return runGithubRequest(context.login, login => {
     if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
-    return gh(repoRoot, args, 15_000, undefined, context);
+    return gh(project.repoRoot, args, 15_000, undefined, { ...context, login });
   }, { whenPaused: 'throw' });
 }
 
 async function resolvePullRequestNodeId(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef,
   number: number,
   canProceed?: () => boolean,
 ): Promise<string | null> {
-  const key = mergeKey(githubContext(repoRoot), repoRef, number);
+  const key = mergeKey(githubContext(project), repoRef, number);
   const cached = prNodeIdCache.get(key);
   if (cached) return cached;
-  const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);
+  const out = await runGatedGraphql(project, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);
   const parsed = prNodeIdResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) throw new Error(parsed.errors[0]!.message);
   const id = parsed.data?.repository?.pullRequest?.id ?? null;
@@ -448,14 +456,14 @@ function enableAutoMergePreflight(current: ForgePrMergeState, input: ForgeEnable
 }
 
 async function queueActiveCiFailure(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   current: ForgePrMergeState,
   input: Pick<ForgeEnqueueInput, 'requirePassingChecks' | 'canProceed'>,
 ): Promise<QueueMutationFailure | null> {
   if (!(input.requirePassingChecks && productEnv('DRY_RUN') !== '1')) return null;
   if (!repoRef) return { status: 404, error: 'GitHub repository not found.' };
-  const active = parseActiveWorkflowRuns(await gh(repoRoot, activeWorkflowRunsArgs({
+  const active = parseActiveWorkflowRuns(await ghOfProject(project, activeWorkflowRunsArgs({
     repository: `${repoRef.owner}/${repoRef.repo}`, headSha: current.headSha,
   })));
   if (input.canProceed?.() === false) return { status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
@@ -464,31 +472,31 @@ async function queueActiveCiFailure(
 }
 
 async function executeEnqueueGraphql(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef,
   number: number,
   expectedSha: string,
   current: ForgePrMergeState,
   canProceed?: () => boolean,
 ): Promise<ForgeEnqueueResult> {
-  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number, canProceed);
+  const pullRequestId = await resolvePullRequestNodeId(project, repoRef, number, canProceed);
   if (canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
   if (!pullRequestId) return { queued: false, status: 404, error: 'Pull request not found.' };
-  const out = await runGatedGraphql(repoRoot, ENQUEUE_PR_MUTATION, { pullRequestId, expectedHeadOid: expectedSha }, canProceed);
+  const out = await runGatedGraphql(project, ENQUEUE_PR_MUTATION, { pullRequestId, expectedHeadOid: expectedSha }, canProceed);
   const parsed = enqueueResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) {
-    return { queued: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, current) };
+    return { queued: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, githubCallLogin(project.login).gate, current) };
   }
   const entry = parsed.data?.enqueuePullRequest?.mergeQueueEntry;
   if (!entry) {
     return { queued: false, status: 409, code: 'github-blocked', error: 'GitHub refused to enqueue the pull request.', current };
   }
-  evictGithubProjectCaches(repoRoot);
+  evictGithubProjectCaches(project);
   return { queued: true, number, url: current.url, queueEntryId: entry.id };
 }
 
 export async function enqueuePullRequest(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ForgeEnqueueInput,
@@ -496,37 +504,37 @@ export async function enqueuePullRequest(
   if (!Number.isSafeInteger(number) || number < 1 || !SHA_RE.test(input.expectedHeadSha)) {
     return { queued: false, status: 409, code: 'invalid-input', error: 'A valid pull request number and 40-character expected head SHA are required.' };
   }
-  const key = `${repoRoot}:${number}`;
+  const key = `${project.repoRoot}:${number}`;
   if (mergeInflight.has(key)) return { queued: false, status: 409, code: 'concurrent', error: 'A merge is already in progress.' };
   mergeInflight.add(key);
   let current: ForgePrMergeState | undefined;
   try {
     if (input.canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    const ref = await canonicalRepoRef(repoRoot, repoRef);
-    const fresh = await fetchPrMergeState(repoRoot, ref, number, true);
+    const ref = await canonicalRepoRef(project, repoRef);
+    const fresh = await fetchPrMergeState(project, ref, number, true);
     if (input.canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
     if (!fresh.available) return { queued: false, status: 502, error: fresh.reason };
     current = fresh.mergeState;
     const preflight = enqueuePreflight(current, input);
     if (preflight) return { queued: false, ...preflight };
-    const ciConflict = await queueActiveCiFailure(repoRoot, ref, current, input);
+    const ciConflict = await queueActiveCiFailure(project, ref, current, input);
     if (ciConflict) return { queued: false, ...ciConflict };
     if (productEnv('DRY_RUN') === '1') {
-      evictGithubProjectCaches(repoRoot);
+      evictGithubProjectCaches(project);
       return { queued: true, number, url: current.url, queueEntryId: 'MQE_dryrun' };
     }
     if (!ref) return { queued: false, status: 404, error: 'GitHub repository not found.' };
     if (input.canProceed?.() === false) return { queued: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    return await executeEnqueueGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), current, input.canProceed);
+    return await executeEnqueueGraphql(project, ref, number, input.expectedHeadSha.toLowerCase(), current, input.canProceed);
   } catch (error) {
-    return { queued: false, ...classifyQueueMutationError(error, 'GitHub could not enqueue the pull request.', current) };
+    return { queued: false, ...classifyQueueMutationError(error, githubCallLogin(project.login).gate, 'GitHub could not enqueue the pull request.', current) };
   } finally {
     mergeInflight.delete(key);
   }
 }
 
 async function executeEnableAutoMergeGraphql(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef,
   number: number,
   expectedSha: string,
@@ -534,28 +542,28 @@ async function executeEnableAutoMergeGraphql(
   current: ForgePrMergeState,
   canProceed?: () => boolean,
 ): Promise<ForgeEnableAutoMergeResult> {
-  const pullRequestId = await resolvePullRequestNodeId(repoRoot, repoRef, number, canProceed);
+  const pullRequestId = await resolvePullRequestNodeId(project, repoRef, number, canProceed);
   if (canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
   if (!pullRequestId) return { enabled: false, status: 404, error: 'Pull request not found.' };
   const query = method ? ENABLE_AUTO_MERGE_WITH_METHOD_MUTATION : ENABLE_AUTO_MERGE_MUTATION;
   const variables: Record<string, string | number> = method
     ? { pullRequestId, expectedHeadOid: expectedSha, mergeMethod: GRAPHQL_MERGE_METHOD[method] }
     : { pullRequestId, expectedHeadOid: expectedSha };
-  const out = await runGatedGraphql(repoRoot, query, variables, canProceed);
+  const out = await runGatedGraphql(project, query, variables, canProceed);
   const parsed = enableAutoMergeResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) {
-    return { enabled: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, current) };
+    return { enabled: false, ...classifyGraphqlMutationMessage(parsed.errors[0]!.message, githubCallLogin(project.login).gate, current) };
   }
   const pr = parsed.data?.enablePullRequestAutoMerge?.pullRequest;
   if (!pr || (pr.autoMergeRequest == null && pr.isInMergeQueue !== true)) {
     return { enabled: false, status: 409, code: 'github-blocked', error: 'GitHub refused to enable auto-merge on the pull request.', current };
   }
-  evictGithubProjectCaches(repoRoot);
+  evictGithubProjectCaches(project);
   return { enabled: true, number, url: current.url, ...(method ? { method } : {}) };
 }
 
 export async function enablePullRequestAutoMerge(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ForgeEnableAutoMergeInput,
@@ -563,30 +571,30 @@ export async function enablePullRequestAutoMerge(
   if (!Number.isSafeInteger(number) || number < 1 || !SHA_RE.test(input.expectedHeadSha)) {
     return { enabled: false, status: 409, code: 'invalid-input', error: 'A valid pull request number and 40-character expected head SHA are required.' };
   }
-  const key = `${repoRoot}:${number}`;
+  const key = `${project.repoRoot}:${number}`;
   if (mergeInflight.has(key)) return { enabled: false, status: 409, code: 'concurrent', error: 'A merge is already in progress.' };
   mergeInflight.add(key);
   let current: ForgePrMergeState | undefined;
   try {
     if (input.canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    const ref = await canonicalRepoRef(repoRoot, repoRef);
-    const fresh = await fetchPrMergeState(repoRoot, ref, number, true);
+    const ref = await canonicalRepoRef(project, repoRef);
+    const fresh = await fetchPrMergeState(project, ref, number, true);
     if (input.canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
     if (!fresh.available) return { enabled: false, status: 502, error: fresh.reason };
     current = fresh.mergeState;
     const preflight = enableAutoMergePreflight(current, input);
     if (preflight) return { enabled: false, ...preflight };
-    const ciConflict = await queueActiveCiFailure(repoRoot, ref, current, input);
+    const ciConflict = await queueActiveCiFailure(project, ref, current, input);
     if (ciConflict) return { enabled: false, ...ciConflict };
     if (productEnv('DRY_RUN') === '1') {
-      evictGithubProjectCaches(repoRoot);
+      evictGithubProjectCaches(project);
       return { enabled: true, number, url: current.url, ...(input.method ? { method: input.method } : {}) };
     }
     if (!ref) return { enabled: false, status: 404, error: 'GitHub repository not found.' };
     if (input.canProceed?.() === false) return { enabled: false, status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
-    return await executeEnableAutoMergeGraphql(repoRoot, ref, number, input.expectedHeadSha.toLowerCase(), input.method, current, input.canProceed);
+    return await executeEnableAutoMergeGraphql(project, ref, number, input.expectedHeadSha.toLowerCase(), input.method, current, input.canProceed);
   } catch (error) {
-    return { enabled: false, ...classifyQueueMutationError(error, 'GitHub could not enable auto-merge on the pull request.', current) };
+    return { enabled: false, ...classifyQueueMutationError(error, githubCallLogin(project.login).gate, 'GitHub could not enable auto-merge on the pull request.', current) };
   } finally {
     mergeInflight.delete(key);
   }
@@ -616,42 +624,42 @@ function readyPullRequestIdentityConflict(
 }
 
 async function markDraftPullRequestReady(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef,
   number: number,
   input: ReadyPullRequestInput,
 ): Promise<ForgePrMergeStateResult | null> {
   if (input.canProceed?.() === false) return readyCancelledResult();
-  await gh(repoRoot, ['pr', 'ready', String(number), '--repo', ghRepository(repoRef)]);
-  evictGithubProjectCaches(repoRoot);
+  await ghOfProject(project, ['pr', 'ready', String(number), '--repo', ghRepository(repoRef)]);
+  evictGithubProjectCaches(project);
   if (input.canProceed?.() === false) return readyCancelledResult();
   return null;
 }
 
 async function readyPullRequestOwnership(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ReadyPullRequestInput,
 ): Promise<ForgePrMergeStateResult | null> {
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
-  const pr = mergePrSchema.pick({ number: true, url: true, state: true, isDraft: true, headRefName: true, headRefOid: true }).parse(JSON.parse(await gh(repoRoot, [
+  const pr = mergePrSchema.pick({ number: true, url: true, state: true, isDraft: true, headRefName: true, headRefOid: true }).parse(JSON.parse(await ghOfProject(project, [
     'pr', 'view', String(number), '--repo', ghRepository(repoRef), '--json', 'number,url,state,isDraft,headRefName,headRefOid',
   ])));
   if (input.canProceed?.() === false) return readyCancelledResult();
   const identity = readyPullRequestIdentityConflict(pr, repoRef, number, input);
   if (identity) return identity;
   if (!pr.isDraft) return null;
-  return markDraftPullRequestReady(repoRoot, repoRef, number, input);
+  return markDraftPullRequestReady(project, repoRef, number, input);
 }
 
 async function refreshReadyPullRequestState(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ReadyPullRequestInput,
 ): Promise<ForgePrMergeStateResult> {
-  const fresh = await fetchPrMergeState(repoRoot, repoRef, number, true);
+  const fresh = await fetchPrMergeState(project, repoRef, number, true);
   if (input.canProceed?.() === false) return readyCancelledResult();
   if (fresh.available && fresh.mergeState.headSha !== input.expectedHeadSha) return { available: false, reason: 'The pull request head changed.' };
   if (fresh.available && fresh.mergeState.headRef !== input.expectedHeadRef) return { available: false, reason: 'The pull request branch changed.' };
@@ -661,7 +669,7 @@ async function refreshReadyPullRequestState(
 /** gh has no compare-and-swap ready operation. Check ownership immediately before marking ready,
  * then refresh again; the later merge has its own head guard and GitHub's atomic SHA check. */
 export async function readyPullRequest(
-  repoRoot: string,
+  project: GithubProject,
   repoRef: GithubRepoRef | null,
   number: number,
   input: ReadyPullRequestInput,
@@ -669,26 +677,26 @@ export async function readyPullRequest(
   if (readyPullRequestInputInvalid(number, input)) {
     return { available: false, reason: 'A valid pull request, head SHA and task branch are required.' };
   }
-  const key = `${repoRoot}:${number}`;
+  const key = `${project.repoRoot}:${number}`;
   if (mergeInflight.has(key)) return { available: false, reason: 'A pull request mutation is already in progress.' };
   mergeInflight.add(key);
   try {
     if (input.canProceed?.() === false) return readyCancelledResult();
-    const ref = await canonicalRepoRef(repoRoot, repoRef);
+    const ref = await canonicalRepoRef(project, repoRef);
     if (productEnv('DRY_RUN') !== '1') {
-      const ownership = await readyPullRequestOwnership(repoRoot, ref, number, input);
+      const ownership = await readyPullRequestOwnership(project, ref, number, input);
       if (ownership) return ownership;
     }
-    return await refreshReadyPullRequestState(repoRoot, ref, number, input);
-  } catch {
-    return { available: false, reason: 'GitHub could not mark the pull request ready for review.' };
+    return await refreshReadyPullRequestState(project, ref, number, input);
+  } catch (error) {
+    return { available: false, reason: error instanceof GithubLoginUnusableError ? error.message : 'GitHub could not mark the pull request ready for review.' };
   } finally {
     mergeInflight.delete(key);
   }
 }
 
 /** Strict archive authority: no partial GraphQL success, redirects, guessed identity or date. */
-export async function fetchMergedPullRequests(runGraphql: GraphqlRunner, identities: readonly ArchivePullRequestIdentity[]): Promise<MergedPullRequest[]> {
+export async function fetchMergedPullRequests(runGraphql: GraphqlRunner, identities: readonly ArchivePullRequestIdentity[], loginKey: string | undefined): Promise<MergedPullRequest[]> {
   const repositories = new Map<string, ArchivePullRequestIdentity[]>();
   // GitHub answers for github.com only; a PR of another host is never sent to it.
   for (const identity of new Map(identities.filter(pr => pullRequestHost(pr) === DEFAULT_PULL_REQUEST_HOST).map(pr => [pullRequestKey(pr), pr])).values()) {
@@ -703,7 +711,7 @@ export async function fetchMergedPullRequests(runGraphql: GraphqlRunner, identit
       const parsed = z.object({ errors: z.array(z.unknown()).optional(), data: z.object({ repository: z.object({ nameWithOwner: z.string() }).passthrough().nullable() }) }).safeParse(response);
       if (!parsed.success || parsed.data.errors?.length || parsed.data.data.repository?.nameWithOwner.toLowerCase() !== repository.toLowerCase()) continue;
       for (const pr of chunk) {
-        const fact = mergedPullRequestObservations.observe(pr, parsed.data.data.repository[`pr${pr.number}`]);
+        const fact = mergedPullRequestObservations.observe(loginKey, pr, parsed.data.data.repository[`pr${pr.number}`]);
         if (fact) merged.push(fact);
       }
     }
@@ -711,18 +719,18 @@ export async function fetchMergedPullRequests(runGraphql: GraphqlRunner, identit
   return merged;
 }
 
-export async function lookupMergedPullRequests(repoRoot: string, identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]> {
+export async function lookupMergedPullRequests(project: GithubProject, identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]> {
   signal.throwIfAborted();
   if (productEnv('DRY_RUN') === '1') return [];
   const unique = [...new Map(identities.map(pr => [pullRequestKey(pr), pr])).values()];
-  const known = unique.flatMap(pr => mergedPullRequestObservations.get(pr) ?? []);
-  const missing = unique.filter(pr => !mergedPullRequestObservations.get(pr));
+  const context = githubContext(project);
+  const known = unique.flatMap(pr => mergedPullRequestObservations.get(context.login.key, pr) ?? []);
+  const missing = unique.filter(pr => !mergedPullRequestObservations.get(context.login.key, pr));
   if (missing.length === 0) return known;
-  const context = githubContext(repoRoot);
   const fetched = await fetchMergedPullRequests(async (query, variables) => {
     const args = ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${query}`];
     for (const [key, value] of Object.entries(variables)) args.push('-f', `${key}=${value}`);
-    return githubRequestGate.run(() => gh(repoRoot, args, 15_000, signal, context), { signal, whenPaused: 'throw' });
-  }, missing);
+    return runGithubRequest(context.login, login => gh(project.repoRoot, args, 15_000, signal, { ...context, login }), { signal, whenPaused: 'throw' });
+  }, missing, context.login.key);
   return [...known, ...fetched];
 }

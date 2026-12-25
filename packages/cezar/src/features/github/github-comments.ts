@@ -9,8 +9,8 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { ghRepository, githubContext, projectRepository, type GithubContext } from './github-cli.ts';
-import { resolveRepoHandle } from './github-repo-handle.ts';
+import { ghRepository, githubContext, projectRepository, type GithubContext, type GithubProject } from './github-cli.ts';
+import { resolveContextRepoHandle } from './github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
 import { fetchCommitChecks } from './github-checks.ts';
@@ -116,8 +116,8 @@ function itemFlightKey(context: GithubContext, kind: 'issue' | 'pr', number: num
   return `${context.key}\0${kind}#${number}`;
 }
 
-export function forgetGithubItem(repoRoot: string, kind: 'issue' | 'pr', number: number): void {
-  itemFlights.invalidate(itemFlightKey(githubContext(repoRoot), kind, number));
+export function forgetGithubItem(project: GithubProject, kind: 'issue' | 'pr', number: number): void {
+  itemFlights.invalidate(itemFlightKey(githubContext(project), kind, number));
 }
 
 /** Test-only: clear in-flight single-item flights. */
@@ -126,7 +126,7 @@ export function __clearGithubItemCacheForTests(): void {
 }
 
 export async function fetchGithubItem(
-  repoRoot: string,
+  project: GithubProject,
   kind: 'issue' | 'pr',
   number: number,
   refresh = false,
@@ -138,15 +138,15 @@ export async function fetchGithubItem(
       ? { available: true, item, labelColors: mock.labelColors ?? {} }
       : { available: true, item: null };
   }
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const key = itemFlightKey(context, kind, number);
   return itemFlights.run(key, refresh, async () => {
     try {
-      assertInteractiveGithubGateReady();
-      const forge = await detectGithub(repoRoot);
+      assertInteractiveGithubGateReady(context);
+      const forge = await detectGithub(project);
       if (!forge.available) return { available: false, reason: forge.reason ?? 'GitHub is unavailable' };
       const labelColors: Record<string, string> = {};
-      const item = await viewGithubItem(repoRoot, kind, number, labelColors, context, 'item');
+      const item = await viewGithubItem(project, kind, number, labelColors, context, 'item');
       return {
         available: true, item, ...(item ? { labelColors } : {}),
       };
@@ -217,7 +217,7 @@ function sharedCommentCountMisses(
     (n) => `${context.key}\0${kind}\0${n}`,
     refresh,
     (owned) => {
-      assertInteractiveGithubGateReady();
+      assertInteractiveGithubGateReady(context);
       return (async (): Promise<{ rows: Record<string, { comments: { totalCount: number } } | null> } | { reason: string }> => {
         const handle = await resolveRepoHandleStrict(repoRoot, context, 'commentCounts');
         if (!handle) return { reason: 'Could not resolve this repository on GitHub.' };
@@ -244,15 +244,15 @@ function sharedCommentCountMisses(
  * Comment counts for the given issue or PR numbers, in one aliased GraphQL query.
  */
 export async function fetchGithubCommentCounts(
-  repoRoot: string, kind: 'issue' | 'pr', numbers: number[], refresh = false,
+  project: GithubProject, kind: 'issue' | 'pr', numbers: number[], refresh = false,
 ): Promise<GithubCommentCountsData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubCommentCounts(kind, numbers);
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const wanted = [...new Set(numbers)].filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, GITHUB_COMMENT_COUNTS_MAX);
   if (wanted.length === 0) return { available: true, counts: {} };
   const counts: Record<number, number> = {};
   try {
-    const entries = await sharedCommentCountMisses(repoRoot, kind, wanted, context, refresh);
+    const entries = await sharedCommentCountMisses(project.repoRoot, kind, wanted, context, refresh);
     for (const [n, result] of entries) {
       if ('reason' in result) return { available: false, reason: result.reason };
       if (result.count !== undefined) counts[n] = result.count;
@@ -388,7 +388,7 @@ async function attachCommitChecks(
 ): Promise<void> {
   const commitShas = (events ?? []).flatMap((event) => (event.kind === 'committed' && event.sha ? [event.sha] : []));
   if (commitShas.length === 0) return;
-  const handle = await resolveRepoHandle(repoRoot);
+  const handle = await resolveContextRepoHandle(repoRoot, context);
   if (!handle) return;
   const runGraphql: GraphqlRunner = (query, variables) => {
     const args = ghGraphqlArgs(query, variables);
@@ -433,7 +433,7 @@ async function loadGithubComments(
   number: number,
   context: GithubContext,
 ): Promise<GithubCommentsData> {
-  assertInteractiveGithubGateReady();
+  assertInteractiveGithubGateReady(context);
   const legacyComments = legacyIssueComments(repoRoot, number, context);
   const detail = fetchItemDetail(repoRoot, kind, number, context);
   // Avoid unhandled rejections if thread loading rejects before `await detail`.
@@ -458,15 +458,15 @@ async function loadGithubComments(
 }
 
 export async function fetchGithubComments(
-  repoRoot: string,
+  project: GithubProject,
   kind: 'issue' | 'pr',
   number: number,
   refresh = false,
 ): Promise<GithubCommentsData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubComments(kind, number);
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const key = commentsFlightKey(context, kind, number);
-  return commentsFlights.run(key, refresh, () => loadGithubComments(repoRoot, kind, number, context));
+  return commentsFlights.run(key, refresh, () => loadGithubComments(project.repoRoot, kind, number, context));
 }
 
 /** A dry-run avatar the browser draws without a network request: an inline SVG data URI. The

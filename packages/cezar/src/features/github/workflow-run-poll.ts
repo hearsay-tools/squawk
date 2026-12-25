@@ -1,5 +1,6 @@
 import type { WaitWatchContext } from '../../workflows/run/wait-kind-registry.ts';
 import { CI_OUTPUT_LIMIT, CI_WATCH_INTERVAL_SECONDS, CiGithubError } from './ci-wait/github.ts';
+import { githubForge } from './github-forge.ts';
 import { failed, WorkflowRunClient, type ActionsRun } from './workflow-run-client.ts';
 import { workflowPayloadSchema, workflowSummary, type WorkflowPayload } from './workflow-run-request.ts';
 
@@ -76,7 +77,7 @@ async function poll(context: WaitWatchContext, saved: Payload, pending?: Payload
   const state = pending ?? saved;
   try {
     if (pending) pin(context, pending);
-    const client = new WorkflowRunClient(state.target, context.signal);
+    const client = new WorkflowRunClient(state.target, context.signal, context.host.logins(githubForge));
     const matches = await discover(client, state, context);
     return await observe(client, matches, state.target.until === 'fail_fast');
   } catch (error) {

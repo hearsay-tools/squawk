@@ -149,8 +149,7 @@ export function createWorktreesRoutes(deps: WorktreesRouteDeps) {
 
 export interface RepoRouteDeps {
   home: Home;
-  /** A project's forge; defaults to the forge registry. */
-  projectForge?: ProjectForgeResolver | undefined;
+  projectForge: ProjectForgeResolver;
   branchForge?: BranchForge | undefined;
 }
 

@@ -12,6 +12,7 @@ vi.mock('./project-remote.ts', async (original) => ({
 }));
 import { evictGithubProjectCaches, fetchGithub } from './github.ts';
 import { githubDataSchema } from '@open-mercato/cezar-contract/github';
+import { hostProject } from './github-project.testkit.ts';
 const pageInfo = { hasNextPage: false, endCursor: null };
 function mockGh(viewerFail = false) {
   run.mockImplementation((...args: unknown[]) => {
@@ -33,21 +34,21 @@ beforeEach(() => { vi.stubEnv('HSQ_DRY_RUN', ''); run.mockReset(); });
 afterEach(() => vi.unstubAllEnvs());
 it('delivers assignees and the viewer through the list contract', async () => {
   mockGh();
-  const data = githubDataSchema.parse(await fetchGithub('/filters-test', true));
+  const data = githubDataSchema.parse(await fetchGithub(hostProject('/filters-test'), true));
   expect(data.available).toBe(true);
   expect(data.issues[0]?.assignees).toEqual(['alice']);
   expect(data.viewerLogin).toBe('alice');
 });
 it('viewer failure preserves the issue list and its assignees', async () => {
   mockGh(true);
-  const data = await fetchGithub('/filters-viewer-fail', true);
+  const data = await fetchGithub(hostProject('/filters-viewer-fail'), true);
   expect(data.available).toBe(true);
   expect(data.issues[0]?.assignees).toEqual(['alice']);
   expect(data.viewerLogin).toBeUndefined();
 });
 it('dry run includes a usable assignment fixture without a subprocess', async () => {
   vi.stubEnv('HSQ_DRY_RUN', '1');
-  const data = githubDataSchema.parse(await fetchGithub('/dry-filters'));
+  const data = githubDataSchema.parse(await fetchGithub(hostProject('/dry-filters')));
   expect(data.viewerLogin).toBeTruthy();
   expect(data.issues.some(i => i.assignees?.includes(data.viewerLogin!))).toBe(true);
   expect(run).not.toHaveBeenCalled();
@@ -85,8 +86,8 @@ const page2 = { issuesCursor: 'c1', prsDone: true };
 it('fetches each page independently and detaches in-flight list reads on evictGithubProjectCaches', async () => {
   const root = '/paged-detach';
   const calls = mockPagedGh();
-  const first = await fetchGithub(root, false, 50);
-  const second = await fetchGithub(root, false, 50, page2);
+  const first = await fetchGithub(hostProject(root), false, 50);
+  const second = await fetchGithub(hostProject(root), false, 50, page2);
   expect(first.issues.map(i => i.number)).toEqual([1]);
   expect(second.issues.map(i => i.number)).toEqual([2]);
 
@@ -103,10 +104,10 @@ it('fetches each page independently and detaches in-flight list reads on evictGi
     }
     return immediate(...args);
   });
-  const inflight = fetchGithub(root, false, 50, page2);
+  const inflight = fetchGithub(hostProject(root), false, 50, page2);
   await listHeld;
-  evictGithubProjectCaches(root);
-  const afterEvict = await fetchGithub(root, false, 50, page2);
+  evictGithubProjectCaches(hostProject(root));
+  const afterEvict = await fetchGithub(hostProject(root), false, 50, page2);
   expect(afterEvict.issues.map(i => i.number)).toEqual([2]);
   finishHeld();
   expect((await inflight).issues.map(i => i.number)).toEqual([2]);

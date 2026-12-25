@@ -1,4 +1,4 @@
-import { automationToolGithub } from './tool-github.ts';
+import { projectGithub } from './tool-github.ts';
 import { runnerFieldIssues } from '../../core/runner-fields.ts';
 import { withAutomationToolDeadline } from './tool-timeout.ts';
 import { automationToolRequestSchema, type AutomationToolAnswer, type AutomationToolRequest } from '@hearsay-tools/squawk/plugin/contract/automation-tool';
@@ -128,7 +128,7 @@ export function createAutomationToolService(
     // A failed repeat preview cannot leave an earlier successful receipt usable.
     previews.get(signal)?.delete(stored.id);
     try {
-      const github = await (deps.github ? deps.github() : automationToolGithub(project.root));
+      const github = await (deps.github ? deps.github() : projectGithub(project.root, project.logins));
       operationSignal.throwIfAborted();
       const scheduler = new ProjectAutomationScheduler({ projectId: project.id, store: project.automationStore, timeZone: deps.timeZone(), ...(github ? { github } : {}) });
       const result = await scheduler.check(stored, 'preview', operationSignal);

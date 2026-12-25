@@ -66,6 +66,9 @@ export interface ForgeProjectLogin {
   environment(): Promise<ForgeLoginEnvironment | undefined>;
 }
 
+/** The login that one project uses on a forge. A forge without login support gets none. */
+export type ProjectLogins = (forge: Pick<ForgeDefinition, 'login'>) => ForgeProjectLogin | undefined;
+
 export interface ForgeAvailability {
   available: boolean;
   /** Human-readable hint when unavailable. */
@@ -366,6 +369,13 @@ export interface ForgeProjectClient extends ForgeProjectClientOptional {
   pullRequestComments(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
 }
 
+export interface ForgeOpenInput {
+  repoRoot: string;
+  remote: ForgeRemote;
+  /** The login of the project; absent for the host login and for a forge without `login`. */
+  login?: ForgeProjectLogin | undefined;
+}
+
 /**
  * What `SquawkPluginApi.registerForge` takes. One object serves every project of its forge. The
  * optional PR wait members (`ForgePrWaitMethods`) serve `squawk_wait` with `kind: "pr"`.
@@ -383,10 +393,12 @@ export interface ForgeDefinition extends ForgePrWaitMethods {
   parsePullRequestUrl(url: string): ForgePullRequestIdentity | null;
   /** The PR's web URL. */
   pullRequestUrl(identity: ForgePullRequestIdentity): string;
-  readPullRequest(identity: ForgePullRequestIdentity, signal?: AbortSignal): Promise<ForgePullRequest>;
+  /** `login` here and below is the login of the project that asks, also when the PR is in another
+   *  repository. Absent, the forge uses the host login. */
+  readPullRequest(identity: ForgePullRequestIdentity, signal?: AbortSignal, login?: ForgeProjectLogin): Promise<ForgePullRequest>;
   /** The merged PRs among `identities`. */
-  mergedPullRequests(identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
-  open(input: { repoRoot: string; remote: ForgeRemote }): ForgeProjectClient;
+  mergedPullRequests(identities: ArchivePullRequestIdentity[], signal: AbortSignal, login?: ForgeProjectLogin): Promise<MergedPullRequest[]>;
+  open(input: ForgeOpenInput): ForgeProjectClient;
 }
 
 const DEFINITION_FUNCTIONS = ['matchRemote', 'parsePullRequestUrl', 'pullRequestUrl', 'readPullRequest', 'mergedPullRequests', 'open'] as const;

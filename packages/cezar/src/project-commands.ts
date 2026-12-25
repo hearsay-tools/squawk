@@ -3,8 +3,9 @@ import { projectPaths } from './project-paths.ts';
 import { existingWorkflowPath } from './workflows/load.ts';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Home } from './home/home.ts';
 import { armRepoHandle } from './runs/arm-repo-handle.ts';
-import { projectRepositoryDiscovery, resolveProjectForge } from './server/project-forge.ts';
+import { liveProjectForgeResolver, projectRepositoryDiscovery } from './server/project-forge.ts';
 import { RunStore } from './runs/store.ts';
 import { ensureDataGitignore } from './data-gitignore.ts';
 import { admittedWrite } from './server/cockpit-ownership.ts';
@@ -60,7 +61,7 @@ steps:
 
 /** The project's run store, at the start of a process: a busy database is waited out
  *  (`retryBusy`), and a store that cannot open throws its `RunStoreOpenError`. */
-export function openStore(repoRoot: string, opts?: { keepLive?: boolean; repoHandleSignal?: AbortSignal }): RunStore {
+export function openStore(home: Home, repoRoot: string, opts?: { keepLive?: boolean; repoHandleSignal?: AbortSignal }): RunStore {
   const dataDir = projectPaths(repoRoot).write;
   // First: an open that fails may already have created the database and the history backups.
   // No await between the check and the open; later store writes pass the store's own backstop.
@@ -71,6 +72,6 @@ export function openStore(repoRoot: string, opts?: { keepLive?: boolean; repoHan
   });
   // Repo-scope the referenced tier (#945) — see `armRepoHandle`. Background, never awaited: a
   // `gh`-less or offline machine keeps working exactly as it did, just unscoped.
-  armRepoHandle(store.repoScope, repoRoot, root => projectRepositoryDiscovery(resolveProjectForge, root), opts?.repoHandleSignal);
+  armRepoHandle(store.repoScope, repoRoot, root => projectRepositoryDiscovery(liveProjectForgeResolver(home), root), opts?.repoHandleSignal);
   return store;
 }

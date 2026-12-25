@@ -1,4 +1,5 @@
 import type { CiProgressRegistry } from './progress.ts';
+import type { ProjectLogins } from '../core/forge-registry.ts';
 import type { RunRecord } from '../runs/store.ts';
 import type { CiPrIdentity, CiWait, CiWaitResult, PrWaitEntry, PrWaitUntil, PrWatchCursor, PrWatchSummary, PrWatchTrigger } from '@open-mercato/cezar-contract';
 
@@ -49,6 +50,8 @@ export interface CiWatchPort {
   releaseStandingWatch?(watchId: string, waitId?: string): void;
   /** Filter standing watch triggers to the subset supported by the forge serving `pr`. */
   supportedStandingTriggers?(pr: string, triggers: readonly PrWatchTrigger[]): PrWatchTrigger[];
+  /** The same watch with the logins of one project. The process shares the watcher's limits between projects. */
+  forProject?(logins: ProjectLogins): CiWatchPort;
   close(): void;
 }
 

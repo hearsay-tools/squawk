@@ -5,14 +5,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveProjectForge } from './project-forge.ts';
+import { liveProjectForgeResolver } from './project-forge.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 
 /**
  * A project's forge comes from its origin remote even before the first commit: a github.com
  * project cloned from an empty repository keeps its GitHub features (spec
  * 2026-11-28-forge-plugin-seam, "Default install, github.com remote").
  */
-describe('resolveProjectForge', () => {
+describe('liveProjectForgeResolver', () => {
+  const resolveProjectForge = liveProjectForgeResolver(testHome());
   const dirs: string[] = [];
   afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 

@@ -7,6 +7,7 @@ vi.mock('node:child_process', async original => ({
 import { createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { runTuple, runsPage } from './ci-wait/github-wire.testkit.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const root = '/completion-forge';
 const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
@@ -22,7 +23,7 @@ const mutations = () => calls.filter(args => args[1] === 'ready' || args.include
 
 beforeEach(() => {
   vi.stubEnv('HSQ_DRY_RUN', '0');
-  evictGithubProjectCaches(root);
+  evictGithubProjectCaches(hostProject(root));
   mergedPullRequestObservations.clear();
   pr = {
     number: 42, title: 'Task PR', url: 'https://github.com/org/repo/pull/42', state: 'OPEN', isDraft: false,

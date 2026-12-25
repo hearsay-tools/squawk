@@ -61,7 +61,7 @@ import { createCardRoutes } from './card-routes.ts';
 import { destroyWorkerForOperator } from './delete-worker-family.ts';
 import { createDraftPr } from './draft-pr.ts';
 import { forgetPullRequestStatuses } from './forge-pr-states.ts';
-import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { projectForgeWebRoot, liveProjectForgeResolver, type ProjectForgeResolver } from './project-forge.ts';
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fileEntryJson, fileReadAnswer, pushCurrentBranch, readCommitFile, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
@@ -140,7 +140,7 @@ function missingRunResponse(store: ProjectApiEnv['Variables']['project']['store'
 export function createRunsRoutes(deps: RunsRouteDeps) {
   const {
     home,
-    projectForge = resolveProjectForge,
+    projectForge = liveProjectForgeResolver(home),
     cachedProjectForge = projectForge,
     capabilities,
     providerActionError,
@@ -459,7 +459,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ continued: true });
     })
-    .route('/', createCardRoutes({ providerActionError, projectForge }))
+    .route('/', createCardRoutes({ home, providerActionError, projectForge }))
 
     .post('/runs/:id/open-in-cli', async (c) => {
       const project = c.get('project');

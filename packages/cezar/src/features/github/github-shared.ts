@@ -13,6 +13,7 @@ import {
   runInteractiveGate,
   type GithubAuthFingerprint,
   type GithubContext,
+  type GithubProject,
 } from './github-cli.ts';
 import { forgettingNameOnMiss, sharedRepoHandle } from './github-repo-handle.ts';
 import { recordGithubCacheHit, recordGithubSpawn, type GithubTelemetrySurface } from './github-telemetry.ts';
@@ -26,17 +27,18 @@ export {
   runInteractiveGate,
   type GithubAuthFingerprint,
   type GithubContext,
+  type GithubProject,
 };
 
-/** Run an interactive `gh` command through `githubRequestGate` (`priority: 'interactive'`, `whenPaused: 'throw'`)
+/** Run an interactive `gh` command through the gate of the login (`priority: 'interactive'`, `whenPaused: 'throw'`)
  *  and count the actual subprocess spawn against `surface`. */
 export function runInteractiveGh(
   surface: GithubTelemetrySurface,
   repoRoot: string,
   args: string[],
-  timeout = 15_000,
-  signal?: AbortSignal,
-  context?: GithubContext,
+  timeout: number,
+  signal: AbortSignal | undefined,
+  context: GithubContext,
 ): Promise<string> {
   return ghInteractive(repoRoot, args, timeout, signal, context, () => recordGithubSpawn(surface));
 }
@@ -144,7 +146,7 @@ export function ghUnavailableReason(err: unknown): string {
  */
 export async function resolveRepoHandleStrict(
   repoRoot: string,
-  context = githubContext(repoRoot),
+  context: GithubContext,
   surface: GithubTelemetrySurface = 'other',
 ): Promise<{ owner: string; name: string } | null> {
   return sharedRepoHandle(repoRoot, undefined, context, () => recordGithubSpawn(surface));
@@ -168,7 +170,7 @@ export function hasResolvedRepository(stdout: string): boolean {
  */
 export function refStatusGraphql(
   repoRoot: string,
-  context = githubContext(repoRoot),
+  context: GithubContext,
   surface: GithubTelemetrySurface = 'refStatus',
 ): GraphqlRunner {
   return async (query, variables) => {
@@ -234,11 +236,15 @@ const DETECT_CACHE_TTL_MS = 60_000;
 const detectCache = new Map<string, { at: number; result: ForgeAvailability }>();
 const detectInflight = new Map<string, Promise<ForgeAvailability>>();
 
+/** Refuses when `gh` has no login. The request of a project login checks that login itself. */
+async function assertSignedIn(context: GithubContext): Promise<void> {
+  if (context.login.key === undefined && !(await probeGh()).available) throw new Error('GitHub CLI is not signed in');
+}
+
 async function probeGithub(repoRoot: string, context: GithubContext): Promise<ForgeAvailability> {
   let result: ForgeAvailability;
   try {
-    const auth = await probeGh();
-    if (!auth.available) throw new Error('GitHub CLI is not signed in');
+    await assertSignedIn(context);
     await runInteractiveGh('detect', repoRoot, ['repo', 'view', ghRepository(projectRepository(context)), '--json', 'nameWithOwner'], 5_000, undefined, context);
     result = { available: true };
   } catch (err) {
@@ -263,9 +269,9 @@ async function probeGithub(repoRoot: string, context: GithubContext): Promise<Fo
   return result;
 }
 
-export async function detectGithub(repoRoot: string): Promise<ForgeAvailability> {
+export async function detectGithub(project: GithubProject): Promise<ForgeAvailability> {
   if (productEnv('DRY_RUN') === '1') return { available: true };
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const hit = detectCache.get(context.key);
   if (hit && Date.now() - hit.at < DETECT_CACHE_TTL_MS) {
     recordGithubCacheHit('detect');
@@ -273,7 +279,7 @@ export async function detectGithub(repoRoot: string): Promise<ForgeAvailability>
   }
   const pending = detectInflight.get(context.key);
   if (pending) return pending;
-  const probe = probeGithub(repoRoot, context).finally(() => detectInflight.delete(context.key));
+  const probe = probeGithub(project.repoRoot, context).finally(() => detectInflight.delete(context.key));
   detectInflight.set(context.key, probe);
   return probe;
 }
@@ -286,13 +292,13 @@ export const HEALTH_AVAILABILITY_TTL_MS = 10 * 60_000;
  * probe immediately (stale-while-revalidate) and only returns `null` on a cold start, before the
  * first probe has ever warmed the cache.
  */
-export function detectGithubCached(repoRoot: string): ForgeAvailability | null {
+export function detectGithubCached(project: GithubProject): ForgeAvailability | null {
   if (productEnv('DRY_RUN') === '1') return { available: true };
-  const hit = detectCache.get(githubContext(repoRoot).key);
+  const hit = detectCache.get(githubContext(project).key);
   const cached = hit?.result ?? null;
   const fresh = hit !== undefined && Date.now() - hit.at < HEALTH_AVAILABILITY_TTL_MS;
   if (!fresh) {
-    void detectGithub(repoRoot).catch(() => {}); // revalidate off the request path
+    void detectGithub(project).catch(() => {}); // revalidate off the request path
   }
   return cached; // last-known value while revalidating; null only until the first probe warms
 }

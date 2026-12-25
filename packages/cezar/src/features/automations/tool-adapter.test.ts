@@ -20,7 +20,7 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 
 function fixture(address?: { origin: string; projectId: string }) {
   const dir = mkdtempSync(join(tmpdir(), 'cez-tool-adapter-')); dirs.push(dir);
-  const project: AutomationServiceProject = {
+  const project: AutomationServiceProject = { logins: () => undefined,
     id: 'cezar', root: dir,
     automationStore: AutomationStore.open(join(dir, 'automations'), { now: () => new Date(NOW) }),
     store: RunStore.open(join(dir, 'runs')),

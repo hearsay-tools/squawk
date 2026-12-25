@@ -11,6 +11,7 @@ vi.mock('node:child_process', async original => ({
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, githubCacheContext, type GithubProjectClient } from './github.ts';
 import { gitRemoteUrl } from './github-create-pr.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 /**
  * A fork checkout: `origin` is `me/app`, `upstream` is `them/app`, and both have an issue and a pull
@@ -233,6 +234,6 @@ it('keeps the merge states of two repositories apart when origin changes during 
 
 it('reads no disk cache entry saved under the key from before reads named the repository', () => {
   const { key } = checkout(ORIGIN + UPSTREAM).cacheContextKey();
-  expect(key).not.toBe(githubCacheContext(root, { remote }).key);
+  expect(key).not.toBe(githubCacheContext(hostProject(root), { remote }).key);
   expect(key).toContain('own-remote');
 });

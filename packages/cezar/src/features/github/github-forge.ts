@@ -8,9 +8,9 @@ import {
   type ForgePullRequest,
   type ForgePullRequestIdentity,
 } from '@hearsay-tools/squawk/plugin';
-import { githubRequestGate } from '../../core/github-request-gate.ts';
-import type { ForgeLogin, ForgeLoginEnvironment, ForgeLoginIdentity } from '@hearsay-tools/squawk/plugin';
-import { gh } from './github-cli.ts';
+import { githubCallLogin, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest } from '../../core/github-request-gate.ts';
+import type { ForgeLogin, ForgeProjectLogin, ForgeLoginEnvironment, ForgeLoginIdentity } from '@hearsay-tools/squawk/plugin';
+import { gh, githubContext, type GithubProject } from './github-cli.ts';
 import { createGithubProjectClient } from './github.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
 import { GithubCiClient, githubPrWaitMethods } from './ci-wait/github.ts';
@@ -47,7 +47,9 @@ function loginEnvironment(configDir: string, route: 'host' | 'direct', base: Rea
 const githubLogin: ForgeLogin = {
   environment: loginEnvironment,
   async whoAmI(environment): Promise<ForgeLoginIdentity> {
-    const raw = await gh(process.cwd(), ['api', 'graphql', '-f', 'query=query { viewer { login databaseId } }'], READ_TIMEOUT_MS, undefined, environment);
+    const raw = await runGh(githubCallLogin(HOST_LOGIN), ['api', 'graphql', '-f', 'query=query { viewer { login databaseId } }'], {
+      cwd: process.cwd(), timeout: READ_TIMEOUT_MS, env: overlaidEnv(process.env, environment.env),
+    });
     const payload = JSON.parse(raw) as { data?: { viewer?: { login?: unknown; databaseId?: unknown } } };
     const login = payload.data?.viewer?.login;
     const id = payload.data?.viewer?.databaseId;
@@ -81,10 +83,14 @@ function pullRequestUrl({ owner, repo, number }: ForgePullRequestIdentity): stri
 
 const PR_STATES: Record<string, ForgePullRequest['state']> = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' };
 
-async function readPullRequest(identity: ForgePullRequestIdentity, signal?: AbortSignal): Promise<ForgePullRequest> {
+/** A project for a read that names its repository in the request: the working folder only keys gh's context. */
+const anyRepository = (login: ForgeProjectLogin = HOST_LOGIN): GithubProject => ({ repoRoot: process.cwd(), login });
+
+async function readPullRequest(identity: ForgePullRequestIdentity, signal?: AbortSignal, projectLogin?: ForgeProjectLogin): Promise<ForgePullRequest> {
   const args = ['pr', 'view', pullRequestUrl(identity), '--json', 'state,headRefOid,headRefName,baseRefName,mergedAt'];
-  // A PR URL names its repository, so gh needs no repository checkout as its working folder.
-  const out = await githubRequestGate.run(() => gh(process.cwd(), args, READ_TIMEOUT_MS, signal), signal ? { signal } : {});
+  const project = anyRepository(projectLogin);
+  const context = githubContext(project);
+  const out = await runGithubRequest(context.login, login => gh(project.repoRoot, args, READ_TIMEOUT_MS, signal, { ...context, login }), signal ? { signal } : {});
   const view = pullRequestViewSchema.parse(JSON.parse(out));
   return {
     state: PR_STATES[view.state.toUpperCase()] ?? 'open',
@@ -108,11 +114,10 @@ export function createGithubForge(open: GithubProjectClientFactory = createGithu
     parsePullRequestUrl: parseGithubPullRequestUrl,
     pullRequestUrl,
     readPullRequest,
-    // The lookup names each repository in its query; the working folder only keys gh's context.
-    mergedPullRequests: (identities, signal) => lookupMergedPullRequests(process.cwd(), identities, signal),
+    mergedPullRequests: (identities, signal, login) => lookupMergedPullRequests(anyRepository(login), identities, signal),
     open,
     // PR waits keep the native `gh pr checks --watch`, the GraphQL checks query and the request gate.
-    ...githubPrWaitMethods(() => new GithubCiClient({ gate: githubRequestGate })),
+    ...githubPrWaitMethods(login => new GithubCiClient({ login })),
   };
 }
 

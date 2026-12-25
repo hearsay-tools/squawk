@@ -89,7 +89,7 @@ describe('CardController, registry, and durability', () => {
       disposed: () => false,
       work: new TrackedWork(),
     };
-    waitEngine = new WaitEngine(ctx, {
+    waitEngine = new WaitEngine(ctx, { logins: () => undefined,
       active: (id) => active.get(id),
       isActive: (id) => active.has(id),
       canProceedWithRun: (_id, run): run is RunRecord => Boolean(run),

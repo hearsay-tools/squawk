@@ -13,6 +13,7 @@ import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import type { WorkspaceProject } from '../workspace/config.ts';
+import type { ProjectLogins } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { RunnerModelCatalog } from './runner-model-catalog.ts';
 
@@ -158,6 +159,8 @@ export interface ServerPluginContext {
   ensureProjectReady(root: string): Promise<void>;
   ensureProjectsReady<T extends ServerProjectEntry>(projects: readonly T[], options?: { stopped?: () => boolean }): Promise<T[]>;
   resolveProjectForge(root: string): Promise<ServerForgePort | null>;
+  /** The Cockpit logins of one project, for the `gh` calls of a feature. */
+  projectLogins(root: string): ProjectLogins;
 }
 
 /**

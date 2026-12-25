@@ -1,4 +1,5 @@
 import type { CiWatchPort, PrLifecycle } from '../../ci-wait/watch-port.ts';
+import type { ProjectLogins } from '../../core/forge-registry.ts';
 import { createKeyedRegistry, registryTable } from '../../core/registry.ts';
 import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry, WaitDisplayRow } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
@@ -26,6 +27,9 @@ export interface WaitInputDescriptor {
 }
 /** The ports the run manager offers feature wait kinds, beside the core host. */
 export interface WaitFeatureServices {
+  /** The Cockpit logins of the project that waits. */
+  readonly logins: ProjectLogins;
+  /** The supervisor, with the project's logins. */
   ciSupervisor(): CiWatchPort;
 }
 /** The registry host a wait request handler reads, beside the feature services. */

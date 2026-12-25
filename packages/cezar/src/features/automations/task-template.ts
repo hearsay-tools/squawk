@@ -4,14 +4,15 @@ import { stepsIssue, type WorkflowDef } from '../../workflows/types.ts';
 import type { RunStore } from '../../runs/store.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import type { StartRunInput } from '../../workflows/run/types.ts';
-import { AutomationCandidateChangedError, GithubPoller, type GithubCandidate } from './github-poller.ts';
+import { AutomationCandidateChangedError, type GithubCandidate, type GithubPoller } from './github-poller.ts';
 import { stopOnceSchedule, type ScheduleOccurrence } from './schedule-runner.ts';
 import type { AutomationStore } from './store.ts';
 import { registeredRunnerId } from '../../core/runner-registry.ts';
 import { githubBaselineState } from './github-baseline.ts';
 import { ProjectMigrationFencedError } from '../../project-fence.ts';
-import { parseRemote } from '../../core/forge-registry.ts';
+import { parseRemote, type ProjectLogins } from '../../core/forge-registry.ts';
 import { getRepoInfo } from '../../core/git.ts';
+import { projectGithub } from './tool-github.ts';
 import { isGithubAutomation, isOnceSchedule } from './types.ts';
 import type { AutomationDefinition, GithubAutomationDefinition, ScheduleAutomationDefinition } from './types.ts';
 
@@ -142,17 +143,19 @@ function startClaimedRun(store: RunStore, receiptId: string, start: () => { id: 
 
 export async function launchAutomationRun(options: {
   root: string;
+  logins: ProjectLogins;
   manager: Pick<RunManager, 'startRun'>;
   store: RunStore;
   definition: GithubAutomationDefinition;
   candidate: GithubCandidate;
   receiptId: string;
-  poller?: GithubPoller;
+  /** The poller of the check that found the candidate; a launch without a check makes the project's own. */
+  poller?: GithubPoller | undefined;
 }): Promise<{ runId: string; existing?: boolean }> {
   const { definition, candidate } = options;
   const workflow = await resolveWorkflow(options.root, definition);
   const issueRepositories = candidate.event.startsWith('issue.') ? await issueRepositoryNames(options.root, candidate.repo) : [];
-  if (definition.filters.requireCurrentLabels && !await (options.poller ?? new GithubPoller()).matchesCurrentLabels(candidate, definition)) {
+  if (definition.filters.requireCurrentLabels && !await (await launchPoller(options)).matchesCurrentLabels(candidate, definition)) {
     throw new AutomationCandidateChangedError();
   }
   // Check after workflow loading: no async gap between the final check and run creation.
@@ -169,6 +172,12 @@ export async function launchAutomationRun(options: {
     githubUrl: candidate.url,
   };
   return startClaimedRun(options.store, options.receiptId, () => startRun(options.manager, workflow, definition, renderAutomationTask(definition, candidate), { automation: provenance }));
+}
+
+async function launchPoller({ root, logins, poller }: { root: string; logins: ProjectLogins; poller?: GithubPoller | undefined }): Promise<GithubPoller> {
+  const own = poller ?? (await projectGithub(root, logins))?.poller;
+  if (!own) throw new Error('No GitHub remote is configured');
+  return own;
 }
 
 /** The names a task can use for the candidate's repository: its canonical name and, after a

@@ -8,7 +8,7 @@ import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/g
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
 import { ForgeRateLimitedError, type ForgeBranchPullRequest, type ForgeCommitPullRequests, type ForgeHeadPullRequests, type ForgeOpenPullRequests, type ForgeProjectClient } from '../core/forge-registry.ts';
-import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 
 export type ForgePr = ForgeBranchPullRequest;
 
@@ -89,7 +89,7 @@ function knownChecks(data: Awaited<ReturnType<Required<ForgeProjectClient>['chec
  * from its `branchPullRequests`, commit PRs from its `commitPullRequests`, open PRs from its `openPullRequests`, CI status from its `checks`. A project without a forge, or a forge without the method,
  * answers unavailable, and the classifier falls back to ancestry.
  */
-export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjectForge): BranchForge {
+export function projectBranchForge(resolve: ProjectForgeResolver): BranchForge {
   return {
     async prStates(repoRoot, numbers) {
       if (numbers.length === 0) return { available: true, states: {} };

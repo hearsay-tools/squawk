@@ -25,7 +25,7 @@ describe('githubRepository', () => {
   it('reads under the name GitHub reports, and falls back to the origin URL text', async () => {
     const resolve = vi.fn(async () => ({ owner: 'acme', repo: 'squawk' }));
     const forget = vi.fn();
-    const repository = githubRepository('/root', 'git@github.com:acme/cezarion.git', resolve, forget)!;
+    const repository = githubRepository('/root', 'git@github.com:acme/cezarion.git', () => undefined, resolve, forget)!;
     expect(repository).toMatchObject({ owner: 'acme', repo: 'cezarion' });
     expect(await repository.canonical!()).toEqual({ owner: 'acme', repo: 'squawk' });
     expect(resolve).toHaveBeenCalledWith('/root', { owner: 'acme', repo: 'cezarion' });
@@ -36,8 +36,8 @@ describe('githubRepository', () => {
   });
 
   it('is undefined without a github.com remote', () => {
-    expect(githubRepository('/root', undefined)).toBeUndefined();
-    expect(githubRepository('/root', 'https://gitlab.com/acme/demo.git')).toBeUndefined();
+    expect(githubRepository('/root', undefined, () => undefined)).toBeUndefined();
+    expect(githubRepository('/root', 'https://gitlab.com/acme/demo.git', () => undefined)).toBeUndefined();
   });
 });
 
@@ -100,7 +100,7 @@ describe('a GitHub poll after a repository rename', () => {
     store.setState(definition.id, (current) => ({ ...current, baselineAt: '2026-01-01T00:00:00.000Z', cursor: { timestamp: '2026-01-01T00:00:00.000Z' } }));
     const searches: string[] = [];
     // GitHub answers a search by the old name with HTTP 422; reads under the new name succeed.
-    const poller = new GithubPoller({ run: async (_gh, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (_gh, args) => {
       if (args.includes('/search/issues')) {
         const query = args.find((arg) => arg.startsWith('q='))!;
         searches.push(query.split(' ')[0]!);

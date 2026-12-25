@@ -22,6 +22,8 @@ export type {
   ForgeLogin,
   ForgeLoginEnvironment,
   ForgeLoginIdentity,
+  ForgeOpenInput,
+  ForgeProjectLogin,
   ForgeMergeInput,
   ForgeMergeMethod,
   ForgeMergeResult,
@@ -36,6 +38,7 @@ export type {
   ForgePullRequestIdentity,
   ForgeRemote,
   ForgeWebRefKind,
+  ProjectLogins,
 } from '../core/forge-registry.ts';
 export type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 /** Throw it from a forge method to report a rate limit: pollers pause instead of failing. */

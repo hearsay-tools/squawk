@@ -92,7 +92,7 @@ describe('automation task templates', () => {
         startRun: (workflow: { name: string; steps: Array<{ id: string; name?: string; command?: string }> }, input: Pick<StartRunInput, 'task' | 'automation' | 'automationTrigger'>) =>
           store.createRun({ title: 'automation', workflow: workflow.name, task: input.task, automation: input.automation, automationTrigger: input.automationTrigger, steps: workflow.steps.map((step) => ({ id: step.id, name: step.name ?? step.id, kind: step.command ? 'check' as const : 'agent' as const })) }),
       } as unknown as RunManager;
-      const launched = await launchAutomationRun({ root, manager, store, definition: { ...definition, task: { ...definition.task, workflow: 'quick-task' } }, candidate, receiptId: 'receipt' });
+      const launched = await launchAutomationRun({ logins: () => undefined, root, manager, store, definition: { ...definition, task: { ...definition.task, workflow: 'quick-task' } }, candidate, receiptId: 'receipt' });
       expect(store.getRun(launched.runId)?.automation).toEqual({ automationId: 'one', automationRevision: 1, receiptId: 'receipt', event: 'issue.opened', githubUrl: candidate.url });
     } finally { await rm(root, { recursive: true, force: true }); }
   });
@@ -113,7 +113,7 @@ describe('automation task templates', () => {
       store.close();
       store = RunStore.open(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
-      const result = await launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager,
+      const result = await launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
       });
       expect(startRun).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ describe('automation task templates', () => {
       store.close();
       store = RunStore.open(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
-      const result = await launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager,
+      const result = await launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
       });
       expect(startRun).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe('automation task templates', () => {
         filters: { ...definition.filters, includeExisting: true, changedLabels: ['bug'] },
       }) as GithubAutomationDefinition;
       const timestamp = new Date(Date.now() - 60_000).toISOString();
-      const poller = new GithubPoller({ run: async (_exe, args) => args.some((arg) => arg.includes('/timeline'))
+      const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => args.some((arg) => arg.includes('/timeline'))
         ? JSON.stringify([{ id: 1, event: 'labeled', created_at: timestamp, label: { name: 'bug' } }])
         : JSON.stringify({ items: [{ node_id: candidate.nodeId, number: 7, title: 'Issue', html_url: candidate.url,
           created_at: timestamp, updated_at: timestamp, user: { login: 'alice' }, labels: [{ name: 'bug' }],
@@ -162,7 +162,7 @@ describe('automation task templates', () => {
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
       const scheduler = new ProjectAutomationScheduler({ projectId: 'p', store: automations, timeZone: 'UTC',
         github: { owner: 'acme', repo: 'demo', poller },
-        launch: (definition, candidate, receiptId) => launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager, definition, candidate, receiptId }),
+        launch: (definition, candidate, receiptId) => launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager, definition, candidate, receiptId }),
       });
       await scheduler.check(rule);
       await scheduler.check(rule);
@@ -188,7 +188,7 @@ describe('automation task templates', () => {
         : kind === 'foreign' ? { referencedIssueCandidates: ['https://github.com/other/repo/issues/7'] }
         : { prNumber: 7, referencedPrCandidates: ['https://github.com/acme/demo/pull/7'] });
       const startRun = vi.fn(() => store.createRun({ title: 'New task', workflow: 'quick-task', task: 'New task', steps: [] }));
-      await launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager, definition, candidate, receiptId: 'new' });
+      await launchAutomationRun({ logins: () => undefined, root, store, manager: { startRun } as unknown as RunManager, definition, candidate, receiptId: 'new' });
       expect(startRun).toHaveBeenCalledTimes(1);
     } finally { store.close(); await rm(root, { recursive: true, force: true }); }
   });
@@ -408,7 +408,7 @@ it('obsolete handling events cannot claim the issue before its current handler',
     } }) as GithubAutomationDefinition;
     const design = automations.create({ ...auto, filters: { ...auto.filters, allLabels: ['friction', 'friction-design'], changedLabels: ['friction-design'], excludeLabels: ['friction-auto'] } }) as GithubAutomationDefinition;
     const timestamp = new Date(Date.now() - 60_000).toISOString();
-    const poller = new GithubPoller({ run: async (_exe, args) => args.some(arg => arg.includes('/timeline'))
+    const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => args.some(arg => arg.includes('/timeline'))
       ? JSON.stringify([
         { id: 1, event: 'labeled', created_at: timestamp, label: { name: 'friction-auto' } },
         { id: 2, event: 'unlabeled', created_at: new Date(Date.parse(timestamp) + 1000).toISOString(), label: { name: 'friction-auto' } },
@@ -421,7 +421,7 @@ it('obsolete handling events cannot claim the issue before its current handler',
     });
     const scheduler = new ProjectAutomationScheduler({ projectId: 'p', store: automations, timeZone: 'UTC',
       github: { owner: 'acme', repo: 'demo', poller },
-      launch: (definition, candidate, receiptId) => launchAutomationRun({ root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
+      launch: (definition, candidate, receiptId) => launchAutomationRun({ logins: () => undefined, root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
     });
     await scheduler.check(auto);
     expect(store.queries.findNonArchivedRunByIssue(candidate.repo, 7)).toBeUndefined();
@@ -437,8 +437,8 @@ it('a current-label opt-in rechecks immediately before run creation, including r
   const root = await mkdtemp(join(tmpdir(), 'cezar-current-launch-'));
   const store = RunStore.open(join(root, '.ai/squawk'));
   try {
-    const poller = new GithubPoller({ run: async () => JSON.stringify({ state: 'open', labels: [{ name: 'friction-design' }] }) });
-    await expect(launchAutomationRun({ root, store, manager: fakeManager(store), receiptId: 'retry', poller,
+    const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ state: 'open', labels: [{ name: 'friction-design' }] }) });
+    await expect(launchAutomationRun({ logins: () => undefined, root, store, manager: fakeManager(store), receiptId: 'retry', poller,
       candidate: { ...candidate, event: 'issue.labeled', changedLabel: 'friction-auto', labels: ['friction-auto'] },
       definition: { ...definition, filters: { ...definition.filters, requireCurrentLabels: true, allLabels: ['friction-auto'] } },
     })).rejects.toThrow(/current labels/);
@@ -457,14 +457,14 @@ it.each(['same', 'new'])('releases a late stale-route receipt so a %s event can 
     } }) as GithubAutomationDefinition;
     let reads = 0;
     let changeDuringLaunch = true;
-    const poller = new GithubPoller({ run: async () => JSON.stringify({ state: 'open',
+    const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({ state: 'open',
       labels: [{ name: changeDuringLaunch && ++reads > 1 ? 'friction-design' : 'friction-auto' }],
     }) });
     let event = { ...candidate, labels: ['friction-auto'], timestamp: new Date(Date.now() - 60_000).toISOString() };
     vi.spyOn(poller, 'poll').mockImplementation(async () => ({ candidates: [event], truncated: false, pages: 1 }));
     const scheduler = (storage: AutomationStore) => new ProjectAutomationScheduler({ projectId: 'p', store: storage, timeZone: 'UTC',
       github: { owner: 'acme', repo: 'demo', poller },
-      launch: (definition, candidate, receiptId) => launchAutomationRun({ root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
+      launch: (definition, candidate, receiptId) => launchAutomationRun({ logins: () => undefined, root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
     });
     await scheduler(automations).check(rule).catch(() => undefined);
     expect(store.queries.findNonArchivedRunByIssue(candidate.repo, 7)).toBeUndefined();
@@ -497,7 +497,7 @@ it.each(['before reservation', 'before launch'])('skips a closed issue %s withou
     } }) as GithubAutomationDefinition;
     let reads = 0;
     let closed = true;
-    const poller = new GithubPoller({ run: async () => JSON.stringify({
+    const poller = new GithubPoller({ login: undefined, run: async () => JSON.stringify({
       state: closed && (++reads > 1 || when === 'before reservation') ? 'closed' : 'open',
       labels: [{ name: 'friction-auto' }],
     }) });
@@ -505,7 +505,7 @@ it.each(['before reservation', 'before launch'])('skips a closed issue %s withou
     vi.spyOn(poller, 'poll').mockResolvedValue({ candidates: [event], truncated: false, pages: 1 });
     const scheduler = new ProjectAutomationScheduler({ projectId: 'p', store: automations, timeZone: 'UTC',
       github: { owner: 'acme', repo: 'demo', poller },
-      launch: (definition, candidate, receiptId) => launchAutomationRun({ root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
+      launch: (definition, candidate, receiptId) => launchAutomationRun({ logins: () => undefined, root, store, manager: fakeManager(store), definition, candidate, receiptId, poller }),
     });
     await scheduler.check(rule);
     expect(store.queries.findNonArchivedRunByIssue(candidate.repo, 7)).toBeUndefined();

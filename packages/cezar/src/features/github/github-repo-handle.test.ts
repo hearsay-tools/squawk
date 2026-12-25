@@ -12,6 +12,8 @@ vi.mock('./project-remote.ts', async (original) => ({
 import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { canonicalRepoRef, forgetRepoHandle, forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
+import { hostProject } from './github-project.testkit.ts';
+import { githubContext } from './github-cli.ts';
 
 const root = '/renamed-repo';
 let clock = Date.parse('2026-12-18T12:00:00Z');
@@ -23,7 +25,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: clock, toFake: ['Date'] });
   vi.stubEnv('HSQ_DRY_RUN', '0');
   __clearRepoHandleCacheForTests();
-  evictGithubProjectCaches(root);
+  evictGithubProjectCaches(hostProject(root));
   githubRequestGate.record(false);
   current = 'acme/squawk';
   calls = [];
@@ -56,46 +58,46 @@ afterEach(() => {
 
 describe('canonicalRepoRef', () => {
   it('answers the name GitHub reports, the remote without one, and null without a remote', async () => {
-    expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'squawk' });
-    expect(await canonicalRepoRef(root, null)).toBeNull();
+    expect(await canonicalRepoRef(hostProject(root), { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'squawk' });
+    expect(await canonicalRepoRef(hostProject(root), null)).toBeNull();
     __clearRepoHandleCacheForTests();
     current = 'not a slug';
-    expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'cezarion' });
+    expect(await canonicalRepoRef(hostProject(root), { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'cezarion' });
   });
 
   it('asks GitHub about the remote itself, not gh\'s default repository', async () => {
-    expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'squawk' });
+    expect(await canonicalRepoRef(hostProject(root), { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'squawk' });
     expect(calls).toEqual([['repo', 'view', 'github.com/acme/cezarion', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']]);
-    expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'other' })).toEqual({ owner: 'cli', repo: 'cli' });
+    expect(await canonicalRepoRef(hostProject(root), { owner: 'acme', repo: 'other' })).toEqual({ owner: 'cli', repo: 'cli' });
   });
 
   it('keeps the remote name in dry-run mode without asking gh', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'cezarion' });
+    expect(await canonicalRepoRef(hostProject(root), { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'cezarion' });
     expect(calls).toEqual([]);
   });
 
   it('asks GitHub again after the cached name is forgotten', async () => {
     current = 'acme/cezarion';
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'cezarion' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'cezarion' });
     current = 'acme/squawk';
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'cezarion' });
-    forgetRepoHandle(root);
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'squawk' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'cezarion' });
+    forgetRepoHandle(hostProject(root));
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'squawk' });
   });
 
   it('forgets both cached names after a read GitHub refuses by name, and only then', async () => {
     current = 'acme/cezarion';
     const remote = { owner: 'acme', repo: 'cezarion' };
-    await resolveRepoHandle(root);
-    await canonicalRepoRef(root, remote);
+    await resolveRepoHandle(hostProject(root));
+    await canonicalRepoRef(hostProject(root), remote);
     current = 'acme/squawk';
-    await expect(forgettingNameOnMiss(root, async () => { throw new Error('gh: socket hang up'); })).rejects.toThrow('socket hang up');
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'cezarion' });
+    await expect(forgettingNameOnMiss(githubContext(hostProject(root)), async () => { throw new Error('gh: socket hang up'); })).rejects.toThrow('socket hang up');
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'cezarion' });
     const refused = Object.assign(new Error('Command failed: gh search issues'), { stderr: 'gh: Validation Failed (HTTP 422)' });
-    await expect(forgettingNameOnMiss(root, async () => { throw refused; })).rejects.toBe(refused);
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'acme', name: 'squawk' });
-    expect(await canonicalRepoRef(root, remote)).toEqual({ owner: 'acme', repo: 'squawk' });
+    await expect(forgettingNameOnMiss(githubContext(hostProject(root)), async () => { throw refused; })).rejects.toBe(refused);
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'acme', name: 'squawk' });
+    expect(await canonicalRepoRef(hostProject(root), remote)).toEqual({ owner: 'acme', repo: 'squawk' });
   });
 });
 

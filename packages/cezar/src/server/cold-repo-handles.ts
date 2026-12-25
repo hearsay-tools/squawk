@@ -1,4 +1,4 @@
-import { hostedRepoHandle, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { hostedRepoHandle, type ProjectForgeResolver } from './project-forge.ts';
 import type { RepoHandle } from '../runs/store.ts';
 
 const MAX_ACTIVE = 4;
@@ -21,7 +21,7 @@ export class ColdRepoHandles {
   private readonly queue = new Map<string, Entry>();
   private active = 0;
 
-  constructor(private readonly projectForge: ProjectForgeResolver = resolveProjectForge) {}
+  constructor(private readonly projectForge: ProjectForgeResolver) {}
 
   retainRoots(roots: ReadonlySet<string>): void {
     for (const [root, entry] of this.entries) {

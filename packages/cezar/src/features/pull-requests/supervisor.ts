@@ -3,8 +3,9 @@ import { ciWaitSchema, ciWaitResultSchema, type CiPrIdentity, type CiWait, type 
 import type { PrWaitEntry } from '@hearsay-tools/squawk/plugin/contract/waits';
 import { RequestPermits } from '../../core/github-request-gate.ts';
 import { PrWaitError, PrWaitRefusal, type ForgeCheck, type ForgeMergeState } from '../../core/forge-pr-wait.ts';
-import type { StandingWatchHostContext, StandingWatchOutcome } from '../../ci-wait/watch-port.ts';
+import type { CiWatchPort, StandingWatchHostContext, StandingWatchOutcome } from '../../ci-wait/watch-port.ts';
 import { armedPort, checksReads, forgePrWaitPort, prWaitRefusal, standingWatchRefusal, type PrChecksReads, type PrWaitPort } from './pr-wait-port.ts';
+import type { ProjectLogins } from '@hearsay-tools/squawk/plugin';
 import { CiProgressRegistry } from '../../ci-wait/progress.ts';
 import { QueuedCheckClock } from './queued-checks.ts';
 import { RequiredChecks } from './required-checks.ts';
@@ -115,7 +116,7 @@ function malformedWait(wait: CiWait): CiWaitResult {
 export class CiWatcherSupervisor {
   private readonly lifetime = new AbortController();
   private readonly slots = new RequestPermits(CI_WATCHER_LIMIT);
-  private readonly portFor: (url: string) => PrWaitPort;
+  private readonly portFor: (url: string, logins?: ProjectLogins) => PrWaitPort;
   private readonly current = new Map<string, { signal: AbortSignal; promise: Promise<CiWaitResult> }>();
   /** Active Standing PR Watch chains keyed by `watchId` -> current `wait.id` (process-wide cap = 16). */
   private readonly standingWatches = new Map<string, string>();
@@ -139,6 +140,20 @@ export class CiWatcherSupervisor {
     this.pausedUntil = options.pausedUntil;
     this.isAncestor = options.isAncestor;
     this.now = options.now;
+  }
+
+  /** The watcher as one project uses it: each read takes the login of that project. */
+  forProject(logins: ProjectLogins): CiWatchPort {
+    return {
+      resolve: (pr, signal, until) => this.resolve(pr, signal, until, logins),
+      watch: (wait, signal) => this.watch(wait, signal, logins),
+      resolveStanding: (pr, wakeOn, signal, existingWatchId) => this.resolveStanding(pr, wakeOn, signal, existingWatchId, logins),
+      watchStanding: (wait, signal, context) => this.watchStanding(wait, signal, context, logins),
+      canRegisterStandingWatch: watchId => this.canRegisterStandingWatch(watchId),
+      releaseStandingWatch: (watchId, waitId) => this.releaseStandingWatch(watchId, waitId),
+      supportedStandingTriggers: (pr, triggers) => this.supportedStandingTriggers(pr, triggers),
+      close: () => this.close(),
+    };
   }
 
   /** Number of active Standing PR Watch chains in this cockpit process. */
@@ -176,8 +191,8 @@ export class CiWatcherSupervisor {
   }
 
   /** A PR URL's identity, or the refusal of decision 4 when its forge cannot serve `until`. */
-  async resolve(pr: string, signal?: AbortSignal, until: PrWaitUntil = 'checks'): Promise<CiPrIdentity> {
-    const port = this.portFor(pr);
+  async resolve(pr: string, signal?: AbortSignal, until: PrWaitUntil = 'checks', logins?: ProjectLogins): Promise<CiPrIdentity> {
+    const port = this.portFor(pr, logins);
     const refusal = prWaitRefusal(port, until);
     if (refusal) throw refusal;
     return this.resolveWithTimeout(port, pr, signal);
@@ -194,11 +209,11 @@ export class CiWatcherSupervisor {
   }
 
   /** Resolve a PR URL and verify forge capabilities + 16-watch cockpit capacity for Standing PR Watch. */
-  async resolveStanding(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string): Promise<CiPrIdentity> {
+  async resolveStanding(pr: string, wakeOn: readonly PrWatchTrigger[], signal?: AbortSignal, existingWatchId?: string, logins?: ProjectLogins): Promise<CiPrIdentity> {
     if (!this.canRegisterStandingWatch(existingWatchId)) {
       throw new PrWaitRefusal('capacity', `Standing PR watch limit (${STANDING_WATCH_LIMIT}) reached for this cockpit; cancel an unused PR watch with squawk_cancel_wait or wait for one to finish.`);
     }
-    const port = this.portFor(pr);
+    const port = this.portFor(pr, logins);
     const refusal = standingWatchRefusal(port, wakeOn);
     if (refusal) throw refusal;
     return this.resolveWithTimeout(port, pr, signal);
@@ -215,7 +230,7 @@ export class CiWatcherSupervisor {
   }
 
   /** Poll-only Standing PR Watch (never acquires a `CI_WATCHER_LIMIT = 4` permit or spawns `gh --watch`). */
-  watchStanding(wait: PrWaitEntry, callerSignal: AbortSignal, hostContext: StandingWatchHostContext = {}): Promise<StandingWatchOutcome> {
+  watchStanding(wait: PrWaitEntry, callerSignal: AbortSignal, hostContext: StandingWatchHostContext = {}, logins?: ProjectLogins): Promise<StandingWatchOutcome> {
     const existing = this.standingCurrent.get(wait.id);
     // An upsert disarms the previous signal and synchronously re-arms the same wait.id with a fresh signal:
     // never reuse a superseded or aborted promise (otherwise its `cancelled` result would end the refreshed watch).
@@ -227,7 +242,7 @@ export class CiWatcherSupervisor {
     }
     let port: PrWaitPort;
     try {
-      port = this.portFor(wait.prUrl);
+      port = this.portFor(wait.prUrl, logins);
       const refusal = standingWatchRefusal(port, wait.wakeOn ?? []);
       if (refusal) throw refusal;
     } catch (error) {
@@ -269,10 +284,10 @@ export class CiWatcherSupervisor {
     this.standingCurrent.set(wait.id, { signal: callerSignal, promise: task });
     return task;
   }
-  watch(wait: CiWait, signal: AbortSignal): Promise<CiWaitResult> {
+  watch(wait: CiWait, signal: AbortSignal, logins?: ProjectLogins): Promise<CiWaitResult> {
     const existing = this.current.get(wait.id);
     if (existing && !existing.signal.aborted && existing.signal === signal) return existing.promise;
-    const task = this.run(wait, signal).finally(() => {
+    const task = this.run(wait, signal, logins).finally(() => {
       if (this.current.get(wait.id)?.promise === task) {
         this.current.delete(wait.id);
         this.progress.remove(wait.id);
@@ -373,7 +388,7 @@ export class CiWatcherSupervisor {
     }
   }
 
-  private async run(wait: CiWait, caller: AbortSignal): Promise<CiWaitResult> {
+  private async run(wait: CiWait, caller: AbortSignal, logins: ProjectLogins | undefined): Promise<CiWaitResult> {
     const remaining = Date.parse(wait.deadline) - Date.now();
     if (!ciWaitSchema.safeParse(wait).success) return malformedWait(wait);
     const deadline = AbortSignal.timeout(Math.max(0, Math.min(remaining, 7_200_000)));
@@ -410,7 +425,7 @@ export class CiWatcherSupervisor {
     const awaitingHead = () => !headSeen && Date.now() < Date.parse(wait.registeredAt) + CI_DISCOVERY_MS;
     if (remaining <= 0 || signal.aborted) return stopped();
     // A stored wait finds its forge again; with the forge or the method gone it ends with an error.
-    const armed = armedPort(this.portFor, wait.prUrl, wait.until);
+    const armed = armedPort(url => this.portFor(url, logins), wait.prUrl, wait.until);
     if ('failure' in armed) return observe('error', { diagnostic: failureDiagnostic(armed.failure) });
     const reads = checksReads(armed.port, wait.until);
     // A merge wait polls the PR's state and holds no watcher slot (hearsay-tools/cezarion#1425).

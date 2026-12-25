@@ -65,7 +65,7 @@ class FactReads {
 
 /** Reads the facts live. Throws only a `ForgeRateLimitedError`. */
 export async function readForgePrFacts(
-  { forge, remote, client }: ProjectForge,
+  { forge, remote, client, login }: ProjectForge,
   number: number,
   timeoutMs = PR_FACT_TIMEOUT_MS,
 ): Promise<GithubPrFacts> {
@@ -73,11 +73,11 @@ export async function readForgePrFacts(
   const identity = { ...remote, number };
 
   const head = reads.read<GithubPrFacts['head']>(async (signal) => (
-    { available: true, sha: (await forge.readPullRequest(identity, signal)).headSha.toLowerCase() }));
+    { available: true, sha: (await forge.readPullRequest(identity, signal, login)).headSha.toLowerCase() }));
   const checks = forge.readChecks && head.then((read) => (read.available
     ? reads.read(async (signal) => checksFact((await forge.readChecks!({
         prUrl: forge.pullRequestUrl(identity), repository: `${remote.owner}/${remote.repo}`, prNumber: number, headSha: read.sha,
-      }, signal)).checks))
+      }, signal, login)).checks))
     : read));
   // Async, so that a client that throws fails the three facts of the overview, not the whole answer.
   const overview = client.prOverview && (async () => client.prOverview!(number))();

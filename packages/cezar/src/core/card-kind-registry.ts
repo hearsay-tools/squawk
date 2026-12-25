@@ -12,7 +12,7 @@ import {
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import type { ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
-import type { ForgeDefinition, ForgeProjectClient, ForgeRemote } from './forge-registry.ts';
+import type { ForgeDefinition, ForgeProjectClient, ForgeProjectLogin, ForgeRemote } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 import type { TaskActor } from './task-actor-policy.ts';
 
@@ -41,6 +41,8 @@ export interface CardProjectForge {
   readonly forge: ForgeDefinition;
   readonly remote: ForgeRemote;
   readonly client: ForgeProjectClient;
+  /** The project's Cockpit login on this forge; absent for the host login. */
+  readonly login?: ForgeProjectLogin | undefined;
 }
 
 export interface CardForgeServices {
@@ -155,7 +157,7 @@ export type CardReconcileOutcome =
 /** One bounded page of related cards. The owner can also match linked manual cards. */
 export interface CardSweepBatch {
   add(cards: readonly SupervisorCard[], reservedKey?: string): 'skip' | 'added' | 'full' | 'defer';
-  lookup(signal: AbortSignal, read?: CardForgeServices['lookupMergedPullRequests']): Promise<ReadonlySet<string>>;
+  lookup(signal: AbortSignal, read: CardForgeServices['lookupMergedPullRequests']): Promise<ReadonlySet<string>>;
 }
 
 export interface CardSweep {

@@ -207,9 +207,10 @@ function resolvePrReference(
   owner: string,
   name: string,
   number: number,
+  loginKey: string | undefined,
 ): ResolvedReference {
   if (refStatusGraphqlClean(raw, repository, owner, name)) {
-    mergedPullRequestObservations.observe({ owner, repo: name, number }, { ...pr, number });
+    mergedPullRequestObservations.observe(loginKey, { owner, repo: name, number }, { ...pr, number });
   }
   const head = prHeadCommit(pr);
   const mergeability = mergeabilityOf(pr.state, pr.mergeable);
@@ -239,12 +240,13 @@ function applyRefStatusNode(
   owner: string,
   name: string,
   number: number,
+  loginKey: string | undefined,
 ): void {
   if (!node) return;
   if (node.__typename === 'PullRequest') {
     const pr = ghRefStatusPrSchema.parse(node);
     if (!pr) return;
-    out.resolved[number] = resolvePrReference(pr, raw, repository, owner, name, number);
+    out.resolved[number] = resolvePrReference(pr, raw, repository, owner, name, number, loginKey);
     return;
   }
   if (node.__typename === 'Issue') {
@@ -259,6 +261,7 @@ async function fetchRefStatusChunk(
   owner: string,
   name: string,
   chunk: number[],
+  loginKey: string | undefined,
   out: RefStatusBatch,
 ): Promise<void> {
   try {
@@ -276,6 +279,7 @@ async function fetchRefStatusChunk(
         owner,
         name,
         number,
+        loginKey,
       );
     });
   } catch (err) {
@@ -293,13 +297,14 @@ export async function fetchRefStatuses(
   owner: string,
   name: string,
   numbers: number[],
+  loginKey: string | undefined,
   chunkSize = GH_REF_STATUS_MAX,
 ): Promise<RefStatusBatch> {
   const out: RefStatusBatch = { resolved: {}, failed: [] };
   if (numbers.length === 0) return out;
 
   for (let i = 0; i < numbers.length; i += chunkSize) {
-    await fetchRefStatusChunk(runGraphql, owner, name, numbers.slice(i, i + chunkSize), out);
+    await fetchRefStatusChunk(runGraphql, owner, name, numbers.slice(i, i + chunkSize), loginKey, out);
   }
   return out;
 }

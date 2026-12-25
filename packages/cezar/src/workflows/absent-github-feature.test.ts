@@ -55,10 +55,10 @@ describe('boot and task execution with the bundled GitHub feature absent (hearsa
     const { forgeKindOfRemote, registeredForges } = await import('../core/forge-registry.ts');
     expect(registeredForges()).toEqual([]);
     expect(forgeKindOfRemote('git@github.com:acme/demo.git')).toBeNull();
-    const { resolveProjectForge } = await import('../server/project-forge.ts');
-    expect(await resolveProjectForge(repoRoot)).toBeNull();
-
+    const { liveProjectForgeResolver } = await import('../server/project-forge.ts');
     const { testHome } = await import('../home/test-home.testkit.ts');
+    expect(await liveProjectForgeResolver(testHome())(repoRoot)).toBeNull();
+
     const { RunStore } = await import('../runs/store.ts');
     const store = RunStore.open(join(repoRoot, '.ai/squawk'));
 

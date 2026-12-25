@@ -35,7 +35,7 @@ export const defaultHeadlessDeps = {
 
 export type HeadlessDeps = typeof defaultHeadlessDeps & {
   initWorkspace: (repoRoot: string, home: Home) => Promise<string | undefined>;
-  openStore: (repoRoot: string, opts: { repoHandleSignal: AbortSignal }) => RunStore;
+  openStore: (home: Home, repoRoot: string, opts: { repoHandleSignal: AbortSignal }) => RunStore;
   onTerminal: () => boolean;
   /** The process entry's task cleanup, so session and delegation controllers can destroy workers. */
   workerCleanup: TaskCleanupFactory;
@@ -89,7 +89,7 @@ export async function runHeadless(
   const repoHandleController = new AbortController();
   let store: RunStore;
   try {
-    store = deps.openStore(repoRoot, { repoHandleSignal: repoHandleController.signal });
+    store = deps.openStore(home, repoRoot, { repoHandleSignal: repoHandleController.signal });
   } catch (error) {
     if (!(error instanceof RunStoreOpenError)) throw error;
     deps.console.error(error.message);

@@ -4,17 +4,14 @@
  * however many PRs came after it (hearsay-tools/cezarion#2268). A head GitHub did not answer in
  * full is reported, never read as "no PR".
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { productEnv } from '../../core/product-env.ts';
-import type { ForgeCommitPullRequests, ForgeOpenPullRequests } from '../../core/forge-registry.ts';
+import type { ForgeCommitPullRequests, ForgeOpenPullRequests, ForgeProjectLogin } from '../../core/forge-registry.ts';
 import { branchReadQueue, clientPrStates, type BranchForge, type ForgePr } from '../../server/repo-branch-forge.ts';
 import { fetchGithubRefStatus } from './github-ref-status.ts';
-import { resolveRepoHandle } from './github-repo-handle.ts';
+import { gh, githubContext, type GithubContext } from './github-cli.ts';
+import { resolveContextRepoHandle } from './github-repo-handle.ts';
 import { ghGraphqlArgs, type GraphqlRunner } from './github-shared.ts';
-
-const exec = promisify(execFile);
 
 const prNodeSchema = z.object({
   number: z.number(),
@@ -182,21 +179,18 @@ export async function fetchCommitBatch(run: GraphqlRunner, owner: string, name: 
 }
 
 export interface GithubBranchForgeDeps {
-  graphql?: (repoRoot: string) => GraphqlRunner;
-  handle?: (repoRoot: string) => Promise<{ owner: string; name: string } | null>;
+  graphql?: (repoRoot: string, context: GithubContext) => GraphqlRunner;
+  handle?: (repoRoot: string, context: GithubContext) => Promise<{ owner: string; name: string } | null>;
 }
 
-function defaultGraphql(repoRoot: string): GraphqlRunner {
-  return async (query, variables) => {
-    const { stdout } = await exec('gh', ghGraphqlArgs(query, variables), { cwd: repoRoot, timeout: 30_000, maxBuffer: 16 * 1024 * 1024 });
-    return stdout;
-  };
+function defaultGraphql(repoRoot: string, context: GithubContext): GraphqlRunner {
+  return (query, variables) => gh(repoRoot, ghGraphqlArgs(query, variables), 30_000, undefined, context);
 }
 
 const openListings = new Map<string, { at: number; answer: Promise<ForgeOpenPullRequests> }>();
 const OPEN_LISTING_MAX = 100;
 
-/** A keyed PR lookup's one-minute answers, and the batches in flight, by repository and key. */
+/** A keyed PR lookup's one-minute answers, and the batches in flight, by context (repository and login) and key. */
 interface LookupTables { cache: Map<string, { at: number; prs: ForgePr[] }>; flights: Map<string, Promise<LookupBatch>> }
 
 const headTables: LookupTables = { cache: new Map(), flights: new Map() };
@@ -208,10 +202,10 @@ const commitTables: LookupTables = { cache: new Map(), flights: new Map() };
  * answers null (no repository to ask). `failed` is true when any batch read here failed.
  */
 async function lookupKeys(
-  tables: LookupTables, repoRoot: string, keys: readonly string[], perQuery: number,
+  tables: LookupTables, context: GithubContext, keys: readonly string[], perQuery: number,
   open: () => Promise<((chunk: string[]) => Promise<LookupBatch>) | null>,
 ): Promise<{ failed: boolean; found: Map<string, ForgePr[]>; incomplete: Set<string> } | null> {
-  const id = (key: string) => `${repoRoot}\0${key}`;
+  const id = (key: string) => `${context.key}\0${key}`;
   const found = new Map<string, ForgePr[]>();
   const misses: string[] = [];
   const now = Date.now();
@@ -256,57 +250,59 @@ async function lookupKeys(
   return { failed, found, incomplete };
 }
 
-/** The default forge: the ref-status cache for created PRs, and per-head GraphQL lookups with a
- *  one-minute cache per head. `HSQ_DRY_RUN=1` never shells out. */
 /** The GitHub branch forge: every listing a branch row reads. */
 export type GithubBranchForge = BranchForge & Required<Pick<BranchForge, 'openPrs' | 'prsForCommits'>>;
 
-export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): GithubBranchForge {
+/** The default forge: the ref-status cache for created PRs, and per-head GraphQL lookups with a
+ *  one-minute cache per head. `HSQ_DRY_RUN=1` never shells out. */
+export function createGithubBranchForge(login: ForgeProjectLogin, deps: GithubBranchForgeDeps = {}): GithubBranchForge {
   const graphql = deps.graphql ?? defaultGraphql;
-  const handleOf = deps.handle ?? ((root: string) => resolveRepoHandle(root));
+  const handleOf = deps.handle ?? ((root: string, context: GithubContext) => resolveContextRepoHandle(root, context));
   return {
-    prStates: (repoRoot, numbers) => clientPrStates({ refStatus: (input, opts) => fetchGithubRefStatus(repoRoot, input, opts) }, numbers),
+    prStates: (repoRoot, numbers) => clientPrStates({ refStatus: (input, opts) => fetchGithubRefStatus({ repoRoot, login }, input, opts) }, numbers),
     openPrs(repoRoot) {
       if (productEnv('DRY_RUN') === '1') return Promise.resolve({ available: true, prs: [] });
-      const hit = openListings.get(repoRoot);
+      const context = githubContext({ repoRoot, login });
+      const { key } = context;
+      const hit = openListings.get(key);
       if (hit && Date.now() - hit.at < HEAD_TTL_MS) return hit.answer;
       const answer = branchReadQueue(async () => {
-        const handle = await handleOf(repoRoot).catch(() => null);
-        return handle ? fetchOpenPrs(graphql(repoRoot), handle.owner, handle.name) : { available: false, prs: [] };
+        const handle = await handleOf(repoRoot, context).catch(() => null);
+        return handle ? fetchOpenPrs(graphql(repoRoot, context), handle.owner, handle.name) : { available: false, prs: [] };
       });
-      openListings.delete(repoRoot);
-      openListings.set(repoRoot, { at: Date.now(), answer });
+      openListings.delete(key);
+      openListings.set(key, { at: Date.now(), answer });
       // A failed listing is asked again on the next refresh.
-      void answer.then((result) => { if (!result.available && openListings.get(repoRoot)?.answer === answer) openListings.delete(repoRoot); });
+      void answer.then((result) => { if (!result.available && openListings.get(key)?.answer === answer) openListings.delete(key); });
       while (openListings.size > OPEN_LISTING_MAX) openListings.delete(openListings.keys().next().value as string);
       return answer;
     },
     async prsForHeads(repoRoot, heads) {
       const wanted = [...new Set(heads)];
       if (productEnv('DRY_RUN') === '1' || wanted.length === 0) return { available: true, prs: [], incomplete: new Set() };
-      const answer = await lookupKeys(headTables, repoRoot, wanted, HEADS_PER_QUERY, () => batchFetcher(repoRoot, fetchHeadBatch));
+      const context = githubContext({ repoRoot, login });
+      const answer = await lookupKeys(headTables, context, wanted, HEADS_PER_QUERY, () => batchFetcher(repoRoot, context, fetchHeadBatch));
       if (!answer) return { available: false, prs: [], incomplete: new Set(wanted) };
       return { available: !answer.failed, prs: [...answer.found.values()].flat(), incomplete: answer.incomplete };
     },
     async prsForCommits(repoRoot, commits): Promise<ForgeCommitPullRequests> {
       const wanted = [...new Set(commits)];
       if (productEnv('DRY_RUN') === '1' || wanted.length === 0) return { available: true, prs: new Map(), incomplete: new Set() };
-      const answer = await lookupKeys(commitTables, repoRoot, wanted, COMMITS_PER_QUERY, () => batchFetcher(repoRoot, fetchCommitBatch));
+      const context = githubContext({ repoRoot, login });
+      const answer = await lookupKeys(commitTables, context, wanted, COMMITS_PER_QUERY, () => batchFetcher(repoRoot, context, fetchCommitBatch));
       if (!answer) return { available: false, prs: new Map(), incomplete: new Set(wanted) };
       return { available: !answer.failed, prs: answer.found, incomplete: answer.incomplete };
     },
   };
 
   /** A batch query bound to the repository's handle, or null when the handle does not resolve. */
-  async function batchFetcher(repoRoot: string, fetch: typeof fetchHeadBatch) {
-    const handle = await handleOf(repoRoot).catch(() => null);
+  async function batchFetcher(repoRoot: string, context: GithubContext, fetch: typeof fetchHeadBatch) {
+    const handle = await handleOf(repoRoot, context).catch(() => null);
     if (!handle) return null;
-    const run = graphql(repoRoot);
+    const run = graphql(repoRoot, context);
     return (chunk: string[]) => fetch(run, handle.owner, handle.name, chunk);
   }
 }
-
-export const githubBranchForge: GithubBranchForge = createGithubBranchForge();
 
 /** Test-only: forget cached per-head answers. */
 export function __clearPrListCacheForTests(): void {

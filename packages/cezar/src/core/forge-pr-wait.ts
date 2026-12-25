@@ -5,6 +5,7 @@
  * names, or a refusal for the wait mode that needs it.
  */
 import type { CiPrIdentity, CiWaitErrorCode } from '@open-mercato/cezar-contract/ci-wait';
+import type { ForgeProjectLogin } from './forge-registry.ts';
 
 export type ForgeCheckBucket = 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel';
 
@@ -154,30 +155,31 @@ export interface ForgePrFeedbackObservation {
 
 /**
  * The optional PR wait members of a forge definition. Each takes the wait's PR identity: its
- * canonical URL, `owner/repo`, number and the watched head.
+ * canonical URL, `owner/repo`, number and the watched head. `login` is the login of the project that
+ * waits; absent for the host login.
  */
 export interface ForgePrWaitMethods {
   /** The canonical identity and head of a PR URL, at registration. Default: `parsePullRequestUrl` and `readPullRequest`. */
-  resolvePullRequest?(url: string, signal: AbortSignal): Promise<CiPrIdentity>;
+  resolvePullRequest?(url: string, signal: AbortSignal, login?: ForgeProjectLogin): Promise<CiPrIdentity>;
   /** What a merge wait reads, with mergeability and the merge commit. Default: `readPullRequest`. */
-  readMergeState?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeState>;
+  readMergeState?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<ForgeMergeState>;
   /** The PR head and the checks of `pr.headSha`. `until: "checks"` needs it. */
-  readChecks?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeChecksObservation>;
+  readChecks?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<ForgeChecksObservation>;
   /** Resolves when the checks of the PR may have changed; the wait reads them again. Default: a read every 30 s. */
-  watchChecks?(pr: CiPrIdentity, signal: AbortSignal): Promise<void>;
+  watchChecks?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<void>;
   /** The workflow runs of `pr.headSha`. Default: none runs and none failed. */
-  workflowRuns?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeWorkflowRuns>;
+  workflowRuns?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<ForgeWorkflowRuns>;
   /** The merge state with the pending merge (legacy merge-progress read). */
-  mergeProgress?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgeMergeProgress>;
+  mergeProgress?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<ForgeMergeProgress>;
   /**
    * The check names the PR's base branch requires, whether or not they ran on the head yet
    * (hearsay-tools/squawk#4736). A checks wait keeps waiting while one is missing. Default: none.
    */
-  requiredContexts?(pr: CiPrIdentity, signal: AbortSignal): Promise<string[]>;
+  requiredContexts?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<string[]>;
   /** Full PR lifecycle state (merge state, draft/base, review decision, queue/auto-merge progress). */
-  readLifecycle?(pr: CiPrIdentity, signal: AbortSignal): Promise<ForgePrLifecycle>;
+  readLifecycle?(pr: CiPrIdentity, signal: AbortSignal, login?: ForgeProjectLogin): Promise<ForgePrLifecycle>;
   /** Two-level PR feedback read: cheap fingerprint tick plus ID/author delta read only when the fingerprint changes. */
-  readFeedback?(pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions): Promise<ForgePrFeedbackObservation>;
+  readFeedback?(pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions, login?: ForgeProjectLogin): Promise<ForgePrFeedbackObservation>;
 }
 
 export const PR_WAIT_METHODS = [
@@ -214,16 +216,24 @@ export class PrWaitError extends Error {
 /** A failure whose message Squawk wrote for the agent, such as one that names the forge: the registration answer quotes it. */
 export class PrWaitRefusal extends PrWaitError {}
 
-/** The optional reads a port passes on from its forge unchanged. */
-type PassedReads = Pick<ForgePrWaitMethods, 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle' | 'readFeedback'>;
+/** A read of one PR with the login already chosen. */
+type PortRead<K extends 'readMergeState' | 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle'> =
+  (pr: CiPrIdentity, signal: AbortSignal) => ReturnType<NonNullable<ForgePrWaitMethods[K]>>;
 
-/** The reads of one forge's PR wait. `resolve` and `readPullRequest` work on every forge. */
+/** The optional reads a port passes on from its forge unchanged. */
+type PassedReads = { [K in 'readChecks' | 'watchChecks' | 'workflowRuns' | 'mergeProgress' | 'requiredContexts' | 'readLifecycle']?: PortRead<K> } & {
+  readFeedback?: (pr: CiPrIdentity, signal: AbortSignal, options?: ForgeFeedbackReadOptions) => Promise<ForgePrFeedbackObservation>;
+};
+
+/** The reads of one forge's PR wait, with the login of the project that waits. `resolve` and `readPullRequest` work on every forge. */
 export interface PrWaitPort extends PassedReads {
   /** Forge id, for refusals. */
   readonly forge: string;
   /** Forge display name, for diagnostics. */
   readonly label: string;
-  resolve: NonNullable<ForgePrWaitMethods['resolvePullRequest']>;
+  resolve(url: string, signal: AbortSignal): Promise<CiPrIdentity>;
   /** The merge wait read. */
-  readPullRequest: NonNullable<ForgePrWaitMethods['readMergeState']>;
+  readPullRequest: PortRead<'readMergeState'>;
+  /** The login the reads use; absent for the host login. */
+  readonly login?: ForgeProjectLogin;
 }

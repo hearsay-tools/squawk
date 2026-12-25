@@ -6,6 +6,7 @@
  */
 import type { DoneErrorCode } from '@open-mercato/cezar-contract';
 import type { RunRecord, RunStore } from '../runs/store.ts';
+import type { ProjectLogins } from './forge-registry.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 export interface CompletionObligationContext {
@@ -19,6 +20,8 @@ export interface CompletionObligationContext {
   readonly stepScoped?: boolean | undefined;
   /** Once-per-cycle refusal codes already issued in the current completion cycle. */
   readonly refusedOnceCodes?: ReadonlySet<DoneErrorCode> | undefined;
+  /** The logins of the project; absent for the host login. */
+  readonly logins?: ProjectLogins | undefined;
 }
 
 export interface CompletionObligationBlocker {

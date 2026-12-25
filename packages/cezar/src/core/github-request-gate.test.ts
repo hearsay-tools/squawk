@@ -9,6 +9,7 @@ import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
   githubRequestGate, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
+import { hostProject } from '../features/github/github-project.testkit.ts';
 
 const gh = vi.hoisted(() => ({ calls: [] as string[][], reply: (_args: string[]): Promise<string> => Promise.resolve('') }));
 vi.mock('../features/github/github-cli.ts', async original => ({
@@ -52,9 +53,9 @@ describe('the three pollers share one gate', () => {
 
     let answerAutomation = () => {};
     const automation = vi.fn(() => new Promise<string>(resolve => { answerAutomation = () => resolve(JSON.stringify({ state: 'open', labels: [] })); }));
-    const labels = new GithubPoller({ run: automation }).matchesCurrentLabels(candidate, definition);
+    const labels = new GithubPoller({ login: undefined, run: automation }).matchesCurrentLabels(candidate, definition);
     gh.reply = async () => JSON.stringify({ data: { repository: { nameWithOwner: 'o/r', pr101: null } } });
-    const archive = lookupMergedPullRequests('/repo', [{ owner: 'o', repo: 'r', number: 101 }], signal());
+    const archive = lookupMergedPullRequests(hostProject('/repo'), [{ owner: 'o', repo: 'r', number: 101 }], signal());
     await settle();
     expect(automation).not.toHaveBeenCalled();
     expect(gh.calls).toHaveLength(0);
@@ -78,12 +79,12 @@ describe('the three pollers share one gate', () => {
   it('pauses automations and the PR wait when archive-on-merge meets a rate limit, until the pause ends', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_000_000 });
     gh.reply = async () => { throw rateLimit(); };
-    const archive = lookupMergedPullRequests('/repo', [{ owner: 'o', repo: 'r', number: 102 }], signal());
+    const archive = lookupMergedPullRequests(hostProject('/repo'), [{ owner: 'o', repo: 'r', number: 102 }], signal());
     await expect(archive).rejects.toBeInstanceOf(GithubRateLimitedError);
     expect(githubRequestGate.pausedUntil()).toBe(Date.now() + GITHUB_PAUSE_MIN_MS);
 
     const automation = vi.fn(async () => JSON.stringify({ state: 'open', labels: [] }));
-    await expect(new GithubPoller({ run: automation }).matchesCurrentLabels(candidate, definition)).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(new GithubPoller({ login: undefined, run: automation }).matchesCurrentLabels(candidate, definition)).rejects.toBeInstanceOf(GithubRateLimitedError);
     expect(automation).not.toHaveBeenCalled();
 
     const ci = new HeldCi();
@@ -100,7 +101,7 @@ describe('the three pollers share one gate', () => {
   it('sends automation repository-name discovery through the gate, so a pause refuses it', async () => {
     githubRequestGate.record(true);
     expect(githubRequestGate.pausedUntil()).toBeDefined();
-    const repository = githubRepository('/repo', 'https://github.com/o/r.git');
+    const repository = githubRepository('/repo', 'https://github.com/o/r.git', () => undefined);
     await expect(repository!.canonical!()).resolves.toEqual({ owner: 'o', repo: 'r' });
     expect(gh.calls).toHaveLength(0);
   });

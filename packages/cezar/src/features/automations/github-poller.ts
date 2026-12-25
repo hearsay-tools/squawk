@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { z } from '@hearsay-tools/squawk/plugin';
+import { z, type ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { GITHUB_COMMAND_TIMEOUT_MS, HISTORY_REQUEST_CAP, TIMELINE_PAGE_CAP } from '../../core/github-request-limits.ts';
-import { githubRequestGate, type GithubRequestGate } from '../../core/github-request-gate.ts';
+import { githubCallLogin, HOST_LOGIN, runGh, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import type { AutomationEvent, AutomationRuntimeState, GithubAutomationDefinition } from './types.ts';
 
-const execFileAsync = promisify(execFile);
 const HARD_CANDIDATE_CAP = 100;
 const TIMELINE_PAGE_SIZE = 100;
 
@@ -62,8 +59,10 @@ export interface GithubPollResult {
 }
 
 export interface GithubPollerOptions {
+  /** The project's Cockpit login; undefined for the host login. */
+  login: ForgeProjectLogin | undefined;
   run?: (executable: string, args: readonly string[]) => Promise<string>;
-  /** Every request goes through this gate; the default is the process-wide one the pollers share. */
+  /** Every request goes through this gate; the default is the one of the login. */
   gate?: GithubRequestGate;
 }
 
@@ -82,14 +81,14 @@ export class AutomationCandidateChangedError extends Error {
 export class GithubPoller {
   private readonly run: NonNullable<GithubPollerOptions['run']>;
 
-  constructor(options: GithubPollerOptions = {}) {
-    const run = options.run ?? (async (executable, args) => (await execFileAsync(executable, [...args], {
-      maxBuffer: 4 * 1024 * 1024,
-      timeout: GITHUB_COMMAND_TIMEOUT_MS,
-    })).stdout);
-    const gate = options.gate ?? githubRequestGate;
+  constructor({ login = HOST_LOGIN, run, gate }: GithubPollerOptions) {
     // During a rate-limit pause a check refuses at once; the scheduler moves it to the pause's end.
-    this.run = (executable, args) => gate.run(() => run(executable, args), { whenPaused: 'throw' });
+    this.run = (executable, args) => {
+      const own = githubCallLogin(login);
+      return runGithubRequest(gate ? { ...own, gate } : own, (checked) => (run
+        ? run(executable, args)
+        : runGh(checked, args, { cwd: process.cwd(), maxBuffer: 4 * 1024 * 1024, timeout: GITHUB_COMMAND_TIMEOUT_MS })), { whenPaused: 'throw' });
+    };
   }
 
   /** Opt-in launch eligibility: require an open item and fresh labels, preserving historical events. */

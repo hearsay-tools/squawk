@@ -6,12 +6,12 @@ const observation = { number: 42, url: 'https://github.com/org/repo/pull/42', st
 
 it('retains repo-qualified immutable facts across repeated observations', () => {
   const cache = new MergedPullRequestObservations();
-  const fact = cache.observe(identity, observation);
+  const fact = cache.observe(undefined, identity, observation);
   expect(fact).toEqual({ ...identity, mergedAt: observation.mergedAt });
   expect(Object.isFrozen(fact)).toBe(true);
-  expect(cache.observe({ ...identity, owner: 'ORG' }, { ...observation, mergedAt: '2026-01-03T00:00:00Z' })).toBe(fact);
-  expect(cache.get(identity)).toBe(fact);
-  expect(cache.get({ ...identity, repo: 'other' })).toBeUndefined();
+  expect(cache.observe(undefined, { ...identity, owner: 'ORG' }, { ...observation, mergedAt: '2026-01-03T00:00:00Z' })).toBe(fact);
+  expect(cache.get(undefined, identity)).toBe(fact);
+  expect(cache.get(undefined, { ...identity, repo: 'other' })).toBeUndefined();
 });
 
 it.each([
@@ -25,16 +25,16 @@ it.each([
   { mergedAt: '2999-01-01T00:00:00Z' }, { state: 'CLOSED' }, { state: 'OPEN' },
 ])('rejects unproven merge evidence %j', patch => {
   const cache = new MergedPullRequestObservations();
-  expect(cache.observe(identity, { ...observation, ...patch })).toBeUndefined();
-  expect(cache.get(identity)).toBeUndefined();
+  expect(cache.observe(undefined, identity, { ...observation, ...patch })).toBeUndefined();
+  expect(cache.get(undefined, identity)).toBeUndefined();
 });
 
 it('bounds retention and evicts the least recently used fact', () => {
   const cache = new MergedPullRequestObservations(2);
-  for (const number of [1, 2]) cache.observe({ ...identity, number }, { ...observation, number, url: `https://github.com/org/repo/pull/${number}` });
-  cache.get({ ...identity, number: 1 });
-  cache.observe(identity, observation);
-  expect(cache.get({ ...identity, number: 1 })).toBeDefined();
-  expect(cache.get({ ...identity, number: 2 })).toBeUndefined();
-  expect(cache.get(identity)).toBeDefined();
+  for (const number of [1, 2]) cache.observe(undefined, { ...identity, number }, { ...observation, number, url: `https://github.com/org/repo/pull/${number}` });
+  cache.get(undefined, { ...identity, number: 1 });
+  cache.observe(undefined, identity, observation);
+  expect(cache.get(undefined, { ...identity, number: 1 })).toBeDefined();
+  expect(cache.get(undefined, { ...identity, number: 2 })).toBeUndefined();
+  expect(cache.get(undefined, identity)).toBeDefined();
 });

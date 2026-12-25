@@ -18,7 +18,7 @@ import {
   type ForgePrFeedbackFingerprint,
   type ForgePrLifecycle,
 } from '../../core/forge-pr-wait.ts';
-import { githubRequestGate } from '../../core/github-request-gate.ts';
+import { githubCallLogin, HOST_LOGIN } from '../../core/github-request-gate.ts';
 import { canAdoptRemoteHead } from './head-adoption.ts';
 import type { PrWaitPort } from './pr-wait-port.ts';
 import type { CiProgressRegistry } from '../../ci-wait/progress.ts';
@@ -743,7 +743,7 @@ function initContext(options: StandingWatchOptions, expirySignal: AbortSignal): 
     options,
     signal: AbortSignal.any([callerSignal, lifetimeSignal, expirySignal]),
     now,
-    pausedUntil: options.pausedUntil ?? (() => githubRequestGate.pausedUntil()),
+    pausedUntil: options.pausedUntil ?? (() => githubCallLogin(options.port.login ?? HOST_LOGIN).gate.pausedUntil()),
     watchId: wait.watchId!,
     wakeOn,
     checksMode: wait.checks ?? 'required',

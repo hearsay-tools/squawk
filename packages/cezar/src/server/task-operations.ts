@@ -21,6 +21,8 @@ import type { RunRecord, RunStore } from '../runs/store.ts';
 import { historyDeletionPending } from '../runs/task-rights.ts';
 import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision } from '../runs/task-result-builder.ts';
 import { summaryPage } from '../runs/task-summary.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
+import type { Home } from '../home/home.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { renderTaskBrief } from '../workflows/run/task-brief-text.ts';
 import { readTaskBrief, type TaskBrief } from '../workflows/run/task-brief.ts';
@@ -30,6 +32,7 @@ import type { ProviderStatusBundle } from './server-types.ts';
 import { UNREADABLE_RUN_ERROR } from './task-projections.ts';
 
 export interface CardExecutionDeps {
+  home: Home;
   providerActionError?: ProviderStatusBundle['providerActionError'] | undefined;
   projectForge?: ProjectForgeResolver | undefined;
 }
@@ -127,7 +130,7 @@ export function executeCardSubmit(
     ? (required: readonly string[]) => providerActionError(required, { repoRoot: project.root })
     : undefined;
   const forge = deps?.projectForge
-    ? createCoreCardForgeServices(project.root, deps.projectForge)
+    ? createCoreCardForgeServices(project.root, projectLogins(project.root, deps.home), deps.projectForge)
     : undefined;
   const opts = checkProviders || forge
     ? { ...(checkProviders ? { checkProviders } : {}), ...(forge ? { forge } : {}) }

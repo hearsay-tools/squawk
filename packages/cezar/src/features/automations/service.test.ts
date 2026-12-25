@@ -48,7 +48,7 @@ describe('one-time writes after a crash-left reservation', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cez-once-service-')); dirs.push(dir);
     const automationStore = AutomationStore.open(join(dir, 'automations'), { now: () => new Date(NOW) });
     const runs = RunStore.open(join(dir, 'runs'));
-    const project: AutomationServiceProject = { id: 'p', root: dir, automationStore, store: runs, manager: {} as RunManager };
+    const project: AutomationServiceProject = { logins: () => undefined, id: 'p', root: dir, automationStore, store: runs, manager: {} as RunManager };
     const launch = vi.fn(async () => ({ runId: 'second-task' }));
     const service = createAutomationService({ home: testHome(),
       timeZone: () => 'UTC',
@@ -116,7 +116,7 @@ describe('one-time writes that race or keep the due time (#1465 review)', () => 
     const dir = mkdtempSync(join(tmpdir(), 'cez-once-service-')); dirs.push(dir);
     const automationStore = AutomationStore.open(join(dir, 'automations'), { now: () => new Date(NOW) });
     const runs = RunStore.open(join(dir, 'runs'));
-    const project: AutomationServiceProject = { id: 'p', root: dir, automationStore, store: runs, manager: {} as RunManager };
+    const project: AutomationServiceProject = { logins: () => undefined, id: 'p', root: dir, automationStore, store: runs, manager: {} as RunManager };
     const service = createAutomationService({ home: testHome(),
       timeZone: () => 'UTC',
       scheduleHandle: () => ({ projectId: 'p', store: automationStore, timeZone: 'UTC', now: () => NOW, launch: async () => ({ runId: 'task' }) }),

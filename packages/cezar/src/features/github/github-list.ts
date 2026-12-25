@@ -2,8 +2,8 @@ import { ForgeRateLimitedError, z, type ForgeListOptions } from '@hearsay-tools/
 import { GITHUB_SEARCH_MAX, type GithubSearchData } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { ghRepository, githubContext, projectRepository, type GithubContext } from './github-cli.ts';
-import { forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
+import { ghRepository, githubContext, projectRepository, type GithubContext, type GithubProject } from './github-cli.ts';
+import { forgettingNameOnMiss, resolveContextRepoHandle } from './github-repo-handle.ts';
 import { fetchViewerLogin } from './github-filters.ts';
 import {
   assertInteractiveGithubGateReady,
@@ -209,11 +209,11 @@ async function loadGithubPage(
   page: GithubPageRequest,
 ): Promise<GithubData> {
   const timeout = capped > 100 ? 30_000 : 15_000;
-  assertInteractiveGithubGateReady();
+  assertInteractiveGithubGateReady(context);
   const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'list');
   if (!ownerName) return { available: false, reason: 'Could not resolve this repository on GitHub.', issues: [], prs: [] };
   const runGraphql: GraphqlRunner = (query, variables) =>
-    forgettingNameOnMiss(repoRoot, () => runInteractiveGh('list', repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));
+    forgettingNameOnMiss(context, () => runInteractiveGh('list', repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));
   const firstPage = isFirstGithubPage(page);
   const [issuesPage, prsPage, viewerLogin] = await Promise.all([
     fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'issues', capped, page.issuesCursor, page.issuesDone),
@@ -239,9 +239,10 @@ async function loadGithubPage(
   });
 }
 
-export async function fetchGithub(repoRoot: string, refresh = false, limit = 30, page: GithubPageRequest = {}): Promise<GithubData> {
+export async function fetchGithub(project: GithubProject, refresh = false, limit = 30, page: GithubPageRequest = {}): Promise<GithubData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubPage(limit, page);
-  const context = githubContext(repoRoot);
+  const { repoRoot } = project;
+  const context = githubContext(project);
   const capped = Math.min(Math.max(limit, 1), GH_MAX_LIMIT);
   const flightKey = `${listPageKey(context.key, page)}\0${capped}`;
   return listFlights.run(flightKey, refresh, async () => {
@@ -321,7 +322,7 @@ async function viewGithubHit(
   surface: GithubTelemetrySurface,
 ): Promise<z.infer<typeof ghViewHitSchema> | null> {
   try {
-    assertInteractiveGithubGateReady();
+    assertInteractiveGithubGateReady(context);
     const ref = projectRepository(context);
     const out = await runInteractiveGh(surface, repoRoot, [
       kind === 'pr' ? 'pr' : 'issue',
@@ -334,8 +335,8 @@ async function viewGithubHit(
     ], 15_000, undefined, context);
     const hit = ghViewHitSchema.parse(JSON.parse(out));
     if (kind === 'pr' && hit.state === 'MERGED') {
-      const handle = await resolveRepoHandle(repoRoot);
-      if (handle) mergedPullRequestObservations.observe({ owner: handle.owner, repo: handle.name, number }, hit);
+      const handle = await resolveContextRepoHandle(repoRoot, context);
+      if (handle) mergedPullRequestObservations.observe(context.login.key, { owner: handle.owner, repo: handle.name, number }, hit);
     }
     return hit;
   } catch (err) {
@@ -371,13 +372,14 @@ async function finishViewHit(
  * throws on every other failure. `labelColors` is an optional out-param.
  */
 export async function viewGithubItem(
-  repoRoot: string,
+  project: GithubProject,
   kind: 'issue' | 'pr',
   number: number,
   labelColors: Record<string, string> = {},
-  context = githubContext(repoRoot),
+  context = githubContext(project),
   surface: GithubTelemetrySurface = 'viewItem',
 ): Promise<GithubItem | null> {
+  const { repoRoot } = project;
   const hit = await viewGithubHit(repoRoot, kind, number, context, surface);
   return hit ? finishViewHit(repoRoot, kind, number, hit, labelColors, context, surface) : null;
 }
@@ -387,7 +389,7 @@ export async function viewGithubItem(
  * state restriction. Return availability and a reason on failure instead of throwing.
  */
 export async function searchGithubItems(
-  repoRoot: string,
+  project: GithubProject,
   kind: 'issue' | 'pr',
   query: string,
   limit = GH_SEARCH_MAX,
@@ -409,11 +411,12 @@ export async function searchGithubItems(
       .map(item => item.kind === 'pr' ? { ...item, checks: null } : item);
     return { available: true, items, truncated: items.length >= capped };
   }
-  const context = githubContext(repoRoot);
+  const { repoRoot } = project;
+  const context = githubContext(project);
   const labelColors: Record<string, string> = {};
   const numeric = trimmed.replace(/^#/, '');
   try {
-    assertInteractiveGithubGateReady();
+    assertInteractiveGithubGateReady(context);
     if (/^\d+$/.test(numeric)) {
       const number = Number(numeric);
       let hit: z.infer<typeof ghViewHitSchema> | null = null;
@@ -432,7 +435,7 @@ export async function searchGithubItems(
     if (!handle) {
       return { available: false, reason: 'no GitHub remote to search', items: [] };
     }
-    const out = await forgettingNameOnMiss(repoRoot, () => runInteractiveGh('searchItems', repoRoot, [
+    const out = await forgettingNameOnMiss(context, () => runInteractiveGh('searchItems', repoRoot, [
       'search',
       kind === 'pr' ? 'prs' : 'issues',
       '--repo',

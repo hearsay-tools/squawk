@@ -1,6 +1,6 @@
 import { ForgeRateLimitedError, z, type ForgePrOverview } from '@hearsay-tools/squawk/plugin';
 import type { GithubPrReviews, GithubPrSize, GithubPrThreads } from '@hearsay-tools/squawk/plugin/contract/github';
-import { ghRepository, githubContext } from './github-cli.ts';
+import { ghRepository, githubContext, type GithubProject } from './github-cli.ts';
 import { fetchPrFilePages, GH_PR_DIFF_FILE_CAP } from './github-pr-diff.ts';
 import { ghGraphqlArgs, ghUnavailableReason, isGithubDryRun, runInteractiveGh } from './github-shared.ts';
 
@@ -113,11 +113,11 @@ export function readGithubPrOverview(run: PrOverviewRunner, repository: Reposito
   };
 }
 
-export function fetchGithubPrOverview(repoRoot: string, repository: Repository | null, number: number): ForgePrOverview {
+export function fetchGithubPrOverview(project: GithubProject, repository: Repository | null, number: number): ForgePrOverview {
   if (isGithubDryRun()) return mockGithubPrOverview();
   if (!repository) throw new Error('This project has no GitHub remote.');
-  const context = githubContext(repoRoot);
-  return readGithubPrOverview((args) => runInteractiveGh('prOverview', repoRoot, args, 15_000, undefined, context), repository, number);
+  const context = githubContext(project);
+  return readGithubPrOverview((args) => runInteractiveGh('prOverview', project.repoRoot, args, 15_000, undefined, context), repository, number);
 }
 
 function mockGithubPrOverview(): ForgePrOverview {

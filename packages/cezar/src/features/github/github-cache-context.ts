@@ -5,6 +5,7 @@ import {
   resolveGithubAuthFingerprint,
   type GithubAuthFingerprint,
   type GithubContext,
+  type GithubProject,
 } from './github-shared.ts';
 
 export type { GithubAuthFingerprint, GithubContext };
@@ -17,13 +18,13 @@ export interface GithubCacheContextKey {
 
 /**
  * Full GitHub cache context (`[repoRoot, remote.host, remote.owner, remote.repo, GH_HOST,
- * GH_CONFIG_DIR, authFingerprint]`) derived locally without spawning `gh` or `git`.
+ * GH_CONFIG_DIR, authFingerprint]`, with the key of the project's login in place of the last two) derived locally without spawning `gh` or `git`.
  */
 export function githubCacheContext(
-  repoRoot: string,
+  project: GithubProject,
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
-  return githubContext(repoRoot, options);
+  return githubContext(project, options);
 }
 
 /** Marks entries read from the project's own remote. An entry saved without it can hold the upstream of
@@ -34,10 +35,10 @@ const OWN_REMOTE = 'own-remote';
  * Persistent-store context key and fail-closed disk eligibility for `ForgeProjectClient.cacheContextKey()`.
  */
 export function githubCacheContextKey(
-  repoRoot: string,
+  project: GithubProject,
   remote?: ForgeRemote | null,
   env?: NodeJS.ProcessEnv,
 ): GithubCacheContextKey {
-  const { key, persistOnDisk } = githubContext(repoRoot, { remote, env });
+  const { key, persistOnDisk } = githubContext(project, { remote, env });
   return { key: JSON.stringify([OWN_REMOTE, key]), persistOnDisk };
 }

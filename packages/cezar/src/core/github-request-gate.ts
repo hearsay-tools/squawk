@@ -1,10 +1,18 @@
 /**
- * One gate for GitHub requests (hearsay-tools/squawk#3127, hearsay-tools/squawk#5554). It holds
- * one concurrency limit with interactive and background priority lanes, and a rate-limit reply on
- * any lane pauses all callers. Each caller keeps its own interval, owner and storage. The gate
- * needs no setting.
+ * The gates for GitHub requests (hearsay-tools/squawk#3127, hearsay-tools/squawk#5554). They share
+ * one concurrency limit with interactive and background priority lanes. Each GitHub login has its own
+ * gate, and a rate-limit reply on any lane pauses all callers of that login. Each caller keeps its
+ * own interval, owner and storage. The gates need no setting.
+ *
+ * `ghCommand` is also here: every `gh` call for a project starts through it, with a login value
+ * (hearsay-tools/squawk#5887).
  */
-import { ForgeRateLimitedError } from './forge-registry.ts';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { ForgeRateLimitedError, type ForgeLoginEnvironment, type ForgeProjectLogin } from './forge-registry.ts';
+
+const exec = promisify(execFile);
 
 /** How many GitHub requests run at once, process-wide. */
 export const GITHUB_REQUEST_LIMIT = 4;
@@ -115,8 +123,8 @@ export class GithubRequestGate {
   private until = 0;
   private nextPause = GITHUB_PAUSE_MIN_MS;
 
-  constructor(options: { limit?: number; now?: () => number } = {}) {
-    this.permits = new RequestPermits(options.limit ?? GITHUB_REQUEST_LIMIT);
+  constructor(options: { limit?: number; permits?: RequestPermits; now?: () => number } = {}) {
+    this.permits = options.permits ?? new RequestPermits(options.limit ?? GITHUB_REQUEST_LIMIT);
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -173,5 +181,104 @@ export class GithubRequestGate {
   }
 }
 
-/** The process-wide gate shared by GitHub requests. */
-export const githubRequestGate = new GithubRequestGate();
+const sharedPermits = new RequestPermits(GITHUB_REQUEST_LIMIT);
+
+/** The gate of the host login. */
+export const githubRequestGate = new GithubRequestGate({ permits: sharedPermits });
+
+const loginGates = new Map<string, GithubRequestGate>();
+
+/** The gate of one login. `loginKey` is the `key()` of a project's login: the login id, then `:` and
+ *  the token. GitHub counts requests per account, so a new token keeps the pause. */
+export function githubRequestGateFor(loginKey: string | undefined): GithubRequestGate {
+  if (loginKey === undefined) return githubRequestGate;
+  const login = loginKey.split(':', 1)[0]!;
+  let gate = loginGates.get(login);
+  if (!gate) loginGates.set(login, gate = new GithubRequestGate({ permits: sharedPermits }));
+  return gate;
+}
+
+/** The login of the project cannot be used. The message is the reason to show. */
+export class GithubLoginUnusableError extends Error {}
+
+function unusable(error: unknown): Error {
+  // A caller reads the end of the pause from this error.
+  if (error instanceof ForgeRateLimitedError) return error;
+  return new GithubLoginUnusableError(error instanceof Error ? error.message : String(error), { cause: error });
+}
+
+/** The login of the host, for a call that no project makes and for a project without a setting. */
+export const HOST_LOGIN: ForgeProjectLogin = { key: () => undefined, environment: async () => undefined };
+
+/** The login of one operation. It is read once, so the data of the operation and its requests have one login. */
+export interface GithubCallLogin {
+  /** Tells the data of the login apart; undefined for the host login. */
+  readonly key: string | undefined;
+  /** False when the login cannot be read. Its `environment` rejects with the reason. */
+  readonly usable: boolean;
+  readonly gate: GithubRequestGate;
+  /** The checked environment; undefined for the host login. Rejects when the login cannot be used. */
+  environment(): Promise<ForgeLoginEnvironment | undefined>;
+}
+
+/** Runs nothing: the login that has it rejects before a request. */
+const unusableGate = new GithubRequestGate({ permits: sharedPermits });
+
+/** Never throws. A login that cannot be read gets a key of its own, so it never reads the data of another login. */
+export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
+  let key: string | undefined;
+  try { key = login.key(); } catch (error) {
+    const reason = createHash('sha256').update(String(error)).digest('hex').slice(0, 16);
+    return { key: `unusable:${reason}`, usable: false, gate: unusableGate, environment: () => Promise.reject(unusable(error)) };
+  }
+  if (key === undefined) return { key, usable: true, gate: githubRequestGate, environment: async () => undefined };
+  return {
+    key,
+    usable: true,
+    gate: githubRequestGateFor(key),
+    async environment() {
+      try {
+        const environment = await login.environment();
+        if (environment !== undefined && login.key() === key) return environment;
+      } catch (error) { throw unusable(error); }
+      throw new GithubLoginUnusableError('The Cockpit login of this project changed during the request. Try again.');
+    },
+  };
+}
+
+/** Run `request` under the gate of the login. The check of the login takes a permit of its own, so it comes before the permit of the request. */
+export async function runGithubRequest<T>(
+  login: GithubCallLogin,
+  request: (checked: GithubCallLogin) => Promise<T>,
+  options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {},
+): Promise<T> {
+  if (login.key === undefined) return login.gate.run(() => request(login), options);
+  const environment = await login.environment();
+  return login.gate.run(() => request({ ...login, environment: async () => environment }), options);
+}
+
+/** `overrides` over `base`; an undefined value removes the variable. */
+export function overlaidEnv(base: NodeJS.ProcessEnv, overrides: Readonly<Record<string, string | undefined>>): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries({ ...base, ...overrides }).filter(([, value]) => value !== undefined));
+}
+
+/** The program and the environment of one `gh` call. */
+export async function ghCommand(login: GithubCallLogin, base: NodeJS.ProcessEnv = process.env): Promise<{ file: string; env: NodeJS.ProcessEnv }> {
+  const environment = login.key === undefined ? undefined : await login.environment();
+  return { file: 'gh', env: overlaidEnv(base, environment?.env ?? {}) };
+}
+
+export interface GhOptions { cwd: string; timeout: number; maxBuffer?: number | undefined; signal?: AbortSignal | undefined; env?: NodeJS.ProcessEnv | undefined }
+
+/** Run `gh` and answer its stdout. A failure is the error of `execFile`, with `stdout` and `stderr`. */
+export async function runGh(login: GithubCallLogin, args: readonly string[], options: GhOptions): Promise<string> {
+  const { file, env } = await ghCommand(login, options.env);
+  const { stdout } = await exec(file, [...args], {
+    cwd: options.cwd,
+    env,
+    timeout: options.timeout,
+    maxBuffer: options.maxBuffer ?? 50 * 1024 * 1024,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  return stdout;
+}

@@ -30,7 +30,7 @@ import { mergeWriteWorkspaceUiState, readWorkspaceUiState } from '../workspace/u
 import { projectAdmissionRefusal } from './cockpit-ownership.ts';
 import { ColdRepoHandles } from './cold-repo-handles.ts';
 import { cachedPullRequestStatuses } from './forge-pr-states.ts';
-import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 import { browseDirectory, resolveBrowseRoot } from './fs-browse.ts';
 import { probeWritableDir } from './probe-writable-dir.ts';
 import type { ProjectContext, ProjectContexts } from './project-context.ts';
@@ -208,8 +208,7 @@ export function createWorkspaceEventsRoutes(deps: WorkspaceEventsRouteDeps) {
 
 export interface RunsIndexRouteDeps {
   loadPreparedProjects: (projects: ProjectListEntry[]) => Promise<ProjectListEntry[]>;
-  /** A project's forge; defaults to the forge registry. */
-  projectForge?: ProjectForgeResolver | undefined;
+  projectForge: ProjectForgeResolver;
   bootContext: ProjectContext | undefined;
   contexts: ProjectContexts;
   workspaceProjects: WorkspaceProjects;
@@ -235,7 +234,7 @@ function mentionedReferenceNumbers(run: RunSummary): number[] {
 export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
   const {
     loadPreparedProjects,
-    projectForge = resolveProjectForge,
+    projectForge,
     bootContext,
     contexts,
     workspaceProjects,

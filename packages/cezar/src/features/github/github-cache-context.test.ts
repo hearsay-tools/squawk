@@ -43,6 +43,7 @@ import {
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
 } from './github.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
@@ -178,14 +179,14 @@ function installVariantResponder(getVariant: () => Variant): void {
 }
 
 async function readAllSurfaces(repoRoot: string, ownerRepo: { owner: string; repo: string }) {
-  const list = await fetchGithub(repoRoot);
-  const item = await fetchGithubItem(repoRoot, 'pr', 42);
-  const comments = await fetchGithubComments(repoRoot, 'pr', 42);
-  const commentCounts = await fetchGithubCommentCounts(repoRoot, 'pr', [42]);
-  const checks = await fetchGithubChecks(repoRoot, [42]);
-  const refStatus = await fetchGithubRefStatus(repoRoot, { issues: [42] });
-  const prDiff = await fetchGithubPrDiff(repoRoot, 42);
-  const mergeState = await fetchPrMergeState(repoRoot, ownerRepo, 42);
+  const list = await fetchGithub(hostProject(repoRoot));
+  const item = await fetchGithubItem(hostProject(repoRoot), 'pr', 42);
+  const comments = await fetchGithubComments(hostProject(repoRoot), 'pr', 42);
+  const commentCounts = await fetchGithubCommentCounts(hostProject(repoRoot), 'pr', [42]);
+  const checks = await fetchGithubChecks(hostProject(repoRoot), [42]);
+  const refStatus = await fetchGithubRefStatus(hostProject(repoRoot), { issues: [42] });
+  const prDiff = await fetchGithubPrDiff(hostProject(repoRoot), 42);
+  const mergeState = await fetchPrMergeState(hostProject(repoRoot), ownerRepo, 42);
   return { list, item, comments, commentCounts, checks, refStatus, prDiff, mergeState };
 }
 
@@ -279,17 +280,17 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expect(readLocalGitRemote(repoDir)).toEqual({ host: 'github.com', owner: 'acme', repo: 'alpha' });
     expect(readLocalGitRemote(wtDir)).toEqual({ host: 'github.com', owner: 'acme', repo: 'alpha' });
 
-    const before = githubCacheContextKey(repoDir, undefined, { GH_TOKEN: 'tok-1' });
+    const before = githubCacheContextKey(hostProject(repoDir), undefined, { GH_TOKEN: 'tok-1' });
     expect(before.persistOnDisk).toBe(true);
 
     execFileSync('git', ['remote', 'set-url', 'origin', 'git@github.com:acme/beta.git'], { cwd: repoDir });
     expect(readLocalGitRemote(repoDir)).toEqual({ host: 'github.com', owner: 'acme', repo: 'beta' });
     expect(readLocalGitRemote(wtDir)).toEqual({ host: 'github.com', owner: 'acme', repo: 'beta' });
 
-    const after = githubCacheContextKey(repoDir, undefined, { GH_TOKEN: 'tok-1' });
+    const after = githubCacheContextKey(hostProject(repoDir), undefined, { GH_TOKEN: 'tok-1' });
     expect(after.key).not.toBe(before.key);
 
-    const synthetic = githubCacheContext('/nonexistent/repo', { remote: { host: 'github.com', owner: 'fallback', repo: 'demo' }, env: { GH_TOKEN: 'tok-1' } });
+    const synthetic = githubCacheContext(hostProject('/nonexistent/repo'), { remote: { host: 'github.com', owner: 'fallback', repo: 'demo' }, env: { GH_TOKEN: 'tok-1' } });
     expect(synthetic.remote).toEqual({ host: 'github.com', owner: 'fallback', repo: 'demo' });
     expect(synthetic.persistOnDisk).toBe(true);
   });
@@ -353,23 +354,23 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     initRepo(repoDir, 'https://github.com/acme/alpha.git');
     const baseEnv = { GH_HOST: 'ghe.corp.test', GH_ENTERPRISE_TOKEN: 'ghe_ent_a', GH_CONFIG_DIR: configDir };
 
-    const tokA = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_one' } });
-    const tokB = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_two' } });
-    const unsetHost = githubCacheContext(repoDir, { env: { GH_TOKEN: 'ghp_one', GH_CONFIG_DIR: configDir } });
-    const entRotated = githubCacheContext(repoDir, { env: { ...baseEnv, GH_ENTERPRISE_TOKEN: 'ghe_ent_b', GH_TOKEN: 'ghp_one' } });
+    const tokA = githubCacheContext(hostProject(repoDir), { env: { ...baseEnv, GH_TOKEN: 'ghp_one' } });
+    const tokB = githubCacheContext(hostProject(repoDir), { env: { ...baseEnv, GH_TOKEN: 'ghp_two' } });
+    const unsetHost = githubCacheContext(hostProject(repoDir), { env: { GH_TOKEN: 'ghp_one', GH_CONFIG_DIR: configDir } });
+    const entRotated = githubCacheContext(hostProject(repoDir), { env: { ...baseEnv, GH_ENTERPRISE_TOKEN: 'ghe_ent_b', GH_TOKEN: 'ghp_one' } });
     expect(tokA.env.GH_HOST).toBe('github.com'); expect(unsetHost.env.GH_HOST).toBe('github.com');
     expect(unsetHost.key).toBe(tokA.key); expect(tokA.key).toBe(entRotated.key);
     expect(tokA.key).not.toBe(tokB.key);
 
     writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
-    const userA = githubCacheContextKey(repoDir, undefined, baseEnv);
+    const userA = githubCacheContextKey(hostProject(repoDir), undefined, baseEnv);
     writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: bob\n    oauth_token: gho_b\n');
-    expect(githubCacheContextKey(repoDir, undefined, baseEnv).key).not.toBe(userA.key);
+    expect(githubCacheContextKey(hostProject(repoDir), undefined, baseEnv).key).not.toBe(userA.key);
     expect(resolveGithubAuthFingerprint(baseEnv, 'ghe.corp.test').fingerprint).toMatch(/^env:[0-9a-f]{16}$/);
 
     vi.stubEnv('GH_HOST', 'ghe.corp.test'); vi.stubEnv('GH_ENTERPRISE_TOKEN', 'ghe_ent_a'); vi.stubEnv('GH_TOKEN', 'ghp_one');
     installVariantResponder(() => VARIANT_A);
-    await fetchGithub(repoDir);
+    await fetchGithub(hostProject(repoDir));
     const apiOpts = execFileMock.mock.calls.filter((c) => c[1][0] === 'api').map((c) => (c[2] as { env?: NodeJS.ProcessEnv }).env?.GH_HOST);
     expect(apiOpts.length).toBeGreaterThan(0); expect(apiOpts.every((h) => h === 'github.com')).toBe(true);
   });

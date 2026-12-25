@@ -23,7 +23,7 @@ describe('automation task templates', () => {
         const receiptId = `completion-${index}`;
         const task = { variants: 2 as const, ...completion };
         const launch = () => kind === 'github'
-          ? launchAutomationRun({ root, manager, store, definition: { ...definition, task: { ...definition.task, ...task } },
+          ? launchAutomationRun({ logins: () => undefined, root, manager, store, definition: { ...definition, task: { ...definition.task, ...task } },
             candidate: { ...candidate, number: candidate.number + index, url: `https://github.com/acme/demo/issues/${candidate.number + index}` }, receiptId,
           })
           : launchScheduledRun({ root, manager, store,
@@ -67,7 +67,7 @@ describe('automation task templates', () => {
       expect(scheduledLaunch).toEqual({ runId });
       expect(store.getRun(runId)?.automationTrigger).toMatchObject({ automationId: 'nightly', receiptId: 'receipt' });
       created.mockClear();
-      const githubLaunch = await launchAutomationRun({ root, manager, store, definition: { ...definition, task: { ...definition.task, workflow: 'quick-task' } }, candidate, receiptId: 'gh-receipt' });
+      const githubLaunch = await launchAutomationRun({ logins: () => undefined, root, manager, store, definition: { ...definition, task: { ...definition.task, workflow: 'quick-task' } }, candidate, receiptId: 'gh-receipt' });
       const githubRunId = created.mock.results[0]?.value.id as string;
       expect(githubLaunch).toMatchObject({ runId: githubRunId });
       expect(store.getRun(githubRunId)?.automation).toMatchObject({ automationId: 'one', receiptId: 'gh-receipt' });
