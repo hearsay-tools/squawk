@@ -18,6 +18,8 @@ export const PLUGIN_ERROR_CODES = [
   'package-refused',
   /** `engines.squawk` does not accept this Squawk. */
   'engine-mismatch',
+  /** The package name gives no valid id, and `--name` is absent. */
+  'id-required',
   /** A bundled, installed or manual plugin has the id. */
   'id-taken',
   'not-installed',

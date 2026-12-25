@@ -154,8 +154,9 @@ code is 2 for `trust-required` and 1 for every other failure.
 | `legacy-home` | The Squawk home has the old layout, which holds no installed plugins |
 | `source-invalid` | The source has no supported form |
 | `fetch-failed` | git, npm or the file system did not give the package |
-| `package-refused` | The package breaks a rule, gives no valid ID, or is not the installed package |
+| `package-refused` | The package breaks a rule, or is not the installed package |
 | `engine-mismatch` | `engines.squawk` does not accept this Squawk |
+| `id-required` | The package name gives no valid ID. Choose one with `--name <id>` |
 | `id-taken` | A bundled, installed or host-folder plugin has the ID |
 | `not-installed` | No installed plugin has the ID |
 | `digest-mismatch` | The files are not the ones that `--expect-digest` names |

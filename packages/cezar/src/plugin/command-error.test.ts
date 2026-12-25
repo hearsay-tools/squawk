@@ -35,6 +35,7 @@ const failures: Readonly<Record<PluginErrorCode, (home: Home) => Failure>> = {
   'fetch-failed': () => ({ argv: ['install', './missing', '--yes'] }),
   'package-refused': () => { writeFileSync(join(work, 'new', 'package.json'), '{}'); return { argv: ['install', './new', '--yes'] }; },
   'engine-mismatch': () => ({ argv: ['inspect', './new'], context: { squawkVersion: '0.18.0' } }),
+  'id-required': () => { writePlugin(join(work, 'new'), { name: '@fixture/9new' }); return { argv: ['install', './new', '--yes'] }; },
   'id-taken': () => ({ argv: ['install', './new', '--yes', '--name', 'greeter'] }),
   'not-installed': () => ({ argv: ['update', 'nothing', '--yes'] }),
   'digest-mismatch': () => ({ argv: ['install', './new', '--yes', '--expect-digest', OTHER_DIGEST] }),

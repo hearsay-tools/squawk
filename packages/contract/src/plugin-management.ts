@@ -96,7 +96,7 @@ export const pluginOperationResultSchema = z.discriminatedUnion('kind', [
 
 /** The codes of `hsq plugins … --json`, and `timeout` for a command that the server stopped. */
 export const pluginOperationErrorCodeSchema = z.enum([
-  'usage', 'task-context', 'legacy-home', 'source-invalid', 'fetch-failed', 'package-refused', 'engine-mismatch', 'id-taken',
+  'usage', 'task-context', 'legacy-home', 'source-invalid', 'fetch-failed', 'package-refused', 'engine-mismatch', 'id-required', 'id-taken',
   'not-installed', 'digest-mismatch', 'trust-required', 'declined', 'locked', 'manifest-invalid', 'release-in-use', 'failed', 'timeout',
 ]);
 

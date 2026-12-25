@@ -38,6 +38,7 @@ const FAILURE_TEXT: Readonly<Record<PluginOperationErrorCode, string>> = {
   'fetch-failed': 'The host could not get the package. Check the source and the network of the host.',
   'package-refused': 'The package breaks a rule for plugins, or it is another package than the installed one.',
   'engine-mismatch': 'The plugin does not support the Squawk version on the host.',
+  'id-required': 'The package name gives no valid plugin ID. Choose an ID.',
   'id-taken': 'Another plugin has this ID. Choose another ID.',
   'not-installed': 'The plugin is not installed.',
   'digest-mismatch': 'The package changed after your review. Review it again.',

@@ -680,7 +680,7 @@ function resultFor(entry: InstalledPluginEntry): InstalledResult {
 export function pluginIdFor(candidate: Candidate, name: string | undefined): string {
   if (name !== undefined) return name;
   const id = defaultPluginId(candidate.manifest.name);
-  if (id === undefined) throw new PluginCommandError(`The package name ${candidate.manifest.name} gives no valid plugin id. Choose one with --name <id>.`, 'package-refused');
+  if (id === undefined) throw new PluginCommandError(`The package name ${candidate.manifest.name} gives no valid plugin id. Choose one with --name <id>.`, 'id-required');
   return id;
 }
 
