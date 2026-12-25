@@ -59,7 +59,7 @@ export function OptionSelect({
             data-value={option.value}
             {...(option.disabled ? { disabled: true } : {})}
           >
-            {option.label}
+            {typeof option.label === 'string' ? <span data-slot="select-text">{option.label}</span> : option.label}
           </SelectItem>
         ))}
       </SelectContent>

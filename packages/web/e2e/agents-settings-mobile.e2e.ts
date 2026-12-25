@@ -155,9 +155,9 @@ describe('runner setup at 360 px', () => {
   }, 120_000)
 
   it('shows the level, the own list and the unfinished state of GitHub Apps at phone and desktop width', () => {
-    const app = { id: 'app-123456', account: { login: 'acme-automation[bot]', id: 987 }, appId: 123456 }
+    const app = { id: 'app-123456', account: { login: 'acme-automation-for-each-release-of-the-whole-platform-and-its-many-plugins[bot]', id: 987 }, appId: 123456 }
     const level = { ...app, level: 'contribute-workflows', permissions: { contents: 'write', workflows: 'write' } }
-    const answer = { cockpit: level, agents: null, logins: [app], unfinishedApps: [{ appId: 654321 }] }
+    const answer = { cockpit: level, agents: { ...app, level: 'read', permissions: { contents: 'read' } }, logins: [app], unfinishedApps: [{ appId: 654321 }] }
     try {
       browser.routeJson('*/github/login', answer)
       browser.routeJson('*/github/login/apps/123456/permissions', { permissions: { metadata: 'read', administration: 'read', contents: 'write', pull_requests: 'write', workflows: 'write' } })
@@ -171,6 +171,14 @@ describe('runner setup at 360 px', () => {
           expect(browser.evaluate(`document.querySelector('[data-slot="github-app-level-text"]').textContent`)).toContain('Add a branch rule on GitHub')
           expect(browser.evaluate(`document.querySelector('[data-slot="github-apps"]').textContent`)).toContain('Not finished')
           expect(browser.evaluate(`document.querySelector('[data-app="654321"] > span').offsetHeight`)).toBeLessThan(30)
+          // Each setting has a level of its own, and a long name ends with an ellipsis inside the field.
+          expect(browser.evaluate(`document.querySelectorAll('[data-slot="github-app-level"]').length`)).toBe(2)
+          for (const setting of ['cockpit', 'agents']) {
+            expect(browser.evaluate(`(() => {
+              const field = document.querySelector('[data-slot="github-login-${setting}"]'), text = field.querySelector('[data-slot="select-text"]')
+              return [text.scrollWidth > text.clientWidth, getComputedStyle(text).textOverflow, text.getBoundingClientRect().right < field.querySelector('svg').getBoundingClientRect().left]
+            })()`)).toEqual([true, 'ellipsis', true])
+          }
           fitsPhone(`github-app-level-${theme}-${name}`, '[data-slot="github-app-level"]')
           browser.click('[data-slot="github-app-level"] [role="combobox"]')
           browser.click('[role="option"][data-value="custom"]')

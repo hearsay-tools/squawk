@@ -60,11 +60,9 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
   )
 }
 
-/** A login in the list of one setting. Agents cannot use an App: a session does not get its new tokens. */
-function loginOption(login: GithubLoginEntry, setting: GithubLoginSetting) {
-  if (login.appId === undefined) return { value: login.id, label: `${login.account.login}${login.configDir ? ` · ${login.configDir}` : ''}` }
-  const app = `${login.account.login} · App ${login.appId}`
-  return setting === 'agents' ? { value: login.id, label: `${app} · Cockpit only`, disabled: true } : { value: login.id, label: app }
+function loginOption({ id, account, appId, configDir }: GithubLoginEntry) {
+  const detail = appId === undefined ? configDir : `App ${appId}`
+  return { value: id, label: `${account.login}${detail ? ` · ${detail}` : ''}` }
 }
 
 function LoginField({ setting, title, hint, more, data, admin }: {
@@ -104,14 +102,14 @@ function LoginField({ setting, title, hint, more, data, admin }: {
         className="w-full"
         value={shown?.id ?? HOST}
         disabled={!admin || saving}
-        options={[{ value: HOST, label: 'Host login' }, ...data.logins.map(login => loginOption(login, setting))]}
+        options={[{ value: HOST, label: 'Host login' }, ...data.logins.map(loginOption)]}
         onValueChange={choose}
       />
       {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
       {save.isError && !refused ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
       {refused ? <p data-slot="github-login-not-saved" className="text-xs break-words text-foreground">Not saved. Squawk still uses {chosen?.account.login ?? 'the host login'}. Choose another level or an own list for this App.</p> : null}
-      {setting === 'cockpit' && shown?.appId !== undefined
-        ? <GithubAppLevelField key={shown.id} choice={{ ...shown, appId: shown.appId }} refusal={refused && save.error?.message} admin={admin} onSaved={saved} />
+      {shown?.appId !== undefined
+        ? <GithubAppLevelField key={shown.id} setting={setting} title={title} choice={{ ...shown, appId: shown.appId }} refusal={refused && save.error?.message} admin={admin} onSaved={saved} />
         : null}
     </SettingsField>
   )
