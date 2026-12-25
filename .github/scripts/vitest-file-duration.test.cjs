@@ -25,9 +25,9 @@ function moduleResult(duration, state = 'passed', file = 'hooks.test.ts', tests 
   return { project: { name: 'server' }, moduleId: `/repo/${file}`, state: () => state, diagnostic: () => ({ duration }), children };
 }
 
-function testCase(duration, { name = 'suite > case', timeout = 30_000, state = 'passed', retryCount = 0, repeatCount = 0 } = {}) {
+function testCase(duration, { name = 'suite > case', options = { timeout: 30_000 }, state = 'passed', retryCount = 0, repeatCount = 0 } = {}) {
   return {
-    fullName: name, state, options: { timeout }, project: { config: { testTimeout: 30_000 } },
+    fullName: name, state, options, project: { config: { testTimeout: 25_000 } },
     diagnostic: () => ({ duration, retryCount, repeatCount }),
   };
 }
@@ -412,11 +412,11 @@ test('the per-test warning uses the shard-scaled duration', async () => {
 });
 
 test('a test is judged against its own timeout', async () => {
-  assert.equal((await testRun(testCase(27_000, { timeout: 45_000 }))).warnings, '');
-  assert.match((await testRun(testCase(27_001, { timeout: 45_000 }))).warnings, /27001 ms .*test timeout 45000 ms; warning threshold 27000 ms/);
-  assert.match((await testRun(testCase(601, { timeout: 1000 }))).warnings, /test timeout 1000 ms/);
-  assert.match((await testRun(testCase(18_001, { timeout: undefined }))).warnings, /test timeout 30000 ms/);
-  for (const timeout of [0, Infinity]) assert.equal((await testRun(testCase(90_000, { timeout }))).warnings, '');
+  assert.equal((await testRun(testCase(27_000, { options: { timeout: 45_000 } }))).warnings, '');
+  assert.match((await testRun(testCase(27_001, { options: { timeout: 45_000 } }))).warnings, /27001 ms .*test timeout 45000 ms; warning threshold 27000 ms/);
+  assert.match((await testRun(testCase(601, { options: { timeout: 1000 } }))).warnings, /test timeout 1000 ms/);
+  assert.match((await testRun(testCase(15_001, { options: {} }))).warnings, /test timeout 25000 ms; warning threshold 15000 ms/);
+  for (const timeout of [0, Infinity]) assert.equal((await testRun(testCase(90_000, { options: { timeout } }))).warnings, '');
 });
 
 test('retries and repeats are judged per attempt, and only passing tests are inspected', async () => {
