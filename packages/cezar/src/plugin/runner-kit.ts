@@ -16,7 +16,7 @@ export type {
 } from '../core/runner-definition.ts';
 export type { RunnerFacts } from '../core/runner-facts.ts';
 export type {
-  AgentEvent, AgentRunResult, AgentRunSpec, AgentRunSpecSupport, AgentRunner, AgentSession, AgentToolCallRecord,
+  AgentEvent, AgentRunResult, AgentRunSpec, AgentRunSpecSupport, AgentRunner, AgentSession, AgentToolCallMeta, AgentToolCallRecord,
   ContentBlock, InputDelivery, SessionOptions, ToolGrant,
 } from '../core/agent-runner.ts';
 export { SQUAWK_SIDE_SPEC_SUPPORT } from '../core/agent-runner-values.ts';

@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { SquawkToolHandlers } from './controller.ts';
+import type { AgentToolCallMeta } from '../core/agent-runner.ts';
 import { createKeyedRegistry } from '../core/registry.ts';
 import type { RunPatch } from '../runs/run-exits.ts';
 import type { RunEvent, RunRecord } from '../runs/store.ts';
@@ -46,7 +47,8 @@ export interface AgentToolDefinition {
   unavailable(error?: unknown, input?: unknown): unknown;
   /** Wait registration receipts survive session revocation after their commit. */
   committedReceipt?: boolean;
-  handle(handlers: SquawkToolHandlers, input: unknown, signal: AbortSignal): Promise<unknown>;
+  /** `meta` is the runner's own data about the call; the model cannot set it. */
+  handle(handlers: SquawkToolHandlers, input: unknown, signal: AbortSignal, meta?: AgentToolCallMeta): Promise<unknown>;
   format?(answer: unknown): AgentToolResult;
   invoke(input: unknown): Promise<AgentToolResult>;
 }

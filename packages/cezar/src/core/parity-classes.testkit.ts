@@ -335,7 +335,7 @@ export const EXEMPT_ROWS: ReadonlySet<string> = new Set([
   'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9',
   'R12', 'R15', 'R4', 'R44', 'R45', 'R77',
   'S11', 'S21', 'S25', 'S9',
-  'U12', 'U13', 'U20h', 'U22s', 'U27', 'U7', 'U7h', 'UI1', 'UI2',
+  'U12', 'U13', 'U20h', 'U22s', 'U27', 'U6n', 'U7', 'U7h', 'UI1', 'UI2',
 ]);
 
 /**

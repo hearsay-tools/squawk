@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { parseConfigContent } from '@hearsay-tools/squawk/plugin/model-settings';
 import type { AgentRunSpec } from '@hearsay-tools/squawk/plugin';
 
@@ -25,6 +26,16 @@ export function suppliedOpenCodeConfig(
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Adds one of Squawk's plugin files to the runtime config. OpenCode appends runtime `plugin` entries
+ * to the ones its config files name, so the user's own plugins keep loading.
+ */
+export function withOpenCodePlugin(env: Record<string, string> | undefined, file: string, error: string): Record<string, string> {
+  const config = suppliedOpenCodeConfig(env, 'plugin', Array.isArray, error);
+  const plugins = Array.isArray(config.plugin) ? config.plugin : [];
+  return { ...env, OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, plugin: [...plugins, pathToFileURL(file).href] }) };
 }
 
 /** Runtime config has highest precedence; merge only our collision-resistant server. */

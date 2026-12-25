@@ -75,10 +75,16 @@ const sessionFlag = process.argv.includes('--resume') ? '--resume' : '--session-
 emit({ type: 'system', subtype: 'init', session_id: process.argv[process.argv.indexOf(sessionFlag) + 1] ?? 'session_mock' });
 
 let turn = 0;
+/** The frame real Claude (2.1.355) writes for a subagent's tool call before it sends the MCP request. */
+function announceSubagentCall(id, name, input) {
+  const [server] = Object.keys(JSON.parse(process.argv[process.argv.indexOf('--mcp-config') + 1]).mcpServers);
+  emit({ type: 'assistant', parent_tool_use_id: 'toolu_mock_task', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: `mcp__${server}__${name}`, input }] } });
+  emit({ type: 'user', parent_tool_use_id: 'toolu_mock_task', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'answered' }] } });
+}
 const scenarioContext = {
   runner: 'claude', lifecycle, session: {}, unsupported: ['provider-error', 'provider-unavailable', 'provider-rate-limit', 'provider-not-found', 'provider-credit', 'steer-late'],
   nativeFailureControl: Boolean(failureControl),
-  toolPrompt: async prompt => (await tools()).toolPrompt('claude', process.argv.slice(2), prompt),
+  toolPrompt: async prompt => (await tools()).toolPrompt('claude', process.argv.slice(2), prompt, announceSubagentCall),
   ciPrompt: async prompt => (await tools()).ciPrompt('claude', process.argv.slice(2), prompt),
   async crash(prompt) {
     const { crashWithStderr } = await import('./mock-runner-crash.mjs');

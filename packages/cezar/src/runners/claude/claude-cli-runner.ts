@@ -1,5 +1,5 @@
 import { openingContent, claudeSkillContent, summarizeRunnerStderr, AUTO_END_DELAY_MS, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, isSignalTerminationExit, SessionEndedBeforeAcknowledgement, trackChildExit, unknownToolGrant, signalSession, spawnSessionLeader, waitForEofExit, buildChildEnv, squawkToolEnvNames, squawkToolNames, costWeightedTokens, readNdjson, InputSubmissions } from '@hearsay-tools/squawk/plugin/runtime';
-import { productEnv, type RunnerTimings, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery, type ToolGrant } from '@hearsay-tools/squawk/plugin';
+import { productEnv, type RunnerTimings, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery, type ToolGrant } from '@hearsay-tools/squawk/plugin';
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
@@ -8,6 +8,7 @@ import { claudeSettingSourceArgs } from './claude-setting-sources.ts';
 import { CLAUDE_FACTS } from './facts.ts';
 import { CLAUDE_PROMPT_HOST_ARGS, ClaudePermissions } from './claude-permissions.ts';
 import { CLAUDE_SPEC_SUPPORT } from './spec-support.ts';
+import { ClaudeSubagentCalls } from './claude-subagent-calls.ts';
 
 // Re-exported for backends and the run manager that still import them from here.
 export type { AgentSession, SessionOptions } from '@hearsay-tools/squawk/plugin';
@@ -543,9 +544,11 @@ export class ClaudeCliRunner implements AgentRunner {
       scheduleAutoEnd();
     };
 
+    const subagentCalls = new ClaudeSubagentCalls(spec.squawkTools?.name);
     const handleStreamLine = (line: string): void => {
       const msg = parseStreamLine(line);
       if (msg === undefined) return;
+      subagentCalls.observe(msg);
       announceQueuedTurn(msg);
       if (consumeReplay(msg)) return;
       opts.onActivity?.();
@@ -691,6 +694,7 @@ export class ClaudeCliRunner implements AgentRunner {
         for (const input of deferredHuman.splice(0)) humanUnsettled.delete(input.id);
       },
       holdsHumanInput: () => humanUnsettled.size > 0,
+      isSubagentToolCall: (meta: AgentToolCallMeta) => subagentCalls.has(meta),
       heldHumanInputCount: () => humanUnsettled.size,
       respondPermission: (requestId, optionId) => permissions.answer(requestId, optionId),
       end,

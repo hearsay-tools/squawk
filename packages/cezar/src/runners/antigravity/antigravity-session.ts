@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import { z, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentSession, type ContentBlock, type SessionOptions, productEnv, type UiAskQuestion, type UiEvent } from '@hearsay-tools/squawk/plugin';
+import { z, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentSession, type AgentToolCallMeta, type ContentBlock, type SessionOptions, productEnv, type UiAskQuestion, type UiEvent } from '@hearsay-tools/squawk/plugin';
 import { prependSystemPrompt, SessionEndedBeforeAcknowledgement, openingContent, validSkillMessage, spawnSessionLeader, signalSession, SessionDescendants, AUTO_END_DELAY_MS, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, squawkToolNames, summarizeRunnerStderr } from '@hearsay-tools/squawk/plugin/runtime';
 import { AcpRpcError, AcpSession } from '@hearsay-tools/squawk/plugin/acp';
 import { antigravityEnv } from './runtime-env.ts';
@@ -469,6 +469,8 @@ export class AntigravitySession implements AgentSession {
   // Rejection, close and discard also release.
   holdsHumanInput(): boolean { return this.heldHumanInputCount() > 0; }
   heldHumanInputCount(): number { return this.queue.length + this.humanHolds.size + this.deferredHumanCount(); }
+  /** CLI 1.6.1 names a child conversation's parent in the MCP request; the session's own agent has none. */
+  isSubagentToolCall(meta: AgentToolCallMeta): boolean { return Boolean(meta['antigravity.google/parent_conversation_id']); }
   /** A background command or timer can wake the idle session and ask after a done: stay up
    *  AUTO_END_DELAY_MS for that, and end once no turn it opened still runs. */
   endWhenQuiet(): void {

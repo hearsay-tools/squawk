@@ -12,13 +12,13 @@ import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 
-import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.testkit.ts';
 import { root, parent, until, store, worker, manager, collect, terminal, timeline } from './worker-wait-core.testkit.ts';
 import { workflowDefSchema, QUICK_TASK_WORKFLOW } from './types.ts';
 import { noWaitNudge, DONE_KEPT_NOTE } from './turn-end.ts';
 import { expectNoWaitNudgeKinds } from './turn-end.testkit.ts';
 import { recordCommits } from '../runs/outcome-crash.testkit.ts';
-import { toolCall, gate } from './waits-parity.testkit.ts';
+import { toolCall, subagentCall, gate } from './waits-parity.testkit.ts';
 
 // The done part of the wait parity cells (`WAIT_PARITY_PARTS` in `waits-parity-catalog.testkit.ts`).
 // A wait parity file imports this module first, so it loads no other part's cells (hearsay-tools/cezarion#3242).
@@ -63,6 +63,33 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       expect(external.aborted()).toBe(true);
       const closed = store.eventLog.readEvents(p.id).filter(event => event.type === 'lifecycle' && event.message === 'goal achieved — session closed');
       expect(closed).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
+    });
+
+    if (!exemptionFor('U6n', runner)) it(`${runner} U6n squawk_done from a native subagent is refused each time and changes nothing, and the session's own squawk_done is still accepted`, async () => {
+      nativeWire(runner);
+      const answers = join(root, 'subagent-answers');
+      process.env.HSQ_MOCK_CI_RESULT = answers;
+      const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
+      await until(() => store.getRun(run.id)?.status === 'waiting');
+      const accept = vi.spyOn(manager, 'acceptDone');
+      const openTimer = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'timer' && wait.phase === WAIT_PHASE.open);
+      await parentTurn(run.id, toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u6n' }), () => openTimer() !== undefined);
+      const timer = openTimer()!;
+      const refused = { ok: false, code: 'native_subagent', message: 'You are a subagent, so you cannot finish this task. Return your result to the agent that started you. Only that agent calls squawk_done.' };
+      for (const summary of ['first', 'again']) {
+        rmSync(answers, { force: true });
+        await parentTurn(run.id, subagentCall('squawk_done', { summary }), () => existsSync(answers));
+        expect(JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0])).toEqual(refused);
+        expect(openTimer()).toEqual(timer);
+        expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
+        expect(manager.isActive(run.id)).toBe(true);
+      }
+      expect(accept).not.toHaveBeenCalled();
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${subagentCall('squawk_done', {})} ${toolCall('squawk_done', {})}` }])).toBe(true);
+      await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id), () => timeline(run.id));
+      expect(accept).toHaveBeenCalledOnce();
+      expect(accept.mock.results[0]?.value).toMatchObject({ ok: true, finishes: 'at_turn_end' });
+      expect(store.getRun(run.id)?.lastWaits?.find(wait => wait.id === timer.id)).toMatchObject({ phase: WAIT_PHASE.cancelled });
     });
 
     // hearsay-tools/squawk#2587: the incident. The PR wait resolves after the agent's done was

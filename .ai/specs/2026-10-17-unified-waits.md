@@ -706,7 +706,8 @@ nudge, and the dry-run mocks answering it) are recorded with it.
   `ask-line` wait only where the turn already raised the prose gate; from 2b it opens nothing.
 - **`cezar_done` keeps the completion gate.** It refuses with `blocking_card_pending` while a
   question card is open, with `human_question_pending` while an earlier turn's native question is
-  pending, with `process_wait_active` while a process wait is open (hearsay-tools/squawk#5846), and
+  pending, with `process_wait_active` while a process wait is open (hearsay-tools/squawk#5846),
+  with `native_subagent` when a native subagent calls it (hearsay-tools/squawk#5865), and
   with `worker_wait_pending` while a worker wait is
   registered, as the done line is overridden today; a root parent also refuses with
   `worker_questions`, `workers_outstanding` or `workers_uncollected`, listing up to 64 workers

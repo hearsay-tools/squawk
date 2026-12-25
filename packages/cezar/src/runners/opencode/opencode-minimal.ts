@@ -1,6 +1,7 @@
 import { buildChildEnv, opencodeToolGrantFields } from '@hearsay-tools/squawk/plugin/runtime';
 import type { AgentRunSpec } from '@hearsay-tools/squawk/plugin';
 import { ciOpenCodeEnv, isObject, suppliedOpenCodeConfig } from './opencode-runtime-config.ts';
+import { opencodeSubagentDoneEnv } from './opencode-subagent-done.ts';
 import { opencodeTaskScopeEnv } from './opencode-task-scope.ts';
 
 /** `opencode serve` flags for a minimal session (`AgentRunSpec.minimal`): no external plugins. */
@@ -45,10 +46,10 @@ export function opencodeMinimalEnv(
   };
 }
 
-/** The `opencode serve` argv and child env for a session: Squawk's tools, the governed task scope
- *  and the minimal-session switches, merged in that order. */
+/** The `opencode serve` argv and child env for a session: Squawk's tools with their subagent check,
+ *  the governed task scope and the minimal-session switches, merged in that order. */
 export function opencodeServeLaunch(spec: AgentRunSpec, port: number): { args: string[]; env: NodeJS.ProcessEnv } {
-  const extraEnv = opencodeMinimalEnv(opencodeTaskScopeEnv(ciOpenCodeEnv(spec), spec.restrictCrossSessionMessaging), spec.minimal);
+  const extraEnv = opencodeMinimalEnv(opencodeTaskScopeEnv(opencodeSubagentDoneEnv(ciOpenCodeEnv(spec), spec), spec.restrictCrossSessionMessaging), spec.minimal);
   return {
     args: ['serve', '--hostname', '127.0.0.1', '--port', String(port), ...(spec.minimal ? OPENCODE_MINIMAL_SERVE_ARGS : [])],
     env: buildChildEnv({ backend: 'opencode', extraEnv }),

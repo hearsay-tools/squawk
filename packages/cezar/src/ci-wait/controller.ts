@@ -24,7 +24,8 @@ import { type SquawkAskAnswer, type SquawkAskRequest, type SquawkCancelWaitAnswe
 
 import { type PreviewStopRequest, type PreviewStopResult, type PreviewServeRequest, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
 import { jsonZodValidator } from '../server/validators.ts';
-import type { AgentRunSpec } from '../core/agent-runner.ts';
+import type { AgentRunSpec, AgentToolCallMeta } from '../core/agent-runner.ts';
+import { CALL_META_HEADER, decodeCallMeta } from './call-meta.ts';
 
 /**
  * hearsay-tools/cezarion#1233: what `registerWait` settles to. The agent sees `answer`; an accepted
@@ -48,6 +49,8 @@ export type SquawkToolHandlers = {
   cancelWait: (request: SquawkCancelWaitRequest, signal: AbortSignal) => Promise<SquawkCancelWaitAnswer>;
   /** `squawk_done` (hearsay-tools/cezarion#1234): accepted means the run, or a workflow step that is not the last, finishes at this turn's end (hearsay-tools/cezarion#1620). */
   finishTurn: (request: SquawkDoneRequest, signal: AbortSignal) => Promise<SquawkDoneAnswer>;
+  /** The refusal of a `squawk_done` that a native subagent called (hearsay-tools/squawk#5865); undefined for the session's own agent. */
+  refuseSubagentDone?: ((meta: AgentToolCallMeta) => SquawkDoneAnswer | undefined) | undefined;
   /** `squawk_action`: attaches or clears a Supervisor Card on this run. */
   action?: (request: SquawkActionRequest, signal: AbortSignal) => Promise<SquawkActionAnswer>;
   /** `squawk_report`: stores the task report on this run. */
@@ -232,7 +235,7 @@ export function ciToolRoutes(capabilities: Map<string, Capability>) {
         const signal = !handler && tool.name === 'task_wait'
           ? AbortSignal.any([capability.lifetime.signal, c.req.raw.signal])
           : capability.lifetime.signal;
-        const result = handler ? await handler(input, signal) : await tool.handle(capability, input, signal);
+        const result = handler ? await handler(input, signal) : await tool.handle(capability, input, signal, decodeCallMeta(c.req.header(CALL_META_HEADER)));
         if (!tool.committedReceipt) signal.throwIfAborted();
         return c.json(result);
       } catch (error) {

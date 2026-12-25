@@ -379,6 +379,22 @@ not need the result, it cancels the wait with `squawk_cancel_wait` and calls `sq
 own **Finish** still works, and cancels the wait. Open timers and
 one-shot PR waits do not refuse it.
 
+It also refuses with `native_subagent` when a native subagent calls it, each time
+(hearsay-tools/squawk#5865). Only the agent that Squawk started can finish the task; a subagent
+returns its result to the agent that started it. The refusal changes nothing in the task: its waits,
+its messages and a `squawk_done` that was already accepted stay as they are. Squawk identifies the
+caller from data that the runner gives, never from the text of the call, and a caller that the data
+does not identify counts as the task's own agent:
+
+| Runner | What identifies a subagent |
+| --- | --- |
+| Codex | `parent_thread_id` in the MCP request's `x-codex-turn-metadata` |
+| Claude | The MCP request has only the tool call's ID. Squawk refuses it when the session's stream has already shown that ID in a subagent's message. Claude writes that message first, but nothing makes Squawk read it first, so a call that arrives earlier is accepted. A typed command that runs as a fork is the only agent of its turn, so it can finish the task |
+| Antigravity | `antigravity.google/parent_conversation_id` in the MCP request |
+| OMP | `agent.parentId` in the tool call's context |
+| OpenCode | The MCP request has no caller. Squawk's OpenCode plugin refuses the call before the request when the calling session has a parent session |
+| Pi | Pi starts no native subagents. A Pi extension can add them, and Pi does not tell Squawk about those |
+
 It also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
 A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
 task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a

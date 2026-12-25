@@ -1,6 +1,7 @@
 import { registeredAgentTools, type AgentToolSession } from '../../ci-wait/tool-registry.ts';
 import { registrationToolHandler } from './wait-registration-tool.ts';
 import { randomUUID } from 'node:crypto';
+import type { AgentToolCallMeta } from '../../core/agent-runner.ts';
 import type { CiToolSession, SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import type { RunStore, RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -69,6 +70,7 @@ export type ToolHost = {
   registerAsk(runId: string, request: SquawkAskRequest, generation: string, signal?: AbortSignal): Promise<{ waitId: string; cardId: string }>;
   cancelWait(runId: string, waitId: string, generation: string): { cancelled: true } | { cancelled: false; code: 'not_found' | 'already_resolved' | 'human_question' | 'blocking_card' };
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
+  refuseSubagentDone(runId: string, generation: string, meta: AgentToolCallMeta): SquawkDoneAnswer | undefined;
   handleCardAction(runId: string, request: SquawkActionRequest, generation: string, signal?: AbortSignal): Promise<SquawkActionAnswer>;
   acceptReport(runId: string, request: TaskReport, generation: string, signal?: AbortSignal): Promise<SquawkReportAnswer>;
   awaitToolService<T = unknown>(key: string, signal: AbortSignal): Promise<T | undefined>;
@@ -113,6 +115,7 @@ export function squawkToolHandlers(runId: string, generation: string, host: Tool
       return { cancelled: false, code: outcome.code, message: CANCEL_MESSAGES[outcome.code], open_waits: listOpen() } satisfies SquawkCancelWaitAnswer;
     },
     finishTurn: async (request, signal) => host.acceptDone(runId, generation, request, signal),
+    refuseSubagentDone: meta => host.refuseSubagentDone(runId, generation, meta),
     action: async (request, signal) => host.handleCardAction(runId, request, generation, signal),
     report: async (request, signal) => host.acceptReport(runId, request, generation, signal),
     openAsksNotice: () => openHumanWaitsNotice(host.store.getRun(runId)),
