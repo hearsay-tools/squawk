@@ -270,8 +270,10 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   repository, Squawk stops before it asks for a token or runs `git`, and names the reason.
 - **Key and tokens.** The key is `<config>/github-apps/app-<App ID>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
   it out. Squawk changes the key file and the login record in one transaction under the lock of the home. All requests to
-  GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to a private login folder under `<data>`, one for each App, repository and set of
-  permissions. A comment in `hosts.yml` holds the time when the token expires and the permissions that GitHub granted.
+  GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to
+  a private login folder under `<data>/github-app-tokens/`, one for each App, repository and set of permissions.
+  `<config>` and `<data>` can be one folder, so keys and tokens have different folder names. A comment in `hosts.yml`
+  holds the time when the token expires and the permissions that GitHub granted.
 - **When Squawk gets a token.** One function returns the folder with a token that is valid for at least 10 more
   minutes. It gets a new token when the saved one has less time left or its expiry time is missing. Every cockpit
   action, poll and auto-merge calls it before `gh`, so it works with no session and after a restart. The process

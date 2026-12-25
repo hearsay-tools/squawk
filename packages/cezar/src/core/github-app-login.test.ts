@@ -43,7 +43,7 @@ describe('the token of a GitHub App', () => {
     } });
     expect(readFileSync(join(dir, 'config.yml'), 'utf8')).toBe('version: "1"\n');
     expect(githubLoginToken(dir)).toMatchObject({ user: APP_BOT.login });
-    expect(dir.startsWith(join(f.home.data, 'github-apps', LOGIN_ID))).toBe(true);
+    expect(dir.startsWith(join(f.home.data, 'github-app-tokens', LOGIN_ID))).toBe(true);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     for (const name of ['hosts.yml', 'config.yml']) expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
   });

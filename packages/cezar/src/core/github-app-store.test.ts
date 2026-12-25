@@ -175,6 +175,15 @@ describe('the clean-up at the start', () => {
     expect([existsSync(home.githubAppKeys), existsSync(home.githubLogins)]).toEqual([false, false]);
   });
 
+  it('keeps the key when the settings and the data of Squawk are in one folder', () => {
+    home = Home.sandbox(storeRoot(), { layout: 'legacy' });
+    expect(home.config).toBe(home.data);
+    save();
+    for (const app of ['app-1', 'app-2']) mkdirSync(join(home.githubAppTokens, app), { recursive: true });
+    sweepGithubApps(home);
+    expect([keys(), readdirSync(home.githubAppTokens)]).toEqual([['app-1.pem'], ['app-1']]);
+  });
+
   it.each([
     ['corrupt', () => writeFileSync(home.githubLogins, '{')],
     ['of a newer version', () => writeFileSync(home.githubLogins, '{"version":2}')],

@@ -26,7 +26,10 @@ export interface Home {
   readonly githubLogins: string;
   /** Private keys of GitHub Apps, `<config>/github-apps/`. Never backed up. */
   readonly githubAppKeys: string;
-  /** Login folders with short-lived App tokens, `<data>/github-apps/`. Not backed up. */
+  /**
+   * Login folders with short-lived App tokens, `<data>/github-app-tokens/`. Not backed up. `config` and
+   * `data` can be one folder, so this name is not the one of the keys.
+   */
   readonly githubAppTokens: string;
   /** Saved remote hosts registry, `<config>/hosts.json`. */
   readonly hosts: string;
@@ -83,7 +86,7 @@ export function kindHomePaths(roots: HomeRoots, layout: HomeLayout, platform: No
     mcpTokens: { value: join(config, 'mcp-tokens') },
     hosts: { value: join(config, 'hosts.json') },
     githubAppKeys: { value: join(config, 'github-apps') },
-    githubAppTokens: { value: join(data, 'github-apps') },
+    githubAppTokens: { value: join(data, 'github-app-tokens') },
     installedPlugins: { value: join(data, 'plugins') },
     pluginsManifest: { value: join(config, 'plugins.json') },
   })) as Home;
