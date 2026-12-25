@@ -69,7 +69,7 @@ it('a finished session, and the next one of Continue, leave no timer', async () 
   expect(manager.finish(id)).toBe(true);
   await fixtureWorkSettled(root);
   expect([timers.live, timers.started, store.getRun(id)?.status]).toEqual([0, 1, 'done']);
-  expect(store.eventLog.readEvents(id)).toContainEqual(expect.objectContaining({ type: 'note', tone: 'warning', message: 'could not be renewed' }));
+  expect(store.eventLog.readEvents(id)).toContainEqual(expect.objectContaining({ type: 'note', tone: 'danger', message: 'could not be renewed' }));
   expect(manager.continueRun(id, { text: 'again' })).toEqual({ ok: true });
   await vi.waitFor(() => expect([timers.live, timers.started]).toEqual([1, 2]), { timeout: 15_000 });
   expect(manager.finish(id)).toBe(true);

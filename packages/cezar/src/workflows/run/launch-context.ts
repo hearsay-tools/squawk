@@ -196,7 +196,7 @@ async function launchAgentsLogin({ store, repoRoot, dataDir, home }: LaunchConte
   const login = await resolveGithubAgentsLogin(repoRoot, dataDir, home);
   if (cleanup && login?.keepValid) {
     cleanup.add(login.keepValid(({ message, warning }) => {
-      store.eventLog.appendEvent(runId, { type: 'note', ...(warning ? { tone: 'warning' as const } : {}), message });
+      store.eventLog.appendEvent(runId, { type: 'note', ...(warning ? { tone: 'danger' as const } : {}), message });
     }));
   }
   return login;
