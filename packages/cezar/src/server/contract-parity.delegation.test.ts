@@ -1,4 +1,5 @@
-import { hc, type InferResponseType } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
+import type { InferResponseType } from 'hono/client';
 import type { ExtractSchema } from 'hono/types';
 import type { z } from 'zod';
 import { describe, expect, it } from 'vitest';
@@ -6,7 +7,7 @@ import type { AppType } from './app-type.ts';
 import type { runIdParamSchema, runRelationshipsSchema, workerDestroyResultSchema } from '@open-mercato/cezar-contract';
 
 describe('delegation human-route contract and chained type surface', () => {
-  const human = hc<AppType>('http://127.0.0.1');
+  const human = createSquawkClient<AppType>({ baseUrl: 'http://127.0.0.1' });
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-wider') : 'schema-wider';
   type Assert<T extends true> = T;
   type HumanSchema = ExtractSchema<AppType>;

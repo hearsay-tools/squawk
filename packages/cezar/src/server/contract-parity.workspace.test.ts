@@ -1,7 +1,7 @@
 import type { WireExact } from './contract-parity-wire.testkit.ts';
 import type { LiveRunBatchResponse, CheckoutProgressResponse, CreateProjectResponse, GithubOwnersResponse } from '@open-mercato/cezar-contract';
 import type { InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import type { JSONParsed, JSONValue } from 'hono/utils/types';
 import { describe, expect, it } from 'vitest';
 import { uiStateSchema as uiStateSchemaValue } from '@open-mercato/cezar-contract/workspace';
@@ -50,7 +50,7 @@ import type { AppType } from './app-type.ts';
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
 describe('src/contract projects/workspace schemas match the routes exactly', () => {
-  const client = hc<AppType>('http://127.0.0.1');
+  const client = createSquawkClient<AppType>({ baseUrl: 'http://127.0.0.1' });
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
