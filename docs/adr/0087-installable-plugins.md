@@ -18,8 +18,9 @@ Squawk manages installed plugin packages through `hsq plugins`:
 - **Supported sources (all prebuilt, zero scripts before trust):**
   1. **Prebuilt git** (`git+https://...#ref`, `https://...#ref`, `git@...#ref`, `ssh://...#ref`): remote repositories only. A shallow fetch and checkout with git hooks disabled (`-c core.hooksPath=/dev/null`), recording the exact resolved 40-hex commit SHA. Git URLs carrying credentials (any user name or password on `http://`, `https://`, or `git://`, or a password or non-`git` user name on `ssh://`) are refused without printing the URL or credentials, so secrets are never stored in `plugins.json`, printed, or backed up.
   2. **Local built folder** (`./dir`, `/abs/dir`, `file:./dir`): a copy of its regular files.
-  3. **Local tarball** (`.tgz` / `.tar.gz`): extracted in-process with traversal, link, and non-regular-file rejection.
+  3. **Local tarball** (`./file.tgz`, `/abs/file.tar.gz`, `file:file.tgz`): extracted in-process with traversal, link, and non-regular-file rejection.
   4. **npm registry spec** (`<pkg>[@range]`, `@scope/<pkg>[@range]`): registry packages only, no alias, URL or git spec. Fetched with `npm pack --ignore-scripts` and extracted safely.
+  A local source always starts with a path or `file:` (owner decision 2026-12-25). Squawk refuses a bare `file.tgz` and shows `./file.tgz`. `@scope/file.tgz` is an npm package name, as in npm.
 - **Storage split (`docs/migration.md`):** Immutable release trees live under `<data>/plugins/<id>/releases/<digest16>/` (excluded from backups); the compact manifest and trust registry lives in `<config>/plugins.json` (written atomically via `HomeStore`, included in `hsq backup`, and refused by the HTTP home-recovery routes). Manual host-folder plugins remain in `<config>/plugins/<name>/`.
 - **Single running copy (ADR 0070):** Staging rejects any package that lists `@hearsay-tools/squawk` in `dependencies`/`optionalDependencies` or ships a nested copy in `node_modules/`.
 - **Regular files only:** Staging refuses a package with a symlink, FIFO, socket or device anywhere in its tree.

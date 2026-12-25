@@ -77,6 +77,7 @@ records the commands and the test cockpit for plugin authors.
 
 ```bash
 hsq plugins                              # list the plugins and their state
+hsq plugins inspect ./my-plugin          # check and show the package, install nothing
 hsq plugins install ./my-plugin          # show the package and ask for trust
 hsq plugins install ./my-plugin --yes    # trust it without a question
 hsq plugins update my-plugin             # fetch it again from its source
@@ -89,8 +90,11 @@ Restart `hsq serve` after each change. These commands also take `--json`.
 | --- | --- |
 | Remote git repository | `git+https://host/org/repo.git#v1.2.0` |
 | Local folder | `./my-plugin` |
-| Local tarball | `./my-plugin-1.2.0.tgz` |
+| Local archive | `./my-plugin-1.2.0.tgz` |
 | npm registry package | `@scope/my-plugin@^1.2.0` |
+
+A local source starts with a path (`./`, `../` or an absolute path) or with `file:`. Squawk refuses a
+bare `my-plugin-1.2.0.tgz` and shows the path form. As in npm, `@scope/my-plugin.tgz` is a package name.
 
 - **Built packages only.** Squawk runs no build, no lifecycle script and no `npm install`. The package
   must contain its built files. Runtime `dependencies` must ship in its `node_modules/`; Squawk
@@ -110,6 +114,51 @@ Restart `hsq serve` after each change. These commands also take `--json`.
   Squawk keeps the files it uses. The next `install`, `update` or `remove` after it exits deletes them.
 - **Recovery.** Squawk records installed plugins in `<config>/plugins.json`. When that file is damaged,
   no installed plugin loads. Restore it with `hsq backup restore plugins.json`.
+
+### Review a package before you install it
+
+`hsq plugins inspect <source>` fetches a package and runs the checks of `install`. It shows the package,
+its source, its `engines.squawk` and its digest. `hsq plugins inspect --update <id>` does the same for an
+installed plugin from its recorded source, and compares it with the installed version. `inspect` changes
+nothing in the Squawk home, runs no plugin code, does not wait for another `hsq plugins` command, and
+also works inside a Squawk task.
+
+To install exactly the files that you reviewed, pass the digest:
+
+```bash
+hsq plugins inspect @scope/my-plugin --json
+hsq plugins install @scope/my-plugin --expect-digest sha256:<64 hex characters>
+hsq plugins update my-plugin --expect-digest sha256:<64 hex characters>
+```
+
+When the source gives other files, the command stops and changes nothing: review the package again. The
+digest does not replace `--yes`, and `update` takes it only with an ID.
+
+### Errors for scripts
+
+With `--json`, a failed `inspect`, `install`, `update` or `remove` prints one object on stdout:
+`{"error":{"code":"digest-mismatch","message":"…"}}`. After `update` has found the plugins to fetch, it
+prints its list of results instead: each failed result has the `code` and the message in `error`. The exit
+code is 2 for `trust-required` and 1 for every other failure.
+
+| Code | Meaning |
+| --- | --- |
+| `usage` | The command line is wrong |
+| `task-context` | `install`, `update` or `remove` ran inside a Squawk task |
+| `legacy-home` | The Squawk home has the old layout, which holds no installed plugins |
+| `source-invalid` | The source has no supported form |
+| `fetch-failed` | git, npm or the file system did not give the package |
+| `package-refused` | The package breaks a rule, gives no valid ID, or is not the installed package |
+| `engine-mismatch` | `engines.squawk` does not accept this Squawk |
+| `id-taken` | A bundled, installed or host-folder plugin has the ID |
+| `not-installed` | No installed plugin has the ID |
+| `digest-mismatch` | The files are not the ones that `--expect-digest` names |
+| `trust-required` | The trust question needs a terminal or `--yes` |
+| `declined` | You did not trust the package |
+| `locked` | Another `hsq plugins` command runs |
+| `manifest-invalid` | `<config>/plugins.json` is damaged |
+| `release-in-use` | A running Squawk uses the files that the command must replace |
+| `failed` | Any other failure |
 
 ## Stable and unstable entries
 

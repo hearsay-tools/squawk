@@ -4,13 +4,17 @@ import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import type { PluginContributions } from './api.ts';
 import { isPluginAuthorCommand, PLUGIN_AUTHOR_USAGE, runPluginAuthorCommand } from './author-cli.ts';
+import { pluginFailure, type PluginErrorCode } from './command-error.ts';
 import { pluginLoadReport, type FailedPlugin, type LoadedPlugin, type PluginLoadReport } from './loader.ts';
-import { hasTrustRecord, installedReleasePath, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
+import { hasTrustRecord, installedReleasePath, PLUGIN_DIGEST_PATTERN, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
 import type { PluginCommandContext, PluginCommandIo, UpdateResult } from './installer.ts';
 
 const USAGE = `usage: hsq plugins [--json]
-       hsq plugins install <source> [--yes] [--name <id>] [--json]
+       hsq plugins inspect <source> [--name <id>] [--json]
+       hsq plugins inspect --update <id> [--json]
+       hsq plugins install <source> [--yes] [--name <id>] [--expect-digest <digest>] [--json]
        hsq plugins update [<id>] [--yes] [--json]
+       hsq plugins update <id> [--yes] [--expect-digest <digest>] [--json]
        hsq plugins remove <id> [--json]
 ${PLUGIN_AUTHOR_USAGE.synopsis}
 
@@ -19,23 +23,33 @@ the reason: first the runners and features bundled with Squawk (source "bundled"
 installed plugins (source "installed", with their source, version and trust state), then the
 plugins in <config>/plugins/ (source "host"). --json prints the same report as JSON.
 
+inspect  fetches a plugin, checks it as install does and shows its package, source and digest. It
+         installs nothing, changes nothing in the Squawk home and runs no plugin code. --update
+         fetches an installed plugin again from its recorded source and compares it with the
+         installed version.
 install  fetches a plugin from a remote git URL (git+https://host/org/repo.git#ref), a local
-         folder (./dir), a local .tgz file or a registry npm package (@scope/name@range), checks
-         it, shows its digest and asks you to trust it (--yes trusts it without a question; without
-         a terminal --yes is required). Runtime dependencies must ship in its node_modules/. No
-         plugin code runs before you trust it. Restart \`hsq serve\` to load it.
+         folder (./dir), a local archive (./file.tgz) or a registry npm package
+         (@scope/name@range), checks it, shows its digest and asks you to trust it (--yes trusts it
+         without a question; without a terminal --yes is required). Runtime dependencies must ship
+         in its node_modules/. No plugin code runs before you trust it. Restart \`hsq serve\` to
+         load it. A local source starts with a path or file:.
 update   fetches one installed plugin, or all, again from its recorded source and asks again
          when its files changed.
 remove   removes an installed plugin. A running Squawk keeps its files until it exits.
+
+--expect-digest <digest> accepts only the files that inspect showed: sha256: and 64 hex characters.
+Other files stop the command, and nothing changes. It does not replace --yes.
+With --json, a failure prints {"error":{"code","message"}} on stdout.
 
 install, update and remove are host-only and refuse to run inside a Squawk task (when HSQ_TASK_ID is set).
 
 ${PLUGIN_AUTHOR_USAGE.text}`;
 
 /** The management verbs. They run cold: no plugin loads before them. */
-export const PLUGIN_MANAGEMENT_COMMANDS = ['install', 'update', 'remove'] as const;
+export const PLUGIN_MANAGEMENT_COMMANDS = ['inspect', 'install', 'update', 'remove'] as const;
+type ManagementVerb = typeof PLUGIN_MANAGEMENT_COMMANDS[number];
 
-/** Whether `hsq plugins <argv>` is a management command (cold, writes the home). */
+/** Whether `hsq plugins <argv>` is a management command (cold). Each one except `inspect` writes the home. */
 export function isPluginManagementCommand(argv: readonly string[]): boolean {
   return (PLUGIN_MANAGEMENT_COMMANDS as readonly string[]).includes(argv[0] ?? '');
 }
@@ -179,7 +193,7 @@ export function formatPluginReport(report: PluginLoadReport | PluginListReport):
 
 /** Test and embedding hooks for `runPluginsCommand`. */
 export interface PluginsCommandOptions {
-  /** The home of this command. The listing reads its plugins.json; management commands change it. */
+  /** The home of this command. The listing and `inspect` read it; the other management commands change it. */
   readonly home?: () => Home;
   /** Overrides for management commands (tests): the terminal, versions, runners, lock timeout. */
   readonly context?: Partial<Omit<PluginCommandContext, 'home'>>;
@@ -203,9 +217,15 @@ function terminalIo(out: Console): PluginCommandIo {
   return { out: line => out.log(line), err: line => out.error(line), isTTY: process.stdin.isTTY === true, confirm: askOnTerminal };
 }
 
-function listCommand(argv: string[], out: Console, options: PluginsCommandOptions): number {
+/** The one stdout object of a failed command with `--json`. The text for a person stays on stderr. */
+function printJsonFailure(argv: readonly string[], io: Pick<PluginCommandIo, 'out'>, code: PluginErrorCode, message: string): void {
+  if (argv.includes('--json')) io.out(JSON.stringify({ error: { code, message } }));
+}
+
+function listCommand(argv: string[], io: PluginCommandIo, out: Console, options: PluginsCommandOptions): number {
   const unknown = argv.filter(arg => arg !== '--json');
   if (unknown.length > 0) {
+    printJsonFailure(argv, io, 'usage', `unknown argument: ${unknown[0]}`);
     out.error(`unknown argument: ${unknown[0]}\n\n${USAGE}`);
     return 1;
   }
@@ -227,32 +247,90 @@ export async function runPluginsCommand(argv: string[], env: NodeJS.ProcessEnv, 
     return 0;
   }
   if (isPluginAuthorCommand(argv)) return runPluginAuthorCommand(argv, out, USAGE);
-  if (!isPluginManagementCommand(argv)) return listCommand(argv, out, options);
-  if (inTaskContext(env)) {
-    out.error(`hsq plugins ${argv[0]} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
+  const io = options.context?.io ?? terminalIo(out);
+  if (!isPluginManagementCommand(argv)) return listCommand(argv, io, out, options);
+  const refuse = (code: PluginErrorCode, message: string) => {
+    printJsonFailure(argv, io, code, message);
+    out.error(message);
+    return 1;
+  };
+  if (argv[0] !== 'inspect' && inTaskContext(env)) {
+    return refuse('task-context', `hsq plugins ${argv[0]} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
+  }
+  if (!options.home) return refuse('failed', 'hsq plugins: no Squawk home is available for this command');
+  let args: ManagementArgs;
+  try {
+    args = parseManagement(argv);
+  } catch (error) {
+    const { message } = pluginFailure(error);
+    printJsonFailure(argv, io, 'usage', message);
+    out.error(`${message}\n\n${USAGE}`);
     return 1;
   }
-  if (!options.home) {
-    out.error('hsq plugins: no Squawk home is available for this command');
-    return 1;
+  let home: Home;
+  try {
+    home = options.home();
+  } catch (error) {
+    printJsonFailure(argv, io, 'failed', pluginFailure(error).message);
+    throw error;
   }
-  const context: PluginCommandContext = { io: terminalIo(out), cwd: process.cwd(), env, ...options.context, home: options.home() };
-  return runManagement(argv, context, out);
+  return runManagement(argv, args, { cwd: process.cwd(), env, ...options.context, io, home });
 }
 
-type ManagementArgs = { verb: string; target: string | undefined; yes: boolean; json: boolean; name: string | undefined };
+interface ManagementArgs {
+  readonly verb: ManagementVerb;
+  /** The source, or the plugin id. Absent only for `update` of every plugin. */
+  readonly target: string | undefined;
+  /** `inspect --update <id>`: `target` is an installed plugin. */
+  readonly inspectUpdate: boolean;
+  readonly yes: boolean;
+  readonly json: boolean;
+  readonly name: string | undefined;
+  readonly expectDigest: string | undefined;
+}
+
+/** The verbs that take each option. Every management verb takes `--json`. */
+const OPTION_VERBS = {
+  yes: ['install', 'update'],
+  name: ['install', 'inspect'],
+  'expect-digest': ['install', 'update'],
+  update: ['inspect'],
+} as const satisfies Record<string, readonly ManagementVerb[]>;
+
+const TARGET_TEXT: Readonly<Record<ManagementVerb, string>> = { inspect: 'a <source> or --update <id>', install: 'a <source>', update: 'an <id>', remove: 'an <id>' };
+
+function assertOptionVerbs(verb: ManagementVerb, values: Readonly<Record<string, unknown>>): void {
+  for (const [option, verbs] of Object.entries(OPTION_VERBS)) {
+    if (values[option] !== undefined && !(verbs as readonly string[]).includes(verb)) throw new Error(`--${option} is an ${verbs.join(' and ')} option`);
+  }
+}
+
+function assertExpectDigest(digest: string | undefined, target: string | undefined): void {
+  if (digest === undefined) return;
+  if (!PLUGIN_DIGEST_PATTERN.test(digest)) throw new Error(`--expect-digest ${JSON.stringify(digest)} is not a digest: use sha256: and 64 lowercase hex characters`);
+  if (target === undefined) throw new Error('--expect-digest needs the <id> of one plugin');
+}
 
 function parseManagement(argv: string[]): ManagementArgs {
   const { values, positionals } = parseArgs({
     args: argv, allowPositionals: true, strict: true,
-    options: { yes: { type: 'boolean', short: 'y' }, name: { type: 'string' }, json: { type: 'boolean' } },
+    options: {
+      yes: { type: 'boolean', short: 'y' }, name: { type: 'string' }, json: { type: 'boolean' },
+      update: { type: 'string' }, 'expect-digest': { type: 'string' },
+    },
   });
-  const [verb = '', target, extra] = positionals;
+  const verb = positionals[0] as ManagementVerb;
+  const [, positional, extra] = positionals;
   if (extra !== undefined) throw new Error(`unexpected argument: ${extra}`);
-  if (values.name !== undefined && verb !== 'install') throw new Error('--name is an install option');
-  if (values.yes && verb === 'remove') throw new Error('--yes is an install and update option');
-  if (target === undefined && verb !== 'update') throw new Error(`hsq plugins ${verb} needs ${verb === 'install' ? 'a <source>' : 'an <id>'}`);
-  return { verb, target, yes: values.yes === true, json: values.json === true, name: values.name };
+  assertOptionVerbs(verb, values);
+  if (values.update !== undefined && (positional !== undefined || values.name !== undefined)) throw new Error('--update <id> takes no <source> and no --name');
+  const target = positional ?? values.update;
+  if (target === undefined && verb !== 'update') throw new Error(`hsq plugins ${verb} needs ${TARGET_TEXT[verb]}`);
+  assertExpectDigest(values['expect-digest'], target);
+  return {
+    verb, target, inspectUpdate: values.update !== undefined, yes: values.yes === true, json: values.json === true,
+    name: values.name, expectDigest: values['expect-digest'],
+  };
 }
 
 function printUpdate(io: PluginCommandIo, result: UpdateResult): void {
@@ -266,44 +344,56 @@ function printUpdate(io: PluginCommandIo, result: UpdateResult): void {
   } else io.err(`Plugin "${result.id}" was not updated: ${result.error}`);
 }
 
-async function manage(args: ManagementArgs, context: PluginCommandContext): Promise<{ value: unknown; exitCode: number; print: () => void }> {
-  const installer = await import('./installer.ts');
-  const { io } = context;
-  if (args.verb === 'install') {
-    const value = await installer.installPlugin(args.target!, { yes: args.yes, ...(args.name === undefined ? {} : { name: args.name }) }, context);
-    return { value, exitCode: 0, print: () => io.out(`Installed plugin "${value.id}" (${value.packageName}@${value.version}, ${value.digest}). Restart \`hsq serve\` to load it.`) };
-  }
-  if (args.verb === 'update') {
-    const value = await installer.updatePlugins(args.target, { yes: args.yes }, context);
-    const failed = value.find(result => result.outcome === 'failed');
-    return { value, exitCode: failed?.outcome === 'failed' ? failed.exitCode : 0, print: () => {
-      if (value.length === 0) io.out('No installed plugin to update.');
-      for (const result of value) printUpdate(io, result);
-    } };
-  }
-  const value = await installer.removePlugin(args.target!, context);
-  return { value, exitCode: 0, print: () => {
-    io.out(`Removed plugin "${value.id}". Restart \`hsq serve\` to unload it.`);
-    for (const key of value.kept) io.out(`Kept ${key}: a running Squawk process uses it. The next \`hsq plugins\` install, update or remove after it exits removes it.`);
+interface ManagementResult { readonly value: unknown; readonly exitCode: number; readonly print: () => void }
+
+async function inspectCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
+  const { inspectSource, inspectUpdate, inspectionLines } = await import('./inspection.ts');
+  const value = args.inspectUpdate ? await inspectUpdate(args.target!, context) : await inspectSource(args.target!, nameOption(args), context);
+  return { value, exitCode: 0, print: () => { for (const line of inspectionLines(value, context, args.name)) context.io.out(line); } };
+}
+
+const nameOption = ({ name }: ManagementArgs) => name === undefined ? {} : { name };
+const trustOptions = ({ yes, expectDigest }: ManagementArgs) => ({ yes, ...(expectDigest === undefined ? {} : { expectDigest }) });
+
+async function installCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
+  const { installPlugin } = await import('./installer.ts');
+  const value = await installPlugin(args.target!, { ...trustOptions(args), ...nameOption(args) }, context);
+  return { value, exitCode: 0, print: () => context.io.out(`Installed plugin "${value.id}" (${value.packageName}@${value.version}, ${value.digest}). Restart \`hsq serve\` to load it.`) };
+}
+
+async function updateCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
+  const { updatePlugins } = await import('./installer.ts');
+  const value = await updatePlugins(args.target, trustOptions(args), context);
+  const failed = value.find(result => result.outcome === 'failed');
+  return { value, exitCode: failed?.outcome === 'failed' ? failed.exitCode : 0, print: () => {
+    if (value.length === 0) context.io.out('No installed plugin to update.');
+    for (const result of value) printUpdate(context.io, result);
   } };
 }
 
-async function runManagement(argv: string[], context: PluginCommandContext, out: Console): Promise<number> {
-  let args: ManagementArgs;
+async function removeCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
+  const { removePlugin } = await import('./installer.ts');
+  const value = await removePlugin(args.target!, context);
+  return { value, exitCode: 0, print: () => {
+    context.io.out(`Removed plugin "${value.id}". Restart \`hsq serve\` to unload it.`);
+    for (const key of value.kept) context.io.out(`Kept ${key}: a running Squawk process uses it. The next \`hsq plugins\` install, update or remove after it exits removes it.`);
+  } };
+}
+
+const MANAGEMENT: Readonly<Record<ManagementVerb, (args: ManagementArgs, context: PluginCommandContext) => Promise<ManagementResult>>> = {
+  inspect: inspectCommand, install: installCommand, update: updateCommand, remove: removeCommand,
+};
+
+async function runManagement(argv: readonly string[], args: ManagementArgs, context: PluginCommandContext): Promise<number> {
   try {
-    args = parseManagement(argv);
-  } catch (error) {
-    out.error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
-    return 1;
-  }
-  try {
-    const result = await manage(args, context);
+    const result = await MANAGEMENT[args.verb](args, context);
     if (args.json) context.io.out(JSON.stringify(result.value, null, 2));
     else result.print();
     return result.exitCode;
   } catch (error) {
-    context.io.err(error instanceof Error ? error.message : String(error));
-    const exitCode = (error as { exitCode?: unknown }).exitCode;
-    return exitCode === 2 ? 2 : 1;
+    const { code, message, exitCode } = pluginFailure(error);
+    printJsonFailure(argv, context.io, code, message);
+    context.io.err(message);
+    return exitCode;
   }
 }

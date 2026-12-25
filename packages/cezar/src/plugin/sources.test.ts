@@ -1,10 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { pidExists } from '../core/process-stat.ts';
+import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { startGitHttpServer, type GitHttpServer } from './git-http.testkit.ts';
 import { PluginManifestError } from './manifest.ts';
 import {
@@ -72,6 +76,30 @@ function tarball(entries: FixtureEntry[], gzip = true): Buffer {
 
 const PACKAGE = JSON.stringify({ name: 'demo', version: '1.0.0', engines: { squawk: '*' } });
 
+// ---- Running a program --------------------------------------------------------------------
+
+describe('runCommand', () => {
+  it.skipIf(process.platform === 'win32')('settles an aborted run only when the program and its descendants have ended, also one with its own output that ignores SIGTERM', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    onTestFinished(() => { server.close(); });
+    await once(server, 'listening');
+    const helper = `${ignoreTermSource()} require('node:net').connect(${(server.address() as AddressInfo).port}, '127.0.0.1').on('connect', function () { this.write(String(process.pid)); });`;
+    const program = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: 'ignore' }); setInterval(() => {}, 1000);`;
+    const stopping = new AbortController();
+    const run = runCommand(process.execPath, ['-e', program], { cwd: dir, env: process.env, signal: stopping.signal });
+    run.catch(() => undefined);
+    const [socket] = await once(server, 'connection') as [Socket];
+    const [data] = await once(socket, 'data') as [Buffer];
+    const pid = Number(data);
+    onTestFinished(() => { if (pidExists(pid)) process.kill(pid, 'SIGKILL'); });
+    expect(pidExists(pid)).toBe(true);
+    stopping.abort();
+    await expect(run).rejects.toThrow(PluginSourceError);
+    expect(pidExists(pid)).toBe(false);
+    await expect(runCommand(process.execPath, ['-e', ''], { cwd: dir, env: process.env, signal: stopping.signal })).rejects.toThrow(/aborted/);
+  });
+});
+
 // ---- Parsing ------------------------------------------------------------------------------
 
 describe('parsePluginSource', () => {
@@ -87,7 +115,9 @@ describe('parsePluginSource', () => {
     ['file:./my-plugin', { kind: 'folder', path: '/work/my-plugin' }],
     ['./plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
     ['/path/to/plugin.tar.gz', { kind: 'tarball', path: '/path/to/plugin.tar.gz' }],
-    ['plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['file:plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['@scope/plugin.tgz', { kind: 'npm', spec: '@scope/plugin.tgz' }],
+    ['@scope/plugin.tar.gz', { kind: 'npm', spec: '@scope/plugin.tar.gz' }],
     ['my-squawk-plugin', { kind: 'npm', spec: 'my-squawk-plugin' }],
     ['@scope/plugin', { kind: 'npm', spec: '@scope/plugin' }],
     ['@scope/plugin@1.2.3', { kind: 'npm', spec: '@scope/plugin@1.2.3' }],
@@ -117,6 +147,12 @@ describe('parsePluginSource', () => {
   ])('refuses %s, saying why', (text, reason) => {
     expect(() => parsePluginSource(text, '/work')).toThrow(new PluginSourceError(`"${text}" ${reason}`));
   });
+
+  it.each(['notes.tgz', 'dist/notes.tgz', 'Notes-1.0.0.TGZ', 'notes.tar.gz', 'notes@1.0.0.tgz', '@scope/notes@1.0.0.tgz', '@scope/dist/notes.tgz'])(
+    'stops at the archive name %s, which has no path, and shows the path form', text => {
+      expect(() => parsePluginSource(text, '/work')).toThrow(new PluginSourceError(`"${text}" has no path: a local archive starts with a path, such as ./${text}`));
+      expect(parsePluginSource(`./${text}`, resolve('/work'))).toEqual({ kind: 'tarball', path: resolve('/work', text) });
+    });
 
   it.each([
     ['https user and password', 'https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],
