@@ -766,6 +766,62 @@ console.log('not killed');`;
 
 // ---- Task-context refusal ----------------------------------------------------------------
 
+describe.each([
+  ['the home is a symlink', (base: string) => { mkdirSync(join(base, 'real')); symlinkSync(join(base, 'real'), join(base, 'link'), 'dir'); return join(base, 'link'); }],
+  ['a parent folder is a symlink', (base: string) => { mkdirSync(join(base, 'real', 'hsq'), { recursive: true }); symlinkSync(join(base, 'real'), join(base, 'link'), 'dir'); return join(base, 'link', 'hsq'); }],
+] as const)('a linked home: %s', (_label, linkedRoot) => {
+  const linkedHome = () => Home.sandbox(linkedRoot(storeRoot()));
+  const leaveStage = (home: Home) => {
+    mkdirSync(join(home.installedPlugins, `.stage-${UUID}`, 'package'), { recursive: true });
+    expect(stages(home)).toHaveLength(1);
+  };
+
+  it('installs, updates, repairs and removes a plugin, and each command removes the stage a stopped command left', async () => {
+    const home = linkedHome();
+    const folder = writePlugin(join(work, 'greeter'));
+    leaveStage(home);
+    expect(await installPlugin(folder, { yes: true }, context(home))).toMatchObject({ id: 'greeter', version: '1.0.0' });
+    expect(stages(home)).toEqual([]);
+
+    writePlugin(folder, { version: '1.1.0' });
+    leaveStage(home);
+    expect(await updatePlugins('greeter', { yes: true }, context(home))).toMatchObject([{ id: 'greeter', outcome: 'updated', to: { version: '1.1.0' } }]);
+    expect(stages(home)).toEqual([]);
+
+    const entry = manifestOf(home).greeter!;
+    writeFileSync(join(releasePath(home, entry), 'index.mjs'), 'changed\n');
+    expect(await updatePlugins('greeter', { yes: true }, context(home))).toMatchObject([{ id: 'greeter', outcome: 'updated', repaired: 'changed' }]);
+    expect(pluginTreeDigest(releasePath(home, entry))).toBe(entry.digest);
+    expect(stages(home)).toEqual([]);
+
+    leaveStage(home);
+    expect(await removePlugin('greeter', context(home))).toEqual({ id: 'greeter', kept: [], pruneSkipped: false });
+    expect(manifestOf(home)).toEqual({});
+    expect(listing(home.installedPlugins)).toEqual([]);
+  });
+
+  it('restores the plugin files when a repair fails before the commit', async () => {
+    const home = linkedHome();
+    await installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home));
+    const path = join(releasePath(home, manifestOf(home).greeter!), 'index.mjs');
+    writeFileSync(path, 'changed\n');
+    const failing = context(home, { onStep: step => { if (step === 'renamed') throw new Error('stopped'); } });
+    expect(await updatePlugins('greeter', { yes: true }, failing)).toMatchObject([{ outcome: 'failed', error: 'stopped' }]);
+    expect(readFileSync(path, 'utf8')).toBe('changed\n');
+    expect(stages(home)).toEqual([]);
+  });
+
+  it('refuses a plugins folder that links outside the home, and writes nothing there', async () => {
+    const home = linkedHome();
+    const outside = join(work, 'outside');
+    mkdirSync(outside);
+    mkdirSync(home.data, { recursive: true });
+    symlinkSync(outside, home.installedPlugins, 'dir');
+    await expect(installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home))).rejects.toThrow(/escapes canonical HomeStore root/);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+});
+
 describe('task-context refusal', () => {
   it('refuses installPlugin, updatePlugins and removePlugin when HSQ_TASK_ID is set, before touching home or lock', async () => {
     const home = Home.sandbox(storeRoot());
