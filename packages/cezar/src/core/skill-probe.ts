@@ -25,7 +25,7 @@ export interface SkillProbeExtra {
 export function skillExecutable(runner: string, bin?: string): string {
   return bin ?? { claude: productEnv('CLAUDE_BIN'), codex: productEnv('CODEX_BIN'),
     opencode: productEnv('OPENCODE_BIN'), pi: productEnv('PI_BIN'), omp: productEnv('OMP_BIN'),
-    antigravity: productEnv('ANTIGRAVITY_BIN') }[runner] ?? (productEnv('DRY_RUN') === '1'
+    antigravity: productEnv('ANTIGRAVITY_BIN'), devin: productEnv('DEVIN_BIN') }[runner] ?? (productEnv('DRY_RUN') === '1'
     ? nativeMockPath(runnerDefinition(runner).mock) : runner);
 }
 

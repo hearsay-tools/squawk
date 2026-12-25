@@ -19,6 +19,7 @@ describe('nativeMockPath', () => {
     'mock-pi-rpc.mjs',
     'mock-omp-rpc.mjs',
     'mock-acp.mjs',
+    'mock-devin.mjs',
   ])('resolves shipped mock script %s inside the running copy scripts/ folder', (script) => {
     const resolved = nativeMockPath({ script });
     expect(resolved).toBe(join(SCRIPTS_DIR, script));

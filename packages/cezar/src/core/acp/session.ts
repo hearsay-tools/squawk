@@ -99,7 +99,7 @@ export class AcpSession {
       this.options.event?.({ type: 'session', sessionId: id, resumed: method !== 'new' });
       this.options.uiEvent?.({ type: 'session.started', sessionId: id, backend: this.options.backend, cwd: options.cwd });
       this.hooks.normalizeOptions?.(result.configOptions);
-      for (const update of this.earlyUpdates) if (update.sessionId === id) this.events.update(update.update);
+      for (const update of this.earlyUpdates) if (update.sessionId === id && this.hooks.filterUpdate?.(update.update) !== false) this.events.update(update.update);
       return id;
     } finally {
       this.opening = false;

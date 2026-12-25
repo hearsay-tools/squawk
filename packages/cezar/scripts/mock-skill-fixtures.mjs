@@ -46,6 +46,16 @@ export function skillListFixtures(skills, problems = []) {
     builtin: skill.scope === 'system',
     model_invocable: true,
   }));
+  replies.devin = skills.map(skill => ({
+    name: skill.id ?? skill.name,
+    display_name: skill.name,
+    description: skill.description ?? '',
+    triggers: ['user', 'model'],
+    provider: 'Devin',
+    base_dir: dirname(fixturePath(skill)),
+    warnings: [],
+    errors: [],
+  }));
   return replies;
 }
 

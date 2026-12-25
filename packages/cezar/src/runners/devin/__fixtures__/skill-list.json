@@ -1,0 +1,28 @@
+[
+  {
+    "name": "probe-project",
+    "display_name": "probe-project",
+    "description": "Project probe skill.",
+    "triggers": [
+      "user",
+      "model"
+    ],
+    "provider": "Devin",
+    "base_dir": "/tmp/skill-list-probe/repo/.agents/skills/probe-project",
+    "warnings": [],
+    "errors": []
+  },
+  {
+    "name": "probe-user",
+    "display_name": "probe-user",
+    "description": "User probe skill.",
+    "triggers": [
+      "user",
+      "model"
+    ],
+    "provider": "Devin",
+    "base_dir": "/home/probe/.config/devin/skills/probe-user",
+    "warnings": [],
+    "errors": []
+  }
+]
