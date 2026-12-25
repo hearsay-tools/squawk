@@ -1,8 +1,8 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { CopyIcon, KeyRoundIcon } from '@/components/design-icons'
-import { githubLoginCommand, type GithubLoginResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import { githubLoginCommand, type GithubLoginResponse, type GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
-import { useGithubLogin, useHealth, usePutGithubLogin } from '@/api/queries'
+import { useGithubLogin, useGithubLoginSaving, useHealth, usePutGithubLogin } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,7 +16,7 @@ const HOST = '@host'
 /** The folder in the shown command until the user types one. */
 const EXAMPLE_FOLDER = '~/.config/gh-agent'
 
-/** Project settings → GitHub login: the login that the project's agents use (spec 2026-12-23-github-logins). */
+/** Project settings → GitHub login: the logins that the cockpit and the project's agents use (spec 2026-12-23-github-logins). */
 export function GithubLoginSection() {
   const logins = useGithubLogin()
   if (logins.isPending) {
@@ -32,38 +32,53 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
   const admin = useHealth().data?.capabilities?.settingsAdmin === true
   return (
     <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
-      <AgentsLoginField data={data} admin={admin} />
+      <LoginField
+        setting="cockpit"
+        title="Cockpit login"
+        hint="Squawk uses this login when you click Commit, Push, Draft PR or Merge, and to read issues, pull requests and checks. A change applies at the next action."
+        data={data}
+        admin={admin}
+      />
+      <LoginField
+        setting="agents"
+        title="Agents login"
+        hint="Agents use this login for git and gh. A change applies at the next launch."
+        more={
+          <div className="flex flex-col gap-2">
+            <p>GitHub enforces the permissions of this login on what an agent does with it. It also becomes the author of the agent’s commits and of autosaves.</p>
+            <p>It does not lock the agent in. Agents run as the same system user as Squawk, so they can find the host login. They can also use the cockpit, which acts with the Cockpit login.</p>
+          </div>
+        }
+        data={data}
+        admin={admin}
+      />
       {admin
         ? <AddLoginField />
-        : <p className="text-[13px] text-muted-foreground">You can change this login only on the host, or with settings access to it.</p>}
+        : <p className="text-[13px] text-muted-foreground">You can change these logins only on the host, or with settings access to it.</p>}
     </div>
   )
 }
 
-function AgentsLoginField({ data, admin }: { data: GithubLoginResponse; admin: boolean }) {
+function LoginField({ setting, title, hint, more, data, admin }: {
+  setting: GithubLoginSetting
+  title: string
+  hint: string
+  more?: ReactNode
+  data: GithubLoginResponse
+  admin: boolean
+}) {
   const save = usePutGithubLogin()
+  const saving = useGithubLoginSaving()
   const cue = useSavedCue()
   const id = useId()
   return (
-    <SettingsField
-      title="Agents login"
-      hint="Agents use this login for git and gh. A change applies at the next launch."
-      controlId={id}
-      saved={cue.saved}
-      more={
-        <div className="flex flex-col gap-2">
-          <p>GitHub enforces the permissions of this login on what an agent does with it. It also becomes the author of the agent’s commits and of autosaves.</p>
-          <p>It does not lock the agent in. Agents run as the same system user as Squawk, so they can find the host login. They can also use the cockpit, which acts with the host login.</p>
-          <p>The cockpit itself keeps the host login: Commit, Push, Draft PR, Merge, and the lists of issues and pull requests.</p>
-        </div>
-      }
-    >
+    <SettingsField title={title} hint={hint} controlId={id} saved={cue.saved} more={more}>
       <Select
-        value={data.agents?.id ?? HOST}
-        disabled={!admin || save.isPending}
-        onValueChange={value => save.mutate(value === HOST ? { clear: true } : { loginId: value }, { onSuccess: cue.flash })}
+        value={data[setting]?.id ?? HOST}
+        disabled={!admin || saving}
+        onValueChange={value => save.mutate({ setting, loginId: value === HOST ? null : value }, { onSuccess: cue.flash })}
       >
-        <SelectTrigger id={id} data-slot="github-login-agents" className="w-full"><SelectValue /></SelectTrigger>
+        <SelectTrigger id={id} data-slot={`github-login-${setting}`} className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem value={HOST}>Host login</SelectItem>
           {data.logins.map(login => <SelectItem key={login.id} value={login.id}>{login.account.login}{login.configDir ? ` · ${login.configDir}` : ''}</SelectItem>)}
@@ -84,6 +99,7 @@ async function copy(command: string): Promise<void> {
 
 function AddLoginField() {
   const add = usePutGithubLogin()
+  const saving = useGithubLoginSaving()
   const [folder, setFolder] = useState('')
   const id = useId()
   const command = githubLoginCommand(folder.trim() || EXAMPLE_FOLDER)
@@ -107,7 +123,8 @@ function AddLoginField() {
           </div>
         </div>
         {add.isError ? <p role="alert" className="text-xs break-words text-danger">{add.error.message}</p> : null}
-        <Button type="submit" className="self-start" disabled={add.isPending || !folder.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add and use for agents'}</Button>
+        <p role="status" className="text-xs text-muted-foreground empty:hidden">{add.isSuccess ? 'Login added. You can now choose it above.' : null}</p>
+        <Button type="submit" className="self-start" disabled={saving || !folder.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add login'}</Button>
       </form>
     </SettingsField>
   )

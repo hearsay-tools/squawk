@@ -68,6 +68,9 @@ describe('apiPath — scoped', () => {
     expect(apiPath('/fs/browse?path=%2Fhome%2Fme')).toBe('/api/v1/fs/browse?path=%2Fhome%2Fme')
     expect(apiPath('/plugins/marketplace')).toBe('/api/v1/plugins/marketplace')
     expect(apiPath('/plugins/marketplace?q=notes')).toBe('/api/v1/plugins/marketplace?q=notes')
+    expect(apiPath('/plugins/installed')).toBe('/api/v1/plugins/installed')
+    expect(apiPath('/plugins/operations')).toBe('/api/v1/plugins/operations')
+    expect(apiPath('/plugins/operations/current')).toBe('/api/v1/plugins/operations/current')
   })
 
   it('does not treat a lookalike route as workspace-level', () => {
@@ -77,6 +80,10 @@ describe('apiPath — scoped', () => {
     // A plugin's own route keeps the scope: only the core route is on the workspace level.
     expect(apiPath('/plugins/notes/marketplace')).toBe('/api/v1/p/cezar/plugins/notes/marketplace')
     expect(apiPath('/plugins/marketplace-notes')).toBe('/api/v1/p/cezar/plugins/marketplace-notes')
+    expect(apiPath('/plugins/notes/installed')).toBe('/api/v1/p/cezar/plugins/notes/installed')
+    expect(apiPath('/plugins/installed/notes')).toBe('/api/v1/p/cezar/plugins/installed/notes')
+    expect(apiPath('/plugins/operations/notes')).toBe('/api/v1/p/cezar/plugins/operations/notes')
+    expect(apiPath('/plugins/operations/current/notes')).toBe('/api/v1/p/cezar/plugins/operations/current/notes')
   })
 
   it('treats the empty string as unscoped — there is no project ""', () => {

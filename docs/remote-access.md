@@ -14,12 +14,12 @@ Squawk runs on `localhost` by default. Choose what you need to reach:
 - **Run tasks on another machine** through [remote execution hosts](#remote-execution-hosts-hsq-host).
   The browser stays on the main cockpit.
 
-A remote cockpit keeps Agent config and
-worktree setup read-only; to edit them from the browser, see
-**[Remote settings administration](server-install/remote-settings.md)**.
+A remote cockpit keeps Agent config, worktree setup and plugins read-only; to change them
+remotely, see **[Remote settings administration](server-install/remote-settings.md)**.
 A remote cockpit loads the [plugins](plugins.md) of its own server: the installed ones and
-the ones in the server's `<config>/plugins/`. The browser cannot add or remove one, and
-health sends no plugin paths.
+the ones in the server's `<config>/plugins/`. It installs, updates and removes a plugin only when
+the host operator allows it with `hsq remote-settings enable`. A grant from before the upgrade allows
+it too. Health sends no plugin paths.
 
 ## Streamable HTTP MCP endpoint (`/api/v1/mcp`)
 

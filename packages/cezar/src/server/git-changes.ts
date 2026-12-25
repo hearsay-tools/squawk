@@ -9,6 +9,7 @@ import { join, resolve, sep } from 'node:path';
 import { resolveTaskDiffBase, type RepointedHead } from '../git-diff-base.ts';
 import { withPrivateIndex, type LiveIndexCheck } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
+import type { GitLogin } from './cockpit-git-login.ts';
 import { formatGitFailure } from './git-failure.ts';
 
 /**
@@ -690,9 +691,9 @@ export async function createOrSwitchBranch(
 
 export type CommitResult = { ok: true; sha: string } | { ok: false; error: string };
 
-/** `git add -A && git commit -m <message>` in `dir`. A clean tree, a failing
- *  hook or missing identity all come back as `{ ok:false, error }`. */
-export async function commitAll(dir: string, message: string): Promise<CommitResult> {
+/** `git add -A && git commit -m <message>` in `dir`, with `login` as the author. A clean tree, a
+ *  login that cannot be used, a failing hook or missing identity all come back as `{ ok:false, error }`. */
+export async function commitAll(dir: string, message: string, login: GitLogin): Promise<CommitResult> {
   const refusal = fallbackProjectWriteError(dir);
   if (refusal) return { ok: false, error: refusal };
   const status = await git(dir, ['status', '--porcelain', '--untracked-files=normal']);
@@ -700,9 +701,11 @@ export async function commitAll(dir: string, message: string): Promise<CommitRes
   if (!status.stdout.trim()) {
     return { ok: false, error: 'nothing to commit — the working tree is clean' };
   }
+  const as = await login();
+  if (!as.ok) return as;
   const add = await git(dir, ['add', '-A']);
   if (!add.ok) return { ok: false, error: gitReason(add, 'git add failed') };
-  const commit = await git(dir, ['commit', '-m', message]);
+  const commit = await git(dir, ['commit', '-m', message], { env: as.env });
   if (!commit.ok) return { ok: false, error: gitReason(commit, 'git commit failed') };
   const head = await git(dir, ['rev-parse', 'HEAD']);
   return { ok: true, sha: head.ok ? head.stdout.trim() : '' };
@@ -712,9 +715,9 @@ export type PushResult =
   | { ok: true; branch: string; remote: string; upstreamSet: boolean }
   | { ok: false; error: string };
 
-/** Push the current branch, setting upstream when it has none. No remote,
- *  detached HEAD and rejected pushes all degrade to `{ ok:false, error }`. */
-export async function pushCurrentBranch(dir: string): Promise<PushResult> {
+/** Push the current branch with `login`, setting upstream when it has none. No remote, detached
+ *  HEAD, a login that cannot be used and rejected pushes all degrade to `{ ok:false, error }`. */
+export async function pushCurrentBranch(dir: string, login: GitLogin): Promise<PushResult> {
   const refusal = fallbackProjectWriteError(dir);
   if (refusal) return { ok: false, error: refusal };
   const branchRes = await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -731,7 +734,17 @@ export async function pushCurrentBranch(dir: string): Promise<PushResult> {
   const remote = remotes.includes('origin') ? 'origin' : (remotes[0] as string);
   const upstream = await git(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
   const args = upstream.ok ? ['push'] : ['push', '-u', remote, branch];
-  const push = await git(dir, args);
+  const as = await login(async () => upstream.ok ? pushRemote(dir, branch) : remote);
+  if (!as.ok) return as;
+  const push = await git(dir, args, as.env ? { env: { ...as.env, GIT_TERMINAL_PROMPT: '0' } } : {});
   if (!push.ok) return { ok: false, error: gitReason(push, 'git push failed') };
   return { ok: true, branch, remote, upstreamSet: !upstream.ok };
+}
+
+/** The remote that a plain `git push` of the branch uses: its `pushRemote`, `remote.pushDefault` or
+ *  its `remote`, as Git reads them. Git answers with an address when the setting holds one. */
+async function pushRemote(dir: string, branch: string): Promise<string> {
+  const named = await git(dir, ['for-each-ref', '--format=%(push:remotename)', `refs/heads/${branch}`]);
+  if (!named.ok || !named.stdout.trim()) throw new Error(`git cannot tell which remote it uses to push ${branch}`);
+  return named.stdout.trim();
 }

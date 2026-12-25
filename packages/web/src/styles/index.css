@@ -625,6 +625,25 @@
   }
 }
 
+/* ---------- tower arrival glow ----------
+ * Plays once when a decision arrives. The length matches GLOW_MS in lib/use-tower-arrival.ts,
+ * which removes the element; with reduced motion the element is never drawn. */
+@utility arrival-glow {
+  animation: arrival-glow 2s ease-out both;
+}
+@keyframes arrival-glow {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.85;
+  }
+}
+
 /* ---------- shimmer (mockup tokens.css) ----------
  * Running tool-card titles. Token-driven (muted-foreground → foreground sweep) so it follows
  * the theme; reduced-motion readers get a plain muted title instead of an animation. */

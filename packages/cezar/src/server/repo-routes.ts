@@ -14,6 +14,7 @@ import type { ProjectForgeResolver } from './project-forge.ts';
 import { getCommit, getDiff, getRepoInfo, getStatus } from '../core/git.ts';
 import { collectChanges, collectCommitChanges, createOrSwitchBranch, fileReadAnswer, readCommitFile, readWorktreePath, type FileReadAnswer, type FilesResult } from './git-changes.ts';
 import { agentCliRunner, detectOpenTargets, type openInApp } from './open-in-app.ts';
+import { cockpitGitLogin } from './cockpit-git-login.ts';
 import { projectBranchForge } from './repo-branch-forge.ts';
 import {
   classifyInputFor,
@@ -286,6 +287,7 @@ export function createRepoRoutes(deps: RepoRouteDeps) {
         c.req.valid('json'),
         config.baseBranch,
         () => store.queries.listRunIds().some((id) => manager.isActive(id)),
+        cockpitGitLogin(c.get('project')),
       );
       forgetRepoRead(info.root);
       if (!result.ok) return c.json(result.value, 409);

@@ -13,18 +13,18 @@ import { COCKPIT_PORTS } from './task-cli/discovery.ts';
 
 /**
  * `hsq remote-settings enable | status | disable` (hearsay-tools/cezarion#2428): the host operator's
- * grant for editing Agent config and worktree setup, and browser sign-in, from one remote cockpit, named by its listen
- * port. It runs on the machine that runs Squawk, as the same user (and the same `HSQ_HOME`) as the
+ * grant for editing Agent config and worktree setup, changing plugins, and browser sign-in, from one
+ * remote cockpit, named by its listen port. It runs on the machine that runs Squawk, as the same user (and the same `HSQ_HOME`) as the
  * cockpit service. One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
  */
 
 export const REMOTE_SETTINGS_WARNING =
-  'Anyone this cockpit admits can now save agent hooks, MCP servers and worktree setup commands that run on this machine as this user, and manage or sign in to runner accounts on this machine. Keep the cockpit behind owner-only Tailscale access or an authenticated HTTPS proxy, bound to loopback.';
+  'Anyone this cockpit admits can now save agent hooks, MCP servers and worktree setup commands that run on this machine as this user, install, update and remove Squawk plugins that run on this machine as this user, and manage or sign in to runner accounts on this machine. Keep the cockpit behind owner-only Tailscale access or an authenticated HTTPS proxy, bound to loopback.';
 
-const USAGE = `hsq remote-settings — let a remote cockpit (HSQ_REMOTE=1) edit Agent config and worktree setup, and manage or sign in to runner accounts.
+const USAGE = `hsq remote-settings — let a remote cockpit (HSQ_REMOTE=1) edit Agent config and worktree setup, change plugins, and manage or sign in to runner accounts.
 One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
 
-  enable [--port <n>]    allow remote edits on the cockpit listening on that port. Without --port,
+  enable [--port <n>]    allow all of this on the cockpit listening on that port. Without --port,
                          the only remote cockpit running on 127.0.0.1 ports 4321–4370
   status                 show the grants and what each running cockpit on this machine does with them
   disable [--port <n>]   withdraw the grant for that port, or every grant without --port

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pluginInstallSourceSchema } from '@open-mercato/cezar-contract/plugin-management';
 import { pluginMarketplaceResponseSchema, type PluginMarketplaceEntry } from '@open-mercato/cezar-contract/plugin-marketplace';
 import { PluginManifestError, resolvePluginEntry } from '../../plugin/manifest.ts';
 import { PluginDiscovery, type PluginDiscoveryOptions } from './discovery.ts';
@@ -236,9 +237,17 @@ it.each([
 describe('what the list leaves out and cleans', () => {
   it('keeps only packages with the keyword and live repositories with the topic', async () => {
     registries.packages = [{ name: 'listed' }, { name: 'other', keywords: ['squawk'] }, { name: 'Not A Name' }, { name: '-rf' }, { name: 'no-version', version: 'latest' }];
-    registries.packages.push({ name: '~notes' }, { name: 'notes.tgz' }, { name: '@ann/notes.tar.gz' }, { name: '@ann/notes.tgz' });
+    registries.packages.push({ name: '~notes' }, { name: 'notes.tgz' }, { name: '@ann/notes.tar.gz' }, { name: '@ann/notes.tgz' }, { name: 'notes.tar' }, { name: 'notes.tarxgz' });
     registries.repositories = [{ full_name: 'ann/listed' }, { full_name: 'ann/other', topics: ['squawk'] }, { full_name: 'ann/old', archived: true }, { full_name: 'ann/../x' }];
     expect((await browse(discovery())).entries.map(entry => entry.id)).toEqual(['npm:listed', 'github:ann/listed']);
+  });
+
+  it('gives only an installSource that a review accepts', async () => {
+    registries.packages = ['notes', '@ann/notes', 'notes.js', '-rf', '~notes', 'notes.tar', '@ann/notes.tgz', '@~ann/notes', '@-ann/notes'].map(name => ({ name }));
+    registries.repositories = ['ann/tools', 'Ann-1/tools.js', 'ann/tools_2', 'ann/-tools', 'ann/.github', 'ann/tools.tgz'].map(full_name => ({ full_name, files: { 'package.json': pluginManifest('tools'), ...BUILT } }));
+    const sources = (await browse(discovery())).entries.map(entry => entry.installSource);
+    expect(sources).toEqual(expect.arrayContaining(['@ann/notes', 'https://github.com/ann/-tools', 'https://github.com/ann/.github']));
+    expect(sources.filter(source => source === null || !pluginInstallSourceSchema.safeParse(source).success)).toEqual([]);
   });
 
   it('sends author text as plain text of at most 300 characters', async () => {

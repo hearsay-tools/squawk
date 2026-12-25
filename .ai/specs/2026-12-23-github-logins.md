@@ -1,5 +1,5 @@
 # GitHub logins for the cockpit and for agents
-Status: draft
+Status: active
 
 Product feature. How one repository uses it is that repository's own decision and is not part of this
 spec. It combines two explorations of 2026-12-23: git identities (task `5988e796`) and review threads
@@ -134,6 +134,8 @@ leaves the approval to the user.
 
 ### Slice 1: the Agents login
 
+Done in hearsay-tools/squawk#5816.
+
 **Store.** `<config>/github-logins.json`, mode 0600, through `HomeStore`. It holds paths and the GitHub account
 that answered when the user added the login, never a token:
 
@@ -198,13 +200,20 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage
 
 ### Slice 2: the Cockpit login
 
+Done in hearsay-tools/squawk#5887.
+
 - `ForgeDefinition.open` and the definition-level reads take the project's login. Every `gh` call outside a
   session goes through one helper that needs a login, and `scripts/check-github-execution-sites.mjs` refuses
   a direct call.
 - A `gh` call takes the token from the login's folder and names the repository. So the check that the remote
   chooses its own login applies to `git` actions only.
-- The Commit, Push and Draft PR buttons (`server/git-changes.ts`, `server/draft-pr.ts`) use the project's
-  Cockpit login for `git` and `gh`. Until this slice they use the host login, as today.
+- The Commit, Push and Draft PR buttons (`server/git-changes.ts`, `server/draft-pr.ts`) and Pull
+  (`server/repo-pull.ts`) use the project's Cockpit login for `git` and `gh`. Push and Pull check the remote that
+  `git` uses for the branch, which can be another one than `origin`, with the
+  Git settings of the checkout where it runs. A branch that names an address in place of a remote is refused.
+  When the setting changes during the push of a Draft PR, Squawk opens no pull request.
+- The save that Draft PR makes before the push is an autosave, so it has the autosave author of Slice 1.
+- "Add a login" saves the login and selects nothing. The user then chooses it in one or both settings.
 - The cache key of a folder login keeps the token hash of today, read from the login's folder. A new token
   starts a new cache, so data from an earlier token is never shown. A rate-limit pause applies to one login;
   the limit on parallel requests stays global.

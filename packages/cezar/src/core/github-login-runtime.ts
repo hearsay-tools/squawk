@@ -63,8 +63,8 @@ function redactRemote(remote: string): string {
   } catch { return remote; }
 }
 
-function originUrls(repoRoot: string, env: Record<string, string | undefined>, push: boolean): string[] {
-  const args = ['remote', 'get-url', ...(push ? ['--push'] : []), '--all', 'origin'];
+function remoteUrls(repoRoot: string, remote: string, env: Record<string, string | undefined>, push: boolean): string[] {
+  const args = ['remote', 'get-url', ...(push ? ['--push'] : []), '--all', '--', remote];
   return gitSync(args, { cwd: repoRoot, env, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] })
     .split(/\r?\n/).map(url => url.trim()).filter(Boolean);
 }
@@ -74,13 +74,13 @@ function originUrls(repoRoot: string, env: Record<string, string | undefined>, p
  * with the longest matching URL, so the login's reset for the host does not reach a header that is
  * saved for one repository or owner.
  */
-function sendsSavedHeader(repoRoot: string, env: Record<string, string | undefined>, address: string): boolean {
+function sendsSavedHeader(repoRoot: string, remote: string, env: Record<string, string | undefined>, address: string): boolean {
   try {
     return gitSync(['config', '--get-urlmatch', 'http.extraheader', address], { cwd: repoRoot, env, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== '';
   } catch (error) {
     // Git exits 1 when no entry matches.
     if ((error as { status?: unknown }).status === 1) return false;
-    throw new GithubAgentsLoginError('git cannot read the http.extraheader setting for the remote origin', { cause: error });
+    throw new GithubAgentsLoginError(`git cannot read the http.extraheader setting for the remote ${redactRemote(remote)}`, { cause: error });
   }
 }
 
@@ -100,30 +100,32 @@ function netrcNames(host: string): boolean {
 }
 
 /**
- * The forge login support of the project's `origin`. Refuses a remote on which Git would use a login
+ * The forge login support of one remote of the project. Refuses a remote on which Git would use a login
  * of its own. It asks Git for the addresses with the login's environment applied, so an SSH host
  * alias, a user name in the URL and an `insteadOf` rule of the host all show as what Git will use.
  */
-export function projectForgeLogin(repoRoot: string, configDir: string): ForgeLogin {
+export function projectForgeLogin(repoRoot: string, configDir: string, remote = 'origin'): ForgeLogin {
+  // A branch can name an address, with a password in it, in place of a remote.
+  const name = redactRemote(remote);
   let configured: string[];
-  try { configured = originUrls(repoRoot, {}, false); }
-  catch (error) { throw new GithubAgentsLoginError('A GitHub login needs a remote named origin, and git cannot read one in this project', { cause: error }); }
+  try { configured = remoteUrls(repoRoot, remote, {}, false); }
+  catch (error) { throw new GithubAgentsLoginError(`A GitHub login needs a remote named ${name}, and git has none with that name in this project`, { cause: error }); }
   const matched = configured[0] === undefined ? null : forgeForRemote(configured[0]);
   const support = matched?.forge.login;
   const env = support ? layer(support.environment(configDir, 'host', process.env), process.env) : undefined;
   let effective: string[];
-  try { effective = env ? [...originUrls(repoRoot, env, false), ...originUrls(repoRoot, env, true)] : configured; }
-  catch (error) { throw new GithubAgentsLoginError('git cannot read the push address of the remote origin', { cause: error }); }
+  try { effective = env ? [...remoteUrls(repoRoot, remote, env, false), ...remoteUrls(repoRoot, remote, env, true)] : configured; }
+  catch (error) { throw new GithubAgentsLoginError(`git cannot read the push address of the remote ${name}`, { cause: error }); }
   for (const address of effective) {
     let url: URL | undefined;
     try { url = new URL(address); } catch { /* An SCP-style or local address. */ }
     if (support && url?.protocol === 'https:' && !url.username && !url.password && forgeForRemote(address)?.forge === matched?.forge) continue;
     throw new GithubAgentsLoginError(
-      `The project cannot use a GitHub login: git uses ${redactRemote(address)} for the remote origin, which chooses its own login. `
+      `The project cannot use a GitHub login: git uses ${redactRemote(address)} for the remote ${name}, which chooses its own login. `
       + 'Use a plain github.com address with no user name, password or SSH host alias, and no insteadOf rule that changes it');
   }
-  if ([...new Set(effective)].some(address => sendsSavedHeader(repoRoot, env!, address))) {
-    throw new GithubAgentsLoginError('The project cannot use a GitHub login: the git config has an http.extraheader for the address of the remote origin, and git sends that header in place of the login. Remove that entry');
+  if ([...new Set(effective)].some(address => sendsSavedHeader(repoRoot, remote, env!, address))) {
+    throw new GithubAgentsLoginError(`The project cannot use a GitHub login: the git config has an http.extraheader for the address of the remote ${name}, and git sends that header in place of the login. Remove that entry`);
   }
   const host = matched!.remote.host;
   if (netrcNames(host)) throw new GithubAgentsLoginError(`The project cannot use a GitHub login: ~/.netrc has a login for ${host}, and git uses that one first`);
@@ -317,11 +319,13 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
 }
 
 /** What to set over the process environment for the `git` commands of one cockpit action: the login
- *  and its author. An undefined value removes the variable. Undefined for the host login. */
-export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home): Promise<Record<string, string | undefined> | undefined> {
+ *  and its author. An undefined value removes the variable. Undefined for the host login. `checkout`
+ *  is where the action runs `git`: a worktree can have Git settings of its own. `remote` gives the
+ *  one that the action uses, and runs only for a set login. */
+export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
   return withCockpitLogin(repoRoot, home, async login => {
     const configDir = githubLoginPath(login);
-    const support = projectForgeLogin(repoRoot, configDir);
+    const support = projectForgeLogin(checkout, configDir, await remote());
     const { route, identity } = await verify(support, login, configDir);
     const { env, gitConfig } = support.environment(configDir, route, process.env);
     const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));

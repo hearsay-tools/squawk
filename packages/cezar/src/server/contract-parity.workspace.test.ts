@@ -35,7 +35,9 @@ import type {
   workspaceIdentityResponseSchema,
   workspaceUiStateSchema,
 } from '@open-mercato/cezar-contract';
+import type { pluginOperationSchema, pluginsInstalledResponseSchema } from '@open-mercato/cezar-contract/plugin-management';
 import type { pluginMarketplaceResponseSchema } from '@open-mercato/cezar-contract/plugin-marketplace';
+import type { githubLoginResponseSchema } from '@open-mercato/cezar-contract/github-login-requests';
 import type { AppType } from './app-type.ts';
 
 /**
@@ -103,6 +105,9 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
   type SetWorkspaceUiState200 = InferResponseType<(typeof client.api.v1.workspace)['ui-state']['$put'], 200>;
   type Config200 = InferResponseType<typeof client.api.v1.config.$get, 200>;
   type SetConfig200 = InferResponseType<typeof client.api.v1.config.$put, 200>;
+
+  type GithubLogin200 = InferResponseType<(typeof client.api.v1.p)[':projectId']['github']['login']['$get'], 200>;
+  type SetGithubLogin200 = InferResponseType<(typeof client.api.v1.p)[':projectId']['github']['login']['$put'], 200>;
 
   // ---- providers, models, open targets ----------------------------------------------------
   type ProviderStatus200 = InferResponseType<typeof client.api.v1.providers.status.$get, 200>;
@@ -183,6 +188,8 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
     Assert<ExactOpen<z.infer<typeof workspaceUiStateSchema>, SetWorkspaceUiState200>>,
     Assert<Exact<z.infer<typeof configResponseSchema>, Config200>>,
     Assert<Exact<z.infer<typeof setConfigResponseSchema>, SetConfig200>>,
+    Assert<Exact<z.infer<typeof githubLoginResponseSchema>, GithubLogin200>>,
+    Assert<Exact<z.infer<typeof githubLoginResponseSchema>, SetGithubLogin200>>,
     // providers, models, open targets
     Assert<Exact<z.infer<typeof providerStatusResponseSchema>, ProviderStatus200>>,
     Assert<Exact<z.infer<typeof providerStatusResponseSchema>, ProviderEnabled200>>,
@@ -196,6 +203,9 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
     Assert<Exact<z.infer<typeof openTargetsResponseSchema>, OpenTargets200>>,
     Assert<Exact<z.infer<typeof openProjectInResponseSchema>, OpenProjectIn200>>,
     Assert<Exact<z.infer<typeof pluginMarketplaceResponseSchema>, InferResponseType<typeof client.api.v1.plugins.marketplace['$get'], 200>>>,
+    Assert<WireExact<z.infer<typeof pluginsInstalledResponseSchema>, InferResponseType<typeof client.api.v1.plugins.installed['$get'], 200>>>,
+    Assert<WireExact<z.infer<typeof pluginOperationSchema>, InferResponseType<typeof client.api.v1.plugins.operations['$post'], 202>>>,
+    Assert<WireExact<z.infer<typeof pluginOperationSchema> | null, InferResponseType<typeof client.api.v1.plugins.operations.current['$get'], 200>>>,
     // agent profiles
     Assert<WireExact<z.infer<typeof agentProfilesResponseSchema>, AgentProfiles200>>,
     Assert<Exact<z.infer<typeof agentProfileResponseSchema>, CreateAgentProfile201>>,

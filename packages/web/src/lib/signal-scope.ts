@@ -10,11 +10,13 @@ import { sumSignals, type ProjectSignal } from '@/lib/project-signal'
  * - `workspaceNeedsYou`: the open server's runs index, including on the root host.
  * - `drawer`: every project the drawer lists (the open server's, This server's and each
  *   connected host's) except `except`. The menu button: it opens the drawer, not a task list.
+ * - `otherHosts`: every project beyond the open server.
  */
 export type SignalScope =
   | { kind: 'project'; projectId: string }
   | { kind: 'workspaceNeedsYou' }
   | { kind: 'drawer'; except: string | null }
+  | { kind: 'otherHosts' }
 
 /** The summed signal of the projects `scope` covers. Null while activity is unknown. */
 export function scopedSignal(nav: MobileProjectNav | null | undefined, scope: SignalScope): ProjectSignal | null {
@@ -22,6 +24,7 @@ export function scopedSignal(nav: MobileProjectNav | null | undefined, scope: Si
   const signals = nav.signals
   if (scope.kind === 'project') return signals.get(scope.projectId) ?? null
   if (scope.kind === 'workspaceNeedsYou') return sumSignals([...signals.values()])
+  if (scope.kind === 'otherHosts') return sumSignals(otherHostSignals(nav.hostsData))
   const parts = nav.projects.filter(project => project.id !== scope.except).map(project => signals.get(project.id))
   parts.push(...otherHostSignals(nav.hostsData))
   return sumSignals(parts)

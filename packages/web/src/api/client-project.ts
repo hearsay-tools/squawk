@@ -267,7 +267,7 @@ export async function putConfig(
   )
 }
 
-/** The selected project's Agents login and the logins saved on this host. */
+/** The selected project's Cockpit and Agents logins, and the logins saved on this host. */
 export async function getGithubLogin(opts: ReadOptions = {}): Promise<GithubLoginResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].github.login.$get({ param: { projectId: queryScope() } }, init(opts)),
@@ -275,7 +275,7 @@ export async function getGithubLogin(opts: ReadOptions = {}): Promise<GithubLogi
   )
 }
 
-/** Check a login with GitHub and use it for the project's agents, or go back to the host login. */
+/** Check a login with GitHub, then save its folder or choose it for one setting of the project; or go back to the host login. */
 export async function putGithubLogin(body: SetGithubLoginInput): Promise<GithubLoginResponse> {
   return unwrap(
     await cez.api.v1.p[':projectId'].github.login.$put({ param: { projectId: queryScope() }, json: body }),

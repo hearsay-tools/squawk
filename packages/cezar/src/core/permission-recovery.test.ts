@@ -1,9 +1,9 @@
-import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
+import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { describe, expect, it } from 'vitest';
-import { exemptionFor, HARNESS_ADAPTERS } from '../../core/harness-parity.testkit.ts';
-import { withOwnedInputRun } from '../../core/worker-parity.testkit.ts';
-import { waitForProduct } from '../../workflows/fixture-manager.testkit.ts';
+import { exemptionFor, HARNESS_ADAPTERS } from './harness-parity.testkit.ts';
+import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 /** P1 restart extension: native permission waits are unfinished turns, including owned workers. */
 describe('native permission recovery (hearsay-tools/cezarion#1049)', () => {

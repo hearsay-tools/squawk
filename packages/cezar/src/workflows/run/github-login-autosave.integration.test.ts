@@ -18,10 +18,10 @@ afterEach(() => f.dispose());
 
 const notes = vi.fn();
 /** The author of the commit that an autosave makes. `launched` is what this session's launch resolved. */
-async function savedBy(launched: Account | undefined | 'no launch', recorded?: Account): Promise<string> {
+async function savedBy(launched: Account | undefined | 'no launch', recorded?: Account | null): Promise<string> {
   const context = {
     repoRoot: f.repo, dataDir: f.dataDir, home: f.home,
-    store: { getRun: () => ({ branch: 'cez/test', ...(recorded ? { agentsLogin: recorded } : {}) }), eventLog: { appendEvent: (_run: string, event: { message: string }) => notes(event.message) } },
+    store: { getRun: () => ({ branch: 'cez/test', agentsLogin: recorded }), eventLog: { appendEvent: (_run: string, event: { message: string }) => notes(event.message) } },
     work: { track: (_name: string, task: Promise<void>) => task },
   } as never;
   const autosave = new WorktreeAutosave(context, { holdForMaintenance: () => () => undefined, reapTerminalScratch: () => undefined, releaseSlot: () => undefined, trackTurn: () => undefined });
@@ -49,6 +49,11 @@ describe('the author of an autosave', () => {
   it('is the login of the last launch when this launch stopped on its login', async () => {
     f.select(HOST_USER);
     await expect(savedBy('no launch', BOT)).resolves.toBe(BOT_AUTHOR);
+  });
+
+  it('stays the host when the last launch used the host login and this launch stopped on its login', async () => {
+    f.select();
+    await expect(savedBy('no launch', null)).resolves.toBe('Host User|host@example.com|Host User');
   });
 
   it('is the selected login when no launch succeeded', async () => {

@@ -262,6 +262,12 @@
       "packages/web/src/components/ui/{button,input,select}.tsx",
       "packages/web/src/components/composer/composer.tsx"
     ],
+    "packages/web/src/test/removed-shell-parts.test.ts": [
+      "packages/web/src/**/*.{ts,tsx,css}",
+      "packages/web/e2e/**/*.ts",
+      "packages/cezar/src/features/**/*.{ts,tsx,css}",
+      "packages/web/src/test/removed-shell-parts.baseline.json"
+    ],
     "packages/web/src/test/unit-wait-discipline.test.ts": [
       "packages/web/vitest.setup.ts"
     ],

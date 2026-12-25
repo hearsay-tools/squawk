@@ -16,8 +16,9 @@ export interface GitResult {
 
 export interface GitOptions {
   timeout?: number;
-  /** Set over the cleaned process env, so a caller's own value (a private `GIT_INDEX_FILE`) wins. */
-  env?: Record<string, string>;
+  /** Set over the cleaned process env, so a caller's own value (a private `GIT_INDEX_FILE`) wins.
+   *  An undefined value removes the variable. */
+  env?: Record<string, string | undefined> | undefined;
   maxBuffer?: number;
 }
 

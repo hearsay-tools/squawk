@@ -228,10 +228,13 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then promotes pending
-  near-consumer test files (symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers, and
-  companion tests of direct consumer modules) in chunks within the remaining bound, then waits for
-  the rest of Squeal's selection. It has three outcomes for a test file with no result when the
-  wait ends: an edited or direct test file fails the gate, and the report names it and the command
+  near-consumer test files in chunks within the remaining bound, then waits for the rest of
+  Squeal's selection. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
+  `*.guard.test.*`) and tests whose `squeal.config.json` `inputs` row matches a changed path; tests
+  that run every runner, when a runner's `mock.ts` or a mock script changes
+  (hearsay-tools/squawk#5891); then symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers
+  and companion tests of direct consumer modules. The gate has three outcomes for a test file with
+  no result when the wait ends: an edited or direct test file fails the gate, and the report names it and the command
   that gets its result; a pending near-consumer test file does not fail the gate, and a
   `pending consumers` line names up to 10 files with their causes and a copyable
   `squeal status --wait 60000` command (hearsay-tools/squawk#5711); any other selected test file is
