@@ -69,7 +69,7 @@ function useStep({ flow, plugins, running, busy, onRequest, trusted, onTrust }: 
     const { code, text, message } = flow.operation.error
     if (NEEDS_ID.has(code) && 'source' in flow.subject) {
       return {
-        body: <><Problem text={text} message={message} /><OtherId id={formId} subject={flow.subject} busy={busy} installed={code === 'id-taken' ? installedFromSource(flow.subject.source, plugins) : undefined} onRequest={onRequest} /></>,
+        body: <><Problem text={text} message={message} /><OtherId id={formId} label={code === 'id-taken' ? 'Another plugin ID' : 'Plugin ID'} subject={flow.subject} busy={busy} installed={code === 'id-taken' ? installedFromSource(flow.subject.source, plugins) : undefined} onRequest={onRequest} /></>,
         primary: <ChangeButton off={busy} type="submit" form={formId}>Review with this ID</ChangeButton>,
       }
     }
@@ -148,8 +148,9 @@ function Problem({ text, message }: { text: string; message?: string | undefined
 }
 
 /** Another ID for the same package. The new review and its install both use it. */
-function OtherId({ id, subject, installed, busy, onRequest }: {
+function OtherId({ id, label, subject, installed, busy, onRequest }: {
   id: string
+  label: string
   subject: PluginSubject
   /** The plugin that this source installed already. */
   installed: InstalledPlugin | undefined
@@ -167,7 +168,7 @@ function OtherId({ id, subject, installed, busy, onRequest }: {
   return (
     <form id={id} onSubmit={submit} noValidate className="flex flex-col gap-2">
       {installed ? <p data-slot="plugin-installed-already" className="[overflow-wrap:anywhere]">This plugin is installed already as {installed.id}. To update it, use the Installed tab.</p> : null}
-      <label htmlFor={`${id}-field`} className="text-[13px] font-medium">Another plugin ID</label>
+      <label htmlFor={`${id}-field`} className="text-[13px] font-medium">{label}</label>
       <Input id={`${id}-field`} data-slot="plugin-other-id" value={value} autoComplete="off" autoCapitalize="none" spellCheck={false}
         aria-invalid={invalid} aria-describedby={`${id}-hint`} onChange={event => { setValue(event.target.value); setInvalid(false) }} />
       <p id={`${id}-hint`} role={invalid ? 'alert' : undefined} className={invalid ? 'text-xs text-danger' : 'text-xs text-muted-foreground'}>

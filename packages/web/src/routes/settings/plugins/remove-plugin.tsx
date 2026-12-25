@@ -33,7 +33,7 @@ export function RemovePluginDialog({ plugin, onClose, onRemove, returnFocus }: {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep it</AlertDialogCancel>
-          <AlertDialogAction data-action="plugin-confirm-remove" className="bg-danger text-danger-foreground hover:brightness-[0.96]" onClick={confirm}>Remove plugin</AlertDialogAction>
+          <AlertDialogAction data-action="plugin-confirm-remove" className="border border-danger/40 bg-transparent text-danger pointer-hover:bg-danger/10" onClick={confirm}>Remove plugin</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

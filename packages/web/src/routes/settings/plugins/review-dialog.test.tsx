@@ -178,15 +178,15 @@ describe('a refused change', () => {
   })
 
   it.each([
-    ['id-taken', 'Another plugin has this ID. Choose another ID.'],
-    ['id-required', 'The package name gives no valid plugin ID. Choose an ID.'],
-  ] as const)('takes another ID after %s, and the install sends it', async (code, text) => {
+    ['id-taken', 'Another plugin has this ID. Choose another ID.', 'Another plugin ID'],
+    ['id-required', 'The package name gives no valid plugin ID. Choose an ID.', 'Plugin ID'],
+  ] as const)('takes an ID after %s, and the install sends it', async (code, text, label) => {
     await openMarketplace()
     await reviewSource('@ann/notes')
     await fail(code, text)
     expect(dialog().textContent).toContain(text)
     expect(document.querySelector('[data-slot="plugin-installed-already"]') !== null).toBe(code === 'id-taken')
-    const field = inDialog().getByRole<HTMLInputElement>('textbox', { name: 'Another plugin ID' })
+    const field = inDialog().getByRole<HTMLInputElement>('textbox', { name: label })
     fireEvent.change(field, { target: { value: 'Not valid' } })
     await press('Review with this ID')
     expect(field.getAttribute('aria-invalid')).toBe('true')
@@ -220,7 +220,7 @@ describe('a refused change', () => {
     expect(inDialog().getByText(`Text of ${code}.`)).toBeTruthy()
     expect(dialog().textContent).toContain('Message of the command:a line\nof the command')
     expect(inDialog().queryByRole('button', { name: 'Review again' }) !== null).toBe(again)
-    expect(screen.queryByRole('textbox', { name: 'Another plugin ID' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /plugin ID/i })).toBeNull()
   })
 
   it('shows why the server did not start it, and tries again', async () => {

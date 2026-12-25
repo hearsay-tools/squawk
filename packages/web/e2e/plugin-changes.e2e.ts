@@ -7,6 +7,7 @@ import { NpmRegistry } from '../../cezar/src/plugin-marketplace/manage/npm-regis
 import { marketplace } from '../src/routes/settings/plugins/marketplace.testkit'
 import { AgentBrowser, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { pollFor } from './poll'
 // fixture-server starts: 1
 
 /**
@@ -80,26 +81,41 @@ const row = () => browser.waitForValue(`(() => {
   return row && [row.dataset.state, row.querySelector('[data-slot="installed-version"]').textContent]
 })()`, value => Array.isArray(value))
 
-/** Wait for the review, give the consent, and start the change. */
-function acceptReview(version: string) {
+let lastOperation: string | undefined
+
+/**
+ * Click `selector` and wait until the operation that it starts ends. A browser command blocks this
+ * process, and with it the registry, so npm gets its answers only during this wait.
+ */
+async function runOperation(selector: string) {
+  browser.click(selector)
+  let operation: { id: string; state: string } | null = null
+  lastOperation = await pollFor(async signal => {
+    operation = await (await fetch(`${url}/api/v1/plugins/operations/current`, { signal })).json() as typeof operation
+    return operation && operation.id !== lastOperation && operation.state !== 'running' ? operation.id : undefined
+  }, () => `no operation ended after a click on ${selector}; the last one: ${JSON.stringify(operation)}`, { timeoutMs: 60_000 })
+}
+
+/** Read the review, give the consent, and run the change. */
+async function acceptReview(version: string) {
   waitForText(DIALOG, `Version${version}`)
   browser.click('[data-slot="plugin-trust"]')
-  browser.click('[data-action="plugin-change"]')
+  await runOperation('[data-action="plugin-change"]')
 }
 
 describe('plugin changes', () => {
-  it('refuses a package that changed after its review, then installs the new review', { timeout: 120_000 }, () => {
+  it('refuses a package that changed after its review, then installs the new review', { timeout: 120_000 }, async () => {
     publish('1.0.0')
     browser.goto(`${url}/settings/global/plugins?tab=marketplace`)
     browser.click('[data-slot="plugin-direct-source"] button')
     browser.fill('[data-slot="plugin-direct-field"]', NAME)
-    browser.click('[data-slot="plugin-direct-source"] button[type="submit"]')
+    await runOperation('[data-slot="plugin-direct-source"] button[type="submit"]')
     waitForText(DIALOG, 'Version1.0.0')
     publish('1.1.0')
-    acceptReview('1.0.0')
+    await acceptReview('1.0.0')
     waitForText(DIALOG, 'The package changed after your review.')
-    browser.click('[data-action="plugin-review-again"]')
-    acceptReview('1.1.0')
+    await runOperation('[data-action="plugin-review-again"]')
+    await acceptReview('1.1.0')
     waitForStatus('Installed notes 1.1.0.')
     browser.goto(`${url}/settings/global/plugins`)
     expect(row()).toEqual(['pending-install', 'Version 1.1.0.'])
@@ -114,14 +130,14 @@ describe('plugin changes', () => {
 
   it('updates and removes it', { timeout: 120_000 }, async () => {
     publish('1.2.0')
-    browser.click('[data-action="plugin-update"]')
+    await runOperation('[data-action="plugin-update"]')
     waitForText(DIALOG, 'Installed version1.1.0')
-    acceptReview('1.2.0')
+    await acceptReview('1.2.0')
     waitForStatus('Updated notes from 1.1.0 to 1.2.0.')
     browser.waitForFunction(`${textOf('[data-slot="installed-version"]')} === 'Version 1.2.0. This cockpit runs 1.1.0.'`)
     browser.click('[data-action="plugin-remove"]')
     waitForText('[data-slot="plugin-remove-dialog"]', 'Remove notes?')
-    browser.click('[data-action="plugin-confirm-remove"]')
+    await runOperation('[data-action="plugin-confirm-remove"]')
     waitForStatus('Removed notes.')
     browser.waitForFunction(`document.querySelector('[data-slot="installed-plugin"][data-plugin="notes"]')?.dataset.state === 'pending-remove'`)
     await restart()
