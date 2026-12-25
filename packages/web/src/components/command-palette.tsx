@@ -3,8 +3,7 @@ import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { newTaskPrefillHref } from '@/routes/new-task-params'
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
-import { BellIcon, CheckIcon, CircleCheckIcon, FolderOpenIcon, PlusIcon, SunMoonIcon } from '@/components/design-icons'
-import { ActivityIcon } from 'lucide-react'
+import { CheckIcon, FolderOpenIcon, PlusIcon, SunMoonIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useNavigate as useRouterNavigate } from 'react-router'
 import { MIN_RUNS_SEARCH_LENGTH, useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
@@ -15,7 +14,7 @@ import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
-import { visibleNavItems } from '@/components/nav-items'
+import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
 import { useHostHealth } from '@/lib/capabilities'
 import { projectForgeInfo } from '@/lib/git-actions'
@@ -37,6 +36,7 @@ import { runStatusPresentation } from '@/lib/status-semantics'
 import { OPEN_COMMAND_PALETTE_EVENT } from '@/lib/command-palette-events'
 import { orderProjects as orderRegistry } from '@/lib/project-order'
 import { isUnread } from '@/lib/read-state'
+import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import { useCommandShortcut, useKeyShortcut } from '@/lib/use-command-shortcut'
@@ -150,9 +150,9 @@ function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch 
 
 /** The `view` prefix keeps values unique across groups and gives "view git" a deterministic hit;
  *  destinations and scope distinguish global and project views that share a label. */
-const viewMatch = ({ to, label, global }: PaletteView): PaletteMatch => ({
+const viewMatch = ({ to, label, places, global }: PaletteView): PaletteMatch => ({
   value: `view ${global ? 'workspace ' : ''}${to}`,
-  keywords: [label],
+  keywords: [label, ...places],
 })
 
 /** The `project` prefix keeps values unique across groups; the id is what makes two same-named
@@ -485,18 +485,20 @@ function TaskItem({
  *  renders them. */
 type PaletteGroup = { rows: PaletteMatch[]; node: React.ReactNode }
 
-/** A Views row: the global All tasks, or a health-gated nav item. */
+/** A Views row: a page of the workspace, or of the project the palette acts in. */
 type PaletteView = {
   label: string
+  /** Both names of a station, so a search finds it by either. */
+  places: readonly string[]
   to: string
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>>
   global: boolean
   external?: boolean
 }
 
-/** The Views rows: workspace views first (multi-project only — with one project they would repeat
- *  that project's own views), then the project nav items gated by the active project's forge and
- *  the host's navigation. */
+/** The Views rows: the task pages of the workspace first (multi-project only: with one project they
+ *  would repeat that project's own), then the project nav items gated by the active project's forge
+ *  and the host's navigation, then every other workspace page. */
 function paletteViews({ multiProject, hasProjectScope, projectId, registry, health }: {
   multiProject: boolean
   hasProjectScope: boolean
@@ -507,14 +509,17 @@ function paletteViews({ multiProject, hasProjectScope, projectId, registry, heal
   const bootProjectId = registry !== undefined ? registry.bootProject : (health?.bootProject ?? null)
   const forge = projectForgeInfo(projectId, registry?.projects, bootProjectId, health?.forge)?.kind === 'github'
   const items = visibleNavItems({ forge, navigation: health?.navigation })
+  const workspace = workspaceNavItems(health?.navigation)
   return [
-    ...(multiProject ? [
-      { label: 'All projects · Needs you', to: '/needs-you', icon: BellIcon, global: true },
-      { label: 'All projects · Working', to: '/working', icon: ActivityIcon, global: true },
-      { label: 'All projects · Finished', to: '/finished', icon: CircleCheckIcon, global: true },
-    ] : []),
-    ...(hasProjectScope ? items.map(item => ({ ...item, global: false })) : []),
+    ...(multiProject ? workspace.filter(isStation).map((item) => paletteView(item, true, `All projects · ${item.label}`)) : []),
+    ...(hasProjectScope ? items.map((item) => paletteView(item, false)) : []),
+    ...workspace.filter((item) => !isStation(item)).map((item) => paletteView(item, true)),
   ]
+}
+
+function paletteView(item: NavItem, global: boolean, label = item.label): PaletteView {
+  const { to, icon, external = false } = item
+  return { to, icon, external, label, global, places: isStation(item) ? Object.values(STATION_NAMES[item.id]) : [] }
 }
 
 /** The ranked groups, in their default order. Each carries the matches of its rows, so a search
@@ -557,7 +562,7 @@ function paletteGroups({
                 {...viewMatch(view)}
                 data-slot="palette-view"
                 data-nav-to={view.to}
-                onSelect={() => (view.global ? goGlobal(view.to) : go(view.to, view.external))}
+                onSelect={() => (view.global && !view.external ? goGlobal(view.to) : go(view.to, view.external))}
               >
                 <Icon aria-hidden="true" />
                 {view.label}

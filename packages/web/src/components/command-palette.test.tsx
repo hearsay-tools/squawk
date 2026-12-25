@@ -349,19 +349,20 @@ describe('Views group', () => {
     await waitFor(() => expect(dialog()).toBeNull())
   })
 
-  it('leads with New task and its C hint, then the 10 nav destinations', async () => {
+  it('leads with New task and its C hint, then the nav destinations of the project and the workspace', async () => {
     renderPalette({ automations: true })
     openWith({ metaKey: true })
     await screen.findByRole('dialog')
 
     // The GitHub row waits on the health answer (forge gate) — settle before asserting.
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(11),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(13),
     )
     const views = [...document.querySelectorAll('[data-slot="palette-view"]')]
     // New task FIRST — an empty query pre-selects it, so ⌘K then Enter starts a task.
     expect(views.map((view) => view.getAttribute('data-nav-to'))).toEqual([
       '/new', '/needs-you', '/working', '/finished', '/git', '/github', '/automations', '/skills', '/workflows', '/reports', '/settings',
+      '/tools', '/settings/global/appearance',
     ])
     expect(views[0]?.textContent).toContain('New task')
     // The chip advertises `c` — browsers reserve ⌘N.
@@ -376,11 +377,12 @@ describe('Views group', () => {
     await screen.findByRole('dialog')
 
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(10),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(12),
     )
     const views = [...document.querySelectorAll('[data-slot="palette-view"]')]
     expect(views.map((view) => view.getAttribute('data-nav-to'))).toEqual([
       '/new', '/needs-you', '/working', '/finished', '/git', '/github', '/skills', '/workflows', '/reports', '/settings',
+      '/tools', '/settings/global/appearance',
     ])
   })
 
@@ -389,7 +391,7 @@ describe('Views group', () => {
     openWith({ metaKey: true })
     await screen.findByRole('dialog')
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(11),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(13),
     )
 
     const newTaskRows = [...document.querySelectorAll('[data-nav-to="/new"]')]
@@ -417,7 +419,7 @@ describe('Views group', () => {
     await screen.findByRole('dialog')
 
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(9),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(11),
     )
     const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
       view.getAttribute('data-nav-to'),
@@ -518,7 +520,7 @@ describe('Views group', () => {
     await screen.findByRole('dialog')
 
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(9),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(11),
     )
     const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
       view.getAttribute('data-nav-to'),
@@ -532,7 +534,7 @@ describe('Views group', () => {
     await screen.findByRole('dialog')
 
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(10),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(12),
     )
     const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
       view.getAttribute('data-nav-to'),
@@ -547,6 +549,39 @@ describe('Views group', () => {
     openWith({ metaKey: true })
     fireEvent.click(await screen.findByRole('option', { name: 'Reports' }))
     expect(location()).toBe('/p/shop/reports')
+  })
+
+  it.each([
+    { name: 'Tools', path: '/tools' },
+    { name: 'Global settings', path: '/settings/global/appearance' },
+  ])('reaches the workspace page $name from a project and closes', async ({ name, path }) => {
+    renderPalette({ projects: [project({ id: 'cezar' })], entry: '/p/cezar/needs-you' })
+    openWith({ metaKey: true })
+    fireEvent.click(await screen.findByRole('option', { name }))
+    expect(location()).toBe(path)
+    await waitFor(() => expect(dialog()).toBeNull())
+  })
+
+  it.each([
+    { kind: 'page', path: '/costs' },
+    { kind: 'route', path: '/api/v1/costs' },
+  ])('reaches a workspace plugin $kind outside the project', async (target) => {
+    const navigation = [{ id: 'costs', scope: 'workspace', order: 50, label: 'Costs', icon: 'file-text', target }]
+    renderPalette({ projects: [project({ id: 'cezar' })], entry: '/p/cezar/needs-you', extraRoutes: { '/api/v1/health': { ...health(true), navigation } } })
+    openWith({ metaKey: true })
+    using open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(await screen.findByRole('option', { name: 'Costs' }))
+    if (target.kind === 'page') expect(location()).toBe('/costs')
+    else expect(open).toHaveBeenCalledWith('/api/v1/costs', '_blank', 'noopener,noreferrer')
+  })
+
+  it.each(['Tower', 'Needs you'])('finds the station by either name: %s', async (query) => {
+    renderPalette()
+    openWith({ metaKey: true })
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: query } })
+    const station = await screen.findByRole('option', { name: 'Needs you' })
+    fireEvent.click(station)
+    expect(location()).toBe('/p/default/needs-you')
   })
 
   it('navigates to the selected view and closes', async () => {

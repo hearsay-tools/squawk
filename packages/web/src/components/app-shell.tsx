@@ -13,13 +13,12 @@ import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
 import { commandShortcutHint } from '@/lib/use-command-shortcut'
 import { Link, pathnameProjectId, stripProjectPrefix, useNavigate } from '@/lib/project-router'
 import { MobileRunBarSlotContext } from '@/components/mobile-run-bar'
-import { StatusDot } from '@/components/status-dot'
 import { SidebarViewTabs, sidebarViews } from '@/components/sidebar-view-tabs'
 import { SidebarWorkspaceNav } from '@/components/sidebar-workspace-nav'
 import { SidebarWorkspaceHeader } from '@/components/sidebar-project-header'
 import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeContext, useProjectScope } from '@/api/project-scope-context'
-import { isNewerVersion } from '@open-mercato/cezar-api-client/contract/version'
+import { VersionChip } from '@/components/version-chip'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { pushedRouteList, visibleNavItems, workspaceNavItems, type Navigation, type NavCounts, type NavItem } from '@/components/nav-items'
@@ -773,27 +772,6 @@ function CommandPaletteHint() {
         {commandShortcutHint('k')}
       </kbd>
     </button>
-  )
-}
-
-/**
- * The header's `v{version}` chip. A numeric newer release gets a quiet pending dot.
- *
- * The chip yields to the fixed 44px action when a nightly version is long. The full string
- * remains in the DOM for assistive tech and in `title` for pointer readers when it truncates.
- */
-function VersionChip({ version, latestVersion }: { version: string; latestVersion: string | null }) {
-  const updateAvailable = Boolean(latestVersion && isNewerVersion(latestVersion, version))
-  return (
-    <span
-      data-slot="version-chip"
-      data-update-available={updateAvailable ? 'true' : undefined}
-      title={updateAvailable ? `v${version} — update available: v${latestVersion}` : `v${version}`}
-      className="flex min-w-0 items-center gap-1 font-mono text-xs text-soft-foreground"
-    >
-      {updateAvailable ? <StatusDot tone="pending" className="size-[5px] shrink-0" /> : null}
-      <span className="truncate">v{version}</span>
-    </span>
   )
 }
 

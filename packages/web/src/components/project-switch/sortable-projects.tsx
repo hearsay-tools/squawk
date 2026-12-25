@@ -18,27 +18,27 @@ import { CSS } from '@dnd-kit/utilities'
 import * as React from 'react'
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { moveProjectId } from '@/lib/project-order'
-import type { RailSort } from './project-rail'
+import type { ProjectSort } from './reorderable-projects'
 
-type RailProjectsProps = {
+type SortableProjectsProps = {
   projects: readonly ProjectListEntry[]
   onReady: () => void
   onReorder: (ids: readonly string[]) => void
-  renderProject: (project: ProjectListEntry, sort: RailSort) => React.ReactNode
+  renderProject: (project: ProjectListEntry, sort: ProjectSort) => React.ReactNode
 }
 
-/** One rail row, sortable. `useSortable` is a hook, so each row is its own component. */
-function SortableRailProject({ project, position, total, renderProject }: {
+/** One project row, sortable. `useSortable` is a hook, so each row is its own component. */
+function SortableProject({ project, position, total, renderProject }: {
   project: ProjectListEntry
   position: number
   total: number
-  renderProject: RailProjectsProps['renderProject']
+  renderProject: SortableProjectsProps['renderProject']
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: project.id })
   return renderProject(project, {
     setNodeRef,
     setActivatorNodeRef,
-    // Translate preserves the fixed 52px row height.
+    // Translate preserves the row height.
     style: { transform: CSS.Translate.toString(transform), transition },
     listeners,
     attributes: attributes as unknown as Record<string, unknown>,
@@ -48,17 +48,17 @@ function SortableRailProject({ project, position, total, renderProject }: {
   })
 }
 
-/** A column, so a row moves up and down only: sideways it would leave a 60px rail. */
-const restrictToRailAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 })
+/** A column, so a row moves up and down only: sideways it would leave the list. */
+const restrictToColumn: Modifier = ({ transform }) => ({ ...transform, x: 0 })
 
 /**
  * The pointer sensor for a mouse or a pen only. A finger goes to the touch sensor below: a
- * collapsed mark keeps the browser's default `touch-action` so the rail still scrolls under a
+ * row keeps the browser's default `touch-action` so the list still scrolls under a
  * swipe, and the browser cancels a pointer-driven drag the moment that swipe becomes a scroll.
  * Both sensors cannot share a press — dnd-kit lets the first activator (`pointerdown`, before
  * `touchstart`) own it — so this one has to step aside for touch.
  */
-class RailPointerSensor extends PointerSensor {
+class ProjectPointerSensor extends PointerSensor {
   static override activators = [
     {
       eventName: 'onPointerDown' as const,
@@ -68,12 +68,12 @@ class RailPointerSensor extends PointerSensor {
   ]
 }
 
-/** A finger lifts a project with a long press, so a swipe across the rail stays a scroll. The
+/** A finger lifts a project with a long press, so a swipe across the list stays a scroll. The
  *  tolerance lets a resting finger wobble without cancelling the press. */
-const RAIL_TOUCH_CONSTRAINT = { delay: 250, tolerance: 5 }
+const TOUCH_CONSTRAINT = { delay: 250, tolerance: 5 }
 
-/** Space lifts, so Enter on a collapsed mark still follows its link. */
-const RAIL_KEYBOARD_CODES = {
+/** Space lifts, so Enter on a row's link still follows it. */
+const KEYBOARD_CODES = {
   start: [KeyboardCode.Space],
   cancel: [KeyboardCode.Esc],
   end: [KeyboardCode.Space, KeyboardCode.Enter, KeyboardCode.Tab],
@@ -82,26 +82,26 @@ const RAIL_KEYBOARD_CODES = {
 /** Measure the rows all the time, not only once a drag starts. dnd-kit's default measures the
  *  drop targets in an effect AFTER the lift, so an arrow key or a pointer release in that gap
  *  resolves to no target and the drop silently does nothing — seen in a real browser as a lost
- *  keyboard move. A rail holds a few dozen fixed-height rows, so measuring them is cheap. */
-const RAIL_MEASURING = { droppable: { strategy: MeasuringStrategy.Always } }
+ *  keyboard move. A list holds a few dozen fixed-height rows, so measuring them is cheap. */
+const MEASURING = { droppable: { strategy: MeasuringStrategy.Always } }
 
-const RAIL_INSTRUCTIONS: ScreenReaderInstructions = {
+const INSTRUCTIONS: ScreenReaderInstructions = {
   draggable:
     'To reorder projects, press Space to pick this project up. Use the up and down arrow keys to move it, Space to drop it, or Escape to cancel.',
 }
 
 /**
- * The rail's reorder wiring: sensors, the persisted move, the click guard, the announcements.
+ * The reorder wiring of a project list: sensors, the persisted move, the click guard, the announcements.
  *
  * The click guard exists because the rows are links. dnd-kit stops the click that ends a pointer
  * drag from PROPAGATING, so React Router's handler never runs — but it does not cancel the click,
  * and an anchor's default action is a full page load. A capture listener on `window` (ahead of
  * dnd-kit's on `document`) cancels it for the length of the drag and one tick after.
  */
-function useRailSorting(given: readonly ProjectListEntry[], onReorder: ((ids: readonly string[]) => void) | undefined) {
+function useProjectSorting(given: readonly ProjectListEntry[], onReorder: ((ids: readonly string[]) => void) | undefined) {
   // The order a drop just chose, shown until the store's order arrives. The store answers a
   // macrotask late (TanStack Query notifies its observers on `setTimeout(0)`), while dnd-kit
-  // clears the drag's transform in the drop's own render — so without this the rail paints one
+  // clears the drag's transform in the drop's own render — so without this the list paints one
   // frame of the OLD order, the row snaps back towards its old slot, and then animates to its new
   // one (seen in real Chrome, hearsay-tools/cezarion#438). Keyed on the `given` array it was set
   // against: any new array from the store replaces it, including the one a failed write restores.
@@ -113,9 +113,9 @@ function useRailSorting(given: readonly ProjectListEntry[], onReorder: ((ids: re
   }, [dropped, given])
   const ids = React.useMemo(() => projects.map((project) => project.id), [projects])
   const sensors = useSensors(
-    useSensor(RailPointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: RAIL_TOUCH_CONSTRAINT }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: RAIL_KEYBOARD_CODES }),
+    useSensor(ProjectPointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: TOUCH_CONSTRAINT }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: KEYBOARD_CODES }),
   )
 
   const releaseClickGuard = React.useRef<(() => void) | null>(null)
@@ -170,24 +170,24 @@ function useRailSorting(given: readonly ProjectListEntry[], onReorder: ((ids: re
   return { projects, ids, sensors, announcements, onDragStart: armClickGuard, onDragEnd, onDragCancel: disarmClickGuard }
 }
 
-/** Loaded only when the rail can persist a reorder of multiple projects. */
-export default function SortableRailProjects({ projects, onReorder, renderProject, onReady }: RailProjectsProps) {
-  const sorting = useRailSorting(projects, onReorder)
+/** Loaded only when the list can persist a reorder of multiple projects. */
+export default function SortableProjects({ projects, onReorder, renderProject, onReady }: SortableProjectsProps) {
+  const sorting = useProjectSorting(projects, onReorder)
   React.useLayoutEffect(onReady, [onReady])
   return (
     <DndContext
       sensors={sorting.sensors}
       collisionDetection={closestCenter}
-      measuring={RAIL_MEASURING}
-      modifiers={[restrictToRailAxis]}
-      accessibility={{ announcements: sorting.announcements, screenReaderInstructions: RAIL_INSTRUCTIONS }}
+      measuring={MEASURING}
+      modifiers={[restrictToColumn]}
+      accessibility={{ announcements: sorting.announcements, screenReaderInstructions: INSTRUCTIONS }}
       onDragStart={sorting.onDragStart}
       onDragEnd={sorting.onDragEnd}
       onDragCancel={sorting.onDragCancel}
     >
       <SortableContext items={sorting.ids} strategy={verticalListSortingStrategy}>
         {sorting.projects.map((project, index) => (
-          <SortableRailProject key={project.id} project={project} position={index + 1}
+          <SortableProject key={project.id} project={project} position={index + 1}
             total={sorting.projects.length} renderProject={renderProject} />
         ))}
       </SortableContext>

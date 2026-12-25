@@ -36,7 +36,6 @@
     "packages/web/src/components/app-shell-container.tsx",
     "packages/web/src/components/app-shell.tsx",
     "packages/web/src/components/mobile-projects.tsx",
-    "packages/web/src/components/project-rail-sortable.tsx",
     "packages/web/src/components/project-rail.tsx",
     "packages/web/src/components/rail-hosts.tsx",
     "packages/web/src/components/shell-contexts.ts",
