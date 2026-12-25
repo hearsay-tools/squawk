@@ -82,7 +82,7 @@ export function registerCiFailureGroup(group: CiFailureGroup): void {
     const { runner, mode } = row;
 
     const cell = ciFailureRowId(row);
-    // Registered as R72, R73, R75.
+    // Registered as R72, R73.
     it(`${runner} ${cell} preserves a failed CI attempt through automatic recovery and final success`, async () => {
       const settle = github();
       const wire = gatedProviderFailure(root, runner);

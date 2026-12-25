@@ -141,7 +141,7 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
     expect(unexplained).toEqual([]);
     // A computed title is marked where it registers, not where its id is chosen.
     for (const [id, marker, title] of [
-      ['R72', 'R72, R73, R75', '${cell} preserves a failed CI attempt'], ['R82', 'R81–R83', '${cell} delivers one committed conflict'],
+      ['R72', 'R72, R73', '${cell} preserves a failed CI attempt'], ['R82', 'R81–R83', '${cell} delivers one committed conflict'],
       ['R98', 'R97–R99', '${cell} delivers one committed merge'], ['U29p', 'U29p, U29q', '${row} three empty'],
     ] as const) {
       const [cell, ...others] = rowOf(id).cells;
@@ -149,6 +149,8 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
       expect(lineAt(cell!), id).toContain(`Registered as ${marker}.`);
       expect(lineAt({ file: cell!.file, line: cell!.line + 1 }), id).toContain(title);
     }
+    // R75 writes its own title: a marker elsewhere must not take its place.
+    expect(rowOf('R75').cells.map(lineAt)).toEqual([expect.stringContaining('it(`${runner} R75 ')]);
     const listed = (id: string) => rowOf(id).cells.map(lineAt).join('\n');
     expect(listed('I4')).toContain('= ANSWER_DELIVERY_CRITERIA;');
     expect(listed('T1')).toContain('of WORKFLOW_TIMEOUT_CRITERIA)');
