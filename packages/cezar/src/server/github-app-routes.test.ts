@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,12 @@ describe('adding a GitHub App', () => {
     app.reply(APP, 200, { id: 999, slug: 'other' });
     expect((await add()).body.error).toContain('belongs to the GitHub App 999');
     expect((await send('GET', '')).body).toEqual({ cockpit: null, agents: null, logins: [] });
+  });
+
+  it('refuses an App ID that is too long for the routes and the key file', async () => {
+    expect((await send('PUT', '', { appId: 1_000_000_000_000_000, privateKey: KEY })).status).toBe(400);
+    expect(app.requests).toEqual([]);
+    expect(existsSync(f.home.githubAppKeys)).toBe(false);
   });
 
   it('repeats no part of a key in an answer or in the log of the process', async () => {

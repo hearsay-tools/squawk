@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubAppLevel, GithubAppPermissions } from '@open-mercato/cezar-contract/github-login-requests';
 import { ALL_PERMISSIONS, APP_BOT, APP_ID, APP_KEYS, githubAppServer, INSTALLATION, pem, TOKEN, type GithubAppServer } from '../features/github/github-app.testkit.ts';
+import { ensureDataGitignore } from '../data-gitignore.ts';
 import { githubLoginFixture } from './github-login.testkit.ts';
 import { clearGithubLoginVerificationCache, githubCockpitProjectLogin, resolveGithubAgentsLogin, resolveGithubCockpitGitEnv } from './github-login-runtime.ts';
 import { deleteGithubApp, githubAppState, saveGithubApp } from './github-app-store.ts';
@@ -184,6 +185,15 @@ describe('a GitHub App login', () => {
     f.git(['push', '-q', 'origin', 'HEAD:refs/heads/work'], f.repo, { ...process.env, ...env });
     expect(f.sent()).toEqual(['origin git-receive-pack bot']);
     expect(f.git(['log', '-1', '--format=%an <%ae>'])).toBe(`acme[bot] <${APP_BOT.id}+acme[bot]@users.noreply.github.com>`);
+  });
+
+  it('adds no file to the changes of the user, so Commit takes only their work and Pull sees a clean checkout', async () => {
+    ensureDataGitignore(f.repo);
+    const before = f.git(['status', '--porcelain', '--untracked-files=all']);
+    await choose('read');
+    await gitEnv();
+    expect(files(join(f.dataDir, 'github-login'))).toHaveLength(1);
+    expect(f.git(['status', '--porcelain', '--untracked-files=all'])).toBe(before);
   });
 
   it('refuses a remote that is another repository before a request', async () => {

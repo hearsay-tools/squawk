@@ -14,7 +14,8 @@ export type GithubAppLevel = z.infer<typeof githubAppLevelSchema>;
 export const githubAppPermissionsSchema = z.record(z.string().regex(/^[a-z][a-z_]{0,63}$/), z.enum(['read', 'write', 'admin']));
 export type GithubAppPermissions = z.infer<typeof githubAppPermissionsSchema>;
 
-export const githubAppIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+/** At most 15 digits, as in the `:appId` of the routes and in the name of the key file. */
+export const githubAppIdSchema = z.number().int().positive().max(999_999_999_999_999);
 /** The `:appId` of the App routes. */
 export const githubAppParamSchema = z.object({ appId: z.string().regex(/^[1-9]\d{0,14}$/) });
 
