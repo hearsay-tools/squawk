@@ -3,14 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import knownGaps from './removed-shell-parts.known-gaps.json' with { type: 'json' }
+import knownGaps from './removed-shell-parts.baseline.json' with { type: 'json' }
 
 /**
  * Slice 1 of the four stations shell removes the project rail, the desktop sidebar, the breadcrumb
  * header and the mobile drawer (`.ai/specs/2026-12-18-four-stations-shell.md` §8). No source module
  * and no E2E file may name one of them. The files that still do are in
- * `removed-shell-parts.known-gaps.json`: take a file off the list in the change that removes its
- * last name, and never add one.
+ * `removed-shell-parts.baseline.json`: take a file off the list in the change that removes its
+ * last name. CI refuses a new entry, as for every `*.baseline.json` (`.github/scripts/baseline-growth.cjs`).
  */
 const repoRoot = resolve(import.meta.dirname, '../../../..')
 const ROOTS = ['packages/web/src', 'packages/web/e2e', 'packages/cezar/src/features']
