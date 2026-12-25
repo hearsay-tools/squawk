@@ -49,6 +49,7 @@ const NATIVE_TOKENS = new Set([
 const FILE_NATIVE_TOKENS: Readonly<Record<string, readonly string[]>> = {
   // Antigravity's interaction permission response carries the native answer.
   'packages/cezar/scripts/mock-acp.mjs': ['resume-cezar-done'],
+  'packages/cezar/scripts/mock-devin.mjs': ['resume-cezar-done'],
   // Codex's native requestUserInput reply consumes this flag, outside shared scenarios.
   'packages/cezar/scripts/mock-codex-app-server.mjs': ['resume-cezar-done'],
   // OpenCode's native question reply consumes this flag, outside shared scenarios.

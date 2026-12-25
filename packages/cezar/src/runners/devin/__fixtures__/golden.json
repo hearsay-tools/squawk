@@ -1,0 +1,120 @@
+{
+  "resumeCommand": "devin --resume s1",
+  "toolActivity": {
+    "fixture": "cli-prompt-command",
+    "calls": 1,
+    "latest": {
+      "title": "Ran echo",
+      "toolKind": "execute",
+      "status": "completed"
+    }
+  },
+  "providerAuth": {
+    "command": {
+      "executable": "devin",
+      "args": [
+        "auth",
+        "status"
+      ]
+    },
+    "connected": {
+      "stdout": "Logged in (via Devin).\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    "disconnected": {
+      "stdout": "Not logged in.\n  Credentials path: /home/probe/.local/share/devin/credentials.toml\nRun `devin auth login` to authenticate.\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  },
+  "installerDryRun": "warn: no known installer for devin \u2014 install it manually",
+  "plannerModels": {},
+  "workerAccountBinding": {
+    "provider": "devin",
+    "profileId": "default"
+  },
+  "runnerEntry": {
+    "displayName": "Devin",
+    "modelListName": "Devin",
+    "modelIdScope": "own",
+    "pickerLabel": "Devin",
+    "pickerDescription": "Devin CLI over ACP",
+    "icon": "bot",
+    "installHint": "https://cli.devin.ai",
+    "loginCommand": "devin auth login",
+    "suggested": [
+      ""
+    ],
+    "retired": [],
+    "paneLabel": "Devin",
+    "paneNote": "Uses your existing Devin CLI setup.",
+    "showsUserMcp": false,
+    "emptyGroups": [
+      "settings",
+      "mcp",
+      "memory"
+    ]
+  },
+  "askKinds": [
+    "squawk_ask"
+  ],
+  "toolGrant": {
+    "wire": "permission-policy",
+    "cases": {
+      "unset": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "step-default": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "inherited": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "explicit-copy": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "extra-built-in": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "extra-mcp": [
+        "allow",
+        "allow",
+        "allow"
+      ],
+      "narrowed": [
+        "allow",
+        "deny",
+        "deny"
+      ],
+      "empty": [
+        "deny",
+        "deny",
+        "deny"
+      ],
+      "bash-allowlist": [
+        "allow",
+        "allow",
+        "deny"
+      ],
+      "unset-bash-allowlist": [
+        "allow",
+        "allow",
+        "deny"
+      ]
+    }
+  },
+  "rejectedAgentInput": "keeps-session",
+  "systemPromptOnResume": "in-thread",
+  "postParkChildFrames": "shown"
+}

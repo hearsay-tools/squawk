@@ -1,0 +1,89 @@
+[
+  {
+    "type": "turn.started",
+    "turnId": "acp-turn-1"
+  },
+  {
+    "type": "item.started",
+    "item": {
+      "kind": "tool",
+      "id": "exec:0#93368befdcab4574b03ab8f422f0a4f1",
+      "name": "Bash",
+      "title": "Ran echo",
+      "toolKind": "execute",
+      "status": "running",
+      "input": {
+        "command": "echo hello-acp"
+      }
+    }
+  },
+  {
+    "type": "item.updated",
+    "item": {
+      "kind": "tool",
+      "id": "exec:0#93368befdcab4574b03ab8f422f0a4f1",
+      "name": "Bash",
+      "title": "Ran echo",
+      "toolKind": "execute",
+      "status": "running",
+      "input": {
+        "command": "echo hello-acp"
+      },
+      "output": "hello-acp",
+      "diffs": [],
+      "exitCode": 0
+    }
+  },
+  {
+    "type": "item.completed",
+    "item": {
+      "kind": "tool",
+      "id": "exec:0#93368befdcab4574b03ab8f422f0a4f1",
+      "name": "Bash",
+      "title": "Ran echo",
+      "toolKind": "execute",
+      "status": "completed",
+      "input": {
+        "command": "echo hello-acp"
+      },
+      "output": "hello-acp",
+      "diffs": [],
+      "exitCode": 0
+    }
+  },
+  {
+    "type": "item.started",
+    "item": {
+      "kind": "message",
+      "id": "acp-item-2",
+      "role": "assistant",
+      "text": ""
+    }
+  },
+  {
+    "type": "item.delta",
+    "itemId": "acp-item-2",
+    "field": "text",
+    "delta": "`hello-acp` — exit code 0."
+  },
+  {
+    "type": "item.completed",
+    "item": {
+      "kind": "message",
+      "id": "acp-item-2",
+      "role": "assistant",
+      "text": "`hello-acp` — exit code 0."
+    }
+  },
+  {
+    "type": "turn.completed",
+    "turnId": "acp-turn-1",
+    "stopReason": "end_turn",
+    "usage": {
+      "input": 121622,
+      "output": 24,
+      "total": 121646,
+      "cacheRead": 121472
+    }
+  }
+]
