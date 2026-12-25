@@ -138,8 +138,8 @@ function CreateFields({ repository: { owner, repository, ownerType }, onCancel }
 
 type Result = { app: FinishGithubAppRegistrationResponse } | { error: string; again: boolean }
 
-/** The code can still work when no answer came, or when Squawk or a proxy says that GitHub gave none. */
-const canTryAgain = (error: Error): boolean => !(error instanceof ApiError) || error.status === 0 || error.status >= 500
+/** Only the finish route ends the code, with 400 or 403. Any other failure came before it, or says that GitHub gave no answer. */
+const canTryAgain = (error: Error): boolean => !(error instanceof ApiError && [400, 403].includes(error.status))
 
 /** At the top of the page after the return from GitHub: Squawk gets the key, and the page says what comes next. */
 export function GithubAppReturnField() {

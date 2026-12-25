@@ -140,6 +140,7 @@ describe('the return from GitHub', () => {
   it.each([
     ['the server says that GitHub gave no answer', new ApiError(503, 'no answer')],
     ['the request did not reach the server', new ApiError(0, 'no answer')],
+    ['the host of the project is not ready', new ApiError(409, 'no answer')],
   ])('can be tried again with the same code when %s', async (_case, error) => {
     vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(error).mockResolvedValue({ login: 'acme[bot]', repository: 'acme/demo' })
     show(RETURN)
@@ -147,6 +148,24 @@ describe('the return from GitHub', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/^Squawk added acme\[bot\]/)).toBeTruthy()
     expect(vi.mocked(finishGithubAppRegistration).mock.calls).toEqual([[{ code: 'c0de-secret', state: 'st4te' }], [{ code: 'c0de-secret', state: 'st4te' }]])
+  })
+
+  it('stays when the list of logins does not load', async () => {
+    vi.mocked(getGithubLogin).mockRejectedValue(new ApiError(400, 'no list'))
+    vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(new ApiError(503, 'no answer')).mockResolvedValue({ login: 'acme[bot]', repository: 'acme/demo' })
+    show(RETURN)
+    expect(await screen.findByText('GitHub login did not load')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/^Squawk added acme\[bot\]/)).toBeTruthy()
+    expect(screen.getByText('GitHub login did not load')).toBeTruthy()
+  })
+
+  it('stays when the list of logins fails after it was there', async () => {
+    vi.mocked(getGithubLogin).mockResolvedValueOnce(NONE).mockRejectedValue(new ApiError(400, 'no list'))
+    vi.mocked(finishGithubAppRegistration).mockRejectedValue(new ApiError(503, 'no answer'))
+    show(RETURN)
+    expect(await screen.findByText('GitHub login did not load')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
   it('shows the way out after a refusal, and an unfinished App in the list', async () => {
