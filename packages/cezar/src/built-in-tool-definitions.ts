@@ -32,7 +32,7 @@ export const coreAgentTools: AgentToolDefinition[] = [
   { ...metadata(CANCEL_WAIT_TOOL, squawkCancelWaitAnswerSchema, formatCancelWaitTool), ...bind(squawkCancelWaitRequestSchema, async (h, input, signal) => squawkCancelWaitAnswerSchema.parse(await h.cancelWait(input, signal))),
     maxBodyBytes: 16_384, invalid: error => ({ cancelled: false, code: 'invalid_request', message: waitInvalidInput(error) }),
     oversized: () => ({ cancelled: false, code: 'invalid_request', message: 'The arguments exceed 16 KiB.' }), unavailable: () => ({ cancelled: false, code: 'unavailable', message: ciErrorMessage('unavailable') }) },
-  { ...metadata(DONE_TOOL, squawkDoneAnswerSchema, formatDoneTool), ...bind(squawkDoneRequestSchema, async (h, input, signal) => squawkDoneAnswerSchema.parse(await h.finishTurn(input, signal))),
+  { ...metadata(DONE_TOOL, squawkDoneAnswerSchema, formatDoneTool), ...bind(squawkDoneRequestSchema, async (h, input, signal, meta) => squawkDoneAnswerSchema.parse((meta && h.refuseSubagentDone?.(meta)) ?? await h.finishTurn(input, signal))),
     maxBodyBytes: 16_384, invalid: error => invalid(doneInvalidInput(error)), oversized: ordinaryLimit, unavailable: () => unavailable(doneErrorMessage('unavailable')) },
   { ...metadata(ACTION_TOOL, squawkActionAnswerSchema, formatActionTool),
     get trigger() { return prLifecycle()?.guidance.actionTrigger ?? ACTION_TOOL.trigger; },

@@ -1,5 +1,5 @@
 import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, squawkToolNames, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
-import { productEnv, type PiEndWatchdog, type PiTurnMessages, type PiSkillSubmission, type AgentEvent, type AgentRunResult, type AgentRunSpec, type InputDelivery, type AgentRunner, type AgentSession, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type ToolGrant, type SkillInputIdentity, type UiEvent } from '@hearsay-tools/squawk/plugin';
+import { productEnv, type PiEndWatchdog, type PiTurnMessages, type PiSkillSubmission, type AgentEvent, type AgentRunResult, type AgentRunSpec, type InputDelivery, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type ToolGrant, type SkillInputIdentity, type UiEvent } from '@hearsay-tools/squawk/plugin';
 import { isRecord, parseRpcLine, ompRpcError as rpcError, string, toPiPrompt, truncate, waitForExit, armEndWatchdog, dispatchPiTurnMessage, PiRpcInput, PiRpcStartup, PiTextBlocks, settlePiFamilyExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -722,6 +722,8 @@ export class OmpRunner implements AgentRunner {
         humanHeld.clear();
         rpcStartup.discardDeferredHuman();
       },
+      // OMP 19.8.7 gives an extension's tool the calling agent; only a subagent has a `parentId`.
+      isSubagentToolCall: (meta: AgentToolCallMeta) => isRecord(meta.agent) && Boolean(meta.agent.parentId),
       holdsHumanInput: () => humanHeld.size > 0 || rpcStartup.heldHumanCount > 0,
       heldHumanInputCount: () => humanHeld.size + rpcStartup.heldHumanCount,
       end,

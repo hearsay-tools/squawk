@@ -519,6 +519,11 @@ const FACT_EXEMPTION_RULES: readonly FactExemptionRule[] = [
     reason: () => 'This wire carries no child session or child transcript, so no child item can arrive after the parent parks.',
   },
   {
+    criterion: 'U6n', kind: 'capability-absent',
+    matches: facts => facts.childWork === 'none',
+    reason: () => 'This wire carries no child session: the runner starts no native subagent of its own that could call squawk_done.',
+  },
+  {
     criterion: 'S25', kind: 'scenario-unconstructible',
     matches: facts => facts.transport === 'stdio',
     reason: () => 'This runner speaks its native wire over the spawned process\'s stdio, so there is no listen phase between spawn and session: a start that exits before listening cannot be constructed, and an early exit is the crash path (S15–S18). hearsay-tools/cezarion#872 retries only a server start; stdio process starts are out of scope.',

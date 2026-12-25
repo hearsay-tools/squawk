@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunner, AgentRunSpec, AgentSession, SessionOptions } from './agent-runner.ts';
+import type { AgentEvent, AgentRunner, AgentRunSpec, AgentSession, AgentToolCallMeta, SessionOptions } from './agent-runner.ts';
 import { DEFAULT_RUNNER_TIMINGS } from './runner-runtime.ts';
 import { classifyProviderError } from './provider-error.ts';
 import type { UiEvent } from './ui-events.ts';
@@ -119,6 +119,7 @@ export function startManagedSession(
         return accepted.catch(error => { rollback(); throw error; });
       } catch (error) { rollback(); throw error; }
     },
+    ...(live.isSubagentToolCall ? { isSubagentToolCall: (meta: AgentToolCallMeta) => live.isSubagentToolCall!(meta) } : {}),
     ...(live.respondPermission ? { respondPermission: (requestId: string, optionId: string) => live.respondPermission!(requestId, optionId) } : {}),
     ...(live.respondQuestion ? {
       respondQuestion: (requestId: string, text: string) => {

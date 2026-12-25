@@ -416,6 +416,7 @@ describe('squawk_done', () => {
     expect(squawkDoneAnswerSchema.parse(pendingFinish)).toEqual(pendingFinish);
     expect(squawkDoneAnswerSchema.safeParse({ ...pendingFinish, watch_id: undefined }).success).toBe(false);
     expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'process_wait_active', message: 'm' }).ok).toBe(false);
+    expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'native_subagent', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_watch_active', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_unwatched_open', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ...step, next_step: undefined }).success).toBe(false);

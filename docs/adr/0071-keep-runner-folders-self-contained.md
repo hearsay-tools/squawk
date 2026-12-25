@@ -44,7 +44,7 @@ Paths below are under `packages/cezar/` unless noted.
 - Product scripts loaded by an agent CLI live inside their runner's folder:
   - `src/runners/pi/extensions/{pi-ci-wait,pi-default-tools,pi-project-skills,pi-retry-degraded-service,pi-runaway-reply-guard}.mjs`
   - `src/runners/omp/omp-ci-wait.mjs`
-  - `src/runners/opencode/opencode-task-scope.mjs`
+  - `src/runners/opencode/{opencode-task-scope,opencode-subagent-done}.mjs`
 - Runner code resolves its own assets with `new URL('./…', import.meta.url)` inside the folder.
 - Because `tsc` copies no `.mjs` files, `postbuild` runs `scripts/copy-runner-assets.mjs` to copy
   every non-test `.mjs` file under `src/runners/<id>/` to the same relative path under

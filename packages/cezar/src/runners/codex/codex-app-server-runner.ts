@@ -1,7 +1,7 @@
 import { codexTurnStartExtras } from './codex-turn-config.ts';
 export { reasoningSummary, codexTurnStartExtras } from './codex-turn-config.ts';
 import { openingInput, skillOf, validSkillMessage, uiAskQuestions, summarizeRunnerStderr, prependSystemPrompt, SessionEndedBeforeAcknowledgement, trackChildExit, codexToolGrantFields, signalSession, afterExitDrain, AUTO_END_DELAY_MS, exitDrainBudget, DEFAULT_RUNNER_TIMINGS, readNdjson, V1TextCoalescer, InputSubmissions } from '@hearsay-tools/squawk/plugin/runtime';
-import { productEnv, type AskQuestion, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery } from '@hearsay-tools/squawk/plugin';
+import { productEnv, type AskQuestion, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery } from '@hearsay-tools/squawk/plugin';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { CODEX_FACTS } from './facts.ts';
@@ -25,6 +25,7 @@ import {
   threadIdOf,
   tokenTotal,
 } from './codex-session-helpers.ts';
+import { isCodexSubagentCall } from './codex-subagent-call.ts';
 import { codexThreadConfig } from './codex-thread-config.ts';
 import {
   CodexAppServerRpc,
@@ -502,6 +503,7 @@ class CodexSession implements AgentSession {
     this.opts.onAgentInputReady?.();
   }
 
+  isSubagentToolCall(meta: AgentToolCallMeta): boolean { return isCodexSubagentCall(meta); }
   discardQueuedMessages(): void {}
   holdsHumanInput(): boolean { return this.humanPromptsPending > 0 || this.humanReadyOnTurnStart; }
   heldHumanInputCount(): number { return this.humanPromptsPending + (this.humanReadyOnTurnStart ? 1 : 0); }

@@ -194,6 +194,7 @@ const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'worke
   generation_mismatch: 'This tool belongs to an earlier session. Use the current session tool.',
   invalid_request: 'Invalid squawk_done arguments.',
   unavailable: `Squawk could not accept squawk_done now. Retry once; if it fails again, end your turn and say the task is complete.`,
+  native_subagent: 'You are a subagent, so you cannot finish this task. Return your result to the agent that started you. Only that agent calls squawk_done.',
   // hearsay-tools/squawk#4697: deliverable results and messages arrive directly in `delivered`.
   input_pending: 'Pending input was delivered in `delivered`. Handle it in this turn, then call squawk_done again if the task is still complete.',
 };

@@ -93,7 +93,10 @@ are stable.
    does not exist for `missingSessionOnResume`: `replaced` when the adapter opens a fresh session
    in its place, `fails` when the launch fails. A wire that can raise a
    permission request after its turn ended declares `nativePermission: 'after-turn'` and
-   implements `AgentSession.endWhenQuiet`; the late-permission parity cells check both. Use
+   implements `AgentSession.endWhenQuiet`; the late-permission parity cells check both. Probe
+   what a native subagent's tool call sends that the session's own call does not, and implement
+   `AgentSession.isSubagentToolCall` from it, so a subagent cannot finish the task; parity row U6n
+   checks it. Use
    `prependSystemPrompt` when the backend has no system-prompt channel. For a fork of an
    existing runner's wire, read the fork's own protocol documents for the turn boundary, the
    session id and the tool flags before you copy code.

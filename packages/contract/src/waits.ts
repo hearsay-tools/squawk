@@ -549,7 +549,7 @@ export const doneErrorCodeSchema = z.enum([
   'workers_outstanding', 'workers_uncollected', 'worker_questions', 'requests_outstanding', 'requests_unanswered', 'human_question_pending', 'blocking_card_pending', 'process_wait_active', 'pr_watch_active', 'pr_unwatched_open', 'worker_wait_pending',
   'root_finish_pending', 'not_final_step', 'manager_disposed', 'capability_revoked', 'run_missing', 'run_not_running', 'run_stopping',
   'session_replaced', 'session_closed', 'run_cancelled', 'finish_requested', 'generation_mismatch', 'invalid_request',
-  'unavailable', 'input_pending',
+  'unavailable', 'input_pending', 'native_subagent',
 ]);
 export type DoneErrorCode = z.infer<typeof doneErrorCodeSchema>;
 

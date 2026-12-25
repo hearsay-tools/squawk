@@ -40,6 +40,7 @@ export const WAIT_CRITERIA = [
   { id: 'U6', scenario: 'baseline', name: 'squawk_done is refused with live workers and with settled but uncollected workers, accepted once collected, and open waits are cancelled' },
   { id: 'U6r', scenario: 'baseline', name: 'a wait result that arrives after an accepted squawk_done is delivered with the done note, and the run finishes when that turn ends, also with the wake budget spent' },
   { id: 'U6p', scenario: 'baseline', name: 'squawk_done delivers ready wait results and queued messages inside input_pending without redelivering at turn end' },
+  { id: 'U6n', scenario: 'baseline', name: 'squawk_done from a native subagent is refused each time and changes nothing, and the session\'s own squawk_done is still accepted' },
   { id: 'U7d', scenario: 'baseline', name: 'squawk_done finishes through the done path in a message turn and in a Continue' },
   { id: 'U7q', scenario: 'baseline', name: 'live and deferred human answers commit their reset wake counters with the answer and keep the flush budget decisions' },
   { id: 'U7b', scenario: 'baseline', name: 'a live answer at the spent budget with a refused timer wake still owed shows the same notes on every runner' },
@@ -117,6 +118,10 @@ export const WAIT_CRITERIA = [
  *  Several in one prompt run in order; `wait_id: 'last'` names the previous answer's wait. */
 export function toolCall(name: 'squawk_wait' | 'squawk_ask' | 'squawk_cancel_wait' | 'squawk_done' | 'squawk_automation', args: Record<string, unknown>): string {
   return `mock:cezar-tool ${name} ${Buffer.from(JSON.stringify(args)).toString('base64url')}`;
+}
+/** A `toolCall` that a native subagent of the session makes (hearsay-tools/squawk#5865). */
+export function subagentCall(...call: Parameters<typeof toolCall>): string {
+  return toolCall(...call).replace('mock:cezar-tool', 'mock:cezar-tool-nested');
 }
 /** Between the `toolCall`s around it, the mock holds its turn until the file at `path` exists. */
 export function gate(path: string): string {

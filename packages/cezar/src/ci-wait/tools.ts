@@ -18,7 +18,8 @@ export type SquawkTool = {
   trigger: string;
   /** Pi's tool label. */
   label: string;
-  invoke(input: unknown): Promise<ToolResult>;
+  /** `meta` is what the runner sent beside the arguments. */
+  invoke(input: unknown, meta?: unknown): Promise<ToolResult>;
 };
 /**
  * hearsay-tools/cezarion#1428: agents asked about drafts they never sent, and treated the context
@@ -64,7 +65,8 @@ export async function invokeDoneTool(input: unknown) {
   return formatDoneTool(await callSquawkDone(input));
 }
 export function formatDoneTool(answer: Awaited<ReturnType<typeof callSquawkDone>>) {
-  const hint = !answer.ok ? 'Not finished. Do what the message says, then call squawk_done again.'
+  const hint = !answer.ok && answer.code === 'native_subagent' ? 'Not finished. Do not call squawk_done again; end with your result as your final message.'
+    : !answer.ok ? 'Not finished. Do what the message says, then call squawk_done again.'
     : answer.reminder ? 'Accepted. Call squawk_report first, then end your turn; the finish stays accepted.'
     : answer.completes === 'step' ? `Accepted. End your turn; Squawk completes this step at its end and starts "${answer.next_step}".`
     : `Accepted. End your turn; Squawk finishes the task at its end.`;
