@@ -39,7 +39,7 @@ type ViewProps = CardViewProps<ReviewThreadsCardInput>
 const CHOICES: Record<ReviewThreadChoice, string> = { resolve: 'Resolve', return: 'Return to agent', leave: 'Leave open' }
 /** What the pressed choice makes the agent do. Resolve with a reply says it with the reply. */
 const EFFECTS: Record<ReviewThreadChoice, string> = {
-  resolve: 'The agent resolves the thread. It posts no reply.',
+  resolve: 'The agent resolves the thread. If you write a note, it first posts a reply that follows the note.',
   return: 'The agent works on this thread again. Your note tells it what to change.',
   leave: 'The agent does nothing on this thread.',
 }

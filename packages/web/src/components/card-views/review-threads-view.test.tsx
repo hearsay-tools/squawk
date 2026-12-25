@@ -150,7 +150,7 @@ describe('review threads card view', () => {
     fireEvent.click(choice(1, 'Resolve'))
     expect(box(1).getByText('Fixed, thanks.')).toBeTruthy()
     fireEvent.click(choice(2, 'Resolve'))
-    expect(effect(2)!.textContent).toBe('The agent resolves the thread. It posts no reply.')
+    expect(effect(2)!.textContent).toBe('The agent resolves the thread. If you write a note, it first posts a reply that follows the note.')
   })
 
   it('says nothing about an effect while no choice is pressed', async () => {
