@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import yaml from 'yaml';
+import { PLUGIN_AUTHOR_USAGE } from '../packages/cezar/src/plugin/author-cli.ts';
 import { bundledWebhooks, npmIn, rangeProblem, releasedAs, run } from './release-plugin-compat.mjs';
 
 const SQUAWK = '@hearsay-tools/squawk';
@@ -43,8 +44,24 @@ test('a plugin whose range Squawk cannot read is refused', () => {
   assert.match(rangeProblem(plugin('newest'), '0.20.0-rc.1'), /engines\.squawk is "newest"/);
 });
 
+const HELP_WITH_TOOLS = `usage: hsq plugins [--json]\n${PLUGIN_AUTHOR_USAGE.synopsis}`;
+const HELP_WITHOUT_TOOLS = 'usage: hsq plugins [--json]\n       hsq plugins install <source>';
+/** The scripts of a plugin that starts its browser tests with the tools of Squawk. */
+const SQUAWK_TOOLS = { 'test:modules': 'vitest run', 'test:built': 'npm run test:modules && playwright test', 'test:compat': 'hsq plugins compat' };
+/** The scripts of plugin 1.0.2 and older, which has its own test tools. */
+const OWN_TOOLS = { 'test:compat': 'node scripts/compat.mjs' };
+
+/** An installed Squawk that only answers `hsq plugins --help`. */
+function fakeSquawk(prefix, folder, hsq) {
+  const root = join(prefix, 'node_modules', SQUAWK);
+  mkdirSync(join(root, folder), { recursive: true });
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ bin: { hsq: 'hsq.cjs' } }));
+  writeFileSync(join(root, 'hsq.cjs'), hsq);
+}
+const printsHelp = help => `if (process.argv.slice(2).join(' ') === 'plugins --help') console.log(${JSON.stringify(help)}); else process.exit(2);`;
+
 /** Runs the check with fakes: no network, and the calls in their order. */
-async function check(version, { bundled, range = RANGE, shown = JSON.stringify({ version: '1.0.0', engines: { squawk: range } }), fail, error = { status: 1 }, name = SQUAWK } = {}) {
+async function check(version, { bundled, hsq = printsHelp(HELP_WITH_TOOLS), scripts = SQUAWK_TOOLS, range = RANGE, shown = JSON.stringify({ version: '1.0.0', engines: { squawk: range } }), fail, error = { status: 1 }, name = SQUAWK } = {}) {
   const calls = [], logs = [];
   let root;
   const act = call => {
@@ -56,9 +73,13 @@ async function check(version, { bundled, range = RANGE, shown = JSON.stringify({
     install: async (prefix, spec) => {
       root = dirname(prefix);
       act(`install ${spec}`);
-      mkdirSync(join(prefix, 'node_modules', SQUAWK, bundled ?? 'dist'), { recursive: true });
+      fakeSquawk(prefix, bundled ?? 'dist', hsq);
     },
-    clone: tag => act(`clone ${tag}`),
+    clone: (tag, folder) => {
+      act(`clone ${tag}`);
+      mkdirSync(folder);
+      writeFileSync(join(folder, 'package.json'), JSON.stringify({ scripts }));
+    },
     npm: async (cwd, args, { timeout }) => {
       assert.ok(timeout > 0, 'runNpm stops at once without a limit');
       act(`${cwd === root ? 'root' : 'plugin'}: npm ${args.join(' ')}`);
@@ -69,18 +90,60 @@ async function check(version, { bundled, range = RANGE, shown = JSON.stringify({
   return { calls, logs, ...outcome };
 }
 
-test('the released plugin runs its own tests, from its tag, on the candidate', async () => {
-  const { calls, result, failure } = await check('0.20.0-rc.1');
-  assert.equal(failure, undefined);
-  assert.match(result, /tests of @hearsay-tools\/squawk-plugin-webhooks 1\.0\.0 passed with Squawk 0\.20\.0-rc\.1/);
-  assert.deepEqual(calls, [
-    'install @hearsay-tools/squawk@0.20.0-rc.1',
-    `root: npm view ${PLUGIN}@latest version engines --json --prefer-online`,
-    'clone v1.0.0',
-    'plugin: npm ci --no-audit --no-fund',
-    'plugin: npm exec -- playwright install --with-deps chromium',
-    `plugin: npm run test:compat -- --squawk 0.20.0-rc.1 --plugin ${PLUGIN}@1.0.0`,
-  ]);
+const EVERY_TEST = [
+  'install @hearsay-tools/squawk@0.20.0-rc.1',
+  `root: npm view ${PLUGIN}@latest version engines --json --prefer-online`,
+  'clone v1.0.0',
+  'plugin: npm ci --no-audit --no-fund',
+  'plugin: npm exec -- playwright install --with-deps chromium',
+  `plugin: npm run test:compat -- --squawk 0.20.0-rc.1 --plugin ${PLUGIN}@1.0.0`,
+];
+const SHORT_WAY = EVERY_TEST.map(call => call.startsWith('plugin: npm exec') ? 'plugin: npm pkg set scripts.test:built=npm run test:modules' : call);
+
+for (const [what, squawk, scripts] of [
+  ['a candidate with the test tools, and a plugin that uses them', HELP_WITH_TOOLS, SQUAWK_TOOLS],
+  ['a candidate with the test tools, and a plugin with its own', HELP_WITH_TOOLS, OWN_TOOLS],
+  ['a candidate without the test tools, and a plugin with its own', HELP_WITHOUT_TOOLS, OWN_TOOLS],
+]) {
+  test(`${what}: the released plugin runs all its tests, from its tag`, async () => {
+    const { calls, result, failure } = await check('0.20.0-rc.1', { hsq: printsHelp(squawk), scripts });
+    assert.equal(failure, undefined);
+    assert.equal(result, `The server, screen and browser tests of ${PLUGIN} 1.0.0 passed with Squawk 0.20.0-rc.1.`);
+    assert.deepEqual(calls, EVERY_TEST);
+  });
+}
+
+const OLD_CANDIDATE = { hsq: printsHelp(HELP_WITHOUT_TOOLS) };
+
+test('a candidate without the test tools that the plugin uses runs the server and screen tests, and the result says so', async () => {
+  const { calls, result } = await check('0.20.0-rc.1', OLD_CANDIDATE);
+  assert.match(result, /^The server and screen tests of \S+ 1\.0\.0 passed with Squawk 0\.20\.0-rc\.1\. No browser test ran: this Squawk has no `hsq plugins compat`/);
+  assert.deepEqual(calls, SHORT_WAY);
+});
+
+test('a failed server or screen test stops an old candidate too', async () => {
+  const { failure } = await check('0.20.0-rc.1', { ...OLD_CANDIDATE, fail: 'plugin: npm run test:compat' });
+  assert.match(failure, /test run of \S+ 1\.0\.0 ended with code 1 for Squawk 0\.20\.0-rc\.1\. The failed test is above/);
+});
+
+test('a failed test never selects the short way', async () => {
+  const { calls, failure } = await check('0.20.0-rc.1', { fail: 'plugin: npm run test:compat' });
+  assert.match(failure, /test run of/);
+  assert.deepEqual(calls, EVERY_TEST);
+});
+
+test('a plugin that uses the test tools and has no script for the short way runs everything on an old candidate', async () => {
+  const { 'test:modules': _, ...scripts } = SQUAWK_TOOLS;
+  const { calls, failure } = await check('0.20.0-rc.1', { ...OLD_CANDIDATE, scripts, fail: 'plugin: npm run test:compat' });
+  assert.match(failure, /test run of/);
+  assert.deepEqual(calls, EVERY_TEST);
+});
+
+test('a candidate whose help does not run fails before any test', async () => {
+  const { calls, logs, failure } = await check('0.20.0-rc.1', { hsq: "console.error('broken build'); process.exit(3);" });
+  assert.match(failure, /`hsq plugins --help` of the candidate ended with code 3 for Squawk 0\.20\.0-rc\.1\. Read the output above/);
+  assert.match(logs.join('\n'), /broken build/);
+  assert.deepEqual(calls, EVERY_TEST.slice(0, 3));
 });
 
 // The folders of the nightlies before hearsay-tools/squawk#5793, and of 0.19.0 and older.
