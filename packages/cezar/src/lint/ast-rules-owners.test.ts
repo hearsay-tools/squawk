@@ -48,6 +48,28 @@ ruleCases(AST_RULES.find(rule => rule.name === "ask-requested-read-outside-proje
   ]
 });
 
+ruleCases(AST_RULES.find(rule => rule.name === "card-close-outside-exits")!, {
+  "file": "packages/cezar/src/fixture.ts",
+  "valid": [
+    "closeQuestionCard(store, engine, id, cardId, { phase: 'submitted', resolvedBy: 'operator', answer, barrier: 'outcome' })",
+    "const options = { phase: 'submitted', answer, ...(queued ? { queueWake: false } : {}) }",
+    "applyCardExit(store, engine, id, { cardId, exit: 'agent-clear' })",
+    "const next = { ...card, phase: 'open' }",
+    "const next = { ...card, phase: 'submitting', submitToken }",
+    "const settled = { ...wait, phase: 'resolved', resolvedAt: now }",
+    "const outcome = { cardId: card.id, resolvedBy: card.resolvedBy, resolvedAt: card.resolvedAt }",
+    "if (card.phase === 'cleared') return"
+  ],
+  "invalid": [
+    "const next = { ...card, phase: 'cleared' }",
+    "const next = { ...strip(card), phase: 'dismissed' as const, updatedAt: now }",
+    "const next = { ...card, 'phase': answered ? 'submitted' : 'cleared' }",
+    "const next = { id, kind, phase: 'submitted', resolvedAt: now }",
+    "const next = { ...card, phase: close.phase, resolvedAt: now, resolvedBy }",
+    "card.phase = 'cleared'"
+  ]
+});
+
 ruleCases(AST_RULES.find(rule => rule.name === "detached-spawn-outside-helper")!, {
   "file": "packages/cezar/src/fixture.ts",
   "valid": [
