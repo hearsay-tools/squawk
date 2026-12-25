@@ -6,8 +6,8 @@ This page is the reference for plugins. To write your first one, start with
 A plugin adds [parts](#what-a-plugin-can-add) to Squawk, such as a page, a command, a runner or a git forge.
 Nothing needs to be configured. A plugin comes to a host in one of two ways:
 
-- **Installed package.** `hsq plugins install <source>` fetches a built package, asks you to trust it
-  and records it. See [Install, update and remove a plugin](#install-update-and-remove-a-plugin).
+- **Installed package.** `hsq plugins install <source>` or **Settings → Plugins** fetches a built package,
+  asks you to trust it and records it. See [Install, update and remove a plugin](#install-update-and-remove-a-plugin).
 - **Host folder.** You put a folder in `<config>/plugins/` (see the
   [platform roots](migration.md#home-directories); with `HSQ_HOME` set,
   `$HSQ_HOME/config/plugins/`). See [Write a plugin](#write-a-plugin).
@@ -38,7 +38,8 @@ modules; and [ADR 0084](adr/0084-embedded-cockpit-places.md) records embedded co
 and the remote-host rule. [ADR 0085](adr/0085-component-places.md) adds components,
 settings and task places. [ADR 0087](adr/0087-installable-plugins.md) records installable plugins,
 the trust step and the stable package entries. [ADR 0091](adr/0091-ship-the-plugin-author-commands.md)
-records the commands and the test cockpit for plugin authors.
+records the commands and the test cockpit for plugin authors. [ADR 0092](adr/0092-install-plugins-from-the-cockpit.md)
+records plugin changes in the cockpit and the Marketplace.
 
 ## Trust: a plugin runs as Squawk
 
@@ -47,7 +48,7 @@ records the commands and the test cockpit for plugin authors.
 > and token Squawk holds. Install only plugins you trust, and put only code you trust in
 > `<config>/plugins/`, as you would when you install Squawk itself.
 
-- Squawk loads plugins that you installed with `hsq plugins install` and plugins in the host folder.
+- Squawk loads plugins that you installed and plugins in the host folder.
   It loads no plugin from a project or a repository. Installed and host plugins load on every
   runtime `hsq` command, not only `hsq serve`.
 - **What the trust step protects against:**
@@ -128,7 +129,7 @@ bare `my-plugin-1.2.0.tgz` and shows the path form. As in npm, `@scope/my-plugin
 - **Installed** lists the bundled, installed and host-folder plugins with their version, source and state. A
   state of **Restart needed** shows what changes when you restart `hsq serve`.
 - **Marketplace** finds plugins on npm and GitHub. **Install from a name or URL** takes a package that the
-  list does not show.
+  list does not show. The author guide explains [what each entry shows](plugin-guide.md#check-your-entry-in-the-marketplace).
 
 Each install and update starts with a review: who made the package, its version, its source, its digest and
 the supported Squawk versions. For a third-party package you must also select **I trust the author of this

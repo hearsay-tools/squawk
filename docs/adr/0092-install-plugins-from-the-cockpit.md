@@ -1,6 +1,6 @@
 # Install plugins from the cockpit and find them without a Squawk service
 
-> **Status:** Draft (product decisions 2026-12-24; epic hearsay-tools/squawk#5836).
+> **Status:** Accepted (product decisions 2026-12-24; delivered by epic hearsay-tools/squawk#5836).
 
 Design spec: [plugin marketplace](../../.ai/specs/2026-12-25-plugin-marketplace.md) (spec issue hearsay-tools/squawk#5837). Amends `VISION.md`, [ADR 0055](0055-grant-remote-settings-administration-from-the-host.md), [ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md) section 1 and [ADR 0087](0087-installable-plugins.md) sections 2 and 4.
 
