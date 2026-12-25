@@ -5,13 +5,14 @@ import { readFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readProductIdentity } from '../../web/product-identity.ts';
+import { COCKPIT_LIBRARIES } from '../src/plugin/cockpit-modules.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const kit = resolve(root, '../web/src/plugin-kit');
 const read = file => readFileSync(file, 'utf8');
 
 /** Peers the consumer installs. Every copy of React, the router and the query client stays theirs. */
-const PEERS = ['react', 'react-dom', 'react-router', '@testing-library/react', '@tanstack/react-query'];
+const PEERS = [...COCKPIT_LIBRARIES, '@testing-library/react'];
 const OUTPUTS = ['cockpit-kit.js', 'cockpit-kit-test.js', 'cockpit-kit-shared.js'];
 
 const LOADERS = { '.ts': 'ts', '.tsx': 'tsx', '.js': 'js', '.mjs': 'js', '.jsx': 'jsx' };

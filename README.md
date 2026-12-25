@@ -321,7 +321,7 @@ External MCP clients and multi-host orchestrators can drive Squawk over stdio (`
 
 Extend Squawk on the host without forking core. Install a plugin package from git, npm, a folder or a tarball with `hsq plugins install <source>`, or drop a plain-JS plugin folder into `<config>/plugins/`. A plugin can register a custom runner, a git forge (such as self-hosted Forgejo or Gitea), an agent tool, a wait kind, a workflow step kind, or a CLI command. Squawk asks you to trust a package before its code runs. Run `hsq plugins` to inspect loaded plugins.
 
-Read more: [Plugins](docs/plugins.md)
+Read more: [Write a Squawk plugin](docs/plugin-guide.md) · [Plugin reference](docs/plugins.md)
 
 ---
 
@@ -344,7 +344,7 @@ Read more: [Publishing and preview builds](docs/publishing.md)
 | Goal | Guides |
 |---|---|
 | Use Squawk | [Workers and messaging](docs/workers.md) · [Waits and questions](docs/waits.md) · [Files and reports](docs/task-files.md) · [Long commands](docs/task-files.md#long-commands) · [Mobile](docs/mobile.md) |
-| Configure or extend | [Configuration and environment](docs/configuration.md) · [Session context](docs/context-injection.md) · [Host plugins](docs/plugins.md) |
+| Configure or extend | [Configuration and environment](docs/configuration.md) · [Session context](docs/context-injection.md) · [Write a plugin](docs/plugin-guide.md) · [Plugins](docs/plugins.md) |
 | Operate a server | [Remote access and MCP](docs/remote-access.md) · [Installation options](docs/server-install/README.md#available-providers) · [Remote hosts](docs/remote-access.md#remote-execution-hosts-hsq-host) |
 | Upgrade or recover | [Move from Cezarion](docs/migration.md) · [Recover run history](docs/run-history-recovery.md) |
 | Contribute to Squawk | [Local development and delivery](docs/development.md) |
