@@ -216,21 +216,22 @@ In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deli
 | --- | --- | --- |
 | Plan | It has no changed file and no pull request | `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
 | Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
-| Verify | It created a pull request whose checks are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state is a new summary fact |
-| Deliver | It created a pull request whose checks passed, and its status is not `review` | the same new fact |
+| Verify | At least one pull request it created has checks that are pending, failed or not known yet; or its status is `review` | `pullRequests`; the check state is a new summary fact |
+| Deliver | It created a pull request, the checks of every pull request it created passed, and its status is not `review` | the same new fact |
 
 - The rows are read from the bottom: the last row that matches gives the stage. A pull request with no checks at all counts as passed.
+- A task can create several pull requests. One of them with checks not passed keeps the task in Verify. A merged pull request counts as passed. A pull request closed without a merge is left out.
 - A pull request the task only declared as its subject (`source: 'declared'`) is not a stage fact: a review task names a pull request and builds nothing.
 - A multi-step workflow does not use the table. Each step of its definition names its stage in a new optional `stage` field, and the task's stage is that of `currentStepId`. A step with no `stage` gives the task no stage.
 - A task whose `diffStat` is `repointed` has no derived stage: its numbers describe another branch.
 
 **Source 2: declared by the agent.** `squawk_report` gains an optional `stage` with the same four values. It covers what facts cannot see: the plan is settled before the first file changes; the agent verifies before a pull request exists. A report without `stage` declares nothing and clears nothing.
 
-**The join.** Squawk records the time at which the derived stage last changed its value. Any cause counts: the first changed file, the last changed file reverted, a created pull request, a change of check state, a change of status, a step change. A fact that changes while the derived stage stays the same records nothing. The declared stage shows while its report is newer than that time. After a newer change the derived stage shows. A declared stage is never checked against the facts: the newer source wins, in both directions, so an agent can move a task back from Verify to Build.
+**The join.** Squawk records the time at which the derived stage last changed its value. Any cause counts: the first changed file, the last changed file reverted, a created pull request, a change of check state, a change of status, a step change. A fact that changes while the derived stage stays the same records nothing. No stage is a value too: a change to it or from it is recorded. The declared stage shows while its report is newer than that time. After a newer change the derived stage shows, also when that is no stage. A declared stage is never checked against the facts: the newer source wins, in both directions, so an agent can move a task back from Verify to Build.
 
 **The clock.** Both times are the times Squawk stores the value, on one clock. The changed-file fact is read at the end of a turn today, so a file changed before a report would get a later time than that report and hide it. Slice 4 closes this: when a report with a `stage` arrives, Squawk first reads the facts again and records a change of the derived stage, and then stores the report. A change the agent made before its report is thus never recorded after it.
 
-**No stage.** A task with no derived and no declared stage is drawn without a stage: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
+**No stage.** A task is drawn without a stage when it has no derived and no declared stage, or when its derived stage became empty after its last report: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
 
 **The other two fields need no agent.** The time of the last output and the last output line come from the event stream the run already writes.
 
@@ -344,14 +345,18 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | The agent reports with no `stage` | Unchanged | The earlier declared stage stays, with its own time | The newer of the two, as before |
 | The agent never reports | Any | None | The derived stage |
 | A review task names a pull request as its subject and changes no file | Plan | None | Plan, until it reports another stage |
-| The task's `diffStat` is `repointed` | None | None or a value | The declared stage, else no stage |
+| The task's `diffStat` becomes `repointed` after a report | None, newer | A value, older | No stage |
+| The agent reports a stage after the `diffStat` became `repointed` | None, older | A value, newer | The declared stage |
 | A multi-step workflow, the current step has a `stage` | That stage; a step change that gives another stage is recorded | Any | The newer of the two |
-| A multi-step workflow, the current step has no `stage` | None | None | No stage |
+| A multi-step workflow moves to a step with no `stage` | None; the step change is recorded | None, or a value from an earlier step | No stage |
+| The agent reports a stage in a step with no `stage` | None, older | A value, newer | The declared stage |
+| A task created two pull requests; one has passed checks, one has failed checks | Verify | Any | The newer of the two |
+| A task created two pull requests; one is merged, one has passed checks | Deliver | Any | The newer of the two |
 | A task is holding or needs the user | Unchanged: a wait is a state, not a stage | Unchanged | The stage it had |
 | A task record written before slice 4 | From its facts; the time of the last change is unknown and counts as older than any report | None | The derived stage |
 | The agent changes a file, then reports `stage: verify` in the same turn | Build, recorded before the report is stored | Verify, newer | Verify |
 | The agent reports `stage: verify`, then reverts its only changed file | Plan, newer | Verify, older | Plan |
-| Checks go from pending to failed | Verify, unchanged: nothing is recorded | Build, from an earlier report | Build |
+| Checks go from pending to failed | Verify, unchanged: nothing is recorded | Build, from a report newer than the last recorded change | Build |
 | The summary has not loaded the check state of a created pull request | Verify, by the table of §10 | Any | The newer of the two |
 | A created pull request has no checks at all | Deliver: nothing is pending | Any | The newer of the two |
 
