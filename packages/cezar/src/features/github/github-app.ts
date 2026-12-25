@@ -127,6 +127,7 @@ export function createGithubAppClient({ origin = 'https://api.github.com', ca }:
     },
     async identify(credentials) {
       const appReply = await ask('GET', '/app', credentials);
+      if (appReply.status === 404) throw new GithubAppRequestError(`GitHub has no App with the ID ${credentials.appId} (HTTP 404)`, 404);
       if (appReply.status !== 200) refuse(appReply, 'to name the App');
       const app = parsed(appSchema, appReply);
       if (app.id !== credentials.appId) throw new GithubAppRequestError(`The private key belongs to the GitHub App ${app.id}, not to ${credentials.appId}`);

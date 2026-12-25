@@ -37,6 +37,7 @@ describe('the requests of a GitHub App', () => {
 
   it('refuses the key of another App and a key that GitHub says is for another App ID', async () => {
     expect((await failure(app.client.identify({ appId: APP_ID, privateKey: pem(OTHER_KEYS.privateKey) }))).message).toMatch(/did not accept the App ID with this private key \(HTTP 401\)/);
+    expect((await failure(app.client.identify({ appId: 5, privateKey: KEY }))).message).toBe('GitHub has no App with the ID 5 (HTTP 404)');
     app.reply(APP, 200, { id: 999, slug: 'other' });
     expect((await failure(app.client.identify(CREDENTIALS))).message).toBe('The private key belongs to the GitHub App 999, not to 123456');
     expect(app.sent()).not.toContain(BOT_USER);

@@ -1493,6 +1493,14 @@ describe('gitReason', () => {
     expect(gitReason({ ok: false, stdout: '', stderr: 'fatal: bad object\nmore', overflow: false }, 'x')).toBe('fatal: bad object');
     expect(gitReason({ ok: false, stdout: '', stderr: '', overflow: false }, 'git diff failed')).toBe('git diff failed');
   });
+
+  it('gives the reason of a refused push, not the address of the remote', () => {
+    const refused = (reason: string) => `To https://github.com/acme/web.git\n ! ${reason}\nerror: failed to push some refs`;
+    const remote = '[remote rejected] main -> main (refusing to allow a GitHub App to create or update workflow `.github/workflows/ci.yml` without `workflows` permission)';
+    expect(gitReason({ ok: false, stdout: '', stderr: refused(remote), overflow: false }, 'x')).toBe(remote);
+    expect(gitReason({ ok: false, stdout: '', stderr: refused('[rejected]        main -> main (fetch first)'), overflow: false }, 'x'))
+      .toBe('[rejected]        main -> main (fetch first)');
+  });
 });
 
 describe('collectCommitChanges in a SHA-256 repository (hearsay-tools/squawk#5109)', () => {

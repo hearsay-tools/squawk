@@ -31,8 +31,10 @@ import { formatGitFailure } from './git-failure.ts';
  *  Exported for tests. */
 export function gitReason(res: GitResult, fallback: string): string {
   if (res.overflow) return GIT_OVERFLOW_REASON;
-  const text = (res.stderr.trim() || res.stdout.trim()).split('\n')[0]?.trim();
-  return text || fallback;
+  const lines = (res.stderr.trim() || res.stdout.trim()).split('\n').map(line => line.trim());
+  // A refused push begins with the address. The reason is on the line of the branch.
+  const rejected = lines.find(line => /^!\s+\[(?:remote )?rejected\]/.test(line));
+  return rejected?.replace(/^!\s+/, '') || lines[0] || fallback;
 }
 
 // ---- structured changes -----------------------------------------------------

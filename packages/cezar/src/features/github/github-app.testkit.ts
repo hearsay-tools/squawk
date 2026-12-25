@@ -108,7 +108,7 @@ export async function githubAppServer(f: ReturnType<typeof githubLoginFixture>) 
     if (set) return set;
     if (path === `/users/${encodeURIComponent('acme[bot]')}`) return { status: 200, body: { ...github.account, type: 'Bot' } };
     const refused = jwtRefusal(authorization);
-    if (refused) return { status: 401, body: { message: refused } };
+    if (refused) return { status: refused === 'Integration not found' ? 404 : 401, body: { message: refused } };
     if (path === '/app') return { status: 200, body: { id: APP_ID, slug: 'acme', permissions: github.permissions } };
     const repository = /^\/repos\/(.+)\/installation$/.exec(path)?.[1];
     if (repository && github.installed.includes(repository)) return { status: 200, body: { id: 55, permissions: github.permissions, suspended_at: null } };
