@@ -94,10 +94,10 @@ export async function inspectUpdate(id: string, context: PluginCommandContext): 
   });
 }
 
-/** The inspection as text for a terminal. */
-export function inspectionLines(inspection: PluginInspection, context: PluginCommandContext): string[] {
+/** The inspection as text for a terminal. `name` is the id that `--name` chose. */
+export function inspectionLines(inspection: PluginInspection, context: PluginCommandContext, name?: string): string[] {
   const { previous, unchanged, digest, id } = inspection;
-  const next = previous === undefined ? 'hsq plugins install <source>' : `hsq plugins update ${id}`;
+  const next = previous === undefined ? `hsq plugins install <source>${name === undefined ? '' : ` --name ${name}`}` : `hsq plugins update ${id}`;
   return [
     ...reviewLines(inspection, squawkVersion(context)),
     ...(previous ? [`  installed:      ${previous.version} ${previous.digest ?? '(no trust record)'}`] : []),

@@ -311,6 +311,10 @@ describe('hsq plugins install, update and remove on the command line', () => {
         `  engines.squawk: ^${version} (this host runs Squawk ${version})`, '  entry:          index.mjs', `  digest:         ${inspection.digest}`, '',
         `Nothing changed. To accept only these files, run \`hsq plugins install <source> --expect-digest ${inspection.digest}\`.`,
       ]);
+      const renamed = await dispatch(['inspect', folder, '--name', 'mine']);
+      expect(renamed.out.split('\n').at(-1)).toBe(
+        `Nothing changed. To accept only these files, run \`hsq plugins install <source> --name mine --expect-digest ${inspection.digest}\`.`,
+      );
       expect(homeSnapshot(home)).toEqual(before);
     } finally {
       rmSync(join(folder, '..'), { recursive: true, force: true });

@@ -349,7 +349,7 @@ interface ManagementResult { readonly value: unknown; readonly exitCode: number;
 async function inspectCommand(args: ManagementArgs, context: PluginCommandContext): Promise<ManagementResult> {
   const { inspectSource, inspectUpdate, inspectionLines } = await import('./inspection.ts');
   const value = args.inspectUpdate ? await inspectUpdate(args.target!, context) : await inspectSource(args.target!, nameOption(args), context);
-  return { value, exitCode: 0, print: () => { for (const line of inspectionLines(value, context)) context.io.out(line); } };
+  return { value, exitCode: 0, print: () => { for (const line of inspectionLines(value, context, args.name)) context.io.out(line); } };
 }
 
 const nameOption = ({ name }: ManagementArgs) => name === undefined ? {} : { name };
