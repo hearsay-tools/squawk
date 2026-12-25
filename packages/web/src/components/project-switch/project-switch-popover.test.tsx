@@ -1,0 +1,315 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { queryKeys, workspaceQueryKeys } from '@/api/queries'
+import { setApiTransport } from '@/api/transport'
+import type { MobileProjectNav } from '@/components/mobile-projects'
+import { visibleNavItems, workspaceNavItems } from '@/components/nav-items'
+import { ProjectSwitchPopover } from '@/components/project-switch/project-switch-popover'
+import { StationBar } from '@/components/station-bar/station-bar'
+import { barHost } from '@/lib/project-switch-model'
+import { useBarPanels } from '@/lib/use-bar-panels'
+import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
+import { failed, signalOf, SWITCH_NOW, switchNav, waits } from '@/test/project-switch.testkit'
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  vi.useFakeTimers({ toFake: ['Date'], now: SWITCH_NOW })
+  setApiTransport(() => new Promise(() => {}))
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+const OPEN = [makeProject('x', 'parcel-pilot'), makeProject('alpha'), makeProject('beta'), makeProject('gamma')]
+const NAV = switchNav({
+  projects: OPEN, signals: { x: signalOf({ inMotion: 2 }), beta: waits(20) },
+  hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab'), makeHostProjectsEntry('h2', 'unreachable', [makeProject('lost')], 'Attic')],
+  remote: { h1: { far: failed(60) } },
+})
+const NONE = { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 }
+
+type Props = { nav?: MobileProjectNav | null; project?: boolean; onReorder?: ((ids: readonly string[]) => void) | undefined; onSwitchProject?: (id: string) => void; verify?: boolean }
+
+function Bar({ nav = NAV, project = true, onReorder, onSwitchProject = () => {}, verify = false }: Props) {
+  const panels = useBarPanels()
+  return (
+    <StationBar
+      project={project ? { id: 'x', name: 'parcel-pilot' } : null} items={project ? visibleNavItems() : workspaceNavItems(undefined)} place="working"
+      counts={NONE} decisions={[]} elsewhere={null} host={barHost(nav?.hostsData?.hosts ?? [])} {...panels}
+      wrapSwitch={(anchor) => (
+        <ProjectSwitchPopover
+          anchor={anchor} {...panels} nav={nav} currentProjectId={project ? 'x' : null} onReorder={onReorder} onSwitchProject={onSwitchProject}
+          projectTarget={(id) => ({ href: `/p/${id}/needs-you`, verify })}
+        />
+      )}
+    />
+  )
+}
+
+function Path() {
+  return <p data-slot="path">{useLocation().pathname}</p>
+}
+
+function show(props: Props = {}, { localHandoff = true } = {}) {
+  const client = createQueryClient()
+  client.setQueryData(queryKeys.health, { bootProject: 'x', repo: { name: 'x', root: '/work/x', branch: 'main' }, capabilities: { localHandoff } })
+  client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'x', projects: OPEN })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[props.project === false ? '/needs-you' : '/p/x/working']}><Bar {...props} /><Path /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+const path = () => slot('path')?.textContent
+const switchButton = () => screen.getByRole('button', { name: /^Switch project/, hidden: true })
+const panel = () => screen.queryByRole('dialog', { name: 'Switch project' })
+const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Find a project or host' })
+const open = () => fireEvent.click(switchButton())
+const rows = () => [...document.querySelectorAll('[data-slot="switch-link"]')]
+const names = () => rows().map((row) => row.querySelector('.font-semibold.truncate')?.textContent)
+const row = (id: string) => document.querySelector<HTMLElement>(`[data-slot="switch-project"][data-project-id="${id}"]`)!
+const link = (id: string) => row(id).querySelector('a')!
+const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name })
+
+describe('the list', () => {
+  it('has the Need you group, each host with its projects, and All projects last', () => {
+    show()
+    open()
+    expect(within(panel()!).getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['Need you', 'This server', 'Attic', 'Lab'])
+    expect(names()).toEqual(['beta', 'far', 'parcel-pilot', 'alpha', 'gamma', 'lost', 'All projects'])
+  })
+
+  it('names the host of a project in the Need you group, its count and its wait', () => {
+    show()
+    open()
+    expect(link('beta').textContent).toContain('1 task needs you · This server · main')
+    expect(row('beta').querySelector('[data-slot="switch-age"]')?.textContent).toBe('20m')
+    expect(link('far').textContent).toContain('1 failed result unread · Lab · main')
+  })
+
+  it('keeps the projects of an offline host and says that its counts are unknown', () => {
+    show()
+    open()
+    const attic = screen.getByRole('region', { name: 'Attic' })
+    expect(within(attic).getByText('Offline')).toBeTruthy()
+    expect(link('lost').textContent).toContain('counts unknown')
+  })
+
+  it('marks the open project, or All projects', () => {
+    show()
+    open()
+    expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('parcel-pilot')])
+    expect(link('x').textContent).toContain('you are here')
+    cleanup()
+    show({ project: false })
+    open()
+    expect(rows().filter((entry) => entry.getAttribute('aria-current')).map((entry) => entry.textContent)).toEqual([expect.stringContaining('All projects')])
+  })
+
+  it('says that it loads before the registry answers', () => {
+    show({ nav: null })
+    open()
+    expect(screen.getByText('Loading projects…')).toBeTruthy()
+  })
+
+  it('keeps the ways to add a project, and links to the guide for hosts in a new tab', async () => {
+    show()
+    open()
+    const hosts = screen.getByRole('link', { name: 'Manage hosts: open the guide in a new tab' })
+    expect(hosts.getAttribute('href')).toMatch(/^https:\/\/github\.com\/hearsay-tools\/squawk\/.*#remote-execution-hosts-hsq-host$/)
+    expect([hosts.getAttribute('target'), hosts.getAttribute('rel')]).toEqual(['_blank', 'noreferrer'])
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Add project' }), { button: 0, ctrlKey: false })
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([expect.stringContaining('New project'), expect.stringContaining('Open local folder'), expect.stringContaining('Clone from GitHub')])
+  })
+})
+
+describe('the search and the keys', () => {
+  it('has focus on open, filters, and says when nothing matches', () => {
+    show()
+    open()
+    expect(document.activeElement).toBe(field())
+    fireEvent.change(field(), { target: { value: 'lab' } })
+    expect(names()).toEqual(['far'])
+    fireEvent.change(field(), { target: { value: 'zzz' } })
+    expect([names(), within(panel()!).getByRole('status').textContent]).toEqual([[], 'Nothing matches.'])
+  })
+
+  it('walks the rows with the arrow keys and back to the field', () => {
+    show()
+    open()
+    key('ArrowDown')
+    expect(document.activeElement).toBe(link('beta'))
+    key('ArrowDown')
+    expect(document.activeElement).toBe(link('far'))
+    key('ArrowUp')
+    key('ArrowUp')
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('opens the first match with Enter and closes', () => {
+    show()
+    open()
+    fireEvent.change(field(), { target: { value: 'gam' } })
+    key('Enter')
+    expect([path(), panel()]).toEqual(['/p/gamma/needs-you', null])
+  })
+
+  it('opens All projects with Enter when only it matches', () => {
+    show()
+    open()
+    fireEvent.change(field(), { target: { value: 'all pro' } })
+    key('Enter')
+    expect([path(), panel()]).toEqual(['/needs-you', null])
+  })
+
+  it('closes on Escape and gives the focus back to the switch', async () => {
+    show()
+    open()
+    key('Escape')
+    expect(panel()).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(switchButton()))
+  })
+
+  it('opens and closes from the switch', () => {
+    show()
+    open()
+    expect(panel()).not.toBeNull()
+    open()
+    expect(panel()).toBeNull()
+  })
+
+  it('opens on P', () => {
+    show()
+    fireEvent.keyDown(document.body, { key: 'p' })
+    expect(panel()).not.toBeNull()
+  })
+
+  it('opens at the host from the host chip', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Attic offline' }))
+    const attic = screen.getByRole('region', { name: 'Attic' })
+    await waitFor(() => expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([attic]))
+  })
+})
+
+describe('a choice', () => {
+  it('checks a page that must be verified first, instead of following the link', () => {
+    const onSwitchProject = vi.fn()
+    show({ onSwitchProject, verify: true })
+    open()
+    fireEvent.click(link('alpha'))
+    expect([onSwitchProject.mock.calls, path(), panel()]).toEqual([[['alpha']], '/p/x/working', null])
+  })
+
+  it('leaves a new-tab click to the browser and stays open', () => {
+    show()
+    open()
+    fireEvent.click(link('alpha'), { ctrlKey: true })
+    expect([path(), panel() !== null]).toEqual(['/p/x/working', true])
+  })
+
+  it('loads the page of another host', () => {
+    show()
+    open()
+    const far = link('far')
+    expect(far.getAttribute('href')).toBe('/h/h1/p/far/')
+    let routed: boolean | undefined
+    // A router link has prevented the click before the window hears it.
+    window.addEventListener('click', (event) => { routed = event.defaultPrevented; event.preventDefault() }, { once: true })
+    fireEvent.click(far)
+    expect([routed, path(), panel()]).toEqual([false, '/p/x/working', null])
+  })
+})
+
+describe('the project menu', () => {
+  const items = async () => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Project menu' }), { button: 0, ctrlKey: false })
+    return (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+  }
+
+  it('is on the open project only, without the settings that Ground has', async () => {
+    show()
+    open()
+    expect(row('x').contains(screen.getByRole('button', { name: 'Project menu' }))).toBe(true)
+    expect(await items()).toEqual([expect.stringContaining('Mark all read'), expect.stringContaining('Open in'), expect.stringContaining('Copy path')])
+  })
+
+  it('has no local actions without the local handoff', async () => {
+    show({}, { localHandoff: false })
+    open()
+    expect(await items()).toEqual([expect.stringContaining('Mark all read')])
+  })
+})
+
+describe('the reorder', () => {
+  const grip = (id: string) => row(id).querySelector<HTMLButtonElement>('[data-slot="switch-grip"]')
+  const shown = () => [...screen.getByRole('region', { name: 'This server' }).querySelectorAll('[data-slot="switch-project"]')].map((entry) => entry.getAttribute('data-project-id'))
+
+  /** jsdom lays nothing out, and the keyboard moves by measured rects. */
+  function layOutRows() {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const index = shown().indexOf(this.closest('[data-slot="switch-project"]')?.getAttribute('data-project-id') ?? '')
+      const [top, height] = index === -1 ? [0, 0] : [index * 44, 44]
+      return { x: 0, y: top, top, left: 0, right: 600, bottom: top + height, width: 600, height, toJSON: () => ({}) } as DOMRect
+    })
+  }
+
+  /** One key and one macrotask: the sensor listens for the next key only then. */
+  async function press(element: HTMLElement, code: string) {
+    await act(async () => {
+      fireEvent.keyDown(element, { code, key: code === 'Space' ? ' ' : code })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+
+  async function lift(onReorder: Props['onReorder']) {
+    show({ onReorder })
+    open()
+    await waitFor(() => expect(grip('x')).not.toBeNull())
+    layOutRows()
+    const handle = grip('x')!
+    handle.focus()
+    await press(handle, 'Space')
+    return handle
+  }
+
+  it('moves a project from the keyboard and writes the whole order, with the project that is under Need you in its place', async () => {
+    const onReorder = vi.fn()
+    const handle = await lift(onReorder)
+    expect(handle.getAttribute('aria-label')).toBe('Reorder parcel-pilot, position 1 of 3')
+    await press(handle, 'ArrowDown')
+    await press(handle, 'Space')
+    expect(shown()).toEqual(['alpha', 'x', 'gamma'])
+    expect(onReorder.mock.calls).toEqual([[['alpha', 'x', 'beta', 'gamma']]])
+  })
+
+  it('drops the project where it was on Escape, and the panel stays', async () => {
+    const onReorder = vi.fn()
+    const handle = await lift(onReorder)
+    await press(handle, 'ArrowDown')
+    await press(handle, 'Escape')
+    expect([panel() !== null, shown(), onReorder.mock.calls]).toEqual([true, ['x', 'alpha', 'gamma'], []])
+    await press(handle, 'Escape')
+    expect(panel()).toBeNull()
+  })
+
+  it('is off during a search, when the order cannot be written, and on another host', async () => {
+    show({ onReorder: vi.fn() })
+    open()
+    await waitFor(() => expect(grip('x')).not.toBeNull())
+    expect(grip('lost')).toBeNull()
+    expect(grip('beta')).toBeNull()
+    fireEvent.change(field(), { target: { value: 'server' } })
+    expect(grip('x')).toBeNull()
+    cleanup()
+    show()
+    open()
+    expect(grip('x')).toBeNull()
+  })
+})

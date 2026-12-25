@@ -1,0 +1,130 @@
+import type { MouseEvent, ReactNode } from 'react'
+import { Link as RouterLink } from 'react-router'
+
+import { LayersIcon } from '@/components/design-icons'
+import { dragClass, ProjectGrip, type ProjectSort } from '@/components/project-switch/reorderable-projects'
+import { ProjectMenu } from '@/components/sidebar-project-header'
+import { ElsewhereCounts } from '@/components/station-bar/station-glyph'
+import { followProject, isPlainClick } from '@/lib/follow-project'
+import { shortAge } from '@/lib/format'
+import { hostProjectHref } from '@/lib/host-context'
+import { projectInitials, type ProjectSignal } from '@/lib/project-signal'
+import type { ProjectSwitchTarget } from '@/lib/project-switch'
+import { failedWords, projectFact, projectNeed, type SwitchProject } from '@/lib/project-switch-model'
+import { cn } from '@/lib/utils'
+
+/** Marks the links that the arrow keys visit. */
+export const SWITCH_LINK_SLOT = 'switch-link'
+
+/** `lead` is the row that Enter in the search field opens: it wears the hover fill while the field
+ *  has focus. */
+const linkClass = (lead: boolean) => cn(
+  'flex min-h-tap min-w-0 flex-1 items-center gap-3 rounded-md py-1 ps-2 pe-6 text-start text-[13px] text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+  lead && 'group-has-[input:focus]/switch:bg-muted',
+)
+
+/** The row of the open page, with the edge mark that the Ground menu gives its own. */
+const CURRENT_CLASS = 'relative bg-muted before:absolute before:inset-y-1 before:start-0 before:w-0.5 before:rounded-full before:bg-foreground'
+
+const linkProps = (lead: boolean, current: boolean) => ({
+  'data-slot': SWITCH_LINK_SLOT,
+  'data-lead': lead ? '' : undefined,
+  'aria-current': current ? 'page' as const : undefined,
+  className: linkClass(lead),
+})
+
+/** What a row draws: the mark, the name, a muted second line, and either the counts that ask for
+ *  the user or one muted fact. The fact names the unit of the counts, so then it leads the line. */
+function RowBody({ mark, name, details, signal, known, now }: {
+  mark: ReactNode
+  name: string
+  details: readonly ReactNode[]
+  signal: ProjectSignal | undefined
+  known: boolean
+  now: number
+}) {
+  const need = projectNeed({ signal, known })
+  const fact = projectFact({ signal, known })
+  const line = [need ? fact : null, ...details].filter(Boolean)
+  const age = need?.needsYou ? shortAge(signal?.needsYouSince, now) : ''
+  return (
+    <>
+      <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-sm border border-border bg-muted text-xs leading-none font-semibold text-muted-foreground">{mark}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn('truncate font-semibold', !known && 'text-muted-foreground')}>{name}</span>
+        {line.length > 0 ? (
+          <span className="truncate text-xs text-soft-foreground">
+            {line.map((part, index) => <span key={index}>{index > 0 ? ' · ' : null}{part}</span>)}
+            {need?.needsYou && need.failedUnread ? <span className="sr-only">, {failedWords(need.failedUnread)}</span> : null}
+          </span>
+        ) : null}
+      </span>
+      {need ? (
+        <span className="flex shrink-0 items-center gap-2 text-xs">
+          <ElsewhereCounts signal={need} />
+          {age ? <span data-slot="switch-age" className="text-muted-foreground tabular-nums">{age}</span> : null}
+        </span>
+      ) : <span className="shrink-0 text-xs text-soft-foreground">{fact}</span>}
+    </>
+  )
+}
+
+/** One project. Its link is a route change on the open server and a page load on another host. */
+export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProject, onClose }: {
+  row: SwitchProject
+  /** Name the host in the second line: the row is not under its host's header. */
+  showHost: boolean
+  lead: boolean
+  target: ProjectSwitchTarget
+  now: number
+  sort?: ProjectSort | undefined
+  onSwitchProject: (projectId: string) => void
+  onClose: () => void
+}) {
+  const { project, current } = row
+  const body = (
+    <RowBody
+      mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
+      details={[showHost ? row.hostLabel : null, current ? 'you are here' : null, project.branch ? <span className="font-mono">{project.branch}</span> : null]}
+    />
+  )
+  return (
+    <div
+      ref={sort?.setNodeRef}
+      style={sort?.style}
+      {...sort?.listeners}
+      data-slot="switch-project"
+      data-host-id={row.hostId ?? 'local'}
+      data-project-id={project.id}
+      data-dragging={sort?.isDragging ? '' : undefined}
+      className={cn('group/row relative flex items-center rounded-md', current && CURRENT_CLASS, dragClass(sort))}
+    >
+      {row.open ? (
+        <RouterLink {...linkProps(lead, current)} to={target.href} onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
+      ) : (
+        <a {...linkProps(lead, current)} href={hostProjectHref(row.hostId, project.id)} onClick={closeOn(onClose)}>{body}</a>
+      )}
+      {current ? <ProjectMenu projectId={project.id} settingsLink={false} triggerClassName="me-6 size-7 touch:size-tap" align="end" /> : null}
+      {sort ? <ProjectGrip slot="switch-grip" name={project.name} sort={sort} /> : null}
+    </div>
+  )
+}
+
+const closeOn = (onClose: () => void) => (event: MouseEvent) => { if (isPlainClick(event)) onClose() }
+
+/** The workspace scope: the pages of every project of the open server, with their summed counts. */
+export function AllProjectsRow({ signal, known, current, lead, onClose }: {
+  signal: ProjectSignal | undefined
+  known: boolean
+  current: boolean
+  lead: boolean
+  onClose: () => void
+}) {
+  return (
+    <div data-slot="switch-all-projects" className={cn('flex rounded-md', current && CURRENT_CLASS)}>
+      <RouterLink {...linkProps(lead, current)} to="/needs-you" onClick={closeOn(onClose)}>
+        <RowBody mark={<LayersIcon className="size-[14px]" />} name="All projects" signal={signal} known={known} now={0} details={[current ? 'you are here' : null]} />
+      </RouterLink>
+    </div>
+  )
+}
