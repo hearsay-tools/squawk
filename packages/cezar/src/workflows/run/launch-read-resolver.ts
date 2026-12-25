@@ -29,6 +29,7 @@ import { loadWorkflows } from '../load.ts';
 import { contentBlocksOf, mediaTypeFor, type PastedContent, type PersistedAttachment } from '../pasted-content.ts';
 import { executionAccount } from '../execution-account.ts';
 import { accountHeldFor, queuedRecoveryInput, queuedStartAt, workflowStartIndex } from '../run-scheduling.ts';
+import { turnModel } from '../turn-models.ts';
 import { QUICK_TASK_WORKFLOW, chainStepNote, plannedWorkflow, skillTaskSteps, stepKind, stepToolGrant, type WorkflowDef, type WorkflowStepDef } from '../types.ts';
 import { agentInputOutcomeText } from './input-batch.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
@@ -94,7 +95,7 @@ async function continuationModel(
   try {
     const normalized = await resolveLaunchModel(
       backend,
-      agentModelsLocked(repoRoot, process.env, home) ? undefined : stepIdentity ? stepIdentity.model : toolsStep?.model ?? record?.model,
+      turnModel({ run: record, step: toolsStep, worker: stepIdentity }, agentModelsLocked(repoRoot, process.env, home)),
       state.liveSession.cwd,
     );
     store.updateRun(runId, {
@@ -155,7 +156,7 @@ async function taskModelIdentity(repoRoot: string, taskBackend: string, source: 
   try {
     const normalized = await resolveLaunchModel(
       taskBackend,
-      agentModelsLocked(repoRoot, process.env, home) ? undefined : input.model,
+      turnModel({ run: input }, agentModelsLocked(repoRoot, process.env, home)),
       repoRoot,
     );
     return normalized ? formatModelIdentity(normalized.identity) : undefined;
@@ -190,7 +191,7 @@ async function stepModel(
     const effectiveEffort = stepEffort(store, runId, step, input, stepIdentity, modelsLocked);
     const normalized = await resolveLaunchModel(
       stepBackend,
-      modelsLocked ? undefined : stepIdentity ? stepIdentity.model : step.model ?? input.model,
+      turnModel({ run: input, step, worker: stepIdentity }, modelsLocked),
       state.liveSession.cwd,
     );
     // Persist the identity of what ACTUALLY runs. The run-start echo

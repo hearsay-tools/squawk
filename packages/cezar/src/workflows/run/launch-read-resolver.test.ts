@@ -22,8 +22,11 @@ import { noRunners } from '../../core/runners-under-test.testkit.ts';
 import { defineRunner } from '../../core/runner-definition.ts';
 import { codexRunner } from '../../runners/codex/definition.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
+import { antigravityRunner } from '../../runners/antigravity/definition.ts';
+import { accountHeldFor, runHoldKey } from '../run-scheduling.ts';
+import type { WorkflowStepDef } from '../types.ts';
 
-sealTestRunners(claudeRunner, codexRunner, defineRunner({ ...codexRunner, id: 'custom-runner' }),
+sealTestRunners(claudeRunner, codexRunner, antigravityRunner, defineRunner({ ...codexRunner, id: 'custom-runner' }),
   defineRunner({ ...codexRunner, id: 'pooled-runner', models: { ...codexRunner.models, quotaPool: model => (model.startsWith('g-') ? 'g' : 'other') } }));
 
 let root: string;
@@ -217,6 +220,65 @@ it('a pool hold blocks a queued run in another pool only while the models lock i
   mkdirSync(join(root, '.ai/squawk'), { recursive: true });
   writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ modelsLocked: true }));
   expect(atTaskHead.heldAccount(run, 'pooled-runner', holds, { repoRoot: root, home: testHome() })).toBe(true);
+});
+
+// hearsay-tools/squawk#5894: a limit that a launched turn meets must hold a queued run that can take
+// that turn. Each case launches every agent step fresh and as a Continue, then asks the scheduler
+// about the same record. Antigravity bills Gemini and third-party models from separate pools.
+const GEMINI = 'gemini-4-neon';
+const OPUS = 'claude-opus-5-5';
+const workerDelegation = { role: 'worker', permissions: [], parentRunId: 'parent', workspace: { kind: 'isolated', baselineSha: 'a'.repeat(40) } } as never;
+it.each<{ name: string; steps: WorkflowStepDef[]; model?: string; worker?: true; locked?: true; saved?: false; heldBy: string[] }>([
+  { name: 'the run-level pin', steps: [{ id: 'a' }], model: GEMINI, heldBy: ['gemini'] },
+  { name: 'an authored step model over the run-level pin', steps: [{ id: 'a', model: OPUS }], model: GEMINI, heldBy: ['third-party'] },
+  { name: 'steps on two pools', steps: [{ id: 'a', model: OPUS }, { id: 'b' }], model: GEMINI, heldBy: ['gemini', 'third-party'] },
+  { name: 'the runner default', steps: [{ id: 'a' }], heldBy: ['gemini', 'third-party'] },
+  { name: 'an authored empty model', steps: [{ id: 'a', model: '' }], model: GEMINI, heldBy: ['gemini', 'third-party'] },
+  { name: 'the models lock', steps: [{ id: 'a', model: OPUS }], model: GEMINI, locked: true, heldBy: ['gemini', 'third-party'] },
+  { name: 'an agent step with an empty command', steps: [{ id: 'a', model: OPUS, command: '' }], model: GEMINI, heldBy: ['third-party'] },
+  { name: 'a check step, whose model never runs', steps: [{ id: 'a' }, { id: 'check', command: 'true', model: OPUS }], model: GEMINI, heldBy: ['gemini'] },
+  { name: 'a workflow with no agent step', steps: [{ id: 'check', command: 'true', model: OPUS }], model: GEMINI, heldBy: ['gemini'] },
+  { name: 'worker steps with their own models', steps: [{ id: 'a', model: OPUS }], model: GEMINI, worker: true, heldBy: ['third-party'] },
+  { name: 'a worker step on the runner default', steps: [{ id: 'a', model: GEMINI }, { id: 'b' }], model: GEMINI, worker: true, heldBy: ['gemini', 'third-party'] },
+  { name: 'a record saved without its workflow', steps: [{ id: 'a', model: OPUS }], model: GEMINI, saved: false, heldBy: ['gemini', 'third-party'] },
+])('scheduling holds every pool that launch can draw on: $name', async ({ steps, model, worker, locked, saved, heldBy }) => {
+  if (locked) vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
+  store.updateRun(id, { runner: 'antigravity', model });
+  const state = createActiveRun({ cwd: root, pendingHumanAsk: false, autonomous: false });
+  const agentSteps = steps.filter(step => !step.command);
+  const queued = { ...store.getRun(id)!, ...(worker ? { delegation: workerDelegation } : {}),
+    workflowDef: saved === false ? undefined : { name: 'chain', source: 'file' as const, steps } };
+  const heldByKey = (key: string) => accountHeldFor(queued, { deadline: new Set([key]), inFlight: new Set() }, 'antigravity', () => locked === true);
+
+  const launchedKeys: string[] = [];
+  for (const step of agentSteps.length ? agentSteps : [undefined]) {
+    const identity: WorkerStepIdentity | undefined = worker && step
+      ? { account: { provider: 'antigravity', profileId: 'default' }, grants: {}, ...(step.model === undefined ? {} : { model: step.model }) } : undefined;
+    if (step) {
+      expect(await atStepOpen.model(store, root, id, state, step, { task: 'accepted', model }, 'antigravity', identity, testHome())).toBeTypeOf('object');
+      launchedKeys.push(runHoldKey(store.getRun(id)!, 'antigravity'));
+    }
+    expect(await atContinue.model(store, root, id, state, store.getRun(id), step, identity, 'antigravity', testHome())).toBeTypeOf('object');
+    launchedKeys.push(runHoldKey(store.getRun(id)!, 'antigravity'));
+  }
+  expect(launchedKeys.filter(key => !heldByKey(key))).toEqual([]);
+  expect(['gemini', 'third-party'].filter(pool => heldByKey(`antigravity:default\u001f${pool}`))).toEqual(heldBy);
+});
+
+// A repair Continue runs a step before the `start` cursor, so the cursor frees no pool (ADR 0064).
+it('scheduling holds the pool of a Continue on a step before the start cursor', async () => {
+  const steps = [{ id: 'first', model: OPUS }, { id: 'second', model: GEMINI }];
+  store.updateRun(id, { runner: 'antigravity', workflowDef: { name: 'chain', source: 'file', steps }, workflowCursor: { stepId: 'second', mode: 'start' } });
+  store.updateStep(id, 'first', { status: STEP_STATUS.done, sessionId: 'first-session' });
+  const record = store.getRun(id)!;
+  const step = atContinue.definitionStep(store, record, 'first-session');
+  expect(step?.id).toBe('first');
+  await atContinue.model(store, root, id, createActiveRun({ cwd: root, pendingHumanAsk: false, autonomous: false }), record, step, undefined, 'antigravity', testHome());
+  const key = runHoldKey(store.getRun(id)!, 'antigravity');
+  expect(key).toBe('antigravity:default\u001fthird-party');
+  const held = (pool: string) => atTaskHead.heldFor(store.getRun(id)!, { deadline: new Set([pool]), inFlight: new Set() }, 'antigravity', context);
+  expect(held(key)).toBe(true);
+  expect(held('antigravity:default\u001fgemini')).toBe(true);
 });
 
 it('P6-25 task metadata reads the current model lock after input acceptance', async () => {
