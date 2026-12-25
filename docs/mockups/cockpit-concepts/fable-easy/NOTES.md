@@ -44,16 +44,18 @@ Two small changes have no id. The "Unsaved changes" dot in Settings is neutral, 
 
 **Why the Hangar count is the failed count.** The brief asked for the unread count, red with a cross when a failed result is unread: 1 failed and 3 finished results showed as "✕ 4". That is also what `withCount` does today. A red cross beside a 4 reads as "4 failed". The number and its glyph must tell the same fact, so the owner adopted the rule in the E1 row.
 
-## Open questions
+## Points the spec settles
 
-1. **Station glyphs: muted or in the state colour?** They are drawn muted, so that the only colour in the bar is a count that asks for something. In colour they match the task rows better, but an amber diamond on a calm Tower would mean "needs you" when nothing does. A side effect: an alert Tower shows two diamonds, the glyph and the one in the pill.
-2. **What does "2 elsewhere" count?** Decisions are drawn, as `scopedSignal` sums today. "2 projects" is the other reading.
-3. **The task list of E3: one stored choice, or one for each project?** The default-open rule assumes the instruments are open. With the instruments closed the list fits from 1,116 px (248 + 868); should the default follow the instruments?
-4. **`J` `K`.** They move between decisions on Tower, results in Hangar and tasks in a thread: "the next item of the list at hand". Is that one rule, or three?
-5. **The arrival note (E10).** Is 6 s right? Should it offer the one safe action of the row ("Allow once")? It is left out: an answer given from a note has no evidence beside it.
-6. **The return link.** "The task you came from" is taken to be the last opened thread, the same record as the lock chip. It shows only on calm Tower. Should it also show when the user opened Tower from a station?
-7. **In flight order.** The quietest task is first, because "is anything stuck?" is the first question on that page. The other choice is the order of the task list in a thread.
-8. **Narrow windows.** With a host offline at 900 px the bar needs 1,042 px, so New task must lose its label there. That state is not drawn.
+The drawing left eight points open. The spec decides each one (its D13, §1, §6 and §9):
+
+1. **Station glyphs** are muted. The only colour in the bar is a count that asks for something.
+2. **"2 elsewhere"** counts decisions, as `scopedSignal` sums today.
+3. **The task list of E3** has one stored choice for the browser. With no stored choice it opens from 1,404 px, whether the instruments are open or not: one rule, not two.
+4. **`J` `K`** are one rule: the next and the previous item of the list at hand.
+5. **The arrival note (E10)** stays about 6 s and offers no answer: an answer given from a note has no evidence beside it.
+6. **The return link** shows on calm Tower only. It reads the last opened thread.
+7. **In flight** lists the quietest task first.
+8. **Narrow windows.** The spec's drop order ends with **New task** and the host chip losing their labels. The `bar` screen does not draw that last state. Its caption names an older order (the word "elsewhere" first); the spec's order wins.
 
 ## What did not work
 

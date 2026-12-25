@@ -100,14 +100,14 @@ Station counts:
 - Each station's tooltip gives its plain name and its key (§9). The bar draws no key hints.
 - The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header.
 - In the workspace scope the project switch reads **All projects**, the elsewhere chip is absent, and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
-- The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label. Every station name and every count stays at 768 px.
+- The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label; a host chip loses its name and keeps its state dot. Every station name and every count stays at 768 px.
 
 ### 2. The edge line
 
 The left edge of the screen shows that tasks need the user. Tower is the leftmost station, so the line is on the side the user goes to.
 
 - **The line.** A 4 px amber line on the full height of the left edge while `needsYou > 0`, on every page except Tower. It is not a control and carries no text. The words, the count and the click target are the Tower station in the bar.
-- **The glow.** When the count of decisions rises, the left edge shows a wide amber gradient once, for about 2 s, then settles to the line. With `prefers-reduced-motion` the line appears with no glow. Nothing pulses in a loop.
+- **The glow.** When the count of decisions rises, the left edge shows a wide amber gradient once, for about 2 s, then settles to the line. A count that is different after the first load, a project switch or a scope change is not a rise. With `prefers-reduced-motion` the line appears with no glow. Nothing pulses in a loop.
 - **The arrival note.** With the glow, a note hangs from the Tower station for about 6 s: the title of the task, the kind of decision and a link "Open in Tower". It never takes focus, and assistive technology reads it as a polite live region. It carries no answer control: an answer needs its evidence beside it. On Tower itself no note shows.
 - A failed result has no edge signal. It shows on the Hangar station.
 - The line reads the current scope: the project's count on a project route, the workspace count on a workspace route.
@@ -263,6 +263,37 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width |
 
 The station underline and the **Ground** mark derive from the route, and on a thread route from the state of its task: when the task changes state, the underline moves with it. No store holds the current station.
+
+### Shell display cases
+
+Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
+
+| Case | The bar | The edge and the note |
+| --- | --- | --- |
+| A project route, no decision waits, nothing unread | Four stations; Tower and Hangar have no count; In flight has its number, or none at zero | No line |
+| Decisions wait; the user is on In flight, Hangar, Intake, a thread or a Ground page | Tower has the amber pill with the count and the age | The line shows |
+| Decisions wait; the user is on Tower | The same pill; Tower is underlined | No line, no glow, no note |
+| The count of decisions rises while the user is not on Tower | The pill shows the new count | The glow plays once; the note shows for about 6 s with the newest decision; then the line |
+| The count rises by two or more in one update | The pill shows the new count | One glow; one note, for the newest decision; "3 tasks need you now" in the note gives the total |
+| The count rises again while a note shows | The pill shows the new count | The note changes to the newest decision and its 6 s start again; the glow does not start again while it plays |
+| The count falls, to zero or not | The pill shows the new count, or goes at zero | No glow, no note; at zero the line goes |
+| The first load of the page with decisions waiting | The pill shows | The line shows with no glow and no note: nothing arrived while the user watched |
+| The user changes the project or the scope | The counts of the new scope | The line follows the new scope; a different count after the change is not an arrival |
+| `prefers-reduced-motion` | Unchanged | The line appears with no glow; the note still shows |
+| The user types in a field when a decision arrives | Unchanged | The glow and the note show; focus stays in the field |
+| A failed result is unread | Hangar shows the failed count, red, with the cross | No edge signal |
+| No forge | Three stations, no gap; `4` does nothing | Unchanged |
+| A plugin item with `mobile: 'tab'` | Not a station; it is in the Ground menu | Unchanged |
+| A Ground page | **Ground** is marked; no station is underlined | As on a station other than Tower |
+| The workspace scope | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
+| A host is offline or degraded | The host chip shows between the stations and the search field | Unchanged |
+| Every host is healthy | No host chip | Unchanged |
+| The window is narrower than the parts need, a host chip shows | The drop order of §1 runs to its end: search is an icon button, the word "elsewhere" and the age are gone, **Ground** and **New task** have no label; the host chip keeps its state dot and loses its name last | Unchanged |
+| The window is 768 px wide in the fullest state | Every station name and every count shows; no horizontal overflow | Unchanged |
+| Below 768 px, a list screen | The phone top bar and the tab bar with one count for each tab | No line, no glow, no note |
+| Below 768 px, a pushed screen, other tasks need the user | The pushed bar shows the chip with the diamond and the count | No line, no glow, no note |
+| Below 768 px, the keyboard is open | No chip | No line, no glow, no note |
+| The counts have not loaded yet | The stations show with no counts | No line; the first loaded count is not an arrival |
 
 ### Removed rule text
 
