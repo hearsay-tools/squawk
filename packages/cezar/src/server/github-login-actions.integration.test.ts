@@ -1,10 +1,10 @@
 import '../built-in-wait-kinds.testkit.ts';
 import '../features/github/built-in-forges.testkit.ts';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { BOT, githubLoginFixture, HOST_USER, type Account } from '../core/github-login.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
@@ -156,6 +156,33 @@ describe('the Cockpit login', () => {
     expect([sent(), forge.created]).toEqual([[], []]);
   });
 
+  it('opens no Draft PR when the login changes during the push', async () => {
+    const changed = join(f.root, 'changed.json');
+    writeFileSync(changed, readFileSync(f.home.githubLogins, 'utf8').replace(/"cockpit":\s*\{[^}]*\}/, '"cockpit":{}'));
+    writeFileSync(join(f.repo, '.git/hooks/pre-push'), `#!/bin/sh\ncp '${changed}' '${f.home.githubLogins}'\n`, { mode: 0o755 });
+    const { status, body } = await ACTIONS['Draft PR']();
+    expect([status, body.error]).toEqual([409, 'the Cockpit login changed during the push — create the draft PR again']);
+    expect([sent(), forge.created]).toEqual([['origin git-receive-pack bot'], []]);
+  });
+
+  it('does not bring a reclaimed checkout back for a Draft PR that it refuses', async () => {
+    f.git(['worktree', 'remove', '--force', worktree]);
+    const worktreeReclaimedAt = store.getRun(run)!.createdAt;
+    store.updateRun(run, { worktreeReclaimedAt });
+    for (const route of ['proxied', 'direct'] as const) f.answers(route, HOST_USER);
+    expect((await ACTIONS['Draft PR']()).body.error).toMatch(REFUSED);
+    expect([existsSync(worktree), store.getRun(run)?.worktreeReclaimedAt]).toEqual([false, worktreeReclaimedAt]);
+  });
+
+  it.each(['Push', 'Draft PR'] as const)('refuses %s when only the worktree has a push address that chooses its own login', async action => {
+    f.git(['config', 'extensions.worktreeConfig', 'true']);
+    f.git(['config', '--worktree', 'remote.origin.pushurl', 'git@github-work:acme/demo.git'], worktree);
+    const { status, body } = await ACTIONS[action]();
+    expect(status).toBe(409);
+    expect(body.error).toContain('git@github-work:acme/demo.git for the remote origin, which chooses its own login');
+    expect([sent(), forge.created]).toEqual([[], []]);
+  });
+
   it.each(NAMES)('changes nothing on %s when GitHub answers as another account, and names both', async action => {
     work();
     for (const route of ['proxied', 'direct'] as const) f.answers(route, HOST_USER);
@@ -191,6 +218,14 @@ describe('the author of the last save of a Draft PR', () => {
     expect(await save()).toBe(by('cezar autosave (pre-PR)', authorOf(BOT)));
     expect(sent()).toEqual(['origin git-receive-pack host']);
     expect(notes().join()).not.toMatch(/warning/);
+  });
+
+  it('is the host when the last launch used the host login, also after a change of the setting', async () => {
+    f.select(BOT, 'agents');
+    run = store.createRun({ title: 'work', task: 'work', workflow: 'quick-task', steps: [{ id: 'one', name: 'One', kind: STEP_KIND.agent }] }).id;
+    setRunStatus(store, run, RUN_STATUS.review, { worktreePath: worktree, branch: BRANCH });
+    store.updateStep(run, 'one', { sessionId: 'session' });
+    expect(await save()).toBe(by('cezar autosave (pre-PR)', HOST_AUTHOR));
   });
 
   it('is neutral, with a warning on the task, when the Agents setting names a login that is gone', async () => {

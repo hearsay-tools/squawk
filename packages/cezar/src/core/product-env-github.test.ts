@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { resolveCockpit } from '../task-cli/discovery.ts';
 import { TaskCliError } from '../task-cli/http.ts';
-import type { DraftPrInput } from '../server/draft-pr.ts';
 import { openedForge, TEST_GITHUB_REMOTE } from '../server/forge-fixture.testkit.ts';
 import { githubForge } from '../features/github/github-forge.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -34,7 +34,7 @@ it('preferred dry-run generates GitHub results without running gh or pushing', a
   vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('CEZ_DRY_RUN', '0');
   expect((await fetchGithubPrDiff(hostProject('/repo/preferred-dry'), 128)).available).toBe(true);
   expect((await fetchGithubChecks(hostProject('/repo/preferred-dry'), [128])).available).toBe(true);
-  const result = await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env' }, projectForge: projectForge(), project: { root: '/repo', dataDir: '/repo/.ai/squawk', home: testHome() } } as DraftPrInput);
+  const result = await createDraftPr({ run: makeRunRecord({ worktreePath: '/repo', branch: 'cez/env' }), projectForge: projectForge(), project: { root: '/repo', dataDir: '/repo/.ai/squawk', home: testHome() }, note: () => undefined });
   expect(result).toMatchObject({ ok: true, dryRun: true });
   expect(tools.output).not.toHaveBeenCalled();
 });
@@ -57,7 +57,7 @@ it('an empty preferred dry-run permits actual diff and checks queries over a leg
 it('an empty preferred dry-run publishes through git and gh over the legacy dry-run setting', async () => {
   vi.stubEnv('HSQ_DRY_RUN', ''); vi.stubEnv('CEZ_DRY_RUN', '1');
   tools.output.mockImplementation((bin, args) => bin === 'git' ? 'origin' : args[0] === 'pr' ? 'https://github.com/owner/repo/pull/71' : '');
-  expect(await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }, projectForge: projectForge(), project: { root: '/repo', dataDir: '/repo/.ai/squawk', home: testHome() } } as DraftPrInput))
+  expect(await createDraftPr({ run: makeRunRecord({ worktreePath: '/repo', branch: 'cez/env', task: 'test', title: 'test', baseBranch: 'origin/main' }), projectForge: projectForge(), project: { root: '/repo', dataDir: '/repo/.ai/squawk', home: testHome() }, note: () => undefined }))
     .toEqual({ ok: true, url: 'https://github.com/owner/repo/pull/71', dryRun: false });
   expect(tools.output.mock.calls.map(([bin, args]) => [bin, ...args.slice(0, 2)])).toEqual([
     ['git', 'remote', 'get-url'], ['git', 'push', '-u'], ['git', 'log', '--format=%s'], ['gh', 'pr', 'create'],

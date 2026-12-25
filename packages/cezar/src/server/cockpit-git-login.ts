@@ -7,10 +7,10 @@ export type GitLoginEnv = { ok: true; env: Record<string, string | undefined> | 
 /** Gives a `git` action its login. An action asks before it changes anything. `remote` tells which remote it uses when that can be another one than `origin`. */
 export type GitLogin = (remote?: () => Promise<string>) => Promise<GitLoginEnv>;
 
-/** The project's Cockpit login. */
-export function cockpitGitLogin({ root, dataDir, home }: Pick<ProjectContext, 'root' | 'dataDir' | 'home'>): GitLogin {
+/** The project's Cockpit login, for `git` in `checkout`. */
+export function cockpitGitLogin({ root, dataDir, home }: Pick<ProjectContext, 'root' | 'dataDir' | 'home'>, checkout = root): GitLogin {
   return async remote => {
-    try { return { ok: true, env: await resolveGithubCockpitGitEnv(root, dataDir, home, remote) }; }
+    try { return { ok: true, env: await resolveGithubCockpitGitEnv(root, dataDir, home, checkout, remote) }; }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) }; }
   };
 }

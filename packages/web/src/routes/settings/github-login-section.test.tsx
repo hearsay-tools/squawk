@@ -60,6 +60,20 @@ describe('the two logins of a project', () => {
     expect(cockpit.textContent).toBe('Host login')
   })
 
+  it('holds each other change while one is saved, because each answer has both logins', async () => {
+    const { cockpit, agents } = await show(NONE)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Add a login' }), { target: { value: '/srv/gh-bot' } })
+    const add = screen.getByRole('button', { name: 'Add login' })
+    const states = () => [cockpit, agents, add].map(control => (control as HTMLButtonElement).disabled)
+    let answer!: (response: GithubLoginResponse) => void
+    vi.mocked(putGithubLogin).mockReturnValue(new Promise(resolve => { answer = resolve }))
+    await chooseOption(cockpit, /^Host ·/)
+    await waitFor(() => expect(states()).toEqual([true, true, true]))
+    answer({ ...NONE, cockpit: host })
+    await waitFor(() => expect(states()).toEqual([false, false, false]))
+    expect(cockpit.textContent).toContain('/srv/gh-host')
+  })
+
   it.each([['cockpit', true], ['agents', false]] as const)('reads GitHub again after a change of the %s login: %s', async (setting, again) => {
     const { client } = await show(NONE)
     const list = queryKeys.github()

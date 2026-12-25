@@ -205,7 +205,7 @@ describe('a remote that chooses its own login', () => {
 
 describe('the Cockpit login', () => {
   const login = () => githubCockpitProjectLogin(f.repo, f.home, forgeForRemote('https://github.com/acme/demo.git')!.forge.login!);
-  const gitEnv = (remote?: () => Promise<string>) => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, remote);
+  const gitEnv = (remote?: () => Promise<string>) => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, f.repo, remote);
 
   it('is the host login, with no request, when only the Agents login is set and in a dry run', async () => {
     f.select();

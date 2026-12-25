@@ -749,7 +749,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const checkout = runCheckout(c.get('project'), c.req.param('id'), 'mutate');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const parsed = { data: c.req.valid('json') };
-      const result = await commitAll(checkout.directory, parsed.data.message, cockpitGitLogin(c.get('project')));
+      const result = await commitAll(checkout.directory, parsed.data.message, cockpitGitLogin(c.get('project'), checkout.directory));
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ committed: true, sha: result.sha });
     })
@@ -759,7 +759,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const checkout = runCheckout(c.get('project'), c.req.param('id'), 'mutate');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { run } = checkout;
-      const result = await pushCurrentBranch(checkout.directory, cockpitGitLogin(c.get('project')));
+      const result = await pushCurrentBranch(checkout.directory, cockpitGitLogin(c.get('project'), checkout.directory));
       if (!result.ok) return c.json({ error: result.error }, 409);
       const forge = await projectForge(repoRoot);
       if (forge) {
@@ -783,6 +783,9 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { release } = checkout;
       try {
+        // Before a reclaimed checkout comes back: a login that cannot be used changes nothing.
+        const usable = await cockpitGitLogin(c.get('project'))();
+        if (!usable.ok) return c.json({ error: usable.error }, 409);
         const prepared = await preparePublishCheckout(c.get('project'), id);
         if ('status' in prepared) return c.json(prepared.body, prepared.status);
         const { run } = prepared;

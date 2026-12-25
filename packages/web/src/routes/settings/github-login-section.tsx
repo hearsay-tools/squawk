@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { CopyIcon, KeyRoundIcon } from '@/components/design-icons'
 import { githubLoginCommand, type GithubLoginResponse, type GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
-import { useGithubLogin, useHealth, usePutGithubLogin } from '@/api/queries'
+import { useGithubLogin, useGithubLoginSaving, useHealth, usePutGithubLogin } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -68,13 +68,14 @@ function LoginField({ setting, title, hint, more, data, admin }: {
   admin: boolean
 }) {
   const save = usePutGithubLogin()
+  const saving = useGithubLoginSaving()
   const cue = useSavedCue()
   const id = useId()
   return (
     <SettingsField title={title} hint={hint} controlId={id} saved={cue.saved} more={more}>
       <Select
         value={data[setting]?.id ?? HOST}
-        disabled={!admin || save.isPending}
+        disabled={!admin || saving}
         onValueChange={value => save.mutate({ setting, loginId: value === HOST ? null : value }, { onSuccess: cue.flash })}
       >
         <SelectTrigger id={id} data-slot={`github-login-${setting}`} className="w-full"><SelectValue /></SelectTrigger>
@@ -98,6 +99,7 @@ async function copy(command: string): Promise<void> {
 
 function AddLoginField() {
   const add = usePutGithubLogin()
+  const saving = useGithubLoginSaving()
   const [folder, setFolder] = useState('')
   const id = useId()
   const command = githubLoginCommand(folder.trim() || EXAMPLE_FOLDER)
@@ -122,7 +124,7 @@ function AddLoginField() {
         </div>
         {add.isError ? <p role="alert" className="text-xs break-words text-danger">{add.error.message}</p> : null}
         <p role="status" className="text-xs text-muted-foreground empty:hidden">{add.isSuccess ? 'Login added. You can now choose it above.' : null}</p>
-        <Button type="submit" className="self-start" disabled={add.isPending || !folder.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add login'}</Button>
+        <Button type="submit" className="self-start" disabled={saving || !folder.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add login'}</Button>
       </form>
     </SettingsField>
   )

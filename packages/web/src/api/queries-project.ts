@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
@@ -154,6 +154,7 @@ export function usePutGithubLogin() {
   // The scope at render time: the check can end after a project switch.
   const key = queryKeys.githubLogin
   return useMutation({
+    mutationKey: key,
     mutationFn: (body: SetGithubLoginInput) => putGithubLogin(body),
     onSuccess: (result, body) => {
       queryClient.setQueryData(key, result)
@@ -161,6 +162,11 @@ export function usePutGithubLogin() {
       if ('setting' in body && body.setting === 'cockpit') void queryClient.invalidateQueries({ queryKey: [key[0], 'github'] })
     },
   })
+}
+
+/** Whether a change of the logins runs. Each answer holds both logins, so an older one must not arrive after a newer one. */
+export function useGithubLoginSaving(): boolean {
+  return useIsMutating({ mutationKey: queryKeys.githubLogin, exact: true }) > 0
 }
 
 /** The selected project's agent-owned config files and precedence metadata. */

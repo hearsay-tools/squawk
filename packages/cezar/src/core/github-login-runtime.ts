@@ -319,12 +319,13 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
 }
 
 /** What to set over the process environment for the `git` commands of one cockpit action: the login
- *  and its author. An undefined value removes the variable. Undefined for the host login. `remote`
- *  gives the one that the action uses, and runs only for a set login. */
-export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
+ *  and its author. An undefined value removes the variable. Undefined for the host login. `checkout`
+ *  is where the action runs `git`: a worktree can have Git settings of its own. `remote` gives the
+ *  one that the action uses, and runs only for a set login. */
+export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
   return withCockpitLogin(repoRoot, home, async login => {
     const configDir = githubLoginPath(login);
-    const support = projectForgeLogin(repoRoot, configDir, await remote());
+    const support = projectForgeLogin(checkout, configDir, await remote());
     const { route, identity } = await verify(support, login, configDir);
     const { env, gitConfig } = support.environment(configDir, route, process.env);
     const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
