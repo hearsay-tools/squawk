@@ -55,6 +55,16 @@ describe('a command that ends by itself', () => {
   });
 });
 
+it('runs on Windows, which has no start identity', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    expect(await runPluginCommand([], MINUTE, never, program("console.log('{}')"))).toEqual({ kind: 'exited', code: 0, stdout: '{}\n' });
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+  }
+});
+
 describe('a command that does not start', () => {
   it('without its program', async () => {
     expect(await runPluginCommand([], MINUTE, never, { invocation: [join(folder, 'missing')] })).toEqual({ kind: 'not-started' });

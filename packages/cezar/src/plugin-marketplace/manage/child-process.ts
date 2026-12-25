@@ -38,7 +38,9 @@ export async function runPluginCommand(args: readonly string[], timeoutMs: numbe
   let started: Awaited<ReturnType<typeof startOwnedGroup>>;
   try {
     started = await startOwnedGroup(file!, [...entry, ...args], {
-      env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, requireStart: true,
+      env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+      // Windows has no start identity. There the handle in `leader` proves the process.
+      requireStart: process.platform !== 'win32',
       ...(options.readStart ? { readStart: options.readStart } : {}),
     });
   } catch {

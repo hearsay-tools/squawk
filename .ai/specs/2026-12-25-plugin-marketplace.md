@@ -281,8 +281,9 @@ The entries of the marketplace answer carry `installSource`, `installCommand`, `
 and the version. Without `settingsAdmin` the two gated routes give 409 and name `hsq remote-settings enable`.
 
 **Host paths and messages.** A hosted cockpit gets no local path: a `folder` or `tarball` source has only its kind.
-A git URL that is not https or ssh to
-GitHub is `null`, because it can name an internal host or hold a token. A local cockpit shows such a URL as it was recorded. It gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
+A git URL that is not
+https or ssh to GitHub is `null`, because it can name an internal host or hold a token. A local cockpit shows such a URL as it was
+recorded. A hosted cockpit gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
 local cockpit also gets the message of the command.
 
 **Remote hosts.** The gateway answers 404 for every `/api/v1/plugins/*` path before it connects, with the
@@ -411,7 +412,8 @@ that closes it.
 | `hsq serve` gets SIGINT or SIGTERM | Shutdown stops the group | Before the commit: nothing changed. After it: the new entry is active after the restart |
 | `hsq serve` gets SIGKILL | Nothing | The child finishes; `plugins.json` holds its result, and the next start shows it |
 | Child gets SIGKILL | — | The crash rules of the [installable plugins spec](2026-12-21-installable-plugins.md); its dead lock is taken over |
-| Start identity unreadable | `requireStart` refuses the start | `failed`; nothing changed |
+| Start identity unreadable on Linux or macOS | `requireStart` refuses the start | `failed`; nothing changed |
+| Windows, which has no start identity | The handle of the child proves the process | The command runs. A stop ends its process tree |
 
 **Locks:** the server takes no lock. The child takes the locks of the installer in their documented order. A CLI
 command at the same time waits 30 seconds, then gives `locked`. Two servers with one home are serialized the same way.

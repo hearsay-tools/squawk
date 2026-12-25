@@ -17,9 +17,9 @@ Squawk runs on `localhost` by default. Choose what you need to reach:
 A remote cockpit keeps Agent config, worktree setup and plugins read-only; to change them
 remotely, see **[Remote settings administration](server-install/remote-settings.md)**.
 A remote cockpit loads the [plugins](plugins.md) of its own server: the installed ones and
-the ones in the server's `<config>/plugins/`. It installs, updates and removes a plugin only after
-`hsq remote-settings enable` on the host, also when that grant exists already. Health sends no plugin
-paths.
+the ones in the server's `<config>/plugins/`. It installs, updates and removes a plugin only when
+the host operator allows it with `hsq remote-settings enable`. A grant from before the upgrade allows
+it too. Health sends no plugin paths.
 
 ## Streamable HTTP MCP endpoint (`/api/v1/mcp`)
 
