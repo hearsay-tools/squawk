@@ -7,7 +7,7 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  githubRequestGate, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
+  githubRequestGate, githubRequestGateFor, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
 import { hostProject } from '../features/github/github-project.testkit.ts';
 
@@ -116,6 +116,27 @@ describe('GithubRequestGate', () => {
     ['HTTP 401: Bad credentials', false],
   ])('reads %j as a rate limit: %s', (text, expected) => {
     expect(isGithubRateLimit(text)).toBe(expected);
+  });
+
+  it('pauses one login and leaves the others, and a new token keeps the pause', async () => {
+    vi.resetModules();
+    const { githubRequestGateFor } = await import('./github-request-gate.ts');
+    githubRequestGateFor('paused:token-1').record(true);
+    expect(githubRequestGateFor('paused:token-2').pausedUntil()).toBeDefined();
+    expect(githubRequestGateFor('other:token-1').pausedUntil()).toBeUndefined();
+    expect(githubRequestGateFor(undefined).pausedUntil()).toBeUndefined();
+    await expect(githubRequestGateFor('other:token-1').run(async () => 'answered', { whenPaused: 'throw' })).resolves.toBe('answered');
+  });
+
+  it('counts the parallel requests of every login under one limit', async () => {
+    const releases = await Promise.all(Array.from({ length: GITHUB_REQUEST_LIMIT }, (_, index) => githubRequestGateFor(`busy-${index}:t`).admit()));
+    const request = vi.fn(async () => 'answered');
+    const waiting = githubRequestGateFor('late:t').run(request);
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+    releases.shift()!();
+    await expect(waiting).resolves.toBe('answered');
+    for (const release of releases) release();
   });
 
   it('doubles the pause for each further rate limit up to the maximum, and resets it after a reply', () => {

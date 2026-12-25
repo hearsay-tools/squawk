@@ -249,4 +249,22 @@ describe('the Cockpit login', () => {
     f.token('ghs_1_second');
     await expect(login().environment()).rejects.toThrow(/^The Cockpit login acme-bot\[bot\].*answered as host-user/);
   });
+
+  it('shares one check between parallel calls, and asks about a refused login once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    f.select(BOT, 'cockpit');
+    await Promise.all([login().environment(), login().environment(), login().environment()]);
+    expect(f.calls()).toHaveLength(1);
+    f.token('ghs_1_second');
+    f.answers('proxied', null);
+    for (let poll = 0; poll < 3; poll += 1) await expect(login().environment()).rejects.toThrow('HTTP 401');
+    expect(f.calls()).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(login().environment()).rejects.toThrow('HTTP 401');
+    expect(f.calls()).toHaveLength(3);
+    // A new token is another login: it does not wait for the minute.
+    f.token('ghs_1_third');
+    f.answers('proxied', BOT);
+    await expect(login().environment()).resolves.toBeDefined();
+  });
 });

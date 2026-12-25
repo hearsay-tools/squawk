@@ -28,9 +28,11 @@ export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') 
   const calls = join(root, 'calls');
   const requests = join(root, 'requests');
   const replies = join(root, 'replies');
+  const offline = join(root, 'offline');
   mkdirSync(replies);
   let replyCount = 0;
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
+[ ! -f '${offline}' ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 case "$1 $2" in
   "auth git-credential") cat >/dev/null; [ "$3" = get ] && printf 'username=x\\npassword=%s\\n' "$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml")"; exit 0 ;;
 esac
@@ -40,7 +42,12 @@ case "$*" in
     printf '%s\t%s\n' "\${GH_CONFIG_DIR:-host}" "$(printf '%s' "$*" | tr '\n\t' '  ')" >> '${requests}'
     for match in '${replies}'/*.match; do
       [ -f "$match" ] || continue
-      case "$*" in *"$(cat "$match")"*) cat "\${match%.match}.out"; exit "$(cat "\${match%.match}.code")" ;; esac
+      reply="\${match%.match}"
+      [ ! -f "$reply.folder" ] || [ "$(cat "$reply.folder")" = "$GH_CONFIG_DIR" ] || continue
+      case "$*" in *"$(cat "$match")"*)
+        if [ -f "$reply.error" ]; then cat "$reply.error" >&2; exit 1; fi
+        cat "$reply.out"; exit 0 ;;
+      esac
     done
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
@@ -70,6 +77,12 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
   };
   const token = (value: string, user = BOT.login, folder = configDir): void => writeFileSync(join(folder, 'hosts.yml'), `github.com:\n    user: ${user}\n    oauth_token: ${value}\n`);
   token('ghs_1_first');
+  const answer = (match: string, kind: 'out' | 'error', text: string, folder?: string): void => {
+    const file = join(replies, String(9999 - replyCount++));
+    writeFileSync(`${file}.${kind}`, text);
+    if (folder !== undefined) writeFileSync(`${file}.folder`, folder);
+    writeFileSync(`${file}.match`, match);
+  };
   const logins = [{ id: 'bot', kind: 'folder' as const, configDir, account: BOT }];
   return {
     root, repo, home, configDir, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
@@ -90,13 +103,12 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
     cockpit(projects: Record<string, string>, at = home): void {
       Home.seed(at, at.githubLogins, { version: 1, logins, projects: Object.fromEntries(Object.entries(projects).map(([path, login]) => [path, { cockpit: { login } }])) });
     },
-    /** What `gh` answers for a call whose arguments hold `match`. The last one set wins. */
-    reply(match: string, body: unknown, code = 0): void {
-      const file = join(replies, String(9999 - replyCount++));
-      writeFileSync(`${file}.out`, typeof body === 'string' ? body : JSON.stringify(body));
-      writeFileSync(`${file}.code`, String(code));
-      writeFileSync(`${file}.match`, match);
-    },
+    /** What `gh` answers for a call whose arguments hold `match`, for every login or only for `folder`. The last one set wins. */
+    reply(match: string, body: unknown, folder?: string): void { answer(match, 'out', typeof body === 'string' ? body : JSON.stringify(body), folder); },
+    /** `gh` fails with `stderr` for these calls. */
+    refuse(match: string, stderr: string, folder?: string): void { answer(match, 'error', stderr, folder); },
+    /** GitHub does not answer from now on. */
+    goOffline(): void { writeFileSync(offline, ''); },
     /** The calls that are no account check: the login folder, or `host`, and the arguments. */
     requests: (): { folder: string; args: string }[] => existsSync(requests)
       ? readFileSync(requests, 'utf8').trim().split('\n').map(line => { const [folder = '', args = ''] = line.split('\t'); return { folder, args }; })
