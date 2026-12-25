@@ -19,6 +19,7 @@ function card(over: Partial<SupervisorCardSummary>): SupervisorCardSummary {
 }
 
 const permission = (permissionSince?: string) => run({ status: RUN_STATUS.waiting, hasPendingPermission: true, permissionSince });
+const reply = (replySince?: string) => run({ status: RUN_STATUS.waiting, replySince });
 const failed = (finishedAt: string, seenAt?: string) => run({ status: RUN_STATUS.failed, finishedAt, seenAt });
 
 describe('needsYouSince', () => {
@@ -29,6 +30,10 @@ describe('needsYouSince', () => {
     ['a permission with no recorded start', permission(), undefined],
     ['a question', run(asked), at(3)],
     ['a question over an optional card', run({ ...asked, openCards: [card({ createdAt: at(1) })] }), at(3)],
+    ['a plain reply', reply(at(5)), at(5)],
+    ['a plain reply over an older optional card', { ...reply(at(5)), openCards: [card({ createdAt: at(1) })] }, at(5)],
+    ['a blocking card over a plain reply', { ...reply(at(1)), openCards: [card({ blocking: true, createdAt: at(2) })] }, at(2)],
+    ['a plain reply with no recorded start', reply(), undefined],
     ['the oldest blocking card', run({ openCards: [card({ createdAt: at(1) }), card({ blocking: true, createdAt: at(5) }), card({ blocking: true, createdAt: at(4) })] }), at(4)],
     ['a review', run({ status: RUN_STATUS.review, finishedAt: at(6) }), at(6)],
     ['a review with an optional card', run({ status: RUN_STATUS.review, finishedAt: at(6), openCards: [card({ createdAt: at(1) })] }), at(6)],
@@ -42,8 +47,8 @@ describe('needsYouSince', () => {
 
 describe('projectSignal times', () => {
   it('names the longest wait and the oldest unread failure', () => {
-    expect(projectSignal([permission(at(4)), permission(), permission(at(2)), failed(at(5)), failed(at(3)), failed(at(1), at(6))])).toEqual({
-      needsYou: 3, needsYouSince: at(2), failedUnread: 2, failedUnreadSince: at(3), inMotion: 0, finishedUnread: 0,
+    expect(projectSignal([permission(at(4)), permission(), permission(at(2)), reply(at(1)), failed(at(5)), failed(at(3)), failed(at(1), at(6))])).toEqual({
+      needsYou: 4, needsYouSince: at(1), failedUnread: 2, failedUnreadSince: at(3), inMotion: 0, finishedUnread: 0,
     });
   });
 
@@ -58,7 +63,7 @@ describe('projectSignal times', () => {
 describe('changeProjectSignal', () => {
   it('answers what a full count of the project answers, for every change of one run', () => {
     const states = [
-      undefined, run({}), run({ status: RUN_STATUS.queued }), permission(), permission(at(1)), permission(at(3)), permission(at(5)),
+      undefined, run({}), run({ status: RUN_STATUS.queued }), permission(), permission(at(1)), permission(at(3)), permission(at(5)), reply(), reply(at(2)),
       failed(at(2)), failed(at(4)), failed(at(2), at(6)), run({ status: RUN_STATUS.done, finishedAt: at(1) }),
     ];
     const others = [[], [permission(at(3))], [permission(at(3)), failed(at(3))], [permission(), run({})]];

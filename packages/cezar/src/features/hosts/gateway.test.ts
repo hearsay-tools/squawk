@@ -5,8 +5,9 @@ import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
 
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { join } from 'node:path';
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -26,7 +27,7 @@ import {
   GATEWAY_READ_HEADERS_TIMEOUT_MS,
   GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
 } from './gateway.ts';
-import { savedHostProjectsPath } from './saved-projects.ts';
+import { readSavedHostProjects, savedHostProjectsPath } from './saved-projects.ts';
 
 const EXPECTED_GATEWAY_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
@@ -37,7 +38,7 @@ import {
   streamChunkedUpload,
   waitForSupervisorSignal,
 } from './gateway.testkit.ts';
-import { addHost, removeHost } from './registry.ts';
+import { addHost, readHostsRegistry, removeHost } from './registry.ts';
 import { HOST_PROJECTS_MAX_RESPONSE_BYTES } from './routes.ts';
 import { HostSupervisorManager } from './supervisor.ts';
 
@@ -627,15 +628,20 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   describe('saved project lists of offline hosts on GET /api/v1/hosts/projects (hearsay-tools/squawk#5912)', () => {
-    /** A connected host whose next project answer is `answer.body`; `restart` is a new server on the same home. */
+    /** A connected host whose next project answer is `answer.body`, sent by `answer.hold` if set; `restart` is a new server on the same home. */
     async function savedListRig() {
-      const answer = { body: '' };
+      const answer: { body: string; hold?: ((send: () => void) => void) | undefined } = { body: '' };
       const listed = (...names: string[]) => {
         const projects = names.map((name) => ({ ...SAMPLE_REMOTE_PROJECT, id: name, name }));
         answer.body = JSON.stringify({ projects, bootProject: null, projectsDir: '/srv' });
         return projects;
       };
-      const ctx = await rig.makeConnectedApp((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(answer.body); });
+      const ctx = await rig.makeConnectedApp((_req, res) => {
+        const { body, hold } = answer;
+        const send = () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); };
+        if (hold) hold(send);
+        else send();
+      });
       const read = async (app: typeof ctx.app) => {
         const res = await apiRequest(app, '/api/v1/hosts/projects');
         expect(res.status).toBe(200);
@@ -699,6 +705,37 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       answer.body = body;
       expect(await read(app)).toMatchObject([{ state: 'connected', projects: null }]);
       expect(await read(restart('unreachable'))).toMatchObject([{ projects }]);
+    });
+
+    it('saves a list when it arrives, and an older read that ends later does not replace a newer one', async () => {
+      const { app, home, supervisor, answer, listed, read, restart } = await savedListRig();
+      const silent = await rig.startSilentTcpServer();
+      addHost(home, { id: 'stalled', sshAlias: 'stalled', label: 'stalled' });
+      supervisor.setHost('stalled', { state: 'connected', localPort: silent.port });
+      const saved = () => readSavedHostProjects(home, readHostsRegistry(home).hosts).get('box-1');
+
+      listed('api', 'removed-later');
+      const arrived = new Promise<() => void>((resolve) => { answer.hold = resolve; });
+      const first = read(app);
+      const sendOlder = await arrived;
+      answer.hold = undefined;
+      const newer = listed('api');
+      const second = read(app);
+      await vi.waitFor(() => expect(saved()).toEqual(newer), { timeout: 10_000 }); // bound: one loopback read; the stalled host still holds both requests
+      sendOlder();
+      supervisor.setHost('stalled', { state: 'unreachable' });
+      silent.destroySockets();
+      await Promise.all([first, second]);
+      expect(saved()).toEqual(newer);
+      expect(await read(restart('unreachable'))).toContainEqual(expect.objectContaining({ id: 'box-1', projects: newer }));
+    });
+
+    it('answers 200 with the live list when the home refuses to save it', async () => {
+      const { app, home, listed, read } = await savedListRig();
+      const projects = listed('api');
+      mkdirSync(join(home.config, '.migrating'));
+      expect(await read(app)).toMatchObject([{ state: 'connected', projects }]);
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
     });
 
     it('answers the saved list for a host that drops while its list is read', async () => {

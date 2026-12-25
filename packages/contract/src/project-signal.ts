@@ -31,7 +31,7 @@ export type SignalCategory = 'needsYou' | 'failedUnread' | 'inMotion' | 'finishe
 
 /** What `needsYouSince` reads: attention's facts, and the times the waits behind them began. */
 type NeedsYouSinceInput = AttentionInput
-  & Partial<Pick<RunSummary, 'permissionSince' | 'humanWaitSince' | 'finishedAt'>>;
+  & Partial<Pick<RunSummary, 'permissionSince' | 'humanWaitSince' | 'replySince' | 'finishedAt'>>;
 
 /** Narrow run shape needed to classify a run into a project signal category. */
 export type ProjectSignalRunInput = NeedsYouSinceInput & ReadStateInput;
@@ -84,7 +84,7 @@ function earliestIso(times: Iterable<string | undefined>): string | undefined {
 /**
  * When the wait that puts a run under Needs you began, or `undefined` when nothing recorded it (a
  * record or a host older than the field). A run with several waits answers the one that sets its
- * place: permission, then a question or a blocking card, then review, then an operator card, then
+ * place: permission, then a question, a blocking card or a plain reply, then review, then an operator card, then
  * any other card. Only for a run `needsYou` counts.
  */
 export function needsYouSince(run: NeedsYouSinceInput): string | undefined {
@@ -92,7 +92,7 @@ export function needsYouSince(run: NeedsYouSinceInput): string | undefined {
   if (rung === 'needs-permission') return run.permissionSince;
   const cards = openCardsOf(run);
   if (rung === 'needs-you' || hasBlockingOpenCard(run)) {
-    return run.humanWaitSince ?? earliestIso(cards.filter((card) => card.blocking).map((card) => card.createdAt));
+    return run.humanWaitSince ?? earliestIso(cards.filter((card) => card.blocking).map((card) => card.createdAt)) ?? run.replySince;
   }
   // A run enters review by settling, and leaves it by losing `finishedAt` (`settledRun`).
   if (rung === 'needs-review') return run.finishedAt;

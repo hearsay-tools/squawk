@@ -193,6 +193,7 @@ async function readRemoteHostProjects(
     fetchApp?: ((request: Request) => Promise<Response>) | undefined;
     deadline: (hostId: string) => AbortSignal;
     requestSignal: AbortSignal;
+    save: (projects: ProjectListEntry[]) => void;
   },
 ): Promise<HostProjectsEntry> {
   const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
@@ -203,6 +204,7 @@ async function readRemoteHostProjects(
   const signal = AbortSignal.any([deps.requestSignal, deps.deadline(entry.id)]);
   const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
   if (projects !== undefined) {
+    deps.save(projects);
     return { id: entry.id, label: entry.label, state: 'connected', projects };
   }
   const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? 'connected';
@@ -210,13 +212,29 @@ async function readRemoteHostProjects(
 }
 
 /**
- * Turn the settled per-host reads into the response: save each live list, and answer the saved one
- * for a host that is not connected. `reads[i]` is the read of `entries[i]`. Membership is rechecked
+ * Save each host's list when it arrives, so a slow host does not hold back the others. A read that
+ * started before the last saved one of its host saves nothing: its list can be older.
+ */
+function hostProjectsSaver(home: Home): (entry: HostEntry) => (projects: ProjectListEntry[]) => void {
+  let started = 0;
+  const lastSaved = new Map<string, number>();
+  return (entry) => {
+    const read = ++started;
+    return (projects) => {
+      if (read < (lastSaved.get(entry.id) ?? 0)) return;
+      lastSaved.set(entry.id, read);
+      saveHostProjects(home, [{ entry, projects }]);
+    };
+  };
+}
+
+/**
+ * Turn the settled per-host reads into the response, with the saved list of each host that is not
+ * connected. `reads[i]` is the read of `entries[i]`. Membership is rechecked
  * once here, so a host removed or replaced (changed sshAlias, port, or addedAt) during the call is
  * omitted.
  */
 function settleHostProjects(home: Home, entries: readonly HostEntry[], reads: readonly HostProjectsEntry[]): HostProjectsEntry[] {
-  saveHostProjects(home, reads.flatMap(({ projects }, index) => projects ? [{ entry: entries[index]!, projects }] : []));
   const current = readHostsRegistry(home).hosts;
   const saved = readSavedHostProjects(home, current);
   const currentById = new Map(current.map((entry) => [entry.id, entry]));
@@ -368,6 +386,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
   } = deps;
   const hasSettingsAdmin = () => Boolean(capabilities().settingsAdmin);
   const projectsDeadline = hostProjectsDeadline ?? (() => AbortSignal.timeout(HOST_PROJECTS_FETCH_TIMEOUT_MS));
+  const startHostRead = hostProjectsSaver(home);
   const syncHosts = (mode: 'read' | 'write') => {
     if (mode === 'read' && !supervisorManager?.isRunning?.()) return;
     if (reconcileHosts) {
@@ -412,6 +431,7 @@ export function createHostsRoutes(deps: HostsRouteDeps) {
               fetchApp,
               deadline: projectsDeadline,
               requestSignal: c.req.raw.signal,
+              save: startHostRead(entry),
             }),
           ),
         ),

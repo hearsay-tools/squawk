@@ -24,7 +24,8 @@ export function homeFileRoot(path: string): string {
 }
 
 /** Replace or delete (`null`) a `<state>` file the cockpit rebuilds by itself: private and atomic, with
- *  no journal, backup or recovery. The caller holds the lock that orders its writers. */
+ *  no journal, backup or recovery. Call it inside a `HomeStore` transaction, which holds the lock and
+ *  checks that this home can be written. */
 export function replaceRebuiltState(home: Home, name: string, value: object | null): void {
   const path = assertHomePath(home.state, join(home.state, name));
   if (value === null) rmSync(path, { force: true });

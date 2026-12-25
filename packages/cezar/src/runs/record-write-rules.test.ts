@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { WAIT_SOURCE, makeHumanWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { AgentInput, ConversationState } from '@open-mercato/cezar-contract';
 import {
   redactText, stageArchiveFields, stageCommit, stageConversation,
@@ -69,6 +69,29 @@ describe('record write paths without a database', () => {
         }
       } finally { vi.useRealTimers(); }
     });
+
+  it.each([
+    ['debounced update', (held: RunRecord, next: RunRecord) => { stageDebouncedUpdate(held, next, hooks()); return held; }],
+    ['commit', (held: RunRecord, next: RunRecord) => commit(next, held)],
+  ] as const)('dates a plain reply wait at the write that enters it, and only there, on %s', (_path, write) => {
+    const now = '2026-12-20T09:00:00.000Z';
+    vi.useFakeTimers({ now: Date.parse(now), toFake: ['Date'] });
+    try {
+      const running = { status: RUN_STATUS.running }, plain = { status: RUN_STATUS.waiting, waits: [] };
+      const asked = { status: RUN_STATUS.waiting, waits: [makeHumanWait({ askSeq: 1 })] };
+      const held = { status: RUN_STATUS.waiting, autoResumeAt: at }, permission = { ...plain, hasPendingPermission: true };
+      const cases: Array<[string, Partial<RunRecord>, Partial<RunRecord>, string | undefined]> = [
+        ['the turn ends', running, plain, now], ['the last wait goes', asked, plain, now], ['a hold is withdrawn', held, { ...plain, autoResumeAt: undefined }, now],
+        ['another write', { ...plain, replySince: at }, plain, at], ['another write on an older record', plain, plain, undefined],
+        ['a permission is answered', { ...permission, replySince: at }, { ...plain, hasPendingPermission: false }, at],
+        ['the run goes on', { ...plain, replySince: at }, running, undefined], ['a wait opens', { ...plain, replySince: at }, asked, undefined],
+      ];
+      for (const [name, before, after, kept] of cases) {
+        const record = makeRunRecord(before);
+        expect(write(record, { ...record, ...after }).replySince, name).toBe(kept);
+      }
+    } finally { vi.useRealTimers(); }
+  });
 
   it('stages commit on a copy and leaves the held record untouched', () => {
     const original = makeRunRecord({ status: RUN_STATUS.done, autoResumeAt: at });

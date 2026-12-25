@@ -63,7 +63,7 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   autoResumeAt: z.string().datetime().optional().catch(undefined),
   autoResumeAttempts: z.number().int().min(0).optional().catch(undefined), autoResumeReason: contractRunRecordSchema.shape.autoResumeReason.catch(undefined),
   parkReason: contractRunRecordSchema.shape.parkReason.catch(undefined), hasPendingPermission: contractRunRecordSchema.shape.hasPendingPermission.catch(undefined),
-  permissionSince: contractRunRecordSchema.shape.permissionSince.catch(undefined),
+  permissionSince: contractRunRecordSchema.shape.permissionSince.catch(undefined), replySince: contractRunRecordSchema.shape.replySince.catch(undefined),
   pullRequests: z.preprocess((value) => Array.isArray(value)
     ? value.flatMap((entry) => {
         const parsed = runPullRequestSchema.safeParse(entry);

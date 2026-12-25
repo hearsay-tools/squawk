@@ -23,6 +23,7 @@ import { productEnv } from '../core/product-env.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
+import { waitsForReply } from '@open-mercato/cezar-contract/attention';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { CARD_ATTACHMENT_LIMITS, type CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase } from '@open-mercato/cezar-contract/cards';
@@ -131,6 +132,19 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     if (!write.archived) write.hooks.restore();
   }),
   rule('redact-patch', UPDATES, (write) => { write.patch = redactPatch(write.patch, write.hooks.redact); }),
+  // A plain reply wait starts at the write that enters it and ends at the write that leaves it. Only
+  // the entry dates it, so a later write never dates a wait an older version opened (hearsay-tools/squawk#5912).
+  rule('reply-since', ['commit', 'debouncedUpdate'], (write) => {
+    if (write.path !== 'commit') {
+      const replySince = replyStart(write.run, { ...write.run, ...write.patch });
+      if (replySince !== write.run.replySince) write.patch = { ...write.patch, replySince };
+      return;
+    }
+    for (const [id, run] of [...write.staged]) {
+      const replySince = run ? replyStart(write.hooks.peek(id), run) : undefined;
+      if (run && replySince !== run.replySince) write.staged.set(id, { ...run, replySince });
+    }
+  }, 'It compares the record before and after the write. The debounced save changes the held record in assign, so it runs before that; the durable save takes it in its commit, on a copy.'),
   rule('assign', UPDATES, (write) => {
     if (write.path === 'durableUpdate') write.run = { ...write.run, ...write.patch };
     else Object.assign(write.run, write.patch);
@@ -306,6 +320,12 @@ function isStalePermissionSince(run: RunRecord): boolean {
 
 function permissionStart(run: RunRecord): string | undefined {
   return run.hasPendingPermission ? new Date().toISOString() : undefined;
+}
+
+/** The start of the plain reply wait of `next`, or `undefined` when it is in none or its start is unknown. */
+function replyStart(previous: RunRecord | undefined, next: RunRecord): string | undefined {
+  if (!waitsForReply(next)) return undefined;
+  return previous && !waitsForReply(previous) ? new Date().toISOString() : next.replySince;
 }
 
 export function redactText(text: string, sessionSecrets: readonly string[], hostSecrets: () => readonly string[]): string {

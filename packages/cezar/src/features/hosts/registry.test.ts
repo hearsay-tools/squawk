@@ -87,6 +87,16 @@ describe('hosts registry (<config>/hosts.json, hearsay-tools/squawk#4537)', () =
       expect(existsSync(savedHostProjectsPath(home))).toBe(false);
     });
 
+    it('does not use the list of a host that was added again since', () => {
+      const home = Home.sandbox(storeRoot());
+      saveHostProjects(home, [{ entry: addHost(home, { sshAlias: 'a', now: new Date('2026-12-20T09:00:00.000Z') }), projects }]);
+      const old = readFileSync(savedHostProjectsPath(home));
+      removeHost(home, 'a');
+      addHost(home, { sshAlias: 'a', now: new Date('2026-12-20T10:00:00.000Z') });
+      writeFileSync(savedHostProjectsPath(home), old);
+      expect(lists(home)).toEqual({});
+    });
+
     it('keeps the list through a label or alias edit', () => {
       const home = Home.sandbox(storeRoot());
       saveHostProjects(home, [{ entry: addHost(home, { sshAlias: 'a' }), projects }]);

@@ -490,6 +490,36 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
     }
   });
 
+  it('dates a plain reply wait from the end of the turn, and a restart keeps that time (hearsay-tools/squawk#5912)', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-20T09:00:00.000Z'), toFake: ['Date'] });
+    try {
+      const { id } = await changedRun();
+      const since = () => needsYouSince(toRunSummary(store.getRun(id)!));
+      vi.setSystemTime(Date.parse('2026-12-20T11:00:00.000Z'));
+      store.move(id, 'park');
+      expect(since()).toBe('2026-12-20T11:00:00.000Z');
+
+      vi.setSystemTime(Date.parse('2026-12-20T12:00:00.000Z'));
+      store.updateRun(id, { title: 'Renamed' });
+      store.persistence.flush();
+      await drainFixtureManagers(repoRoot);
+      crashStore(store);
+      store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
+      manager = createFixtureManager(store, repoRoot);
+      await manager.recover();
+      expect(store.getRun(id)?.status).toBe(RUN_STATUS.waiting);
+      expect(since()).toBe('2026-12-20T11:00:00.000Z');
+
+      store.move(id, 'continue-now');
+      expect(store.getRun(id)?.replySince).toBeUndefined();
+      vi.setSystemTime(Date.parse('2026-12-20T13:00:00.000Z'));
+      store.move(id, 'park');
+      expect(since()).toBe('2026-12-20T13:00:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gate on + autonomous + changes → done (autonomous wins — the #489 fix)', async () => {
     process.env.HSQ_REVIEW_GATE = '1';
     const record = await changedRun(true);
