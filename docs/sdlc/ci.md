@@ -622,7 +622,8 @@ installs its tools and runs `hsq plugins compat`, `npm run typecheck` and `npm r
   `engines.squawk` range of a plugin. `verify` accepts a skipped job only where it accepts skipped Vitest shards.
 - **A download failed.** The script tries each download two times. Then the message says to run the job again. It
   does not mean that the change broke a plugin.
-- **A plugin failed.** Undo the change that broke it, or make a planned break.
+- **A plugin failed.** Its commit is fixed, so the usual cause is the pull request: undo the part that broke it, or
+  make a planned break. If the output shows another cause, such as a time limit, run the job again.
 - **Run it here.** `npm run build && node scripts/plugin-checks.mjs`. It needs access to GitHub and npm.
 
 Each entry names a `repository` of hearsay-tools and a full `commit`. The job runs that code with

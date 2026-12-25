@@ -95,7 +95,7 @@ async function testPlugin(folder, plugin, squawk, { fetch, npm, log }) {
     try {
       await step(what, name, timeout => npm(folder, args, { timeout }));
     } catch (error) {
-      throw new Error(`${what} ${ending(error)} for ${label}. The output is above. This Squawk breaks the plugin: undo the change that broke it, or make a planned break (${NEXT_STEP}).`, { cause: error });
+      throw new Error(`${what} ${ending(error)} for ${label}. The output is above. The commit of the plugin is fixed, so the usual cause is your change: undo the part that broke the plugin, or make a planned break (${NEXT_STEP}). If the output shows a cause outside your change, run this job again.`, { cause: error });
     }
   };
 

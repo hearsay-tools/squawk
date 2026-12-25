@@ -64,7 +64,7 @@ for (const [index, call] of DOWNLOADS.entries()) {
     assert.deepEqual(calls, [...DOWNLOADS.slice(0, index + 1), call], 'no check runs');
     assert.match(failure, /did not finish within 1 min, two times/);
     assert.match(failure, /does not say that your change broke it\. Run this job again\.$/);
-    assert.doesNotMatch(failure, /This Squawk breaks/);
+    assert.doesNotMatch(failure, /the usual cause is your change/);
   });
 }
 
@@ -73,8 +73,8 @@ for (const call of CHECKS) {
     const { calls, failure } = await check({ fail: { [call]: 1 } });
     assert.deepEqual(calls, [...DOWNLOADS, ...CHECKS.slice(0, CHECKS.indexOf(call) + 1)]);
     assert.match(failure, /ended with code 1 for the plugin "template" \(hearsay-tools\/squawk-plugin-template@a{9}\)/);
-    assert.match(failure, /This Squawk breaks the plugin: undo the change that broke it, or make a planned break \(docs\/sdlc\/ci\.md § Plugin check\)/);
-    assert.doesNotMatch(failure, /Run this job again/);
+    assert.match(failure, /the usual cause is your change: undo the part that broke the plugin, or make a planned break \(docs\/sdlc\/ci\.md § Plugin check\)/);
+    assert.match(failure, /If the output shows a cause outside your change, run this job again\.$/);
   });
 }
 
