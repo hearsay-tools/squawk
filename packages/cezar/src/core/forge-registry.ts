@@ -49,12 +49,38 @@ export interface ForgeLoginEnvironment {
   readonly gitConfig: ReadonlyArray<readonly [key: string, value: string]>;
 }
 
+/** A GitHub App and its private key. The key never goes into an error, a log or an answer. */
+export interface ForgeAppCredentials {
+  readonly appId: number;
+  readonly privateKey: string;
+}
+
+/** Permission names of the forge with their access: `read`, `write` or `admin`. */
+export type ForgeAppPermissions = Record<string, 'read' | 'write' | 'admin'>;
+
+/** The App support of a forge. A failure has the reply's text in `stderr`, as a `gh` failure has. */
+export interface ForgeLoginApp {
+  /**
+   * The repository of the project's `origin` remote, the same one that the forge's own reads use; null
+   * when it is not on this forge. `refresh` asks `git` now. Throws when it cannot be read.
+   */
+  repository(repoRoot: string, refresh?: boolean): ForgeRemote | null;
+  /** The account that the App acts as. Rejects when the key is not the key of this App ID. */
+  identify(app: ForgeAppCredentials): Promise<ForgeLoginIdentity>;
+  /** The installation of the App that covers one repository, and what it may do there. */
+  installation(app: ForgeAppCredentials, repository: ForgeRemote): Promise<{ readonly id: number; readonly permissions: ForgeAppPermissions }>;
+  /** A new token for one repository. `permissions` of the answer are those that the token has. */
+  token(app: ForgeAppCredentials, installationId: number, repository: ForgeRemote, permissions: ForgeAppPermissions): Promise<{ readonly token: string; readonly expiresAt: string; readonly permissions: ForgeAppPermissions }>;
+}
+
 export interface ForgeLogin {
   /** The environment that uses a login folder. `base` is the environment it goes over; the `direct`
    *  route adds the forge's hosts to its `NO_PROXY`. */
   environment(configDir: string, route: 'host' | 'direct', base: Readonly<NodeJS.ProcessEnv>): ForgeLoginEnvironment;
   /** Verify which GitHub account the environment authenticates as. */
   whoAmI(environment: ForgeLoginEnvironment): Promise<ForgeLoginIdentity>;
+  /** Absent: the forge has no App logins. */
+  readonly app?: ForgeLoginApp;
 }
 
 /** The login that the cockpit uses for one project. Each member reads the setting again, so a change applies at the next call. */

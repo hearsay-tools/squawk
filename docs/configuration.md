@@ -207,6 +207,28 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=~/.config/gh-agent gh auth login --insecur
 - **Remotes.** `origin` must be a plain `github.com` address. Squawk refuses an address with a user name or password, an SSH host alias, an `insteadOf` rule that changes the address, a `~/.netrc` login for `github.com` or a `default` one, and an `http.extraheader` that is saved for the repository or its owner, because `git` would use that login first. When a branch pushes to or pulls from another remote, the same rules apply to that remote.
 - **Limits.** GitHub enforces the permissions of the login. The login does not lock an agent in: agents run as the same system user as Squawk and can find the host login, and they can use the cockpit, which acts with the Cockpit login.
 
+#### GitHub Apps
+
+A login can also be a GitHub App. It is for the Cockpit login only. Squawk gets a token for one hour from GitHub, for the repository of `origin` only, and gets the next one before an action needs it.
+
+1. On GitHub, create an App with the repository permissions that it needs, install it on the repository, and generate a private key.
+2. In **Settings → GitHub login → Add a GitHub App**, enter the App ID and the `.pem` file. Squawk asks GitHub whether they belong together before it saves the key. Add the same App again to replace its key.
+3. Choose the App as the Cockpit login, then choose its level for this project.
+
+| Level | What the cockpit can do |
+| --- | --- |
+| **Read** | Read code, issues, pull requests and checks, and Pull. This is the first level. |
+| **Review** | Also write comments and reviews. |
+| **Contribute** | Also push, open pull requests and merge. GitHub refuses a push that changes a workflow file. |
+| **Contribute and workflows** | As Contribute, and a push can change workflow files. A workflow can use the secrets of the repository. |
+| **Own list** | Only the permissions that you choose from those that the App has. |
+
+- **Merge.** GitHub has no permission to push without the right to merge. To stop the App from merging, add a branch rule on GitHub.
+- **Classic branch protection.** Squawk reads it before a merge, which needs the permission Administration (read). No level has it, so the merge error names it. Use rulesets, or add the permission with an own list.
+- **Permissions.** Squawk refuses a level when the App lacks one of its permissions in this repository, and names it. The page then keeps the App selected as **Not saved**, so that you can choose another level or an own list. When you remove a permission on GitHub later, the cockpit continues with the rest and the settings show what is missing.
+- **Key.** The key is in `<config>/github-apps/`, readable by your user only. No page shows it again and `hsq backup` leaves it out. After you restore `github-logins.json` on another host, the App shows **Key missing**: add it again.
+- **Delete** removes the login, the key and the tokens from the host when no project uses them. The App stays on GitHub. An App that shows **Not finished** has a key and no login, because Squawk stopped in the middle: use **Finish** or **Delete**.
+
 A change needs settings access to the host. A task shows the login of its last launch when it was not the host login.
 
 ### Remote hosts

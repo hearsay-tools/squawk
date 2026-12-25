@@ -23,7 +23,7 @@ import { checkForUpdate } from './update-check.ts';
 import { WorkspaceSemaphore } from './workspace/semaphore.ts';
 import { terminalWebhooksNotice } from './workspace/saved-webhooks-notice.ts';
 import { openUrl } from './open-url.ts';
-import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
+import { reconcileServeWorktrees, recoverServeProject, sweepServeGithubApps, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
 import { ForgeCacheCoordinator, createCachedProjectForgeResolver, createWriteThroughLiveProjectForgeResolver } from './server/forge-cache-client.ts';
@@ -44,7 +44,7 @@ export const defaultServeDeps = {
   CockpitOwnership, prepareProject, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
   cockpitOriginFor, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
-  getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
+  getRepoInfo, sweepServeGithubApps, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
   waitForHealth, openUrl, claimHostServerStart, markHostServerRunning, ownProcessStartToken, process, console,
 };
 
@@ -228,6 +228,7 @@ async function bootServe(
   const listener = await deps.acquireServeListener(preferredPort, bindHost);
   parts.listener = listener;
   const bootProjectId = await deps.initWorkspace(repoRoot, home);
+  deps.sweepServeGithubApps(home);
   // ONE workspace semaphore for the whole process (spec 2026-07-20, step 2.5):
   // the boot manager and every lazily-built project context count their runs
   // against the same `resources.maxParallel`. The boot refresh() below is the

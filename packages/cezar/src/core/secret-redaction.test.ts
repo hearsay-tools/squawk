@@ -126,6 +126,36 @@ describe('redactSecrets', () => {
     }
   });
 
+  describe('the secrets of a GitHub App', () => {
+    const lines = ['MIIEpAIBAAKCAQEA0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL', 'Zm9vYmFyMDEyMzQ1Njc4OWFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6QUJD+/', 'c2hvcnQ='];
+    const header = Buffer.from('{"alg":"RS256","typ":"JWT"}').toString('base64url');
+    const pemKey = (end: string, kind = 'RSA ') => [`-----BEGIN ${kind}PRIVATE KEY-----`, ...lines, `-----END ${kind}PRIVATE KEY-----`].join(end);
+
+    it.each([['line ends', '\n'], ['Windows line ends', '\r\n'], ['JSON text', String.raw`\n`], ['JSON text in JSON text', String.raw`\\n`], ['spaces', ' ']])('are redacted: a key with %s', (_form, end) => {
+      expect(redactSecrets(`before ${pemKey(end)} after`, [])).toBe(`before ${REDACTED} after`);
+      expect(redactSecrets(pemKey(end, ''), [])).toBe(REDACTED);
+      expect(redactSecrets(pemKey(end).slice(0, 120), [])).toBe(REDACTED);
+    });
+
+    it('are redacted: a JWT, and not its header alone, nor text about keys', () => {
+      const jwt = `${header}.${'a'.repeat(60)}.${'b-_'.repeat(114)}`;
+      expect(redactSecrets(`Authorization: Bearer ${jwt}`, [])).toBe(`Authorization: Bearer ${REDACTED}`);
+      for (const text of [`${header}.x.y`, '-----BEGIN PUBLIC KEY-----\nMIIB', 'a file with BEGIN PRIVATE KEY in it']) expect(redactSecrets(text, [])).toBe(text);
+      expect(redactSecrets('`-----BEGIN PRIVATE KEY-----` starts it', [])).toBe(`\`${REDACTED}\` starts it`);
+    });
+
+    it('are looked for in linear time', () => {
+      const begin = '-----BEGIN RSA PRIVATE KEY-----';
+      const size = 1_000_000;
+      const hostile = [begin.repeat(size / begin.length), begin + '\\'.repeat(size), begin + '\n'.repeat(size), begin + 'A'.repeat(size), begin + '\nAAAAAAAAAAAAAAAA'.repeat(size / 17),
+        `${begin}\n-----END ${'A '.repeat(size / 2)}`, `${header}.`.repeat(size / 40), `${header}.${'a'.repeat(size)}`];
+      const start = performance.now();
+      for (const text of hostile) redactSecrets(text, []);
+      // Quadratic time for a million characters is many minutes, so a slow runner does not come near this limit.
+      expect(performance.now() - start).toBeLessThan(20_000);
+    });
+  });
+
   it('leaves non-secret text untouched', () => {
     expect(redactSecrets('the quick brown fox', [])).toBe('the quick brown fox');
   });

@@ -6,7 +6,7 @@ import type { ForgeProjectLogin, ForgeRemote } from '@hearsay-tools/squawk/plugi
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { ghCommand, githubCallLogin, GithubRateLimitedError, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest, type GithubCallLogin } from '../../core/github-request-gate.ts';
-import { projectRemote, setProjectRemote } from './project-remote.ts';
+import { projectOrigin, projectRemote, setProjectRemote, type GitRemoteAnswer } from './project-remote.ts';
 
 const DEFAULT_GITHUB_HOST = 'github.com';
 
@@ -212,13 +212,24 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return remoteOfConfigs(readLocalGitConfigs(repoRoot));
 }
 
-/** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */
-export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null | undefined): void {
+/** Asks `git` for `origin`, or for the first remote: null without a remote, undefined when `git` fails. */
+export type ReadGitRemote = (repoRoot: string) => { name: string; url: string } | null | undefined;
+
+const askGitFor = (repoRoot: string, read: ReadGitRemote) => (): GitRemoteAnswer | undefined => {
+  const remote = read(repoRoot);
+  return remote === undefined ? undefined : { resolved: parseRemote(remote?.url ?? ''), isOrigin: remote?.name === 'origin' };
+};
+
+/** Record the remote `git` resolved for a project whose client opens now; `read` asks git again after a change. */
+export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, read: ReadGitRemote): void {
   const configs = readLocalGitConfigs(repoRoot);
-  setProjectRemote(repoRoot, { resolved, configured: remoteOfConfigs(configs), config: configs.join('\0') }, () => {
-    const url = readUrl(repoRoot);
-    return url === undefined ? undefined : parseRemote(url ?? '');
-  });
+  setProjectRemote(repoRoot, { resolved, configured: remoteOfConfigs(configs), config: configs.join('\0') }, askGitFor(repoRoot, read));
+}
+
+/** The repository of a GitHub App token: the remote that `gh` uses, when it is `origin`. `refresh` asks `git` now. */
+export function readProjectOrigin(repoRoot: string, read: ReadGitRemote, refresh?: boolean): ForgeRemote | null {
+  const configs = readLocalGitConfigs(repoRoot);
+  return projectOrigin(repoRoot, configs.join('\0'), remoteOfConfigs(configs), askGitFor(repoRoot, read), refresh);
 }
 
 /**
@@ -232,10 +243,11 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
+  // First the login: its key can make `git` name the remote, and both must read the same one.
+  const login = githubCallLogin(projectLogin);
   const configs = readLocalGitConfigs(repoRoot);
   const remote = projectRemote(repoRoot, configs.join('\0'), remoteOfConfigs(configs)) ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
-  const login = githubCallLogin(projectLogin);
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: login.key === undefined ? sourceEnv.GH_CONFIG_DIR : undefined };
   const auth = login.key === undefined
     ? resolveGithubAuthFingerprint(sourceEnv, effectiveHost)

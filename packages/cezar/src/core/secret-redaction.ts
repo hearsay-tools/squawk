@@ -49,6 +49,9 @@ export const MCP_TOKEN_PATTERN = /hsq_mcp_[A-Za-z0-9_-]{20,}/g;
  */
 const SK_BOUNDARY = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[bfnrtv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}))`;
 
+/** Between two lines of a key: white space, or an escaped line end of JSON text. */
+const KEY_LINE_END = String.raw`(?:\s|\\+[nr])`;
+
 /** Well-known credential shapes, independent of the host env. */
 const TOKEN_PATTERNS: readonly RegExp[] = [
   /gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub PAT / OAuth / server / user / refresh
@@ -62,6 +65,9 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /ya29\.[0-9A-Za-z_-]+/g, // Google OAuth access token
   /xox[baprs]-[0-9A-Za-z-]{10,}/g, // Slack
   /glpat-[0-9A-Za-z_-]{20,}/g, // GitLab PAT
+  // A PEM private key, also one that is cut. Each part of it can match in one way only, so the time stays linear.
+  new RegExp(`-----BEGIN (?:[A-Z]{2,20} )?PRIVATE KEY-----(?:${KEY_LINE_END}+[A-Za-z0-9+/=]{16,})*(?:${KEY_LINE_END}+[A-Za-z0-9+/=]+)?(?:${KEY_LINE_END}*-----END [A-Z ]{0,20}PRIVATE KEY-----)?`, 'g'),
+  /eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{40,}/g, // A JWT signed with RS256, as a GitHub App signs it
   MCP_TOKEN_PATTERN,
 ];
 

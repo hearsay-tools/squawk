@@ -9,8 +9,9 @@ import {
   type ForgePullRequestIdentity,
 } from '@hearsay-tools/squawk/plugin';
 import { githubCallLogin, HOST_LOGIN, overlaidEnv, runGh, runGithubRequest } from '../../core/github-request-gate.ts';
-import type { ForgeLogin, ForgeProjectLogin, ForgeLoginEnvironment, ForgeLoginIdentity } from '@hearsay-tools/squawk/plugin';
+import type { ForgeLogin, ForgeLoginApp, ForgeProjectLogin, ForgeLoginEnvironment, ForgeLoginIdentity } from '@hearsay-tools/squawk/plugin';
 import { gh, githubContext, type GithubProject } from './github-cli.ts';
+import { createGithubAppClient } from './github-app.ts';
 import { createGithubProjectClient } from './github.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
 import { GithubCiClient, githubPrWaitMethods } from './ci-wait/github.ts';
@@ -44,7 +45,7 @@ function loginEnvironment(configDir: string, route: 'host' | 'direct', base: Rea
   };
 }
 
-const githubLogin: ForgeLogin = {
+const githubLogin: Omit<ForgeLogin, 'app'> = {
   environment: loginEnvironment,
   async whoAmI(environment): Promise<ForgeLoginIdentity> {
     const raw = await runGh(githubCallLogin(HOST_LOGIN), ['api', 'graphql', '-f', 'query=query { viewer { login databaseId } }'], {
@@ -104,12 +105,12 @@ async function readPullRequest(identity: ForgePullRequestIdentity, signal?: Abor
 /** Builds the GitHub project client of one checkout; a test passes a custom factory. */
 export type GithubProjectClientFactory = ForgeDefinition['open'];
 
-/** The GitHub forge definition. Production registers `githubForge`; a test may pass a custom client factory. */
-export function createGithubForge(open: GithubProjectClientFactory = createGithubProjectClient): ForgeDefinition {
+/** The GitHub forge definition. Production registers `githubForge`; a test may pass a custom client factory, and a client for a GitHub App server of its own. */
+export function createGithubForge(open: GithubProjectClientFactory = createGithubProjectClient, app: ForgeLoginApp = createGithubAppClient()): ForgeDefinition {
   return {
     id: 'github',
     label: 'GitHub',
-    login: githubLogin,
+    login: { ...githubLogin, app },
     matchRemote: ({ host }) => host === GITHUB_HOST,
     parsePullRequestUrl: parseGithubPullRequestUrl,
     pullRequestUrl,

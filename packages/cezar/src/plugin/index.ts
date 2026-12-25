@@ -9,6 +9,8 @@ export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../wo
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
 export type { ExecutionPrepareContext, ExecutionProviderConfig, ExecutionProviderDefinition, ExecutionWrapContext, PreparedExecutionPolicy } from '../core/execution-policy-registry.ts';
 export type {
+  ForgeAppCredentials,
+  ForgeAppPermissions,
   ForgeAvailability,
   ForgeCacheContextKey,
   ForgeCreatePullRequestInput,
@@ -20,6 +22,7 @@ export type {
   ForgeEnqueueResult,
   ForgeListOptions,
   ForgeLogin,
+  ForgeLoginApp,
   ForgeLoginEnvironment,
   ForgeLoginIdentity,
   ForgeOpenInput,

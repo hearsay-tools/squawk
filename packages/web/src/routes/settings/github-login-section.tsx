@@ -1,13 +1,14 @@
 import { useId, useState, type ReactNode } from 'react'
 import { CopyIcon, KeyRoundIcon } from '@/components/design-icons'
-import { githubLoginCommand, type GithubLoginResponse, type GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import { githubLoginCommand, type GithubLoginEntry, type GithubLoginResponse, type GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
 import { useGithubLogin, useGithubLoginSaving, useHealth, usePutGithubLogin } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
+import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/components/ui/toaster'
+import { AddGithubAppField, GithubAppLevelField, GithubAppsField } from './github-app-fields'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
 
@@ -53,10 +54,17 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
         admin={admin}
       />
       {admin
-        ? <AddLoginField />
+        ? <><AddLoginField /><AddGithubAppField /><GithubAppsField data={data} /></>
         : <p className="text-[13px] text-muted-foreground">You can change these logins only on the host, or with settings access to it.</p>}
     </div>
   )
+}
+
+/** A login in the list of one setting. Agents cannot use an App: a session does not get its new tokens. */
+function loginOption(login: GithubLoginEntry, setting: GithubLoginSetting) {
+  if (login.appId === undefined) return { value: login.id, label: `${login.account.login}${login.configDir ? ` · ${login.configDir}` : ''}` }
+  const app = `${login.account.login} · App ${login.appId}`
+  return setting === 'agents' ? { value: login.id, label: `${app} · Cockpit only`, disabled: true } : { value: login.id, label: app }
 }
 
 function LoginField({ setting, title, hint, more, data, admin }: {
@@ -71,21 +79,40 @@ function LoginField({ setting, title, hint, more, data, admin }: {
   const saving = useGithubLoginSaving()
   const cue = useSavedCue()
   const id = useId()
+  const chosen = data[setting]
+  /** An App that GitHub refused with the first level. It stays on the page, so that the user can choose another level. */
+  const [refusedId, setRefusedId] = useState<string | null>(null)
+  const refused = refusedId === chosen?.id ? undefined : data.logins.find(login => login.id === refusedId)
+  const shown = refused ?? chosen
+  const saved = () => { setRefusedId(null); save.reset(); cue.flash() }
+  const choose = (value: string) => {
+    setRefusedId(null)
+    // The user goes back from a refused App to the login that is saved.
+    if (value === (chosen?.id ?? HOST)) { save.reset(); return }
+    const app = data.logins.find(login => login.id === value)?.appId !== undefined
+    // An App starts with the least rights. The user then gives it more.
+    save.mutate(
+      { setting, loginId: value === HOST ? null : value, ...(app ? { level: 'read' as const } : {}) },
+      { onSuccess: saved, onError: () => { if (app) setRefusedId(value) } },
+    )
+  }
   return (
     <SettingsField title={title} hint={hint} controlId={id} saved={cue.saved} more={more}>
-      <Select
-        value={data[setting]?.id ?? HOST}
+      <OptionSelect
+        id={id}
+        data-slot={`github-login-${setting}`}
+        className="w-full"
+        value={shown?.id ?? HOST}
         disabled={!admin || saving}
-        onValueChange={value => save.mutate({ setting, loginId: value === HOST ? null : value }, { onSuccess: cue.flash })}
-      >
-        <SelectTrigger id={id} data-slot={`github-login-${setting}`} className="w-full"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value={HOST}>Host login</SelectItem>
-          {data.logins.map(login => <SelectItem key={login.id} value={login.id}>{login.account.login}{login.configDir ? ` · ${login.configDir}` : ''}</SelectItem>)}
-        </SelectContent>
-      </Select>
+        options={[{ value: HOST, label: 'Host login' }, ...data.logins.map(login => loginOption(login, setting))]}
+        onValueChange={choose}
+      />
       {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
-      {save.isError ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
+      {save.isError && !refused ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
+      {refused ? <p data-slot="github-login-not-saved" className="text-xs break-words text-foreground">Not saved. Squawk still uses {chosen?.account.login ?? 'the host login'}. Choose another level or an own list for this App.</p> : null}
+      {setting === 'cockpit' && shown?.appId !== undefined
+        ? <GithubAppLevelField key={shown.id} choice={{ ...shown, appId: shown.appId }} refusal={refused && save.error?.message} admin={admin} onSaved={saved} />
+        : null}
     </SettingsField>
   )
 }

@@ -1,8 +1,10 @@
 import './built-in-wait-kinds.testkit.ts';
+import { mkdirSync } from 'node:fs';
+import { Home } from './home/home.ts';
 import { testHome } from './home/test-home.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_WORKTREE_RETENTION } from './config.ts';
-import { reconcileServeWorktrees, recoverServeProject, type ReconcileStore, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
+import { sweepServeGithubApps, reconcileServeWorktrees, recoverServeProject, type ReconcileStore, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import type { RunStore } from './runs/store.ts';
 import type { RunManager } from './workflows/run.ts';
 import type { getRepoInfo } from './core/git.ts';
@@ -23,6 +25,17 @@ function reconcileFixture(unavailable = false) {
   };
   return { store, manager, repo, steps, home: testHome() };
 }
+
+it('starts with a login store that it cannot read, and says that it skipped the clean-up of GitHub App files', () => {
+  const home = testHome();
+  const log = vi.fn();
+  sweepServeGithubApps(home, log);
+  expect(log).not.toHaveBeenCalled();
+  mkdirSync(home.githubAppKeys, { recursive: true });
+  Home.seedBytes(home, home.githubLogins, Buffer.from('{'));
+  sweepServeGithubApps(home, log);
+  expect(log).toHaveBeenCalledWith(expect.stringMatching(/skipped the clean-up of GitHub App files: GitHub login store is corrupt/));
+});
 
 describe('reconcileServeWorktrees', () => {
   it.each(['no repo', 'unavailable store'])('skips reconciliation with %s', async (reason) => {

@@ -37,7 +37,7 @@ import type {
   WorktreesResponse,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import type { GithubAppPermissionsResponse, GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   repoPullBranchesResponseSchema,
   repoPullConfirmationSchema,
@@ -281,6 +281,23 @@ export async function putGithubLogin(body: SetGithubLoginInput): Promise<GithubL
     await cez.api.v1.p[':projectId'].github.login.$put({ param: { projectId: queryScope() }, json: body }),
     '/github/login',
   )
+}
+
+const appParam = (appId: number) => ({ param: { projectId: queryScope(), appId: String(appId) } })
+
+/** Save the login of an App whose key is on the host. */
+export async function finishGithubApp(appId: number): Promise<GithubLoginResponse> {
+  return unwrap(await cez.api.v1.p[':projectId'].github.login.apps[':appId'].finish.$post(appParam(appId)), '/github/login/apps/:appId/finish')
+}
+
+/** Delete the login, the key and the tokens of an App from the host. */
+export async function deleteGithubApp(appId: number): Promise<GithubLoginResponse> {
+  return unwrap(await cez.api.v1.p[':projectId'].github.login.apps[':appId'].$delete(appParam(appId)), '/github/login/apps/:appId')
+}
+
+/** What GitHub lets an App do in the selected project's repository. Each call asks GitHub. */
+export async function getGithubAppPermissions(appId: number, opts: ReadOptions = {}): Promise<GithubAppPermissionsResponse> {
+  return unwrap(await cez.api.v1.p[':projectId'].github.login.apps[':appId'].permissions.$get(appParam(appId), init(opts)), '/github/login/apps/:appId/permissions')
 }
 
 /** The selected project's agent-owned config catalog and current file state. */

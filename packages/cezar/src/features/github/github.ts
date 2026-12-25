@@ -10,7 +10,7 @@ import { githubCacheContextKey } from './github-cache-context.ts';
 import { HOST_LOGIN, openProjectRemote, type GithubProject } from './github-cli.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
-import { createGithubPullRequest, gitRemoteUrl } from './github-create-pr.ts';
+import { createGithubPullRequest, readGitRemote } from './github-create-pr.ts';
 import { fetchGithub, searchGithubItems, viewGithubItem } from './github-list.ts';
 import {
   enablePullRequestAutoMerge,
@@ -194,7 +194,7 @@ export type GithubProjectClient = ForgeProjectClient &
  * ref-status, branch-lookup, and mutation modules directly behind `ForgeProjectClient`.
  */
 export function createGithubProjectClient({ repoRoot, remote = null, login = HOST_LOGIN }: GithubProjectClientInput): GithubProjectClient {
-  openProjectRemote(repoRoot, remote, gitRemoteUrl);
+  openProjectRemote(repoRoot, remote, readGitRemote);
   const project: GithubProject = { repoRoot, login };
   const branches = createGithubBranchForge(login);
   const repoRef: GithubRepoRef | null = remote ? { owner: remote.owner, repo: remote.repo } : null;

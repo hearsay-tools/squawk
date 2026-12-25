@@ -4,6 +4,7 @@ import type { startServer } from './server/start-server.ts';
 import { recoverWithProviderRuntimeAuthObservation, type ProviderRuntimeAuthObserver } from './server/provider-auth-runtime.ts';
 import type { Home } from './home/home.ts';
 import { forwardToSessionGroups } from './core/session-process.ts';
+import { sweepGithubApps } from './core/github-app-store.ts';
 import { pruneOrphans } from './git-worktree.ts';
 import { DEFAULT_WORKTREE_RETENTION, resolveWorktreeRetention } from './config.ts';
 import { reclaimWorktrees, type RetentionStore } from './runs/retention.ts';
@@ -13,6 +14,12 @@ import type { RunQueries, StoreHandle } from './runs/ports.ts';
 import type { SweepProject } from './server/repo-branch-sweep.ts';
 import type { RunManager } from './workflows/run.ts';
 import type { getRepoInfo } from './core/git.ts';
+
+/** Remove the temporary key and token files of a stopped process. It removes nothing when the login store cannot be read. */
+export function sweepServeGithubApps(home: Home, log: (line: string) => void = line => console.log(line)): void {
+  try { sweepGithubApps(home); }
+  catch (error) { log(`  skipped the clean-up of GitHub App files: ${error instanceof Error ? error.message : String(error)}`); }
+}
 
 const reconcileDefaults = { pruneOrphans, resolveWorktreeRetention, reclaimWorktrees, sweepMergedBranches, log: (line: string) => console.log(line) };
 

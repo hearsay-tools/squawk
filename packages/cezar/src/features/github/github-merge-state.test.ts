@@ -227,6 +227,8 @@ describe('normalizeMergeState', () => {
     // With unreadable requirements nothing is known optional: the pass without optional checks still refuses, naming the real cause.
     const unreadable = normalizeMergeState({ ...pr, statusCheckRollup: readyPr.statusCheckRollup }, allMethodsPolicy, unreadableRules);
     expect(unreadable.blockers).toEqual([{ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' }]);
+    const refusedToApp = normalizeMergeState({ ...pr, statusCheckRollup: readyPr.statusCheckRollup }, allMethodsPolicy, { ...unreadableRules, missingPermission: 'administration (read)' });
+    expect(refusedToApp.blockers).toEqual([{ code: 'rules-unknown', message: 'GitHub could not confirm the branch protection: the GitHub App of the Cockpit login needs the permission administration (read).' }]);
     expect(unreadable.canMergeWithoutOptionalChecks).toBeUndefined();
     expect(unreadable.blockersWithoutOptionalChecks).toEqual(unreadable.blockers);
     const failingUnreadable = normalizeMergeState(pr, allMethodsPolicy, unreadableRules);

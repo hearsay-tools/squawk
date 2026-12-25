@@ -60,15 +60,15 @@ async function execGh(args: string[], project: GithubProject): Promise<GhOutcome
 }
 
 /**
- * The URL of `origin`, or of the first remote, as `git` resolves it: null without a remote, undefined
+ * `origin`, or the first remote, with its URL as `git` resolves it: null without a remote, undefined
  * when git fails. Synchronous, because a cache key waits for it.
  */
-export function gitRemoteUrl(repoRoot: string): string | null | undefined {
+export function readGitRemote(repoRoot: string): { name: string; url: string } | null | undefined {
   const git = (args: string[]) => gitSync(args, { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try {
     const names = git(['remote']).split('\n');
     const name = names.includes('origin') ? 'origin' : names[0];
-    return name ? git(['remote', 'get-url', name]) : null;
+    return name ? { name, url: git(['remote', 'get-url', name]) } : null;
   } catch {
     return undefined;
   }

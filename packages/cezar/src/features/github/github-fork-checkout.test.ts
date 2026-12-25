@@ -9,7 +9,7 @@ vi.mock('node:child_process', async original => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, githubCacheContext, type GithubProjectClient } from './github.ts';
-import { gitRemoteUrl } from './github-create-pr.ts';
+import { readGitRemote } from './github-create-pr.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { hostProject } from './github-project.testkit.ts';
 
@@ -182,7 +182,7 @@ it.each([
   execFileSync('git', ['init', '-q', root]);
   writeFileSync(join(root, '.git', 'shared.inc'), ORIGIN);
   writeFileSync(join(root, '.git', 'config'), `[core]\n\trepositoryformatversion = 0\n${config}`);
-  const resolved = parseRemote(gitRemoteUrl(root) ?? '');
+  const resolved = parseRemote(readGitRemote(root)?.url ?? '');
   expect(resolved).toEqual(remote);
   expect(await createGithubProjectClient({ repoRoot: root, remote: resolved }).list()).toMatchObject({ repo: 'me/app' });
 });

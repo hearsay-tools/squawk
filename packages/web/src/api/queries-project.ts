@@ -3,7 +3,7 @@ import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
 import { queryKeys } from './query-keys'
-import type { SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import type { GithubLoginResponse, SetGithubLoginInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
   getAgentConfig,
   getAgentConfigFile,
@@ -21,6 +21,9 @@ import {
   getWorktrees,
   putAgentConfigFile,
   putGithubLogin,
+  finishGithubApp,
+  deleteGithubApp,
+  getGithubAppPermissions,
 } from './client'
 
 export function useWorkflows() {
@@ -160,6 +163,37 @@ export function usePutGithubLogin() {
       // Issues, pull requests and checks are what the Cockpit login can see.
       if ('setting' in body && body.setting === 'cockpit') void queryClient.invalidateQueries({ queryKey: [key[0], 'github'] })
     },
+  })
+}
+
+/** Save a GitHub App with its key. The finished request goes at once, because it holds the key. */
+export function useAddGithubApp() {
+  const queryClient = useQueryClient()
+  const key = queryKeys.githubLogin
+  return useMutation({
+    mutationKey: key,
+    mutationFn: (app: { appId: number; privateKey: string }) => putGithubLogin(app),
+    gcTime: 0,
+    onSuccess: result => { queryClient.setQueryData(key, result) },
+  })
+}
+
+function useGithubAppChange(change: (appId: number) => Promise<GithubLoginResponse>) {
+  const queryClient = useQueryClient()
+  const key = queryKeys.githubLogin
+  return useMutation({ mutationKey: key, mutationFn: change, onSuccess: result => { queryClient.setQueryData(key, result) } })
+}
+export function useFinishGithubApp() { return useGithubAppChange(finishGithubApp) }
+export function useDeleteGithubApp() { return useGithubAppChange(deleteGithubApp) }
+
+/** The permissions of an App in the selected project. It asks GitHub when the list opens, and saves no answer. */
+export function useGithubAppPermissions(appId: number) {
+  return useQuery({
+    queryKey: queryKeys.githubAppPermissions(appId),
+    queryFn: ({ signal }) => getGithubAppPermissions(appId, { signal }),
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
   })
 }
 

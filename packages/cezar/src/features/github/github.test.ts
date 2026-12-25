@@ -249,7 +249,9 @@ describe('GitHub merge requirements', () => {
       else if (path === 'repos/acme/demo') { key = 'repo'; output = { allow_squash_merge: true }; }
       else if (argv.includes('PUT')) { key = 'merge'; output = { merged: true }; }
       else { key = 'unexpected'; output = undefined; }
-      if (failures.has(key) || output === undefined) {
+      if (failures.has(`app:${key}`)) {
+        cb(Object.assign(new Error('Command failed: gh api'), { code: 1, stderr: 'gh: Resource not accessible by integration (HTTP 403)' }), null);
+      } else if (failures.has(key) || output === undefined) {
         cb(Object.assign(new Error(`gh: Not Found (HTTP 404): ${key}`), { code: 1 }), null);
       } else cb(null, { stdout: JSON.stringify(output), stderr: '' });
     });
@@ -279,6 +281,17 @@ describe('GitHub merge requirements', () => {
     expect(result.canMerge).toBe(false);
     expect(result.checks).toContainEqual({ name: 'legacy', state: 'pending', required: true });
     expect(result.checks.find((check) => check.name === 'test')?.required).toBe(true);
+  });
+
+  it('names the permission that a GitHub App lacks to read classic branch protection', async () => {
+    branch = { protected: true, protection: { enabled: true } };
+    failures.add('app:protection');
+    const result = await state();
+    expect(result.canMerge).toBe(false);
+    expect(result.blockers).toContainEqual({ code: 'rules-unknown', message: 'GitHub could not confirm the branch protection: the GitHub App of the Cockpit login needs the permission administration (read).' });
+    failures.clear();
+    failures.add('protection');
+    expect((await state()).blockers).toContainEqual({ code: 'rules-unknown', message: 'GitHub could not confirm review and branch-protection requirements.' });
   });
 
   it('reads legacy-only approval and conversation policies', async () => {

@@ -251,6 +251,12 @@ describe('the Cockpit login', () => {
     await expect(login().environment()).rejects.toThrow(/^The Cockpit login acme-bot\[bot\].*answered as host-user/);
   });
 
+  it('refuses a git action when git fails, and does not say that the project has no origin', async () => {
+    f.select(BOT, 'cockpit');
+    vi.stubEnv('PATH', '');
+    await expect(gitEnv()).rejects.toThrow(/cannot be used: git failed to read the remote origin of this project\. Try again/);
+  });
+
   it('shares one check between parallel calls, and asks about a refused login once a minute', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     f.select(BOT, 'cockpit');

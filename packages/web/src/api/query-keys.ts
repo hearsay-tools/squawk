@@ -74,6 +74,7 @@ export const queryKeys = {
   get githubLogin() {
     return [queryScope(), 'github-login'] as const
   },
+  githubAppPermissions: (appId: number) => [queryScope(), 'github-app-permissions', appId] as const,
   get agentConfig() {
     return [queryScope(), 'agent-config'] as const
   },

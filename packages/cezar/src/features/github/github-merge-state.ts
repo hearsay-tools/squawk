@@ -240,7 +240,9 @@ function mergePrRulesUnknownBlocker(input: MergeEligibilityInput): MergeEligibil
     eligibility: 'unknown',
     blockers: [{
       code: 'rules-unknown',
-      message: 'GitHub could not confirm review and branch-protection requirements.',
+      message: input.requirements.missingPermission === undefined
+        ? 'GitHub could not confirm review and branch-protection requirements.'
+        : `GitHub could not confirm the branch protection: the GitHub App of the Cockpit login needs the permission ${input.requirements.missingPermission}.`,
     }],
   };
 }

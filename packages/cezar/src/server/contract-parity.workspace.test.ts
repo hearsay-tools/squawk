@@ -37,7 +37,7 @@ import type {
 } from '@open-mercato/cezar-contract';
 import type { pluginOperationSchema, pluginsInstalledResponseSchema } from '@open-mercato/cezar-contract/plugin-management';
 import type { pluginMarketplaceResponseSchema } from '@open-mercato/cezar-contract/plugin-marketplace';
-import type { githubLoginResponseSchema } from '@open-mercato/cezar-contract/github-login-requests';
+import type { githubAppPermissionsResponseSchema, githubLoginResponseSchema } from '@open-mercato/cezar-contract/github-login-requests';
 import type { AppType } from './app-type.ts';
 
 /**
@@ -108,6 +108,10 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
 
   type GithubLogin200 = InferResponseType<(typeof client.api.v1.p)[':projectId']['github']['login']['$get'], 200>;
   type SetGithubLogin200 = InferResponseType<(typeof client.api.v1.p)[':projectId']['github']['login']['$put'], 200>;
+  type GithubApp = (typeof client.api.v1.p)[':projectId']['github']['login']['apps'][':appId'];
+  type FinishGithubApp200 = InferResponseType<GithubApp['finish']['$post'], 200>;
+  type DeleteGithubApp200 = InferResponseType<GithubApp['$delete'], 200>;
+  type GithubAppPermissions200 = InferResponseType<GithubApp['permissions']['$get'], 200>;
 
   // ---- providers, models, open targets ----------------------------------------------------
   type ProviderStatus200 = InferResponseType<typeof client.api.v1.providers.status.$get, 200>;
@@ -190,6 +194,9 @@ describe('src/contract projects/workspace schemas match the routes exactly', () 
     Assert<Exact<z.infer<typeof setConfigResponseSchema>, SetConfig200>>,
     Assert<Exact<z.infer<typeof githubLoginResponseSchema>, GithubLogin200>>,
     Assert<Exact<z.infer<typeof githubLoginResponseSchema>, SetGithubLogin200>>,
+    Assert<Exact<z.infer<typeof githubLoginResponseSchema>, FinishGithubApp200>>,
+    Assert<Exact<z.infer<typeof githubLoginResponseSchema>, DeleteGithubApp200>>,
+    Assert<Exact<z.infer<typeof githubAppPermissionsResponseSchema>, GithubAppPermissions200>>,
     // providers, models, open targets
     Assert<Exact<z.infer<typeof providerStatusResponseSchema>, ProviderStatus200>>,
     Assert<Exact<z.infer<typeof providerStatusResponseSchema>, ProviderEnabled200>>,

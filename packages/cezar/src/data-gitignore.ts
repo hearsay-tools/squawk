@@ -47,6 +47,7 @@ export function ensureDataGitignore(repoRoot: string): void {
     'automations.reclaim*/',
     'automation-state.lock',
     'automation-state.reclaim*/',
+    'github-login/', // the Git author of the project's GitHub logins (hearsay-tools/squawk#5923)
     'context.local.yaml', // host-local session context overrides (hearsay-tools/squawk#4341)
   ];
   try {
