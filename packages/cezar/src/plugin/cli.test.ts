@@ -1,5 +1,5 @@
 // real-clock: installed-plugin trust records hold fixed ISO times as data; no check compares them with the clock.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -222,10 +222,10 @@ describe('hsq plugins: installed plugins', () => {
 });
 
 describe('hsq plugins install, update and remove on the command line', () => {
-  function pluginFolder(): string {
+  function pluginFolder(squawkRange = '^0.19.0'): string {
     const folder = join(realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugins-cli-'))), 'greeter');
     mkdirSync(folder);
-    writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: '@fixture/greeter', version: '1.0.0', type: 'module', engines: { squawk: '^0.19.0' } }));
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: '@fixture/greeter', version: '1.0.0', type: 'module', engines: { squawk: squawkRange } }));
     writeFileSync(join(folder, 'index.mjs'), 'export default function setup() {}\n');
     return folder;
   }
@@ -277,7 +277,9 @@ describe('hsq plugins install, update and remove on the command line', () => {
   it('`hsq plugins install <folder> --yes` dispatches cold through the real command line and loads no plugin', async () => {
     vi.resetModules();
     const home = Home.sandbox(storeRoot());
-    const folder = pluginFolder();
+    // This case injects no Squawk version, so the fixture must admit the one in package.json.
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+    const folder = pluginFolder(`^${version}`);
     try {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
