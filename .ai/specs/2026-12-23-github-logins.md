@@ -40,7 +40,7 @@ project with no settings works as today.
 - **Logins for a remote that chooses its own login:** an SSH host alias (`git@github-work:`), or an HTTPS fetch or
   push URL with a user name or password in it. Such a project works only with both settings at the host login.
   Squawk refuses a login for it and names the remote, without the password. The same applies when the host's Git
-  config sends the address to SSH (`insteadOf`, `pushInsteadOf`), and when `~/.netrc` has a login for GitHub: `git`
+  config sends the address to SSH (`insteadOf`, `pushInsteadOf`), and when `~/.netrc` has a login for GitHub or a `default` one: `git`
   uses that one before it asks the login's credential helper.
 
 ## Done when

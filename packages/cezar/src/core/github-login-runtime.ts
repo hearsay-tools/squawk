@@ -59,10 +59,19 @@ function originUrls(repoRoot: string, env: Record<string, string | undefined>, p
     .split(/\r?\n/).map(url => url.trim()).filter(Boolean);
 }
 
-/** Curl gives Git a netrc login before Git asks a credential helper. */
+/** Whether `~/.netrc` has a login for the host. Curl gives Git that login before Git asks a credential
+ *  helper. A `default` entry is a login for every host. */
 function netrcNames(host: string): boolean {
-  try { return new RegExp(String.raw`\bmachine\s+${host.replaceAll('.', String.raw`\.`)}(?:\s|$)`).test(readFileSync(expandTilde('~/.netrc'), 'utf8')); }
-  catch { return false; }
+  let text: string;
+  try { text = readFileSync(expandTilde('~/.netrc'), 'utf8'); } catch { return false; }
+  const tokens = (text.replace(/^\s*#.*$/gm, '').match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(token => token.replace(/^"(.*)"$/s, '$1'));
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!.toLowerCase();
+    if (token === 'default' || (token === 'machine' && tokens[i + 1]?.toLowerCase() === host)) return true;
+    // The next token is a value: a password can be the word `default`.
+    if (['machine', 'login', 'password', 'account'].includes(token)) i += 1;
+  }
+  return false;
 }
 
 /**

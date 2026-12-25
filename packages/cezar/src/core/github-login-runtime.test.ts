@@ -160,10 +160,21 @@ describe('a remote that chooses its own login', () => {
     await expect(resolve()).rejects.toThrow(/git uses git@github\.com:acme\/demo\.git/);
   });
 
-  it('refuses a ~/.netrc login for GitHub, and no other one', async () => {
-    writeFileSync(join(f.root, 'user', '.netrc'), 'machine example.com login a password b\n');
+  it.each([
+    ['another host', 'machine example.com login a password b\n'],
+    ['a password with the word default', 'machine example.com login a password default\n'],
+    ['a comment', '# default login a password b\nmachine example.com login a password b\n'],
+  ])('accepts a ~/.netrc with %s', async (_label, netrc) => {
+    writeFileSync(join(f.root, 'user', '.netrc'), netrc);
     await expect(resolve()).resolves.toBeDefined();
-    writeFileSync(join(f.root, 'user', '.netrc'), 'machine github.com\n  login a\n  password b\n');
+  });
+
+  it.each([
+    ['a GitHub entry', 'machine github.com\n  login a\n  password b\n'],
+    ['a quoted GitHub entry', 'machine "GitHub.com" login a password b\n'],
+    ['a default entry', 'machine example.com login a password b\ndefault login a password b\n'],
+  ])('refuses a ~/.netrc with %s', async (_label, netrc) => {
+    writeFileSync(join(f.root, 'user', '.netrc'), netrc);
     await expect(resolve()).rejects.toThrow(/\.netrc has a login for github\.com/);
   });
 
