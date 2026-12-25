@@ -51,7 +51,10 @@ export type WritePath = (typeof WRITE_PATHS)[number];
 
 /** What a commit reads from the store: the records it holds and the family archive it stages. */
 interface CommitHooks {
+  /** Loads a run the store does not hold, which moves the revision its commit is checked against. */
   peek(id: string): RunRecord | undefined;
+  /** The record in memory only, never a load, so a write by another process still refuses the commit. */
+  held(id: string): RunRecord | undefined;
   completionArchiveBlocker(run: RunRecord): string | undefined;
   stageArchive(staged: Map<string, RunRecord | null>, run: RunRecord, archived: boolean): void;
 }
@@ -141,7 +144,7 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
       return;
     }
     for (const [id, run] of [...write.staged]) {
-      const replySince = run ? replyStart(write.hooks.peek(id), run) : undefined;
+      const replySince = run ? replyStart(write.hooks.held(id), run) : undefined;
       if (run && replySince !== run.replySince) write.staged.set(id, { ...run, replySince });
     }
   }, 'It compares the record before and after the write. The debounced save changes the held record in assign, so it runs before that; the durable save takes it in its commit, on a copy.'),

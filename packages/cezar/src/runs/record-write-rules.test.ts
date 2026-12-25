@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_SOURCE, makeHumanWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -7,7 +10,10 @@ import {
   redactText, stageArchiveFields, stageCommit, stageConversation,
   stageDebouncedUpdate, stageDurableUpdate, stageLoaded, stagePullRequests, stageStepUpdate,
 } from './record-write-rules.ts';
-import type { RunRecord } from './store.ts';
+import { RunWriteRefusedError } from './run-claims-topic.ts';
+import { RunConflictError } from './run-database.ts';
+import { readPersistedRuns } from './run-store.testkit.ts';
+import { RunStore, type RunRecord } from './store.ts';
 
 const at = '2026-10-30T12:00:00.000Z';
 const url = 'https://github.com/example/project/pull/42';
@@ -23,7 +29,7 @@ function hooks(log: string[] = []): Parameters<typeof stageDebouncedUpdate>[2] {
 }
 function commit(run: RunRecord, previous?: RunRecord, blocker?: string) {
   return stageCommit(new Map([[run.id, run]]), {
-    peek: () => previous, completionArchiveBlocker: () => blocker,
+    peek: () => previous, held: () => previous, completionArchiveBlocker: () => blocker,
     stageArchive: (staged, next, archived) => { stageArchiveFields(next, archived, at); staged.set(next.id, next); },
   }).get(run.id)!;
 }
@@ -35,6 +41,31 @@ const durableUpdate: Update = (run, patch, callbacks) => stageDurableUpdate(run,
 const debouncedUpdate: Update = (run, patch, callbacks) => { stageDebouncedUpdate(run, patch, callbacks); return run; };
 
 afterEach(() => vi.unstubAllEnvs());
+
+describe('a commit of a run this store does not hold (hearsay-tools/squawk#5912)', () => {
+  // A live run belongs to the process that opened it, so its commit is refused before the revision check.
+  it.each([
+    ['in a plain reply wait', { status: RUN_STATUS.waiting, waits: [], replySince: at }, RunWriteRefusedError],
+    ['in a plain reply wait an older version opened', { status: RUN_STATUS.waiting, waits: [] }, RunWriteRefusedError],
+    ['finished', { status: RUN_STATUS.done }, RunConflictError],
+  ] as const)('is refused for a run %s that another store changed after the read', (_name, over, refusal) => {
+    const dir = mkdtempSync(join(tmpdir(), 'hsq-write-rules-'));
+    const store = RunStore.open(dir, { keepLive: true });
+    try {
+      const change = (write: (other: RunStore) => void) => { const other = RunStore.open(dir, { keepLive: true }); try { write(other); } finally { other.close(); } };
+      const run = makeRunRecord(over as Partial<RunRecord>);
+      change(other => other.persistence.commitIndex(new Map([[run.id, run]])));
+      const before = store.getRun(run.id)!;
+      change(other => { other.updateRun(run.id, { title: 'changed by the other store' }); other.persistence.flush(); });
+      expect(() => store.persistence.commitIndex(new Map([[run.id, { ...before, titleSummary: 'mine' }]]), undefined, { before: new Map([[run.id, before]]) }))
+        .toThrow(refusal);
+      expect(readPersistedRuns(dir)[0]).toMatchObject({ title: 'changed by the other store' });
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('record write paths without a database', () => {
   // One rule on every path (hearsay-tools/cezarion#2322): a resume time stays only on a `waiting`
@@ -93,6 +124,13 @@ describe('record write paths without a database', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('loads no run to date its reply wait, and adds no time when the run is not held', () => {
+    const run = makeRunRecord({ status: RUN_STATUS.waiting, waits: [] }), peek = vi.fn(() => makeRunRecord({ status: RUN_STATUS.running }));
+    const staged = stageCommit(new Map([[run.id, run]]), { peek, held: () => undefined, completionArchiveBlocker: () => undefined, stageArchive: vi.fn() });
+    expect(peek).not.toHaveBeenCalled();
+    expect(staged.get(run.id)?.replySince).toBeUndefined();
+  });
+
   it('stages commit on a copy and leaves the held record untouched', () => {
     const original = makeRunRecord({ status: RUN_STATUS.done, autoResumeAt: at });
     expect(commit(original).autoResumeAt).toBeUndefined();
@@ -102,7 +140,7 @@ describe('record write paths without a database', () => {
   it('preserves deletions and unchanged records during commit staging', () => {
     const run = makeRunRecord();
     const staged = stageCommit(new Map([[run.id, run], ['deleted', null]]), {
-      peek: () => run, completionArchiveBlocker: () => undefined, stageArchive: vi.fn(),
+      peek: () => run, held: () => run, completionArchiveBlocker: () => undefined, stageArchive: vi.fn(),
     });
     expect(staged.get(run.id)).toBe(run);
     expect(staged.get('deleted')).toBeNull();
