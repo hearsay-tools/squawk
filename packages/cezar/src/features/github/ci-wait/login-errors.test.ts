@@ -25,6 +25,18 @@ it.each([
   expect(f.requests()).toEqual([]);
 });
 
+it.each(['proxied', 'direct'] as const)('lets a wait try again after the pause when GitHub limits the check on the %s route', async route => {
+  const folder = f.addLogin(`limited-${route}`, { login: 'limited-user', id: 98 });
+  f.cockpit({ [f.repo]: `limited-${route}` });
+  f.answers('proxied', HOST_USER, folder);
+  f.limitCheck(route, folder);
+  const before = Date.now();
+  const error: unknown = await read().catch((failure: unknown) => failure);
+  expect(error).toMatchObject({ code: 'command_failed', transient: true, message: expect.stringContaining('GitHub rate limit') });
+  expect((error as { retryAfterMs: number }).retryAfterMs).toBeGreaterThan(before);
+  expect(f.requests()).toEqual([]);
+});
+
 it.each([
   ['refuses the token', () => { f.answers('proxied', null); }, 'HTTP 401'],
   ['refuses the token without the proxy', () => { f.answers('proxied', HOST_USER); }, 'HTTP 401'],

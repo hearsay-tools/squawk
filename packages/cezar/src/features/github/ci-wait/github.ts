@@ -1,6 +1,6 @@
 import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { checkVerdict, type CheckVerdict } from '../github-check-verdict.ts';
 import { parseSupersededRuns, replaceSupersededRuns, supersededChecksArgs, type CheckRun } from '../github-superseded-checks.ts';
@@ -49,7 +49,7 @@ export const CI_TERMINATE_MS = 2_000;
 
 /** A GitHub PR wait failure. */
 export class CiGithubError extends PrWaitError {
-  constructor(code: CiWaitErrorCode, message: string, transient = false) { super(code, message, transient); }
+  constructor(code: CiWaitErrorCode, message: string, transient = false, retryAfterMs?: number) { super(code, message, transient, retryAfterMs); }
 }
 
 // The helper owns gh's process group and observes the controller-owned stdin pipe.
@@ -174,9 +174,11 @@ function commandError(result: CiCommandResult): CiGithubError {
   if (/404|not found|could not resolve|no pull requests/i.test(result.stderr)) return new CiGithubError('inaccessible_pr', 'PR is inaccessible; verify its URL and repository access.');
   return new CiGithubError('command_failed', 'GitHub query failed; check connectivity and GitHub availability, then retry.', true);
 }
-/** A login that cannot be used ends the wait, as a refused host login does. A login that changed, and
- *  a failure to reach GitHub for the check, are transient. */
-function loginError(error: GithubLoginUnusableError): CiGithubError {
+/** A login that cannot be used ends the wait, as a refused host login does. A login that changed, a
+ *  rate limit on the check, and a failure to reach GitHub for it are transient. */
+function loginError(error: unknown): unknown {
+  if (error instanceof ForgeRateLimitedError) return new CiGithubError('command_failed', error.message, true, error.until);
+  if (!(error instanceof GithubLoginUnusableError)) return error;
   if (error instanceof GithubLoginChangedError) return new CiGithubError('command_failed', error.message, true);
   for (let cause: unknown = error.cause; cause instanceof Error; cause = cause.cause) {
     const { stderr, signal } = cause as { stderr?: unknown; signal?: unknown };
@@ -335,7 +337,7 @@ export class GithubCiClient implements PrWaitPort {
   }
   private async request(login: GithubCallLogin, run: (checked: GithubCallLogin) => Promise<CiCommandResult>, options: GithubAdmission): Promise<CiCommandResult> {
     try { return await runGithubRequest(login, run, { ...options, rateLimited: rateLimitedReply }); }
-    catch (error) { throw error instanceof GithubLoginUnusableError ? loginError(error) : error; }
+    catch (error) { throw loginError(error); }
   }
   /**
    * One bounded gh query through the GitHub request gate, holding one of its permits. A rate-limit
