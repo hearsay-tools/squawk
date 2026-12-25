@@ -30,8 +30,8 @@ proves that the public route works.
   check. Confirm the login challenge locally. Set up HTTPS before sending your
   password over a public network.
 
-> **Editing agent config and worktree setup remotely?** A remote cockpit keeps both read-only,
-> because they persist commands the host runs. The host operator can allow it with
+> **Editing agent config and worktree setup, or changing plugins remotely?** A remote cockpit refuses
+> it, because the host runs what they contain. The host operator can allow it with
 > `hsq remote-settings enable`; see [Remote settings administration](./remote-settings.md).
 
 > **Several domains on one box?** `ubuntu-vps` can host multiple independent

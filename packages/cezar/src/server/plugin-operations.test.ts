@@ -267,6 +267,6 @@ it('a large install never holds up a timer of the server', { timeout: COMMANDS_M
   } finally {
     clearInterval(timer);
   }
-  // The same install in this process holds the timer up for more than a second.
+  // The same install in this process holds the timer up for about a second.
   expect(longest).toBeLessThan(250);
 });

@@ -179,8 +179,8 @@ not compatible. The page says why.
 repository has the name of the npm package. An unproved claim gives no link and no stars.
 For a query, each match also finds its pair in the saved list without a query, with no new request, and a proved pair always shows as its npm entry.
 
-**Install commands.** The CLI accepts each listed command without a change. A package whose name ends in `.tgz` or `.tar.gz` is
-not listed, because the CLI and npm read such a name as a file. When `defaultPluginId()` gives no id for the package name, the
+**Install commands.** The CLI accepts each listed command without a change. A package whose name the
+HTTP API refuses as a [source](#http-routes) is not listed: npm or the CLI reads such a name as a file, a folder or an option. When `defaultPluginId()` gives no id for the package name, the
 command has a valid `--name <id>`. An entry has no command when it is source only, or when its details are known and
 it is not compatible, because the installer refuses it. An entry that is not checked keeps its command.
 
@@ -193,13 +193,30 @@ author's URL, HTML or Markdown.
 | Tier | In the list | In the review |
 | --- | --- | --- |
 | **Bundled** | Loaded from the Squawk package | No review |
-| **Official** | npm name in `@hearsay-tools/`, or a GitHub repository with owner `hearsay-tools` and `fork: false` | npm: the `integrity` of the inspected package is the one that registry.npmjs.org gives for that version. GitHub: the API says the repository belongs to `hearsay-tools` and is not a fork |
+| **Official** | npm name in `@hearsay-tools/`, or a GitHub repository with owner `hearsay-tools` and `fork: false` | npm: the `integrity` of the inspected package is the one that registry.npmjs.org gives for that version. GitHub: the API says the repository belongs to `hearsay-tools` and is not a fork, and it gives the inspected commit for the ref of the source (below) |
 | **Third-party** | Every other npm package or repository | Also every package whose official proof failed or could not run. The review then says so |
 | **Local** | Installed from a folder or `.tgz`, a manual folder in `<config>/plugins/`, or a git host other than GitHub | No review in the cockpit |
 
 Only the npm name, the GitHub API and the recorded source decide. `author`, `publisher`, `repository` and the description
 never do. An installed entry gets its tier
 from its recorded source, without a network call. This tier repeats the name rule and is not a new proof: the proof ran in the review.
+
+**The ref of a GitHub source.** Anyone can open a pull request, and git fetches it from the official repository. GitHub also
+serves a commit of any fork by its SHA. So the review asks `/repos/<full_name>/commits/<name>` and compares the answer with the
+inspected commit:
+
+| `#ref` | Names in the request |
+| --- | --- |
+| None, or `HEAD` | `HEAD` |
+| `main`, `v1.0.0` | `refs/tags/<ref>`, then `refs/heads/<ref>`. One match is enough |
+| `heads/<x>`, `refs/heads/<x>`, `tags/<x>`, `refs/tags/<x>` | The full name only |
+| Another `refs/…`, `pull/…`, a full commit SHA, or a ref with an empty, `.` or `..` part | None: third-party, in the review and in the installed list |
+
+GitHub finds an annotated tag only by its full name. Each part of the name is encoded.
+
+**No answer.** The proof has 10 seconds after the command ended, apart from the time limit of the command. No connection, a rate limit, a redirect or an unexpected
+status leaves the proof unavailable, and the review succeeds as third-party. The proof has its own request limits, so a paused search takes
+no badge away.
 
 ### Cache
 
@@ -249,11 +266,23 @@ Body of `POST /plugins/operations`, a strict union on `action`:
 The server sends `--name` when the body has `name`. A review and its install use the same `name`, so an id that the user
 chose after `id-taken` reaches both commands.
 
+**Sources.** The API is stricter than the CLI, because npm reads `foo@..`, `foo@.x` and `foo@x.tgz` as a folder or a file:
+
+- npm: a package name with an optional version, range or tag. No name that starts with `-` or `~`, no version that starts with `.` or `-`, and no
+  name or version that ends in `.tgz`, `.tar.gz` or `.tar`, in any letter case.
+- GitHub: `https://github.com/<owner>/<repo>`, with an optional `.git` and `#ref`. No credentials, port, query, encoded character, `..` or empty part.
+
+Another source gets 400 before a child starts. `review-update` and `update` name an installed plugin whose recorded source can be another
+one: they get 409 with the command `hsq plugins update <id>`. `remove` works for every source. `actions` in the installed list follows the same rule.
+
+A 409 has its own text for a missing grant, a running operation, a server that stops, and an update that needs the command line.
+
 The entries of the marketplace answer carry `installSource`, `installCommand`, `tier`, `format` (`npm`, `prebuilt`, `source-only`, `unchecked`), `compatible`
 and the version. Without `settingsAdmin` the two gated routes give 409 and name `hsq remote-settings enable`.
 
 **Host paths and messages.** A hosted cockpit gets no local path: a `folder` or `tarball` source has only its kind.
-It gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
+A git URL on another
+host than GitHub is `null`, because it can name an internal host or hold a token. It gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
 local cockpit also gets the message of the command.
 
 **Remote hosts.** The gateway answers 404 for every `/api/v1/plugins/*` path before it connects, with the
@@ -264,7 +293,10 @@ path check that `isCockpitAssetPath()` uses. For a selected remote host the page
 
 The server starts `squawkInvocation()` with `plugins …` as an argument list, never a shell, through `startOwnedGroup()`
 in `detached-process.ts`. The child has the server's environment and home, no stdin, and at most 1 MiB of kept
-output. `HSQ_TASK_ID` stays in the environment, so a cockpit that a task started cannot install.
+output. More output does not stop the command, because a change can be in progress. `HSQ_TASK_ID` stays in the environment, so a cockpit that a task started cannot install.
+
+An operation runs until no process of its group runs. A timeout sends SIGTERM and, after 5 seconds, SIGKILL. A server stop gives 2 seconds, starts with
+the other stops of the server and ends before the server does, inside the 5 seconds that `hsq serve` has for its shutdown.
 
 **Operation states** (memory only):
 
@@ -296,9 +328,13 @@ that someone adds or deletes while the server runs shows after a restart.
 | Absent | Present | `pending-install` | Loads in this cockpit after a restart |
 | Loaded or skipped | Other release | `pending-update` | This cockpit uses the new version after a restart |
 | Loaded | Absent | `pending-remove` | This cockpit still runs it until a restart |
-| Skipped | Same release | `skipped` | The fixed text for the reason |
+| Skipped | Same release, trusted before the server loaded its plugins | `skipped` | The fixed text for the reason |
+| Skipped | Same release, trusted later: an update repaired its files | `pending-update` | This cockpit uses the new version after a restart |
 | Skipped | Absent | Not listed | — |
 | Any | Invalid file | `manifestError` | Shown above the list; no change is possible |
+
+With an invalid file, the list holds the bundled, manual and loaded plugins, without actions. An installed plugin that the file does not name
+has no tier and no source: `tier` and `source` are `null`.
 
 ### The page
 
@@ -341,8 +377,8 @@ running operation is announced in a live region.
 
 ## Structural checks
 
-Each criterion that says "zero", "never" or "every" has a check. None of the new files exists yet: S2 creates the
-first two and extends the gateway test, and S4 creates the third. Paths are under `packages/cezar/src/`.
+Each criterion that says "zero", "never" or "every" has a check. S2 made the first two and extended the
+gateway test, and S4 made the third. Paths are under `packages/cezar/src/`.
 
 Run each check on main at every phase exit, and save the command, the SHA and the output with the phase evidence. Exit
 code 0 means a current pass:
@@ -361,7 +397,7 @@ that closes it.
 | --- | --- | --- |
 | Zero network calls at boot | `plugin-marketplace/no-boot-network.test.ts`: boots the server with a network guard, then makes one request and sees the calls | None |
 | Marketplace limits never pause `githubRequestGate`; installs never block the event loop | `plugin-marketplace/boundaries.test.ts`: reads the import graph of the feature and fails on `core/github-request-gate.ts`, `plugin/installer.ts`, `plugin/sources.ts` and `pluginTreeDigest`; a 429 from the fixture leaves the gate open | None |
-| Every mutation gives 409 without `settingsAdmin` | `server/plugin-marketplace-routes.test.ts`: lists the routes of the router, so a new non-GET route without the gate fails | Starts in Phase 2 with the first mutation |
+| Every mutation gives 409 without `settingsAdmin` | `server/plugin-marketplace-routes.test.ts`: lists the routes of the router, so a new non-GET route without the gate fails, and so does a router without a mutation | None |
 | No `/plugins/*` path passes the gateway | `features/hosts/gateway.test.ts`: plain, encoded and `..` paths | None |
 
 ## Case tables
