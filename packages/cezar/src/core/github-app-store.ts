@@ -13,6 +13,8 @@ import { githubAppLoginId, githubLoginTransaction, loadGithubLogins, type Github
 /** A temporary file of an older run. A write takes seconds, so a file of this age belongs to a process that stopped. */
 const TEMPORARY_MAX_AGE_MS = 60 * 60 * 1000;
 const KEY_FILE_RE = /^app-([1-9]\d{0,14})\.pem$/;
+/** GitHub answers HTTP 401 for it. */
+const ENDED_TOKEN = 'ended-by-squawk';
 
 export class GithubAppError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAppError'; }
@@ -91,6 +93,27 @@ export function saveGithubApp(home: Home, app: { appId: number; privateKey: stri
   });
 }
 
+/** The `hosts.yml` of a token folder. */
+export function githubAppHostsFile(host: string, user: string, token: string): string {
+  return `${host}:\n    user: ${user}\n    oauth_token: ${token}\n    git_protocol: https\n`;
+}
+
+/**
+ * End the saved tokens of a deleted App. A session can still use the folder. Without a token in it,
+ * `gh` reads the keyring of the host, which can hold the host login. So each folder stays, with a
+ * token that GitHub refuses. It runs under the lock of the store, so no other process writes a token.
+ */
+function endTokens(home: Home, id: string): void {
+  const ended = githubAppHostsFile('github.com', id, ENDED_TOKEN);
+  for (const name of names(join(home.githubAppTokens, id))) {
+    const folder = join(home.githubAppTokens, id, name);
+    const files = names(folder);
+    const hosts = join(folder, 'hosts.yml');
+    if (!files.includes('hosts.yml') || readFileSync(hosts, 'utf8') !== ended) replacePrivate(hosts, ended);
+    for (const file of files) if (file.endsWith('.tmp')) rmSync(join(folder, file), { force: true });
+  }
+}
+
 /** Remove an App: its login, its key with the temporary files, then its tokens. Again, it removes what a stop left. */
 export function deleteGithubApp(home: Home, appId: number): void {
   const id = githubAppLoginId(appId);
@@ -102,7 +125,7 @@ export function deleteGithubApp(home: Home, appId: number): void {
     const files = names(home.githubAppKeys).filter(name => name === key || (name.startsWith(`${key}.`) && name.endsWith('.tmp')));
     for (const name of files) rmSync(join(home.githubAppKeys, name), { force: true });
     if (files.length) syncDirectory(home.githubAppKeys);
-    rmSync(join(home.githubAppTokens, id), { recursive: true, force: true });
+    endTokens(home, id);
   });
 }
 
@@ -113,7 +136,8 @@ function oldTemporary(path: string, now: number): boolean {
 
 /**
  * Remove what a stopped process left: old temporary files with a key or a token, and the tokens of a
- * deleted App. It throws and removes nothing when the store cannot be read, because each App then
+ * deleted App. It removes no token folder, because a session of another cockpit, or an agent that
+ * outlived its cockpit, can use it. It throws and changes nothing when the store cannot be read, because each App then
  * looks deleted.
  */
 export function sweepGithubApps(home: Home, now = Date.now()): void {
@@ -126,7 +150,7 @@ export function sweepGithubApps(home: Home, now = Date.now()): void {
     }
     for (const app of names(home.githubAppTokens)) {
       const folder = join(home.githubAppTokens, app);
-      if (!known.has(app)) { rmSync(folder, { recursive: true, force: true }); continue; }
+      if (!known.has(app)) { endTokens(home, app); continue; }
       for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
         const path = join(folder, file);
         if (oldTemporary(path, now)) rmSync(path, { force: true });

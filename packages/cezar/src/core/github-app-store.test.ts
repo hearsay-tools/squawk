@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { APP_KEYS, OTHER_KEYS, pem } from '../features/github/github-app.testkit.ts';
@@ -29,6 +29,10 @@ const keyFile = () => join(home.githubAppKeys, 'app-1.pem');
 const files = (dir: string): string[] => existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort() : [];
 const keys = () => files(home.githubAppKeys);
 const logins = () => loadGithubLogins(home).logins.map(login => login.id);
+/** The files of each token folder of the App `app-1`, by name. */
+const tokens = () => Object.fromEntries(files(home.githubAppTokens).filter(name => name.includes('hosts.yml')).map(name => [name, readFileSync(join(home.githubAppTokens, name), 'utf8')]));
+/** GitHub refuses this token. With no token in the folder, `gh` reads the keyring of the host. */
+const ENDED = 'github.com:\n    user: app-1\n    oauth_token: ended-by-squawk\n    git_protocol: https\n';
 const makeOld = (path: string): void => { const time = new Date(Date.now() - 2 * HOUR); utimesSync(path, time, time); };
 
 const fixture = fileURLToPath(new URL('./github-app-process.fixture.testkit.ts', import.meta.url));
@@ -79,15 +83,21 @@ describe('the private key of a GitHub App', () => {
 });
 
 describe('the deletion of a GitHub App', () => {
-  it('removes the login, the key with its temporary files and the tokens, and no other App', () => {
+  it('removes the login, the key with its temporary files and each token, and nothing of another App', () => {
     save();
     saveGithubApp(home, { appId: 12, privateKey: NEW_KEY, account: { login: 'b[bot]', id: 2 } }, githubAppState(home, 12));
     for (const name of ['app-1.pem.7.ab.tmp', 'app-12.pem.7.ab.tmp']) writeFileSync(join(home.githubAppKeys, name), KEY);
-    for (const app of ['app-1', 'app-12']) mkdirSync(join(home.githubAppTokens, app, 'x'), { recursive: true });
+    for (const app of ['app-1', 'app-12']) {
+      mkdirSync(join(home.githubAppTokens, app, 'x'), { recursive: true });
+      for (const name of ['config.yml', 'hosts.yml', 'hosts.yml.7.ab.tmp']) writeFileSync(join(home.githubAppTokens, app, 'x', name), 'secret');
+    }
     deleteGithubApp(home, 1);
     expect(logins()).toEqual(['app-12']);
     expect(keys()).toEqual(['app-12.pem', 'app-12.pem.7.ab.tmp']);
-    expect(readdirSync(home.githubAppTokens)).toEqual(['app-12']);
+    // The folder stays: a session that runs has its path.
+    expect(files(join(home.githubAppTokens, 'app-1'))).toEqual(['x', 'x/config.yml', 'x/hosts.yml']);
+    expect(tokens()).toEqual({ 'app-1/x/hosts.yml': ENDED, 'app-12/x/hosts.yml': 'secret', 'app-12/x/hosts.yml.7.ab.tmp': 'secret' });
+    expect(statSync(join(home.githubAppTokens, 'app-1/x/hosts.yml')).mode & 0o777).toBe(0o600);
     expect(() => deleteGithubApp(home, 1)).not.toThrow();
   });
 
@@ -156,16 +166,30 @@ describe('a stop of the process', () => {
     run('delete', 'remove app-1.pem');
     expect([logins(), unfinishedGithubApps(home)]).toEqual([[], [1]]);
     deleteGithubApp(home, 1);
-    expect([keys(), files(home.githubAppTokens)]).toEqual([[], []]);
+    expect([keys(), Object.values(tokens())]).toEqual([[], [ENDED]]);
   });
 
-  it('after the key was removed leaves the tokens, and the start removes them', () => {
+  it('after the key was removed leaves the tokens, and the start ends them in the folders of a live session', () => {
     save();
-    run('token');
-    run('delete', 'remove app-1');
-    expect([logins(), keys(), readdirSync(home.githubAppTokens)]).toEqual([[], [], ['app-1']]);
+    const folder = run('token');
+    run('delete', 'rename hosts.yml');
+    expect([logins(), keys(), tokens()]).toEqual([[], [], { [relative(home.githubAppTokens, join(folder, 'hosts.yml'))]: expect.stringContaining('ghs_'), [relative(home.githubAppTokens, join(folder, readdirSync(folder).find(name => name.endsWith('.tmp'))!))]: ENDED }]);
     sweepGithubApps(home);
-    expect(files(home.githubAppTokens)).toEqual([]);
+    expect(readdirSync(folder).sort()).toEqual(['config.yml', 'hosts.yml']);
+    const hosts = join(folder, 'hosts.yml');
+    expect(readFileSync(hosts, 'utf8')).toBe(ENDED);
+    const { ino } = statSync(hosts);
+    sweepGithubApps(home);
+    expect(statSync(hosts).ino).toBe(ino);
+  });
+
+  it('or a deletion ends no token for good: the same App, added again, gets a new one in the same folder', () => {
+    save();
+    const folder = run('token');
+    deleteGithubApp(home, 1);
+    save();
+    expect(run('token')).toBe(folder);
+    expect(readFileSync(join(folder, 'hosts.yml'), 'utf8')).toMatch(/oauth_token: ghs_/);
   });
 });
 
@@ -181,7 +205,7 @@ describe('the clean-up at the start', () => {
     save();
     for (const app of ['app-1', 'app-2']) mkdirSync(join(home.githubAppTokens, app), { recursive: true });
     sweepGithubApps(home);
-    expect([keys(), readdirSync(home.githubAppTokens)]).toEqual([['app-1.pem'], ['app-1']]);
+    expect([keys(), readdirSync(home.githubAppTokens)]).toEqual([['app-1.pem'], ['app-1', 'app-2']]);
   });
 
   it.each([
