@@ -206,6 +206,31 @@ One key has one meaning on every page.
 
 No key is active while the user types in a field, except Escape and the ⌘ keys.
 
+### 10. Stages (for slice 4)
+
+In flight shows a stage for each task: **Plan**, **Build**, **Verify** or **Deliver**. No field holds a stage today (see Evidence). Slice 4 gets it from two sources. Facts decide first; the agent's report fills what facts cannot see. This section fixes the rule; the spec of slice 4 fixes the contract fields.
+
+**Source 1: derived from facts.** A pure function over the task summary, the same for every runner, with no prompt.
+
+| Stage | A one-step task is in it when | Fact |
+| --- | --- | --- |
+| Plan | It has no changed file and no pull request | `diffStat` absent or `files` 0; no `pullRequests` entry with `source: 'created'` |
+| Build | It has changed files and no pull request it created | `diffStat.files` above 0 |
+| Verify | It created a pull request whose checks are pending or failed; or its status is `review` | `pullRequests`; the check state is a new summary fact |
+| Deliver | It created a pull request whose checks passed | the same new fact |
+
+- A pull request the task only declared as its subject (`source: 'declared'`) is not a stage fact: a review task names a pull request and builds nothing.
+- A multi-step workflow does not use the table. Each step of its definition names its stage in a new optional `stage` field, and the task's stage is that of `currentStepId`. A step with no `stage` gives the task no stage.
+- A task whose `diffStat` is `repointed` has no derived stage: its numbers describe another branch.
+
+**Source 2: declared by the agent.** `squawk_report` gains an optional `stage` with the same four values. It covers what facts cannot see: the plan is settled before the first file changes; the agent verifies before a pull request exists. A report without `stage` declares nothing and clears nothing.
+
+**The join.** Squawk records the time of each stage fact change (the first changed file, a created pull request, a change of check state, a step change). The declared stage shows while its report is newer than the last fact change. After a newer fact change the derived stage shows. A declared stage is never checked against the facts: the newer source wins, in both directions, so an agent can move a task back from Verify to Build.
+
+**No stage.** A task with no derived and no declared stage is drawn without a stage: an empty stage bar in the list and the no-stage wedge on the scope. That state is correct, not an error.
+
+**The other two fields need no agent.** The time of the last output and the last output line come from the event stream the run already writes.
+
 ## Plan
 
 | Slice | Content | Needs first |
@@ -213,11 +238,11 @@ No key is active while the user types in a field, except Escape and the ⌘ keys
 | 1 | The shell: bar, edge line with glow and arrival note, project switch, Ground menu, the task list in threads, phone top bar and sheets. Pages unchanged, except the section lists of §5. | This spec |
 | 2 | Tower: one focus column with the first decision open and the others one row each; answers as a list (§9); a small scope and two plain lines beside it; the calm state with a link back to the task the user opened last. One row and one frame for every card kind (`cards`). The page skeleton of §3 rule 3 on every station. | Slice 1 in use |
 | 3 | Hangar (unread results first, read results as a list) and Intake (issues, pull requests, automations as sources), with title-first rows. New task as a panel over the station (`new-task`), so an issue stays in view while the user writes. | Slice 1 |
-| 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. | The measurement below, and a contract change for the stage, the time of the last output and the last output line |
+| 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. | The measurement below, and the contract change of §10: the stage from two sources, the time of the last output and the last output line |
 | 5 | Thread: an instrument column, and a decision card beside the evidence it refers to. | Slice 1 |
 | 6 | Phone: swipe between stations. | One rule for row swipes and station swipes |
 
-**The measurement before slice 4.** Render the scope rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many dots collide and from what count the scope must cluster. The list beside the scope finds a named task, so the scope's job is the picture: what is quiet, what is stuck, how the work is spread. Slice 4 starts only with these numbers and with a stage mapping for every bundled workflow. The list half of the page needs the same new contract data and no measurement.
+**The measurement before slice 4.** Render the scope rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many dots collide and from what count the scope must cluster. The list beside the scope finds a named task, so the scope's job is the picture: what is quiet, what is stuck, how the work is spread. Slice 4 starts only with these numbers, with a `stage` on every step of every bundled workflow (§10), and with two counts from real tasks: how long after a change `diffStat` and the check state reach the task summary, and how many running tasks sent a `squawk_report` in their first ten minutes. If the first number is above about 30 s, the derived stage needs its facts pushed, not polled. The list half of the page needs the same new contract data and no measurement.
 
 **Order inside slice 1.** One PR cannot carry it: about 73 test files name the parts that go. The work splits by file set so that parts can run in parallel:
 
@@ -243,6 +268,8 @@ No key is active while the user types in a field, except Escape and the ⌘ keys
 | D11 | Ease of use first | The owner adopted the twelve refinements of the second mockup set on 2026-12-25, with two corrections: the Hangar count states one fact (§1), and the task list opens by default only where the reading column keeps 820 px (§6). The test for every screen: a person who has never seen the cockpit can say within five seconds what needs them and where to click. |
 | D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
 | D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts tasks that need the user, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
+
+| D14 | Where a stage comes from | Facts first, the agent's report second (§10). The owner chose it on 2026-12-25. A stage set only by `squawk_report` was not chosen: reports come at milestones, so the stage goes stale between them; agents on different runners follow a prompt rule unevenly; and a report can contradict the facts. Facts alone were not chosen: they cannot see a settled plan or a local verification. |
 
 ## Case tables
 
@@ -297,6 +324,30 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Below 768 px, a pushed screen, other tasks need the user | The pushed bar shows the chip with the diamond and the count | No line, no glow, no note |
 | Below 768 px, the keyboard is open | No chip | No line, no glow, no note |
 | The counts have not loaded yet | The stations show with no counts | No line; the first loaded count is not an arrival |
+
+### Stage cases
+
+Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slice 1 shows a stage.
+
+| Case | Derived | Declared | Shown |
+| --- | --- | --- | --- |
+| A one-step task has started, no file changed, no report | Plan | None | Plan |
+| The agent reports `stage: build` before the first file changes | Plan | Build, newer than any fact change | Build |
+| The first file changes after that report | Build | Build, older | Build |
+| The agent reports `stage: verify`, no pull request yet | Build | Verify, newer | Verify |
+| The task creates a pull request; checks are pending | Verify | Verify, older | Verify |
+| Checks pass | Deliver | Verify, older | Deliver |
+| Checks fail after they passed | Verify | Any older value | Verify |
+| The agent reports `stage: build` after a failed check, to fix it | Verify | Build, newer | Build |
+| The agent reports with no `stage` | Unchanged | The earlier declared stage stays, with its own time | The newer of the two, as before |
+| The agent never reports | Any | None | The derived stage |
+| A review task names a pull request as its subject and changes no file | Plan | None | Plan, until it reports another stage |
+| The task's `diffStat` is `repointed` | None | None or a value | The declared stage, else no stage |
+| A multi-step workflow, the current step has a `stage` | That stage; a step change is a fact change | Any | The newer of the two |
+| A multi-step workflow, the current step has no `stage` | None | None | No stage |
+| A task is holding or needs the user | Unchanged: a wait is a state, not a stage | Unchanged | The stage it had |
+| A task record written before slice 4 | From its facts; fact change times are unknown and count as older than any report | None | The derived stage |
+| The summary has not loaded the check state | Verify: a created pull request with unknown checks is not Deliver | Any | The newer of the two |
 
 ### Removed rule text
 
