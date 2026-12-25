@@ -1,6 +1,6 @@
 import { child, children, nameOf, stringOf, type AstRule, type EsNode } from './ast-rule.ts';
 import { OWNER_POLICIES } from './owner-policies.ts';
-import { dotted, fragment, functionNamed, inside, key, member, methodNamed, objectProperty, ownerRule, staticMember, unwrap, unwrapAccess, walk } from './owner-rule.ts';
+import { callee, dotted, fragment, functionNamed, inside, key, member, methodNamed, objectProperty, ownerRule, staticMember, unwrap, unwrapAccess, walk } from './owner-rule.ts';
 
 const outcomeFields = /^(deliveredAt|consumedAt|cancelledAt|automaticWakes|timerWakes|waitDeliveryFailures|lastWaits)$/;
 const runFacts = /^(workflowCursor|continuesStepId|parkReason|doneAccepted)$/;
@@ -61,6 +61,10 @@ export const cardClose = ownerRule(OWNER_POLICIES['card-close-outside-exits']!, 
   AssignmentExpression(node) {
     if (staticMember(child(node, 'left'), 'phase') && closedCardPhase(child(node, 'right'))) report(node);
   },
+}));
+
+export const questionClose = ownerRule(OWNER_POLICIES['question-close-outside-settlement']!, report => ({
+  CallExpression(node) { if (/^(closeAsk|settleQuestionCardOnAskClose|settleQuestionCardOnAcceptedAnswer)$/.test(callee(node) ?? '')) report(node); },
 }));
 
 export const nudgeFactWrite = ownerRule(OWNER_POLICIES['nudge-fact-write-outside-owner']!, report => ({
@@ -144,4 +148,4 @@ export const skillsWrite = ownerRule(OWNER_POLICIES['skills-write-outside-load-r
   };
 });
 
-export const STATE_OWNER_RULES: AstRule[] = [cardClose, nudgeFactWrite, outcomeWrite, runFactWrite, runMemoryField, skillsRead, skillsWrite];
+export const STATE_OWNER_RULES: AstRule[] = [cardClose, nudgeFactWrite, outcomeWrite, questionClose, runFactWrite, runMemoryField, skillsRead, skillsWrite];

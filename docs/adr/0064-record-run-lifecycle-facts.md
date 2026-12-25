@@ -27,6 +27,14 @@ bound has one timer owner, `LivenessTimers` (`workflows/run/liveness-timers.ts`)
 row per bound kind, so a new bound kind fails typecheck until its row exists. Clearing an
 execution's or a run's timers is one call.
 
+A question leaves up to five records: the ask in the transcript, its `question` card, the human wait
+shown for it, the supervisor's unread notice and the answers queued to it. They settle together in
+one place, `QuestionSettlement` (`workflows/run/question-settlement.ts`). A caller names what
+happened to the question: it was `answered`, an answer was `accepted`, or it `closed` unanswered.
+The module owns which records are left and the order of their writes, so recovery can complete them
+from a crash after any write. Routing a question to its supervisor stays in
+`run/worker-questions.ts`, and opening a human wait stays with its owner above.
+
 ## Context
 
 A review of the 619 issues labelled `bug` on 2026-11-15 found about 35 lifecycle bugs, and most
@@ -46,7 +54,8 @@ the bounds that are not wait rows.
 
 oxlint AST rules refuse a new write outside the owner, as the `cez/active-run-*-write-outside-owner`
 AST rules do: `run-fact-write-outside-owner` for the fact fields, `liveness-timer-outside-owner` for
-timers in `workflows/run/`, and `run-memory-field-outside-owner` for new per-run maps. Each named
+timers in `workflows/run/`, `run-memory-field-outside-owner` for new per-run maps, and
+`question-close-outside-settlement` for the close of a question. Each named
 exception carries its reason in the rule's `ignores`.
 
 Saved runs stay readable. A saved row with `workflowResumeStepId` is read as a `workflowCursor`

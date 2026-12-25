@@ -86,6 +86,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   "liveness-timer-outside-owner": ["packages/cezar/src/workflows/run/raw-timer.ts", "setTimeout(expire, 1000);"],
   "nudge-fact-write-outside-owner": ["packages/cezar/src/nudge-leak.ts", "const event = { kind: 'nudge-fact' };"],
   "outcome-write-outside-commit-outcome": ["packages/cezar/src/outcome-leak.ts", "run.automaticWakes = 2;"],
+  "question-close-outside-settlement": ["packages/cezar/src/question-closer.ts", "closeAsk(store, retire, id, close);"],
   "run-fact-write-outside-owner": ["packages/cezar/src/fact-leak.ts", "run.workflowCursor = undefined;"],
   "run-internals": ["packages/cezar/src/internals-leak.ts", "kit[\"runInternals\"]();"],
   "run-memory-field-outside-owner": ["packages/cezar/src/workflows/run/map-leak.ts", "class Part { #byRun = new Map(); }"],
