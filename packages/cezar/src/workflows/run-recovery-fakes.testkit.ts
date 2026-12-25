@@ -31,7 +31,7 @@ export function recoveryOver(
     autoResumeScheduler: unused<RunRecoveryPeers['autoResumeScheduler']>('AutoResumeScheduler', { reconcileAutoResumes: vi.fn() }),
     waitEngine: unused<RunRecoveryPeers['waitEngine']>('WaitEngine', { rearm: vi.fn(), cancelAll: vi.fn() }),
     workerScratchCleanup: unused<RunRecoveryPeers['workerScratchCleanup']>('TaskScratchCleanup', { recover: vi.fn(), schedule: vi.fn() }),
-    humanWaits: unused<RunRecoveryPeers['humanWaits']>('HumanWaits', { unsurfacedHumanWait: () => undefined }),
+    humanWaits: unused<RunRecoveryPeers['humanWaits']>('HumanWaits', { unsurfacedHumanWait: () => undefined, settleAnsweredQuestionWaits: () => false }),
     inboxClaims: unused<RunRecoveryPeers['inboxClaims']>('InboxClaims', { armInboxClaimExpiry: vi.fn() }),
     workerExecutions: unused<RunRecoveryPeers['workerExecutions']>('TaskExecutions', { isStopped: () => false }),
     runControl: unused<RunRecoveryPeers['runControl']>('RunControl', {

@@ -1,10 +1,10 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { copyGitTemplate } from '../git-fixture.testkit.ts';
 import { crashStore, setRunStatus } from '../runs/run-store.testkit.ts';
@@ -24,6 +24,7 @@ const roots: string[] = [];
 beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
 afterEach(async () => {
   vi.restoreAllMocks();
+  delete process.env.HSQ_MOCK_STDIN_FILE;
   for (const dir of roots.splice(0)) { await drainFixtureManagers(dir); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -36,10 +37,12 @@ interface Scenario {
 }
 
 /** Settle, die after `writes` writes, open the project again and recover. */
-async function recovered(scenario: Scenario, writes: number): Promise<{ landed: number; store: RunStore; q: AskedQuestion }> {
+async function recovered(scenario: Scenario, writes: number): Promise<{ landed: number; store: RunStore; q: AskedQuestion; prompts: () => string[] }> {
   const root = mkdtempSync(join(tmpdir(), 'cez-settlement-crash-'));
   roots.push(root);
   const headSha = copyGitTemplate(root);
+  const stdin = join(root, '.ai/agent-stdin.jsonl');
+  process.env.HSQ_MOCK_STDIN_FILE = stdin;
   const dir = join(root, '.ai/squawk');
   const dying = RunStore.open(dir, { keepLive: true });
   const f = settlementOver(dying, dir);
@@ -59,7 +62,8 @@ async function recovered(scenario: Scenario, writes: number): Promise<{ landed: 
     expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.queued);
     expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.running);
   }, { timeout: 15_000 });
-  return { landed: landed(), store, q };
+  const prompts = () => existsSync(stdin) ? readFileSync(stdin, 'utf8').trim().split('\n').map(line => (JSON.parse(line) as { userText: string }).userText) : [];
+  return { landed: landed(), store, q, prompts };
 }
 
 /** The records after recovery from a death at every write, the last one included. */
@@ -86,6 +90,32 @@ describe('a crash inside `answered`', { timeout: 60_000 }, () => {
     { name: `the supervisor's queued answer reaches a ${kind} question`, kind, settle: (store, f, q) =>
       f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }, () => { deliver(store, q, [q.answerId]); }) },
   ]))('$name', scenario => expectAfterEveryWrite(scenario, ANSWERED));
+
+  /** A session that opens delivers the messages saved for it, and the first one answers the question
+   *  still open. Its run is running: every session opens after the `start` move. A message that is
+   *  not replayed joins the opening prompt instead. */
+  it.each((['saved', 'gate'] as const).flatMap(kind => [true, false].map(replayAfterOpen => ({ kind, replayAfterOpen }))))(
+    'a saved message (replayed after open: $replayAfterOpen) answers a $kind question and reaches the agent once', async ({ kind, replayAfterOpen }) => {
+      const messageId = randomUUID();
+      const text = `mock:agent-echo saved message ${messageId}`;
+      const scenario: Scenario = {
+        name: '', kind,
+        before: (store, q) => {
+          setRunStatus(store, q.runId, RUN_STATUS.running, { queuedMessages: [{ id: messageId, text, createdAt: new Date().toISOString(), ...(replayAfterOpen ? { replayAfterOpen } : {}) }] });
+          store.updateStep(q.runId, 'task', { status: STEP_STATUS.running });
+        },
+        settle: (store, f, q) => f.settlement.answered(q.runId, q.askSeq, { closingInputId: messageId, answer: text }, () => {
+          store.commitOutcome(q.runId, [{ kind: 'answered', askSeq: q.askSeq }, { kind: 'message-delivered', messageId }]);
+        }),
+      };
+      const whole = await recovered(scenario, Number.POSITIVE_INFINITY);
+      expect(whole.landed).toBeGreaterThan(1);
+      for (let write = 1; write <= whole.landed; write += 1) {
+        const { store, q, prompts } = await recovered(scenario, write);
+        expect({ afterWrite: write, ...questionRecords(store, q), reached: prompts().filter(prompt => prompt.includes(messageId)).length })
+          .toEqual({ afterWrite: write, ...ANSWERED, reached: write < whole.landed ? 1 : 0 });
+      }
+    });
 });
 
 describe('a crash inside `accepted`', { timeout: 60_000 }, () => {
