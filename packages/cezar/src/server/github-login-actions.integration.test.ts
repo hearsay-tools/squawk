@@ -142,6 +142,20 @@ describe('the Cockpit login', () => {
     expect(forge.created).toMatchObject([{ branch: BRANCH }]);
   });
 
+  it('does not push a Draft PR when the folder gets the token of another account during the save', async () => {
+    const other = join(f.root, 'other');
+    mkdirSync(other);
+    f.token('ghs_1_other', HOST_USER.login, other);
+    for (const route of ['proxied', 'direct'] as const) f.answers(route, HOST_USER, other);
+    // The save moves the branch with `git update-ref`, which runs no commit hook.
+    writeFileSync(join(f.repo, '.git/hooks/reference-transaction'), `#!/bin/sh\ncp '${other}'/* '${f.configDir}'\n`, { mode: 0o755 });
+    writeFileSync(join(worktree, 'work'), 'done');
+    const { status, body } = await ACTIONS['Draft PR']();
+    expect(status).toBe(409);
+    expect(body.error).toMatch(REFUSED);
+    expect([sent(), forge.created]).toEqual([[], []]);
+  });
+
   it.each(NAMES)('changes nothing on %s when GitHub answers as another account, and names both', async action => {
     work();
     for (const route of ['proxied', 'direct'] as const) f.answers(route, HOST_USER);

@@ -49,8 +49,9 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
   const refusal = fallbackProjectWriteError(worktree);
   if (refusal) return { ok: false, error: refusal };
 
-  const login = await cockpitGitLogin(input.project)();
-  if (!login.ok) return login;
+  const login = cockpitGitLogin(input.project);
+  const usable = await login();
+  if (!usable.ok) return usable;
   const unsaved = await saveFinalWork(input, worktree, branch);
   if (unsaved) return { ok: false, error: unsaved };
   if (!projectForge) return { ok: false, error: `${NO_FORGE_REASON} Merge the branch locally.` };
@@ -66,7 +67,10 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
     return { ok: false, error: 'no git remote — add one (git remote add origin <url>) or merge the branch locally' };
   }
 
-  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS, login.env);
+  // The save can take time, and `git` reads the token of the login when it pushes.
+  const pushAs = await login();
+  if (!pushAs.ok) return pushAs;
+  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS, pushAs.env);
   if (!push.ok) {
     return { ok: false, error: `git push failed — ${tail(push.stderr) || 'unknown error'}` };
   }
