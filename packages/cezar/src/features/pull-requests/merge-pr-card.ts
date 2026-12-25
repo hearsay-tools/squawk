@@ -1,5 +1,5 @@
 import { prCardSweep } from './card-sweep.ts';
-import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
+import { z } from '@hearsay-tools/squawk/plugin';
 import {
   cardPullRequestFromRecord,
   cardPullRequestIdentitySchema,
@@ -36,14 +36,14 @@ import { projectForgeWebRoot } from '../../server/project-forge.ts';
 import {
   isMergeInFlight,
   isPullRequestInRepository,
-  mergeBlocker,
+  mergeExpectedPullRequest,
   mergeInFlightMessage,
+  mergeStrategyOrBlocker,
   prMatchesExpectedTarget,
-  promoteDraftPullRequest,
   resolveMergeDriverFromForge,
-  resolveMergeMethod,
-  selectMergeStrategy,
-  type MergeStrategy,
+  type MergeCancelPoint,
+  type MergeRefusal,
+  type PullRequestMergeOutcome,
   type ResolvedMergeDriver,
 } from '../../server/pr-merge-helpers.ts';
 
@@ -52,8 +52,7 @@ import {
  * Lock & Ownership Table, Slice 3).
  *
  * Agents propose merging a pull request; only the human operator can edit options and submit.
- * Execution reuses `CompletionActionCoordinator`'s safety checks (forge capability, repository and
- * head ownership, draft promotion, CI checks, mergeability blockers, already-merged reconciliation)
+ * Execution runs `mergeExpectedPullRequest`, the sequence that auto-merge after Done also runs,
  * and persists the resolved target in `effectiveTarget` so crashes reconcile against operator edits.
  */
 
@@ -517,91 +516,46 @@ function alreadyInFlightResult(
   };
 }
 
-async function promoteDraftIfNeeded(
-  resolved: ResolvedMergeDriver,
-  target: EffectiveMergePrTarget,
-  state: ForgePrMergeState,
-  canProceed?: () => boolean,
-): Promise<ForgePrMergeState> {
-  if (!state.isDraft) return state;
-  if (canProceed && !canProceed()) {
-    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before marking the PR ready.', { mutated: false });
+const CANCELLED_WHILE: Record<MergeCancelPoint, string> = {
+  'before-read': 'before checking PR state',
+  'during-read': 'while checking PR state',
+  'before-ready': 'before marking the PR ready',
+  'during-ready': 'while marking the PR ready',
+  'before-merge': 'before merging',
+};
+
+function mergeRefusal(refusal: MergeRefusal, number: number): CardSubmitRefusalError {
+  const refuse = (code: string, message: string) => new CardSubmitRefusalError(code, message, { mutated: false });
+  switch (refusal.code) {
+    case 'rate_limited':
+    case 'unavailable': return refuse('merge_unavailable', refusal.reason);
+    case 'target_mismatch':
+      return refuse('ownership_mismatch', 'The PR repository, branch, or head SHA differs from the expected target. Review the PR before retrying.');
+    case 'closed': return refuse('pr_closed', `PR #${number} is closed without a merge.`);
+    case 'draft':
+      return refuse('pr_draft', 'The PR is still a draft. Enable "Mark draft ready" or mark it ready before merging.');
+    case 'ready_failed': return refuse('draft_ready_failed', refusal.reason);
+    case 'target_changed':
+      return refuse('ownership_mismatch', 'The PR changed while it was marked ready. Review its branch and head before retrying.');
+    case 'unsupported_forge': return refuse('unsupported_forge', refusal.reason);
+    case 'caller_check':
+    case 'blocked': return refuse('merge_blocked', refusal.reason);
   }
-  if (!target.markReady) {
-    throw new CardSubmitRefusalError(
-      'pr_draft',
-      'The PR is still a draft. Enable "Mark draft ready" or mark it ready before merging.',
-      { mutated: false },
-    );
-  }
-  const ready = await promoteDraftPullRequest(resolved.driver, resolved.forgeId, target.number, {
-    expectedHeadSha: target.expectedHeadSha ?? state.headSha,
-    expectedHeadRef: target.expectedHeadRef ?? state.headRef,
-    canProceed,
-  });
-  if (canProceed && !canProceed()) {
-    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled while marking the PR ready.', { mutated: false });
-  }
-  if (!ready || typeof ready === 'string') {
-    throw new CardSubmitRefusalError(
-      'draft_ready_failed',
-      ready ?? 'Could not mark the draft PR ready for review.',
-      { mutated: false },
-    );
-  }
-  const expected = { expectedHeadRef: target.expectedHeadRef, expectedHeadSha: target.expectedHeadSha };
-  if (!prMatchesExpectedTarget(ready.mergeState, target.pr, resolved.repository, expected)) {
-    throw new CardSubmitRefusalError(
-      'ownership_mismatch',
-      'The PR changed while it was marked ready. Review its branch and head before retrying.',
-      { mutated: false },
-    );
-  }
-  return ready.mergeState;
 }
 
-async function resolveLiveMergeState(
-  resolved: ResolvedMergeDriver,
-  target: EffectiveMergePrTarget,
-  canProceed?: () => boolean,
-): Promise<{ alreadyMerged: CardExecutionResult } | { state: ForgePrMergeState }> {
-  if (canProceed && !canProceed()) {
-    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before checking PR state.', { mutated: false });
+function cardResult(outcome: PullRequestMergeOutcome, target: EffectiveMergePrTarget): CardExecutionResult {
+  switch (outcome.kind) {
+    case 'merged': return mergedResult(target.pr, outcome.result);
+    case 'queued': return queuedResult(target.pr, outcome.result);
+    case 'armed': return autoMergeEnabledResult(target.pr, outcome.result);
+    case 'already-merged': return alreadyMergedResult(target.pr, outcome.state.url || target.url, outcome.state.headSha);
+    case 'already-in-flight': return alreadyInFlightResult(target.pr, outcome.state, target.url);
+    case 'refused': throw mergeRefusal(outcome, target.number);
+    case 'cancelled':
+      throw new CardSubmitRefusalError('incompatible_state', `Card submission was cancelled ${CANCELLED_WHILE[outcome.at]}.`, { mutated: false });
+    // A plain Error: CardController then runs reconcileSubmitting, in case the merge landed.
+    case 'failed': throw new Error(outcome.error);
   }
-  let stateResult: Awaited<ReturnType<ResolvedMergeDriver['driver']['prMergeState']>>;
-  try {
-    stateResult = await resolved.driver.prMergeState(target.number, { refresh: true });
-  } catch (err) {
-    if (err instanceof ForgeRateLimitedError) {
-      throw new CardSubmitRefusalError('merge_unavailable', err.message, { mutated: false });
-    }
-    throw err;
-  }
-  if (canProceed && !canProceed()) {
-    throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled while checking PR state.', { mutated: false });
-  }
-  if (!stateResult.available) {
-    throw new CardSubmitRefusalError('merge_unavailable', stateResult.reason, { mutated: false });
-  }
-  const state = stateResult.mergeState;
-  const expected = { expectedHeadRef: target.expectedHeadRef, expectedHeadSha: target.expectedHeadSha };
-  if (!prMatchesExpectedTarget(state, target.pr, resolved.repository, expected)) {
-    throw new CardSubmitRefusalError(
-      'ownership_mismatch',
-      'The PR repository, branch, or head SHA differs from the expected target. Review the PR before retrying.',
-      { mutated: false },
-    );
-  }
-  if (state.state === 'merged') {
-    return { alreadyMerged: alreadyMergedResult(target.pr, state.url || target.url, state.headSha) };
-  }
-  if (state.state !== 'open') {
-    throw new CardSubmitRefusalError('pr_closed', `PR #${target.number} is closed without a merge.`, { mutated: false });
-  }
-  if (isMergeInFlight(state)) {
-    return { alreadyMerged: alreadyInFlightResult(target.pr, state, target.url) };
-  }
-  return { state: await promoteDraftIfNeeded(resolved, target, state, canProceed) };
 }
 
 async function reconcileViaLiveState(
@@ -728,61 +682,6 @@ function assertMergeTargetGuards(
   }
 }
 
-async function executeMergeStrategy(
-  resolved: ResolvedMergeDriver,
-  target: EffectiveMergePrTarget,
-  state: ForgePrMergeState,
-  strategy: MergeStrategy,
-  canProceed?: () => boolean,
-): Promise<CardExecutionResult> {
-  const expectedHeadSha = target.expectedHeadSha ?? state.headSha;
-  const expectedHeadRef = target.expectedHeadRef ?? state.headRef;
-  if (strategy === 'enqueue') {
-    const queued = await resolved.driver.enqueuePR!(target.number, {
-      expectedHeadSha,
-      expectedHeadRef,
-      requirePassingChecks: target.requirePassingChecks,
-      ...(canProceed ? { canProceed } : {}),
-    });
-    if (!queued.queued) {
-      // Throw a plain Error so CardController runs reconcileSubmitting in case the PR entered the queue.
-      throw new Error(queued.error);
-    }
-    return queuedResult(target.pr, queued);
-  }
-  if (strategy === 'auto-merge') {
-    const method = target.method ?? resolveMergeMethod(state);
-    const armed = await resolved.driver.enableAutoMerge!(target.number, {
-      ...(method ? { method } : {}),
-      expectedHeadSha,
-      expectedHeadRef,
-      requirePassingChecks: target.requirePassingChecks,
-      ...(canProceed ? { canProceed } : {}),
-    });
-    if (!armed.enabled) {
-      // Throw a plain Error so CardController runs reconcileSubmitting in case auto-merge armed.
-      throw new Error(armed.error);
-    }
-    return autoMergeEnabledResult(target.pr, armed);
-  }
-  const method = resolveMergeMethod(state, target.method);
-  if (!method) {
-    throw new CardSubmitRefusalError('merge_blocked', 'The repository has no permitted merge method.', { mutated: false });
-  }
-  const merged = await resolved.driver.mergePR!(target.number, {
-    method,
-    expectedHeadSha,
-    expectedHeadRef,
-    requirePassingChecks: target.requirePassingChecks,
-    ...(canProceed ? { canProceed } : {}),
-  });
-  if (!merged.merged) {
-    // Throw a plain Error so CardController runs reconcileSubmitting in case the merge landed.
-    throw new Error(merged.error);
-  }
-  return mergedResult(target.pr, merged);
-}
-
 /** One live read of whether the owner can merge now (`.ai/specs/2026-12-12-merge-card-checks-itself.md` §1). */
 type MergeReadiness =
   | { readonly state: 'ready' }
@@ -799,10 +698,11 @@ function stateAtMerge(state: ForgePrMergeState, input: MergePrCardInput): ForgeP
 function blockedOnLiveState(state: ForgePrMergeState, input: MergePrCardInput, resolved: ResolvedMergeDriver): string | undefined {
   if (state.state !== 'open') return `PR #${state.number} is closed.`;
   if (isMergeInFlight(state)) return mergeInFlightMessage(state);
-  const requirePassingChecks = input.requirePassingChecks ?? true;
-  const selection = selectMergeStrategy(resolved.driver, state, { requirePassingChecks });
-  if (!selection.ok) return selection.reason;
-  return mergeBlocker(state, { requirePassingChecks, preferredMethod: input.method, strategy: selection.strategy });
+  const selection = mergeStrategyOrBlocker(resolved.driver, state, {
+    requirePassingChecks: input.requirePassingChecks ?? true,
+    preferredMethod: input.method,
+  });
+  return selection.ok ? undefined : selection.reason;
 }
 
 async function readMergeReadiness(
@@ -958,28 +858,13 @@ export const mergePrCardKind: CardKindDefinition<MergePrCardInput, MergePrCardSu
       throw new CardSubmitRefusalError('merge_unavailable', `Could not read the branch of PR #${target.number}; try Merge again.`, { mutated: false });
     }
 
-    const live = await resolveLiveMergeState(resolved, target, ctx.canProceed);
-    if ('alreadyMerged' in live) return live.alreadyMerged;
-
-    const selection = selectMergeStrategy(resolved.driver, live.state, {
-      requirePassingChecks: target.requirePassingChecks,
-    });
-    if (!selection.ok) {
-      throw new CardSubmitRefusalError('unsupported_forge', selection.reason, { mutated: false });
-    }
-    const blocker = mergeBlocker(live.state, {
+    const outcome = await mergeExpectedPullRequest(resolved, target, {
       requirePassingChecks: target.requirePassingChecks,
       preferredMethod: target.method,
-      strategy: selection.strategy,
+      promoteDraft: target.markReady,
+      canProceed: ctx.canProceed,
     });
-    if (blocker) {
-      throw new CardSubmitRefusalError('merge_blocked', blocker, { mutated: false });
-    }
-    if (ctx.canProceed && !ctx.canProceed()) {
-      throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before merging.', { mutated: false });
-    }
-
-    return executeMergeStrategy(resolved, target, live.state, selection.strategy, ctx.canProceed);
+    return cardResult(outcome, target);
   },
 
   async reconcileSubmitting(card: SupervisorCard, ctx?: CardReconcileContext): Promise<CardReconcileOutcome> {

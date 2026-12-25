@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ForgeRateLimitedError, type ForgePrMergeState } from '../core/forge-registry.ts';
 import {
   mergeExpectedPullRequest,
-  type MergeCheckPoint,
-  type MergeDriver,
   type PullRequestMergeOptions,
   type PullRequestMergeTarget,
+  type ResolvedMergeDriver,
 } from './pr-merge-helpers.ts';
+
+type MergeDriver = ResolvedMergeDriver['driver'];
+type MergeCheckPoint = Parameters<NonNullable<PullRequestMergeOptions['callerCheck']>>[0];
 
 const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);

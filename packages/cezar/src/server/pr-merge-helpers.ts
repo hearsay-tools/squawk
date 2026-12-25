@@ -18,11 +18,11 @@ import { NO_FORGE_REASON, projectForgeWebRoot } from './project-forge.ts';
  * with its callers: `CompletionActionCoordinator` (`completion-actions.ts`) and the operator card.
  */
 
-export type MergeDriver = ForgeProjectClient & {
+type MergeDriver = ForgeProjectClient & {
   prMergeState: NonNullable<ForgeProjectClient['prMergeState']>;
 };
 
-export type MergeStrategy = 'enqueue' | 'auto-merge' | 'merge';
+type MergeStrategy = 'enqueue' | 'auto-merge' | 'merge';
 
 export interface ResolvedMergeDriver {
   readonly driver: MergeDriver;
@@ -30,12 +30,12 @@ export interface ResolvedMergeDriver {
   readonly repository: string;
 }
 
-export type MergeDriverResolution =
+type MergeDriverResolution =
   | ({ readonly ok: true } & ResolvedMergeDriver)
   | { readonly ok: false; readonly code: 'unsupported_forge'; readonly reason: string };
 
 /** Decision 5 of spec 2026-11-28-forge-plugin-seam: the blocker of a forge without merge methods. */
-export function cannotMergeReason(forgeId: string): string {
+function cannotMergeReason(forgeId: string): string {
   return `forge \`${forgeId}\` cannot merge pull requests`;
 }
 
@@ -72,7 +72,7 @@ export function mergeInFlightMessage(state: ForgePrMergeState): string {
 }
 
 /** Choose enqueuePR / enableAutoMerge on merge-queue branches, or direct mergePR fallback otherwise. */
-export function selectMergeStrategy(
+function selectMergeStrategy(
   driver: MergeDriver,
   state: ForgePrMergeState,
   opts: { readonly requirePassingChecks?: boolean | undefined } = {},
@@ -110,7 +110,7 @@ export function isPullRequestInRepository(
 }
 
 /** True when the live PR state's URL resolves to `identity` inside `repository`. */
-export function prBelongsToRepository(
+function prBelongsToRepository(
   state: ForgePrMergeState,
   identity: ArchivePullRequestIdentity,
   repository: string,
@@ -134,28 +134,14 @@ export function prMatchesExpectedTarget(
   return true;
 }
 
-/** Strict ownership check for task-owned PRs (`CompletionActionCoordinator`). */
-export function prOwnedByTask(
-  state: ForgePrMergeState,
-  branch: string,
-  head: string,
-  identity: ArchivePullRequestIdentity,
-  repository: string,
-): boolean {
-  return prMatchesExpectedTarget(state, identity, repository, {
-    expectedHeadRef: branch,
-    expectedHeadSha: head,
-  });
-}
-
-export interface MergeBlockerOptions {
+interface MergeBlockerOptions {
   readonly requirePassingChecks?: boolean | undefined;
   readonly preferredMethod?: ForgeMergeMethod | undefined;
   readonly strategy?: MergeStrategy | undefined;
 }
 
 /** Resolve the effective merge method for `state`, validating against repository-permitted methods. */
-export function resolveMergeMethod(
+function resolveMergeMethod(
   state: ForgePrMergeState,
   preferred?: ForgeMergeMethod,
 ): ForgeMergeMethod | undefined {
@@ -199,7 +185,7 @@ function refusalMessage(state: ForgePrMergeState, requirePassingChecks: boolean)
 }
 
 /** Evaluate draft, CI checks, mergeability blockers, and permitted merge methods. */
-export function mergeBlocker(
+function mergeBlocker(
   state: ForgePrMergeState,
   opts: MergeBlockerOptions = {},
 ): string | undefined {
@@ -229,28 +215,6 @@ export function mergeBlocker(
   return mergeMethodBlocker(state, opts);
 }
 
-/** Promote a draft PR to ready-for-review via `driver.readyPR` with head guards. */
-export async function promoteDraftPullRequest(
-  driver: MergeDriver,
-  forgeId: string,
-  number: number,
-  input: {
-    readonly expectedHeadSha: string;
-    readonly expectedHeadRef: string;
-    readonly canProceed?: (() => boolean) | undefined;
-  },
-): Promise<Extract<ForgePrMergeStateResult, { available: true }> | string | undefined> {
-  if (!driver.readyPR) return cannotMergeReason(forgeId);
-  const result = await driver.readyPR(number, {
-    expectedHeadSha: input.expectedHeadSha,
-    expectedHeadRef: input.expectedHeadRef,
-    ...(input.canProceed ? { canProceed: input.canProceed } : {}),
-  });
-  if (input.canProceed && !input.canProceed()) return undefined;
-  if (!result.available) return result.reason;
-  return result;
-}
-
 export interface PullRequestMergeTarget {
   /** The repository and the number. */
   readonly pr: ArchivePullRequestIdentity;
@@ -261,7 +225,7 @@ export interface PullRequestMergeTarget {
 }
 
 /** `live-state`: a state passed the target check, before a promotion and before the strategy. `before-merge`: last. */
-export type MergeCheckPoint = 'live-state' | 'before-merge';
+type MergeCheckPoint = 'live-state' | 'before-merge';
 
 export interface PullRequestMergeOptions {
   readonly requirePassingChecks: boolean;
