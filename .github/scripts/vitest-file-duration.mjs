@@ -10,6 +10,8 @@ export const FILE_DURATION_SOFT_LIMIT_MS = 45_000;
 // The shard slowdown needs this many weighted files; with fewer it is 1.
 export const SLOWDOWN_MIN_FILES = 10;
 export const SLOWDOWN_MAX = 3;
+// Every shard warns when a passing test's scaled duration exceeds this share of its own timeout.
+export const TEST_TIMEOUT_WARNING_RATIO = 0.6;
 // The failed-file list a merge-group rerun reads (vitest-rerun-reset.cjs): a file over the cap
 // passes its tests, and a file whose worker died has no result, so Vitest's results cache marks
 // neither failed.
@@ -41,6 +43,18 @@ const escapeProperty = text => escapeData(text).replaceAll(':', '%3A').replaceAl
 const annotation = (level, file, line, title = 'Vitest file duration cap') =>
   `::${level} file=${escapeProperty(file)},title=${escapeProperty(title)}::${escapeData(line)}`;
 const UNFINISHED = 'Vitest test files that did not finish';
+const SLOW_TEST = 'Vitest test near its timeout';
+
+// The timeout applies to each attempt; Vitest's duration adds up all retries and repeats.
+function passedTests(module) {
+  return Array.from(module.children.allTests('passed'), test => {
+    const { duration, retryCount, repeatCount } = test.diagnostic();
+    const attempts = 1 + retryCount + repeatCount;
+    // Vitest resolves a test's own, its suite's or the project's testTimeout into options.timeout.
+    const timeout = test.options.timeout ?? test.project.config.testTimeout;
+    return { name: test.fullName, timeout, duration: duration / attempts, attempts };
+  });
+}
 // The script a Vitest fork worker runs (vitest/dist/workers/forks.js and its siblings).
 const WORKER_SCRIPT = /[\\/]vitest[\\/]dist[\\/]workers[\\/][\w-]+\.js$/;
 
@@ -73,6 +87,7 @@ export default class FileDurationReporter {
   results = [];
   failures = [];
   warnings = [];
+  slowTests = [];
   unfinished = [];
   exits = [];
 
@@ -95,6 +110,7 @@ export default class FileDurationReporter {
     this.results = [];
     this.failures = [];
     this.warnings = [];
+    this.slowTests = [];
     this.unfinished = [];
     this.exits = [];
     if (this.list) rmSync(this.list, { force: true });
@@ -122,7 +138,7 @@ export default class FileDurationReporter {
     this.pending.delete(`${module.project.name}\0${module.moduleId}`);
     const duration = module.diagnostic().duration;
     const completed = ['passed', 'failed', 'skipped'].includes(module.state()) && Number.isFinite(duration) && duration >= 0;
-    this.results.push({ moduleId: module.moduleId, file: this.file(module.moduleId), duration, completed });
+    this.results.push({ moduleId: module.moduleId, file: this.file(module.moduleId), duration, completed, tests: passedTests(module) });
   }
 
   file(moduleId) {
@@ -157,7 +173,23 @@ export default class FileDurationReporter {
         this.warnings.push({ file, line: `${measured}; ${WARNING}; warning only` });
       }
     }
+    this.checkTests(slowdown);
     this.report();
+  }
+
+  // Warning only. A timeout of 0 or Infinity is no timeout.
+  checkTests(slowdown) {
+    for (const { file, tests } of this.results) {
+      for (const { name, timeout, duration, attempts } of tests) {
+        const threshold = timeout * TEST_TIMEOUT_WARNING_RATIO;
+        const scaled = duration / slowdown;
+        if (!(threshold > 0 && scaled > threshold)) continue;
+        const average = attempts > 1 ? ` per attempt over ${attempts} attempts` : '';
+        const measured = `${file} > ${name}: ${Math.round(duration)} ms${average} (${Math.round(scaled)} ms at shard slowdown x${slowdown.toFixed(2)})`;
+        const limit = `test timeout ${timeout} ms; warning threshold ${threshold} ms (TEST_TIMEOUT_WARNING_RATIO in ${OWNER}); warning only`;
+        this.slowTests.push({ file, line: `${measured}; ${limit}` });
+      }
+    }
   }
 
   report() {
@@ -165,6 +197,8 @@ export default class FileDurationReporter {
     for (const { file, line } of this.unfinished) console.log(annotation('error', file, line, UNFINISHED));
     for (const { file, line } of this.warnings) console.log(annotation('warning', file, line));
     if (this.warnings.length) console.warn(`Vitest file duration warnings:\n${this.warnings.map(item => item.line).join('\n')}`);
+    for (const { file, line } of this.slowTests) console.log(annotation('warning', file, line, SLOW_TEST));
+    if (this.slowTests.length) console.warn(`Vitest test timeout warnings:\n${this.slowTests.map(item => item.line).join('\n')}`);
     const exits = this.exits.map(({ pid, code, signal }) => `Vitest worker ${pid} exited unexpectedly: exit code ${code}, signal ${signal ?? 'none'}`);
     const sections = [
       ['Vitest file duration cap failed', this.failures.map(item => item.line)],
