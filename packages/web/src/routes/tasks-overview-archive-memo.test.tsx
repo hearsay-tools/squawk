@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as queries from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
-import { TasksOverviewRoute } from './tasks-overview'
+import { ProjectFinishedRoute } from './tasks-overview'
 import { run, setOverviewDesktop } from './tasks-overview.testkit'
 
 const revisions = vi.hoisted(() => [] as unknown[])
@@ -30,7 +30,7 @@ it('keeps archived groups identity when route rerenders with unchanged query fie
   // TanStack returns a fresh result wrapper on render; its data and methods stay stable.
   vi.spyOn(queries, 'useArchivedRuns').mockImplementation(() => ({ ...queryFields }) as unknown as ReturnType<typeof queries.useArchivedRuns>)
   const client = createQueryClient()
-  const tree = () => <QueryClientProvider client={client}><MemoryRouter initialEntries={['/?archived=1']}><TasksOverviewRoute /></MemoryRouter></QueryClientProvider>
+  const tree = () => <QueryClientProvider client={client}><MemoryRouter initialEntries={['/?archived=1']}><ProjectFinishedRoute /></MemoryRouter></QueryClientProvider>
   const view = render(tree())
   await screen.findByText('Archived stable row')
   await waitFor(() => expect(client.isFetching()).toBe(0))

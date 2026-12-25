@@ -12,14 +12,14 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
-import { TasksOverviewRoute } from '@/routes/tasks-overview'
+import { ProjectFinishedRoute } from '@/routes/tasks-overview'
 
 afterEach(cleanup)
 
 // Route checks preserve row inclusion in the selected representation.
 const tableRow = (id: string) => detailedTableRow(id) ?? document.querySelector(`[data-slot="task-summary-row"][data-run-id="${id}"]`)
 
-describe('TasksOverviewRoute — wired to the app', () => {
+describe('ProjectFinishedRoute — wired to the app', () => {
   const fetchMock = vi.fn<typeof fetch>()
 
   beforeEach(() => {
@@ -47,9 +47,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <SidebarOriginProvider>
-            {/* Sidebar and overview together: they must keep independent Active/Archived state. */}
+            {/* Sidebar and overview together: they must keep independent Finished/Archived state. */}
             <TaskQuickListContainer />
-            <TasksOverviewRoute />
+            <ProjectFinishedRoute />
             <Toaster />
           </SidebarOriginProvider>
         </MemoryRouter>
@@ -82,7 +82,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async () => json([run({ title: 'Needle' }), run({ id: 'r2', title: 'Haystack' })]))
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><Navigator /><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><Navigator /><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     const box = await screen.findByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement
@@ -99,7 +99,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async () => json([run({ id: 'f1', title: 'Alpha' }), run({ id: 'f2', title: 'Beta' })]))
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><Navigator /><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><Navigator /><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     const box = await screen.findByRole('textbox', { name: 'Search tasks' }) as HTMLInputElement
@@ -132,7 +132,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       <QueryClientProvider client={client}>
         <Router location={typeof location === 'string' ? location : { ...location, state }}
           navigator={navigator} navigationType={NavigationType.Replace}>
-          <SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider>
+          <SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider>
         </Router>
       </QueryClientProvider>
     )
@@ -175,11 +175,11 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 200+'))
-    // The Active tab never asks for archived pages.
+    // The Finished tab never asks for archived pages.
     expect(asked.some((url) => url.includes('/run-summaries/archived'))).toBe(false)
     fireEvent.click(overviewTab('archived'))
     await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 201'))
@@ -206,7 +206,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter initialEntries={['/?archived=1']}><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter initialEntries={['/?archived=1']}><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived').textContent).toBe('Archived · 201'))
@@ -217,7 +217,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
   })
 
   it('keeps a tab switched while the typed search is still on its way to the URL (hearsay-tools/cezarion#1616)', async () => {
-    renderApp([run({ id: 'act', title: 'Needle act', status: RUN_STATUS.running }), run({ id: 'arc', title: 'Needle arc', status: RUN_STATUS.done, archived: true })])
+    renderApp([run({ id: 'act', title: 'Needle act', status: RUN_STATUS.done }), run({ id: 'arc', title: 'Needle arc', status: RUN_STATUS.done, archived: true })])
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
     vi.useFakeTimers()
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'Needle' } })
@@ -235,9 +235,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(tableRow('arc')).not.toBeNull()
   })
 
-  it('keeps the sidebar origin filter and the table Active/Archived tabs independent', async () => {
+  it('keeps the sidebar origin filter and the table Finished/Archived tabs independent', async () => {
     renderApp([
-      run({ id: 'act', status: RUN_STATUS.running, pinned: true }),
+      run({ id: 'act', status: RUN_STATUS.done, pinned: true }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
       { ...run({ id: 'auto', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] },
     ])
@@ -274,13 +274,13 @@ describe('TasksOverviewRoute — wired to the app', () => {
     localStorage.clear()
   })
 
-  it('mounts the Active/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
+  it('mounts the Finished/Archived tabs with the project name already before them (hearsay-tools/squawk#4433)', async () => {
     vi.setSystemTime(new Date('2026-07-20T12:00:00.000Z'))
     let releaseProjects!: () => void
     const projectsHeld = new Promise<void>((resolve) => { releaseProjects = resolve })
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.done })])
       if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         await projectsHeld
@@ -301,7 +301,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     try {
       render(
         <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+          <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
         </QueryClientProvider>,
       )
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
@@ -317,7 +317,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     const healthHeld = new Promise<void>((resolve) => { releaseHealth = resolve })
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.done })])
       if (url === '/api/v1/health') {
         await healthHeld
         return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] })
@@ -335,7 +335,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     try {
       render(
         <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+          <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
         </QueryClientProvider>,
       )
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
@@ -349,14 +349,14 @@ describe('TasksOverviewRoute — wired to the app', () => {
   it('keeps the origin strip hidden and coerces a saved origin URL to all when health fails or reports no filters (hearsay-tools/squawk#5459)', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.done })])
       if (url === '/api/v1/health') return json({ error: 'health unreadable' }, 500)
       if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
       return json([])
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter initialEntries={['/?origin=automations']}><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter initialEntries={['/?origin=automations']}><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
@@ -367,11 +367,11 @@ describe('TasksOverviewRoute — wired to the app', () => {
     ['a registry that fails and then never answers its retry', 'failing'],
     ['a registry without this project', 'unnamed'],
     ['a registry that never answers', 'silent'],
-  ] as const)('still mounts the Active/Archived tabs, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
+  ] as const)('still mounts the Finished/Archived tabs, without a name, for %s (hearsay-tools/squawk#4433)', async (_case, registry) => {
     let projectCalls = 0
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.done })])
       if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         projectCalls += 1
@@ -384,7 +384,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     // bound: a silent registry holds the tabs for the header's 1 s scope wait.
@@ -397,7 +397,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     let projectCalls = 0
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
-      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
+      if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.done })])
       if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         projectCalls += 1
@@ -409,7 +409,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     const client = createQueryClient()
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
@@ -445,7 +445,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <SidebarOriginProvider>
-            <TasksOverviewRoute />
+            <ProjectFinishedRoute />
           </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -478,7 +478,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
           <SidebarOriginProvider>
-            <TasksOverviewRoute />
+            <ProjectFinishedRoute />
           </SidebarOriginProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -515,7 +515,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /><Toaster /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter><SidebarOriginProvider><ProjectFinishedRoute /><Toaster /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
     await waitFor(() => expect(document.querySelector('[data-slot="task-card"][data-run-id="d1"]')).not.toBeNull())
