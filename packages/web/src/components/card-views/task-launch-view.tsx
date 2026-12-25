@@ -138,7 +138,7 @@ function TaskLaunchOpen({
     return () => reportReady?.(true)
   }, [reportReady, allReady])
 
-  // The templates are those of the card's project, which is not the active one in the Activity drawer.
+  // The templates are those of the card's project, which is not the active one on the workspace Needs you page.
   const uiState = useUiState(true, projectId)
   const templates = useMemo(
     () => normalizePromptTemplates(uiState.data?.promptTemplates),

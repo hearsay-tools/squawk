@@ -3,7 +3,6 @@ import type { ApiRun, UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Button } from '@/components/ui/button'
 import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
-import { QuestionViewLayout } from '@/routes/task-thread/question-view'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
 import { CardAttachments } from './card-attachments'
 import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
@@ -200,9 +199,7 @@ function renderAskSurface({
   ask,
   card,
   host,
-  surface,
   compact,
-  drawerSlot,
   delivery,
   optionsDelivery,
   sendLabel,
@@ -215,9 +212,7 @@ function renderAskSurface({
   ask: ThreadAsk
   card?: SupervisorCard | undefined
   host: CardViewHost | undefined
-  surface: 'thread' | 'drawer'
   compact: boolean
-  drawerSlot: string
   delivery: AskAnswerDelivery | undefined
   optionsDelivery?: AskOptionsDelivery | undefined
   sendLabel?: string | undefined
@@ -228,40 +223,6 @@ function renderAskSurface({
   const dismissRow = renderAskDismissRow(card, dismiss, busy)
   const draftKey = card?.id ?? ask.id
   const attachments = renderAttachments(card, run.id, projectId)
-
-  if (surface === 'drawer') {
-    // The drawer shows the Question view (spec 2026-12-09-supervisor-card-views §2): the context
-    // scrolls and the card stays pinned under it, so a long context never pushes the answer away.
-    return (
-      <div data-slot={drawerSlot} className="-mx-4 flex min-h-0 flex-1 flex-col">
-        <QuestionViewLayout
-          runId={run.id}
-          context={ask.context}
-          contextTs={ask.ts}
-          attachments={attachments}
-          card={
-            <>
-              <AskCard
-                key={draftKey}
-                ask={ask}
-                draftKey={draftKey}
-                run={run}
-                projectId={projectId}
-                surface="question"
-                replyMode={false}
-                delivery={delivery}
-                optionsDelivery={optionsDelivery}
-                sendLabel={sendLabel}
-                onAnswered={onAnswered}
-                compact={compact}
-              />
-              {dismissRow}
-            </>
-          }
-        />
-      </div>
-    )
-  }
 
   const actionView = host?.needsYou || host?.inlineDecision
   const onShowOrigin = host?.onShowOrigin
@@ -311,7 +272,6 @@ function QuestionCardView({
   onSettled,
   busy,
   error,
-  surface,
   compact,
   host,
 }: CardViewProps<Record<string, never>>) {
@@ -347,9 +307,7 @@ function QuestionCardView({
     ask,
     card,
     host,
-    surface,
     compact,
-    drawerSlot: 'question-card-drawer-view',
     delivery: effectiveDelivery,
     optionsDelivery,
     sendLabel: submitLabel,
@@ -364,7 +322,6 @@ export function StandaloneAskView({
   projectId,
   ask,
   host,
-  surface,
   compact,
   onAnswered,
 }: {
@@ -372,7 +329,6 @@ export function StandaloneAskView({
   projectId: string | undefined
   ask: ThreadAsk
   host: CardViewHost
-  surface: 'thread' | 'drawer'
   compact: boolean
   onAnswered?: (() => void) | undefined
 }) {
@@ -381,9 +337,7 @@ export function StandaloneAskView({
     projectId,
     ask,
     host,
-    surface,
     compact,
-    drawerSlot: 'standalone-ask-drawer-view',
     delivery: host.replyDelivery,
     onAnswered,
   })

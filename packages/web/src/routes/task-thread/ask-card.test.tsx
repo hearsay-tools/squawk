@@ -1111,16 +1111,13 @@ describe('AskContext typography (hearsay-tools/squawk#5142)', () => {
     render(<MemoryRouter><AskContext text="The draft" /></MemoryRouter>)
     const context = screen.getByRole('region', { name: 'Context' })
     expect(context.className.split(' ').filter(name => /^text-(sm|xs|base)$/.test(name))).toEqual([])
-    // Only a phone's Needs you tab keeps it compact.
-    expect(context.className.split(' ')).toContain('max-md:in-data-[slot=question-view-context]:text-sm')
     expect(context.parentElement?.className).toContain('text-[15px] md:text-[14px]')
   })
 })
 
 describe('AskContext actions (hearsay-tools/squawk#5130)', () => {
   it('has its time and the same Copy actions as an agent response', () => {
-    // real-clock: the time is a fixed label; no check reads the age.
-    const { container } = render(<MemoryRouter><AskContext text="Both limiters are wired." ts="2026-12-03T10:15:00.000Z" /></MemoryRouter>)
+    const { container } = render(<MemoryRouter><AskContext text="Both limiters are wired." ts={activeRun.createdAt} /></MemoryRouter>)
     expect(container.querySelector('time')).not.toBeNull()
     const copy = screen.getByRole('button', { name: 'Copy reply' })
     expect(copy.textContent).toBe('Copy')

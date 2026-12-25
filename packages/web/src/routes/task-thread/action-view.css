@@ -1,0 +1,14 @@
+/* The question card inside the Needs you action view: on a narrow phone its header and footer stay
+ * one row each. Session's pinned card has the same rules in session-layout.css. */
+
+@media (max-width: 767px) {
+  @container question-card-dock (max-width: 359px) {
+    [data-slot='ask-header'][data-compact] { gap: 4px; padding-inline: 4px; }
+    [data-slot='ask-header'][data-compact] ~ [data-slot='ask-footer'] { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] [data-slot='ask-mode-switch'] > button { padding-inline: 8px; }
+    [data-slot='ask-header'][data-compact] :is([data-slot='ask-show-context'], [data-slot='ask-show-origin']) { padding-inline: 6px; }
+    /* "Where asked" stacks on two lines inside its 44 px target, so the header stays one row. */
+    [data-slot='ask-header'][data-compact] [data-slot='ask-show-origin'] { inline-size: min-content; white-space: normal; line-height: 1rem; text-align: center; }
+    :is([data-slot='ask-header'][data-compact] :is([data-slot='ask-show-context'], [data-slot='ask-show-origin']), [data-slot='ask-add-comment']) > svg { display: none; }
+  }
+}

@@ -51,7 +51,7 @@ let artifactStatus = 200
 
 /** `session` is the dock above the composer, `needs-you` the task's tab, `page` one decision on the
  *  project or workspace Needs you page. */
-function draw(subject: SupervisorCard, ui: CardUiDescriptor, place: 'session' | 'needs-you' | 'page' | 'drawer' = 'session') {
+function draw(subject: SupervisorCard, ui: CardUiDescriptor, place: 'session' | 'needs-you' | 'page' = 'session') {
   const host: CardViewHost = place === 'needs-you' ? { needsYou: { key: 'k', cardId: subject.id, clear: () => {} } }
     : place === 'page' ? { inlineDecision: true } : {}
   const run: ApiRun = {
@@ -61,7 +61,7 @@ function draw(subject: SupervisorCard, ui: CardUiDescriptor, place: 'session' | 
   const client = seedRunners(createQueryClient())
   const tree = (cards: SupervisorCard[]) => (
     <QueryClientProvider client={client}>
-      <MemoryRouter><SupervisorCardStack run={{ ...run, cards }} projectId="acme" surface={place === 'drawer' ? 'drawer' : 'thread'} host={host} /></MemoryRouter>
+      <MemoryRouter><SupervisorCardStack run={{ ...run, cards }} projectId="acme" host={host} /></MemoryRouter>
     </QueryClientProvider>
   )
   const view = render(tree([subject]))
@@ -97,7 +97,6 @@ describe('card attachments', () => {
     ['a manual card in Needs you', card({ attachments: every }), manualUi, 'needs-you'],
     ['a question card in Needs you', question({ attachments: every }), questionUi, 'needs-you'],
     ['a question card on the Needs you page', question({ attachments: every }), questionUi, 'page'],
-    ['a question card in the drawer', question({ attachments: every }), questionUi, 'drawer'],
   ] as const)('draws the five types on %s', async (_name, subject, ui, place) => {
     const { container } = draw(subject, ui, place)
     expect(items(container)).toEqual(['image', 'table', 'checklist', 'markdown', 'artifact'])
@@ -126,8 +125,8 @@ describe('card attachments', () => {
     expect(screen.getByRole('link', { name: 'Show context and 5 attachments' }).textContent).toBe('Context + 5')
   })
 
-  it('puts the attachments of a drawer question between its context and its answer', () => {
-    const { container } = draw(question({ context: 'Compare both.', attachments: every }), questionUi, 'drawer')
+  it('puts the attachments of a question in Needs you between its context and its answer', () => {
+    const { container } = draw(question({ context: 'Compare both.', attachments: every }), questionUi, 'needs-you')
     const [context, drawn, answer] = ['[data-slot="ask-context"]', '[data-slot="card-attachments"]', '[data-slot="ask-options"]'].map((slot) => container.querySelector(slot)!)
     expect(context!.compareDocumentPosition(drawn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(drawn!.compareDocumentPosition(answer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -151,7 +150,7 @@ describe('card attachments', () => {
     expect(drawn[0]!.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it.each(['session', 'drawer', 'needs-you'] as const)('puts both buttons of a card without fields after its attachments in %s', (place) => {
+  it.each(['session', 'needs-you'] as const)('puts both buttons of a card without fields after its attachments in %s', (place) => {
     const { container } = draw(card({ attachments: every }), manualUi, place)
     const drawn = container.querySelector('[data-slot="card-attachments"]')!
     for (const name of [/^Dismiss/, /^Done/]) {
@@ -161,9 +160,9 @@ describe('card attachments', () => {
     }
   })
 
-  it.each(['session', 'drawer'] as const)('keeps the buttons of a card without fields and attachments in its title line in %s', (place) => {
+  it('keeps the buttons of a card without fields and attachments in its title line in Session', () => {
     for (const attachments of [undefined, []]) {
-      const { container, unmount } = draw(card(attachments ? { attachments } : {}), manualUi, place)
+      const { container, unmount } = draw(card(attachments ? { attachments } : {}), manualUi)
       expect(container.querySelector('[data-slot="card-actions"]')).toBeNull()
       const title = screen.getByRole('heading', { name: 'Check the page' })
       for (const name of [/^Dismiss/, /^Done/]) {

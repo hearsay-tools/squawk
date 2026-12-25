@@ -228,8 +228,7 @@ export function AskCard({
  * as an ordinary agent response, with its time and the same copy actions. It is the one way to
  * draw a decision's context on the Needs you action view, for a question and for every other card
  * kind. The thread owns scrolling, even for long context. It takes the agent response body size
- * (hearsay-tools/squawk#5142), except in the phone Question view, where it stands alone above the
- * card and stays compact, so context, options and footer fit one 390 × 844 screen.
+ * (hearsay-tools/squawk#5142).
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
   const { markdownRef, actions, error } = useReplyCopy(text)
@@ -241,7 +240,7 @@ export function AskContext({ text, ts }: { text: string; ts?: string | undefined
         data-slot="ask-context"
         role="region"
         aria-label="Context"
-        className="break-words text-foreground max-md:in-data-[slot=question-view-context]:text-sm"
+        className="break-words text-foreground"
       >
         <Markdown breaks sentAt={ts}>{text}</Markdown>
       </div>

@@ -1,4 +1,4 @@
-import './question-view.css'
+import './action-view.css'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary, type CardPullRequestIdentity } from '@open-mercato/cezar-api-client/contract/cards'

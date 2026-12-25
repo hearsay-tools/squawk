@@ -23,8 +23,6 @@ import type { ThreadAsk } from '@/routes/task-thread/thread-state'
  * future grouped view follows one consistent rule.
  */
 
-export type DockSurface = 'thread' | 'drawer'
-
 export const TODO_TAB_ID = '__todo__' as const
 export const STANDALONE_ASK_TAB_PREFIX = '__standalone_ask__:' as const
 
@@ -189,10 +187,6 @@ function getDockMemorySnapshot(): number {
   return memoryVersion
 }
 
-function memoryKeyOf(runId: string, surface: DockSurface): string {
-  return surface === 'drawer' ? `drawer:${runId}` : runId
-}
-
 function writeDockMemory(key: string, entry: DockMemoryEntry): void {
   dockMemory.delete(key)
   dockMemory.set(key, entry)
@@ -344,14 +338,9 @@ export function buildDockModel(
   }
 }
 
-/** Arrival rule: first tab in Activity drawer; strip only on phone thread; first blocking tab (else first) on desktop thread. */
-export function arrivalTabId(
-  tabs: readonly DockTab[],
-  surface: DockSurface,
-  compact: boolean,
-): string | null {
+/** Arrival rule: strip only on a phone; first blocking tab (else first) on desktop. */
+export function arrivalTabId(tabs: readonly DockTab[], compact: boolean): string | null {
   if (tabs.length === 0) return null
-  if (surface === 'drawer') return tabs[0]!.id
   if (compact) return null
   return (tabs.find((tab) => tab.blocking) ?? tabs[0])?.id ?? null
 }
@@ -435,11 +424,11 @@ function allTabItemsUnknown(tab: DockTab, knownItemIds: readonly string[] | unde
 function resolveOpenMemoryTab(
   tabs: readonly DockTab[],
   memory: DockMemoryEntry,
-  phoneThread: boolean,
+  compact: boolean,
 ): string | null {
   const stillOpen = tabs.find((tab) => tab.id === memory.activeTabId)
   const replacedGroupOnPhone =
-    stillOpen !== undefined && phoneThread && allTabItemsUnknown(stillOpen, memory.knownItemIds)
+    stillOpen !== undefined && compact && allTabItemsUnknown(stillOpen, memory.knownItemIds)
   if (stillOpen && !replacedGroupOnPhone) {
     if (memory.activeWasBlocking === true && !stillOpen.blocking) {
       return nextTabAfterSettle(tabs, stillOpen.id)
@@ -450,7 +439,7 @@ function resolveOpenMemoryTab(
     const upgraded = tabs.find((tab) => tab.askIdentity === memory.activeAskIdentity)
     if (upgraded) return upgraded.id
   }
-  if (phoneThread) {
+  if (compact) {
     const known = new Set(memory.knownTabIds)
     const allFresh = tabs.every(
       (tab) => !known.has(tab.id) || (replacedGroupOnPhone && tab.id === stillOpen.id),
@@ -464,25 +453,23 @@ function resolveOpenMemoryTab(
  * Resolve which tab should be active for `tabs` given stored page-life `memory`.
  * Preserves recorded open or folded state across remounts, applies D3 when the recorded tab
  * closed externally or lost its last blocker, carries open standalone asks onto arriving question
- * cards, and opens a brand-new blocking tab arriving on desktop/drawer.
+ * cards, and opens a brand-new blocking tab arriving on desktop.
  */
 export function resolveDockActiveTabId(
   tabs: readonly DockTab[],
   memory: DockMemoryEntry | undefined,
-  surface: DockSurface,
   compact: boolean,
 ): string | null {
   if (tabs.length === 0) return null
-  if (memory === undefined) return arrivalTabId(tabs, surface, compact)
+  if (memory === undefined) return arrivalTabId(tabs, compact)
 
-  const phoneThread = surface === 'thread' && compact
   if (memory.activeTabId === null) {
-    if (phoneThread) return null
+    if (compact) return null
     const known = new Set(memory.knownTabIds)
     const freshBlocking = tabs.find((tab) => tab.blocking && !known.has(tab.id))
     return freshBlocking ? freshBlocking.id : null
   }
-  return resolveOpenMemoryTab(tabs, memory, phoneThread)
+  return resolveOpenMemoryTab(tabs, memory, compact)
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -494,7 +481,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Synchronously open a question tab in the thread dock for `runId` (used by `Jump to latest`
+ * Synchronously open a question tab in the dock for `runId` (used by `Jump to latest`
  * and `Go to the question` so focus lands on the target question's answer controls immediately).
  */
 export function openDockQuestion(
@@ -512,9 +499,8 @@ export function openDockQuestion(
     : undefined
   const questionTab = matched ?? model.tabs.find((tab) => tab.isQuestion)
   if (!questionTab) return
-  const key = memoryKeyOf(runId, 'thread')
   flushSync(() => {
-    writeDockMemory(key, buildMemoryEntry(model.tabs, questionTab.id))
+    writeDockMemory(runId, buildMemoryEntry(model.tabs, questionTab.id))
   })
 }
 
@@ -532,7 +518,7 @@ export interface CardDockState {
 
 /** A URL selects once on arrival. After that, live closes and user actions follow dock memory. */
 function useSelectedTab(
-  tabs: readonly DockTab[], key: string, surface: DockSurface, compact: boolean,
+  tabs: readonly DockTab[], key: string, compact: boolean,
   link: CardViewHost['needsYou'],
 ): string | null {
   const arrived = useRef<{ run: string; entry: string } | undefined>(undefined)
@@ -542,9 +528,9 @@ function useSelectedTab(
   const linked = cardId != null
     ? tabs.find(tab => tab.kind !== 'standalone-ask' && itemIdsOfTab(tab).includes(cardId))
     : undefined
-  const remembered = resolveDockActiveTabId(tabs, memory, surface, compact && !link)
+  const remembered = resolveDockActiveTabId(tabs, memory, compact && !link)
   const selected = entering && (link.cardId !== null || !remembered)
-    ? linked?.id ?? arrivalTabId(tabs, surface, false)
+    ? linked?.id ?? arrivalTabId(tabs, false)
     : remembered
   useEffect(() => {
     if (!tabs.length) return
@@ -554,18 +540,17 @@ function useSelectedTab(
   return selected
 }
 
-/** Subscribe to the shared card dock state for this run and surface. */
+/** Subscribe to the shared card dock state for this run. */
 export function useCardDockState(
   run: Pick<ApiRun, 'id' | 'cards' | 'cardUis'>,
-  surface: DockSurface,
   compact: boolean,
   host?: CardViewHost | undefined,
 ): CardDockState {
   useSyncExternalStore(subscribeDockMemory, getDockMemorySnapshot, getDockMemorySnapshot)
 
   const model = useMemo(() => buildDockModel(run, host), [run, host])
-  const key = memoryKeyOf(run.id, surface)
-  const resolvedId = useSelectedTab(model.tabs, key, surface, compact, host?.needsYou)
+  const key = run.id
+  const resolvedId = useSelectedTab(model.tabs, key, compact, host?.needsYou)
   const nextMemoryEntry = useMemo(
     () => buildMemoryEntry(model.tabs, resolvedId),
     [model.tabs, resolvedId],
