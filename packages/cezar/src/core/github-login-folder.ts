@@ -64,11 +64,14 @@ function savedToken(folder: string): { expiresAt: number; permissions: GithubApp
   return parsed.success ? { expiresAt: Date.parse(parsed.data.expiresAt), permissions: parsed.data.permissions } : undefined;
 }
 
-/** Tells the data of an App login apart. A new token with the same rights reads the same data. No request. */
+/**
+ * Tells the data of an App login apart. A new token with the same rights reads the same data. Without a
+ * token, the rights are those that the next one asks for, so the first token does not change the key. No request.
+ */
 export function githubAppLoginKey(home: Home, choice: AppChoice, repoRoot: string, support: ForgeLogin): string {
   const { repository } = githubAppProject(repoRoot, support);
-  const token = savedToken(appFolder(home, choice, repository));
-  return `${choice.login.id}:${token ? hash16([repositoryKey(repository), sortedGithubAppPermissions(token.permissions)]) : 'none'}`;
+  const { permissions } = savedToken(appFolder(home, choice, repository)) ?? choice;
+  return `${choice.login.id}:${hash16([repositoryKey(repository), sortedGithubAppPermissions(permissions)])}`;
 }
 
 /** The permissions of the choice that the saved token does not have. No token says nothing about them. No request. */

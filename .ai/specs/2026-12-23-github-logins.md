@@ -277,14 +277,14 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   action, poll and auto-merge calls it before `gh`, so it works with no session and after a restart. The process
   that runs a session also calls it on a timer until the session ends. It writes `hosts.yml` with a rename. Two
   processes can do this at the same time: a new token does not end an earlier one.
-- **When GitHub refuses a saved token.** After any failed `gh` or `git` call of its own, Squawk tests the saved token
+- **When GitHub refuses a saved token** (second pull request). After any failed `gh` or `git` call of its own, Squawk tests the saved token
   with `whoAmI`. It does not read the error text, because Git can report a refused token without the HTTP status. When
   `whoAmI` gets HTTP 401, Squawk drops the token, gets a new one and repeats the call once. In all other cases it shows
   the first error. A second refusal, or no new token, is an error for that login. The timer of a session makes the
   same test every 10 minutes, because Squawk does not see the calls of an agent.
 - **Cache key.** An App token changes each hour, so its hash would empty the cache each hour. The key holds the
   login id, the repository and the permissions that GitHub granted with the token. A changed level or a
-  permission removed on GitHub starts a new cache.
+  permission removed on GitHub starts a new cache. Without a token, the key holds the permissions of the level.
 - **Requests.** `gh` cannot send a JWT without showing it in the list of processes, so
   `features/github/github-app.ts` sends these requests itself. It uses the network settings of the host first, and goes
   around the proxy once when the answer is HTTP 401. `scripts/check-github-execution-sites.mjs` lists each file that names
@@ -311,7 +311,7 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
 | Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
 | Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401. Another account is found at the next launch | Squawk checks the new token first. Another account, or an expired token, stops the action |
-| GitHub refuses a saved App token before it expires (slice 3) | The agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |
+| GitHub refuses a saved App token before it expires (slice 3, second pull request) | The agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |
 | An App token cannot be renewed (slice 3) | The session keeps the saved token, tries again each minute and shows a warning. After the token expires, GitHub calls fail with HTTP 401 | The saved token works until it expires. Then the action fails and names the login |
 | Remote host | Each host reads its own store (ADR 0077) | Same |
 | Dry run (`HSQ_DRY_RUN=1`) | No request to GitHub | No request to GitHub |

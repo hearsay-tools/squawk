@@ -8,6 +8,7 @@ import { githubLoginFixture } from './github-login.testkit.ts';
 import { clearGithubLoginVerificationCache, githubCockpitProjectLogin, resolveGithubAgentsLogin, resolveGithubCockpitGitEnv } from './github-login-runtime.ts';
 import { deleteGithubApp, githubAppState, saveGithubApp } from './github-app-store.ts';
 import { githubAppMissingPermissions, githubAppSupport } from './github-login-folder.ts';
+import { githubCallLogin } from './github-request-gate.ts';
 import { githubCockpitLogin, githubLoginToken, mergeWriteGithubLogins } from './github-logins.ts';
 
 const START = Date.parse('2026-12-25T10:00:00Z');
@@ -135,7 +136,7 @@ describe('the token of a GitHub App', () => {
     const read = await folder();
     const readKey = login().key();
     await choose('custom', { contents: 'read' });
-    expect(login().key()).toBe(`${LOGIN_ID}:none`);
+    expect(login().key()).not.toBe(readKey);
     expect(await folder()).not.toBe(read);
     expect(app.requests.at(-1)?.body?.permissions).toEqual({ metadata: 'read', contents: 'read' });
     await choose('read');
@@ -175,6 +176,16 @@ describe('a GitHub App login', () => {
     clearGithubLoginVerificationCache();
     expect(await folder()).toBe(dir);
     expect(app.tokens).toHaveLength(2);
+  });
+
+  it('gives the first call after a loss of the token folder its login', async () => {
+    await choose('read');
+    await folder();
+    rmSync(f.home.githubAppTokens, { recursive: true });
+    clearGithubLoginVerificationCache();
+    const call = githubCallLogin(login());
+    await expect(call.environment()).resolves.toBeDefined();
+    expect(() => call.assertCurrent()).not.toThrow();
   });
 
   it('pushes to origin as the App, with the App as the author', async () => {
