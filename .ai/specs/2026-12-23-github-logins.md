@@ -199,13 +199,17 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=<folder> gh auth login --insecure-storage
 ### Slice 2: the Cockpit login
 
 - `ForgeDefinition.open` and the definition-level reads take the project's login. Every `gh` call outside a
-  session goes through one helper that needs a login, and a lint rule refuses a direct call.
+  session goes through one helper that needs a login, and `scripts/check-github-execution-sites.mjs` refuses
+  a direct call.
+- A `gh` call takes the token from the login's folder and names the repository. So the check that the remote
+  chooses its own login applies to `git` actions only.
 - The Commit, Push and Draft PR buttons (`server/git-changes.ts`, `server/draft-pr.ts`) use the project's
   Cockpit login for `git` and `gh`. Until this slice they use the host login, as today.
 - The cache key of a folder login keeps the token hash of today, read from the login's folder. A new token
   starts a new cache, so data from an earlier token is never shown. A rate-limit pause applies to one login;
   the limit on parallel requests stays global.
-- "Assigned to me" filters mean the Cockpit login. For an App the cockpit says so.
+- "Assigned to me" and "Mine" filters mean the Cockpit login. GitHub cannot assign issues to an App, so for an
+  App "Assigned to me" says so. "Mine" shows the App's pull requests.
 
 ### Slice 3: GitHub App logins
 
@@ -250,7 +254,7 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | Not set | Host login, no extra request | Host login, no extra request |
 | GitHub returns the right login | The session starts | The action runs |
 | GitHub returns another login on both routes | The launch fails and names both | The action fails and names both |
-| A remote [chooses its own login](#out-of-scope) | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, the action fails and names the remote |
+| A remote [chooses its own login](#out-of-scope) | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, a `git` action fails and names the remote. A `gh` call runs, because it takes the token from the login's folder |
 | HTTP 401, folder missing, no token in the folder's `hosts.yml`, or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
 | GitHub unreachable, rate limited or HTTP 5xx, and this token passed the check in the last hour | The session starts on the route of that check | As today: cached data or an error |
 | The same, with no check of this token in the last hour | The launch fails and names the login and the reason | Cached data for the same token, or an error. No write runs |
