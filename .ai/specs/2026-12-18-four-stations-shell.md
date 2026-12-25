@@ -52,8 +52,8 @@ Verified against `main` at `2813020d2`.
 - **What the sidebar carries:** the project header, Search, **New task**, the view tabs, the task list in the groups Needs you, Working and Finished (`app-shell.tsx:646-731`), and a footer with the Tools menu and the version chip (`:734-745`). On `/settings`, `/github` and `/git` the container swaps the task list for a section list of that page (`app-shell-container.tsx:140-170`). The list has no Archived group: a finished task stays until it is archived (`lib/sidebar-origin.ts:9-23`, hearsay-tools/squawk#5824).
 - **Functions that live only in the sidebar on the desktop:** the project menu with Mark all read, Open in, Copy path and Project settings (`sidebar-project-header.tsx:131-204`); the plugin task filter at the top of the task list (`sidebar-origin-filter.tsx`); the plugin field `sidebarMark`, a mark on a task row (`task-quick-list.tsx:643`, `docs/plugins.md:846-848`); and the warning dot on Tools, which shows when no agent CLI or not the default runner is found (`tools-menu.tsx:48-60`).
 - **Section pickers on the phone:** below 768 px the three pages already show their sections in the page: a disclosure in Settings (`routes/settings/settings-shell.tsx:96-119`), the checkout block and a pill strip in Git (`routes/repo-git/git-screen.tsx:20-29`), and filter pills in GitHub (`routes/github/github.tsx:463-468`).
-- **The thread header draws no branch** (`routes/task-thread/run-header.tsx`). The branch is in the Activity dock only (`run-activity-dock.tsx:616-654`).
-- **The thread's side pane** is off until the user turns it on (`preview/task-page.ts:163`). It shows from 1,280 px (`preview/use-media-query.ts:4`) and takes 30 to 75% of the width (`preview/preview-memory.ts:17-19`). The 288 px side column is only in the mockup. The reading column is 820 px by default (`--measure`, `styles/index.css:228`).
+- **The thread header draws no branch** (`routes/task-thread/run-header.tsx`). The branch is in the Activity dock only (`routes/task-thread/run-activity-dock.tsx:616-654`).
+- **The thread's side pane** is off until the user turns it on (`routes/task-thread/preview/task-page.ts:163`). It shows from 1,280 px (`routes/task-thread/preview/use-media-query.ts:4`) and takes 30 to 75% of the width (`routes/task-thread/preview/preview-memory.ts:17-19`). The 288 px side column is only in the mockup. The reading column is 820 px by default (`--measure`, `styles/index.css:228`).
 - **Projects of a host that is not connected are lost:** `GET /hosts/projects` sends `projects: []` for it (`packages/cezar/src/features/hosts/routes.ts:187-208`, `packages/contract/src/hosts.ts`). No code saves the last known list.
 - **Only a human wait has a start time:** `humanWaitSince` is set from an open wait of kind `human` (`packages/contract/src/runs.ts:804-812`). The Needs you list uses the finish, start or creation time of the task for a permission or a review (`lib/needs-you-model.ts:68`). The host signals hold four counts for each project and no time (`packages/contract/src/project-signal.ts:12-17`).
 - **Host states:** the contract has ten (`HOST_STATES`, `packages/contract/src/hosts.ts`). `lib/host-state.ts:19-90` gives each a label and a dot.
@@ -163,7 +163,7 @@ Words for later slices: **Scope** (the radar) and **Lock** (the task selected on
 A panel under the project switch, 600 px wide, opened by a click or `P`. It takes over what the rail does.
 
 - A search field filters projects and hosts. It has focus when the panel opens.
-- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result. Projects with a task that needs the user are first, the longest wait first. Projects with only an unread failed result follow, the oldest failure first. A row in this group names its host in its second line.
+- The first group is **Need you**: the other projects with a task that needs the user or an unread failed result. Projects with a task that needs the user are first, the longest wait first. Projects with only an unread failed result follow, the oldest failure first. A project whose host does not send the time is last in its part. A row in this group names its host in its second line.
 - The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
 - **All projects** is the last row. It is the workspace scope and shows the summed counts.
 - A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
@@ -277,7 +277,7 @@ The bar and the project switch show three facts that the server does not send to
 - **The start of every wait that needs the user.** Each task that needs the user carries the time its wait began, for a permission and a review too. The age in the Tower pill and the order of the **Need you** group (§4) use this time. The Needs you page uses it in place of the start or finish time of the task.
 - **Times in the host signals.** For each project, the host signals carry the start of the longest wait and the time of the oldest unread failed result. The order of the **Need you** group needs both for a project on another host.
 
-A remote host that does not send these times still shows its projects and counts.
+The times are optional fields. A remote host that does not send them still shows its projects and counts, and its projects sort last in their part of the **Need you** group (§4).
 
 ## Plan
 
@@ -412,6 +412,7 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | --- | --- |
 | Three other projects: A waits for 5 minutes, B waits for 20 minutes, C has only an unread failed result from yesterday | The **Need you** group shows B, A, C |
 | Two other projects have only an unread failed result | The project with the older failure is first |
+| Two other projects wait; the host of one does not send the start of its wait | The project with a known start is first; the other follows, before any project with only a failed result |
 | The Tools check finds no agent CLI, or not the default runner | The **Tools** row of the Ground menu has the warning dot |
 | Escape on a Ground page while a field has focus | The page stays |
 | Escape on a Ground page while settings are unsaved | The page and the unsaved values stay |
