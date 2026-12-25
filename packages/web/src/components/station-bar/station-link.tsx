@@ -33,7 +33,7 @@ export function StationLink({ station, hint, current, children }: {
           >
             <StationGlyph id={id} />
             {name}
-            {count ? <StationCountMark count={count} /> : null}
+            {count ? <><StationCountMark count={count} /><span className="sr-only">, {count.words}</span></> : null}
           </Link>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={2}>
@@ -48,21 +48,20 @@ export function StationLink({ station, hint, current, children }: {
 const TONE_CLASS = { amber: SEGMENT_CLASS.amber, red: COUNT_TONES.red, green: COUNT_TONES.green }
 const TONE_GLYPH = { amber: DiamondGlyph, red: CrossGlyph, green: CheckGlyph }
 
-function StationCountMark({ count: { value, tone, age, words } }: { count: StationCount }) {
+/** The count of a station: a pill with its glyph, or a plain number. Decorative: the link around it
+ *  says `count.words`. */
+export function StationCountMark({ count: { value, tone, age } }: { count: StationCount }) {
   const Glyph = tone && TONE_GLYPH[tone]
   return (
-    <>
-      <span
-        aria-hidden="true"
-        data-slot="station-count"
-        data-tone={tone ?? 'plain'}
-        className={cn('font-mono text-xs font-semibold tabular-nums', tone && 'inline-flex h-5 items-center gap-1.5 rounded-full px-[7px]', tone && TONE_CLASS[tone])}
-      >
-        {Glyph ? <Glyph /> : null}
-        {value}
-        {age ? <span data-slot="station-age" className="font-medium group-data-[drop~=detail]/bar:hidden">· {age}</span> : null}
-      </span>
-      <span className="sr-only">, {words}</span>
-    </>
+    <span
+      aria-hidden="true"
+      data-slot="station-count"
+      data-tone={tone ?? 'plain'}
+      className={cn('font-mono text-xs font-semibold tabular-nums', tone && 'inline-flex h-5 items-center gap-1.5 rounded-full px-[7px]', tone && TONE_CLASS[tone])}
+    >
+      {Glyph ? <Glyph /> : null}
+      {value}
+      {age ? <span data-slot="station-age" className="font-medium group-data-[drop~=detail]/bar:hidden">· {age}</span> : null}
+    </span>
   )
 }

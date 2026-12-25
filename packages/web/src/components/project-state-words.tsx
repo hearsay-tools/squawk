@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * A project's signal as coloured words (#711): the state line under a project's name on the
- * mobile drawer (#620) and the expanded desktop rail. One component, so the two surfaces word and
+ * expanded desktop rail, for its own projects and those of a remote host. One component, so both word and
  * ink a state identically.
  *
  * The inks are text inks, not the pills' fills: 11px words need 4.5:1 on the default, hover and
@@ -35,7 +35,7 @@ export function ProjectStateWords({
    *  still carries all of them; this is only what fits on screen. */
   maxParts?: number
   slot: string
-  /** Size, gap and wrapping: the drawer wraps at 11.5px, the rail stays on one 11px line. */
+  /** Size, gap and wrapping: the rail stays on one 11px line. */
   className?: string | undefined
 }) {
   const parts = projectSignalParts(signal).slice(0, maxParts)

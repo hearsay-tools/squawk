@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 export const SIDEBAR_SELECTED_CLASS = 'bg-sidebar-row-selected text-foreground font-medium hover:bg-sidebar-row-selected'
 
 /**
- * A nav row. `h-tap` is the drawer's touch target; desktop relaxes to the mockup's 30px. Below
+ * A nav row. `h-tap` is the touch target; desktop relaxes to the mockup's 30px. Below
  * 48rem the unlayered floor in `styles/index.css` holds `nav a` at 44px whatever the density.
  * Hover takes the task row's neutral hover fill; `group/nav` lets the icon follow the label.
  */
@@ -76,3 +76,7 @@ export const SIDEBAR_LIST_COUNT_CLASS = 'ml-auto text-xs tabular-nums text-soft-
 export const SCREEN_PILL_STRIP_CLASS = 'flex min-w-0 gap-[6px] overflow-x-auto [scrollbar-width:none]'
 export const SCREEN_PILL_CLASS = 'inline-flex min-h-tap shrink-0 items-center gap-[6px] rounded-full border border-border px-[12px] text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:border-transparent aria-[current=page]:bg-sidebar-row-selected aria-[current=page]:text-foreground'
 export const SCREEN_PILL_COUNT_CLASS = 'text-[12px] tabular-nums text-soft-foreground'
+
+/** The row of every phone bottom-sheet menu: 50 px high, an 18 px icon, then the label. */
+export const SHEET_ROW_CLASS =
+  'flex h-[50px] min-h-tap w-full items-center gap-[14px] rounded-[10px] px-[10px] text-[14.5px] text-foreground hover:bg-sidebar-row-hover focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-[18px] [&_svg]:shrink-0 [&_svg]:text-muted-foreground'

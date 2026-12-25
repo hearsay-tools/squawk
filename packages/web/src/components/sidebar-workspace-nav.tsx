@@ -20,8 +20,7 @@ import { cn } from '@/lib/utils'
  * `Workspace / All projects`, so the body lists the workspace pages instead of one project's tasks.
  * The links are plain router links: they must not take the shortcut project's `/p/<id>` prefix.
  */
-export function SidebarWorkspaceNav({ onNavigate, navigation }: {
-  onNavigate?: (() => void) | undefined
+export function SidebarWorkspaceNav({ navigation }: {
   navigation: Navigation
 }) {
   const { pathname } = useLocation()
@@ -34,7 +33,7 @@ export function SidebarWorkspaceNav({ onNavigate, navigation }: {
         {links.map(({ to, label, icon: Icon, external, badge }) => {
           const active = current === to
           return (
-            <CockpitLink workspace external={external} aria-label={label} aria-description={badge?.description} key={to} to={to} onClick={onNavigate} aria-current={active ? 'page' : undefined}
+            <CockpitLink workspace external={external} aria-label={label} aria-description={badge?.description} key={to} to={to} aria-current={active ? 'page' : undefined}
               className={cn(SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, active && SIDEBAR_SELECTED_CLASS)}>
               <Icon className={SIDEBAR_LIST_ICON_CLASS} aria-hidden="true" />
               <span className="truncate">{label}</span>

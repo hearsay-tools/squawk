@@ -37,8 +37,7 @@ export function signalsByProject(runs: readonly RunIndexEntry[]): Map<string, Pr
 
 /**
  * The signal in words, for a mark's tooltip and accessible name: `toolkit-dev · 1 needs you ·
- * 1 failed · 2 working · 1 finished`, or `toolkit-dev · idle`. Zero parts are omitted. The mobile
- * drawer reuses this string (slice 4).
+ * 1 failed · 2 working · 1 finished`, or `toolkit-dev · idle`. Zero parts are omitted.
  *
  * The counts are complete: the index carries every unarchived run of every project (#864), and
  * archived runs are never live or unread, so no caveat is needed however many runs a project has.
@@ -60,7 +59,7 @@ export type SignalTone = 'amber' | 'red' | 'violet' | 'green'
 
 /**
  * The non-zero counts as words, in pill order (`1 needs you`, `1 failed`, `2 working`, `1 finished`).
- * `projectSignalLabel` joins them; the mobile drawer paints each in its segment's colour, so both
+ * `projectSignalLabel` joins them; `ProjectStateWords` paints each in its segment's colour, so both
  * read one list and cannot word a state differently.
  */
 export function projectSignalParts(signal: ProjectSignal | undefined): { tone: SignalTone; text: string }[] {
@@ -73,7 +72,7 @@ export function projectSignalParts(signal: ProjectSignal | undefined): { tone: S
   return parts
 }
 
-/** Four counts summed across projects, without their times. The mobile menu button shows every project but the current one. */
+/** Four counts summed across projects, without their times. The elsewhere chip shows every project but the current one. */
 export function sumSignals(signals: readonly (ProjectSignal | undefined)[]): ProjectSignal {
   const total = { ...IDLE }
   for (const signal of signals) {

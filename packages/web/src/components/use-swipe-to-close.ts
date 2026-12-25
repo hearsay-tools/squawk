@@ -6,7 +6,8 @@ import * as React from 'react'
  *
  *  - A drag starts on the sheet's top area (the grabber row, TOP_AREA_PX tall), or anywhere in
  *    the sheet while every scroller between the finger and the sheet is scrolled to its top.
- *    It never starts in a text field, a contenteditable, or a horizontal scroller.
+ *    It never starts in a text field, a contenteditable, or a horizontal scroller, and it gives
+ *    way to a row that is dragged inside the sheet (`data-dragging`).
  *  - The sheet stays still until the finger has travelled AXIS_LOCK_PX. A mostly horizontal or
  *    an upward first move gives the gesture up for good, so the content scrolls as usual.
  *  - Released past CLOSE_RATIO of the sheet's height, or on a downward fling, it closes;
@@ -164,7 +165,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     if (g?.pointerId !== event.pointerId || g.axis === 'other') return
     const dy = event.clientY - g.y0
     if (g.axis === null) {
-      g.axis = lockAxis(event.clientX - g.x0, dy)
+      g.axis = node?.querySelector('[data-dragging]') ? 'other' : lockAxis(event.clientX - g.x0, dy)
       if (g.axis !== 'down') return
       holdPointer(event)
       swallowUntil.current = Infinity

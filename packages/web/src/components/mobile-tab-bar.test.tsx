@@ -1,252 +1,133 @@
 import { bundledNavigation } from '@/test/navigation.testkit'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, useLocation, useNavigate } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ProjectSignal } from '@/lib/project-signal'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { activeNavPath, visibleNavItems } from '@/components/nav-items'
+import { phoneTabs } from '@/lib/phone-shell'
+import type { ProjectSignal } from '@/lib/project-signal'
+import type { StationData } from '@/lib/station-data'
+import { signalOf, SWITCH_NOW } from '@/test/project-switch.testkit'
 
-afterEach(cleanup)
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: SWITCH_NOW }) })
+afterEach(() => { cleanup(); vi.useRealTimers() })
 
-function Location() {
-  return <span data-testid="location">{useLocation().pathname}</span>
-}
+const data = (counts: Partial<ProjectSignal>, decisionMinutes: readonly number[] = []): StationData => ({
+  counts: signalOf(counts), waitingTaskIds: [],
+  decisions: decisionMinutes.map((minutes) => {
+    const since = new Date(SWITCH_NOW - minutes * 60_000).toISOString()
+    return { key: String(minutes), title: 'Ask', kind: 'Permission', since, askedAt: since }
+  }),
+})
 
 function renderBar(
   entry: string,
   availability: Parameters<typeof visibleNavItems>[0] = { forge: true },
-  { signal, ...props }: Partial<React.ComponentProps<typeof MobileTabBar>> & { signal?: ProjectSignal } = {},
+  props: Partial<React.ComponentProps<typeof MobileTabBar>> = {},
 ) {
   const path = entry.replace(/^\/p\/[^/]+/, '') || '/'
-  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), ...signal, ...availability })
-  return render(
+  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), ...availability })
+  const onOpenGround = vi.fn()
+  render(
     <MemoryRouter initialEntries={[entry]}>
-      <MobileTabBar items={items} activeTo={activeNavPath(path, items)} projectName="cezarion" {...props} />
-      <Location />
+      <MobileTabBar tabs={phoneTabs(items)} activeTo={activeNavPath(path, items)} workspace={false} data={undefined} groundCurrent={false} groundOpen={false} onOpenGround={onOpenGround} {...props} />
     </MemoryRouter>,
   )
+  return onOpenGround
 }
 
 const bar = () => screen.getByRole('navigation', { name: 'Views' })
-const tabLabels = () => Array.from(bar().children).map((el) => el.textContent?.replace(/\d+\+?$/, '').trim())
+const tabNames = () => Array.from(bar().children).map((tab) => tab.lastElementChild?.textContent)
+const ground = () => within(bar()).getByRole('button', { name: 'Ground' })
+const indicators = () => bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')
 
 describe('MobileTabBar', () => {
-  it('shows Needs you, Working, Finished, GitHub and More when the forge is available', () => {
+  it('shows the station names and Ground', () => {
     renderBar('/needs-you')
-    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'GitHub', 'More'])
+    expect(tabNames()).toEqual(['Tower', 'In flight', 'Hangar', 'Intake', 'Ground'])
   })
 
-  it('keeps the fixed tabs and More on screen and moves excess tabs into the sheet', () => {
-    const extras = Array.from({ length: 8 }, (_, i) => ({
-      id: `notes-${i}`, label: `Notes ${i} link`, order: i, scope: 'project', icon: 'notes', mobile: 'tab',
-      target: { kind: 'route', path: `/api/v1/notes-${i}` },
-    } as const))
-    renderBar('/needs-you', { forge: true, navigation: [...extras, ...bundledNavigation()] })
-    expect(tabLabels()).toEqual(['Notes 0 link', 'Needs you', 'Working', 'Finished', 'GitHub', 'More'])
-    fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
-    expect(screen.getByRole('link', { name: 'Notes 1 link' })).toBeTruthy()
-  })
-
-  it('drops the GitHub tab without a forge, leaving four slots', () => {
+  it('has no Intake tab without a forge', () => {
     renderBar('/needs-you', { forge: false })
-    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'More'])
+    expect(tabNames()).toEqual(['Tower', 'In flight', 'Hangar', 'Ground'])
   })
 
-  it('never puts flag-gated or More views in the bar, even with every flag on', () => {
-    renderBar('/needs-you', { forge: true, navigation: bundledNavigation() })
-    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'GitHub', 'More'])
+  it('has the tab of a plugin page under its own label', () => {
+    renderBar('/notes', { forge: true, navigation: [{ id: 'notes', label: 'Notes', order: 0, scope: 'project', icon: 'notes', mobile: 'tab', target: { kind: 'page', path: '/notes' } }] })
+    expect(tabNames()).toEqual(['Notes', 'Tower', 'In flight', 'Hangar', 'Intake', 'Ground'])
+    expect(within(bar()).getByRole('link', { name: 'Notes' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('marks the tab that owns the route, including project-scoped and nested routes', () => {
     renderBar('/p/cezarion/working')
-    expect(within(bar()).getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBe('page')
-    expect(within(bar()).getByRole('link', { name: 'Needs you' }).hasAttribute('aria-current')).toBe(false)
-    expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
+    expect(within(bar()).getByRole('link', { name: 'In flight' }).getAttribute('aria-current')).toBe('page')
+    expect(within(bar()).getByRole('link', { name: 'Tower' }).hasAttribute('aria-current')).toBe(false)
+    expect(ground().hasAttribute('aria-current')).toBe(false)
   })
 
-  it('lights More for Git, which lives in the More sheet, on nested routes too', () => {
-    renderBar('/p/cezarion/git/commits')
-    expect(within(bar()).queryByRole('link', { name: 'Git' })).toBeNull()
-    expect(within(bar()).getByRole('button', { name: 'More' }).getAttribute('data-active')).toBe('true')
+  it('marks Ground, and no tab, for a page of the Ground sheet', () => {
+    renderBar('/p/cezarion/git', { forge: true }, { groundCurrent: true })
+    expect(ground().getAttribute('aria-current')).toBe('page')
+    expect(ground().querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
+    expect(indicators()).toHaveLength(1)
   })
 
-  it('lights More, and no tab, for a route that lives in the More sheet', () => {
-    renderBar('/skills')
-    expect(within(bar()).getByRole('button', { name: 'More' }).getAttribute('data-active')).toBe('true')
-    expect(within(bar()).queryAllByRole('link').filter((a) => a.getAttribute('aria-current'))).toHaveLength(0)
-  })
-
-  it('gives the active tab an accent bar and a filled icon pill, not only brighter ink (hearsay-tools/squawk#4945)', () => {
+  it('gives the active tab an accent bar, not only brighter ink (hearsay-tools/squawk#4945)', () => {
     renderBar('/p/cezarion/working')
-    const working = within(bar()).getByRole('link', { name: 'Working' })
-    const indicator = working.querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
+    const indicator = within(bar()).getByRole('link', { name: 'In flight' }).querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
     expect(indicator.getAttribute('aria-hidden')).toBe('true')
     expect(indicator.className).toContain('bg-accent-strong')
-    expect(working.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
-    // The inactive tabs carry neither mark.
-    const needsYou = within(bar()).getByRole('link', { name: 'Needs you' })
-    expect(needsYou.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull()
-    expect(needsYou.querySelector('[data-slot="mobile-tab-icon"]')?.className).not.toContain('bg-sidebar-row-selected')
-    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
+    expect(indicators()).toHaveLength(1)
   })
 
-  it('marks More, and only More, with the indicator on a More-sheet route', () => {
-    renderBar('/p/cezarion/git')
-    const more = within(bar()).getByRole('button', { name: 'More' })
-    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
-    expect(more.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
-    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
-  })
-
-  it.each(['/needs-you', '/p/cezarion/working', '/p/cezarion/finished', '/github', '/p/cezarion/git'])(
-    'centers the indicator over the 48px icon pill on %s (hearsay-tools/squawk#5006)',
-    (entry) => {
-      renderBar(entry)
-      const indicator = bar().querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
-      const pill = indicator.parentElement!.querySelector('[data-slot="mobile-tab-icon"]') as HTMLElement
-      expect(indicator.className.split(' ')).toEqual(expect.arrayContaining(['left-1/2', 'w-[48px]', '-translate-x-1/2']))
-      expect(indicator.className).not.toMatch(/inset-x-/)
-      expect(pill.className.split(' ')).toContain('w-[48px]')
-    },
-  )
-
-  it('insets the indicator below the bar\'s top border as a pill, off the seam (hearsay-tools/squawk#5132)', () => {
-    renderBar('/p/cezarion/working')
-    const classes = (bar().querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement).className.split(' ')
-    expect(classes).toEqual(expect.arrayContaining(['top-[2px]', 'rounded-full']))
+  it.each([
+    { entry: '/needs-you', groundCurrent: false }, { entry: '/p/cezarion/finished', groundCurrent: false }, { entry: '/p/cezarion/git', groundCurrent: true },
+  ])('centers the indicator on $entry (hearsay-tools/squawk#5006), as a pill below the border (hearsay-tools/squawk#5132)', ({ entry, groundCurrent }) => {
+    renderBar(entry, { forge: true }, { groundCurrent })
+    const classes = indicators()[0]!.className.split(' ')
+    expect(classes).toEqual(expect.arrayContaining(['left-1/2', 'w-[48px]', '-translate-x-1/2', 'top-[2px]', 'rounded-full']))
     expect(classes).not.toContain('top-0')
   })
 
-  it.each(['/tools', '/tools/', '/Tools'])('lights More on Workspace Tools at %s, a view with no tab of its own (hearsay-tools/squawk#5006)', (entry) => {
-    renderBar(entry, { forge: true }, { activeTo: null })
-    const more = within(bar()).getByRole('button', { name: 'More' })
-    expect(more.getAttribute('data-active')).toBe('true')
-    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
-    expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
-  })
-
-  it('lights nothing on /new', () => {
+  it('marks nothing on /new', () => {
     renderBar('/new', { forge: true }, { activeTo: '/new' })
-    expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
+    expect(bar().querySelector('[aria-current]')).toBeNull()
   })
 
-  it('shows decisions, working tasks and unread outcomes on their own tabs', () => {
-    renderBar('/needs-you', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
-    const counts = [...bar().querySelectorAll('[data-slot="attention-count"]')]
-    expect(counts.map(el => [el.closest('a')?.getAttribute('data-tab'), el.getAttribute('data-signal-tone'), el.textContent])).toEqual([
-      ['/needs-you', 'amber', '2'], ['/working', 'violet', '3'], ['/finished', 'red', '5'],
+  it('opens Ground, and says that it is open', () => {
+    const onOpenGround = renderBar('/needs-you', { forge: true }, { groundOpen: true })
+    expect([ground().getAttribute('aria-haspopup'), ground().getAttribute('aria-expanded')]).toEqual(['dialog', 'true'])
+    fireEvent.click(ground())
+    expect(onOpenGround).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the counts of the tabs', () => {
+  const counts = () => [...bar().querySelectorAll('[data-slot="station-count"]')].map((count) => {
+    const tab = count.closest('a')!
+    return [tab.getAttribute('data-tab'), count.getAttribute('data-tone'), count.firstChild?.nodeName.toLowerCase() === 'svg' || count.querySelector('[data-glyph]') !== null, tab.getAttribute('aria-label')]
+  })
+
+  it('are one per station at most, with the marks and the words of the bar', () => {
+    renderBar('/needs-you', { forge: true }, { data: data({ needsYou: 1, failedUnread: 1, inMotion: 3, finishedUnread: 4 }, [14, 2]) })
+    expect(counts()).toEqual([
+      ['/needs-you', 'amber', true, 'Tower, 2 decisions wait, the oldest for 14 minutes'],
+      ['/working', 'plain', false, 'In flight, 3 running or holding tasks'],
+      // The failed result only: never the sum with the finished ones.
+      ['/finished', 'red', true, 'Hangar, 1 failed result unread'],
     ])
-    expect(counts[2]?.closest('a')?.getAttribute('aria-description')).toBe('5 unread, 1 failed')
   })
 
-  it('keeps large counts compact and exposes the full value', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 12 } })
-    const count = bar().querySelector('[data-slot="attention-count"]')
-    expect(count?.textContent).toBe('9+')
-    expect(count?.getAttribute('data-signal-tone')).toBe('green')
-    expect(count?.closest('a')?.getAttribute('aria-description')).toBe('12 unread')
+  it('show the whole number', () => {
+    renderBar('/', { forge: true }, { data: data({ finishedUnread: 12 }) })
+    expect(counts()).toEqual([['/finished', 'green', true, 'Hangar, 12 finished results unread']])
+    expect(bar().querySelector('[data-slot="station-count"]')?.textContent).toBe('12')
   })
 
-  it('renders no badge for an idle or unknown project', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 } })
-    expect(bar().querySelector('[data-slot^="attention-"]')).toBeNull()
-    cleanup()
-    renderBar('/', { forge: true })
-    expect(bar().querySelector('[data-slot^="attention-"]')).toBeNull()
-  })
-
-  it('holds the view tabs only: no New task button floats over the page', () => {
-    renderBar('/p/cezarion/')
-    expect(screen.queryByRole('link', { name: 'New task' })).toBeNull()
-    expect(document.querySelector('[data-slot="mobile-new-task"]')).toBeNull()
-  })
-})
-
-describe('More sheet', () => {
-  const open = () => fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
-  const sheet = () => screen.getByRole('dialog', { name: 'More' })
-
-  it('lists Git, Skills, Workflows, Reports and Project settings, without flagged rows when flags are off', () => {
-    renderBar('/')
-    open()
-    expect(within(sheet()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Git', 'Skills', 'Workflows', 'Reports', 'Project settings'])
-    expect(within(sheet()).queryByText('Shown when their flag is on')).toBeNull()
-    expect(within(sheet()).getByText('cezarion')).toBeTruthy()
-  })
-
-  it('omits Reports from the More sheet and does not light More on /reports when reports is false', () => {
-    renderBar('/reports', { forge: true, navigation: bundledNavigation({ reports: false, automations: false }) })
-    expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
-    open()
-    expect(within(sheet()).getAllByRole('link').map((a) => a.textContent)).toEqual(['Git', 'Skills', 'Workflows', 'Project settings'])
-  })
-
-  it('closes and navigates when a row is tapped', () => {
-    renderBar('/p/cezarion/')
-    open()
-    fireEvent.click(within(sheet()).getByRole('link', { name: 'Workflows' }))
-    expect(screen.getByTestId('location').textContent).toBe('/p/cezarion/workflows')
-    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull()
-  })
-
-  it('closes when the row of the current route is tapped again', () => {
-    renderBar('/settings')
-    open()
-    const row = within(sheet()).getByRole('link', { name: 'Project settings' })
-    expect(row.getAttribute('aria-current')).toBe('page')
-    fireEvent.click(row)
-    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull()
-  })
-})
-
-describe('More sheet lifecycle', () => {
-  const open = () => fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
-
-  it('returns focus to the More tab on Escape', async () => {
-    renderBar('/')
-    open()
-    fireEvent.keyDown(screen.getByRole('dialog', { name: 'More' }), { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull()
-    // Radix restores focus on a zero-delay timer after the content unmounts.
-    await waitFor(() => expect(document.activeElement).toBe(within(bar()).getByRole('button', { name: 'More' })))
-  })
-
-  it('closes on a route change that did not come from a row (back/forward, palette)', () => {
-    function Jump() {
-      const navigate = useNavigate()
-      return <button onClick={() => navigate('/git')}>jump</button>
-    }
-    render(
-      <MemoryRouter initialEntries={['/']}>
-        <MobileTabBar items={visibleNavItems({ forge: true })} activeTo="/" />
-        <Jump />
-      </MemoryRouter>,
-    )
-    open()
-    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy()
-    fireEvent.click(screen.getByText('jump'))
-    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull()
-  })
-
-  it('closes when the viewport widens past md', async () => {
-    const listeners = new Set<(event: MediaQueryListEvent) => void>()
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: false,
-      media: query,
-      addEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => listeners.add(fn),
-      removeEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => listeners.delete(fn),
-    }))
-    try {
-      renderBar('/')
-      open()
-      expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy()
-      act(() => {
-        for (const fn of listeners) fn({ matches: true } as MediaQueryListEvent)
-      })
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull())
-    } finally {
-      vi.unstubAllGlobals()
-    }
+  it.each([{ when: 'nothing waits', value: data({}) }, { when: 'the tasks have not loaded', value: undefined }])('are absent while $when', ({ value }) => {
+    renderBar('/', { forge: true }, { data: value })
+    expect(counts()).toEqual([])
+    expect(within(bar()).getByRole('link', { name: 'Tower' }).hasAttribute('aria-label')).toBe(false)
   })
 })

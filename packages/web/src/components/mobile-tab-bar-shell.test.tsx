@@ -14,8 +14,12 @@ vi.mock('@/lib/keyboard-inset', async (importOriginal) => ({
   useKeyboardOpen: () => insets.bottom > 80,
 }))
 
+const NOW = Date.UTC(2026, 11, 25, 12)
+const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+
 beforeEach(() => {
   insets.bottom = 0
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
 })
@@ -23,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -47,6 +52,12 @@ function renderShell(entry: string, props: Partial<AppShellProps> = {}) {
   )
 }
 
+const decisions = (count: number): AppShellProps['stationData'] => ({
+  counts: { needsYou: count, failedUnread: 0, inMotion: 0, finishedUnread: 0 },
+  decisions: Array.from({ length: count }, (_, index) => ({ key: String(index), title: 'Ask', kind: 'Permission', since: minutesAgo(5), askedAt: minutesAgo(1) })),
+  waitingTaskIds: [],
+})
+
 const tabBar = () => document.querySelector('[data-slot="mobile-tab-bar"]')
 const floating = () => document.querySelector('[data-slot="mobile-new-task"]')
 
@@ -57,47 +68,38 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(row.contains(tabBar())).toBe(true)
   })
 
-  it('badges Needs you with the CURRENT project, not the elsewhere total', () => {
-    renderShell('/p/cezarion/')
+  it('counts the current project on Tower', () => {
+    renderShell('/p/cezarion/', { stationData: decisions(2) })
     expect(tabBar()!.querySelector('[data-tab="/needs-you"]')?.getAttribute('href')).toBe('/p/cezarion/needs-you')
-    expect(tabBar()!.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')!.getAttribute('data-count')).toBe('2')
+    expect(tabBar()!.querySelector('[data-slot="station-count"][data-tone="amber"]')!.textContent).toBe('2· 5m')
   })
 
   it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
-    'badges Needs you with the workspace needs-you total and keeps workspace tabs on the global route %s (hearsay-tools/squawk#4882, hearsay-tools/squawk#5453)',
+    'counts every project on Tower and keeps workspace tabs on the global route %s (hearsay-tools/squawk#4882, hearsay-tools/squawk#5453)',
     (entry) => {
-      renderShell(entry, { projectCounts: { needsYou: 2 } })
+      renderShell(entry, { projectCounts: { needsYou: 2 }, stationData: decisions(9) })
       const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
       const working = tabBar()!.querySelector('[data-tab="/working"]')!
       const finished = tabBar()!.querySelector('[data-tab="/finished"]')!
       expect(needs.getAttribute('href')).toBe('/needs-you')
       expect(working.getAttribute('href')).toBe('/working')
       expect(finished.getAttribute('href')).toBe('/finished')
-      expect(needs.querySelector('[data-slot="attention-count"]')?.getAttribute('data-count')).toBe('9')
+      expect(needs.querySelector('[data-slot="station-count"]')?.textContent).toBe('9· 5m')
       expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('9')
     },
   )
 
   it('opens workspace Working from a global route even when the shown project is idle and only another project waits', () => {
-    renderShell('/tools', {
-      mobileProjects: {
-        ...projects,
-        signals: new Map([
-          ['cezarion', { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
-          ['other', { needsYou: 1, failedUnread: 0, inMotion: 0, finishedUnread: 0 }],
-        ]),
-      },
-    })
-    const working = tabBar()!.querySelector('[data-tab="/working"]')!
-    expect(tabBar()!.querySelector('[data-tab="/needs-you"]')!.querySelector('[data-slot="attention-count"]')!.getAttribute('data-count')).toBe('1')
-    expect(working.getAttribute('href')).toBe('/working')
+    renderShell('/tools', { projectCounts: { needsYou: 0 }, stationData: decisions(1) })
+    expect(tabBar()!.querySelector('[data-tab="/needs-you"] [data-slot="station-count"]')!.textContent).toBe('1· 5m')
+    expect(tabBar()!.querySelector('[data-tab="/working"]')!.getAttribute('href')).toBe('/working')
   })
 
-  it.each(['/tools', '/tools/'])('lights More, with its indicator, on Workspace Tools at %s (hearsay-tools/squawk#5006)', (entry) => {
+  it.each(['/tools', '/tools/'])('lights Ground, with its indicator, on Workspace Tools at %s (hearsay-tools/squawk#5006)', (entry) => {
     renderShell(entry)
-    const more = tabBar()!.querySelector('[data-tab="more"]')!
-    expect(more.getAttribute('data-active')).toBe('true')
-    expect(more.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
+    const ground = tabBar()!.querySelector('[data-tab="ground"]')!
+    expect(ground.getAttribute('aria-current')).toBe('page')
+    expect(ground.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull()
     expect(tabBar()!.querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
   })
 

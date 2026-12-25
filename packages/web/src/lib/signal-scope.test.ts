@@ -14,7 +14,7 @@ afterEach(() => { resetHostContextForTests() })
 
 const needs = (needsYou: number): ProjectSignal => ({ needsYou, failedUnread: 0, inMotion: 0, finishedUnread: 0 })
 
-/** The open server holds api (2) and web (1). The drawer also lists This server's cezar (3,
+/** The open server holds api (2) and web (1). The project switch also lists This server's cezar (3,
  *  under /h/<hostId>/ only), connected host alpha's api (5), connected host beta (2) and
  *  disconnected host gamma (7), which never counts. */
 const nav = (): MobileProjectNav => ({
@@ -43,11 +43,11 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
   // Root: the open server is This server, alpha and beta are other hosts. Under /h/alpha/ the
   // open server is alpha, so This server and beta are the other hosts.
   const cases: { scope: SignalScope; root: number | null; host: number | null; why: string }[] = [
-    { scope: { kind: 'project', projectId: 'api' }, root: 2, host: 2, why: 'a rail mark, a drawer row, Needs you on a project route' },
+    { scope: { kind: 'project', projectId: 'api' }, root: 2, host: 2, why: 'a rail mark, Needs you on a project route' },
     { scope: { kind: 'project', projectId: 'idle' }, root: null, host: null, why: 'a project with no signal shows nothing' },
     { scope: { kind: 'workspaceNeedsYou' }, root: 3, host: 3, why: 'Needs you counts only the open server at root and under a host prefix' },
-    { scope: { kind: 'drawer', except: null }, root: 3 + 5 + 2, host: 3 + 3 + 2, why: 'the menu button on a global route' },
-    { scope: { kind: 'drawer', except: 'api' }, root: 1 + 5 + 2, host: 1 + 3 + 2, why: 'the menu button on api' },
+    { scope: { kind: 'elsewhere', except: null }, root: 3 + 5 + 2, host: 3 + 3 + 2, why: 'the elsewhere chip on a global route' },
+    { scope: { kind: 'elsewhere', except: 'api' }, root: 1 + 5 + 2, host: 1 + 3 + 2, why: 'the elsewhere chip on api' },
     { scope: { kind: 'otherHosts' }, root: 5 + 2, host: 3 + 2, why: 'never the projects of the open server' },
   ]
   for (const prefix of ['root', 'host'] as const) {
@@ -70,7 +70,7 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
     expect(needsYouTabScope(null, false)).toBeNull()
   })
 
-  it('leaves a stale host out of the drawer count, though All tasks still lists its rows', () => {
+  it('leaves a stale host out of the elsewhere count, though All tasks still lists its rows', () => {
     // alpha is connected and known; delta disconnected after it loaded, so the index keeps its
     // last rows and marks it stale. All tasks shows delta's waiting task with a stale marker; no
     // attention count can confirm it, so the menu button skips it.
@@ -96,6 +96,6 @@ describe('scopedSignal: one scope per count (hearsay-tools/squawk#4882)', () => 
       },
     }
     expect(scopedSignal(withStale, { kind: 'workspaceNeedsYou' })?.needsYou).toBe(2)
-    expect(scopedSignal(withStale, { kind: 'drawer', except: null })?.needsYou).toBe(2 + 1)
+    expect(scopedSignal(withStale, { kind: 'elsewhere', except: null })?.needsYou).toBe(2 + 1)
   })
 })

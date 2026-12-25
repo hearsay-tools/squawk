@@ -9,7 +9,6 @@ import { openProjectIn } from '@/api/client'
 import { useHealth, useMarkRunSeen, useOpenTargets, useProjects, useProjectRuns } from '@/api/queries'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { LayersIcon } from '@/components/design-icons'
-import { useSidebarNavigate } from '@/components/shell-contexts'
 import { cliTargetRunner, openInIcon } from '@/components/open-in-menu'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal,
@@ -44,7 +43,7 @@ export function useActiveProjectIdentity() {
 
 /** This project's identity and actions. Workspace health describes only the boot project;
  * the registry is authoritative for every other project's name, root and branch. */
-export function SidebarProjectHeader({ onNavigate }: { onNavigate?: (() => void) | undefined } = {}) {
+export function SidebarProjectHeader() {
   const markRef = useRef<HTMLSpanElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const [menuOffset, setMenuOffset] = useState(0)
@@ -67,7 +66,6 @@ export function SidebarProjectHeader({ onNavigate }: { onNavigate?: (() => void)
       </div>
       <ProjectMenu
         projectId={projectId}
-        onNavigate={onNavigate}
         triggerRef={menuButtonRef}
         triggerClassName="size-7 max-md:size-tap"
         align="start"
@@ -120,20 +118,15 @@ function openInDisabled(root: string | undefined, project: ReturnType<typeof men
 
 /**
  * The project's `…` menu: Mark all read, Open in / Copy path (local handoff only) and Project
- * settings. One component for each home (the desktop header above, the mobile drawer's
- * current-project row (#621), the project switch), so the items, the `localHandoff` gate and the Mark all read
+ * settings. One component for each home (the desktop header above and the project switch), so the items, the `localHandoff` gate and the Mark all read
  * batching cannot drift apart. It reads its own data (health, registry, runs) from the query
  * cache the shell already fills; `projectId` says which project it acts on.
  *
  * `settingsLink` false leaves out Project settings, where another menu has it.
- *
- * `onNavigate` closes the drawer when Project settings is chosen; the header falls back to the
- * sidebar's own close-on-navigate context.
  */
-export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassName, align = 'start', alignOffset, side, onOpenChange, settingsLink = true }: {
+export function ProjectMenu({ projectId, triggerRef, triggerClassName, align = 'start', alignOffset, side, onOpenChange, settingsLink = true }: {
   projectId: string | null
   settingsLink?: boolean
-  onNavigate?: (() => void) | undefined
   triggerRef?: React.Ref<HTMLButtonElement>
   /** Size classes for the trigger; its colours and states are shared. */
   triggerClassName?: string
@@ -142,7 +135,6 @@ export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassNam
   side?: 'top' | 'right' | 'bottom' | 'left' | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
 }) {
-  const sidebarNavigate = useSidebarNavigate()
   const health = useHealth()
   const registry = useProjects()
   const [marking, setMarking] = useState(false)
@@ -201,7 +193,7 @@ export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassNam
         {settingsLink && <>
           <DropdownMenuSeparator className="mx-0" />
           <DropdownMenuItem asChild className={itemClass}>
-            <Link to="/settings" onClick={onNavigate ?? sidebarNavigate}><SettingsIcon aria-hidden="true" /> Project settings</Link>
+            <Link to="/settings"><SettingsIcon aria-hidden="true" /> Project settings</Link>
           </DropdownMenuItem>
         </>}
       </DropdownMenuContent>

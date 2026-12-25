@@ -17,7 +17,12 @@ export function isToolsPathname(pathname: string): boolean {
 
 /** True when `pathname` is any tab of a task (`/p/:projectId/tasks/:id/*`). */
 export function isTaskPathname(pathname: string): boolean {
-  return matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname) !== null
+  return taskPathnameId(pathname) !== null
+}
+
+/** The task whose tab `pathname` is, or null. */
+export function taskPathnameId(pathname: string): string | null {
+  return matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname)?.params.id ?? null
 }
 
 /** The app shell's route-dependent choices: which nav item is active and which mobile chrome shows. */

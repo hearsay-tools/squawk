@@ -1,0 +1,49 @@
+import type { RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import { needsYouDecisionCount } from '@/lib/needs-you-model'
+import { projectSignal, runSignalCategory, type ProjectSignal } from '@/lib/project-signal'
+import { towerDecisions, type TowerDecision } from '@/lib/station-model'
+import { workingRoots } from '@/lib/working-run'
+
+/** The counts of the task pages. Unlike a project's signal, page counts overlap: a live task with
+ *  optional actions also appears on Working. */
+export function navCounts(runs: readonly RunSummary[]): ProjectSignal {
+  return { ...projectSignal(runs), needsYou: needsYouDecisionCount(runs), inMotion: workingRoots(runs).length }
+}
+
+/** What the stations and the chip of a pushed screen show of one scope. */
+export interface StationData {
+  counts: ProjectSignal
+  decisions: readonly TowerDecision[]
+  /** The tasks that need the user: the unit of the project switch, where Tower counts decisions. */
+  waitingTaskIds: readonly string[]
+}
+
+export function stationData(runs: readonly RunSummary[]): StationData {
+  return {
+    counts: navCounts(runs),
+    decisions: towerDecisions(runs),
+    waitingTaskIds: runs.filter((run) => runSignalCategory(run) === 'needsYou').map((run) => run.id),
+  }
+}
+
+/** How many tasks other than `openTaskId` need the user. */
+export function otherWaitingTasks(data: StationData | undefined, openTaskId: string | null): number {
+  return data?.waitingTaskIds.filter((id) => id !== openTaskId).length ?? 0
+}
+
+/** `stationData` with the previous object while nothing in it changed, so unrelated live events
+ *  redraw nothing. */
+export function stableStationData(): (runs: readonly RunSummary[]) => StationData {
+  let previous: { json: string; data: StationData } | undefined
+  return (runs) => {
+    const data = stationData(runs)
+    const json = JSON.stringify(data)
+    if (previous?.json !== json) previous = { json, data }
+    return previous.data
+  }
+}
+
+/** The runs of one project in the workspace index, or of every project for null. */
+export function indexRuns(index: RunsIndexResponse, projectId: string | null): RunsIndexResponse['runs'] {
+  return projectId === null ? index.runs : index.runs.filter((run) => run.projectId === projectId)
+}

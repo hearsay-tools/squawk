@@ -1,7 +1,7 @@
 import { bundledNavigation } from '@/test/navigation.testkit'
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { Link as RouterLink, MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router'
+import { Link as RouterLink, MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AppShell, routeOwnsScrollArrival, scrollArrivalKey, type AppShellProps } from './app-shell'
@@ -44,8 +44,7 @@ function renderShell(entry = '/', props: Partial<AppShellProps> = {}, children: 
   )
 }
 
-/** Makes the current URL assertable, so a "the drawer closed" test can also prove the click it
- *  fired actually navigated rather than merely dismissing the drawer. */
+/** Makes the current URL assertable. */
 function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
@@ -111,7 +110,7 @@ describe('AppShell', () => {
     renderShell('/p/acme/reports', { navigation: bundledNavigation({ automations: false, reports: false }) })
     expect(within(nav()).queryByRole('link', { name: 'Reports' })).toBeNull()
     expect(nav().querySelector('[aria-current="page"]')).toBeNull()
-    expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
+    expect(document.querySelector('[data-slot="mobile-tab-bar"] [aria-current]')).toBeNull()
   })
 
   it('keeps Working and Finished core views when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
@@ -123,8 +122,7 @@ describe('AppShell', () => {
 
   it('keeps workspace Working and Finished rows when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
     renderShell('/working', { navigation: [] })
-    const scope = document.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLElement
-    expect(scope.querySelector('[data-slot="mobile-route-title"]')?.textContent).toBe('Working')
+    expect(document.querySelector('[data-slot="mobile-tab-bar"] [aria-current="page"]')?.getAttribute('data-tab')).toBe('/working')
     const workspace = sidebar().querySelector('[data-slot="sidebar-workspace-nav"]') as HTMLElement
     expect(within(workspace).getByRole('link', { name: 'Needs you' })).toBeTruthy()
     expect(within(workspace).getByRole('link', { name: 'Working' })).toBeTruthy()
@@ -442,12 +440,6 @@ describe('AppShell', () => {
     expect(within(sidebar()).getByText('Project tasks')).toBeTruthy()
   })
 
-  it('titles the mobile bar from the active route', () => {
-    renderShell('/p/acme/skills')
-    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
-    expect(within(bar).getByText('Skills')).toBeTruthy()
-  })
-
   /** The resizable desktop column (#788, option C). jsdom has no layout engine, so these assert
    *  the state machine and the accessibility contract; the drag, the clamps, the keyboard resize
    *  and the reload are exercised for real in `e2e/quick-list.e2e.ts` ("a row under width
@@ -577,14 +569,6 @@ describe('AppShell', () => {
       expect(localStorage.getItem('cez-sidebar-width')).toBe('264')
     })
 
-    it('keeps the drawer independent of desktop resizing and reserves its dismissal strip', () => {
-      localStorage.setItem('cez-sidebar-width', '400')
-      renderShell('/', { taskQuickList: <p>list</p> })
-      fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
-      const drawer = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
-      expect(drawer.style.width).toBe('')
-      expect(within(drawer).queryByRole('separator', { name: 'Resize the sidebar' })).toBeNull()
-    })
   })
 
   /** The layout contract from the spec. These classes are the whole reason the cockpit does not
@@ -700,284 +684,4 @@ describe('AppShell', () => {
     })
   })
 
-  /** The `<md` drawer (spec: "Sidebar becomes an overlay drawer … backdrop").
-   *
-   *  jsdom still cannot evaluate `md:`, so the drawer is always openable here — the button that
-   *  opens it is what CSS hides on desktop, and the e2e suite proves that at 390px for real. What
-   *  these tests do own is the state machine and the semantics, which no screenshot can check.
-   */
-  describe('mobile nav drawer', () => {
-    const drawer = () => screen.queryByRole('dialog', { name: 'Navigation' })
-    const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
-
-    /** Radix arms its outside-pointer listener in a `setTimeout(…, 0)`, so a backdrop press fired
-     *  in the same tick as the open would land before anything is listening. */
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
-
-    it('is closed until the menu button is pressed', () => {
-      renderShell()
-      expect(drawer()).toBeNull()
-      openMenu()
-      expect(drawer()).not.toBeNull()
-    })
-
-    it('is a dialog with an accessible name', () => {
-      renderShell()
-      openMenu()
-      // A real dialog, not a div styled to look like one — the focus trap and the Escape
-      // handling below are only meaningful because the role underneath them is real.
-      expect(drawer()?.getAttribute('role')).toBe('dialog')
-      // `getByRole('dialog', { name: 'Navigation' })` already proves the name resolves; this
-      // pins down *how*, so dropping the sr-only SheetTitle fails here loudly.
-      expect(drawer()?.getAttribute('aria-labelledby')).toBeTruthy()
-    })
-
-    it('advertises the drawer from the menu button', () => {
-      renderShell()
-      const menuButton = screen.getByRole('button', { name: /^Open projects/ })
-      expect(menuButton.getAttribute('aria-haspopup')).toBe('dialog')
-      expect(menuButton.getAttribute('aria-expanded')).toBe('false')
-
-      openMenu()
-      expect(menuButton.getAttribute('aria-expanded')).toBe('true')
-      expect(menuButton.getAttribute('aria-controls')).toBe(drawer()?.id)
-    })
-
-    it('hides the rest of the tree from assistive tech while open', () => {
-      renderShell()
-      openMenu()
-
-      // This is the modality, and it is worth asserting precisely because it is NOT spelled
-      // `aria-modal`: Radix's Dialog does not set that attribute at all. It marks every sibling
-      // of the portal `aria-hidden` instead (the `hideOthers` approach), which is the stronger
-      // of the two and what actually makes AT ignore the shell behind the drawer.
-      const shell = document.querySelector('[data-slot="app-shell"]') as HTMLElement
-      expect(shell.closest('[aria-hidden="true"]')).not.toBeNull()
-      expect(drawer()?.closest('[aria-hidden="true"]')).toBeNull()
-    })
-
-    it('moves focus into the drawer and restores it to the menu button on close', async () => {
-      renderShell()
-      const menuButton = screen.getByRole('button', { name: /^Open projects/ })
-      // A real pointer click focuses the button it hits; fireEvent.click does not. Without this
-      // the drawer opens while focus is on <body>, and "restore" would restore to <body> — the
-      // test would pass or fail on a jsdom artifact rather than on Radix's focus scope.
-      menuButton.focus()
-      openMenu()
-
-      await waitFor(() => expect(drawer()?.contains(document.activeElement)).toBe(true))
-
-      fireEvent.click(within(drawer() as HTMLElement).getByRole('button', { name: 'Close menu' }))
-      await waitFor(() => expect(drawer()).toBeNull())
-      await waitFor(() => expect(document.activeElement).toBe(menuButton))
-    })
-
-    it('closes on Escape', async () => {
-      renderShell()
-      openMenu()
-      fireEvent.keyDown(document, { key: 'Escape' })
-      await waitFor(() => expect(drawer()).toBeNull())
-    })
-
-    it('closes when the backdrop is tapped', async () => {
-      renderShell()
-      openMenu()
-      await settle()
-
-      const overlay = document.querySelector('[data-slot="sheet-overlay"]')
-      expect(overlay).not.toBeNull()
-
-      // A whole tap, both halves. Radix defers a left-button dismissal from `pointerdown` to the
-      // following `click` (so a drag that starts inside the drawer and releases over the backdrop
-      // does not dismiss it), so a lone pointerDown here would assert nothing.
-      fireEvent.pointerDown(overlay as Element)
-      fireEvent.click(overlay as Element)
-      await waitFor(() => expect(drawer()).toBeNull())
-    })
-
-    it('shares the task list in the mobile drawer without desktop nav or composer chrome (#811)', () => {
-      renderShell('/', { taskQuickList: <p>list</p> })
-      openMenu()
-      const root = drawer() as HTMLElement
-      expect(root.querySelector('[data-slot="sidebar-content"]')).toBeNull()
-      expect(within(root).queryByRole('navigation', { name: 'Main' })).toBeNull()
-      expect(within(root).queryByRole('link', { name: 'Activity' })).toBeNull()
-      expect(within(root).queryByRole('link', { name: /New task/ })).toBeNull()
-      expect(within(root).getByText('list')).toBeTruthy()
-      // The desktop sidebar still carries all of it.
-      expect(allNavLinks().length).toBeGreaterThan(0)
-    })
-
-    it('closes when the Tools row navigates', async () => {
-      renderShell('/', { toolsStatus: { blocked: false, note: null } })
-      openMenu()
-      fireEvent.click(within(drawer() as HTMLElement).getByRole('link', { name: 'Tools' }))
-      // Both halves matter: an open drawer sitting on top of the newly routed view is the whole
-      // bug this guards, and a drawer that closed without navigating would be just as wrong.
-      await waitFor(() => expect(drawer()).toBeNull())
-      expect(screen.getByTestId('location').textContent).toBe('/tools')
-    })
-
-    it('closes when the Tools row is re-clicked on /tools', async () => {
-      // No pathname change, so the route-change effect cannot fire: the link's own onNavigate
-      // is what has to close it.
-      renderShell('/tools', { toolsStatus: { blocked: false, note: null } })
-      openMenu()
-      fireEvent.click(within(drawer() as HTMLElement).getByRole('link', { name: 'Tools' }))
-      await waitFor(() => expect(drawer()).toBeNull())
-      expect(screen.getByTestId('location').textContent).toBe('/tools')
-    })
-
-    describe('the boot alias resolving under an open drawer (hearsay-tools/cezarion#1129)', () => {
-      /** Navigates from outside the drawer, the way `ProjectScopeRoute`'s `<Navigate>` and the ⌘K
-       *  palette do: a click on anything behind the modal would dismiss it first. */
-      let navigate: NavigateFunction | null = null
-      function NavigateHandle() {
-        navigate = useNavigate()
-        return null
-      }
-      const go = (to: string, replace: boolean) => act(() => { void navigate?.(to, { replace }) })
-
-      it('stays open when /p/default/… is rewritten in place to the boot project\'s id', async () => {
-        renderShell('/p/default/', {}, <NavigateHandle />)
-        openMenu()
-        await settle()
-        go('/p/boot-repo/', true)
-        expect(screen.getByTestId('location').textContent).toBe('/p/boot-repo/')
-        await settle()
-        expect(drawer()).not.toBeNull()
-      })
-
-      it('stays open when a project index /p/:id/ canonicalizes in place to /p/:id/needs-you', async () => {
-        renderShell('/p/boot-repo/', {}, <NavigateHandle />)
-        openMenu()
-        await settle()
-        go('/p/boot-repo/needs-you', true)
-        expect(screen.getByTestId('location').textContent).toBe('/p/boot-repo/needs-you')
-        await settle()
-        expect(drawer()).not.toBeNull()
-      })
-
-      it('stays open when /p/default/ canonicalizes in place to /p/<boot>/needs-you', async () => {
-        renderShell('/p/default/', {}, <NavigateHandle />)
-        openMenu()
-        await settle()
-        go('/p/boot-repo/needs-you', true)
-        expect(screen.getByTestId('location').textContent).toBe('/p/boot-repo/needs-you')
-        await settle()
-        expect(drawer()).not.toBeNull()
-      })
-
-      it('still closes on a pushed switch to another project\'s same view', async () => {
-        renderShell('/p/default/', {}, <NavigateHandle />)
-        openMenu()
-        go('/p/other-repo/', false)
-        await waitFor(() => expect(drawer()).toBeNull())
-      })
-
-      it('still closes when a replace lands on a different view', async () => {
-        renderShell('/p/default/', {}, <NavigateHandle />)
-        openMenu()
-        go('/p/boot-repo/tasks', true)
-        await waitFor(() => expect(drawer()).toBeNull())
-      })
-    })
-
-    it('shows the version in the identity row and marks a newer release without an update action', () => {
-      renderShell('/', { version: '1.0.0', latestVersion: '1.2.0' })
-      openMenu()
-      const version = drawer()?.querySelector('[data-slot="drawer-version"]') as HTMLElement
-      expect(version.textContent).toBe('v1.0.0')
-      expect(version.getAttribute('data-update-available')).toBe('true')
-      expect(version.getAttribute('title')).toBe('v1.0.0 — update available: v1.2.0')
-      expect(within(drawer() as HTMLElement).queryByRole('button', { name: /update|restart/i })).toBeNull()
-      cleanup()
-      renderShell('/', { version: '1.2.0', latestVersion: '1.2.0' })
-      openMenu()
-      expect(drawer()?.querySelector('[data-slot="drawer-version"]')?.getAttribute('data-update-available')).toBeNull()
-    })
-
-    it('closes when the viewport widens past md, where the real sidebar takes over', async () => {
-      // Otherwise an open drawer survives a rotation into a desktop-width layout and traps focus
-      // in a modal copy of a sidebar that is now visible right next to it.
-      const listeners = new Set<(event: MediaQueryListEvent) => void>()
-      vi.stubGlobal('matchMedia', (query: string) => ({
-        matches: false,
-        media: query,
-        addEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => listeners.add(fn),
-        removeEventListener: (_: string, fn: (event: MediaQueryListEvent) => void) => listeners.delete(fn),
-      }))
-
-      renderShell()
-      openMenu()
-      expect(drawer()).not.toBeNull()
-
-      // Every registered listener gets the event; only the shell's breakpoint one acts on it.
-      for (const fn of listeners) fn({ matches: true } as MediaQueryListEvent)
-      await waitFor(() => expect(drawer()).toBeNull())
-    })
-
-    // Rule: Touch and phone rules (styles/accessibility.css): chrome clears the safe-area insets.
-    it('pads the drawer for the safe-area insets', () => {
-      renderShell()
-      openMenu()
-      const root = drawer() as HTMLElement
-
-      // The drawer is a full-height overlay under the same notch and home indicator as the
-      // sidebar. Its identity row sits at the top and its global rows at the bottom, so those two
-      // own the insets; the scroll between them takes none (it would double them).
-      expect(root.querySelector('[data-slot="drawer-identity"]')?.className).toContain('pt-[env(safe-area-inset-top)]')
-      expect(root.querySelector('[data-slot="drawer-global"]')?.className).toContain('env(safe-area-inset-bottom)')
-      expect(root.querySelector('[data-slot="drawer-scroll"]')?.className).not.toContain('safe-area-inset')
-      // The desktop sidebar keeps its own.
-      expect((sidebar().querySelector('[data-slot="sidebar-content"]') as HTMLElement).className).toContain('pt-[env(safe-area-inset-top)]')
-    })
-  })
 })
-
-it('opens project navigation from the mobile project control and restores its focus', async () => {
-  renderShell('/p/demo/skills', { repo: { name: 'demo', branch: 'main' }, toolsStatus: { blocked: false, note: null } })
-  const picker = screen.getByRole('button', { name: 'Switch project: demo' })
-  picker.focus()
-  fireEvent.click(picker)
-  const drawer = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
-  expect(drawer).not.toBeNull()
-  expect(within(drawer).getByRole('link', { name: 'Tools' })).toBeTruthy()
-  fireEvent.keyDown(drawer, { key: 'Escape' })
-  await waitFor(() => expect(document.activeElement).toBe(picker))
-  fireEvent.click(picker)
-  fireEvent.click(within(document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement).getByRole('link', { name: 'Tools' }))
-  await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tools'))
-})
-
-it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
-  'opens the mobile navigation drawer from both triggers on global route %s and restores focus',
-  async (entry) => {
-    renderShell(entry, {
-      repo: { name: 'demo', branch: 'main' },
-      toolsStatus: { blocked: false, note: null },
-    })
-    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
-    expect(bar.querySelector('[data-slot="mobile-project-picker"]')).toBeNull()
-
-    const menuButton = within(bar).getByRole('button', { name: /^Open projects/ })
-    menuButton.focus()
-    fireEvent.click(menuButton)
-    const openedFromMenu = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
-    expect(openedFromMenu).not.toBeNull()
-    expect(within(openedFromMenu).getByRole('link', { name: 'Tools' })).toBeTruthy()
-    fireEvent.keyDown(openedFromMenu, { key: 'Escape' })
-    await waitFor(() => expect(document.querySelector('[data-slot="mobile-nav-drawer"]')).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(menuButton))
-
-    const scopeButton = bar.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLButtonElement
-    expect(scopeButton).not.toBeNull()
-    scopeButton.focus()
-    fireEvent.click(scopeButton)
-    const openedFromScope = document.querySelector('[data-slot="mobile-nav-drawer"]') as HTMLElement
-    expect(openedFromScope).not.toBeNull()
-    fireEvent.keyDown(openedFromScope, { key: 'Escape' })
-    await waitFor(() => expect(document.querySelector('[data-slot="mobile-nav-drawer"]')).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(scopeButton))
-  },
-)

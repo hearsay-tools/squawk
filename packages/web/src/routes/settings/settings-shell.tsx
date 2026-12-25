@@ -44,7 +44,7 @@ import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, type Settin
  *
  * The GLOBAL area has no index page. Its old one only explained what "global" means, which the
  * section list's two scope groups now say on every settings page, so `/settings/global` redirects to
- * `GLOBAL_SETTINGS_HOME` and every global entry point (rail, mobile drawer, cross-link) links
+ * `GLOBAL_SETTINGS_HOME` and every global entry point (rail, Ground, cross-link) links
  * there directly.
  */
 

@@ -73,7 +73,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
 
   return (
     <div ref={panel} data-slot="project-switch-panel" onKeyDown={(event) => { if (panel.current) moveInList(event, panel.current) }} className={cn('group/switch flex min-h-0 flex-col', className)}>
-      <label className="flex h-tap shrink-0 items-center gap-2 border-b border-border px-4">
+      <label data-slot="picker-search" className="flex h-tap shrink-0 items-center gap-2 border-b border-border px-4">
         <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-soft-foreground" />
         <input
           type="text" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a project or host" aria-label="Find a project or host"

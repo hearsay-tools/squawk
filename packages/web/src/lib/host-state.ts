@@ -5,7 +5,7 @@ import type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
  * Single visual and text presentation for every remote host state (spec
  * `.ai/specs/2026-11-30-multi-host-cockpit.md` § 6, hearsay-tools/squawk#4540).
  *
- * Every surface that shows a host state — project rail, mobile drawer, offline banner, and
+ * Every surface that shows a host state — project rail, project switch, offline banner, and
  * host-not-found page — reads here so one fact has one visual form everywhere.
  */
 export interface HostStatePresentation {

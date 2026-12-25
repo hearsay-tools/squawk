@@ -6,7 +6,6 @@ import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predica
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { cockpitIcon } from '@/components/nav-items'
 import { useSidebarArchive } from '@/components/sidebar-archive'
-import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { useHealth, usePinRun, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
@@ -392,7 +391,6 @@ function RunRow({
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
 }) {
   const navigate = useNavigate()
-  const onNavigate = useSidebarNavigate()
   // On a device that cannot hover, or in the mobile shell, the references are plain text and the
   // whole row is the tap target (#617 01b); the task header keeps them as 44px links.
   const inertReferences = useRowReferencesInert()
@@ -431,7 +429,6 @@ function RunRow({
           if (!event.currentTarget.contains(event.target as Node)) return
           if ((event.target as Element).closest('a, button, input')) return
           navigate(to)
-          onNavigate?.()
         }}
         {...(swipeable ? swipe.bind : {})}
         style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
@@ -473,7 +470,6 @@ function RunRow({
               isActive={isActive}
               unread={unread}
               swipeable={swipeable}
-              onNavigate={onNavigate}
             />
             <RunRowTitleEnd run={run} title={title} inertReferences={inertReferences} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
           </div>
@@ -570,7 +566,6 @@ function RunRowTitleLink({
   isActive,
   unread,
   swipeable,
-  onNavigate,
 }: {
   to: React.ComponentProps<typeof Link>['to']
   /** The FULL stored title, for the link's tooltip. */
@@ -580,12 +575,10 @@ function RunRowTitleLink({
   isActive: boolean
   unread: boolean
   swipeable: boolean
-  onNavigate: (() => void) | undefined
 }) {
   return (
     <Link
       to={to}
-      onClick={onNavigate}
       // `title` carries the FULL stored title — including a `NNN: ` prefix the reference let
       // the visible text drop — so hover always gives back everything the column could not show.
       title={title}
@@ -687,11 +680,10 @@ function RunRowMetaLine({
  * independent of the Tasks table's own origin.
  */
 export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; enabled?: boolean }) {
-  const onNavigate = useSidebarNavigate()
   const scope = explicitProjectId ?? queryScope()
   const runs = useProjectRuns(scope, enabled)
   const pin = usePinRun(projectAddress({ projectId: scope }))
-  const archive = useSidebarArchive(projectAddress({ projectId: scope }), onNavigate)
+  const archive = useSidebarArchive(projectAddress({ projectId: scope }))
   const health = useHealth()
   const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
