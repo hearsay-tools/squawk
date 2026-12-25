@@ -11,7 +11,7 @@ import { SHA_DISPLAY_LENGTH } from '@/components/data-primitives'
 import { PageShell, pageShellDensity, type PageShellTemplate } from '@/components/page-shell'
 import { useIsDesktop } from '@/lib/use-desktop'
 
-import { GitPhoneSections, GitRefreshButton } from './git-screen'
+import { GitRefreshButton, GitSectionPicker } from './git-screen'
 import { gitSectionLabel } from './git-section-list'
 import { fetchedAgo, type GitSection } from './git-sections'
 import { NewBranchAction } from './new-branch-dialog'
@@ -26,9 +26,9 @@ import { WorktreesPanel } from './worktrees-panel'
 
 /**
  * `/git…` — the Git view (issue 06 §3, #622): is the base my agents start from right, and what
- * came back into it? The sections live in the sidebar on desktop; a phone draws the checkout
- * block and a pill strip of them above the open section (hearsay-tools/squawk#5169), so `/git`
- * opens on its commits. The main area shows the open section under a header with a title and a
+ * came back into it? The sections are the page's first column (`SectionPage`); a narrow page draws
+ * the checkout block and a pill strip of them above the open section (hearsay-tools/squawk#5169),
+ * so `/git` opens on its commits. The main area shows the open section under a header with a title and a
  * meta line:
  *
  * - Recently on main (`/git`, and `/git/commits[/:sha]`): the log grouped by day, with the
@@ -96,9 +96,9 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
   const branches = useRepoBranches(section === 'branches' || section === 'not-landed')
   const commitPage = useCommitPage(section)
   const isDesktop = useIsDesktop()
-  // A phone's list sections open under the checkout block and the section pills; the uncommitted
-  // files and a commit page are pages of their own, with Back to Git.
-  const phoneSection = !isDesktop && section !== 'changes' && !commitPage ? section : null
+  // On a narrow page the list sections open under the checkout block and the section pills; the
+  // uncommitted files and a phone's commit page are pages of their own, with Back to Git.
+  const pickerSection = section !== 'changes' && !commitPage ? section : null
   const density = section === 'not-landed' && branches.isPending ? 'full' : pageShellDensity(gitSectionCount(repo, section, branches.data?.branches))
 
   return (
@@ -107,13 +107,13 @@ function RepoView({ repo, info, section }: { repo: RepoResponse; info: RepoInfo;
       route="repo-git"
       density={density}
       rootProps={{ 'data-git-section': section }}
-      beforeHeader={phoneSection ? <GitPhoneSections repo={repo} info={info} section={phoneSection} /> : <RepoBackLink />}
+      beforeHeader={pickerSection ? <GitSectionPicker repo={repo} info={info} section={pickerSection} /> : <RepoBackLink />}
       header={{
         title: commitPage?.title ?? gitSectionLabel(section, info.branch),
         headerSlot: 'repo-header',
         subtitle: commitPage ? <>Commit {commitPage.shortSha} on {info.branch}</> : <SectionMeta repo={repo} info={info} section={section} />,
         subtitleSlot: 'repo-meta',
-        ...(phoneSection ? { secondaryActions: <GitRefreshButton /> } : {}),
+        ...(pickerSection && !isDesktop ? { secondaryActions: <GitRefreshButton /> } : {}),
         ...(section === 'branches' ? { primaryAction: <NewBranchAction from={info.branch} /> } : {}),
       }}
     >

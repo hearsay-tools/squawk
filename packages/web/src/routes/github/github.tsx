@@ -252,7 +252,7 @@ export function GithubRoute({
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
         <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
         <GithubTabs view={view} gh={gh} onSaveView={saveGithubView} />
-        {isDesktop ? null : <GithubPhoneFilters view={view} activeFilter={activeFilter} narrows={narrows} />}
+        <GithubFilterPicker view={view} activeFilter={activeFilter} narrows={narrows} />
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
       </header>
       <GithubListPane
@@ -460,9 +460,9 @@ function GithubTabs({ view, gh, onSaveView }: {
   )
 }
 
-/** The phone's filter pills for the open view (hearsay-tools/squawk#5169); the desktop sidebar
- *  holds the same filters. */
-function GithubPhoneFilters({ view, activeFilter, narrows }: { view: GithubView; activeFilter: GithubFilter; narrows: string }) {
+/** The filter pills for the open view (hearsay-tools/squawk#5169), on a page too narrow for the
+ *  filter list (`SectionPage`). */
+function GithubFilterPicker({ view, activeFilter, narrows }: { view: GithubView; activeFilter: GithubFilter; narrows: string }) {
   const model = useGithubFilterModel(queryScope())
   return <GithubFilterPills model={model} view={view} activeId={rowIdOf(view, activeFilter)} narrows={narrows} />
 }

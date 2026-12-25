@@ -4,12 +4,14 @@ import { ChevronsUpDownIcon } from 'lucide-react'
 
 import { Link as RouterLink, NavLink as RouterNavLink } from 'react-router'
 import { FormPage, type PageShellHeaderProps } from '@/components/page-shell'
+import { SECTION_PICKER_CLASS } from '@/components/section-page'
 import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
 import { Link as ScopedLink, NavLink as ScopedNavLink, useActiveProjectId } from '@/lib/project-router'
 import { ProjectGeneral } from './project-general'
 import { ArchiveOnMergeField } from './archive-on-merge-field'
 import { SettingsDraftScope } from './settings-save-bar'
 import { useSettingsSections } from '@/lib/capabilities'
+import { cn } from '@/lib/utils'
 import { PluginSettings } from './plugin-settings'
 import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, type SettingsScope, type SectionEntry } from './registry'
 
@@ -17,9 +19,9 @@ import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, type Settin
  * The registry-driven Settings shell (R6 Step 1.3, spec §"Settings").
  *
  * Layout, both driven by the same `visibleSettingsSections(scope)` so they can never disagree:
- *  - desktop (`md:`): section navigation lives in the app sidebar;
- *  - mobile: a section disclosure above the content (the area index renders the stacked
- *    section list instead — the drill-in page small screens expect).
+ *  - a wide page: the section list is its first column (`SettingsLayout`);
+ *  - a narrow page: a section disclosure above the content (on a phone the area index renders the
+ *    stacked section list too — the drill-in page small screens expect).
  *
  * ONE shell serves both areas since the multi-project split (step 3.5): project settings at
  * `/p/<projectId>/settings/…` and global settings at `/settings/global/…`. The `scope` prop is
@@ -35,13 +37,13 @@ import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, type Settin
  * about; "Settings" is the area. Hidden registry entries are not routed, so their URLs are
  * honest 404s until the section ships.
  *
- * The PROJECT area leads both navs (sidebar and mobile disclosure) with a "General" entry
+ * The PROJECT area leads both navs (section list and disclosure) with a "General" entry
  * pointing at its index, the project dashboard (`ProjectGeneral`). It is not a registry section,
  * but without it the index is a page you can only reach by arriving: every section links to its
  * siblings and none links back.
  *
  * The GLOBAL area has no index page. Its old one only explained what "global" means, which the
- * sidebar's two scope groups now say on every settings page, so `/settings/global` redirects to
+ * section list's two scope groups now say on every settings page, so `/settings/global` redirects to
  * `GLOBAL_SETTINGS_HOME` and every global entry point (rail, mobile drawer, cross-link) links
  * there directly.
  */
@@ -56,7 +58,7 @@ function navComponents(scope: SettingsScope) {
 /**
  * The Settings main header (board "Main header"): one line in the shared page-header grammar,
  * "<title> · <project>" — or "· every project" in the global area, the same scope words the
- * sidebar's group labels use. PageShell renders the scope suffix, as on every other page
+ * section list's group labels use. PageShell renders the scope suffix, as on every other page
  * (hearsay-tools/squawk#4948). Desktop titles the page with the section; below `md` the title is
  * the area, "Settings", because the section picker right under it names the section. One h1
  * carries both titles so the page keeps a single heading; `display:none` drops the other from
@@ -92,7 +94,7 @@ function useSettingsHeaderProps({
   }
 }
 
-/** Mobile sections use one section switcher, with ordinary scoped links. */
+/** A narrow page uses one section switcher, with ordinary scoped links. */
 function SectionPills({ scope, activeId }: {
   scope: SettingsScope
   activeId: string | null
@@ -100,7 +102,7 @@ function SectionPills({ scope, activeId }: {
   const { NavLink } = navComponents(scope)
   const sections = settingsEntries(scope, useSettingsSections())
   return (
-    <details key={`${scope}-${activeId}`} className="settings-section-picker md:hidden">
+    <details key={`${scope}-${activeId}`} className={cn(SECTION_PICKER_CLASS, 'settings-section-picker')}>
       {/* A section switcher, not a fold: the label first, then an up-down chevron at the edge. */}
       <summary>
         <span className="min-w-0 flex-1 truncate">{sections.find((section) => section.id === activeId)?.title ?? 'General'}</span>
@@ -141,19 +143,19 @@ export function SettingsSectionRoute({
       className="settings-route"
       header={header}
     >
-      <div className="settings-route-body flex min-w-0 flex-1 flex-col md:flex-row">
-        {/* Small screens: the picker names the section and the section's subtitle sits right under
-            it, so the phone states what the page holds as plainly as the desktop header does. */}
-        <div data-slot="settings-mobile-section" className="flex flex-col gap-2 md:hidden">
+      <div className="settings-route-body flex min-w-0 flex-1 flex-col">
+        {/* A narrow page: the picker names the section. A phone hides the header's subtitle, so there
+            it sits right under the picker. */}
+        <div data-slot="settings-mobile-section" className={cn(SECTION_PICKER_CLASS, 'flex flex-col gap-2')}>
           <SectionPills scope={scope} activeId={section.id} />
           {section.description ? (
             // The header subtitle, visually hidden on phones, is the one screen readers read.
-            <p data-slot="settings-mobile-section-subtitle" aria-hidden="true" className="px-1 text-[13px] leading-normal text-muted-foreground">
+            <p data-slot="settings-mobile-section-subtitle" aria-hidden="true" className="px-1 text-[13px] leading-normal text-muted-foreground md:hidden">
               {section.description}
             </p>
           ) : null}
         </div>
-        <section className="settings-panel min-w-0 self-start md:flex-1" aria-label={section.title}>
+        <section className="settings-panel min-w-0" aria-label={section.title}>
           <h2 className="settings-panel-title sr-only">{section.title}</h2>
           {/* Keyed by project and section: leaving either starts a fresh scope, so a save batch
               still running for the page you left stops instead of finishing under this one. */}
@@ -167,8 +169,7 @@ export function SettingsSectionRoute({
 }
 
 /** The project area's index, General: the project dashboard plus, on small screens, the registry
- *  as a stacked list of cards (the mobile drill-in page; desktop navigation lives in the app
- *  sidebar). The global area has none — see the header comment. */
+ *  as a stacked list of cards (the mobile drill-in page). The global area has none — see the header comment. */
 export function SettingsIndexRoute() {
   const sections = settingsEntries('project', useSettingsSections())
   const header = useSettingsHeaderProps({
@@ -178,7 +179,7 @@ export function SettingsIndexRoute() {
   const projectId = useActiveProjectId()
   return (
     <FormPage route="settings" density="full" className="settings-route" header={header}>
-      <div className="settings-route-body flex min-w-0 flex-1 flex-col md:flex-row">
+      <div className="settings-route-body flex min-w-0 flex-1 flex-col">
         <SectionPills scope="project" activeId={null} />
         {/* No second h1 for small screens: the app shell's mobile top bar already titles the
             page "Settings" from the nav registry. */}

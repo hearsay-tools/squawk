@@ -70,7 +70,7 @@ function Segmented<V extends string>({
       role="radiogroup"
       aria-label={label}
       data-slot={slot}
-      className="inline-flex w-fit gap-0.5 rounded-lg border border-border bg-muted/60 p-1 max-md:max-w-full max-md:flex-wrap"
+      className="inline-flex w-fit gap-0.5 rounded-lg border border-border bg-muted/60 p-1 max-w-full flex-wrap"
     >
       {options.map((option) => {
         const checked = option.value === value

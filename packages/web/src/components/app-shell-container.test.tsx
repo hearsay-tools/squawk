@@ -473,7 +473,7 @@ describe('sidebar wiring', () => {
 
   it.each([
     { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
-    { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-slot="settings-nav"]', issue: 'hearsay-tools/squawk#5211' },
+    { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5211' },
   ])('holds the list below the views until $held answers last ($issue)', async ({ held, route, below }) => {
     const boot = run({ id: 'boot-task', titleSummary: 'Boot task', pinned: true })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -1118,27 +1118,6 @@ it('keeps sidebar data on the URL project when rendered above the route scope pr
   expect(document.querySelector('[data-slot="task-row"] a')?.getAttribute('href')).toBe('/p/shop/tasks/right')
 })
 
-it('shows the Git view\'s checkout and sections, read for the URL project, instead of the task list', async () => {
-  setApiScope('previous')
-  serve({
-    '/api/v1/health': HEALTH,
-    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop' }] },
-    '/api/v1/p/shop/repo': { info: { root: '/shop', branch: 'shop-main', remote: null }, status: [], log: [], branches: ['shop-main'], baseBranch: null },
-    '/api/v1/p/shop/worktrees': { worktrees: [], totalBytes: 2 * 1024 ** 3, keep: 0 },
-  })
-  renderShell('/p/shop/git')
-  const branch = await waitFor(() => {
-    const el = document.querySelector('[data-slot="git-sidebar"] [data-slot="git-checkout-branch"]')
-    if (!el) throw new Error('no checkout block yet')
-    return el
-  })
-  expect(branch.textContent).toBe('shop-main')
-  await waitFor(() => expect(document.querySelector('[data-git-section="cleanup"] [data-slot="git-section-count"]')?.textContent).toBe('2.0 GB'))
-  expect(document.querySelector('[data-git-section="main"]')?.getAttribute('href')).toBe('/p/shop/git')
-  expect(document.querySelector('[data-slot="git-worktree-row"]')).toBeNull()
-  expect(document.querySelector('[data-slot="quick-list"]')).toBeNull()
-})
-
 it.each(['/needs-you', '/working', '/finished', '/tools'])('keeps sidebar navigation on its displayed boot project from %s', async (entry) => {
   setApiScope('shop')
   serve({
@@ -1175,83 +1154,29 @@ it.each(['/tools', '/tools/'])('lights Tools, and only Tools, in the workspace n
   expect(workspace.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
 })
 
-const SETTINGS_PROJECTS = {
-  '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-  '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop' }] },
-}
-
-/** Checks the global settings group and the selected row, which every settings page shares. */
-async function expectGlobalSettingsGroup(entry: string) {
-  const global = await screen.findByRole('navigation', { name: 'Global · every project' })
-  expect(within(global).getByRole('link', { name: 'Appearance' }).getAttribute('href')).toBe('/settings/global/appearance')
-  expect(within(global).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('/settings/global/agents')
-  expect([...global.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Appearance', 'Preferences', 'Resources', 'Agents', 'Plugins', 'Projects'])
-  expect(within(global).getByRole('link', { name: 'Preferences' }).getAttribute('href')).toBe('/settings/global/preferences')
-  expect(within(global).queryByRole('link', { name: 'Keyboard' })).toBeNull()
-  // The global area has no index page, so its group has no General row.
-  expect(within(global).queryByRole('link', { name: 'General' })).toBeNull()
-  const selected = document.querySelector('[data-slot="settings-sidebar"] [aria-current="page"]')
-  expect(selected?.getAttribute('href')).toBe(entry)
-  expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
-}
-
-it('shows the project and global Settings groups instead of tasks on a project settings page', async () => {
-  serve(SETTINGS_PROJECTS)
-  renderShell('/p/shop/settings/agent-defaults')
-  const group = await screen.findByRole('navigation', { name: 'This project · Shop' })
-  expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe('/p/shop/settings/agent-defaults')
-  // The project group leads with General, the project index.
-  expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/p/shop/settings')
-  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'GitHub login', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
-  await expectGlobalSettingsGroup('/p/shop/settings/agent-defaults')
-  // A project page keeps "This project" first (hearsay-tools/squawk#4934).
-  const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
-  expect(order).toEqual(['project', 'global'])
+it.each(['git', 'github/prs?filter=review', 'settings/agent-defaults'])('keeps the URL project\'s task list on /p/shop/%s: the page draws its own section list (hearsay-tools/squawk#5570)', async (page) => {
+  setApiScope('previous')
+  serve({
+    '/api/v1/health': { ...HEALTH, forge: { kind: 'github', available: true } },
+    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop', forge: 'github' }] },
+    '/api/v1/p/shop/run-summaries': [run({ id: 'right', title: 'Selected project task', titleSummary: undefined, status: RUN_STATUS.waiting })],
+  })
+  renderShell(`/p/shop/${page}`)
+  const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
+  expect(await within(sidebar).findByText('Selected project task')).toBeTruthy()
+  expect(sidebar.querySelector('[data-slot="git-sidebar"], [data-slot="github-sidebar"], [data-slot="settings-sidebar"]')).toBeNull()
 })
 
-it('shows the global Settings group and the workspace pages, and no project group, on a global settings page (hearsay-tools/squawk#5163)', async () => {
-  serve(SETTINGS_PROJECTS)
+it('lists the workspace pages in the sidebar on a global settings page', async () => {
+  serve({
+    '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
+    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT] },
+  })
   renderShell('/settings/global/appearance')
-  await expectGlobalSettingsGroup('/settings/global/appearance')
-  expect(screen.queryByRole('navigation', { name: /^This project/ })).toBeNull()
-  const workspace = screen.getByRole('navigation', { name: 'Workspace' })
-  await within(workspace).findByRole('link', { name: 'Working' })
-  expect([...workspace.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Needs you', '/needs-you'], ['Working', '/working'], ['Finished', '/finished'], ['Tools', '/tools']])
-})
-
-describe('GitHub view sidebar list (#622)', () => {
-  const shop = { ...PROJECT, id: 'shop', name: 'Shop', forge: 'github' as const }
-  const GH = { available: true, repo: 'acme/shop', viewerLogin: 'me', issues: [], prs: [] }
-
-  it('replaces the task list with the GitHub filters, bound to the URL project rather than the stale scope', async () => {
-    setApiScope(null)
-    serve({
-      '/api/v1/health': { ...HEALTH, forge: { kind: 'github', available: true } },
-      '/api/v1/projects': { bootProject: 'cezar', projects: [{ ...PROJECT, forge: 'github' }, shop] },
-      '/api/v1/p/shop/github?limit=50': GH,
-      '/api/v1/p/shop/run-summaries': [],
-    })
-    renderShell('/p/shop/github/prs?filter=review')
-    const sidebar = await screen.findByRole('navigation', { name: 'Pull requests' })
-    expect(document.querySelector('[data-slot="github-sidebar"]')).not.toBeNull()
-    expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
-    expect(sidebar.querySelector('[data-gh-filter="review"]')?.getAttribute('aria-current')).toBe('page')
-    expect(sidebar.querySelector('[data-gh-filter="mine"]')?.getAttribute('href')).toBe('/p/shop/github/prs?filter=mine')
-    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/p/shop/github?limit=50')).toBe(true))
-    // The shell never asked another project's GitHub while the URL names Shop.
-    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/github?'))).toBe(false)
-  })
-
-  it('keeps the task list where GitHub has no sidebar list: other views and forge-less projects', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...shop, forge: 'none' as const }] },
-      '/api/v1/p/shop/run-summaries': [],
-    })
-    renderShell('/p/shop/github')
-    await waitFor(() => expect(document.querySelector('[data-slot="task-quick-list"]')).not.toBeNull())
-    expect(document.querySelector('[data-slot="github-sidebar"]')).toBeNull()
-  })
+  const sidebar = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
+  const workspace = await sidebar.findByRole('navigation', { name: 'Workspace' })
+  expect(within(workspace).getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/settings/global/appearance')
+  expect(sidebar.queryByRole('navigation', { name: 'Global · every project' })).toBeNull()
 })
 
 it('counts a finished task with a live worker on Working in the project navigation (hearsay-tools/squawk#5862)', async () => {
@@ -1348,21 +1273,6 @@ describe('AppShellContainer with no boot project and zero projects (hearsay-tool
     })
     expect(trigger.getAttribute('aria-current')).toBe('page')
   })
-
-  it('renders only Global settings in SettingsSidebar when zero projects exist', async () => {
-    serve({
-      '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
-      '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
-      '/api/v1/workspace/ui-state': {},
-    })
-    renderShell('/settings/global/appearance')
-
-    await waitFor(() => {
-      expect(document.querySelector('[data-slot="settings-nav"][data-scope="global"]')).not.toBeNull()
-      expect(document.querySelector('[data-slot="settings-nav"][data-scope="project"]')).toBeNull()
-    })
-  })
 })
 
 describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
@@ -1415,15 +1325,10 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts"]')).toBeNull()
     expect(sidebar.querySelector('[data-slot="view-tabs"]')).toBeNull()
     // Tools is one row in the workspace nav; the footer does not repeat it (hearsay-tools/squawk#4934).
-    // Settings pages list no workspace nav, so the footer trigger stays there.
-    if (entry.startsWith('/settings')) {
-      expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).not.toBeNull()
-    } else {
-      expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
-      const toolsRows = within(sidebar).getAllByRole('link', { name: 'Tools' })
-      expect(toolsRows).toHaveLength(1)
-      expect(toolsRows[0]?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
-    }
+    expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
+    const toolsRows = within(sidebar).getAllByRole('link', { name: 'Tools' })
+    expect(toolsRows).toHaveLength(1)
+    expect(toolsRows[0]?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
 
     // Hamburger trigger still opens the project and global navigation drawer.
     fireEvent.click(within(bar).getByRole('button', { name: /^Open projects/ }))

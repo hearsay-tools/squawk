@@ -12,10 +12,12 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { SHOWN_URL } from './route-shown'
+import { expectSectionPage } from './section-page.testkit'
 // fixture-server starts: 1
 
 /**
- * Issue 06 §3 (#622, Git slice) and issue 08 §C: the Git view's sidebar (desktop) and the phone's
+ * Issue 06 §3 (#622, Git slice) and issue 08 §C: the Git page's section list (its first column on a
+ * wide page, hearsay-tools/squawk#5570) and the phone's
  * checkout block and section pills (hearsay-tools/squawk#5169), in a real browser against its own fixture server. The checkout block and the sections
  * read `GET /repo`, `GET /repo/branches` and `GET /worktrees`, and act through `POST /repo/pull`,
  * `POST /repo/branch`, `PUT /config` and `POST /repo/branches/delete`.
@@ -25,7 +27,7 @@ import { SHOWN_URL } from './route-shown'
  *     uncommitted file, and task worktrees on disk. Its `cez/*` branches cover issue 08's classes:
  *     a finished task's unmerged work (`cez/nl-task`), a branch whose task was deleted
  *     (`cez/orphan1`), and one already on main (`cez/merged1`). It has no remote, so the forge
- *     cannot answer and classification is by ancestry only. The sidebar lists the checkout block
+ *     cannot answer and classification is by ancestry only. The list holds the checkout block
  *     and the sections Recently on main / Not landed / Cleanup / All branches — never a
  *     task-worktree row or a task link.
  *   - Project B is on `b-main` with its own worktree; neither project's checkout or worktrees
@@ -37,6 +39,8 @@ const DESKTOP = { width: 1440, height: 900 }
 
 const SIDEBAR = '[data-slot="git-sidebar"]'
 const CHECKOUT = '[data-slot="git-checkout"]'
+/** The list's checkout block. The page's picker, hidden on a wide page, holds the other one. */
+const LIST_CHECKOUT = `${SIDEBAR} ${CHECKOUT}`
 const SECTIONS = '[data-slot="git-sections"]'
 const PHONE_TOP = '[data-slot="git-phone-sections"]'
 const HEADER = '[data-slot="repo-header"]'
@@ -215,7 +219,7 @@ describe('the fixture', () => {
   })
 })
 
-describe('Git desktop sidebar (issue 06 §3)', () => {
+describe('Git section list, the first column of the page (issue 06 §3, hearsay-tools/squawk#5570)', () => {
   it('shows the checkout block, then Recently on main (lit), Not landed, Cleanup and All branches with counts', () => {
     openDesktop()
     const rows = browser.waitForValue<SectionRow[]>(sectionsJs(SIDEBAR), (value) => Array.isArray(value) && value[1]?.count !== null && value[2]?.count !== null && value[3]?.count !== null)
@@ -230,17 +234,19 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
     expect(rows[2]?.count).toMatch(/^\d+(\.\d)? (kB|MB|GB)$/)
     expect(rows[3]?.count).toBe('5')
     // No upstream: no freshness line.
-    expect(browser.count(`${CHECKOUT} [data-slot="git-freshness"]`)).toBe(0)
+    expect(browser.count(`${LIST_CHECKOUT} [data-slot="git-freshness"]`)).toBe(0)
 
     // The checkout block: branch, Pull (no remote here, so disabled with its reason), the base picker, the dirty line.
-    expect(browser.text(`${CHECKOUT} [data-slot="git-checkout-branch"]`)).toBe('main')
-    expect(browser.evaluate(`document.querySelector('${CHECKOUT} [data-action="repo-pull"]').title`)).toContain('No remote configured')
-    expect(browser.text(`${CHECKOUT} [data-slot="base-branch"]`)).toBe('main')
-    expect(browser.text(`${CHECKOUT} [data-slot="git-uncommitted"]`)).toBe('1 uncommitted file')
-    expect(browser.evaluate(`document.querySelector('${CHECKOUT} [data-slot="git-uncommitted"]').getAttribute('href')`)).toBe(scoped('/git/changes'))
+    expect(browser.text(`${LIST_CHECKOUT} [data-slot="git-checkout-branch"]`)).toBe('main')
+    expect(browser.evaluate(`document.querySelector('${LIST_CHECKOUT} [data-action="repo-pull"]').title`)).toContain('No remote configured')
+    expect(browser.text(`${LIST_CHECKOUT} [data-slot="base-branch"]`)).toBe('main')
+    expect(browser.text(`${LIST_CHECKOUT} [data-slot="git-uncommitted"]`)).toBe('1 uncommitted file')
+    expect(browser.evaluate(`document.querySelector('${LIST_CHECKOUT} [data-slot="git-uncommitted"]').getAttribute('href')`)).toBe(scoped('/git/changes'))
 
-    // The Tasks quick list is not here either.
-    expect(browser.count('[data-slot="task-quick-list"]')).toBe(0)
+    // The list is part of the page: the sidebar keeps the task list.
+    expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
+    expect(browser.count(SIDEBAR)).toBe(1)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(1)
 
     // The main area: a title and the log grouped by day.
     browser.waitForFunction(has('[data-slot="repo-commit-day"]'))
@@ -265,7 +271,14 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
     }
   }, 90_000)
 
-  it('Cleanup shows the worktrees card and the branches safe to delete, sized like its sidebar count', () => {
+  it('shows the list on a wide page and the picker on a narrow one, never both (hearsay-tools/squawk#5570)', () => {
+    expectSectionPage(browser, {
+      url: `${base}${scoped('/git')}`, ready: `${SIDEBAR} ${CHECKOUT}`,
+      list: SIDEBAR, picker: PHONE_TOP, shot: `${artifactsDir}/section-page-git`,
+    })
+  }, 90_000)
+
+  it('Cleanup shows the worktrees card and the branches safe to delete, sized like its list count', () => {
     openDesktop()
     browser.click(`${SIDEBAR} a[data-git-section="cleanup"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/cleanup'))).toBe(scoped('/git/cleanup'))
@@ -303,7 +316,7 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
     expect(browser.waitForValue(`document.querySelectorAll('[data-slot="branch-row"]').length`, (value) => value === 5)).toBe(5)
     expect(browser.evaluate(litJs)).toEqual(['branches'])
 
-    browser.click(`${CHECKOUT} [data-slot="git-uncommitted"]`)
+    browser.click(`${LIST_CHECKOUT} [data-slot="git-uncommitted"]`)
     expect(browser.waitForValue(locationJs, (value) => value === scoped('/git/changes'))).toBe(scoped('/git/changes'))
     browser.waitForFunction(has('[data-slot="diff-file"][data-path="dirty.txt"]'))
     expect(browser.text(`${HEADER} h1`)).toBe('Uncommitted changes')
@@ -327,27 +340,27 @@ describe('Git desktop sidebar (issue 06 §3)', () => {
 
   it('the base-branch picker sets where new tasks start, through PUT /config', async () => {
     openDesktop()
-    browser.click(`${CHECKOUT} [data-slot="base-branch-picker"]`)
+    browser.click(`${LIST_CHECKOUT} [data-slot="base-branch-picker"]`)
     browser.click('[role="menuitemradio"][data-branch="feature"]')
-    expect(browser.waitForValue(`document.querySelector('${CHECKOUT} [data-slot="base-branch"]')?.textContent ?? null`, (value) => value === 'feature')).toBe('feature')
+    expect(browser.waitForValue(`document.querySelector('${LIST_CHECKOUT} [data-slot="base-branch"]')?.textContent ?? null`, (value) => value === 'feature')).toBe('feature')
     const config = (await fetch(`${base}/api/v1/p/${project}/config`).then((r) => r.json())) as { baseBranch: string | null }
     expect(config.baseBranch).toBe('feature')
     // Back to the zero-config default: follow the checked-out branch. Reopen only once the first
     // menu has fully left: a trigger press during its exit animation lands as an outside dismiss
     // and the menu stays closed.
     browser.waitForFunction(`document.querySelector('[role="menu"]') === null`)
-    browser.click(`${CHECKOUT} [data-slot="base-branch-picker"]`)
+    browser.click(`${LIST_CHECKOUT} [data-slot="base-branch-picker"]`)
     browser.click('[role="menuitemradio"][data-branch=""]')
-    expect(browser.waitForValue(`document.querySelector('${CHECKOUT} [data-slot="base-branch"]')?.textContent ?? null`, (value) => value === 'main')).toBe('main')
+    expect(browser.waitForValue(`document.querySelector('${LIST_CHECKOUT} [data-slot="base-branch"]')?.textContent ?? null`, (value) => value === 'main')).toBe('main')
   }, 90_000)
 
   it('each project shows its own checkout and worktrees, in both directions of a switch', () => {
     openDesktop('/git', projectB)
-    expect(browser.waitForValue(`document.querySelector('${CHECKOUT} [data-slot="git-checkout-branch"]')?.textContent ?? null`, (value) => value === 'b-main')).toBe('b-main')
+    expect(browser.waitForValue(`document.querySelector('${LIST_CHECKOUT} [data-slot="git-checkout-branch"]')?.textContent ?? null`, (value) => value === 'b-main')).toBe('b-main')
     browser.click(`${SIDEBAR} a[data-git-section="cleanup"]`)
     expect(browser.waitForValue(`[...document.querySelectorAll('[data-slot="worktree-row"]')].map((row) => row.dataset.run)`, (value) => JSON.stringify(value) === JSON.stringify(B_WORKTREES))).toEqual(B_WORKTREES)
     openDesktop('/git/cleanup')
-    expect(browser.waitForValue(`document.querySelector('${CHECKOUT} [data-slot="git-checkout-branch"]')?.textContent ?? null`, (value) => value === 'main')).toBe('main')
+    expect(browser.waitForValue(`document.querySelector('${LIST_CHECKOUT} [data-slot="git-checkout-branch"]')?.textContent ?? null`, (value) => value === 'main')).toBe('main')
     expect(browser.waitForValue(`[...document.querySelectorAll('[data-slot="worktree-row"]')].map((row) => row.dataset.run).sort()`, (value) => JSON.stringify(value) === JSON.stringify(A_WORKTREES))).toEqual(A_WORKTREES)
   }, 90_000)
 })

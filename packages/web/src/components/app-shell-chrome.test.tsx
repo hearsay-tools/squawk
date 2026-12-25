@@ -145,18 +145,16 @@ describe('mobile top bar title', () => {
 })
 
 describe('desktop sidebar slots', () => {
-  it('renders the project header, session scope and view sidebar in place of their defaults', () => {
+  it('renders the project header and session scope in place of their defaults, above the task list', () => {
     renderShell('/', {
       repo: { name: 'demo', branch: 'main' },
       projectHeader: <span data-testid="project-header">header</span>,
       sessionScope: <span data-testid="session-scope">scope</span>,
-      sidebarList: <span data-testid="view-sidebar">view</span>,
       taskQuickList: <span data-testid="quick-list">quick</span>,
     })
-    for (const id of ['project-header', 'session-scope', 'view-sidebar']) {
+    for (const id of ['project-header', 'session-scope', 'quick-list']) {
       expect(sidebar().querySelector(`[data-testid="${id}"]`)).not.toBeNull()
     }
-    expect(sidebar().querySelector('[data-testid="quick-list"]')).toBeNull()
   })
 
   it('scopes the task list to the displayed project in the sidebar and the drawer', () => {

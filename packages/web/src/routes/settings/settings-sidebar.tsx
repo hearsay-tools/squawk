@@ -3,21 +3,26 @@ import { WorkspaceNavCountsContext } from '@/components/shell-contexts'
 import { NavCount } from '@/components/nav-count'
 import { CockpitLink } from '@/components/cockpit-link'
 import { workspaceNavItems, type Navigation } from '@/components/nav-items'
-import { NavLink, useLocation } from 'react-router'
+import { NavLink, Outlet, useLocation } from 'react-router'
 import {
   SIDEBAR_LIST_BODY_CLASS, SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
 import { SettingsIcon } from '@/components/design-icons'
+import { SectionPage } from '@/components/section-page'
+import { useActiveProjectIdentity } from '@/components/sidebar-project-header'
+import { useNavigationItems, useSettingsSections } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
+import { answeredOnce } from '../task-list-parts'
 import { settingsEntries, type SettingsScope } from './registry'
 
 /**
- * Desktop view navigation; mobile keeps its section disclosure and index cards.
+ * The Settings section list, the first column of a wide page; a narrow page keeps its section
+ * disclosure, and a phone its index cards too.
  *
  * Board "Screen · Settings view, sections": the body is the two groups and nothing else — no
- * "Settings" heading (the view tab above already says it). 12px body padding, 12px between
- * groups (the second group adds 6px of its own), rows and labels as the shared list styles.
+ * "Settings" heading. 12px between groups (the second group adds 6px of its own), rows and labels
+ * as the shared list styles.
  *
  * Deviation from the board, by owner request: the project group leads with a "General" row for
  * the project index (`ProjectGeneral`), which was otherwise reachable only through the Settings
@@ -63,6 +68,23 @@ export function SettingsSidebar({ projectId, projectName, navigation, settings }
       })}
       {scopes.includes('project') ? null : <SettingsWorkspaceNav navigation={navigation} />}
     </div>
+  )
+}
+
+/** Every Settings route: the section list beside the open section (`SectionPage`). */
+export function SettingsLayout({ scope }: { scope: SettingsScope }) {
+  const { health, projectId, name } = useActiveProjectIdentity()
+  const navigation = useNavigationItems()
+  const settings = useSettingsSections()
+  // Health names the plugin sections, which sit above other rows: an empty column until then, so
+  // no row moves under a pointer (hearsay-tools/squawk#5211).
+  const list = navigation === undefined && !answeredOnce(health)
+    ? <></>
+    : <SettingsSidebar navigation={navigation} settings={settings} projectId={scope === 'project' ? projectId : null} projectName={name ?? null} />
+  return (
+    <SectionPage list={list}>
+      <Outlet />
+    </SectionPage>
   )
 }
 
