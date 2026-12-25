@@ -6,18 +6,20 @@
 //
 //   node scripts/release-plugin-compat.mjs --package @hearsay-tools/squawk --version <version>
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { satisfiesRange } from '../packages/cezar/src/plugin/semver.ts';
-import { parseArgs, registryInstall, removeRoot, runNpm, VIEW_ATTEMPT_MS } from './release-smoke.mjs';
+import { binary, parseArgs, registryInstall, removeRoot, runNpm, VIEW_ATTEMPT_MS } from './release-smoke.mjs';
 
 const SQUAWK = '@hearsay-tools/squawk';
 const PLUGIN = '@hearsay-tools/squawk-plugin-webhooks';
 const REPOSITORY = 'https://github.com/hearsay-tools/squawk-plugin-webhooks.git';
 // 0.19.0 and older stable versions have the second folder.
 const BUNDLED = ['dist/features/webhooks', 'dist/webhooks'];
+/** The plugin's script for its server and screen tests alone. A plugin that has it takes its browser start from Squawk. */
+const MODULE_TESTS = 'test:modules';
 const MINUTE_MS = 60_000;
 const NEXT_STEP = 'docs/publishing.md § The Webhooks plugin';
 
@@ -38,6 +40,16 @@ export function rangeProblem(plugin, version) {
 /** The folder of the candidate's own Webhooks, or undefined. Such a Squawk refuses the plugin. */
 export function bundledWebhooks(prefix) {
   return BUNDLED.find(folder => existsSync(join(prefix, 'node_modules', ...SQUAWK.split('/'), folder)));
+}
+
+/** Whether the installed candidate has the test tools for plugins (ADR 0091). A help that does not run throws. */
+export function hasPluginTools(prefix) {
+  const help = execFileSync(process.execPath, [binary(prefix, SQUAWK), 'plugins', '--help'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: MINUTE_MS });
+  return help.includes('hsq plugins compat');
+}
+
+function hasModuleTests(source) {
+  return typeof JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')).scripts?.[MODULE_TESTS] === 'string';
 }
 
 /** Runs npm in `cwd`, with the time limit and the process cleanup of the release smoke. */
@@ -86,14 +98,26 @@ async function testPlugin(root, version, { install, npm, clone, log }) {
   const tag = `v${plugin.version}`;
   const source = join(root, 'plugin');
   await step(`The download of the tag ${tag} of ${REPOSITORY}`, again, () => clone(tag, source));
+  const hasTools = await step('`hsq plugins --help` of the candidate', 'Read the output above. The candidate does not start.', () => hasPluginTools(candidate));
+  // The short way, for a rollback or a maintenance release without the browser start that the plugin needs.
+  // Only these two facts choose it, never a failed test. Remove it when no supported release line and no
+  // possible rollback is older than the first stable Squawk with `hsq plugins compat`.
+  const short = !hasTools && hasModuleTests(source);
   await step(`The install of the test tools of ${PLUGIN} ${plugin.version}`, again,
     () => npm(source, ['ci', '--no-audit', '--no-fund'], { timeout: 5 * MINUTE_MS }));
-  await step(`The browser install for the tests of ${PLUGIN} ${plugin.version}`, again,
-    () => npm(source, ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], { timeout: 5 * MINUTE_MS }));
+  if (short) {
+    await step(`The choice of the tests of ${PLUGIN} ${plugin.version}`, again,
+      () => npm(source, ['pkg', 'set', `scripts.test:built=npm run ${MODULE_TESTS}`], { timeout: MINUTE_MS }));
+  } else {
+    await step(`The browser install for the tests of ${PLUGIN} ${plugin.version}`, again,
+      () => npm(source, ['exec', '--', 'playwright', 'install', '--with-deps', 'chromium'], { timeout: 5 * MINUTE_MS }));
+  }
   await step(`The test run of ${PLUGIN} ${plugin.version}`,
     `The failed test is above. If a Squawk change broke the plugin, undo it, or first release a plugin version that works with the old and the new Squawk (${NEXT_STEP}).`,
     () => npm(source, ['run', 'test:compat', '--', '--squawk', version, '--plugin', `${PLUGIN}@${plugin.version}`], { timeout: 15 * MINUTE_MS }));
-  return `The server, screen and browser tests of ${PLUGIN} ${plugin.version} passed with Squawk ${version}.`;
+  return short
+    ? `The server and screen tests of ${PLUGIN} ${plugin.version} passed with Squawk ${version}. No browser test ran: this Squawk has no \`hsq plugins compat\`, so it does not have the browser start that the plugin's tests use.`
+    : `The server, screen and browser tests of ${PLUGIN} ${plugin.version} passed with Squawk ${version}.`;
 }
 
 /** Resolves to the result line, or throws with a message that says what to do. Tests pass fakes. */

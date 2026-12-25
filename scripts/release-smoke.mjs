@@ -221,7 +221,7 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
     { waitMs: INSTALL_WAIT_MS, attemptMs: INSTALL_ATTEMPT_MS }, clock);
 }
 
-function binary(prefix, name) {
+export function binary(prefix, name) {
   const dir = join(prefix, 'node_modules', ...name.split('/'));
   const bin = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).bin;
   const entry = bin?.hsq;
