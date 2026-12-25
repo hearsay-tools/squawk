@@ -40,13 +40,13 @@ afterAll(() => {
   browser?.close()
 })
 
-/** No horizontal overflow once the view has settled, then a viewport screenshot. */
+/** No horizontal overflow at the current width once the view has settled, then a viewport screenshot. */
 function fitsPhone(slug: string, ready: string): void {
   const [scrollWidth, innerWidth] = waitForSettledSample<[number, number]>(
     browser,
     `document.querySelector(${JSON.stringify(ready)}) ? [document.documentElement.scrollWidth, window.innerWidth] : null`,
   )
-  expect(scrollWidth, `${slug} overflows a 360 px viewport`).toBeLessThanOrEqual(innerWidth)
+  expect(scrollWidth, `${slug} overflows a ${innerWidth} px viewport`).toBeLessThanOrEqual(innerWidth)
   browser.screenshot(`${artifactsDir}/agents-mobile-${slug}.png`)
 }
 
@@ -104,7 +104,7 @@ describe('runner setup at 360 px', () => {
     const run = await created.json() as { id: string }
     await waitForStatus(baseUrl, run.id, ['done', 'review'])
     const detail = await (await fetch(`${baseUrl}/api/v1/p/${project}/runs/${run.id}`)).json() as Record<string, unknown>
-    browser.routeJson('*/github/login', { agents: logins[0], logins })
+    browser.routeJson('*/github/login', { cockpit: null, agents: logins[0], logins })
     browser.routeJson(`*/runs/${run.id}`, { ...detail, agentsLogin: logins[0]!.account })
     try {
       for (const theme of ['light', 'dark'] as const) {
@@ -121,6 +121,36 @@ describe('runner setup at 360 px', () => {
     } finally {
       browser.unroute('*/github/login')
       browser.unroute(`*/runs/${run.id}`)
+    }
+  }, 120_000)
+
+  it('adds a GitHub login, then uses it for the cockpit, at phone and desktop width', () => {
+    const login = { id: 'acme-bot', account: { login: 'acme-bot[bot]', id: 1234 }, configDir: '~/.config/gh-acme' }
+    const shown = (setting: string, text: string) => browser.waitForFunction(`document.querySelector('[data-slot="github-login-${setting}"]')?.textContent?.startsWith(${JSON.stringify(text)})`)
+    try {
+      for (const { name, width, height } of [{ name: 'phone', ...PHONE }, { name: 'desktop', width: 1280, height: 800 }]) {
+        browser.setViewport(width, height)
+        browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [] })
+        browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
+        shown('cockpit', 'Host login')
+        browser.fill('[data-slot="github-login-folder"]', login.configDir)
+        browser.unroute('*/github/login')
+        browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [login] })
+        browser.press('Enter')
+        browser.waitForFunction(`document.querySelector('[data-slot="github-login-section"]')?.textContent?.includes('Login added.')`)
+        for (const setting of ['cockpit', 'agents']) shown(setting, 'Host login')
+        fitsPhone(`github-login-added-${name}`, '[data-slot="github-login-command"]')
+
+        browser.unroute('*/github/login')
+        browser.routeJson('*/github/login', { cockpit: login, agents: null, logins: [login] })
+        browser.click('[data-slot="github-login-cockpit"]')
+        browser.click('[role="option"]:nth-of-type(2)')
+        shown('cockpit', login.account.login)
+        shown('agents', 'Host login')
+      }
+    } finally {
+      browser.unroute('*/github/login')
+      browser.setViewport(PHONE.width, PHONE.height)
     }
   }, 120_000)
 })

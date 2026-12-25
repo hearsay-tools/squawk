@@ -369,8 +369,8 @@ export class SessionRuntime {
    *  before the session starts, because a failed write after that would leave the session without an owner. */
   private recordAgentsLogin(runId: string, agentsLogin: { login: string; id: number } | undefined): void {
     const recorded = this.context.store.getRun(runId)?.agentsLogin;
-    if (recorded?.id === agentsLogin?.id && recorded?.login === agentsLogin?.login) return;
-    this.context.store.updateRun(runId, { agentsLogin });
+    if (recorded !== undefined && recorded?.id === agentsLogin?.id && recorded?.login === agentsLogin?.login) return;
+    this.context.store.updateRun(runId, { agentsLogin: agentsLogin ?? null });
   }
 
   private async prepareFreshStepLaunch(

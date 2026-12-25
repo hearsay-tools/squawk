@@ -86,6 +86,7 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
     writeFileSync(`${file}.match`, match);
   };
   const logins = [{ id: 'bot', kind: 'folder' as const, configDir, account: BOT }];
+  const sent = join(root, 'sent');
   return {
     root, repo, home, configDir, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
     /** Select the login for the repository's agents, or for the cockpit. */
@@ -118,6 +119,34 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
       ? readFileSync(requests, 'utf8').trim().split('\n').map(line => { const [folder = '', args = ''] = line.split('\t'); return { folder, args }; })
       : [],
     clearRequests: (): void => rmSync(requests, { force: true }),
+    /**
+     * Send a remote's traffic to a bare repository, while Git still sees the remote's GitHub address.
+     * The transport asks Git for the credential as Git's own HTTPS transport does.
+     */
+    serve(remote = 'origin'): string {
+      const bare = join(root, `${remote}.git`);
+      git(['init', '-q', '--bare', bare]);
+      git(['config', `remote.${remote}.vcs`, 'served']);
+      writeFileSync(join(bin, 'git-remote-served'), `#!/bin/sh
+while read -r command service; do
+  case "$command" in
+    capabilities) printf 'connect\\n\\n' ;;
+    connect)
+      password=$(printf 'protocol=https\\nhost=github.com\\n\\n' | GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= SSH_ASKPASS= git credential fill 2>/dev/null | sed -n 's/^password=//p')
+      login=host
+      [ -n "$password" ] && [ "$password" = "$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml")" ] && login=bot
+      echo "$1 $service $login" >> '${sent}'
+      unset GIT_DIR GIT_WORK_TREE GIT_PREFIX
+      printf '\\n'
+      exec "$service" "${root}/$1.git" ;;
+    *) exit 0 ;;
+  esac
+done
+`, { mode: 0o755 });
+      return bare;
+    },
+    /** What the served remotes got: `<remote> <git service> <the login of the credential>`. */
+    sent: (): string[] => existsSync(sent) ? readFileSync(sent, 'utf8').trim().split('\n') : [],
     calls: (): string[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
     /** The environment that an agent process gets for a session overlay. */
     child: (overlay: Record<string, string>): NodeJS.ProcessEnv => buildChildEnv({ backend: 'claude', extraEnv: overlay }),

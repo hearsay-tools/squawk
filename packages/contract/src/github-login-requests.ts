@@ -2,11 +2,15 @@ import { z } from 'zod';
 
 export const githubLoginIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
-/** `PUT /github/login`: add the login of a folder and use it, use a saved login, or go back to the host login. */
+/** The two settings of a project: the login of the cockpit's own actions and reads, and the login of its agents. */
+export const githubLoginSettingSchema = z.enum(['cockpit', 'agents']);
+export type GithubLoginSetting = z.infer<typeof githubLoginSettingSchema>;
+
+/** `PUT /github/login`: save the login of a folder, or choose the login of one setting. */
 export const setGithubLoginSchema = z.union([
   z.object({ configDir: z.string().trim().min(1).max(4096) }).strict(),
-  z.object({ loginId: githubLoginIdSchema }).strict(),
-  z.object({ clear: z.literal(true) }).strict(),
+  /** A null `loginId` is the host login. */
+  z.object({ setting: githubLoginSettingSchema, loginId: githubLoginIdSchema.nullable() }).strict(),
 ]);
 export type SetGithubLoginInput = z.infer<typeof setGithubLoginSchema>;
 
@@ -19,6 +23,8 @@ export const githubLoginSchema = z.object({
 export type GithubLoginEntry = z.infer<typeof githubLoginSchema>;
 
 export const githubLoginResponseSchema = z.object({
+  /** The project's Cockpit login; null for the host login. */
+  cockpit: githubLoginSchema.nullable(),
   /** The project's Agents login; null for the host login. */
   agents: githubLoginSchema.nullable(),
   logins: z.array(githubLoginSchema),

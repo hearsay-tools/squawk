@@ -40,6 +40,7 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
   const input = () => ({
     projectForge: openedForge(githubForge, repo, TEST_GITHUB_REMOTE),
     run: { worktreePath: repo, branch: 'cez/abc123', task: 'do the thing' } as RunRecord,
+    project: { root: repo, dataDir: join(repo, '.ai/squawk'), home: testHome() }, note: () => undefined,
   });
 
   beforeEach(async () => {
