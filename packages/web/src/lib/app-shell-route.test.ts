@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 
-import { isToolsPathname, shellRoute } from './app-shell-route'
+import { isToolsPathname, shellRoute, taskPathnameId } from './app-shell-route'
 
 type Row = {
   pathname: string
@@ -69,5 +69,16 @@ describe('isToolsPathname', () => {
 
   it.each(['/', '/toolsx', '/tools/x', '/p/cezarion/tools', '/settings/tools'])('does not match %s', (pathname) => {
     expect(isToolsPathname(pathname)).toBe(false)
+  })
+})
+
+describe('taskPathnameId', () => {
+  it.each([
+    ['/p/x/tasks/123', '123'],
+    ['/p/x/tasks/%3123/changes', '123'],
+    ['/p/x/tasks/%zz', '%zz'],
+    ['/p/x/tasks', null],
+  ])('reads %s as the task route does', (pathname, id) => {
+    expect(taskPathnameId(pathname)).toBe(id)
   })
 })
