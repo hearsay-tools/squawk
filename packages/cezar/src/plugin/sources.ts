@@ -2,6 +2,7 @@ import { execFile, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { SessionDescendants } from '../core/session-descendants.ts';
 import { PluginManifestError, isPackageName, packageTreeFiles } from './manifest.ts';
@@ -41,24 +42,42 @@ export type CommandRunner = (command: string, args: readonly string[], options: 
 
 const COMMAND_TIMEOUT_MS = 10 * 60_000;
 const STOP_GRACE_MS = 2_000;
+const KILL_WAIT_MS = 1_000;
+const STOP_POLL_MS = 50;
 const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 1024 * 1024 * 1024;
 const MAX_TAR_ENTRIES = 100_000;
 
-/** SIGTERM for `child` and its descendants, then SIGKILL. git leaves its transport helper running when it ends. */
-function stopCommand(child: ChildProcess): void {
-  new SessionDescendants(child).terminate(STOP_GRACE_MS);
-  child.kill('SIGTERM');
-  const kill = setTimeout(() => child.kill('SIGKILL'), STOP_GRACE_MS);
-  child.once('close', () => clearTimeout(kill));
+/**
+ * End `child` and its descendants: SIGTERM, then SIGKILL for what outlives the grace. Settles once
+ * none of them runs. git leaves its transport helper running when it ends.
+ */
+async function stopCommand(child: ChildProcess): Promise<void> {
+  const descendants = new SessionDescendants(child);
+  const running = () => {
+    descendants.capture();
+    return (child.exitCode === null && child.signalCode === null) || descendants.signal(0).length > 0;
+  };
+  for (const [signal, waitMs] of [['SIGTERM', STOP_GRACE_MS], ['SIGKILL', KILL_WAIT_MS]] as const) {
+    descendants.capture();
+    descendants.signal(signal);
+    child.kill(signal);
+    const deadline = performance.now() + waitMs;
+    while (running() && performance.now() < deadline) await delay(STOP_POLL_MS);
+  }
 }
 
 /** The default runner: `execFile`, never a shell, with a timeout. */
 export const runCommand: CommandRunner = (command, args, { cwd, env, signal }) => new Promise((resolvePromise, reject) => {
   signal?.throwIfAborted();
-  const stop = () => stopCommand(child);
+  let stopping = false;
+  const stop = () => {
+    stopping = true;
+    void stopCommand(child).then(() => reject(new PluginSourceError(`${command} ${args[0] ?? ''} was stopped`)), reject);
+  };
   const child = execFile(command, [...args], { cwd, env, timeout: COMMAND_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
     signal?.removeEventListener('abort', stop);
+    if (stopping) return;
     if (error) reject(new PluginSourceError(`${command} ${args[0] ?? ''} failed: ${(stderr || error.message).trim()}`));
     else resolvePromise({ stdout });
   });

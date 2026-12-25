@@ -56,8 +56,8 @@ export class SessionDescendants {
       }
     }
   }
-  /** Returns the pids that still ran, also one that refuses the signal. */
-  signal(signal: NodeJS.Signals): number[] {
+  /** Returns the pids that still ran, also one that refuses the signal. Signal 0 only asks. */
+  signal(signal: NodeJS.Signals | 0): number[] {
     const running: number[] = [];
     // Descendants before parents, so a dying harness cannot orphan a command first.
     for (const [pid, token] of [...this.members].reverse()) {

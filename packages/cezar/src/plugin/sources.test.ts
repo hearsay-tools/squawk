@@ -1,10 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { pidExists } from '../core/process-stat.ts';
+import { ignoreTermSource } from '../stubborn-child.testkit.ts';
 import { startGitHttpServer, type GitHttpServer } from './git-http.testkit.ts';
 import { PluginManifestError } from './manifest.ts';
 import {
@@ -71,6 +75,30 @@ function tarball(entries: FixtureEntry[], gzip = true): Buffer {
 }
 
 const PACKAGE = JSON.stringify({ name: 'demo', version: '1.0.0', engines: { squawk: '*' } });
+
+// ---- Running a program --------------------------------------------------------------------
+
+describe('runCommand', () => {
+  it.skipIf(process.platform === 'win32')('settles an aborted run only when the program and its descendants have ended, also one with its own output that ignores SIGTERM', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    onTestFinished(() => { server.close(); });
+    await once(server, 'listening');
+    const helper = `${ignoreTermSource()} require('node:net').connect(${(server.address() as AddressInfo).port}, '127.0.0.1').on('connect', function () { this.write(String(process.pid)); });`;
+    const program = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: 'ignore' }); setInterval(() => {}, 1000);`;
+    const stopping = new AbortController();
+    const run = runCommand(process.execPath, ['-e', program], { cwd: dir, env: process.env, signal: stopping.signal });
+    run.catch(() => undefined);
+    const [socket] = await once(server, 'connection') as [Socket];
+    const [data] = await once(socket, 'data') as [Buffer];
+    const pid = Number(data);
+    onTestFinished(() => { if (pidExists(pid)) process.kill(pid, 'SIGKILL'); });
+    expect(pidExists(pid)).toBe(true);
+    stopping.abort();
+    await expect(run).rejects.toThrow(PluginSourceError);
+    expect(pidExists(pid)).toBe(false);
+    await expect(runCommand(process.execPath, ['-e', ''], { cwd: dir, env: process.env, signal: stopping.signal })).rejects.toThrow(/aborted/);
+  });
+});
 
 // ---- Parsing ------------------------------------------------------------------------------
 
