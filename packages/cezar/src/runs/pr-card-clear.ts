@@ -1,12 +1,8 @@
-import {
-  pruneClosedCards,
-  supervisorCardSchema,
-  type SupervisorCard,
-} from '@open-mercato/cezar-contract/cards';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { uuidFrom } from '../core/uuid-from.ts';
 import { cardSweeps } from '../core/card-kind-registry.ts';
 import type { RunRecord } from './store.ts';
-import { cardBarrierReferencedCardIds } from './wait-helpers.ts';
+import { closeCards, stripDeliveryPending, type CardExit } from './card-exits.ts';
 
 /**
  * Pure store-layer Supervisor Card helpers used by `runs/outcome-commit.ts` and re-exported by
@@ -20,22 +16,6 @@ export function cardOutcomeNoticeId(runId: string, cardId: string): string {
 /** Deterministic ID of the lifecycle notice delivered to a live run when a PR merge auto-clears a card. */
 export function cardAutoClearNoticeId(runId: string, cardId: string): string {
   return uuidFrom(`supervisor-card-auto-clear:${runId}:${cardId}`);
-}
-
-export function stripSubmitScratch(card: SupervisorCard): SupervisorCard {
-  const {
-    submitToken: _token,
-    submitStartedAt: _startedAt,
-    submittedValues: _values,
-    effectiveTarget: _target,
-    ...clean
-  } = card;
-  return clean;
-}
-
-export function stripDeliveryPending(card: SupervisorCard): SupervisorCard {
-  const { deliveryPending: _pending, ...clean } = card;
-  return clean;
 }
 
 export interface PendingFinishCardClear {
@@ -61,40 +41,22 @@ export function silentAutoClearPrCardsForPendingFinish(
   if (!existing?.length) {
     return { changed: false, cards: undefined, clearedCards: [], mootNoticeIds: new Set() };
   }
-  const clearedCards: SupervisorCard[] = [];
   const mootNoticeIds = new Set<string>();
-  let changed = false;
+  const exits: CardExit[] = [];
   const sweeps = cardSweeps();
-  const transformed = existing.map((card) => {
+  let delivered = false;
+  const settled = existing.map((card) => {
     if (!sweeps.some(sweep => sweep.key(card) === prKey)) return card;
     mootNoticeIds.add(cardAutoClearNoticeId(run.id, card.id));
     mootNoticeIds.add(cardOutcomeNoticeId(run.id, card.id));
-    if (card.phase === 'open') {
-      changed = true;
-      const cleared = supervisorCardSchema.parse({
-        ...stripDeliveryPending(stripSubmitScratch(card)),
-        phase: 'cleared',
-        resolvedAt: now,
-        resolvedBy: 'auto-clear',
-        updatedAt: now,
-      });
-      clearedCards.push(cleared);
-      return cleared;
-    }
-    if ((card.phase === 'submitted' || card.phase === 'cleared') && card.deliveryPending !== undefined) {
-      changed = true;
-      return stripDeliveryPending(card);
-    }
-    return card;
+    exits.push({ cardId: card.id, exit: 'finish-merged' });
+    if ((card.phase !== 'submitted' && card.phase !== 'cleared') || card.deliveryPending === undefined) return card;
+    delivered = true;
+    return stripDeliveryPending(card);
   });
-  if (!changed) {
+  const { cards, closed } = closeCards({ cards: settled, waits: run.waits }, exits, now);
+  if (!delivered && closed.length === 0) {
     return { changed: false, cards: existing, clearedCards: [], mootNoticeIds };
   }
-  const pruned = pruneClosedCards(transformed, cardBarrierReferencedCardIds(run.waits));
-  return {
-    changed: true,
-    cards: pruned.length > 0 ? pruned : undefined,
-    clearedCards,
-    mootNoticeIds,
-  };
+  return { changed: true, cards, clearedCards: closed, mootNoticeIds };
 }

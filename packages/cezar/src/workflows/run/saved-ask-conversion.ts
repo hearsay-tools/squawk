@@ -7,7 +7,7 @@ import type { AskRequest } from '../../core/ask.ts';
 import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
-import { stripSubmitScratch } from '../../runs/pr-card-clear.ts';
+import { stripSubmitScratch } from '../../runs/card-exits.ts';
 import { attachBlockingCardToBarrier, barrierCanTake, barrierReferencedCardIds, markJoinedCards, newCardBarrier } from './card-barrier.ts';
 import { boundAskSeqOfInput } from './pending-question-answer.ts';
 import { reconcileSubmittingAskQuestionCard } from './question-card-bridge.ts';
@@ -105,7 +105,7 @@ function savedQuestionCard(run: RunRecord, ask: SavedAsk, id: string): Superviso
 function settledSubmission(store: RunStore, waitEngine: WaitEngine, runId: string, card: SupervisorCard | undefined): SupervisorCard | undefined {
   if (card?.phase !== 'submitting') return card;
   if (!reconcileSubmittingAskQuestionCard(store, waitEngine, runId, card)) return { ...stripSubmitScratch(card), phase: 'open' };
-  return store.getRun(runId)?.cards?.find((entry) => entry.id === card.id) ?? { ...stripSubmitScratch(card), phase: 'submitted' };
+  return store.getRun(runId)?.cards?.find((entry) => entry.id === card.id) ?? card;
 }
 
 /** Converts one saved ask; false when it stays as saved. An open card must join the card barrier,

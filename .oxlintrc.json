@@ -49,6 +49,7 @@
     "cez/unit-wait-discipline": "error",
     "cez/agent-session-send-outside-handoff": "error",
     "cez/ask-requested-read-outside-projection": "error",
+    "cez/card-close-outside-exits": "error",
     "cez/detached-spawn-outside-helper": "error",
     "cez/e2e-raw-run-seed": "error",
     "cez/git-spawn-outside-helper": "error",

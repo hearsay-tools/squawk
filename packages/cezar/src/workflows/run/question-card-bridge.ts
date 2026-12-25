@@ -1,8 +1,5 @@
 import {
-  CARD_OUTCOME_SUMMARY_MAX,
   isOpenCardPhase,
-  pruneClosedCards,
-  supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import {
@@ -13,13 +10,7 @@ import {
 } from '../../core/question-card.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunStore } from '../../runs/store.ts';
-import {
-  barrierReferencedCardIds,
-  detachBlockingCardFromBarrier,
-  openCardBarrierWait,
-  settleSubmittedBlockingCard,
-} from './card-barrier.ts';
-import { stripSubmitScratch } from './card-helpers.ts';
+import { applyCardExit } from './card-exit-apply.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import {
   boundAskSeqOfId,
@@ -63,37 +54,14 @@ export function settleQuestionCardOnAskClose(
   );
   if (!target) return;
 
-  const now = new Date().toISOString();
   if (close.type === 'human-input-delivered') {
-    const resolvedBy = close.source === 'parent' ? 'parent' : 'operator';
-    const summary = (answerText?.trim() || 'Answered').slice(0, CARD_OUTCOME_SUMMARY_MAX);
-    // Strip `waitId` when detaching so `reconcileCardBarrier` never re-attaches this card as a
-    // barrier outcome after a restart (hearsay-tools/squawk#5222).
-    const { waitId: _waitId, ...detachedBase } = stripSubmitScratch(target);
-    const submitted: SupervisorCard = supervisorCardSchema.parse({
-      ...detachedBase,
-      phase: 'submitted',
-      resolvedAt: now,
-      resolvedBy,
-      outcomeSummary: summary,
+    applyCardExit(store, waitEngine, runId, {
+      cardId: target.id,
+      exit: 'question-answer-delivered',
+      resolvedBy: close.source === 'parent' ? 'parent' : 'operator',
+      outcomeSummary: answerText?.trim() || 'Answered',
       outcomeData: { askSeq: close.askSeq },
-      updatedAt: now,
-    });
-    const nextCards = pruneClosedCards(
-      run.cards.map((card) => (card.id === target.id ? submitted : card)),
-      barrierReferencedCardIds(run),
-    );
-    store.updateRun(runId, { cards: nextCards });
-    store.eventLog.appendEvent(runId, {
-      type: 'card.submitted',
-      cardId: submitted.id,
-      kind: submitted.kind,
-      resolvedBy,
-      outcomeSummary: submitted.outcomeSummary,
-    });
-    if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(submitted.id)) {
-      detachBlockingCardFromBarrier(store, waitEngine, runId, submitted.id, options);
-    }
+    }, options);
     return;
   }
 
@@ -102,27 +70,7 @@ export function settleQuestionCardOnAskClose(
     : close.reason === 'parent-stopped' || close.reason === 'worker-stopped'
       ? 'stop'
       : 'auto-clear';
-  const cleared: SupervisorCard = supervisorCardSchema.parse({
-    ...stripSubmitScratch(target),
-    phase: 'cleared',
-    resolvedAt: now,
-    resolvedBy,
-    updatedAt: now,
-  });
-  const nextCards = pruneClosedCards(
-    run.cards.map((card) => (card.id === target.id ? cleared : card)),
-    barrierReferencedCardIds(run),
-  );
-  store.updateRun(runId, { cards: nextCards });
-  store.eventLog.appendEvent(runId, {
-    type: 'card.cleared',
-    cardId: cleared.id,
-    kind: cleared.kind,
-    resolvedBy,
-  });
-  if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(cleared.id)) {
-    detachBlockingCardFromBarrier(store, waitEngine, runId, cleared.id);
-  }
+  applyCardExit(store, waitEngine, runId, { cardId: target.id, exit: 'question-close', resolvedBy });
 }
 
 /** An accepted Continue answers a linked legacy ask: settle its open `question` card now and detach
@@ -181,31 +129,11 @@ export function reconcileSubmittingAskQuestionCard(
     || (run.agentInputs ?? []).some((input) => boundAskSeqOfInput(store, runId, input) === askSeq);
   if (!deliveredOrQueued) return false;
 
-  const now = new Date().toISOString();
-  const recovered = recoveredQuestionOutcome(card, askSeq);
-  const submitted: SupervisorCard = supervisorCardSchema.parse({
-    ...stripSubmitScratch(card),
-    phase: 'submitted',
-    resolvedAt: now,
+  applyCardExit(store, waitEngine, runId, {
+    cardId: card.id,
+    exit: 'submit',
     resolvedBy: 'operator',
-    outcomeSummary: recovered.outcomeSummary,
-    outcomeData: recovered.outcomeData,
-    updatedAt: now,
+    ...recoveredQuestionOutcome(card, askSeq),
   });
-  const nextCards = pruneClosedCards(
-    run.cards.map((entry) => (entry.id === card.id ? submitted : entry)),
-    barrierReferencedCardIds(run),
-  );
-  store.updateRun(runId, { cards: nextCards });
-  store.eventLog.appendEvent(runId, {
-    type: 'card.submitted',
-    cardId: submitted.id,
-    kind: submitted.kind,
-    resolvedBy: 'operator',
-    outcomeSummary: submitted.outcomeSummary,
-  });
-  if (waitEngine && openCardBarrierWait(store.getRun(runId))?.cardIds.includes(submitted.id)) {
-    settleSubmittedBlockingCard(store, waitEngine, runId, submitted);
-  }
   return true;
 }

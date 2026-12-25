@@ -2,8 +2,6 @@ import {
   CARD_OPEN_LIMIT,
   hasBlockingOpenCard,
   isOpenCardPhase,
-  pruneClosedCards,
-  supervisorCardSchema,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
 import { CARD_BARRIER_OUTCOMES_MAX, type CardBarrierOutcome, type CardWaitEntry } from '@open-mercato/cezar-contract/waits';
@@ -142,11 +140,23 @@ export function markJoinedCards(store: RunStore, runId: string, joinedIds: reado
   store.updateRun(runId, { cards: latest.cards.map((card) => (joined.has(card.id) ? { ...card, waitId } : card)) });
 }
 
-/** Remove a cleared/downgraded/immediately-delivered blocking card from the barrier wait and clear
- *  its `waitId` association so later reconciliation never folds it back into the barrier outcomes.
- *  Resolves if other outcomes were already submitted, or cancels when none remain. Pass
- *  `queueWake: false` when a Continue is already starting so the barrier resolves durably without
- *  queuing a second wake before the opening turn runs. */
+/** What an open barrier becomes without `cardIds`: undefined when it holds none of them. `wait` is
+ *  the barrier to keep. With no card left, the barrier resolves with the outcomes it already has
+ *  (`resolve`), or is cancelled (`cancel`). */
+export function barrierWithoutCards(
+  barrier: CardWaitEntry,
+  cardIds: readonly string[],
+): { readonly next: 'wait' | 'resolve' | 'cancel'; readonly wait: CardWaitEntry } | undefined {
+  const remaining = barrier.cardIds.filter((id) => !cardIds.includes(id));
+  if (remaining.length === barrier.cardIds.length) return undefined;
+  const next = remaining.length > 0 ? 'wait' : barrier.outcomes?.length ? 'resolve' : 'cancel';
+  return { next, wait: { ...barrier, cardIds: remaining } };
+}
+
+/** Take a blocking card that closed, or no longer blocks, off the open barrier wait. The write that
+ *  closes or changes the card drops its `waitId` (`runs/card-exits.ts`), so later reconciliation
+ *  never folds it back in. Pass `queueWake: false` when a Continue is already starting so the
+ *  barrier resolves durably without queuing a second wake before the opening turn runs. */
 export function detachBlockingCardFromBarrier(
   store: RunStore,
   waitEngine: WaitEngine,
@@ -154,28 +164,16 @@ export function detachBlockingCardFromBarrier(
   cardId: string,
   options?: { readonly queueWake?: boolean },
 ): void {
-  const run = store.getRun(runId);
-  const barrier = openCardBarrierWait(run);
-  if (!barrier) return;
-  if (run?.cards?.some((card) => card.id === cardId && card.waitId === barrier.id)) {
-    const nextCards = run.cards.map((card): SupervisorCard => {
-      if (card.id !== cardId || card.waitId !== barrier.id) return card;
-      const { waitId: _removed, ...rest } = card;
-      return rest;
-    });
-    store.updateRun(runId, { cards: nextCards });
+  const barrier = openCardBarrierWait(store.getRun(runId));
+  const detached = barrier && barrierWithoutCards(barrier, [cardId]);
+  if (!detached) return;
+  if (detached.next === 'wait') {
+    store.commitWait(runId, detached.wait);
+  } else if (detached.next === 'resolve') {
+    waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes: barrier.outcomes ?? [] } satisfies CardBarrierResolvePayload, undefined, undefined, options);
+  } else {
+    waitEngine.cancel(runId, [barrier.id], { onCommitFailure: 'skip', log: '[hsq] card barrier wait cancel failed' });
   }
-  if (!barrier.cardIds.includes(cardId)) return;
-  const remaining = barrier.cardIds.filter((id) => id !== cardId);
-  if (remaining.length > 0) {
-    store.commitWait(runId, { ...barrier, cardIds: remaining });
-    return;
-  }
-  if (barrier.outcomes && barrier.outcomes.length > 0) {
-    waitEngine.resolveWait(runId, barrier.id, { cardIds: [], outcomes: barrier.outcomes } satisfies CardBarrierResolvePayload, undefined, undefined, options);
-    return;
-  }
-  waitEngine.cancel(runId, [barrier.id], { onCommitFailure: 'skip', log: '[hsq] card barrier wait cancel failed' });
 }
 
 /** Record a submitted blocking card's outcome on the barrier wait. Resolves the barrier wait once
@@ -262,51 +260,6 @@ export function reconcileCardBarrier(store: RunStore, waitEngine: WaitEngine, ru
     || remaining.some((id, index) => id !== barrier.cardIds[index]);
   if (idsChanged || outcomesChanged) {
     store.commitWait(runId, { ...barrier, cardIds: remaining, ...(outcomes.length > 0 ? { outcomes } : {}) });
-  }
-}
-
-/** Operator Stop (`waiting.stop`, `waiting.stop-root-finish`): clear every open blocking card with
- *  `resolvedBy: 'stop'`, leaving non-blocking cards untouched. */
-export function clearBlockingCardsOnStop(store: RunStore, runId: string): void {
-  const run = store.getRun(runId);
-  if (!run?.cards?.length) return;
-  const openBlocking = run.cards.filter(
-    (card) => card.blocking && isOpenCardPhase(card.phase)
-      && !(card.phase === 'submitting' && card.submitToken && store.queries.findRunByClientRequestId(card.submitToken)),
-  );
-  if (openBlocking.length === 0) return;
-
-  const now = new Date().toISOString();
-  const clearedIds = new Set(openBlocking.map((card) => card.id));
-  const nextCards = pruneClosedCards(
-    run.cards.map((card): SupervisorCard => {
-      if (!clearedIds.has(card.id)) return card;
-      const {
-        submitToken: _token,
-        submitStartedAt: _startedAt,
-        submittedValues: _values,
-        effectiveTarget: _target,
-        deliveryPending: _pending,
-        ...clean
-      } = card;
-      return supervisorCardSchema.parse({
-        ...clean,
-        phase: 'cleared',
-        resolvedAt: now,
-        resolvedBy: 'stop',
-        updatedAt: now,
-      });
-    }),
-    barrierReferencedCardIds(run),
-  );
-  store.updateRun(runId, { cards: nextCards.length > 0 ? nextCards : undefined });
-  for (const card of openBlocking) {
-    store.eventLog.appendEvent(runId, {
-      type: 'card.cleared',
-      cardId: card.id,
-      kind: card.kind,
-      resolvedBy: 'stop',
-    });
   }
 }
 

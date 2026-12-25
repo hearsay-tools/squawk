@@ -17,7 +17,7 @@ import type { CardForgeServices, CardProjectForge } from '../core/card-kind-regi
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { CardActionError, CardController } from '../workflows/run/card-controller.ts';
-import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
+import { clearBlockingCardsOnStop } from '../workflows/run/card-exit-apply.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { normalizeMergeState } from '../features/github/github-merge-state.ts';
 import { mergePrCardInputSchema, mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
