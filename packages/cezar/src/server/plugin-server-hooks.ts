@@ -18,7 +18,8 @@ import { upgradeRouteCollision } from './upgrade-router.ts';
 
 export interface ServerAppLifecycle {
   onServerStart(start: ServerStartContext): void;
-  onServerStop(): void;
+  /** Stops the app's own work at once. It resolves once no plugin command runs. */
+  onServerStop(): Promise<void>;
 }
 
 const lifecycles = new WeakMap<Hono, ServerAppLifecycle>();

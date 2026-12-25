@@ -46,7 +46,10 @@ With a grant, every user that cockpit admits can:
   accounts per task or per project works on every remote cockpit without a grant, with host paths
   hidden.)
 - install, update and remove a managed agent CLI, such as the Antigravity CLI, from
-  **Settings → Agents**, which downloads an executable that later runs on the host.
+  **Settings → Agents**, which downloads an executable that later runs on the host;
+- review, install, update and remove [plugins](../plugins.md) from npm and `https://github.com`. A
+  plugin runs inside Squawk with all its permissions. A grant from an older Squawk allows this too:
+  to withdraw it, run `hsq remote-settings disable`.
 
 That is **host command execution as the cockpit's user**. Enable it only when the deployment admits
 the people you would trust with a shell on this machine.

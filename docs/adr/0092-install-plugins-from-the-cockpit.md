@@ -34,7 +34,7 @@ Squawk searches npm for the keyword `squawk-plugin` and GitHub for the topic `sq
 
 ### 5. Only the source decides who made a plugin
 
-**Official** is an npm package in `@hearsay-tools/` or a repository of the GitHub owner `hearsay-tools` that is not a fork. In the review, npm's public registry or GitHub must confirm it. Every other package from npm or GitHub is **Third-party**. An author, a description or a repository link in a package is text, not proof. An npm package and a repository show as one entry only when each names the other.
+**Official** is an npm package in `@hearsay-tools/` or a repository of the GitHub owner `hearsay-tools` that is not a fork. In the review, npm's public registry or GitHub must confirm it. For GitHub, the reviewed commit must also be the head of the default branch, or of the branch or tag that the source names. Anyone can open a pull request, and git fetches it from the official repository as `refs/pull/<n>/head`, so the owner alone proves nothing. A source that names such a ref or a bare commit is Third-party. Every other package from npm or GitHub is **Third-party**. An author, a description or a repository link in a package is text, not proof. An npm package and a repository show as one entry only when each names the other.
 
 ### 6. Limits that stay
 

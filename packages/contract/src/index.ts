@@ -41,6 +41,7 @@ export * from './zoned-time.ts';
 export * from './automation-schedule.ts';
 export * from './automations.ts';
 export * from './scheduled-tasks.ts';
+export * from './plugin-management.ts';
 export * from './plugin-marketplace.ts';
 export * from './preview.ts';
 

@@ -14,6 +14,7 @@ import { testHome, useTestHome } from '../home/test-home.testkit.ts';
 import type { PreviewHost } from '../features/preview/host.ts';
 import { previewServerHook } from '../features/preview/index.ts';
 import { startPreviewRuntime } from '../features/preview/runtime.ts';
+import { PluginManagement } from '../plugin-marketplace/manage/management.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
@@ -158,6 +159,50 @@ describe('restart shutdown', () => {
         server.close();
         store.close();
       }
+    }
+  });
+
+  it.each([
+    ['resolves', (settle: { resolve(): void }) => { settle.resolve(); }], ['rejects', (settle: { reject(error: Error): void }) => { settle.reject(new Error('no stop')); }],
+  ])('stops its own work at once, and frees the port only after the stop of a plugin command %s', async (_name, settle) => {
+    let stop!: { resolve(): void; reject(error: Error): void };
+    const stopped = new Promise<void>((resolve, reject) => { stop = { resolve, reject }; });
+    const close = vi.spyOn(PluginManagement.prototype, 'close').mockReturnValue(stopped);
+    const server = startServer({ home: testHome(), version: '0.0.0-test' }, 0);
+    try {
+      if (!server.listening) await once(server, 'listening');
+      const bus = await connect(`ws://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/ws`);
+      const shutdown = server.shutdownForRestart();
+      expect(close).toHaveBeenCalledTimes(1);
+      await bounded(bus.closed, 'the socket close');
+      expect(server.listening).toBe(true);
+      settle(stop);
+      await bounded(shutdown, 'the restart shutdown');
+      expect(server.listening).toBe(false);
+    } finally {
+      stop.resolve();
+      if (server.listening) server.close();
+      close.mockRestore();
+    }
+  });
+
+  it('a rejected stop of a plugin command does not end the process when the server just closes', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const close = vi.spyOn(PluginManagement.prototype, 'close').mockRejectedValue(new Error('no stop'));
+    try {
+      const server = startServer({ home: testHome(), version: '0.0.0-test' }, 0);
+      if (!server.listening) await once(server, 'listening');
+      const closed = once(server, 'close');
+      server.close();
+      await bounded(closed, 'the server close');
+      // Node reports an unhandled rejection before the next turn of the event loop.
+      await new Promise(resolve => { setImmediate(resolve); });
+      expect(close).toHaveBeenCalled();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      close.mockRestore();
     }
   });
 });
