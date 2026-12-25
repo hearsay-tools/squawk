@@ -70,15 +70,15 @@ describe('buildClaudeArgs hook events (#961)', () => {
     expect(buildClaudeArgs(spec, {}, { replayUserMessages: true })).not.toContain('--include-hook-events');
   });
 
-  it('probes help once for both features', () => {
+  it('probes help once for every feature', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cez-claude-help-'));
     try {
       const bin = join(dir, 'claude');
       const count = join(dir, 'count');
       writeFileSync(bin, `#!/bin/sh\necho x >> '${count}'\necho '  --replay-user-messages  Re-emit user messages'\n`);
       chmodSync(bin, 0o755);
-      expect(claudeHelpFeatures(bin)).toEqual({ replayUserMessages: true, includeHookEvents: false, includePartialMessages: false });
-      expect(claudeHelpFeatures(bin)).toEqual({ replayUserMessages: true, includeHookEvents: false, includePartialMessages: false });
+      expect(claudeHelpFeatures(bin)).toEqual({ replayUserMessages: true, includeHookEvents: false, includePartialMessages: false, permissionPromptTool: false });
+      expect(claudeHelpFeatures(bin)).toEqual({ replayUserMessages: true, includeHookEvents: false, includePartialMessages: false, permissionPromptTool: false });
       expect(readFileSync(count, 'utf8').trim().split('\n')).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });

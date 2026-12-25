@@ -486,8 +486,8 @@ export class TaskCleanup implements TaskCleanupPort {
         assertAttached,
         persistIntent: persist,
         beforeTerminate: () => this.destroySupervised(project, workerId, mode, startedAt),
-        runTeardown: async (root, raw) => ownsDirectory(workspace)
-          ? (await import('./worktree-teardown.ts')).runWorktreeTeardown(root, raw, ownedWorkspace(workspace))
+        runTeardown: async (root, raw, scope) => ownsDirectory(workspace)
+          ? (await import('./worktree-teardown.ts')).runWorktreeTeardown(root, raw, ownedWorkspace(workspace), scope)
           : undefined,
         stopExecution: id => project.manager.requestWorkerStop(id),
         awaitTermination: (id, timeoutMs) => project.manager.awaitRunTermination(id, timeoutMs, { reapOrphans: true }),

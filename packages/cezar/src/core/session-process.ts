@@ -1,5 +1,7 @@
 import { ChildProcess, execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterExitDrain, exitDrainBudget, DEFAULT_RUNNER_TIMINGS, type RunnerTimings } from './runner-runtime.ts';
 import { exitedStat, statFields } from './process-stat.ts';
 import {
@@ -11,7 +13,7 @@ import {
   signalSessionContainer,
   type SessionContainer,
 } from './session-containment.ts';
-import type { SpawnScope } from './spawn-scope.ts';
+import { policyCommand, type ScopedCommand, type SpawnPurpose, type SpawnScope } from './spawn-scope.ts';
 
 /**
  * Own POSIX session process groups and per-session OS containers (hearsay-tools/squawk#1345),
@@ -314,26 +316,45 @@ function finalizeContainerOnExit(
   afterExitDrain(() => reapSessionContainer(container, graceMs), exitDrainBudget(code), true);
 }
 
-/** Build the wrapped spawn command, nesting inside `options.scope` without double-wrapping. */
-function prepareSpawn(
-  bin: string,
-  args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; scope?: SpawnScope | undefined },
-): { file: string; argv: string[]; container: SessionContainer | undefined } {
-  const parentCgroup = options.scope?.cgroupDir?.();
-  const parentJob = options.scope?.jobName?.();
-  if (options.scope && parentCgroup === undefined && parentJob === undefined) {
-    const [file, argv] = options.scope.command(bin, args);
+interface SessionSpawnOptions {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  timings?: Partial<RunnerTimings> | undefined;
+  scope?: SpawnScope | undefined;
+  /** What the task's execution policy is told the process is for. Default: `agent-session`. */
+  purpose?: SpawnPurpose | undefined;
+}
+
+type PreparedSpawn = ScopedCommand & { cwd: string; container: SessionContainer | undefined };
+
+/** Build the placed spawn command, nesting inside `options.scope` without double-wrapping. The
+ *  task's execution policy wraps the command first, so every placement stays outside its wrapper. */
+function prepareSpawn(bin: string, args: readonly string[], options: SessionSpawnOptions): PreparedSpawn {
+  const { cwd, scope } = options;
+  const command = policyCommand(scope, bin, args, { cwd, env: options.env, purpose: options.purpose ?? 'agent-session' });
+  if (scope?.wrap) {
+    // A missing CLI reports the same spawn error as without a policy. The folder does not exist, so
+    // a CLI that appears after the check still never starts outside the wrapper.
+    if (!executableReachable(bin, cwd, options.env)) {
+      return { file: bin, argv: [...args], env: options.env, cwd: join(cwd, `.squawk-missing-${randomUUID()}`), container: undefined };
+    }
+    if (!executableReachable(command.file, cwd, command.env)) {
+      throw new Error(`The command of the task's execution policy cannot run: ${command.file} is not an executable file.`);
+    }
+  }
+  return { ...placeCommand(command, cwd, scope), env: command.env, cwd };
+}
+
+function placeCommand({ file: bin, argv: args, env }: ScopedCommand, cwd: string, scope: SpawnScope | undefined): Pick<PreparedSpawn, 'file' | 'argv' | 'container'> {
+  const parentCgroup = scope?.cgroupDir?.();
+  const parentJob = scope?.jobName?.();
+  if (scope && parentCgroup === undefined && parentJob === undefined) {
+    const [file, argv] = scope.command(bin, args);
     return { file, argv, container: undefined };
   }
-  const prepared = prepareSessionContainer(bin, args, {
-    cwd: options.cwd,
-    env: options.env,
-    parentCgroup,
-    parentJob,
-  });
-  if (prepared.container === undefined && options.scope && executableReachable(bin, options.cwd, options.env)) {
-    const [file, argv] = options.scope.command(bin, args);
+  const prepared = prepareSessionContainer(bin, args, { cwd, env, parentCgroup, parentJob });
+  if (prepared.container === undefined && scope && executableReachable(bin, cwd, env)) {
+    const [file, argv] = scope.command(bin, args);
     return { file, argv, container: undefined };
   }
   return prepared;
@@ -344,13 +365,13 @@ function prepareSpawn(
 export function spawnSessionLeader(
   bin: string,
   args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; timings?: Partial<RunnerTimings> | undefined; scope?: SpawnScope | undefined },
+  options: SessionSpawnOptions,
 ): ChildProcessWithoutNullStreams {
   const grouped = process.platform !== 'win32';
-  const { file, argv, container } = prepareSpawn(bin, args, options);
+  const { file, argv, env, cwd, container } = prepareSpawn(bin, args, options);
   let child: ChildProcessWithoutNullStreams;
   try {
-    child = spawn(file, argv, { cwd: options.cwd, env: options.env, detached: grouped });
+    child = spawn(file, argv, { cwd, env, detached: grouped });
   } catch (error) {
     discardSessionContainer(container);
     throw error;

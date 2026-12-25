@@ -10,6 +10,7 @@ import type { Home } from '../home/home.ts';
  */
 import { createCockpitPlaces, TaskOptionError } from '../core/cockpit-places/index.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
+import { hasExecutionProvider } from '../core/execution-policy-registry.ts';
 
 import type { ProviderId } from '../core/provider-auth.ts';
 import type { AccountScope } from './run-accounts.ts';
@@ -161,6 +162,12 @@ export async function agentProfileRefusal(
   return 'error' in account ? { error: account.error, status: 400 } : undefined;
 }
 
+/** A start may name only an execution provider that a loaded plugin registered (ADR 0090). */
+function executionPolicyRefusal(policy: StartRunOptions['executionPolicy']): StartRunRefusal | undefined {
+  if (policy === undefined || hasExecutionProvider(policy.provider)) return undefined;
+  return { error: `Unknown execution provider "${policy.provider}".`, status: 400 };
+}
+
 /** The input the manager starts the run with: the start options, attachments converted. */
 export function startRunInput(body: StartRunOptions): StartRunInput {
   const images = body.images?.map(toPastedContent);
@@ -170,6 +177,7 @@ export function startRunInput(body: StartRunOptions): StartRunInput {
       skillPaths: Object.fromEntries(body.steps.filter(step => step.skillPath !== undefined).map(step => [step.id, step.skillPath!])),
     } : {}),
     pluginOptions: body.pluginOptions,
+    executionPolicy: body.executionPolicy,
     model: body.model,
     effort: body.effort,
     runner: body.runner === undefined ? undefined : registeredRunnerId(body.runner),
@@ -241,6 +249,8 @@ export async function startOperatorRun(
   if (badProfile) return badProfile;
   const refusal = await createCockpitPlaces().validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions);
   if (refusal) return refusal;
+  const badPolicy = executionPolicyRefusal(body.executionPolicy);
+  if (badPolicy) return badPolicy;
   try {
     return launchRun(manager, workflow, startRunInput(body), clientRequest);
   } catch (error) {

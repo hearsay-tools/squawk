@@ -78,9 +78,12 @@ export class TaskScopes {
   }
 
   /** The scope every process of `workerId` starts in. The record names a cgroup before the cgroup
-   * exists and before anything enters it, so a crash at any point leaves nothing unrecorded. */
-  spawnScope(workerId: string): SpawnScope {
+   * exists and before anything enters it, so a crash at any point leaves nothing unrecorded.
+   * `teardown` admits the `worktreeTeardown` commands, which run between the removal's intent and
+   * its `stop`. */
+  spawnScope(workerId: string, { teardown = false }: { teardown?: boolean } = {}): SpawnScope {
     const assertNotDestroying = (): void => {
+      if (teardown) return;
       const run = this.store.getRun(workerId);
       if (run?.delegation?.role === 'worker' && run.delegation.destroy) throw new Error('Worker destruction has begun; nothing new starts in its scope');
       if (run?.workspaceRemoval) throw new Error(`Task workspace ${run.workspaceRemoval.mode} has begun; nothing new starts in its scope`);

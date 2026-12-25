@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { agentHomeDir } from '@hearsay-tools/squawk/plugin';
+import { agentHomeDir, type RunnerSandboxPaths } from '@hearsay-tools/squawk/plugin';
+import { managedAntigravity } from './executable.ts';
 
 export const ANTIGRAVITY_SHARED_SKILL_ENTRIES = [
   'config/skills',
@@ -33,4 +34,17 @@ export function prepareAntigravityAccount(accountHome: string | undefined, sourc
     try { symlinkSync(join(source, relative), target, kind); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   }
+}
+
+export const antigravityHome = (env: NodeJS.ProcessEnv, userHome: string): string => env.GEMINI_HOME?.trim() || join(userHome, '.gemini');
+
+/** The account folder, the managed release, and what another account links to in the default home. */
+export function antigravitySandboxPaths(env: NodeJS.ProcessEnv, userHome: string): RunnerSandboxPaths {
+  const home = antigravityHome(env, userHome);
+  const managed = managedAntigravity();
+  const shared = resolve(agentHomeDir('antigravity'));
+  return {
+    readOnly: [...(managed ? [dirname(managed)] : []), ...(resolve(home) === shared ? [] : SHARED_ENTRIES.map(entry => join(shared, entry)))],
+    readWrite: [home],
+  };
 }

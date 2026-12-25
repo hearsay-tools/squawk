@@ -36,7 +36,7 @@ Squawk manages installed plugin packages through `hsq plugins`:
 - **What the trust step protects against:**
   - Untrusted install scripts, git hooks, or module code running before the host operator reviews the package metadata and digest.
   - Accidental or non-interactive installs without explicit `--yes`, and task agents running `hsq plugins install`, `update`, or `remove` inside a Squawk task (`HSQ_TASK_ID` set).
-  - Cockpit or HTTP mutation of plugin state, including restoring or accepting `<config>/plugins.json` through `/api/v1/home/recovery/*`.
+  - Cockpit or HTTP mutation of plugin state, including restoring or accepting `<config>/plugins.json` through `/api/v1/home/recovery/*`. (Amended 2026-12-25 by [ADR 0092](0092-install-plugins-from-the-cockpit.md): a cockpit with `settingsAdmin` can change installed plugins, bound to a reviewed digest. The recovery refusal stays.)
   - Storing, printing, or backing up credentials embedded in a git source URL.
   - Loading an untrusted, tampered, corrupt, or version-mismatched installed package, or shadowing a failed installed plugin with a manual folder under `<config>/plugins/`.
 - **What the trust step does not protect against:**
@@ -54,7 +54,7 @@ Squawk manages installed plugin packages through `hsq plugins`:
 
 - **Project-scoped plugins excluded:** Process-wide registries seal once at boot across all projects (`boot.ts`), and project trees are writable by untrusted clones and running agents. Project-scoped plugins require a separate isolation and repo-trust design and stay out of scope.
 - **Remote hosts unchanged ([ADR 0077](0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md), [ADR 0083](0083-plugin-screen-components.md) §5, [ADR 0085](0085-component-places.md) §4):** Each remote host manages its own installed plugins over SSH/CLI. Data places flow through the host gateway as Zod-validated JSON; browser screens and components never load through the gateway (HTTP 404) and load only from the main server when registered on both servers.
-- **Hosted mode unchanged ([ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md) §1 & §5):** No cockpit UI and no HTTP route manages plugins, even with `hsq remote-settings enable`, and the home-recovery routes (`/api/v1/home/recovery/*`) refuse `plugins.json` on both local and hosted cockpits as they refuse grant and token files. `GET /api/v1/health` omits `path` and local filesystem source paths in hosted mode and sends only fixed `PLUGIN_FAILURE_TEXT` failure messages.
+- **Hosted mode unchanged ([ADR 0070](0070-load-host-folder-plugins-and-export-the-runner-kit.md) §1 & §5):** No cockpit UI and no HTTP route manages plugins, even with `hsq remote-settings enable`, and the home-recovery routes (`/api/v1/home/recovery/*`) refuse `plugins.json` on both local and hosted cockpits as they refuse grant and token files. `GET /api/v1/health` omits `path` and local filesystem source paths in hosted mode and sends only fixed `PLUGIN_FAILURE_TEXT` failure messages. (Amended 2026-12-25 by [ADR 0092](0092-install-plugins-from-the-cockpit.md): a cockpit with `settingsAdmin` manages plugins over HTTP. The recovery and redaction rules stay.)
 
 ### 5. Standalone Reports package and bundled defaults
 

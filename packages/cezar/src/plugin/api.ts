@@ -28,6 +28,7 @@ import {
   type StagedCockpitPlaces,
 } from '../core/cockpit-places/index.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
+import { checkExecutionProviderRegistration, registerExecutionProvider, type ExecutionProviderDefinition } from '../core/execution-policy-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
@@ -83,6 +84,8 @@ export interface SquawkPluginApi {
   registerRemovalSlots(slots: Partial<RunSlots>): void;
   /** Add env entries and a system-prompt part to every agent launch. */
   registerLaunchPart(part: LaunchPartDefinition): void;
+  /** Add an execution provider: a task that names it runs every agent and task command through its `wrap`. */
+  registerExecutionProvider(definition: ExecutionProviderDefinition): void;
   /** Add a completion obligation checked by `squawk_done` and human Finish. */
   registerCompletionObligation(obligation: CompletionObligationDefinition): void;
   /** Add a task-spawn gate checked when a task actor calls `POST /runs`. */
@@ -136,6 +139,7 @@ export interface PluginContributions {
   removalSlots: number;
   runLifecycleListeners: number;
   launchParts: string[];
+  executionProviders: string[];
   completionObligations: string[];
   taskSpawnGates: string[];
   activityRequestReaders: string[];
@@ -254,6 +258,9 @@ const forges: KeyedTable<ForgeDefinition> = {
 };
 const launchParts: KeyedTable<LaunchPartDefinition> = {
   name: 'Launch parts', key: value => value.id, check: checkLaunchPartRegistration, commit: registerLaunchPart,
+};
+const executionProviders: KeyedTable<ExecutionProviderDefinition> = {
+  name: 'Execution providers', key: value => value.id, check: checkExecutionProviderRegistration, commit: registerExecutionProvider,
 };
 const completionObligations: KeyedTable<CompletionObligationDefinition> = {
   name: 'Completion obligations', key: value => value.id, check: checkCompletionObligationRegistration, commit: registerCompletionObligation,
@@ -375,6 +382,7 @@ function createCoreSlots(isOpen: () => boolean) {
     capabilities: keyedSlot(capabilities, isOpen),
     forges: keyedSlot(forges, isOpen),
     launchParts: keyedSlot(launchParts, isOpen),
+    executionProviders: keyedSlot(executionProviders, isOpen),
     completionObligations: keyedSlot(completionObligations, isOpen),
     taskSpawnGates: keyedSlot(taskSpawnGates, isOpen),
     activityRequestReaders: keyedSlot(activityRequestReaders, isOpen),
@@ -453,6 +461,7 @@ function stagingApi(core: CoreSlots, cockpit: CockpitSlots): SquawkPluginApi {
     registerForge: core.forges.register,
     registerRemovalSlots: core.removalSlots.register,
     registerLaunchPart: core.launchParts.register,
+    registerExecutionProvider: core.executionProviders.register,
     registerCompletionObligation: core.completionObligations.register,
     registerTaskSpawnGate: core.taskSpawnGates.register,
     registerActivityRequestReader: core.activityRequestReaders.register,
@@ -519,6 +528,7 @@ function contributions(core: CoreSlots, cockpit: CockpitSlots): PluginContributi
     removalSlots: core.removalSlots.report(),
     runLifecycleListeners: core.lifecycle.report(),
     launchParts: core.launchParts.report(),
+    executionProviders: core.executionProviders.report(),
     completionObligations: core.completionObligations.report(),
     taskSpawnGates: core.taskSpawnGates.report(),
     activityRequestReaders: core.activityRequestReaders.report(),

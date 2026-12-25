@@ -342,6 +342,18 @@ export interface RunnerAccounts extends RunnerAccountsData {
    * (`runners/<id>/definition.ts`), and `agentHomePaths()` calls it per read so env changes apply.
    */
   homeDir(env: NodeJS.ProcessEnv, userHome: string): string;
+  /**
+   * The files and folders outside the task's directories that the runner's CLI uses under `env`, for
+   * a plugin that isolates the CLI (ADR 0090). Absolute; a path may not exist. Absent: `homeDir`,
+   * read and write.
+   */
+  sandboxPaths?(env: NodeJS.ProcessEnv, userHome: string): RunnerSandboxPaths;
+}
+
+/** What a runner's CLI needs from the host. It holds no executable: a plugin gets that per launch. */
+export interface RunnerSandboxPaths {
+  readonly readOnly: readonly string[];
+  readonly readWrite: readonly string[];
 }
 
 /** The environment allow-list prefixes (the `env` part, spec 2026-11-18-runner-definitions): the

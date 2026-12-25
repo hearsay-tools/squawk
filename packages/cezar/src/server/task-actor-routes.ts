@@ -236,6 +236,9 @@ function createTaskActorWriteRoutes(
       if (parsedBody.pluginOptions !== undefined) {
         return c.json({ error: 'Task actors cannot set plugin options' }, 400);
       }
+      if (parsedBody.executionPolicy !== undefined) {
+        return c.json({ error: 'Task actors cannot set the execution policy' }, 400);
+      }
       try {
         const started = await startSupervisedTask(
           c.get('sessionProject'),

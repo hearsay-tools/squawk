@@ -13,6 +13,8 @@ servers), home-file reads, Agent config writes, the `worktreeSetup` write, brows
 account management (creating, renaming, repointing, removing, host-path display, and CLI sign-in commands
 for named accounts). Listing existing accounts (with host paths omitted), probing account status, choosing
 an account per task or per project, and per-account model/skill discovery work on every remote cockpit.
+(Amended 2026-12-25 by [ADR 0092](0092-install-plugins-from-the-cockpit.md): it also gates the
+review, install, update and removal of plugins. Browsing plugins works on every remote cockpit.)
 `localHandoff` keeps gating host application launches, browsing outside the browse root, path disclosure
 on health/plugins, and home recovery.
 

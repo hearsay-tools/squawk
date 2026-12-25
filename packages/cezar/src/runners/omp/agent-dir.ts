@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { RunnerSandboxPaths } from '@hearsay-tools/squawk/plugin';
 
 /**
  * OMP's (Oh My Pi's) agent dir under `env`, mirroring how omp 18.8.0 resolves it
@@ -17,6 +18,16 @@ export function resolveOmpAgentDir(env: NodeJS.ProcessEnv, home: string): string
   const selected = (env.OMP_PROFILE !== undefined ? env.OMP_PROFILE : env.PI_PROFILE)?.trim();
   if (selected && isOmpProfileName(selected)) return join(root, 'profiles', selected, 'agent');
   return env.PI_CODING_AGENT_DIR?.trim() || join(root, 'agent');
+}
+
+/** The agent dir, omp's working folders beside it, and the skills it reads from other agents' homes.
+ *  `<root>/profiles` stays out: it holds the logins of every other profile. */
+export function ompSandboxPaths(env: NodeJS.ProcessEnv, home: string): RunnerSandboxPaths {
+  const root = ompRootDir(env, home);
+  return {
+    readOnly: [join(home, '.agents', 'skills'), join(home, '.claude', 'plugins')],
+    readWrite: [resolveOmpAgentDir(env, home), ...['cache', 'logs', 'natives', 'puppeteer', 'run'].map(name => join(root, name))],
+  };
 }
 
 function ompRootDir(env: NodeJS.ProcessEnv, home: string): string {

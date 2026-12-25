@@ -6,7 +6,7 @@ import {
 } from '@open-mercato/cezar-contract/workspace';
 import { buildCommandEnv } from './core/agent-env.ts';
 import { runGroupedCommand } from './workflows/grouped-command.ts';
-import type { SpawnScope } from './core/spawn-scope.ts';
+import type { SpawnPurpose, SpawnScope } from './core/spawn-scope.ts';
 
 /**
  * Worktree setup (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`): the commands a project
@@ -100,8 +100,10 @@ export async function runWorktreeSetup(opts: {
   onCommandResult: (result: WorktreeSetupCommandResult) => void;
   /** A worker's scope: each command starts inside it (ADR 0032). */
   scope?: SpawnScope | undefined;
+  /** Default: `worktree-setup`. */
+  purpose?: Extract<SpawnPurpose, 'worktree-setup' | 'worktree-teardown'> | undefined;
 }): Promise<WorktreeSetupOutcome> {
-  const { plan, cwd, env, setInterrupt, isCancelled, onCommandResult, scope } = opts;
+  const { plan, cwd, env, setInterrupt, isCancelled, onCommandResult, scope, purpose = 'worktree-setup' } = opts;
   const refusal = fallbackProjectWriteError(cwd);
   if (refusal) return { status: 'invalid', issue: refusal };
   const started = Date.now();
@@ -116,6 +118,7 @@ export async function runWorktreeSetup(opts: {
       timeoutMs: plan.timeoutSeconds * 1000,
       keep: 'tail',
       scope,
+      purpose,
       cap: OUTPUT_CAP,
     });
     const commandResult: WorktreeSetupCommandResult = {

@@ -17,7 +17,10 @@ const signal = new AbortController().signal;
 function fixture(cockpitAttached = true) {
   const slot = new PluginToolServicesSlot(unused<RunModuleContext>('run module context'), () => cockpitAttached);
   const handlers = squawkToolHandlers('run-1', 'generation',
-    unused<ToolHost>('tool host', { awaitToolService: (key, abort) => slot.awaitToolService(key, abort) }));
+    unused<ToolHost>('tool host', {
+      awaitToolService: (key, abort) => slot.awaitToolService(key, abort),
+      store: unused<ToolHost['store']>('store', { getRun: () => undefined }),
+    }));
   return { slot, handlers };
 }
 

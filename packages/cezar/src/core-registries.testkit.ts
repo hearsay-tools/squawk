@@ -6,6 +6,7 @@ import { registerBuiltInCardKinds } from './core/manual-card.ts';
 import { registerQuestionCardKind } from './core/question-card.ts';
 import { sealCapabilities } from './core/capability-registry.ts';
 import { completionObligationsSealed, sealCompletionObligations } from './core/completion-obligation-registry.ts';
+import { executionProvidersSealed, sealExecutionProviders } from './core/execution-policy-registry.ts';
 import { familyReconcileParticipantsSealed, sealFamilyReconcileParticipants } from './core/family-reconcile-registry.ts';
 import { sealSessionRoutes, sessionRoutesSealed } from './core/session-route-registry.ts';
 import { sealTaskSpawnGates, taskSpawnGatesSealed } from './core/task-spawn-registry.ts';
@@ -52,6 +53,8 @@ if (!completionObligationsSealed()) {
   registerCoreCompletionObligations();
   sealCompletionObligations();
 }
+
+if (!executionProvidersSealed()) sealExecutionProviders();
 
 if (!taskSpawnGatesSealed()) sealTaskSpawnGates();
 

@@ -9,7 +9,7 @@ import { processStartToken, recordedProcessLive } from '../../core/process-stat.
 import { spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
-import type { SpawnScope } from '../../core/spawn-scope.ts';
+import { scopedCommand, type ScopedCommand, type SpawnScope } from '../../core/spawn-scope.ts';
 
 /**
  * Supervisor for one cezar-owned dev server (#781, spec 2026-10-02-live-preview-v1): spawn the
@@ -49,6 +49,12 @@ function connects(host: string, port: number): Promise<boolean> {
 /** Does anything answer on `port`? Vite resolves `localhost` to `::1` on some hosts, so both loopbacks count. */
 export async function probePort(port: number): Promise<boolean> {
   return (await connects('127.0.0.1', port)) || (await connects('::1', port));
+}
+
+const windowsShell = () => process.env.ComSpec ?? 'cmd.exe';
+
+function shellCommand(command: string): [string, string[]] {
+  return process.platform === 'win32' ? [windowsShell(), ['/d', '/s', '/c', command]] : ['/bin/sh', ['-c', command]];
 }
 
 const sleep = (ms: number) => new Promise<void>(resolveSleep => setTimeout(resolveSleep, ms));
@@ -154,20 +160,12 @@ export class DevServer extends EventEmitter {
       closeSync(logFd);
       this.finish('exited');
     };
-    const windows = process.platform === 'win32';
-    let argv: [string, string[]] = windows ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', this.server.command]]
-      : ['/bin/sh', ['-c', this.server.command]];
     // A worker's server starts in its scope on every platform (a Windows Job Object or a cgroup,
     // ADR 0032), and the scope refuses a start once destroy has begun.
-    if (this.scope) {
-      try { argv = this.scope.command(argv[0], argv[1]); } catch (error) { refuse(error); return; }
-    }
-    // On Windows only a job wraps the command; unwrapped, the shell runs it as before.
-    const wrapped = windows && argv[0] !== (process.env.ComSpec ?? 'cmd.exe');
-    const child = windows && !wrapped
-      ? spawn(this.server.command, { cwd, env, shell: true, windowsHide: true, stdio: ['ignore', logFd, logFd] })
-      : windows ? spawn(argv[0], argv[1], { cwd, env, windowsHide: true, stdio: ['ignore', logFd, logFd] })
-      : spawnDetached(argv[0], argv[1], { cwd, env, stdio: ['ignore', logFd, logFd] });
+    let launch: ScopedCommand;
+    try { launch = scopedCommand(this.scope, ...shellCommand(this.server.command), { cwd, env, purpose: 'preview' }); }
+    catch (error) { refuse(error); return; }
+    const child = this.spawnServer(launch, cwd, logFd);
     const pid = child.pid;
     if (process.platform !== 'win32' && this.scope && pid !== undefined) {
       try { this.scope.started(pid); } catch (error) {
@@ -204,6 +202,14 @@ export class DevServer extends EventEmitter {
       this.logTimer = setInterval(() => trimLog(this.logPath), LOG_CHECK_MS);
       this.logTimer.unref();
     }
+  }
+
+  private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number): ChildProcess {
+    const stdio: ['ignore', number, number] = ['ignore', logFd, logFd];
+    if (process.platform !== 'win32') return spawnDetached(file, argv, { cwd, env, stdio });
+    // Neither a job nor an execution policy wraps the command: the shell runs it as it is.
+    if (!this.scope?.wrap && file === windowsShell()) return spawn(this.server.command, { cwd, env, shell: true, windowsHide: true, stdio });
+    return spawn(file, argv, { cwd, env, windowsHide: true, stdio });
   }
 
   /** The owner pressed "keep waiting" on a stalled server: probe again for another full window. */

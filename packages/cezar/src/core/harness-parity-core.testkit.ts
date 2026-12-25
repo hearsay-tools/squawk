@@ -719,6 +719,11 @@ export async function driveSeam(
   process.env[adapter.binEnv]! = adapter.mockBin;
   delete process.env.HSQ_DRY_RUN;
   const cwd = mkdtempSync(join(tmpdir(), `cez-parity-${backend}-`));
+  // The variables the mock reads for a scenario no prompt can drive (`mock.scenarioEnv`). A runner reads
+  // its launch settings from the process environment and its agent's from the spec, so both get them.
+  const scenarioEnv = Object.fromEntries(Object.entries(adapter.scenarioEnv?.[scenario] ?? {}).map(([name, value]) => [name, value.replaceAll('{cwd}', cwd)]));
+  const savedScenarioEnv = Object.keys(scenarioEnv).map(name => [name, process.env[name]] as const);
+  Object.assign(process.env, scenarioEnv);
   // A failed spawn has no native wire. Exercise the real OS boundary through
   // the adapter's binary setting, leaving runtime scenarios on their own mocks.
   if (scenario === 'missing-binary') process.env[adapter.binEnv]! = join(cwd, 'missing-executable');
@@ -742,8 +747,7 @@ export async function driveSeam(
         // The claude mock writes to this when set; empty keeps a row from
         // touching a file it does not own.
         env: { HSQ_MOCK_ARGS_FILE: '',
-          // The variables the mock reads for a scenario no prompt can drive (`mock.scenarioEnv`).
-          ...Object.fromEntries(Object.entries(adapter.scenarioEnv?.[scenario] ?? {}).map(([name, value]) => [name, value.replaceAll('{cwd}', cwd)])),
+          ...scenarioEnv,
         },
         ...opts.spec,
       },
@@ -773,6 +777,9 @@ export async function driveSeam(
     if (savedBin === undefined) delete process.env[adapter.binEnv];
     else process.env[adapter.binEnv]! = savedBin;
     if (savedDry !== undefined) process.env.HSQ_DRY_RUN = savedDry;
+    for (const [name, saved] of savedScenarioEnv) {
+      if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
+    }
     rmSync(cwd, { force: true, recursive: true });
   }
 }
