@@ -17,20 +17,28 @@ function canonical(path: string): string {
   }
 }
 
-/** Validate one operation's paths once per component, without retaining checks across mutations. */
+/** Whether a path from `relative()` leaves the folder it starts from. */
+function leaves(rel: string): boolean {
+  return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`);
+}
+
+/**
+ * Validate one operation's paths once per component, without retaining checks across mutations.
+ * Returns real paths. When a link leads to the home, a real path is not under `root` as written,
+ * so a path under the real home is accepted too, and a returned path passes a later check.
+ */
 export function assertHomePaths(root: string, paths: readonly string[]): string[] {
   const lexicalRoot = resolve(root);
   const home = canonical(lexicalRoot);
   assertSquawkHomeWriteIsSandboxed(home);
   const checked = new Map([[lexicalRoot, home]]);
   return paths.map(path => {
-    const rel = relative(lexicalRoot, resolve(path));
-    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)) {
-      throw new Error(`Path escapes canonical HomeStore root: ${path}`);
-    }
-    let current = lexicalRoot;
+    const absolute = resolve(path);
+    const base = [lexicalRoot, home].find(folder => !leaves(relative(folder, absolute)));
+    if (base === undefined) throw new Error(`Path escapes canonical HomeStore root: ${path}`);
+    let current = base;
     let target = home;
-    for (const part of rel.split(sep).filter(Boolean)) {
+    for (const part of relative(base, absolute).split(sep).filter(Boolean)) {
       current = join(current, part);
       const known = checked.get(current);
       if (known) { target = known; continue; }
@@ -45,10 +53,7 @@ export function assertHomePaths(root: string, paths: readonly string[]): string[
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      const inside = relative(home, target);
-      if (isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`)) {
-        throw new Error(`Path escapes canonical HomeStore root: ${path}`);
-      }
+      if (leaves(relative(home, target))) throw new Error(`Path escapes canonical HomeStore root: ${path}`);
       checked.set(current, target);
     }
     assertSquawkHomeWriteIsSandboxed(target);

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
@@ -128,4 +128,30 @@ it('admits plugins.json to the legacy migration JSON list', async () => {
   const { isSquawkMigrationJson } = await import('./migration-plan.ts');
   expect(isSquawkMigrationJson('plugins.json')).toBe(true);
   expect(isSquawkMigrationJson('plugins/reports/package.json')).toBe(false);
+});
+
+it.each([
+  ['the home is a symlink', (base: string) => { symlinkSync(join(base, 'real', 'hsq'), join(base, 'link'), 'dir'); return join(base, 'link'); }],
+  ['a parent folder is a symlink', (base: string) => { symlinkSync(join(base, 'real'), join(base, 'link'), 'dir'); return join(base, 'link', 'hsq'); }],
+] as const)('accepts its own real paths and still refuses links that leave the home when %s', (_label, linkedRoot) => {
+  const base = realpathSync(storeRoot());
+  const real = join(base, 'real', 'hsq');
+  mkdirSync(join(real, 'plugins'), { recursive: true });
+  const root = linkedRoot(base);
+  const stage = boundary.assertHomePath(root, join(root, 'plugins', '.stage'));
+  expect(stage).toBe(join(real, 'plugins', '.stage'));
+  expect(boundary.assertHomePath(root, stage)).toBe(stage);
+  expect(boundary.assertHomePath(root, real)).toBe(real);
+
+  const outside = join(base, 'outside');
+  mkdirSync(outside);
+  symlinkSync(outside, join(real, 'escape'), 'dir');
+  // A link chain that leaves the home and then returns to it is refused too.
+  symlinkSync(join(real, 'plugins'), join(outside, 'back'), 'dir');
+  for (const start of [root, real]) {
+    for (const path of ['escape', 'escape/file', 'escape/back', '../sibling', '../hsq-sibling']) {
+      expect(() => boundary.assertHomePath(root, join(start, path)), join(start, path)).toThrow(/escapes canonical HomeStore root/);
+    }
+  }
+  expect(() => boundary.assertHomePath(root, outside)).toThrow(/escapes canonical HomeStore root/);
 });
