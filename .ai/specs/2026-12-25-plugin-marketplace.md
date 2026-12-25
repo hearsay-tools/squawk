@@ -181,7 +181,8 @@ For a query, each match also finds its pair in the saved list without a query, w
 
 **Install commands.** The CLI accepts each listed command without a change. A package whose name ends in `.tgz` or `.tar.gz` is
 not listed, because the CLI and npm read such a name as a file. When `defaultPluginId()` gives no id for the package name, the
-command has a valid `--name <id>`.
+command has a valid `--name <id>`. An entry has no command when it is source only, or when its details are known and
+it is not compatible, because the installer refuses it. An entry that is not checked keeps its command.
 
 **Text from authors** is plain text: control and bidirectional characters removed, at most 300 characters for a
 description. Squawk builds every link itself from the npm name or the GitHub full name. It never shows an

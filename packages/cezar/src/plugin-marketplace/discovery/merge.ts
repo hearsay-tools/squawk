@@ -45,23 +45,26 @@ function union<T>(matched: readonly T[], saved: readonly T[], key: (listed: T) =
 }
 
 function npmEntry({ item, detail }: ListedPackage, repository: ListedRepository | undefined, squawkVersion: string): PluginMarketplaceEntry {
+  const format = detail ? 'npm' : 'unchecked';
+  const range = compatibility(detail?.squawkEngine ?? null, squawkVersion);
   return {
     id: `npm:${item.name}`,
     name: item.name,
     description: item.description,
     version: item.version,
     tier: npmTier(item.name),
-    format: detail ? 'npm' : 'unchecked',
-    ...compatibility(detail?.squawkEngine ?? null, squawkVersion),
+    format,
+    ...range,
     deprecated: detail?.deprecated ?? null,
     npm: { name: item.name, url: `https://www.npmjs.com/package/${item.name}`, integrity: detail?.integrity ?? null },
     github: repository ? githubLink(repository.item) : null,
-    ...install(item.name, item.name),
+    ...(installs(format, range.compatible) ? install(item.name, item.name) : NO_INSTALL),
   };
 }
 
 function githubEntry({ item, detail }: ListedRepository, squawkVersion: string): PluginMarketplaceEntry {
   const format = githubFormat(detail);
+  const range = compatibility(detail?.squawkEngine ?? null, squawkVersion);
   return {
     id: `github:${item.fullName}`,
     name: item.fullName,
@@ -69,11 +72,11 @@ function githubEntry({ item, detail }: ListedRepository, squawkVersion: string):
     version: detail?.version ?? null,
     tier: githubTier(item),
     format,
-    ...compatibility(detail?.squawkEngine ?? null, squawkVersion),
+    ...range,
     deprecated: null,
     npm: null,
     github: githubLink(item),
-    ...(format === 'source-only' ? { installSource: null, installCommand: null } : install(githubUrl(item), detail?.packageName ?? null)),
+    ...(installs(format, range.compatible) ? install(githubUrl(item), detail?.packageName ?? null) : NO_INSTALL),
   };
 }
 
@@ -90,6 +93,13 @@ const githubUrl = ({ fullName }: GithubItem): string => `https://github.com/${fu
 
 function githubLink(item: GithubItem) {
   return { fullName: item.fullName, url: githubUrl(item), stars: item.stars };
+}
+
+const NO_INSTALL = { installSource: null, installCommand: null };
+
+/** Whether the installer accepts the entry, as far as its details say. A review decides on an unchecked one. */
+function installs(format: PluginMarketplaceFormat, compatible: boolean): boolean {
+  return format === 'unchecked' || (format !== 'source-only' && compatible);
 }
 
 /** `packageName` gives the plugin its id; null while it is unknown. */

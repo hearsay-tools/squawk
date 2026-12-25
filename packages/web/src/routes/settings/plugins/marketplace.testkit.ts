@@ -43,10 +43,12 @@ const repository = (name: string, changes: Partial<PluginMarketplaceEntry> = {})
   }
 }
 
+const NO_INSTALL = { installSource: null, installCommand: null }
+
 export const REPORTS = repository('squawk-reports')
-export const TOO_NEW = repository('too-new', { compatible: false, squawkEngine: '>=9.0.0' })
-export const NO_RANGE = repository('no-range', { compatible: false, squawkEngine: null })
-export const SOURCE_ONLY = repository('source-only', { format: 'source-only', installSource: null, installCommand: null })
+export const TOO_NEW = repository('too-new', { compatible: false, squawkEngine: '>=9.0.0', ...NO_INSTALL })
+export const NO_RANGE = repository('no-range', { compatible: false, squawkEngine: null, ...NO_INSTALL })
+export const SOURCE_ONLY = repository('source-only', { format: 'source-only', ...NO_INSTALL })
 export const UNCHECKED = repository('unchecked', { format: 'unchecked', version: null, compatible: false, squawkEngine: null })
 
 export const DEPRECATED: PluginMarketplaceEntry = {

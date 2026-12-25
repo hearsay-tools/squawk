@@ -92,3 +92,16 @@ it.each([
     expect(fetched).toEqual([installSource]);
   }
 });
+
+it.each([
+  ['another Squawk version', { squawk: '>=9.0.0' }],
+  ['no Squawk version', {}],
+  ['a range that is not valid', { squawk: 'soon' }],
+])('a plugin that names %s is listed with no command', async (_kind, engines) => {
+  registries.packages = [{ name: 'notes', manifest: { engines } }];
+  registries.repositories = [{ full_name: 'ann/tools', files: { 'package.json': pluginManifest('tools', { engines }), 'dist/index.js': '' } }];
+  expect((await discovery.browse('', false)).entries).toMatchObject([
+    { format: 'npm', compatible: false, installSource: null, installCommand: null },
+    { format: 'prebuilt', compatible: false, installSource: null, installCommand: null },
+  ]);
+});

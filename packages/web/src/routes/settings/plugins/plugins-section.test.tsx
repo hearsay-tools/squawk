@@ -181,6 +181,7 @@ describe('search and filters', () => {
     answer = () => marketplace([])
     await open()
     expect(screen.getByRole('heading', { name: 'No plugins found' })).toBeTruthy()
+    expect(screen.getByText('0 plugins').className).toContain('sr-only')
     expect(screen.queryByRole('button', { name: 'Clear search and filters' })).toBeNull()
   })
 })

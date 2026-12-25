@@ -187,7 +187,7 @@ describe('formats', () => {
     const marketplace = discovery();
     const { entries, sources } = await browse(marketplace);
     expect(entries).toMatchObject([
-      { id: 'npm:notes', format: 'unchecked', compatible: false, squawkEngine: null, installSource: 'notes' },
+      { id: 'npm:notes', format: 'unchecked', compatible: false, squawkEngine: null, installSource: 'notes', installCommand: 'hsq plugins install notes' },
       { id: 'github:ann/tools', format: 'unchecked', compatible: false, version: null, installSource: 'https://github.com/ann/tools' },
     ]);
     expect(sources).toMatchObject({ npm: { state: 'ok', refreshing: false }, github: { state: 'ok', refreshing: false } });

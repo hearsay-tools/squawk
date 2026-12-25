@@ -9,6 +9,7 @@ import { SearchIcon } from '@/components/design-icons'
 import { Button } from '@/components/ui/button'
 import { getActiveHostId } from '@/lib/host-context'
 import { productCommand } from '@/lib/product-name'
+import { cn } from '@/lib/utils'
 import { useSettled } from '../use-settled'
 import { InstallCommand } from './install-command'
 import { MarketplaceFilters, matchesFilters, NO_FILTERS } from './marketplace-filters'
@@ -56,6 +57,7 @@ function Marketplace() {
   const { data: answer, error } = marketplace
   const searching = marketplace.isFetching && marketplace.isPlaceholderData || query !== search.trim()
   const shown = answer?.entries.filter(entry => matchesFilters(entry, filters)) ?? []
+  const empty = answer !== undefined && !searching && shown.length === 0 && !awaitsFirstAnswer(answer)
   const narrowed = query !== '' || filters.tier !== 'all' || filters.compatibleOnly
   return (
     <>
@@ -65,7 +67,8 @@ function Marketplace() {
       <MarketplaceFilters search={search} onSearch={setSearch} filters={filters} onFilters={setFilters} />
       <section ref={results} tabIndex={-1} aria-label="Marketplace results" aria-busy={searching || marketplace.isPending} className="flex flex-col gap-3 outline-none">
         <div className="flex flex-col gap-1">
-          <p role="status" className="text-xs text-muted-foreground">{statusText(answer, searching, shown.length)}</p>
+          {/* The heading of an empty list says the same to the eye. */}
+          <p role="status" className={cn('text-xs text-muted-foreground', empty && 'sr-only')}>{statusText(answer, searching, shown.length)}</p>
           {answer ? <SourceNotices answer={answer} /> : null}
         </div>
         {answer && error ? <p role="alert" className="text-[13px] text-danger">The list did not refresh: {error.message}</p> : null}
