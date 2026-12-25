@@ -1,5 +1,5 @@
 # Plugin marketplace and cockpit installation
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5836, written under hearsay-tools/squawk#5837 and recorded in
 [ADR 0092](../../docs/adr/0092-install-plugins-from-the-cockpit.md). Builds on
@@ -37,7 +37,7 @@ An operator finds a plugin, sees who made it, reviews it and installs it in the 
 
 ## Evidence
 
-Code at `f5c820f16`. Paths are under `packages/cezar/src/` unless noted. Live checks on 2026-12-25.
+The state before the work: code at `f5c820f16`. Paths are under `packages/cezar/src/` unless noted. Live checks on 2026-12-25.
 
 - **One plugin exists.** The npm search returns `@hearsay-tools/squawk-plugin-webhooks` 1.0.2. The GitHub topic search
   returns 0, because that repository has no topics.
@@ -311,7 +311,8 @@ the other stops of the server and ends before the server does, inside the 5 seco
 | `succeeded`, `failed` | A valid `POST` | `running` |
 
 After an exit other than success of a change, `plugins.json` is the truth: the page reads the installed list again. When the operation id that
-the page polls is gone, the page says that the cockpit restarted and shows the list.
+the page polls is gone, the page says that Squawk restarted, or that it missed the end because another operation started. For
+a change, it points to the Installed tab.
 
 ### Installed state
 
@@ -328,7 +329,7 @@ that someone adds or deletes while the server runs shows after a restart.
 | Loaded | Same release | `active` | — |
 | Absent | Present | `pending-install` | Loads in this cockpit after a restart |
 | Loaded or skipped | Other release | `pending-update` | This cockpit uses the new version after a restart |
-| Loaded | Absent | `pending-remove` | This cockpit still runs it until a restart |
+| Loaded | Absent | `pending-remove` | Removed. This cockpit still runs it until a restart |
 | Skipped | Same release, trusted before the server loaded its plugins | `skipped` | The fixed text for the reason |
 | Skipped | Same release, trusted later: an update repaired its files | `pending-update` | This cockpit uses the new version after a restart |
 | Skipped | Absent | Not listed | — |
@@ -356,11 +357,13 @@ section of a plugin cannot take its address. The page uses existing parts of the
 | State | The page shows |
 | --- | --- |
 | First load | Skeleton rows |
-| No result | "No plugins match" and a button that clears the filters |
+| No result | "No plugins match" and a button that clears the search and the filters. "No plugins found" without a search or a filter |
 | One source offline or limited | The other source's results, and one line with the time of the next try |
 | Both sources offline | Saved results with their time, or an explanation and Retry |
 | Source only | No install button; "This repository has no built files" |
 | Not compatible | No install button; the range and the running version |
+| Not checked | The install button and the command; a line says that the supported Squawk versions are unknown |
+| Installed already | "Installed", and no install button |
 | No `settingsAdmin` | The install command with a Copy button, and how the host operator enables installs |
 | Direct source | One field for an npm name or a GitHub URL; another form shows the CLI command |
 | Operation of another tab | The buttons are off, and the running operation is named |
@@ -438,7 +441,7 @@ Six slices in three phases. Slices of one phase share no file. Each leaves main 
 | 2 | **S3. Marketplace tab, browse only** | `packages/web/src/routes/settings/plugins/`, `registry.tsx`, `packages/web/src/api/plugin-marketplace.ts`, `workspace-tools.tsx`, `skipped-plugins-banner.tsx`, a browse e2e test | S2 |
 | 2 | **S4. Management routes** (design-first) | `plugin-marketplace/manage/`, `server/plugin-marketplace-routes.ts`, `server/server.ts`, contract and API client for management, the rules in `docs/plugins.md` and `docs/remote-access.md`, the text of `remote-settings-cli.ts`, `CHANGELOG.md` | S1, S2 |
 | 3 | **S5. Installed tab, review and changes** | `packages/web/src/routes/settings/plugins/`, `packages/web/src/api/plugin-management.ts`, install e2e test | S3, S4 |
-| 3 | **S6. Author guide and close-out** | `docs/plugins.md`, `plugins/reports/package.json` (keyword), ADR 0092 to Accepted, this spec to done | S5 |
+| 3 | **S6. Author guide and close-out** | `docs/plugin-guide.md`, `docs/plugins.md`, `plugins/reports/package.json` (keyword), ADR 0092 to Accepted, this spec to done | S5 |
 
 S6 follows S5. S3 is useful alone: it shows the list with the CLI command on every cockpit.
 
@@ -462,5 +465,6 @@ S6 follows S5. S3 is useful alone: it shows the list with the CLI command on eve
 | 2 | A hosted cockpit without `settingsAdmin` browses, and each mutation gives 409. The API installs a plugin on a local cockpit |
 | 3 | Every acceptance criterion of hearsay-tools/squawk#5836 has evidence on main |
 
-**Outside this repository:** the topic `squawk-plugin` on `hearsay-tools/squawk-plugin-webhooks`, for live pairing.
-The plugin author epic (hearsay-tools/squawk#5830) adds the npm keyword and the topic to its template.
+**Outside this repository:** `hearsay-tools/squawk-plugin-webhooks` has the topic `squawk-plugin`, so its package and its
+repository show as one entry. The [plugin template](https://github.com/hearsay-tools/squawk-plugin-template) has the npm
+keyword, and its README tells the author to add the topic.
