@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
+import { openCardBarrierWait } from './card-barrier.ts';
 import { askClosedEvent } from './pending-question-answer.ts';
 import { askQuestion, onCardOnly, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './question-settlement.testkit.ts';
 
@@ -88,6 +89,22 @@ describe('a question that lives on its card', () => {
     store.updateRun(q.runId, { cards: store.getRun(q.runId)!.cards!.map(card => ({ ...card, phase: 'submitting' as const })) });
     expect(f.settlement.closed(q.runId, q.askSeq, reason)).toBe(closes);
     expect(questionRecords(store, q)).toMatchObject({ card: closes ? 'cleared' : 'submitting', notice: closes ? 'gone' : 'unread' });
+  });
+});
+
+describe('a saved ask whose card is the last one on the card barrier', () => {
+  /** The wake can start work in the same call, and that work reads the ask and the answers queued to it. */
+  it.each([
+    { verb: 'answered', settle: (q: AskedQuestion) => { f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }); }, answers: ['answer'] },
+    { verb: 'closed', settle: (q: AskedQuestion) => { f.settlement.closed(q.runId, q.askSeq, 'worker-stopped'); }, answers: [] },
+  ])('$verb: the wake finds the ask closed', ({ settle, answers }) => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    const outcome = { cardId: randomUUID(), kind: 'question' as const, title: 'Earlier card', resolvedAt: new Date().toISOString(), resolvedBy: 'operator' as const, outcomeSummary: 'Done' };
+    store.commitWait(q.runId, { ...openCardBarrierWait(store.getRun(q.runId))!, outcomes: [outcome] });
+    const found: Array<Pick<QuestionRecords, 'ask' | 'answers'>> = [];
+    f.wake.queued = runId => { expect(runId).toBe(q.runId); const { ask, answers: queued } = questionRecords(store, q); found.push({ ask, answers: queued }); };
+    settle(q);
+    expect(found).toEqual([{ ask: 'closed', answers }]);
   });
 });
 

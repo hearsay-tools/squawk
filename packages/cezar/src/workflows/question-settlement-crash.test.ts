@@ -81,6 +81,10 @@ async function expectAfterEveryWrite(scenario: Scenario, records: QuestionRecord
 const deliver = (store: RunStore, q: AskedQuestion, inputIds: string[]) =>
   store.commitOutcome(q.runId, [{ kind: 'delivered', inputIds, at: new Date().toISOString() }, { kind: 'answered', askSeq: q.askSeq }]);
 
+/** How often `text` reached the agent as a message. A card that a crash left on the card barrier also
+ *  reports its outcome when the barrier resolves (`reconcileCardBarrier`), which is not counted. */
+const deliveries = (prompts: string[], text: string) => prompts.filter(prompt => prompt.replace(/ submitted by \w+: .*/g, '').includes(text)).length;
+
 /** The kinds that a delivered message or an accepted Continue answers. A question on its card is answered there. */
 const IN_TRANSCRIPT = QUESTION_KINDS.filter(kind => !onCardOnly(kind));
 
@@ -119,7 +123,7 @@ describe('a crash inside `answered`', { timeout: 60_000 }, () => {
       expect(whole.landed).toBeGreaterThan(1);
       for (let write = 1; write <= whole.landed; write += 1) {
         const { store, q, prompts } = await recovered(scenario, write);
-        expect({ afterWrite: write, ...questionRecords(store, q), reached: prompts().filter(prompt => prompt.includes(messageId)).length })
+        expect({ afterWrite: write, ...questionRecords(store, q), reached: deliveries(prompts(), messageId) })
           .toEqual({ afterWrite: write, ...answeredRecords(kind), reached: write < whole.landed ? 1 : 0 });
       }
     });
@@ -161,7 +165,7 @@ describe('a crash inside `accepted`', { timeout: 60_000 }, () => {
     const wait = kind === 'fallback' ? WAIT_PHASE.cancelled : WAIT_PHASE.delivered;
     for (let write = 1; write <= landed; write += 1) {
       const { store, q, prompts } = await recovered(scenario, write);
-      expect({ afterWrite: write, ...questionRecords(store, q), reached: prompts().filter(prompt => prompt.includes('the Continue answer')).length })
+      expect({ afterWrite: write, ...questionRecords(store, q), reached: deliveries(prompts(), 'the Continue answer') })
         .toEqual({ afterWrite: write, ...answeredRecords(kind), wait, reached: 1 });
     }
   });

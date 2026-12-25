@@ -12,6 +12,7 @@ import { PROSE_HUMAN_GATE } from '../../runs/transcript-facts.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { createActiveRun, type ActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
+import { attachBlockingCardToBarrier } from './card-barrier.ts';
 import { HumanWaits } from './human-waits.ts';
 import { questionAnswerInputId, recordQuestionAnswerBinding, undeliveredQuestionAnswerId } from './pending-question-answer.ts';
 import { QuestionCards, type QuestionCardsHost } from './question-card-actions.ts';
@@ -38,12 +39,15 @@ export interface AskedQuestion { readonly runId: string; readonly parentId: stri
 
 /** The settlement module over a real store, with the real human waits, cards and notices. `dir` is
  *  the store's directory, `<root>/.ai/squawk`. */
-export interface SettlementFixture { readonly settlement: QuestionSettlement; readonly humanWaits: HumanWaits; readonly questionCards: QuestionCards; readonly workerQuestions: WorkerQuestions; readonly active: Map<string, ActiveRun>; readonly dir: string }
+export interface SettlementFixture { readonly settlement: QuestionSettlement; readonly humanWaits: HumanWaits; readonly questionCards: QuestionCards; readonly workerQuestions: WorkerQuestions; readonly waitEngine: WaitEngine; readonly active: Map<string, ActiveRun>; readonly dir: string;
+  /** What a wake does when the wait engine queues it. */
+  readonly wake: { queued: (runId: string) => void } }
 
 export function settlementOver(store: RunStore, dir: string): SettlementFixture {
   const active = new Map<string, ActiveRun>();
+  const wake: SettlementFixture['wake'] = { queued: () => {} };
   const context = unused<RunModuleContext>('context', { store, dataDir: dir, disposed: () => false });
-  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', { active: id => active.get(id), queueWaitWake: () => {} }), 40);
+  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', { active: id => active.get(id), queueWaitWake: id => wake.queued(id) }), 40);
   const humanWaits = new HumanWaits(context, { waitEngine, routeWorkerQuestion: () => {} }, 40);
   const settlement = new QuestionSettlement(store, {
     waitEngine,
@@ -54,7 +58,7 @@ export function settlementOver(store: RunStore, dir: string): SettlementFixture 
   });
   const workerQuestions = new WorkerQuestions(context, unused<ConstructorParameters<typeof WorkerQuestions>[1]>('questions', { active: id => active.get(id), deleteUnreadInput: () => {}, questionSettlement: settlement }), 40);
   const questionCards = new QuestionCards(context, unused<QuestionCardsHost>('cards', { waitEngine, questionSettlement: settlement, routeWorkerQuestion: () => {}, answerNativeQuestion: () => ({ status: 'no_live_session' }) }));
-  return { settlement, humanWaits, questionCards, workerQuestions, active, dir };
+  return { settlement, humanWaits, questionCards, workerQuestions, waitEngine, active, dir, wake };
 }
 
 const QUESTIONS = [{ header: 'Pick', question: 'Which parser?' }];
@@ -108,7 +112,10 @@ function openQuestion(store: RunStore, f: SettlementFixture, runId: string, kind
   const askSeq = store.eventLog.appendEvent(runId, { type: 'ask.requested', requestId, questions }).seq;
   store.commitWait(runId, makeHumanWait({ id: randomUUID(), askSeq, questions, ...(kind === 'fallback' ? { source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] } : {}) }));
   if (kind === 'saved-with-card') {
-    store.updateRun(runId, { cards: [buildQuestionCard({ id: questionCardIdForAsk(runId, askSeq), key: questionCardKeyForAsk(askSeq), runId, questions, askSeq, askRequestId: requestId, now: now() })] });
+    const id = questionCardIdForAsk(runId, askSeq);
+    const attached = attachBlockingCardToBarrier(store, f.waitEngine, runId, state, id);
+    if (!attached.ok) throw new Error(attached.message);
+    store.updateRun(runId, { cards: [buildQuestionCard({ id, key: questionCardKeyForAsk(askSeq), runId, questions, askSeq, askRequestId: requestId, waitId: attached.waitId, now: now() })] });
   }
   return askSeq;
 }

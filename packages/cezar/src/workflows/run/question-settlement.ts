@@ -66,7 +66,7 @@ export class QuestionSettlement {
 
   /**
    * An input that answers the question was delivered. Order: the card, the close record in the
-   * transcript, the other queued answers, the notice, `commit`, the live turn.
+   * transcript, the other queued answers, the card barrier, the notice, `commit`, the live turn.
    *
    * `commit` is the caller's own delivery commit, which settles the wait. The close record goes
    * before it: a crash before `commit` replays the input as the one that closed the question, and
@@ -97,8 +97,8 @@ export class QuestionSettlement {
 
   /**
    * The question ends unanswered. Returns whether it closed. Order: the notice, the waits, the card,
-   * the close record, the queued answers, the live turn. A refused wait write leaves the question
-   * open for the next sweep. `detail` is noted in the transcript before the close.
+   * the close record, the queued answers, the card barrier, the live turn. A refused wait write leaves
+   * the question open for the next sweep. `detail` is noted in the transcript before the close.
    *
    * A question that lives on its card has no wait and no queued answer: the notice, then the card
    * with its close event.
@@ -130,13 +130,19 @@ export class QuestionSettlement {
     }) !== undefined;
   }
 
-  /** The card of an ask in the transcript, the close record, then the other queued answers. The card
-   *  goes first: recovery completes an open ask whose card is settled, and leaves the open card of a
-   *  closed ask as it is, because a converted ask looks the same. */
+  /** The card of an ask in the transcript, the close record, the other queued answers, then the card
+   *  barrier. The card goes first: recovery completes an open ask whose card is settled, and leaves
+   *  the open card of a closed ask as it is, because a converted ask looks the same. The barrier goes
+   *  last: when it resolves, its wake can start work at once, and that work reads the ask. */
   private closeRecords(runId: string, close: AskCloseEvent): void {
     const answerText = close.type === 'human-input-delivered' ? this.answerText(runId, close) : undefined;
-    settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText);
-    closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
+    let recorded = false;
+    const recordClose = () => {
+      recorded = true;
+      closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
+    };
+    settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText, { beforeBarrier: recordClose });
+    if (!recorded) recordClose();
   }
 
   private answerText(runId: string, input: QuestionAnswerInput): string | undefined {
