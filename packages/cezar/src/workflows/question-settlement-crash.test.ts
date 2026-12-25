@@ -19,7 +19,7 @@ sealTestRunners();
 /**
  * The process dies after each durable write of a settlement, and the project opens again
  * (hearsay-tools/squawk#5876): the real recovery completes the records from every such point. A
- * write is a transcript event, an outcome commit, an input queue commit or a row update.
+ * write is a transcript event, an outcome commit, an input queue commit, a wait commit or a row update.
  */
 const roots: string[] = [];
 beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
@@ -51,10 +51,11 @@ async function recovered(scenario: Scenario, writes: number): Promise<Recovered>
   const q = askQuestion(dying, f, scenario.kind, headSha);
   scenario.before?.(dying, q);
   dying.persistence.flush();
-  const { landed } = dieAfterWrites(dying, writes);
+  const { landed, missed } = dieAfterWrites(dying, writes);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   try { scenario.settle(dying, f, q); } catch (error) { expect(String(error)).toContain('the process died'); }
   vi.restoreAllMocks();
+  expect(missed).toEqual([]);
   crashStore(dying);
   const store = RunStore.open(dir, { keepLive: true });
   const agent = echoAgent();

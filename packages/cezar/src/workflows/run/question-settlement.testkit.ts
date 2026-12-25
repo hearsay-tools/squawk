@@ -163,27 +163,47 @@ export function questionRecords(store: RunStore, q: AskedQuestion): QuestionReco
 
 /**
  * The process dies right after durable write number `writes`: each write is saved at once, and every
- * later one throws. Returns how many writes landed, so a caller can walk each of them.
+ * later one throws. `landed` says how many writes landed, so a caller can walk each of them.
+ *
+ * `missed` names the saves that have no stop of their own: one outside every counted write, and a
+ * second one inside a counted write. A record reaches disk only through `persistence.commitIndex`
+ * and `persistence.scheduleSave` (the next save takes the change with it), and an event only
+ * through `appendEvent`. A caller asserts that no save is missed.
  */
-export function dieAfterWrites(store: RunStore, writes: number): { landed: () => number; names: string[] } {
+export function dieAfterWrites(store: RunStore, writes: number): { landed: () => number; names: string[]; missed: string[] } {
   const names: string[] = [];
+  const missed: string[] = [];
   let depth = 0;
+  let commits = 0;
   const wrap = <A extends unknown[], R>(name: string, write: (...args: A) => R) => (...args: A): R => {
     if (depth === 0 && names.length >= writes) throw new Error('the process died after its previous write');
+    if (depth > 0) missed.push(`${name} inside ${names.length + 1}`);
+    else commits = 0;
     depth += 1;
     try { return write(...args); }
     finally {
+      if (depth === 1) { names.push(name); store.persistence.flush(); }
       depth -= 1;
-      if (depth === 0) { names.push(name); store.persistence.flush(); }
     }
+  };
+  const watch = <A extends unknown[], R>(name: string, save: (...args: A) => R) => (...args: A): R => {
+    if (depth === 0) missed.push(name);
+    else if (name === 'commitIndex' && (commits += 1) > 1) missed.push(`${name} again inside ${names.length + 1}`);
+    return save(...args);
   };
   const append = store.eventLog.appendEvent.bind(store.eventLog);
   const commitOutcome = store.commitOutcome.bind(store);
   const commitAgentInputs = store.commitAgentInputs.bind(store);
+  const commitWait = store.commitWait.bind(store);
   const updateRun = store.updateRun.bind(store);
+  const commitIndex = store.persistence.commitIndex.bind(store.persistence);
+  const scheduleSave = store.persistence.scheduleSave.bind(store.persistence);
   vi.spyOn(store.eventLog, 'appendEvent').mockImplementation(wrap('event', append));
   vi.spyOn(store, 'commitOutcome').mockImplementation(wrap('outcome', commitOutcome));
   vi.spyOn(store, 'commitAgentInputs').mockImplementation(wrap('inputs', commitAgentInputs));
+  vi.spyOn(store, 'commitWait').mockImplementation(wrap('wait', commitWait));
   vi.spyOn(store, 'updateRun').mockImplementation(wrap('row', updateRun));
-  return { landed: () => names.length, names };
+  vi.spyOn(store.persistence, 'commitIndex').mockImplementation(watch('commitIndex', commitIndex));
+  vi.spyOn(store.persistence, 'scheduleSave').mockImplementation(watch('scheduleSave', scheduleSave));
+  return { landed: () => names.length, names, missed };
 }
