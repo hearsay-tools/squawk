@@ -175,3 +175,10 @@ it('places managed-install and runner-install routes in feature:runner-install a
   expect(layerOf('server/runner-install-routes.ts', map)).toBe('feature:runner-install');
   expect(layerOf('server-install/steps.ts', map)).toBe('feature:server-install');
 });
+
+it('places the plugin marketplace and its routes in feature:plugin-marketplace', () => {
+  const map = readLayerMap(fileURLToPath(new URL('./layers.json', import.meta.url)));
+  expect(layerOf('plugin-marketplace/discovery/discovery.ts', map)).toBe('feature:plugin-marketplace');
+  expect(layerOf('server/plugin-marketplace-routes.ts', map)).toBe('feature:plugin-marketplace');
+  expect(layerOf('plugin/installer.ts', map)).toBe('core');
+});

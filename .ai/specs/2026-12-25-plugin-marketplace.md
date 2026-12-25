@@ -150,9 +150,9 @@ Nothing runs at boot. The first request to the marketplace route opens the cache
 | | npm | GitHub |
 | --- | --- | --- |
 | Search | `https://registry.npmjs.org/-/v1/search?text=keywords:squawk-plugin <q>&size=100` | `https://api.github.com/search/repositories?q=topic:squawk-plugin <q>&per_page=100` |
-| Kept only when | `keywords` holds `squawk-plugin` | `topics` holds `squawk-plugin`, not archived |
+| Kept only when | `keywords` holds `squawk-plugin`, and the name, description or keywords hold each word of `q`: npm only ranks by these words | `topics` holds `squawk-plugin`, not archived |
 | Detail | `/<name>/<version>`: `engines`, `deprecated`, `repository`, `dist.integrity` | `raw.githubusercontent.com/<full_name>/<default_branch>/package.json`, then `HEAD` of the entry file |
-| Detail cached by | `name@version`, 24 hours | `full_name@pushed_at`, 24 hours, with its `ETag` |
+| Detail cached by | `name@version`, 24 hours | `full_name@default_branch@pushed_at`, 24 hours, with its `ETag` |
 
 `q` has at most 100 characters. Characters other than letters, digits, space, `@`, `/`, `.`, `_` and `-` become spaces, so a query cannot
 add a search qualifier. The page sends it after 300 ms without typing.
@@ -176,6 +176,7 @@ not compatible. The page says why.
 
 **Pairing** needs both directions: the npm manifest's `repository` names the GitHub repository, and the `package.json` in that
 repository has the name of the npm package. An unproved claim gives no link and no stars.
+For a query, each match also finds its pair in the saved list without a query, with no new request, and a proved pair always shows as its npm entry.
 
 **Text from authors** is plain text: control and bidirectional characters removed, at most 300 characters for a
 description. Squawk builds every link itself from the npm name or the GitHub full name. It never shows an

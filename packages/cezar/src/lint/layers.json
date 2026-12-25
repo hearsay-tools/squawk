@@ -103,6 +103,7 @@
     "feature:open-url": ["open-url.ts"],
     "feature:pack-check": ["pack-check.ts"],
     "feature:planner": ["planner.ts"],
+    "feature:plugin-marketplace": ["plugin-marketplace/", "server/plugin-marketplace-routes.ts"],
     "feature:preview": ["features/preview/"],
     "feature:pull-requests": ["features/pull-requests/"],
     "feature:release": ["release/"],
