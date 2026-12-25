@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { Home } from '../../src/home/home.ts';
+import { bundledFeatureFolders } from '../../src/plugin/bundled-features.ts';
 import { bundledRunnerIds } from '../../src/plugin/bundled-runners.ts';
 import { projectPaths } from '../../src/project-paths.ts';
 import { readPersistedRuns } from '../../src/runs/run-store.testkit.ts';
@@ -66,7 +67,8 @@ test('every copied dist/runners folder loads and runs without bundled runners', 
   try {
     const packageRoot = await installTarball(root);
     const installedRunnersDir = join(packageRoot, 'dist/runners');
-    const expectedFeatures = ['activity', 'automations', 'conversations', 'github', 'hosts', 'jobs', 'mcp', 'preview', 'pull-requests', 'reports', 'workers'];
+    const expectedFeatures = bundledFeatureFolders().map(folder => folder.id).sort();
+    assert.ok(expectedFeatures.length > 0, 'checkout should ship bundled features');
     const expectedRunnerIds = bundledRunnerIds();
     assert.ok(expectedRunnerIds.length > 0, 'checkout should ship bundled runners');
     const runnerIds = bundledRunnerIds(installedRunnersDir);
