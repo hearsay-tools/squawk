@@ -4,7 +4,7 @@ import type { ProjectContext } from './project-context.ts';
 
 /** The environment to set over the process environment, undefined for the host login; or why the login cannot be used. */
 export type GitLoginEnv = UsableGitLogin | { ok: false; error: string };
-interface UsableGitLogin { ok: true; env: Record<string, string | undefined> | undefined; usedToken?: () => ForgeUsedToken }
+export interface UsableGitLogin { ok: true; env: Record<string, string | undefined> | undefined; usedToken?: () => ForgeUsedToken }
 
 /** Gives a `git` action its login. An action asks before it changes anything. `remote` tells which remote it uses when that can be another one than `origin`. */
 export type GitLogin = (remote?: () => Promise<string>) => Promise<GitLoginEnv>;
