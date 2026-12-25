@@ -8,8 +8,10 @@ This guide goes from an empty repository to a released plugin. It is for people 
 You need Node.js 24.21 or later, npm, Git, a GitHub account, and an npm account for the release.
 
 > **Squawk versions.** `hsq plugins build`, `check`, `compat` and `inspect` are not in the stable version 0.20.0. They
-> are in the `dev` and `nightly` builds. The template installs such a build in its `node_modules`, so run these commands
-> there with `npx hsq`. To use them outside a plugin, run `npx -p @hearsay-tools/squawk@nightly hsq plugins --help`.
+> are in the `dev` builds, and in the `nightly` builds after `0.20.0-nightly.20261225.124`. That nightly has no `inspect`,
+> and its `check` does not compare your libraries with the cockpit. The template installs a `dev` build in its
+> `node_modules`, so run these commands there with `npx hsq`. To use them outside a plugin, run
+> `npx -p @hearsay-tools/squawk@dev hsq plugins --help`.
 > `hsq plugins compat` cannot test your plugin with 0.20.0, because that version has no `build` and no test cockpit.
 
 A plugin runs inside Squawk, with all of its permissions and logins. Read
@@ -180,7 +182,7 @@ fails, or when you want a newer part of Squawk:
 1. Install the Squawk that you want to build with:
 
    ```bash
-   npm install --save-dev --save-exact @hearsay-tools/squawk@nightly
+   npm install --save-dev --save-exact @hearsay-tools/squawk@dev
    ```
 
 2. Run `npm run check`. When a library such as React does not fit the cockpit of that Squawk, the check names it and
