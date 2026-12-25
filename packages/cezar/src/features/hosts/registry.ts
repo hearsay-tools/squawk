@@ -5,6 +5,7 @@
  * restart. Every write parses the file inside the `HomeStore` write lock first and refuses to
  * overwrite a file that cannot be parsed (spec § Architecture 1, Lock and ownership cases).
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   createHostInputSchema,
   hostEntrySchema,
@@ -15,7 +16,8 @@ import {
   type HostEntry,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import type { Home } from '../../home/home.ts';
-import { HomeOutsideWriteError, HomeStore, readHomeFile } from '../../home/store.ts';
+import { HomeOutsideWriteError, HomeStore, readHomeFile, replaceRebuiltState } from '../../home/store.ts';
+import { SAVED_HOST_PROJECTS_FILE, nextSavedHostProjects, readSavedHostProjects, type HostProjectsRead } from './saved-projects.ts';
 
 export type HostsRegistryErrorCode =
   | 'corrupt'
@@ -150,13 +152,17 @@ function readHostsForWrite(home: Home): HostEntry[] {
 function writeHostsTransaction<T>(
   home: Home,
   mutate: (hosts: HostEntry[]) => { next?: HostEntry[] | undefined; result: T },
+  afterWrite?: (hosts: HostEntry[]) => void,
 ): T {
   const store = new HomeStore(home);
   try {
     return store.transaction(() => {
       const current = readHostsForWrite(home);
       const { next, result } = mutate(current);
-      if (next !== undefined) store.writeJson(home.hosts, { hosts: next });
+      if (next !== undefined) {
+        store.writeJson(home.hosts, { hosts: next });
+        afterWrite?.(next);
+      }
       return result;
     }, [home.hosts]);
   } catch (error) {
@@ -165,6 +171,17 @@ function writeHostsTransaction<T>(
       throw new HostsRegistryError('outside_write', error.message);
     }
     throw error;
+  }
+}
+
+/** Call it with the `hosts.json` lock held. A home that cannot be written keeps no list. */
+function writeSavedHostProjects(home: Home, hosts: readonly HostEntry[], reads: readonly HostProjectsRead[]): void {
+  const next = nextSavedHostProjects(home, hosts, reads);
+  if (next === undefined) return;
+  try {
+    replaceRebuiltState(home, SAVED_HOST_PROJECTS_FILE, next);
+  } catch {
+    // The host's state still shows without it.
   }
 }
 
@@ -249,7 +266,25 @@ export function removeHost(home: Home, id: string): HostEntry {
     }
     const next = hosts.filter((entry) => entry.id !== validId.data);
     return { next, result: existing };
-  });
+  }, (next) => writeSavedHostProjects(home, next, []));
+}
+
+/**
+ * Save the project lists just read from connected hosts, for when they are offline. A host removed
+ * or edited since its read is skipped. Never throws: a home that cannot be written keeps no list.
+ */
+export function saveHostProjects(home: Home, reads: readonly HostProjectsRead[]): void {
+  const saved = readSavedHostProjects(home, reads.map((read) => read.entry));
+  if (reads.every((read) => isDeepStrictEqual(saved.get(read.entry.id), read.projects))) return;
+  try {
+    writeHostsTransaction(home, (hosts) => {
+      const current = reads.filter(({ entry }) => hosts.some((host) => host.id === entry.id && entryMatchesExpected(host, entry)));
+      writeSavedHostProjects(home, hosts, current);
+      return { result: undefined };
+    });
+  } catch {
+    // An unreadable registry, a busy lock or a read-only home: the next read saves it.
+  }
 }
 
 export interface ExpectedHostEntryIdentity {

@@ -46,6 +46,7 @@ describe('host-signals', () => {
     expect(snap.byHost.get('alpha')?.get('api')).toEqual({
       needsYou: 1,
       failedUnread: 1,
+      failedUnreadSince: '2026-09-27T11:00:00Z',
       inMotion: 1,
       finishedUnread: 1,
     })
@@ -112,6 +113,38 @@ describe('host-signals', () => {
     const snap4 = deriveHostSignals(merged)
     expect(snap4.byHost.get('beta')?.get('web')?.needsYou).toBe(2)
     expect(snap4.byHost.has('alpha')).toBe(false)
+  })
+
+  it('keeps the longest wait and the oldest failure right across a batch that ends and starts waits', () => {
+    const at = (hour: number) => `2026-12-20T0${hour}:00:00.000Z`
+    const waiting = (since: string) => ({ status: RUN_STATUS.waiting, hasPendingPermission: true, permissionSince: since })
+    const failed = (finishedAt: string) => ({ status: RUN_STATUS.failed, finishedAt })
+    const index = makeHostsRunsIndexResponse({
+      hosts: [makeHostRunsIndexState('alpha')],
+      runs: [
+        makeHostRunEntry('alpha', 'api', 'w1', waiting(at(1))),
+        makeHostRunEntry('alpha', 'api', 'w2', waiting(at(3))),
+        makeHostRunEntry('alpha', 'api', 'f1', failed(at(2))),
+        makeHostRunEntry('alpha', 'api', 'f2', failed(at(5))),
+      ],
+    })
+    expect(deriveHostSignals(index).byHost.get('alpha')?.get('api')).toEqual({
+      needsYou: 2, needsYouSince: at(1), failedUnread: 2, failedUnreadSince: at(2), inMotion: 0, finishedUnread: 0,
+    })
+    const change = (seq: number, id: string, over: Parameters<typeof makeHostRunSummary>[1]) =>
+      ({ type: 'change', change: { type: 'run', hostId: 'alpha', project: 'api', seq, run: makeHostRunSummary(id, over) } } as const)
+    const next = applyHostsIndexBatch(index, [
+      change(11, 'w1', { status: RUN_STATUS.running }),
+      change(12, 'w3', waiting(at(2))),
+      change(13, 'f1', { ...failed(at(2)), seenAt: at(6) }),
+      change(14, 'w2', { status: RUN_STATUS.running }),
+    ]).index
+    const updated = deriveHostSignals(next).byHost.get('alpha')?.get('api')
+    expect(updated).toEqual({
+      needsYou: 1, needsYouSince: at(2), failedUnread: 1, failedUnreadSince: at(5), inMotion: 2, finishedUnread: 0,
+    })
+    // The incremental answer is the one a fresh index derives.
+    expect(updated).toEqual(deriveHostSignals({ ...next, runs: [...next.runs] }).byHost.get('alpha')?.get('api'))
   })
 
   it('builds HostSignalsSnapshot from GET /api/v1/hosts/signals and compares local signals in hostSignalsEqual', () => {

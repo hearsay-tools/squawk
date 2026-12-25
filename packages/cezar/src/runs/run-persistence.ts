@@ -121,7 +121,7 @@ export class RunPersistenceTopic implements RunPersistence {
     write: { before?: ReadonlyMap<string, Readonly<RunRecord>>; exits?: ReadonlyMap<string, RunExitId | undefined>; archive?: ConversationArchiveWrite } = {}): void {
     const exits = new Map(write.exits);
     const staged = stageCommit(input, {
-      peek: id => this.peek(id),
+      peek: id => this.peek(id), held: id => this.held.get(id),
       completionArchiveBlocker: run => this.archive.completionArchiveBlocker(run),
       stageArchive: (staged, run, archived) => this.archive.stageArchive(staged, run, archived, exits),
     });

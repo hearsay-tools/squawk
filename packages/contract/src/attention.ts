@@ -204,6 +204,12 @@ function parkedRung(run: AttentionInput, waitingOn: WaitingOn | undefined): Atte
   return 'needs-you';
 }
 
+/** The run is parked with nothing open and nothing owed, so it waits for the user's next message
+ *  (`waiting:plain` in `workflows/run-states.ts`). No wait or card says when that began: `replySince` does. */
+export function waitsForReply(run: AttentionInput): boolean {
+  return run.status === 'waiting' && resolveWaitingOn(run) === undefined && parkedRung(run, undefined) === 'needs-you';
+}
+
 type RungDecision = (run: AttentionInput, waitingOn: WaitingOn | undefined) => AttentionRung | undefined;
 
 /** The rung of a status when nothing above it on the ladder applies. Exhaustive: a new status fails

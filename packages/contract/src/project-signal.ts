@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { deriveAttention, needsYou, type AttentionInput } from './attention.ts';
+import { hasBlockingOpenCard, openCardsOf } from './cards.ts';
 import { isUnread, type ReadStateInput } from './run-predicates.ts';
+import type { RunSummary } from './runs.ts';
 
 /**
  * The four project rail / drawer counts shared by the server and the cockpit:
@@ -8,20 +10,31 @@ import { isUnread, type ReadStateInput } from './run-predicates.ts';
  * - `failedUnread`: top-level runs that failed and have not been opened since.
  * - `inMotion`: top-level runs that are running, monitoring, or waiting on workers/subagents.
  * - `finishedUnread`: top-level runs that finished (`done`) and have not been opened since.
+ *
+ * Two optional times (ISO-8601) name the oldest run behind a count. Each is absent when its count
+ * is zero, when no counted run carries a time, or when an older host sent the signal:
+ * - `needsYouSince`: the start of the longest wait in `needsYou`.
+ * - `failedUnreadSince`: when the oldest result in `failedUnread` failed.
  */
 export const projectSignalSchema = z.object({
   needsYou: z.number().int().nonnegative(),
   failedUnread: z.number().int().nonnegative(),
   inMotion: z.number().int().nonnegative(),
   finishedUnread: z.number().int().nonnegative(),
+  needsYouSince: z.string().optional(),
+  failedUnreadSince: z.string().optional(),
 });
 export type ProjectSignal = z.infer<typeof projectSignalSchema>;
 
 /** Which of the four `ProjectSignal` counters one run contributes to, if any. */
-export type SignalCategory = keyof ProjectSignal;
+export type SignalCategory = 'needsYou' | 'failedUnread' | 'inMotion' | 'finishedUnread';
+
+/** What `needsYouSince` reads: attention's facts, and the times the waits behind them began. */
+type NeedsYouSinceInput = AttentionInput
+  & Partial<Pick<RunSummary, 'permissionSince' | 'humanWaitSince' | 'replySince' | 'finishedAt'>>;
 
 /** Narrow run shape needed to classify a run into a project signal category. */
-export type ProjectSignalRunInput = AttentionInput & ReadStateInput;
+export type ProjectSignalRunInput = NeedsYouSinceInput & ReadStateInput;
 
 /** Zero-count `ProjectSignal`. */
 export function emptyProjectSignal(): ProjectSignal {
@@ -36,14 +49,16 @@ export function isZeroProjectSignal(signal: ProjectSignal): boolean {
     && signal.finishedUnread === 0;
 }
 
-/** True when two `ProjectSignal` objects carry identical counts. */
+/** True when two `ProjectSignal` objects carry identical counts and times. */
 export function projectSignalsEqual(a: ProjectSignal | undefined, b: ProjectSignal | undefined): boolean {
   if (a === b) return true;
   if (!a || !b) return false;
   return a.needsYou === b.needsYou
     && a.failedUnread === b.failedUnread
     && a.inMotion === b.inMotion
-    && a.finishedUnread === b.finishedUnread;
+    && a.finishedUnread === b.finishedUnread
+    && a.needsYouSince === b.needsYouSince
+    && a.failedUnreadSince === b.failedUnreadSince;
 }
 
 /** Classify a single run into the rail signal counter it increments, or `null` when ignored. */
@@ -59,12 +74,92 @@ export function runSignalCategory(run: ProjectSignalRunInput): SignalCategory | 
   return null;
 }
 
-/** Aggregate the four signal counts for one project's runs. */
-export function projectSignal(runs: readonly ProjectSignalRunInput[]): ProjectSignal {
+/** The earliest of some ISO-8601 UTC times, ignoring the absent ones. */
+function earliestIso(times: Iterable<string | undefined>): string | undefined {
+  let earliest: string | undefined;
+  for (const time of times) if (time !== undefined && (earliest === undefined || time < earliest)) earliest = time;
+  return earliest;
+}
+
+/**
+ * When the wait that puts a run under Needs you began, or `undefined` when nothing recorded it (a
+ * record or a host older than the field). A run with several waits answers the one that sets its
+ * place: permission, then a question, a blocking card or a plain reply, then review, then an operator card, then
+ * any other card. Only for a run `needsYou` counts.
+ */
+export function needsYouSince(run: NeedsYouSinceInput): string | undefined {
+  const { rung } = deriveAttention(run);
+  if (rung === 'needs-permission') return run.permissionSince;
+  const cards = openCardsOf(run);
+  if (rung === 'needs-you' || hasBlockingOpenCard(run)) {
+    return run.humanWaitSince ?? earliestIso(cards.filter((card) => card.blocking).map((card) => card.createdAt)) ?? run.replySince;
+  }
+  // A run enters review by settling, and leaves it by losing `finishedAt` (`settledRun`).
+  if (rung === 'needs-review') return run.finishedAt;
+  const operator = cards.filter((card) => card.authority === 'operator');
+  return earliestIso((operator.length > 0 ? operator : cards).map((card) => card.createdAt));
+}
+
+/** The `ProjectSignal` time of each category that has one. */
+const SINCE_KEY: Partial<Record<SignalCategory, 'needsYouSince' | 'failedUnreadSince'>> = {
+  needsYou: 'needsYouSince',
+  failedUnread: 'failedUnreadSince',
+};
+
+interface SignalEntry {
+  category: SignalCategory;
+  since?: string | undefined;
+}
+
+/** What one run adds to its project's signal: a count, and the time behind that count. */
+function signalEntry(run: ProjectSignalRunInput | undefined): SignalEntry | null {
+  const category = run ? runSignalCategory(run) : null;
+  if (!run || !category) return null;
+  if (category === 'needsYou') return { category, since: needsYouSince(run) };
+  return { category, since: category === 'failedUnread' ? run.finishedAt : undefined };
+}
+
+function addEntry(signal: ProjectSignal, { category, since }: SignalEntry): void {
+  signal[category] += 1;
+  const key = SINCE_KEY[category];
+  const oldest = key && earliestIso([signal[key], since]);
+  if (key && oldest !== undefined) signal[key] = oldest;
+}
+
+/** Aggregate one project's runs into its signal. */
+export function projectSignal(runs: Iterable<ProjectSignalRunInput>): ProjectSignal {
   const signal = emptyProjectSignal();
   for (const run of runs) {
-    const category = runSignalCategory(run);
-    if (category) signal[category] += 1;
+    const entry = signalEntry(run);
+    if (entry) addEntry(signal, entry);
   }
   return signal;
+}
+
+/**
+ * The project's signal after one of its runs changed from `previous` to `next`; an absent side is
+ * an added or a removed run. Answers a new object, the same object when the run adds the same as
+ * before, or `undefined` when no run counts any more. A run that leaves can take the oldest time
+ * with it: only then does it read `projectRuns`, the project's runs AFTER the change.
+ */
+export function changeProjectSignal(
+  signal: ProjectSignal | undefined,
+  previous: ProjectSignalRunInput | undefined,
+  next: ProjectSignalRunInput | undefined,
+  projectRuns: () => Iterable<ProjectSignalRunInput>,
+): ProjectSignal | undefined {
+  const before = signalEntry(previous);
+  const after = signalEntry(next);
+  if (before?.category === after?.category && before?.since === after?.since) return signal;
+  const updated = signal ? { ...signal } : emptyProjectSignal();
+  if (before) {
+    const key = SINCE_KEY[before.category];
+    if (key && before.since !== undefined && updated[key] === before.since) {
+      const recounted = projectSignal(projectRuns());
+      return isZeroProjectSignal(recounted) ? undefined : recounted;
+    }
+    updated[before.category] = Math.max(0, updated[before.category] - 1);
+  }
+  if (after) addEntry(updated, after);
+  return isZeroProjectSignal(updated) ? undefined : updated;
 }

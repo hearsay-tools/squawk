@@ -102,11 +102,12 @@ function seedAskQuestionTranscript(dataRoot: string, runId: string, requestId: s
   return events.length
 }
 
-/** The seven task runs of one fixture set; `age` shifts every timestamp back by that many seconds. */
+/** The seven task runs of one fixture set; `age` shifts every timestamp back by that many seconds.
+ *  A run's cards open when its turn ends, or when the run starts if it did not finish. */
 function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecord> & { id: string })[] {
   const askRequestId = `ask-${f.run.askQuestion}`
   const cardWaitId = randomUUID()
-  return [
+  const runs = [
     mkRun(f.run.barrier, 'Release cutover checklist', {
       createdAt: ts(-500 - age),
       finishedAt: ts(-120 - age),
@@ -245,6 +246,10 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
       ],
     }),
   ]
+  return runs.map(run => {
+    const opened = run.finishedAt ?? run.createdAt ?? ts(-age)
+    return { ...run, cards: run.cards?.map(card => ({ ...card, createdAt: opened, updatedAt: opened })) }
+  })
 }
 
 // One archived run holds the cards with attachments: an archived run keeps its dock and stays out
