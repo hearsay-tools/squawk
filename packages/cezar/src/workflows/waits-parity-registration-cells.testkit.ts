@@ -26,6 +26,7 @@ export const { describeWaitParity } = waitPartDescribers('registration', registr
 export function registrationCells(runners: string[], it: typeof registerTest = registerTest): void {
   for (const runner of runners) {
     for (const [kind, row] of [['worker', 'U28w'], ['request', 'U28r'], ['peer', 'U28p']] as const) {
+      // Registered as U28w, U28r, U28p.
       it(`${runner} ${row} ${kind} accepts a two-hour wait on the native wire and names the range above it`, async () => {
         const { p, w } = await parentWithWorker(runner);
         const peer = store.createRun({ title: 'peer', task: 'peer', workflow: 'quick-task', runner, steps: [] });

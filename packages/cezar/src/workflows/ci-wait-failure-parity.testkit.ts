@@ -82,6 +82,7 @@ export function registerCiFailureGroup(group: CiFailureGroup): void {
     const { runner, mode } = row;
 
     const cell = ciFailureRowId(row);
+    // Registered as R72, R73, R75.
     it(`${runner} ${cell} preserves a failed CI attempt through automatic recovery and final success`, async () => {
       const settle = github();
       const wire = gatedProviderFailure(root, runner);
@@ -142,6 +143,7 @@ export function registerCiFailureGroup(group: CiFailureGroup): void {
     const { runner, outcome } = row;
 
     const cell = ciFailureRowId(row);
+    // Registered as R74, R76.
     it(`${runner} ${cell} resumes a failed nonfinal CI agent with ${outcome} checks and preserves failure history`, async () => {
       const settle = github();
       const wire = gatedProviderFailure(root, runner);

@@ -134,12 +134,24 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
   it('locates a cell for every row that one registers, computed titles included', () => {
     // A new way to register a computed title fails here, until the script reads it.
     expect(index.filter(row => row.cells.length === 0).map(row => row.id)).toEqual(['R27']);
-    const lines = (id: string) => rowOf(id).cells.map(lineAt).join('\n');
-    expect(lines('R98')).toContain("mode === 'continued' ? 'R98'");
-    expect(lines('I4')).toContain('= ANSWER_DELIVERY_CRITERIA;');
-    expect(lines('T1')).toContain('of WORKFLOW_TIMEOUT_CRITERIA)');
-    expect(lines('S36')).toContain("'S36 acknowledges");
-    expect(lines('U29p')).toContain("['process', 'U29p']");
+    // Each is a `Registered as` comment, a line that writes the row id, or one that uses its list.
+    const unexplained = index.flatMap(row => row.cells.map(lineAt)
+      .filter(line => !line.includes('Registered as') && !new RegExp(`\\b${row.id}\\b`).test(line) && !row.lists.some(list => line.includes(list)))
+      .map(line => `${row.id}: ${line.trim()}`));
+    expect(unexplained).toEqual([]);
+    // A computed title is marked where it registers, not where its id is chosen.
+    for (const [id, marker, title] of [
+      ['R72', 'R72, R73, R75', '${cell} preserves a failed CI attempt'], ['R82', 'R81–R83', '${cell} delivers one committed conflict'],
+      ['R98', 'R97–R99', '${cell} delivers one committed merge'], ['U29p', 'U29p, U29q', '${row} three empty'],
+    ] as const) {
+      const [cell, ...others] = rowOf(id).cells;
+      expect(others, id).toEqual([]);
+      expect(lineAt(cell!), id).toContain(`Registered as ${marker}.`);
+      expect(lineAt({ file: cell!.file, line: cell!.line + 1 }), id).toContain(title);
+    }
+    const listed = (id: string) => rowOf(id).cells.map(lineAt).join('\n');
+    expect(listed('I4')).toContain('= ANSWER_DELIVERY_CRITERIA;');
+    expect(listed('T1')).toContain('of WORKFLOW_TIMEOUT_CRITERIA)');
   });
 
   it('prints runners and locations in text and in --json', () => {

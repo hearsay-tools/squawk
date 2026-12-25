@@ -70,6 +70,7 @@ describe('native conflict observation durability and wake parity', { timeout: 35
   afterEach(() => { resources.create = undefined; vi.restoreAllMocks(); });
   for (const runner of GROUPS[mode]) {
     const cell = CONFLICT_ROWS[mode];
+    // Registered as R81–R83.
     it(`${runner} ${cell} delivers one committed conflict observation in ${mode} mode`, async () => {
       process.env.HSQ_DRY_RUN = '0';
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;

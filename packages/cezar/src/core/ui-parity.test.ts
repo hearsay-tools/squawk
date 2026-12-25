@@ -65,6 +65,7 @@ const BACKGROUND_ROW = 'background sub-agent task items (task_notification / sub
  *  predicate over a backend's full v2 fixture output. */
 const CAPABILITIES: ReadonlyArray<[name: string, produced: (events: UiEvent[]) => boolean, criterion?: string]> = [
   [
+    // Registered as UI1.
     'plan.updated with entries (TodoWrite / todoList / todowrite)',
     (events) => events.some((e) => e.type === 'plan.updated' && e.entries.length > 0),
     'UI1',
@@ -98,6 +99,7 @@ const CAPABILITIES: ReadonlyArray<[name: string, produced: (events: UiEvent[]) =
       ),
   ],
   ['turn.completed with a stopReason', (events) => events.some((e) => e.type === 'turn.completed' && e.stopReason !== undefined)],
+  // Registered as UI2.
   ['hook items (hook_response / hook/completed)', (events) => items(events).some((item) => item.kind === 'hook'), 'UI2'],
   // hearsay-tools/cezarion#2431: a child that outlives its spawn call keeps its root task item
   // running, marked `background`, and completes it once when the child ends.

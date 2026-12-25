@@ -109,6 +109,7 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
       });
 
       for (const [criterion, status, reads] of [['U32', 'completed', 'completed'], ['U33', 'failed', 'failed'], ['U34', 'stopped', 'cancelled']] as const) {
+        // Registered as U32–U34.
         cell(criterion, async () => {
           const { id, wait, release } = await parkedOnSubagents(runner, `subagent-status=${status}`);
           release();
