@@ -15,7 +15,7 @@ A call that names the same target as an open wait repeats it: Squawk returns tha
 no second one. The target is the pull request, the requests, the workflow run or the process.
 
 - The note does not count when Squawk looks for a repeat.
-- A repeat with another `note` replaces the note. An empty `note` removes it.
+- A repeat with another `note` replaces the note. After an empty `note` the wake gives none back.
 - A repeat without a `note` keeps the note.
 - A repeat with another deadline is refused (`duplicate_deadline`) and changes nothing. A standing
   watch takes a new `timeout_seconds` instead.
