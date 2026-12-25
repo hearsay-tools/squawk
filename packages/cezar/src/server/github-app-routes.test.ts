@@ -144,11 +144,14 @@ describe('the level of a GitHub App', () => {
     expect(app.requests).toEqual([]);
   });
 
-  it('is not for the agents: the route refuses the App', async () => {
+  it('is one for the cockpit and another one for the agents', async () => {
     await add();
-    app.requests.length = 0;
-    expect(await choose('read', undefined, 'agents')).toMatchObject({ status: 400, body: { error: "The GitHub App 'app-123456' is for the cockpit only" } });
-    expect(app.requests).toEqual([]);
+    await choose('contribute');
+    const { status, body } = await choose('read', undefined, 'agents');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ cockpit: { ...ENTRY, level: 'contribute' }, agents: { ...ENTRY, level: 'read', permissions: READ } });
+    expect(store().projects[f.repo]).toEqual({ cockpit: { login: LOGIN_ID, level: 'contribute' }, agents: { login: LOGIN_ID, level: 'read' } });
+    expect((await send('DELETE', `/apps/${APP_ID}`)).body.error).toMatch(/in use/);
   });
 
   it('shows what GitHub no longer gives', async () => {

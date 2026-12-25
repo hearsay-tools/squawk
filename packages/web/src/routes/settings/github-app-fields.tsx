@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import type { GithubAppLevel, GithubAppPermissions, GithubLoginChoiceEntry, GithubLoginResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import type { GithubAppLevel, GithubAppPermissions, GithubLoginChoiceEntry, GithubLoginResponse, GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
 import { useAddGithubApp, useDeleteGithubApp, useFinishGithubApp, useGithubAppPermissions, useGithubLoginSaving, usePutGithubLogin } from '@/api/queries'
 import { OptionSelect } from '@/components/option-select'
@@ -19,9 +19,10 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
-const LEVELS: ReadonlyArray<{ value: GithubAppLevel; label: string; text: string }> = [
-  { value: 'read', label: 'Read', text: 'Reads code, issues, pull requests and checks. Push, Draft PR, Merge and comments fail.' },
-  { value: 'review', label: 'Review', text: 'Also writes comments and reviews. Push, Draft PR and Merge fail.' },
+/** `agents` is the text for the Agents login: the buttons of the cockpit use the other one. */
+const LEVELS: ReadonlyArray<{ value: GithubAppLevel; label: string; text: string; agents?: string }> = [
+  { value: 'read', label: 'Read', text: 'Reads code, issues, pull requests and checks. Push, Draft PR, Merge and comments fail.', agents: 'Reads code, issues, pull requests and checks. It cannot push, open a pull request, merge or comment.' },
+  { value: 'review', label: 'Review', text: 'Also writes comments and reviews. Push, Draft PR and Merge fail.', agents: 'Also writes comments and reviews. It cannot push or merge.' },
   { value: 'contribute', label: 'Contribute', text: 'Also pushes, opens pull requests and merges. A push that changes a workflow file fails.' },
   { value: 'contribute-workflows', label: 'Contribute and workflows', text: 'As Contribute, and a push can change workflow files.' },
   { value: 'custom', label: 'Own list', text: 'Has only the permissions that you choose.' },
@@ -45,7 +46,9 @@ function Warnings({ permissions }: { permissions: GithubAppPermissions }) {
 }
 
 /** The rights of a GitHub App in this project. An App with a `refusal` is not saved, and has no level yet. */
-export function GithubAppLevelField({ choice, refusal, admin, onSaved }: {
+export function GithubAppLevelField({ setting, title, choice, refusal, admin, onSaved }: {
+  setting: GithubLoginSetting
+  title: string
   choice: GithubLoginChoiceEntry & { appId: number }
   refusal: string | undefined
   admin: boolean
@@ -60,7 +63,7 @@ export function GithubAppLevelField({ choice, refusal, admin, onSaved }: {
   // The first refusal shows until the user tries something else.
   const error = save.error?.message ?? (save.isPending || listOpen ? undefined : refusal)
   const choose = (next: GithubAppLevel, permissions?: GithubAppPermissions) => save.mutate(
-    { setting: 'cockpit', loginId: choice.id, level: next, ...(permissions ? { permissions } : {}) },
+    { setting, loginId: choice.id, level: next, ...(permissions ? { permissions } : {}) },
     { onSuccess: () => { setListOpen(false); onSaved() } },
   )
   return (
@@ -68,6 +71,7 @@ export function GithubAppLevelField({ choice, refusal, admin, onSaved }: {
       <label htmlFor={id} className={SETTINGS_LABEL_CLASS}>Level</label>
       <OptionSelect
         id={id}
+        aria-label={`Level of the ${title}`}
         className="w-full"
         value={level ?? ''}
         placeholder="Choose a level"
@@ -79,7 +83,7 @@ export function GithubAppLevelField({ choice, refusal, admin, onSaved }: {
         }}
       />
       <div data-slot="github-app-level-text" className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {row ? <p>{row.text}</p> : null}
+        {row ? <p>{setting === 'agents' ? row.agents ?? row.text : row.text}</p> : null}
         {listOpen ? null : <Warnings permissions={choice.permissions ?? {}} />}
       </div>
       {listOpen
@@ -209,7 +213,7 @@ export function AddGithubAppField() {
           />
         </div>
         {result?.error ? <p role="alert" className="text-xs break-words text-danger">{result.error}</p> : null}
-        <p role="status" className="text-xs text-muted-foreground empty:hidden">{result && !result.error ? 'App added. You can now choose it as the Cockpit login.' : null}</p>
+        <p role="status" className="text-xs text-muted-foreground empty:hidden">{result && !result.error ? 'App added. You can now choose it above.' : null}</p>
         <Button type="submit" className="self-start" disabled={saving || number === undefined || !privateKey.trim()}>{add.isPending ? 'Checking with GitHub…' : 'Add App'}</Button>
       </form>
     </SettingsField>
@@ -249,7 +253,7 @@ export function GithubAppsField({ data }: { data: GithubLoginResponse }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete the login {deleting?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>Squawk deletes its private key and its tokens from this host. The App stays on GitHub.</AlertDialogDescription>
+            <AlertDialogDescription>Squawk deletes its private key and its tokens from this host. If a running session still uses this login, its GitHub calls fail. The App stays on GitHub.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it</AlertDialogCancel>

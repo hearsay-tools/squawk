@@ -8,7 +8,7 @@ import { validLoginFolder } from './github-login-folder.ts';
 import { githubLoginChoice, loadGithubLogins } from './github-logins.ts';
 
 /** The file step before which the process stops: a rename to the file, or the removal of it. */
-export type CrashStep = 'rename app-1.pem' | 'rename github-logins.json' | 'rename hosts.yml' | 'remove app-1.pem' | 'remove app-1' | 'none';
+export type CrashStep = 'rename app-1.pem' | 'rename github-logins.json' | 'rename hosts.yml' | 'remove app-1.pem' | 'none';
 
 const ACCOUNT = { login: 'acme[bot]', id: 987 };
 
@@ -30,7 +30,7 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   else {
     const repository = { host: 'github.com', owner: 'acme', repo: 'demo' };
     const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
-    const folder = await validLoginFolder(home, githubLoginChoice(loadGithubLogins(home).logins[0]!, 'read', undefined), root, {
+    const { configDir } = await validLoginFolder(home, githubLoginChoice(loadGithubLogins(home).logins[0]!, 'read', undefined), root, {
       environment: () => ({ env: {}, gitConfig: [] }),
       whoAmI: async () => ACCOUNT,
       app: {
@@ -40,6 +40,6 @@ if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
         token: async () => ({ token: `ghs_${process.pid}`, expiresAt, permissions: { metadata: 'read' } }),
       },
     }, { choosing: false });
-    process.stdout.write(folder);
+    process.stdout.write(configDir);
   }
 }

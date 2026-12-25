@@ -10,7 +10,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { ForgeRateLimitedError, type ForgeLoginEnvironment, type ForgeProjectLogin } from './forge-registry.ts';
+import { ForgeRateLimitedError, type ForgeLoginEnvironment, type ForgeProjectLogin, type ForgeUsedToken } from './forge-registry.ts';
 
 const exec = promisify(execFile);
 
@@ -29,6 +29,15 @@ export type GithubRequestPriority = 'interactive' | 'background';
  */
 export function isGithubRateLimit(text: string): boolean {
   return /rate.?limit|\b429\b/i.test(text);
+}
+
+/**
+ * GitHub refused the token of a `gh` call that ended by itself. `outcome` is the error of the call or
+ * its reply. It reads the stderr of the call only: an error message repeats the arguments.
+ */
+export function isGithubUnauthorized(outcome: unknown): boolean {
+  const failure = (outcome ?? {}) as { code?: unknown; killed?: unknown };
+  return typeof failure.code === 'number' && failure.code !== 0 && failure.killed !== true && /\bHTTP 401\b/.test(failureText(outcome));
 }
 
 /** GitHub rate-limited the pollers. No request runs before `until` (epoch milliseconds). */
@@ -282,6 +291,39 @@ export async function checkedCallLogin(login: GithubCallLogin, signal?: AbortSig
 }
 
 /**
+ * Run one `gh` call with the checked login. When GitHub refuses the token of the call, and refuses it
+ * again when Squawk asks about it, the call runs once more with a new token. GitHub did nothing for
+ * the refused call, so this is safe for a write too. `run` starts at most one `gh`.
+ */
+export async function repeatRefused<T>(login: GithubCallLogin, run: (checked: GithubCallLogin) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const checked = await checkedCallLogin(login, signal);
+  let used: ForgeUsedToken | undefined;
+  const first = await settled(() => run({
+    ...checked,
+    async environment() {
+      const environment = await checked.environment();
+      used = environment?.usedToken?.();
+      return environment;
+    },
+  }));
+  if (!used || !isGithubUnauthorized('error' in first ? first.error : first.reply)) return answerOf(first);
+  let replaced: boolean;
+  try { replaced = await used.replaceRefused(); } catch (error) { throw unusable(error); }
+  if (!replaced) return answerOf(first);
+  // The check of the new token reads the setting again.
+  return run(await checkedCallLogin(login, signal));
+}
+
+type Settled<T> = { reply: T } | { error: unknown };
+async function settled<T>(run: () => Promise<T>): Promise<Settled<T>> {
+  try { return { reply: await run() }; } catch (error) { return { error }; }
+}
+function answerOf<T>(outcome: Settled<T>): T {
+  if ('error' in outcome) throw outcome.error;
+  return outcome.reply;
+}
+
+/**
  * Run `request` under the gate of the login. The check of the login takes a permit of its own, so it
  * comes before the permit of the request. `gh` reads the token from the folder when it starts, and the
  * wait for the permit or for the end of a pause can be long, so the start compares the token again.
@@ -292,8 +334,7 @@ export async function runGithubRequest<T>(
   options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {},
 ): Promise<T> {
   if (login.key === undefined) return login.gate.run(() => request(login), options);
-  const checked = await checkedCallLogin(login, options.signal);
-  return login.gate.run(() => request(checked), options);
+  return repeatRefused(login, checked => login.gate.run(() => request(checked), options), options.signal);
 }
 
 /** `overrides` over `base`; an undefined value removes the variable. */

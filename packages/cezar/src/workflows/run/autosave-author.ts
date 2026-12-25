@@ -11,8 +11,8 @@ export function autosaveAuthor(
 ): { name: string; email: string } | undefined {
   if (recorded !== undefined) return recorded ? githubLoginAuthor(recorded) : undefined;
   try {
-    const login = githubAgentsLogin(home, repoRoot);
-    return login && githubLoginAuthor(login.account);
+    const choice = githubAgentsLogin(home, repoRoot);
+    return choice && githubLoginAuthor(choice.login.account);
   } catch { return NEUTRAL_AUTHOR; }
 }
 

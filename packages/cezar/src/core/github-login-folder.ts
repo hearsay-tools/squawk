@@ -12,8 +12,8 @@ import type { Home } from '../home/home.ts';
 import { replacePrivate } from '../home/private-files.ts';
 import { ForgeRateLimitedError, registeredForges, type ForgeAppCredentials, type ForgeLogin, type ForgeLoginApp, type ForgeLoginIdentity, type ForgeRemote } from './forge-registry.ts';
 import { availableGithubAppPermissions, githubAppPermissionNames, sortedGithubAppPermissions } from './github-app-levels.ts';
-import { GithubAppError, readGithubAppKey } from './github-app-store.ts';
-import { githubAppLoginId, githubLoginPath, githubLoginTransaction, type GithubLoginChoice } from './github-logins.ts';
+import { GithubAppError, githubAppHostsFile, readGithubAppKey } from './github-app-store.ts';
+import { githubAppLoginId, githubLoginPath, githubLoginToken, githubLoginTransaction, type GithubLoginChoice } from './github-logins.ts';
 import { githubRequestGateFor } from './github-request-gate.ts';
 
 type AppChoice = Extract<GithubLoginChoice, { kind: 'github-app' }>;
@@ -24,6 +24,15 @@ const RENEW_BEFORE_MS = 10 * 60 * 1000;
 const REFUSED_TTL_MS = 60_000;
 const TOKEN_LINE = '# squawk-app-token ';
 const tokenLineSchema = z.object({ expiresAt: z.iso.datetime({ offset: true }), permissions: githubAppPermissionsSchema });
+
+/** What one saved token of an App is for: a login with its permissions, and one repository. A later change of the project does not change it. */
+export interface GithubAppToken {
+  readonly home: Home;
+  readonly choice: AppChoice;
+  readonly app: ForgeLoginApp;
+  readonly repository: ForgeRemote;
+  readonly folder: string;
+}
 
 const minting = new Map<string, Promise<void>>();
 const refusals = new Map<string, { until: number; error: unknown }>();
@@ -47,15 +56,19 @@ export function githubAppProject(repoRoot: string, support: ForgeLogin | undefin
   return { app: support.app, repository };
 }
 
-/** The folder of one App for one repository and one set of permissions. No request, and the folder can be absent. */
+/** The folder of one App for one repository and one set of permissions. No request, and the folder can be absent. A deleted App keeps it. */
 function appFolder(home: Home, { login, permissions }: AppChoice, repository: ForgeRemote): string {
   return join(home.githubAppTokens, login.id, hash16([repositoryKey(repository), sortedGithubAppPermissions(permissions)]));
 }
 
 /** What Squawk wrote about the saved token. Nothing to read means that a new token is needed. */
-function savedToken(folder: string): { expiresAt: number; permissions: GithubAppPermissions } | undefined {
+export function savedGithubAppToken(folder: string): { expiresAt: number; permissions: GithubAppPermissions } | undefined {
   let text: string;
-  try { text = readFileSync(join(folder, 'hosts.yml'), 'utf8'); } catch { return undefined; }
+  try {
+    text = readFileSync(join(folder, 'hosts.yml'), 'utf8');
+    // `gh` can take the token out of the file and keep the comment.
+    githubLoginToken(folder);
+  } catch { return undefined; }
   const line = text.split('\n', 1)[0]!;
   if (!line.startsWith(TOKEN_LINE)) return undefined;
   let value: unknown;
@@ -70,7 +83,7 @@ function savedToken(folder: string): { expiresAt: number; permissions: GithubApp
  */
 export function githubAppLoginKey(home: Home, choice: AppChoice, repoRoot: string, support: ForgeLogin): string {
   const { repository } = githubAppProject(repoRoot, support);
-  const { permissions } = savedToken(appFolder(home, choice, repository)) ?? choice;
+  const { permissions } = savedGithubAppToken(appFolder(home, choice, repository)) ?? choice;
   return `${choice.login.id}:${hash16([repositoryKey(repository), sortedGithubAppPermissions(permissions)])}`;
 }
 
@@ -78,11 +91,11 @@ export function githubAppLoginKey(home: Home, choice: AppChoice, repoRoot: strin
 export function githubAppMissingPermissions(home: Home, choice: AppChoice, repoRoot: string): GithubAppPermissions {
   let repository: ForgeRemote | null | undefined;
   try { repository = githubAppSupport(repoRoot)?.app?.repository(repoRoot); } catch { return {}; }
-  const token = repository && savedToken(appFolder(home, choice, repository));
+  const token = repository && savedGithubAppToken(appFolder(home, choice, repository));
   return token ? availableGithubAppPermissions(choice.permissions, token.permissions).missing : {};
 }
 
-function writeToken(home: Home, { login }: AppChoice, folder: string, host: string, minted: Awaited<ReturnType<ForgeLoginApp['token']>>): void {
+function writeToken({ home, choice: { login }, folder, repository: { host } }: GithubAppToken, minted: Awaited<ReturnType<ForgeLoginApp['token']>>): void {
   const { expiresAt, permissions, token } = minted;
   if (!/^[\w.~-]+$/.test(token)) throw new GithubAppError('GitHub answered with a token in a form that Squawk does not know');
   githubLoginTransaction(home, store => {
@@ -90,7 +103,7 @@ function writeToken(home: Home, { login }: AppChoice, folder: string, host: stri
     if (!store.logins.some(entry => entry.id === login.id && entry.account.id === login.account.id)) throw new GithubAppError(`The login '${login.id}' was removed`);
     // Without this file, `gh` writes `hosts.yml` again and can put an older token over a newer one.
     replacePrivate(join(folder, 'config.yml'), 'version: "1"\n');
-    replacePrivate(join(folder, 'hosts.yml'), `${TOKEN_LINE}${JSON.stringify({ expiresAt, permissions })}\n${host}:\n    user: ${login.account.login}\n    oauth_token: ${token}\n    git_protocol: https\n`);
+    replacePrivate(join(folder, 'hosts.yml'), `${TOKEN_LINE}${JSON.stringify({ expiresAt, permissions })}\n${githubAppHostsFile(host, login.account.login, token)}`);
   });
 }
 
@@ -110,8 +123,8 @@ export async function githubAppInstallationPermissions(home: Home, appId: number
   return (await ask(githubAppLoginId(appId), () => app.installation(credentials, repository))).permissions;
 }
 
-async function mint(home: Home, choice: AppChoice, repository: ForgeRemote, app: ForgeLoginApp, folder: string, all: boolean): Promise<void> {
-  const { login, permissions } = choice;
+async function mint(token: GithubAppToken, all: boolean): Promise<void> {
+  const { home, choice: { login, permissions }, repository, app } = token;
   const credentials = { appId: login.appId, privateKey: readGithubAppKey(home, login.appId) };
   const installation = await ask(login.id, () => app.installation(credentials, repository));
   const { granted, missing } = availableGithubAppPermissions(permissions, installation.permissions);
@@ -122,7 +135,7 @@ async function mint(home: Home, choice: AppChoice, repository: ForgeRemote, app:
   if (!Object.keys(granted).length) {
     throw new GithubAppError(`The App ${login.account.login} has no permission of its level in ${repository.owner}/${repository.repo} now. Give it permissions on GitHub, or choose another level`);
   }
-  writeToken(home, choice, folder, repository.host, await ask(login.id, () => app.token(credentials, installation.id, repository, granted)));
+  writeToken(token, await ask(login.id, () => app.token(credentials, installation.id, repository, granted)));
 }
 
 export interface ValidLoginFolderOptions {
@@ -132,25 +145,40 @@ export interface ValidLoginFolderOptions {
   repeated?: boolean;
 }
 
-/** The folder of a login with a valid token. A folder login needs no request. */
-export async function validLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, support: ForgeLogin, { choosing = false, repeated = false }: ValidLoginFolderOptions = {}): Promise<string> {
-  if (choice.kind === 'folder') return githubLoginPath(choice.login);
-  const { app, repository } = githubAppProject(repoRoot, support);
-  const folder = appFolder(home, choice, repository);
-  const left = (savedToken(folder)?.expiresAt ?? 0) - Date.now();
-  if (!choosing && left > RENEW_BEFORE_MS) return folder;
+/** Whether the saved token ends in the next ten minutes, or there is none. */
+export function githubAppTokenEndsSoon(folder: string): boolean {
+  return (savedGithubAppToken(folder)?.expiresAt ?? 0) - Date.now() <= RENEW_BEFORE_MS;
+}
+
+/** Put a new token in the folder. `refused` is the hash of a token that GitHub refused: another one in the folder is already the new one. */
+export async function renewGithubAppToken(token: GithubAppToken, { choosing = false, repeated = false, refused }: ValidLoginFolderOptions & { refused?: string } = {}): Promise<void> {
+  const { folder } = token;
+  if (refused !== undefined && githubLoginToken(folder).fingerprint !== refused) return;
+  const failed = repeated ? refusals.get(folder) : undefined;
+  if (failed && Date.now() < failed.until) throw failed.error;
   try {
-    const refused = repeated ? refusals.get(folder) : undefined;
-    if (refused && Date.now() < refused.until) throw refused.error;
-    await sharedMint(`${choosing}:${folder}`, () => mint(home, choice, repository, app, folder, choosing));
+    await sharedMint(`${choosing}:${folder}`, () => mint(token, choosing));
     refusals.delete(folder);
   } catch (error) {
     // The gate of the login holds its own pause after a rate limit.
-    if (repeated && !(error instanceof ForgeRateLimitedError) && refusals.get(folder)?.error !== error) refusals.set(folder, { until: Date.now() + REFUSED_TTL_MS, error });
-    // The earlier token works until it ends.
-    if (choosing || left <= 0) throw error;
+    if (repeated && !(error instanceof ForgeRateLimitedError)) refusals.set(folder, { until: Date.now() + REFUSED_TTL_MS, error });
+    throw error;
   }
-  return folder;
+}
+
+/** The folder of a login with a valid token, and what the token of an App is for. A folder login needs no request. */
+export async function validLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, support: ForgeLogin, options: ValidLoginFolderOptions = {}): Promise<{ configDir: string; token?: GithubAppToken }> {
+  if (choice.kind === 'folder') return { configDir: githubLoginPath(choice.login) };
+  const { app, repository } = githubAppProject(repoRoot, support);
+  const folder = appFolder(home, choice, repository);
+  const token = { home, choice, app, repository, folder };
+  if (options.choosing || githubAppTokenEndsSoon(folder)) {
+    try { await renewGithubAppToken(token, options); } catch (error) {
+      // The earlier token works until it ends.
+      if (options.choosing || (savedGithubAppToken(folder)?.expiresAt ?? 0) <= Date.now()) throw error;
+    }
+  }
+  return { configDir: folder, token };
 }
 
 /** One request for calls that start together. Another process can ask too: each token works. */

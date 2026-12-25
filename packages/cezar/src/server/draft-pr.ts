@@ -1,7 +1,7 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import { withoutHomeEnv } from '../core/agent-env.ts';
-import { runGit, type RunGitError } from '../git-command.ts';
+import { gitExited, runGit, type RunGitError } from '../git-command.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { githubAuthorEnv } from '../core/github-login-runtime.ts';
 import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommit, NEUTRAL_AUTHOR } from '../autosave-commit.ts';
@@ -9,7 +9,7 @@ import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { taskWorkspaceOf } from '../runs/task-workspace.ts';
 import { autosaveAuthor, NEUTRAL_AUTHOR_WARNING } from '../workflows/run/autosave-author.ts';
-import { cockpitGitLogin, type GitLogin } from './cockpit-git-login.ts';
+import { cockpitGitLogin, gitOnRemote, type GitLogin } from './cockpit-git-login.ts';
 import type { ProjectContext } from './project-context.ts';
 import { NO_FORGE_REASON, type ProjectForge } from './project-forge.ts';
 
@@ -89,8 +89,9 @@ async function pushTaskBranch(worktree: string, branch: string, login: GitLogin)
   // The save can take time, and `git` reads the token of the login when it pushes.
   const pushAs = await login();
   if (!pushAs.ok) return pushAs.error;
-  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS, pushAs.env);
-  if (!push.ok) return `git push failed — ${tail(push.stderr) || 'unknown error'}`;
+  const push = await gitOnRemote(pushAs, login, env => execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS, env));
+  if (!push.ok) return push.error;
+  if (!push.result.ok) return `git push failed — ${tail(push.result.stderr) || 'unknown error'}`;
   // The forge reads the setting again. One action has one login, so a change during the push stops it.
   const openAs = await login();
   if (!openAs.ok) return openAs.error;
@@ -164,6 +165,7 @@ interface ExecResult {
   ok: boolean;
   stdout: string;
   stderr: string;
+  exited?: boolean;
 }
 
 function execGit(args: string[], cwd: string, timeoutMs = 30_000, login?: Record<string, string | undefined>): Promise<ExecResult> {
@@ -175,5 +177,5 @@ function execGit(args: string[], cwd: string, timeoutMs = 30_000, login?: Record
   const baseEnv = withoutHomeEnv(process.env);
   return runGit(args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, baseEnv })
     .then(({ stdout, stderr }) => ({ ok: true, stdout: stdout ?? '', stderr: stderr ?? '' }),
-      (error: RunGitError) => ({ ok: false, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }));
+      (error: RunGitError) => ({ ok: false, stdout: error.stdout ?? '', stderr: error.stderr ?? '', exited: gitExited(error) }));
 }

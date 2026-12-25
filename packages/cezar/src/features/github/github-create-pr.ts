@@ -2,7 +2,7 @@ import { execFile, type ExecFileException } from 'node:child_process';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
 import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
 import { gitEnv, gitSync } from '../../git-command.ts';
-import { ghRepository, projectGhCommand, type GithubProject } from './github-cli.ts';
+import { ghRepository, runGhCommand, type GithubProject } from './github-cli.ts';
 import type { GithubRepoRef } from './github-shared.ts';
 
 // `gh pr create` for the GitHub forge's `createPullRequest`. Squawk already saved and pushed the
@@ -43,20 +43,19 @@ function tail(stderr: string): string {
   return stderr.trim().split('\n').slice(-3).join(' | ').slice(0, 300);
 }
 
-type GhOutcome = { ok: boolean; stdout: string; stderr: string; notFound: boolean };
+type GhOutcome = { ok: boolean; stdout: string; stderr: string; notFound: boolean; code: ExecFileException['code']; killed: boolean | undefined };
 
 async function execGh(args: string[], project: GithubProject): Promise<GhOutcome | { refused: string }> {
-  let command: Awaited<ReturnType<typeof projectGhCommand>>;
   // Nobody can answer a prompt here: a credential helper gh starts must not open /dev/tty.
-  try { command = await projectGhCommand(project, gitEnv({ GIT_TERMINAL_PROMPT: '0' }, withoutHomeEnv(process.env))); }
-  catch (error) { return { refused: error instanceof Error ? error.message : String(error) }; }
-  const { file, env } = command;
-  return new Promise((resolve) => {
-    execFile(file, args, { cwd: project.repoRoot, timeout: CREATE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env },
-      (err: ExecFileException | null, stdout: string | undefined, stderr: string | undefined) => resolve({
-        ok: !err, stdout: stdout ?? '', stderr: stderr ?? '', notFound: err?.code === 'ENOENT',
-      }));
-  });
+  const base = gitEnv({ GIT_TERMINAL_PROMPT: '0' }, withoutHomeEnv(process.env));
+  try {
+    return await runGhCommand(project, base, ({ file, env }) => new Promise<GhOutcome>((resolve) => {
+      execFile(file, args, { cwd: project.repoRoot, timeout: CREATE_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8', env },
+        (error: ExecFileException | null, stdout: string | undefined, stderr: string | undefined) => resolve({
+          ok: !error, stdout: stdout ?? '', stderr: stderr ?? '', notFound: error?.code === 'ENOENT', code: error?.code, killed: error?.killed,
+        }));
+    }));
+  } catch (error) { return { refused: error instanceof Error ? error.message : String(error) }; }
 }
 
 /**

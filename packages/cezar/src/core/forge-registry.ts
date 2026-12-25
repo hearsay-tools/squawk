@@ -47,6 +47,17 @@ export interface ForgeLoginEnvironment {
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Git config entries in order, to add after the entries that the environment already has. */
   readonly gitConfig: ReadonlyArray<readonly [key: string, value: string]>;
+  /** For a token that Squawk can replace: the one that a call which starts now uses. Absent: a refusal is final. */
+  readonly usedToken?: () => ForgeUsedToken;
+}
+
+/** The token of one call. It never shows the token. */
+export interface ForgeUsedToken {
+  /**
+   * Ask the forge about this token, and put a new one in its place when the forge refuses it. False
+   * when the forge accepts it or does not say. Rejects when there is no new one.
+   */
+  replaceRefused(): Promise<boolean>;
 }
 
 /** A GitHub App and its private key. The key never goes into an error, a log or an answer. */

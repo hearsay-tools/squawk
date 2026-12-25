@@ -9,7 +9,7 @@ import { join, resolve, sep } from 'node:path';
 import { resolveTaskDiffBase, type RepointedHead } from '../git-diff-base.ts';
 import { withPrivateIndex, type LiveIndexCheck } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
-import type { GitLogin } from './cockpit-git-login.ts';
+import { gitOnRemote, type GitLogin } from './cockpit-git-login.ts';
 import { formatGitFailure } from './git-failure.ts';
 
 /**
@@ -736,9 +736,12 @@ export async function pushCurrentBranch(dir: string, login: GitLogin): Promise<P
   const remote = remotes.includes('origin') ? 'origin' : (remotes[0] as string);
   const upstream = await git(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
   const args = upstream.ok ? ['push'] : ['push', '-u', remote, branch];
-  const as = await login(async () => upstream.ok ? pushRemote(dir, branch) : remote);
+  const loginOfPush = () => login(async () => upstream.ok ? pushRemote(dir, branch) : remote);
+  const as = await loginOfPush();
   if (!as.ok) return as;
-  const push = await git(dir, args, as.env ? { env: { ...as.env, GIT_TERMINAL_PROMPT: '0' } } : {});
+  const pushed = await gitOnRemote(as, loginOfPush, env => git(dir, args, env ? { env: { ...env, GIT_TERMINAL_PROMPT: '0' } } : {}));
+  if (!pushed.ok) return pushed;
+  const push = pushed.result;
   if (!push.ok) return { ok: false, error: gitReason(push, 'git push failed') };
   return { ok: true, branch, remote, upstreamSet: !upstream.ok };
 }

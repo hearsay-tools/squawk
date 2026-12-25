@@ -5,14 +5,17 @@ import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
-import { clearGithubAppTokenRefusals, githubAppLoginKey, githubAppProject, sameRepository, validLoginFolder, type ValidLoginFolderOptions } from './github-login-folder.ts';
-import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
-import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin, type ForgeRemote } from './forge-registry.ts';
-import { githubRequestGateFor } from './github-request-gate.ts';
+import { clearGithubAppTokenRefusals, githubAppLoginKey, githubAppProject, githubAppTokenEndsSoon, renewGithubAppToken, sameRepository, savedGithubAppToken, validLoginFolder, type GithubAppToken, type ValidLoginFolderOptions } from './github-login-folder.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, readGithubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
+import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin, type ForgeRemote, type ForgeUsedToken } from './forge-registry.ts';
+import { githubRequestGateFor, isGithubUnauthorized } from './github-request-gate.ts';
+import { clearSessionTokens, keepSessionToken, type SessionTokenFailure, type SessionTokenNote } from './github-session-token.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
 
 const CHECK_TTL_MS = 60 * 60 * 1000;
+/** The age at which the timer of a session repeats the check: Squawk does not see the calls of an agent. A run can come a minute later, so a refused token stays for at most ten minutes. */
+const SESSION_CHECK_TTL_MS = 9 * 60 * 1000;
 type Route = 'host' | 'direct';
 type CachedCheck = { fingerprint: string; at: number; route: Route; identity: ForgeLoginIdentity };
 /** By login folder: a GitHub App has one for each repository and level. */
@@ -22,6 +25,8 @@ const checksInFlight = new Map<string, Promise<CachedCheck>>();
 /** How long the `gh` calls of the cockpit keep the answer of a failed check, so a poll does not ask again each time. */
 const REFUSED_TTL_MS = 60_000;
 const refusals = new Map<string, { check: string; until: number; error: unknown }>();
+/** The used tokens that Squawk asks GitHub about now, so calls that fail together ask once. */
+const replacing = new Map<string, Promise<boolean>>();
 
 /** An author set in the environment wins over every Git config entry. */
 const AUTHOR_VARS = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'];
@@ -39,6 +44,8 @@ export interface GithubAgentsLogin {
   identity: ForgeLoginIdentity;
   /** The variables that make a session use the login, to set last over `sessionEnv`. */
   overlay(sessionEnv: Record<string, string>, backend: string): Record<string, string>;
+  /** Only for a GitHub App: keep the token of this launch valid until the returned function runs. */
+  keepValid?(note: (note: SessionTokenNote) => void): () => void;
 }
 
 /** `login` over `base`: the values to set, the names to remove, and `gitConfig` after the entries
@@ -179,33 +186,111 @@ export async function identifyGithubLoginFolder(support: ForgeLogin, configDir: 
 
 const checkKey = (login: GithubLogin, configDir: string, fingerprint: string): string => JSON.stringify([login.id, configDir, login.account.id, fingerprint]);
 
-async function verify(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
+/** GitHub refused the token of the folder, on the route that decides. */
+const refusedToken = (error: unknown): boolean => isGithubUnauthorized(error) || (error instanceof GithubAgentsLoginError && isGithubUnauthorized(error.cause));
+
+async function verify(support: ForgeLogin, login: GithubLogin, configDir: string, maxAge = CHECK_TTL_MS): Promise<CachedCheck> {
   const { fingerprint } = githubLoginToken(configDir);
   const cached = checks.get(configDir);
-  if (cached && cached.fingerprint === fingerprint && sameAccount(cached.identity, login.account) && Date.now() - cached.at < CHECK_TTL_MS) return cached;
+  const age = cached ? Date.now() - cached.at : -1;
+  if (cached && cached.fingerprint === fingerprint && sameAccount(cached.identity, login.account) && age >= 0 && age < maxAge) return cached;
   const key = checkKey(login, configDir, fingerprint);
   const running = checksInFlight.get(key);
   if (running) return running;
   const check = askGithub(support, login, configDir, fingerprint)
-    .then(passed => { checks.set(configDir, passed); return passed; })
+    .then(passed => { checks.set(configDir, passed); return passed; }, error => {
+      if (refusedToken(error)) forgetCheck(configDir, fingerprint);
+      throw error;
+    })
     .finally(() => { checksInFlight.delete(key); });
   checksInFlight.set(key, check);
   return check;
 }
 
-/** `verify` for calls that a timer repeats: a failed check answers for a time without a request. */
-async function verifyRepeated(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
-  const check = checkKey(login, configDir, githubLoginToken(configDir).fingerprint);
-  const refused = refusals.get(configDir);
-  if (refused && refused.check === check && Date.now() < refused.until) throw refused.error;
+function forgetCheck(configDir: string, fingerprint: string): void {
+  if (checks.get(configDir)?.fingerprint === fingerprint) checks.delete(configDir);
+}
+
+/** `verify`, and once more after `renew` when GitHub refuses the token of an App. */
+async function verifyRenewed(support: ForgeLogin, login: GithubLogin, configDir: string, renew: ((refused: string) => Promise<void>) | undefined, maxAge?: number): Promise<CachedCheck> {
+  const { fingerprint } = githubLoginToken(configDir);
+  try { return await verify(support, login, configDir, maxAge); } catch (error) {
+    if (!renew || !refusedToken(error)) throw error;
+    await renew(fingerprint);
+    return verify(support, login, configDir, maxAge);
+  }
+}
+
+interface CheckedFolder { configDir: string; check: CachedCheck; token?: GithubAppToken }
+
+/** The folder of a login with a token that GitHub accepts for the saved account. For a `repeated` call a failure answers for a time without a request. */
+async function checkedFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, support: ForgeLogin, options: ValidLoginFolderOptions = {}): Promise<CheckedFolder> {
+  const { configDir, token } = await validLoginFolder(home, choice, repoRoot, support, options);
+  const { login } = choice;
+  const current = (): string => checkKey(login, configDir, githubLoginToken(configDir).fingerprint);
+  const failed = options.repeated ? refusals.get(configDir) : undefined;
+  if (failed && failed.check === current() && Date.now() < failed.until) throw failed.error;
   try {
-    const passed = await verify(support, login, configDir);
+    const check = await verifyRenewed(support, login, configDir, token && (refused => renewGithubAppToken(token, { repeated: options.repeated === true, refused })));
     refusals.delete(configDir);
-    return passed;
+    return { configDir, check, ...(token ? { token } : {}) };
   } catch (error) {
     // The gate of the login holds its own pause after a rate limit.
-    if (!(error instanceof ForgeRateLimitedError)) refusals.set(configDir, { check, until: Date.now() + REFUSED_TTL_MS, error });
+    if (options.repeated && !(error instanceof ForgeRateLimitedError)) refusals.set(configDir, { check: current(), until: Date.now() + REFUSED_TTL_MS, error });
     throw error;
+  }
+}
+
+/** The environment of one checked login. A call with the token of an App can ask about that token later. */
+function loginEnvironment(support: ForgeLogin, { configDir, check: { route }, token }: CheckedFolder, repeated = false): ForgeLoginEnvironment {
+  const environment = support.environment(configDir, route, process.env);
+  return token ? { ...environment, usedToken: () => usedToken(support, token, environment, repeated) } : environment;
+}
+
+function usedToken(support: ForgeLogin, token: GithubAppToken, environment: ForgeLoginEnvironment, repeated: boolean): ForgeUsedToken {
+  const { value, fingerprint } = readGithubLoginToken(token.folder);
+  const { login } = token.choice;
+  const replace = async (): Promise<boolean> => {
+    // `gh` takes this variable before the token of the folder, which can be a newer one now.
+    const used = { ...environment, env: { ...environment.env, GH_TOKEN: value } };
+    try {
+      await githubRequestGateFor(login.id).run(() => support.whoAmI(used), { priority: 'interactive', whenPaused: 'throw' });
+      return false;
+    } catch (error) { if (!isGithubUnauthorized(error)) return false; }
+    forgetCheck(token.folder, fingerprint);
+    try { await renewGithubAppToken(token, { refused: fingerprint, repeated }); } catch (error) { throw cockpitLoginError(login, error); }
+    return true;
+  };
+  return {
+    replaceRefused() {
+      const key = checkKey(login, token.folder, fingerprint);
+      const running = replacing.get(key) ?? replace().finally(() => { replacing.delete(key); });
+      replacing.set(key, running);
+      return running;
+    },
+  };
+}
+
+/** One run of the timer of a session. It fails only when the folder needs a new token and gets none: a check without an answer says nothing about the token. */
+async function refreshSessionToken(support: ForgeLogin, token: GithubAppToken): Promise<SessionTokenFailure | 'valid' | 'unknown'> {
+  const { folder, choice: { login } } = token;
+  let refused = false;
+  let renewal: 'none' | 'running' | 'done' = 'none';
+  const renew = async (fingerprint?: string): Promise<void> => {
+    refused = fingerprint !== undefined;
+    renewal = 'running';
+    await renewGithubAppToken(token, fingerprint === undefined ? {} : { refused: fingerprint });
+    renewal = 'done';
+  };
+  try {
+    if (githubAppTokenEndsSoon(folder)) await renew();
+    await verifyRenewed(support, login, folder, renew, SESSION_CHECK_TTL_MS);
+    return 'valid';
+  } catch (error) {
+    const state = renewal as 'none' | 'running' | 'done';
+    if (state !== 'running' && !refusedToken(error)) return state === 'done' ? 'valid' : 'unknown';
+    const endsAt = refused ? undefined : savedGithubAppToken(folder)?.expiresAt;
+    return { reason: reasonOf(error), ...(endsAt === undefined ? {} : { endsAt }) };
   }
 }
 
@@ -262,26 +347,34 @@ export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string
   if (productEnv('DRY_RUN') === '1') return undefined;
   let login: GithubLogin | undefined;
   try {
-    login = githubAgentsLogin(home, repoRoot);
-    if (!login) return undefined;
-    const configDir = githubLoginPath(login);
-    const support = projectForgeLogin(repoRoot, configDir);
-    const { route, identity } = await verify(support, login, configDir);
-    const author = authorEntries(repoRoot, dataDir, identity);
-    return {
-      identity,
-      overlay(sessionEnv, backend) {
-        const child = buildChildEnv({ backend, extraEnv: sessionEnv });
-        const environment = support.environment(configDir, route, child);
-        const env = layer({ env: environment.env, gitConfig: [...environment.gitConfig, ...author] }, child);
-        const entries = [...Object.entries(env), ...AUTHOR_VARS.map(name => [name, undefined] as const)];
-        return Object.fromEntries(entries.map(([name, value]) => value === undefined ? [unsetEnvKey(name), ''] : [name, value]));
-      },
-    };
+    for (let again = true; ; again = false) {
+      const choice = githubAgentsLogin(home, repoRoot);
+      login = choice?.login;
+      if (!choice) return undefined;
+      const checked = await gitLoginFolder(home, choice, repoRoot, repoRoot, 'origin');
+      // The user can have removed a right during the check.
+      if (isDeepStrictEqual(githubAgentsLogin(home, repoRoot), choice)) return agentsLoginOf(repoRoot, dataDir, checked);
+      if (!again) throw new GithubAgentsLoginError('the setting changed during the check. Start the task again');
+    }
   } catch (error) {
     const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
     throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
   }
+}
+
+function agentsLoginOf(repoRoot: string, dataDir: string, { support, configDir, check: { route, identity }, token }: CheckedFolder & { support: ForgeLogin }): GithubAgentsLogin {
+  const author = authorEntries(repoRoot, dataDir, identity);
+  return {
+    identity,
+    overlay(sessionEnv, backend) {
+      const child = buildChildEnv({ backend, extraEnv: sessionEnv });
+      const environment = support.environment(configDir, route, child);
+      const env = layer({ env: environment.env, gitConfig: [...environment.gitConfig, ...author] }, child);
+      const entries = [...Object.entries(env), ...AUTHOR_VARS.map(name => [name, undefined] as const)];
+      return Object.fromEntries(entries.map(([name, value]) => value === undefined ? [unsetEnvKey(name), ''] : [name, value]));
+    },
+    ...(token ? { keepValid: note => keepSessionToken({ key: configDir, account: identity.login, refresh: () => refreshSessionToken(support, token) }, note) } : {}),
+  };
 }
 
 /** The environment of an autosave: the author only. It needs no token, so a failed login never blocks a save. */
@@ -328,9 +421,7 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
       } catch (error) { throw cockpitLoginError(login, error); }
     },
     environment: () => withCockpitLogin(repoRoot, home, async choice => {
-      const configDir = await validLoginFolder(home, choice, repoRoot, support, { repeated: true });
-      const { route } = await verifyRepeated(support, choice.login, configDir);
-      return support.environment(configDir, route, process.env);
+      return loginEnvironment(support, await checkedFolder(home, choice, repoRoot, support, { repeated: true }), true);
     }),
   };
 }
@@ -340,7 +431,7 @@ export function githubCockpitProjectLogin(repoRoot: string, home: Home, support:
  * the repository of `origin`, so another repository is refused here, before a request and before `git`
  * asks for a login.
  */
-async function gitLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, checkout: string, remote: string, options?: ValidLoginFolderOptions): Promise<{ support: ForgeLogin; configDir: string }> {
+async function gitLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: string, checkout: string, remote: string, options?: ValidLoginFolderOptions): Promise<CheckedFolder & { support: ForgeLogin }> {
   // The addresses do not depend on the folder, and an App has none before its first token.
   const { support, addresses } = checkedForgeRemote(checkout, choice.kind === 'folder' ? githubLoginPath(choice.login) : home.githubAppTokens, remote);
   if (choice.kind === 'github-app') {
@@ -351,29 +442,28 @@ async function gitLoginFolder(home: Home, choice: GithubLoginChoice, repoRoot: s
     const other = addresses.find(isOther(repository));
     if (other !== undefined) throw new GithubAgentsLoginError(`A GitHub App login works only with the repository of origin, ${repository.owner}/${repository.repo}, and the remote ${redactRemote(remote)} is ${redactRemote(other)}`);
   }
-  return { support, configDir: await validLoginFolder(home, choice, repoRoot, support, options) };
+  return { support, ...await checkedFolder(home, choice, repoRoot, support, options) };
 }
 
 /** Check a GitHub App for a project before the setting is saved: its rights in the repository, a new token, and its account. */
 export async function checkGithubAppChoice(home: Home, choice: GithubLoginChoice, repoRoot: string): Promise<void> {
-  const { support, configDir } = await gitLoginFolder(home, choice, repoRoot, repoRoot, 'origin', { choosing: true });
-  await verify(support, choice.login, configDir);
+  await gitLoginFolder(home, choice, repoRoot, repoRoot, 'origin', { choosing: true });
 }
 
 /** What to set over the process environment for the `git` commands of one cockpit action: the login
  *  and its author. An undefined value removes the variable. Undefined for the host login. `checkout`
  *  is where the action runs `git`: a worktree can have Git settings of its own. `remote` gives the
  *  one that the action uses, and runs only for a set login. The checks can take some requests, so a
- *  setting that changed in that time stops the action: the user can have removed a right. */
-export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<Record<string, string | undefined> | undefined> {
+ *  setting that changed in that time stops the action: the user can have removed a right.
+ *  `usedToken` is for a `git` that starts now with the token of an App. */
+export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home, checkout = repoRoot, remote: () => Promise<string> = async () => 'origin'): Promise<{ env: Record<string, string | undefined>; usedToken?: () => ForgeUsedToken } | undefined> {
   return withCockpitLogin(repoRoot, home, async choice => {
-    const { support, configDir } = await gitLoginFolder(home, choice, repoRoot, checkout, await remote());
-    const { route, identity } = await verify(support, choice.login, configDir);
-    const { env, gitConfig } = support.environment(configDir, route, process.env);
+    const { support, ...checked } = await gitLoginFolder(home, choice, repoRoot, checkout, await remote());
+    const { env, gitConfig, usedToken: used } = loginEnvironment(support, checked);
     const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
-    const result = { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
+    const result = { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, checked.check.identity)] }, process.env), ...author };
     if (!isDeepStrictEqual(githubCockpitLogin(home, repoRoot), choice)) throw new GithubAgentsLoginError('the setting changed during the check. Try again');
-    return result;
+    return { env: result, ...(used ? { usedToken: used } : {}) };
   });
 }
 
@@ -381,5 +471,7 @@ export function clearGithubLoginVerificationCache(): void {
   checks.clear();
   checksInFlight.clear();
   refusals.clear();
+  replacing.clear();
+  clearSessionTokens();
   clearGithubAppTokenRefusals();
 }

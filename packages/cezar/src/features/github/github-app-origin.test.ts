@@ -32,7 +32,7 @@ const included = (text: string) => writeFileSync(join(f.repo, '.git', 'shared.in
 const login = () => githubCockpitProjectLogin(f.repo, f.home, registeredForges()[0]!.login!);
 /** The next action of the cockpit opens a client. */
 const openClient = () => liveProjectForgeResolver(f.home)(f.repo);
-const gitAction = () => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home);
+const gitAction = () => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home).then(login => login?.env);
 const git = join('bin', 'git');
 const breakGit = () => { writeFileSync(join(f.root, git), '#!/bin/sh\nexit 128\n'); chmodSync(join(f.root, git), 0o755); };
 const repairGit = () => rmSync(join(f.root, git));

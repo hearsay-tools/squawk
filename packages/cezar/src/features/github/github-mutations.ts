@@ -17,7 +17,7 @@ import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { gh, ghRepository, githubContext, type GithubContext, type GithubProject } from './github-cli.ts';
+import { gh, ghRepository, githubContext, runUngated, type GithubContext, type GithubProject } from './github-cli.ts';
 import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
@@ -28,7 +28,7 @@ import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './gith
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
 import { canonicalRepoRef, forgetRepoHandle } from './github-repo-handle.ts';
-import { checkedCallLogin, githubCallLogin, GithubLoginUnusableError, isGithubRateLimit, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
+import { githubCallLogin, GithubLoginUnusableError, isGithubRateLimit, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import {
   assertInteractiveGithubGateReady,
   firstLine,
@@ -212,10 +212,10 @@ class MutationCancelledError extends Error {
  * `canProceed` of a write is asked after it, directly before `gh` starts.
  */
 async function ghOfProject(project: GithubProject, args: string[], canProceed?: () => boolean): Promise<string> {
-  const context = githubContext(project);
-  const login = await checkedCallLogin(context.login);
-  if (canProceed?.() === false) throw new MutationCancelledError();
-  return gh(project.repoRoot, args, 15_000, undefined, { ...context, login });
+  return runUngated(githubContext(project), checked => {
+    if (canProceed?.() === false) throw new MutationCancelledError();
+    return gh(project.repoRoot, args, 15_000, undefined, checked);
+  });
 }
 
 async function mergeActiveCiConflict(

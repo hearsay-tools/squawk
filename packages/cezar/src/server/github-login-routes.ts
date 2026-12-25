@@ -68,7 +68,6 @@ async function chooseLogin(home: Home, root: string, { setting, loginId, level, 
   } else {
     const saved = loadGithubLogins(home).logins.find(login => login.id === loginId);
     if (!saved) throw new Error(`There is no saved GitHub login '${loginId}'`);
-    if (saved.kind === 'github-app' && setting === 'agents') throw new Error(`The GitHub App '${saved.id}' is for the cockpit only`);
     checked = await checkedChoice(home, root, githubLoginChoice(saved, level, permissions));
   }
   await mergeWriteGithubLogins(home, store => {
@@ -105,7 +104,7 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
     const unfinished = capabilities().settingsAdmin ? unfinishedGithubApps(home, store) : [];
     return {
       cockpit: cockpit ? chosen(root, cockpit) : null,
-      agents: agents ? entry(agents) : null,
+      agents: agents ? chosen(root, agents) : null,
       logins: store.logins.map(entry),
       ...(unfinished.length ? { unfinishedApps: unfinished.map(appId => ({ appId })) } : {}),
     };

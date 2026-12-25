@@ -12,7 +12,12 @@ export interface GitResult {
   stderr: string;
   /** True when git wrote more than `maxBuffer`; `stdout` then holds only the start of it. */
   overflow: boolean;
+  /** True when git failed and ended by itself, not by a timeout. */
+  exited?: boolean;
 }
+
+/** Whether a git that failed ended by itself, not by a timeout or a full buffer. */
+export function gitExited(error: ExecFileException): boolean { return typeof error.code === 'number' && error.killed !== true; }
 
 export interface GitOptions {
   timeout?: number;
@@ -128,6 +133,7 @@ export function git(cwd: string, args: string[], options: GitOptions = {}): Prom
         stdout: stdout ?? '',
         stderr: stderr ?? '',
         overflow: err?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
+        ...(err && gitExited(err) ? { exited: true } : {}),
       }),
     );
   });

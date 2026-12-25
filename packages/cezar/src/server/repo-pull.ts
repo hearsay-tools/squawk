@@ -1,8 +1,8 @@
 import { productEnv } from '../core/product-env.ts';
-import { runGit } from '../git-command.ts';
+import { gitExited, runGit, type RunGitError } from '../git-command.ts';
 import type { RepoPullBranchesResponse, RepoPullConfirmation, RepoPullError, RepoPullInput, RepoPullResponse } from '@open-mercato/cezar-contract';
 import { isSafeGitRef } from '../git-refs.ts';
-import type { GitLogin } from './cockpit-git-login.ts';
+import { gitOnRemote, type GitLogin, type GitLoginEnv, type UsableGitLogin } from './cockpit-git-login.ts';
 import { formatGitFailure } from './git-failure.ts';
 
 const mutating = new Set<string>();
@@ -40,6 +40,17 @@ export async function localPullBranches(root: string): Promise<RepoPullBranchesR
 }
 
 type PullResult = { ok: true; value: RepoPullResponse } | { ok: false; value: RepoPullError };
+
+async function pullBranch(root: string, branch: string, as: UsableGitLogin, login: () => Promise<GitLoginEnv>): Promise<PullResult> {
+  // The CLI flag overrides pull.autoStash as well as merge/rebase.autoStash on every
+  // supported Git version. Preserve the repo's merge/ff/rebase policy, never stash edits.
+  const pulled = await gitOnRemote(as, login, env => git(root, ['pull', '--no-autostash'], env)
+    .then(output => ({ output, exited: false }), (error: RunGitError) => ({ error, exited: gitExited(error) })));
+  if (!pulled.ok) return { ok: false, value: { error: pulled.error } };
+  if ('error' in pulled.result) throw pulled.result.error;
+  const { output } = pulled.result;
+  return { ok: true, value: { branch, pulled: true, summary: output.split(/[\r\n]+/)[0]?.slice(0, 500) || 'Pull completed.' } };
+}
 
 /**
  * Pull only in this project's checkout. All risk checks precede checkout/fetch; confirmation
@@ -95,10 +106,7 @@ export async function pullRepoCheckout(
       as = await loginOfPull();
       if (!as.ok) return { ok: false, value: { error: as.error } };
     }
-    // The CLI flag overrides pull.autoStash as well as merge/rebase.autoStash on every
-    // supported Git version. Preserve the repo's merge/ff/rebase policy, never stash edits.
-    const output = await git(root, ['pull', '--no-autostash'], as.env);
-    return { ok: true, value: { branch, pulled: true, summary: output.split(/[\r\n]+/)[0]?.slice(0, 500) || 'Pull completed.' } };
+    return await pullBranch(root, branch, as, loginOfPull);
   } catch (error) {
     return { ok: false, value: { error: reason(error) } };
   } finally {

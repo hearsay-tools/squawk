@@ -33,22 +33,31 @@ const RULE = /^GitHub has no permission to push without the right to merge\./
 const SECRETS = /can change workflow files, and a workflow can use the secrets/
 
 describe('the level of a GitHub App', () => {
-  it('starts with Read when the user chooses the App, and is not offered for agents', async () => {
+  it('starts with Read when the user chooses the App', async () => {
     const { cockpit } = await show(HOST_ONLY)
-    await openOptions(screen.getByRole('combobox', { name: 'Agents login' }))
-    const option = await screen.findByRole('option', { name: 'acme[bot] · App 123 · Cockpit only' })
-    expect(option.getAttribute('aria-disabled')).toBe('true')
-    fireEvent.keyDown(option, { key: 'Escape' })
     vi.mocked(putGithubLogin).mockResolvedValue(using('read'))
     await chooseOption(cockpit, 'acme[bot] · App 123')
-    expect((await screen.findByRole('combobox', { name: 'Level' })).textContent).toBe('Read')
+    expect((await screen.findByRole('combobox', { name: 'Level of the Cockpit login' })).textContent).toBe('Read')
     expect(sent()).toEqual([{ setting: 'cockpit', loginId: 'app-123', level: 'read' }])
     expect(getGithubAppPermissions).not.toHaveBeenCalled()
   })
 
+  it('is another one for the Agents login, with a text about what an agent cannot do', async () => {
+    const both = (level: GithubAppLevel): GithubLoginResponse => ({ ...using('contribute'), agents: { ...app, level, permissions: READ } })
+    await show(using('contribute'))
+    vi.mocked(putGithubLogin).mockResolvedValueOnce(both('read')).mockResolvedValueOnce(both('review'))
+    await chooseOption(screen.getByRole('combobox', { name: 'Agents login' }), 'acme[bot] · App 123')
+    const level = await screen.findByRole('combobox', { name: 'Level of the Agents login' })
+    expect(screen.getByText(/It cannot push, open a pull request, merge or comment\./)).toBeTruthy()
+    await chooseOption(level, 'Review')
+    expect(await screen.findByText('Also writes comments and reviews. It cannot push or merge.')).toBeTruthy()
+    expect([level.textContent, screen.getByRole('combobox', { name: 'Level of the Cockpit login' }).textContent]).toEqual(['Review', 'Contribute'])
+    expect(sent()).toEqual([{ setting: 'agents', loginId: 'app-123', level: 'read' }, { setting: 'agents', loginId: 'app-123', level: 'review' }])
+  })
+
   it('lists the levels in order, and says what a push and a workflow file can do', async () => {
     await show(using('read'))
-    const level = screen.getByRole('combobox', { name: 'Level' })
+    const level = screen.getByRole('combobox', { name: 'Level of the Cockpit login' })
     expect(screen.queryByText(RULE)).toBeNull()
     await openOptions(level)
     const options = await screen.findAllByRole('option')
@@ -69,7 +78,7 @@ describe('the level of a GitHub App', () => {
     await show(using('review', READ, { checks: 'read', pull_requests: 'write' }))
     expect(screen.getByRole('alert').textContent).toBe('The App no longer has on GitHub: Checks (read), Pull requests (write)')
     vi.mocked(putGithubLogin).mockRejectedValue(new Error('The App acme[bot] does not have: contents (write)'))
-    const level = screen.getByRole('combobox', { name: 'Level' })
+    const level = screen.getByRole('combobox', { name: 'Level of the Cockpit login' })
     await chooseOption(level, 'Contribute')
     expect(await screen.findByText('The App acme[bot] does not have: contents (write)')).toBeTruthy()
     expect(level.textContent).toBe('Review')
@@ -83,7 +92,7 @@ describe('the level of a GitHub App', () => {
     expect(await screen.findByText(/^Not saved\. Squawk still uses the host login\./)).toBeTruthy()
     expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual([REASON])
     expect(cockpit.textContent).toBe('acme[bot] · App 123')
-    const level = screen.getByRole('combobox', { name: 'Level' })
+    const level = screen.getByRole('combobox', { name: 'Level of the Cockpit login' })
     expect(level.textContent).toBe('Choose a level')
 
     // A second refusal takes the place of the first.
@@ -118,7 +127,7 @@ describe('the level of a GitHub App', () => {
   it('makes an own list from the permissions that the App has, and saves it only then', async () => {
     await show(using('read'))
     vi.mocked(getGithubAppPermissions).mockResolvedValue({ permissions: { metadata: 'read', contents: 'write', administration: 'read', workflows: 'write' } })
-    await chooseOption(screen.getByRole('combobox', { name: 'Level' }), 'Own list')
+    await chooseOption(screen.getByRole('combobox', { name: 'Level of the Cockpit login' }), 'Own list')
     const contents = await screen.findByRole('combobox', { name: 'Contents' })
     expect(sent()).toEqual([])
     expect(screen.queryByRole('combobox', { name: 'Metadata' })).toBeNull()
@@ -154,7 +163,7 @@ describe('Add a GitHub App', () => {
     if (accepted) vi.mocked(putGithubLogin).mockResolvedValue(HOST_ONLY)
     else vi.mocked(putGithubLogin).mockRejectedValue(new Error('GitHub did not accept the App ID with this private key (HTTP 401)'))
     fireEvent.click(button)
-    expect(await screen.findByText(accepted ? 'App added. You can now choose it as the Cockpit login.' : /did not accept the App ID/)).toBeTruthy()
+    expect(await screen.findByText(accepted ? 'App added. You can now choose it above.' : /did not accept the App ID/)).toBeTruthy()
     expect(sent()).toEqual([{ appId: 123, privateKey: KEY }])
     expect(key()).toBe('')
     await waitFor(() => expect(JSON.stringify(client.getMutationCache().getAll().map(mutation => mutation.state))).not.toContain('MIIEtestkey'))
@@ -198,6 +207,6 @@ describe('the list of GitHub Apps', () => {
 
 it('shows the level and no controls for Apps without settings access', async () => {
   await show(using('custom', { contents: 'write' }), false)
-  expect((screen.getByRole('combobox', { name: 'Level' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('combobox', { name: 'Level of the Cockpit login' }) as HTMLButtonElement).disabled).toBe(true)
   for (const name of ['Change the list', 'Add App', 'Delete']) expect(screen.queryByRole('button', { name })).toBeNull()
 })

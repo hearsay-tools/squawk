@@ -228,12 +228,9 @@ folder that the user made with the command in Slice 1.
 It has three pull requests:
 
 1. An App login for the **cockpit** only: the form for an App ID and key, levels, tokens, Finish, Delete and the
-   clean-up at start. The Agents setting refuses an App, in the page and in the route. No timer runs.
+   clean-up at start. Done in hearsay-tools/squawk#5932.
 2. The same login for **agents**, with the timer of a session and the rule for a refused token.
 3. Create the App from the cockpit.
-
-So no release has a session that loses its token after one hour. Until the second pull request, an App token that
-GitHub refuses early shows GitHub's error until Squawk gets the next token.
 
 - **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
   clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
@@ -275,7 +272,7 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   runs `git`, and names the reason.
 - **A change during an action.** When the login or its level changes while Squawk checks the login for a `gh` call or a
   `git` action, the action stops before it starts, and the error says to try again. So it never uses a right that the
-  user removed in that time.
+  user removed in that time. A launch checks the new setting once, and stops when it changes again.
 - **Key and tokens.** The key is `<config>/github-apps/app-<App ID>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
   it out. Squawk changes the key file and the login record in one transaction under the lock of the home. All requests to
   GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to
@@ -283,15 +280,27 @@ GitHub refuses early shows GitHub's error until Squawk gets the next token.
   `<config>` and `<data>` can be one folder, so keys and tokens have different folder names. A comment in `hosts.yml`
   holds the time when the token expires and the permissions that GitHub granted.
 - **When Squawk gets a token.** One function returns the folder with a token that is valid for at least 10 more
-  minutes. It gets a new token when the saved one has less time left or its expiry time is missing. Every cockpit
-  action, poll and auto-merge calls it before `gh`, so it works with no session and after a restart. The process
-  that runs a session also calls it on a timer until the session ends. It writes `hosts.yml` with a rename. Two
-  processes can do this at the same time: a new token does not end an earlier one.
-- **When GitHub refuses a saved token** (second pull request). After any failed `gh` or `git` call of its own, Squawk tests the saved token
-  with `whoAmI`. It does not read the error text, because Git can report a refused token without the HTTP status. When
-  `whoAmI` gets HTTP 401, Squawk drops the token, gets a new one and repeats the call once. In all other cases it shows
-  the first error. A second refusal, or no new token, is an error for that login. The timer of a session makes the
-  same test every 10 minutes, because Squawk does not see the calls of an agent.
+  minutes. It gets a new token when the saved one has less time left or its expiry time is missing, and once more when
+  the check of the account gets HTTP 401. A passed check belongs to one token. Every cockpit
+  action, poll, auto-merge and launch calls it before `gh`, so it works with no session and after a restart. It writes
+  `hosts.yml` with a rename. Two processes can do this at the same time: a new token does not end an earlier one.
+- **The timer of a session.** The process that runs a session looks at its token each minute until the session ends.
+  Sessions with one token folder share the timer. A run reads one file. It asks GitHub for a new token when the saved one
+  has less than 10 minutes left, and it makes the check of the account when the last one is 9 minutes old, because Squawk does not see the calls
+  of an agent. HTTP 401 gives a new token; a check without an answer changes nothing. The timer keeps the App, the
+  permissions and the repository of the launch. It never starts `git` and never uses a later setting. A folder login and
+  a project with no setting have no timer. A process that outlives its session (`hsq job start`) has none either, so its
+  token ends after 9 to 60 minutes.
+- **When GitHub refuses the token of a cockpit call.** Squawk tests the token that the call used with `whoAmI`. For
+  `gh`, a read or a write, it does so only when the call ended by itself and its own stderr has `HTTP 401`. For `git` it does so
+  after each call that failed by itself, because Git can report a refused token without the HTTP status. When `whoAmI`
+  gets HTTP 401, Squawk gets a new token and repeats the call once. GitHub did nothing for a refused call, so this is
+  safe for a write. The login, the level and the repository must still be the same, and a write asks its permission
+  again. In all other cases Squawk shows the first error. No new token is an error for that login. Calls that
+  fail together share one test and one new token. A folder login shows the first error without a test.
+- **A folder always has a token.** `gh` with no token in `hosts.yml` reads the keyring of the system, also without a user
+  name, and gets the host login. So Squawk never removes a token folder: Delete and the clean-up put a token in it that GitHub
+  refuses.
 - **Cache key.** An App token changes each hour, so its hash would empty the cache each hour. The key holds the
   login id, the repository and the permissions that GitHub granted with the token. A changed level or a
   permission removed on GitHub starts a new cache. Without a token, the key holds the permissions of the level.
@@ -321,8 +330,9 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
 | Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
 | Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401. Another account is found at the next launch | Squawk checks the new token first. Another account, or an expired token, stops the action |
-| GitHub refuses a saved App token before it expires (slice 3, second pull request) | The agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |
-| An App token cannot be renewed (slice 3) | The session keeps the saved token, tries again each minute and shows a warning. After the token expires, GitHub calls fail with HTTP 401 | The saved token works until it expires. Then the action fails and names the login |
+| GitHub refuses a saved App token before it expires (slice 3) | A launch gets a new token. In a session, the agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |
+| An App token cannot be renewed (slice 3) | A launch with no valid token fails. A session keeps the saved token, tries again each minute, and shows one warning and one note when it has a new token. After the token expires, GitHub calls fail with HTTP 401 | The saved token works until it expires. Then the action fails and names the login |
+| App deleted while a session runs (slice 3) | GitHub calls fail with HTTP 401 and the task shows the warning. Never the host login. The same App, added again, gives the session a new token | Delete is refused while a setting names the App |
 | Remote host | Each host reads its own store (ADR 0077) | Same |
 | Dry run (`HSQ_DRY_RUN=1`) | No request to GitHub | No request to GitHub |
 
@@ -333,8 +343,8 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | Create or add an App | Key file, then the login record | After GitHub made the App, before the key file has its name | A temporary file with the key, or nothing. The code from GitHub works once | The user makes a new key on GitHub and uses the form for an existing App, or deletes the App. The next start removes temporary files older than one hour | No login until then |
 | | | After the key file, before the record | A key with no record | Each read of the settings lists the key as "not finished", with Finish and Delete. Finish asks GitHub for the App's name and writes the record | One login |
 | Get a token | `hosts.yml` with its expiry time, one file replaced with a rename | Before the rename | The earlier token and a temporary file | The next call gets a new token. The next start removes temporary files older than one hour, so it never removes one that another process still writes | A valid token |
-| Remove an App login | Login record, key file with its temporary files, token folder | After the record | A key with no record | The settings list it as "not finished", with Delete | Nothing left |
-| | | After the key file | A token folder with no record | The next start removes token folders with no record. The token expires within one hour | Nothing left |
+| Remove an App login | Login record, key file with its temporary files, then a refused token in each token folder | After the record | A key with no record | The settings list it as "not finished", with Delete | Folders with no secret |
+| | | After the key file | A token folder with no record | The next start puts a refused token in it, under the lock of the home. It removes no folder, because a session of another cockpit, or an agent that outlived its cockpit, can use it | Folders with no secret |
 
 The clean-up at start removes nothing when it cannot read the store: each App then looks deleted. Only a store file that
 does not exist is an empty store.

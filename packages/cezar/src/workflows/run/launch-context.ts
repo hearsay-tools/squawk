@@ -2,7 +2,7 @@ import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
-import { resolveGithubAgentsLogin } from '../../core/github-login-runtime.ts';
+import { resolveGithubAgentsLogin, type GithubAgentsLogin } from '../../core/github-login-runtime.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
@@ -191,6 +191,17 @@ export function openHumanWaitsNotice(run: Pick<RunRecord, 'cards' | 'waits'> | u
   return `Open human waits/asks at reconnect/resume time (point-in-time snapshot; follow any newer answer or status in this conversation, and do not re-post duplicate question cards):\n${lines.join('\n')}\nIf still unanswered, wait for the user's answer, or withdraw a question card with squawk_action clear or squawk_cancel_wait if it is no longer needed.`;
 }
 
+/** The checked Agents login. The token of a GitHub App stays valid until `cleanup` runs, and the task tells when that fails. */
+async function launchAgentsLogin({ store, repoRoot, dataDir, home }: LaunchContext, runId: string, cleanup: LaunchCleanup | undefined): Promise<GithubAgentsLogin | undefined> {
+  const login = await resolveGithubAgentsLogin(repoRoot, dataDir, home);
+  if (cleanup && login?.keepValid) {
+    cleanup.add(login.keepValid(({ message, warning }) => {
+      store.eventLog.appendEvent(runId, { type: 'note', ...(warning ? { tone: 'danger' as const } : {}), message });
+    }));
+  }
+  return login;
+}
+
 /** The registered launch parts for one launch: their env, system-prompt parts, cross-session
  *  restriction and cleanup revokers, read when a session starts. `env` is the step's profile env,
  *  which each part can read. */
@@ -211,7 +222,7 @@ export async function launchParts(
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;
   // Before the parts: a launch part that throws is skipped, and a login that fails must stop the launch.
-  const agentsLogin = await resolveGithubAgentsLogin(repoRoot, dataDir, home);
+  const agentsLogin = await launchAgentsLogin({ store, repoRoot, dataDir, home }, runId, cleanup);
   const resolved = await resolveLaunchParts({
     runId,
     dataDir,

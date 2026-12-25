@@ -1,5 +1,5 @@
 import { productEnv, type RepoHandleDiscovery } from '@hearsay-tools/squawk/plugin';
-import { gh, ghInteractive, ghRepository, githubContext, parseOwnerName, projectRepository, runBackgroundGateFailFast, type GithubContext, type GithubProject } from './github-cli.ts';
+import { gh, ghInteractive, ghRepository, githubContext, parseOwnerName, projectRepository, runBackgroundGateFailFast, runUngated, type GithubContext, type GithubProject } from './github-cli.ts';
 
 // The repo handle for the per-commit checks query (#525 Phase 2). Memoized per repoRoot — stable
 // in practice, and keyed per root rather than globally for multi-project forward-compatibility.
@@ -189,7 +189,7 @@ type CanonicalGate = (context: GithubContext, request: (context: GithubContext) 
 export async function canonicalRepoRef(
   project: GithubProject,
   remote: RepoRef | null,
-  gate: CanonicalGate = (context, request) => request(context),
+  gate: CanonicalGate = runUngated,
   signal?: AbortSignal,
 ): Promise<RepoRef | null> {
   if (!remote || productEnv('DRY_RUN') === '1') return remote;
