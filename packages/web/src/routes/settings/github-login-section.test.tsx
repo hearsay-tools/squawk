@@ -1,25 +1,100 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
-import { putGithubLogin } from '@/api/client'
-import { useGithubLogin, useHealth } from '@/api/queries'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { GithubLoginResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import { getGithubLogin, putGithubLogin } from '@/api/client'
+import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
-import { chooseOption, selectedValue } from '@/test/option-select.testkit'
+import { queryKeys } from '@/api/query-keys'
+import { chooseOption, openOptions } from '@/test/option-select.testkit'
 import { GithubLoginSection } from './github-login-section'
 
-vi.mock('@/api/queries', async importOriginal => ({ ...await importOriginal<object>(), useGithubLogin: vi.fn(), useHealth: vi.fn() }))
-vi.mock('@/api/client', async importOriginal => ({ ...await importOriginal<object>(), putGithubLogin: vi.fn() }))
+vi.mock('@/api/queries', async importOriginal => ({ ...await importOriginal<object>(), useHealth: vi.fn() }))
+vi.mock('@/api/client', async importOriginal => ({ ...await importOriginal<object>(), getGithubLogin: vi.fn(), putGithubLogin: vi.fn() }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
-const login = { id: 'host', account: { login: 'Host', id: 5 }, configDir: '/srv/gh-host' }
+const host = { id: 'host', account: { login: 'Host', id: 5 }, configDir: '/srv/gh-host' }
+const bot = { id: 'bot', account: { login: 'acme-bot', id: 6 }, configDir: '/srv/gh-bot' }
+const NONE: GithubLoginResponse = { cockpit: null, agents: null, logins: [host] }
 
-it('keeps a saved login with the id "host" apart from the host login', async () => {
-  vi.mocked(useHealth).mockReturnValue({ data: { capabilities: { settingsAdmin: true } } } as ReturnType<typeof useHealth>)
-  vi.mocked(useGithubLogin).mockReturnValue({ isPending: false, isError: false, data: { agents: null, logins: [login] } } as unknown as ReturnType<typeof useGithubLogin>)
-  vi.mocked(putGithubLogin).mockResolvedValue({ agents: login, logins: [login] })
-  render(<QueryClientProvider client={createQueryClient()}><GithubLoginSection /></QueryClientProvider>)
-  const field = screen.getByRole('combobox', { name: 'Agents login' })
-  expect(selectedValue(field)).not.toBe('host')
-  await chooseOption(field, /^Host ·/)
-  await waitFor(() => expect(vi.mocked(putGithubLogin).mock.calls[0]?.[0]).toEqual({ loginId: 'host' }))
+async function show(data: GithubLoginResponse, settingsAdmin = true) {
+  vi.mocked(useHealth).mockReturnValue({ data: { capabilities: { settingsAdmin } } } as ReturnType<typeof useHealth>)
+  vi.mocked(getGithubLogin).mockResolvedValue(data)
+  const client = createQueryClient()
+  render(<QueryClientProvider client={client}><GithubLoginSection /></QueryClientProvider>)
+  const cockpit = await screen.findByRole('combobox', { name: 'Cockpit login' })
+  return { client, cockpit, agents: screen.getByRole('combobox', { name: 'Agents login' }) }
+}
+const sent = () => vi.mocked(putGithubLogin).mock.calls.map(([body]) => body)
+
+describe('the two logins of a project', () => {
+  it('shows the Cockpit login before the Agents login, each with its own choice', async () => {
+    const { cockpit, agents } = await show({ cockpit: bot, agents: host, logins: [host, bot] })
+    expect(screen.getAllByRole('combobox')).toEqual([cockpit, agents])
+    expect([cockpit.textContent, agents.textContent]).toEqual(['acme-bot · /srv/gh-bot', 'Host · /srv/gh-host'])
+    expect(screen.getByText('Squawk uses this login when you click Commit, Push, Draft PR or Merge, and to read issues, pull requests and checks. A change applies at the next action.')).toBeTruthy()
+    expect(document.body.textContent).toContain('the cockpit, which acts with the Cockpit login')
+    expect(document.body.textContent).toContain('It does not lock the agent in.')
+  })
+
+  it.each([['Cockpit login', 'cockpit'], ['Agents login', 'agents']] as const)('saves a choice of the %s, and the host login again', async (name, setting) => {
+    await show(NONE)
+    vi.mocked(putGithubLogin).mockResolvedValueOnce({ ...NONE, [setting]: host }).mockResolvedValueOnce(NONE)
+    const field = screen.getByRole('combobox', { name })
+    // The saved login has the id `host`, and the field still shows the host login.
+    expect(field.textContent).toBe('Host login')
+    await chooseOption(field, /^Host ·/)
+    await waitFor(() => expect(field.textContent).toContain('/srv/gh-host'))
+    await chooseOption(field, 'Host login')
+    await waitFor(() => expect(field.textContent).toBe('Host login'))
+    expect(sent()).toEqual([{ setting, loginId: 'host' }, { setting, loginId: null }])
+  })
+
+  it('shows why a login was refused at its own field, and keeps the choice', async () => {
+    const { cockpit } = await show(NONE)
+    vi.mocked(putGithubLogin).mockRejectedValue(new Error('GitHub answered as someone'))
+    await chooseOption(cockpit, /^Host ·/)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('GitHub answered as someone')
+    expect(alert.closest('section')).toBe(cockpit.closest('section'))
+    expect(cockpit.textContent).toBe('Host login')
+  })
+
+  it.each([['cockpit', true], ['agents', false]] as const)('reads GitHub again after a change of the %s login: %s', async (setting, again) => {
+    const { client } = await show(NONE)
+    const list = queryKeys.github()
+    client.setQueryData(list, {})
+    vi.mocked(putGithubLogin).mockResolvedValue({ ...NONE, [setting]: host })
+    const field = screen.getByRole('combobox', { name: setting === 'cockpit' ? 'Cockpit login' : 'Agents login' })
+    await chooseOption(field, /^Host ·/)
+    await waitFor(() => expect(field.textContent).toContain('/srv/gh-host'))
+    expect(client.getQueryState(list)?.isInvalidated).toBe(again)
+  })
+})
+
+describe('Add a login', () => {
+  it('puts the new login in both lists, selects nothing, and says so', async () => {
+    const { cockpit, agents } = await show(NONE)
+    vi.mocked(putGithubLogin).mockResolvedValue({ ...NONE, logins: [host, bot] })
+    const folder = screen.getByRole('textbox', { name: 'Add a login' })
+    fireEvent.change(folder, { target: { value: ' /srv/gh-bot ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add login' }))
+    expect(await screen.findByText('Login added. You can now choose it above.')).toBeTruthy()
+    expect(sent()).toEqual([{ configDir: '/srv/gh-bot' }])
+    expect((folder as HTMLInputElement).value).toBe('')
+    for (const field of [cockpit, agents]) {
+      expect(field.textContent).toBe('Host login')
+      await openOptions(field)
+      const options = await screen.findAllByRole('option')
+      expect(options.map(option => option.textContent)).toEqual(['Host login', 'Host · /srv/gh-host', 'acme-bot · /srv/gh-bot'])
+      fireEvent.keyDown(options[0]!, { key: 'Escape' })
+    }
+  })
+})
+
+it('is read-only without settings access', async () => {
+  const { cockpit, agents } = await show({ cockpit: host, agents: null, logins: [host] }, false)
+  for (const field of [cockpit, agents]) expect((field as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Add login' })).toBeNull()
+  expect(screen.getByText(/^You can change these logins only on the host/)).toBeTruthy()
 })

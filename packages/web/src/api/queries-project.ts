@@ -141,7 +141,7 @@ export function useUiState(enabled = true, projectId?: string) {
   return useProjectUiState(projectId ?? queryScope(), enabled)
 }
 
-/** The selected project's Agents login (Settings → GitHub login). */
+/** The selected project's Cockpit and Agents logins (Settings → GitHub login). */
 export function useGithubLogin() {
   return useQuery({
     queryKey: queryKeys.githubLogin,
@@ -155,7 +155,11 @@ export function usePutGithubLogin() {
   const key = queryKeys.githubLogin
   return useMutation({
     mutationFn: (body: SetGithubLoginInput) => putGithubLogin(body),
-    onSuccess: (result) => queryClient.setQueryData(key, result),
+    onSuccess: (result, body) => {
+      queryClient.setQueryData(key, result)
+      // Issues, pull requests and checks are what the Cockpit login can see.
+      if ('setting' in body && body.setting === 'cockpit') void queryClient.invalidateQueries({ queryKey: [key[0], 'github'] })
+    },
   })
 }
 

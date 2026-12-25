@@ -57,6 +57,7 @@ import { toPastedContent, type PastedContent } from '../workflows/pasted-content
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
 import { DEFAULT_AGENT_ACCOUNT_ID } from '../workspace/agent-accounts.ts';
 import { FILE_FORMATS, negotiate } from './accept-negotiation.ts';
+import { cockpitGitLogin } from './cockpit-git-login.ts';
 import { createCardRoutes } from './card-routes.ts';
 import { destroyWorkerForOperator } from './delete-worker-family.ts';
 import { createDraftPr } from './draft-pr.ts';
@@ -748,7 +749,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const checkout = runCheckout(c.get('project'), c.req.param('id'), 'mutate');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const parsed = { data: c.req.valid('json') };
-      const result = await commitAll(checkout.directory, parsed.data.message);
+      const result = await commitAll(checkout.directory, parsed.data.message, cockpitGitLogin(c.get('project')));
       if (!result.ok) return c.json({ error: result.error }, 409);
       return c.json({ committed: true, sha: result.sha });
     })
@@ -758,7 +759,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const checkout = runCheckout(c.get('project'), c.req.param('id'), 'mutate');
       if ('status' in checkout) return c.json(checkout.body, checkout.status);
       const { run } = checkout;
-      const result = await pushCurrentBranch(checkout.directory);
+      const result = await pushCurrentBranch(checkout.directory, cockpitGitLogin(c.get('project')));
       if (!result.ok) return c.json({ error: result.error }, 409);
       const forge = await projectForge(repoRoot);
       if (forge) {
@@ -786,7 +787,10 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         if ('status' in prepared) return c.json(prepared.body, prepared.status);
         const { run } = prepared;
         const forge = await projectForge(repoRoot);
-        const outcome = await createDraftPr({ run, projectForge: forge });
+        const outcome = await createDraftPr({
+          run, projectForge: forge, project: c.get('project'),
+          note: message => store.eventLog.appendEvent(id, { type: 'note', message }),
+        });
         if (!outcome.ok) {
           return c.json({ error: outcome.error, manual: `git merge ${run.branch}` }, 409);
         }

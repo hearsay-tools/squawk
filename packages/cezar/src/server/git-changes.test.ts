@@ -1437,10 +1437,12 @@ describe('createOrSwitchBranch — dash-guard on both operands (#431)', () => {
 });
 
 describe('commitAll / pushCurrentBranch — direct degradation paths', () => {
+  const hostLogin = async () => ({ ok: true as const, env: undefined });
+
   it('commitAll on a non-repo dir fails with a reason, never throws', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cez-norepo-'));
     try {
-      const res = await commitAll(dir, 'msg');
+      const res = await commitAll(dir, 'msg', hostLogin);
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.toLowerCase()).toContain('not a git repository');
     } finally {
@@ -1455,7 +1457,7 @@ describe('commitAll / pushCurrentBranch — direct degradation paths', () => {
       g(dir, 'commit', '--allow-empty', '-m', 'base');
       g(dir, 'config', 'status.showUntrackedFiles', 'no');
       writeFileSync(join(dir, 'notes.txt'), 'new\n');
-      const res = await commitAll(dir, 'msg');
+      const res = await commitAll(dir, 'msg', hostLogin);
       expect(res.ok).toBe(true);
       expect(g(dir, 'show', 'HEAD:notes.txt')).toBe('new\n');
     } finally {
@@ -1471,7 +1473,7 @@ describe('commitAll / pushCurrentBranch — direct degradation paths', () => {
       g(dir, 'add', '-A');
       g(dir, 'commit', '-m', 'base');
       g(dir, 'checkout', '--detach');
-      const res = await pushCurrentBranch(dir);
+      const res = await pushCurrentBranch(dir, hostLogin);
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toContain('detached HEAD');
     } finally {

@@ -205,7 +205,7 @@ describe('a remote that chooses its own login', () => {
 
 describe('the Cockpit login', () => {
   const login = () => githubCockpitProjectLogin(f.repo, f.home, forgeForRemote('https://github.com/acme/demo.git')!.forge.login!);
-  const gitEnv = () => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home);
+  const gitEnv = (remote?: () => Promise<string>) => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home, remote);
 
   it('is the host login, with no request, when only the Agents login is set and in a dry run', async () => {
     f.select();
@@ -244,6 +244,7 @@ describe('the Cockpit login', () => {
     f.select(BOT, 'cockpit');
     f.git(['remote', 'set-url', 'origin', 'https://someone:secret@github.com/acme/demo.git']);
     await expect(gitEnv()).rejects.toThrow(/^The Cockpit login acme-bot\[bot\] \('bot'\) cannot be used: (?!.*secret).*chooses its own login/);
+    await expect(gitEnv(async () => 'https://someone:secret@github.com/acme/demo.git')).rejects.toThrow(/cannot be used: (?!.*secret).*needs a remote named https:\/\/\*\*\*@github\.com/);
     f.answers('proxied', HOST_USER);
     f.answers('direct', HOST_USER);
     f.token('ghs_1_second');

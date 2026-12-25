@@ -1,8 +1,8 @@
 import { isAbsolute } from 'node:path';
 import { Hono } from 'hono';
-import { setGithubLoginSchema, type GithubLoginResponse } from '@open-mercato/cezar-contract/github-login-requests';
+import { setGithubLoginSchema, type GithubLoginResponse, type SetGithubLoginInput } from '@open-mercato/cezar-contract/github-login-requests';
 import { identifyGithubLoginFolder, projectForgeLogin } from '../core/github-login-runtime.ts';
-import { githubAgentsLogin, githubLoginPath, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginStore } from '../core/github-logins.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginStore } from '../core/github-logins.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
@@ -25,14 +25,15 @@ function newLoginId(store: GithubLoginStore, account: string): string {
 export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabilitiesFn) {
   const response = (root: string): GithubLoginResponse => {
     const entry = ({ id, account, configDir }: GithubLogin) => ({ id, account, ...(capabilities().settingsAdmin ? { configDir } : {}) });
+    const cockpit = githubCockpitLogin(home, root);
     const agents = githubAgentsLogin(home, root);
-    return { agents: agents ? entry(agents) : null, logins: loadGithubLogins(home).logins.map(entry) };
+    return { cockpit: cockpit ? entry(cockpit) : null, agents: agents ? entry(agents) : null, logins: loadGithubLogins(home).logins.map(entry) };
   };
   /** The checked login: a folder that is new to the store gets an id at the write. */
-  const checkedLogin = async (root: string, input: { configDir: string } | { loginId: string }): Promise<{ configDir: string; account: GithubLogin['account'] }> => {
-    const saved = 'loginId' in input ? loadGithubLogins(home).logins.find(login => login.id === input.loginId) : undefined;
-    if ('loginId' in input && !saved) throw new Error(`There is no saved GitHub login '${input.loginId}'`);
-    const configDir = saved ? saved.configDir : (input as { configDir: string }).configDir;
+  const checkedLogin = async (root: string, input: SetGithubLoginInput): Promise<{ configDir: string; account: GithubLogin['account'] }> => {
+    const saved = 'setting' in input ? loadGithubLogins(home).logins.find(login => login.id === input.loginId) : undefined;
+    if ('setting' in input && !saved) throw new Error(`There is no saved GitHub login '${input.loginId}'`);
+    const configDir = 'configDir' in input ? input.configDir : saved!.configDir;
     const folder = saved ? githubLoginPath(saved) : expandTilde(configDir);
     if (!isAbsolute(folder)) throw new Error('The folder of a GitHub login must be an absolute path or start with ~/');
     const support = projectForgeLogin(root, folder);
@@ -50,21 +51,25 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
       if (!capabilities().settingsAdmin) return c.json({ error: 'A change of the GitHub login needs settingsAdmin' }, 403);
       const { root } = c.get('project');
       const input = c.req.valid('json');
-      if (!('clear' in input) && productEnv('DRY_RUN') === '1') return c.json({ error: 'A dry run cannot check a GitHub login' }, 400);
+      const toHost = 'setting' in input && input.loginId === null;
+      if (!toHost && productEnv('DRY_RUN') === '1') return c.json({ error: 'A dry run cannot check a GitHub login' }, 400);
       try {
-        const checked = 'clear' in input ? undefined : await checkedLogin(root, input);
+        const checked = toHost ? undefined : await checkedLogin(root, input);
         await mergeWriteGithubLogins(home, store => {
           const project = store.projects[root] ?? { agents: {}, cockpit: {} };
-          if (!checked) return { ...store, projects: { ...store.projects, [root]: { ...project, agents: {} } } };
-          // A folder that now holds another account is a new login. Other projects keep the one they chose, which then refuses to launch.
-          const known = store.logins.find(login => 'loginId' in input ? login.id === input.loginId
+          const choose = (login?: string) => 'setting' in input
+            ? { ...store.projects, [root]: { ...project, [input.setting]: login === undefined ? {} : { ...project[input.setting], login } } }
+            : store.projects;
+          if (!checked) return { ...store, projects: choose() };
+          // A folder that now holds another account is a new login. A project keeps the one it chose, which Squawk then refuses to use.
+          const known = store.logins.find(login => 'setting' in input ? login.id === input.loginId
             : login.account.id === checked.account.id && expandTilde(login.configDir) === expandTilde(checked.configDir));
           const id = known?.id ?? newLoginId(store, checked.account.login);
           const login: GithubLogin = { ...known, id, kind: 'folder', configDir: checked.configDir, account: checked.account };
           return {
             ...store,
             logins: known ? store.logins.map(entry => entry.id === id ? login : entry) : [...store.logins, login],
-            projects: { ...store.projects, [root]: { ...project, agents: { ...project.agents, login: id } } },
+            projects: choose(id),
           };
         });
         return c.json(response(root));

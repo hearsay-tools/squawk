@@ -33,7 +33,7 @@ it('skips autosave once and refuses explicit Git writes while Changes remains re
   expect(await autosaveCommit(worktree, 'run finalize')).toBe('skipped');
   expect(info).toHaveBeenCalledTimes(1);
   expect(info.mock.calls[0]?.[0]).toMatch(/skipped 1.*\.ai\/cezar/);
-  for (const result of [await commitAll(worktree, 'unsafe'), await createOrSwitchBranch(worktree, 'unsafe'), await pushCurrentBranch(worktree)]) {
+  for (const result of [await commitAll(worktree, 'unsafe', async () => ({ ok: true, env: undefined })), await createOrSwitchBranch(worktree, 'unsafe'), await pushCurrentBranch(worktree, async () => ({ ok: true, env: undefined }))]) {
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(refusal) });
   }
   const changes = await collectChanges(worktree, 'HEAD');

@@ -80,11 +80,12 @@ function checkCommit(dir: string, branch: string, reason: string, content: strin
 
 async function publish(run: RunRecord, remote: string) {
   const { createDraftPr } = await import('../server/draft-pr.ts');
+  const { testHome } = await import('../home/test-home.testkit.ts');
   const dir = run.worktreePath!, branch = run.branch!;
   const forge = fakeForge();
   git(dir, 'init', '--bare', '-q', remote);
   git(dir, 'remote', 'add', 'origin', remote);
-  const input = { run, projectForge: openedForge(forge, dir, FAKE_FORGE_REMOTE) };
+  const input = { run, projectForge: openedForge(forge, dir, FAKE_FORGE_REMOTE), project: { root: dir, dataDir: join(dir, '.ai/squawk'), home: testHome() }, note: () => undefined };
   const head = git(dir, 'rev-parse', branch);
   writeFileSync(join(dir, 'a.txt'), '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n');
   expect(await createDraftPr(input)).toMatchObject({ ok: false, error: expect.stringContaining('unresolved merge conflicts') });

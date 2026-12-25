@@ -20,20 +20,29 @@ function app(settingsAdmin = true) {
 }
 async function put(body: unknown, settingsAdmin = true) {
   const response = await app(settingsAdmin).request('/github/login', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  return { status: response.status, body: await response.json() as { agents?: unknown; logins?: Array<{ id: string }>; error?: string } };
+  return { status: response.status, body: await response.json() as { cockpit?: unknown; agents?: unknown; logins?: Array<{ id: string; account: unknown }>; error?: string } };
 }
 
 describe('GitHub login settings', () => {
-  it('adds a folder, keeps no token, and goes back to the host login', async () => {
+  it('adds a folder, keeps no token, and selects nothing', async () => {
     f.answers('proxied', BOT);
     const saved = { id: 'acme-bot-bot', account: BOT, configDir: f.configDir };
-    await expect(put({ configDir: f.configDir })).resolves.toEqual({ status: 200, body: { agents: saved, logins: [saved] } });
+    await expect(put({ configDir: f.configDir })).resolves.toEqual({ status: 200, body: { cockpit: null, agents: null, logins: [saved] } });
     expect(readFileSync(f.home.githubLogins, 'utf8')).not.toContain('ghs_');
     expect(statSync(f.home.githubLogins).mode & 0o777).toBe(0o600);
-    await expect(put({ clear: true })).resolves.toEqual({ status: 200, body: { agents: null, logins: [saved] } });
-    await expect(put({ loginId: saved.id })).resolves.toEqual({ status: 200, body: { agents: saved, logins: [saved] } });
     // The same folder again is the same login.
     expect((await put({ configDir: f.configDir })).body.logins).toHaveLength(1);
+  });
+
+  it('sets and clears one setting and keeps the other', async () => {
+    f.answers('proxied', BOT);
+    const { body: { logins } } = await put({ configDir: f.configDir });
+    const [saved] = logins!;
+    await expect(put({ setting: 'cockpit', loginId: saved!.id })).resolves.toEqual({ status: 200, body: { cockpit: saved, agents: null, logins } });
+    await expect(put({ setting: 'agents', loginId: saved!.id })).resolves.toEqual({ status: 200, body: { cockpit: saved, agents: saved, logins } });
+    await expect(put({ setting: 'cockpit', loginId: null })).resolves.toEqual({ status: 200, body: { cockpit: null, agents: saved, logins } });
+    await expect(put({ setting: 'agents', loginId: null })).resolves.toEqual({ status: 200, body: { cockpit: null, agents: null, logins } });
+    expect((await put({ loginId: saved!.id })).status).toBe(400);
   });
 
   it('gives a second folder of one account its own id', async () => {
@@ -48,7 +57,7 @@ describe('GitHub login settings', () => {
   it('saves the account of the folder, not of a proxy that replaces its token', async () => {
     f.answers('proxied', HOST_USER);
     f.answers('direct', BOT);
-    expect((await put({ configDir: f.configDir })).body.agents).toMatchObject({ account: BOT });
+    expect((await put({ configDir: f.configDir })).body.logins).toMatchObject([{ account: BOT }]);
   });
 
   it('refuses a folder whose own token GitHub refuses, when a proxy answers for it', async () => {
@@ -73,29 +82,32 @@ describe('GitHub login settings', () => {
     expect(body.error).not.toContain('secret');
   });
 
-  it('refuses a saved login whose folder now holds another account', async () => {
+  it.each(['agents', 'cockpit'] as const)('refuses a saved login for the %s when its folder now holds another account', async setting => {
     f.select();
     f.answers('proxied', HOST_USER);
     f.answers('direct', HOST_USER);
-    expect((await put({ loginId: 'bot' })).body.error).toMatch(/saved for acme-bot\[bot\].*answered as host-user/);
-    expect((await put({ loginId: 'gone' })).body.error).toMatch(/no saved GitHub login 'gone'/);
+    expect((await put({ setting, loginId: 'bot' })).body.error).toMatch(/saved for acme-bot\[bot\].*answered as host-user/);
+    expect((await put({ setting, loginId: 'gone' })).body.error).toMatch(/no saved GitHub login 'gone'/);
   });
 
-  it('gives a folder that now holds another account a new login, so another project does not change account', async () => {
+  it('gives a folder that now holds another account a new login, so a setting does not change account', async () => {
     f.answers('proxied', BOT);
     await put({ configDir: f.configDir });
+    await put({ setting: 'cockpit', loginId: 'acme-bot-bot' });
     f.token('ghs_1_other', HOST_USER.login);
     f.answers('proxied', HOST_USER);
     const { body } = await put({ configDir: f.configDir });
-    expect(body.agents).toMatchObject({ id: 'host-user', account: HOST_USER });
+    expect(body.cockpit).toMatchObject({ id: 'acme-bot-bot', account: BOT });
     expect(body.logins).toMatchObject([{ id: 'acme-bot-bot', account: BOT }, { id: 'host-user', account: HOST_USER }]);
   });
 
   it('needs settingsAdmin to change, and hides the folder without it', async () => {
     f.select();
-    expect((await put({ clear: true }, false)).status).toBe(403);
+    for (const change of [{ configDir: f.configDir }, ...(['agents', 'cockpit'] as const).flatMap(setting => [{ setting, loginId: 'bot' }, { setting, loginId: null }])]) {
+      expect((await put(change, false)).status).toBe(403);
+    }
     const response = await app(false).request('/github/login');
-    await expect(response.json()).resolves.toEqual({ agents: { id: 'bot', account: BOT }, logins: [{ id: 'bot', account: BOT }] });
+    await expect(response.json()).resolves.toEqual({ cockpit: null, agents: { id: 'bot', account: BOT }, logins: [{ id: 'bot', account: BOT }] });
   });
 
   it('asks nothing in a dry run, and reports a corrupt store', async () => {

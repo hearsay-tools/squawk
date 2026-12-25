@@ -3,10 +3,14 @@ import { productEnv } from '../core/product-env.ts';
 import { withoutHomeEnv } from '../core/agent-env.ts';
 import { runGit, type RunGitError } from '../git-command.ts';
 import { isSafeGitRef } from '../git-refs.ts';
-import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommit } from '../autosave-commit.ts';
+import { githubAuthorEnv } from '../core/github-login-runtime.ts';
+import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommit, NEUTRAL_AUTHOR } from '../autosave-commit.ts';
 import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { taskWorkspaceOf } from '../runs/task-workspace.ts';
+import { autosaveAuthor, NEUTRAL_AUTHOR_WARNING } from '../workflows/run/autosave-author.ts';
+import { cockpitGitLogin } from './cockpit-git-login.ts';
+import type { ProjectContext } from './project-context.ts';
 import { NO_FORGE_REASON, type ProjectForge } from './project-forge.ts';
 
 // ---- draft-PR creation (review gate, spec 009) ------------------------------
@@ -29,6 +33,9 @@ export interface DraftPrInput {
   run: RunRecord;
   /** The project's forge; null when no forge serves the project's remote. */
   projectForge: ProjectForge | null;
+  project: Pick<ProjectContext, 'root' | 'dataDir' | 'home'>;
+  /** Writes a note in the task's timeline. */
+  note(message: string): void;
 }
 
 export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome> {
@@ -42,7 +49,9 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
   const refusal = fallbackProjectWriteError(worktree);
   if (refusal) return { ok: false, error: refusal };
 
-  const unsaved = await saveFinalWork(worktree, branch);
+  const login = await cockpitGitLogin(input.project)();
+  if (!login.ok) return login;
+  const unsaved = await saveFinalWork(input, worktree, branch);
   if (unsaved) return { ok: false, error: unsaved };
   if (!projectForge) return { ok: false, error: `${NO_FORGE_REASON} Merge the branch locally.` };
 
@@ -57,7 +66,7 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
     return { ok: false, error: 'no git remote — add one (git remote add origin <url>) or merge the branch locally' };
   }
 
-  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS);
+  const push = await execGit(['push', '-u', 'origin', branch], worktree, PUSH_TIMEOUT_MS, login.env);
   if (!push.ok) {
     return { ok: false, error: `git push failed — ${tail(push.stderr) || 'unknown error'}` };
   }
@@ -95,14 +104,16 @@ async function createForgePullRequest(
 }
 
 /** Why the task branch cannot hold the run's final state, or `undefined` once it does. */
-async function saveFinalWork(worktree: string, branch: string): Promise<string | undefined> {
+async function saveFinalWork({ run, project, note }: DraftPrInput, worktree: string, branch: string): Promise<string | undefined> {
   // Final autosave: the branch must hold everything before it leaves the box.
   // This is the LAST flush — unlike the turn-end and run-finalize ones there is
   // no later autosave to pick the work up, so a refusal (conflicted tree) or a
   // failed commit has to stop the publish instead of silently opening a PR from
   // a branch that is missing the run's final state. `taskBranch` commits only onto
   // the branch the push publishes, and skips while HEAD is elsewhere.
-  const saved = await autosaveCommit(worktree, 'pre-PR', { taskBranch: branch });
+  const author = autosaveAuthor(run.agentsLogin, project.root, project.home);
+  const saved = await autosaveCommit(worktree, 'pre-PR', { taskBranch: branch, ...(author ? { env: githubAuthorEnv(author) } : {}) });
+  if (saved === 'committed' && author === NEUTRAL_AUTHOR) note(NEUTRAL_AUTHOR_WARNING);
   if (saved === 'refused') return 'worktree has unresolved merge conflicts — resolve them, then publish again';
   if (saved === 'failed') return 'could not commit the final changes — check git status in the worktree';
   // The push publishes the task branch: with HEAD elsewhere, the final work is not on it
@@ -142,12 +153,12 @@ interface ExecResult {
   stderr: string;
 }
 
-function execGit(args: string[], cwd: string, timeoutMs = 30_000): Promise<ExecResult> {
+function execGit(args: string[], cwd: string, timeoutMs = 30_000, login?: Record<string, string | undefined>): Promise<ExecResult> {
   // Nobody can answer a prompt here: git opens /dev/tty directly, so
   // piped stdio is not enough to stop it. Without this a `git push` that
   // cannot authenticate hangs for the whole timeout and surfaces as a
   // blank one-minute stall instead of git's own "could not read Username".
-  const env = { GIT_TERMINAL_PROMPT: '0' };
+  const env = { ...login, GIT_TERMINAL_PROMPT: '0' };
   const baseEnv = withoutHomeEnv(process.env);
   return runGit(args, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env, baseEnv })
     .then(({ stdout, stderr }) => ({ ok: true, stdout: stdout ?? '', stderr: stderr ?? '' }),

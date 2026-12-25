@@ -2,6 +2,7 @@ import { productEnv } from '../core/product-env.ts';
 import { runGit } from '../git-command.ts';
 import type { RepoPullBranchesResponse, RepoPullConfirmation, RepoPullError, RepoPullInput, RepoPullResponse } from '@open-mercato/cezar-contract';
 import { isSafeGitRef } from '../git-refs.ts';
+import type { GitLogin } from './cockpit-git-login.ts';
 import { formatGitFailure } from './git-failure.ts';
 
 const mutating = new Set<string>();
@@ -13,12 +14,12 @@ export function claimRepoGitMutation(root: string): (() => void) | null {
   return () => { mutating.delete(root); };
 }
 
-async function git(root: string, args: string[]): Promise<string> {
+async function git(root: string, args: string[], login?: Record<string, string | undefined>): Promise<string> {
   const { stdout } = await runGit(args, {
     cwd: root,
     timeout: 60_000,
     maxBuffer: 1024 * 1024,
-    env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_MERGE_AUTOEDIT: 'no', GIT_EDITOR: 'true' },
+    env: { ...login, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_MERGE_AUTOEDIT: 'no', GIT_EDITOR: 'true' },
   });
   return stdout.trim();
 }
@@ -50,6 +51,7 @@ export async function pullRepoCheckout(
   input: RepoPullInput,
   baseBranch: string | null | undefined,
   hasActiveRuns: () => boolean,
+  login: GitLogin,
 ): Promise<PullResult> {
   const release = claimRepoGitMutation(root);
   if (!release) return { ok: false, value: { error: 'A Git operation is already in progress for this repository.' } };
@@ -69,10 +71,13 @@ export async function pullRepoCheckout(
     if (!(await git(root, ['remote']))) {
       return { ok: false, value: { error: 'No remote configured. Add a remote before pulling.' } };
     }
-    const upstream = await git(root, ['for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`]);
+    const [upstream, remote = ''] = (await git(root, ['for-each-ref', '--format=%(upstream) %(upstream:remotename)', `refs/heads/${branch}`])).split(' ');
     if (!upstream) {
       return { ok: false, value: { error: `No upstream configured for ${branch}. Set its tracking branch before pulling.` } };
     }
+    // `.` is a local branch as the upstream: Git asks no remote.
+    const as = await login(async () => remote === '.' ? 'origin' : remote);
+    if (!as.ok) return { ok: false, value: { error: as.error } };
     const dirty = !!(await git(root, ['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none']));
     const risks: RepoPullConfirmation['risks'] = [];
     if (hasActiveRuns()) risks.push('active_runs');
@@ -86,7 +91,7 @@ export async function pullRepoCheckout(
     if (branch !== current) await git(root, ['switch', '--no-guess', branch]);
     // The CLI flag overrides pull.autoStash as well as merge/rebase.autoStash on every
     // supported Git version. Preserve the repo's merge/ff/rebase policy, never stash edits.
-    const output = await git(root, ['pull', '--no-autostash']);
+    const output = await git(root, ['pull', '--no-autostash'], as.env);
     return { ok: true, value: { branch, pulled: true, summary: output.split(/[\r\n]+/)[0]?.slice(0, 500) || 'Pull completed.' } };
   } catch (error) {
     return { ok: false, value: { error: reason(error) } };
