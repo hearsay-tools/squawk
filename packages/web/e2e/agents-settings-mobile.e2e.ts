@@ -153,4 +153,34 @@ describe('runner setup at 360 px', () => {
       browser.setViewport(PHONE.width, PHONE.height)
     }
   }, 120_000)
+
+  it('shows the level, the own list and the unfinished state of GitHub Apps at phone and desktop width', () => {
+    const app = { id: 'app-123456', account: { login: 'acme-automation[bot]', id: 987 }, appId: 123456 }
+    const level = { ...app, level: 'contribute-workflows', permissions: { contents: 'write', workflows: 'write' } }
+    const answer = { cockpit: level, agents: null, logins: [app], unfinishedApps: [{ appId: 654321 }] }
+    try {
+      browser.routeJson('*/github/login', answer)
+      browser.routeJson('*/github/login/apps/123456/permissions', { permissions: { metadata: 'read', administration: 'read', contents: 'write', pull_requests: 'write', workflows: 'write' } })
+      for (const theme of ['light', 'dark'] as const) {
+        for (const { name, width, height } of [{ name: 'phone', ...PHONE }, { name: 'desktop', width: 1280, height: 800 }]) {
+          browser.setViewport(width, height)
+          browser.goto(`${baseUrl}/p/${project}/settings`)
+          browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+          browser.goto(`${baseUrl}/p/${project}/settings/github-login`)
+          browser.waitForFunction(`document.documentElement.classList.contains('light') === ${theme === 'light'} && document.querySelector('[data-slot="github-app-level-text"]')?.textContent?.includes('a workflow can use the secrets of the repository')`)
+          expect(browser.evaluate(`document.querySelector('[data-slot="github-app-level-text"]').textContent`)).toContain('Add a branch rule on GitHub')
+          expect(browser.evaluate(`document.querySelector('[data-slot="github-apps"]').textContent`)).toContain('Not finished')
+          fitsPhone(`github-app-level-${theme}-${name}`, '[data-slot="github-app-level"]')
+          browser.click('[data-slot="github-app-level"] [role="combobox"]')
+          browser.click('[role="option"][data-value="custom"]')
+          browser.waitForFunction(`document.querySelectorAll('[data-slot="github-app-permissions"] li').length === 4`)
+          fitsPhone(`github-app-list-${theme}-${name}`, '[data-slot="github-app-permissions"]')
+        }
+      }
+    } finally {
+      browser.unroute('*/github/login')
+      browser.unroute('*/github/login/apps/123456/permissions')
+      browser.setViewport(PHONE.width, PHONE.height)
+    }
+  }, 120_000)
 })

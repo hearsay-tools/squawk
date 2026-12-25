@@ -225,16 +225,50 @@ Done in hearsay-tools/squawk#5887.
 This slice adds the login kind `github-app` to the bundled GitHub feature. Slices 1 and 2 already work with a
 folder that the user made with the command in Slice 1.
 
+It has three pull requests:
+
+1. An App login for the **cockpit** only: the form for an App ID and key, levels, tokens, Finish, Delete and the
+   clean-up at start. The Agents setting refuses an App, in the page and in the route. No timer runs.
+2. The same login for **agents**, with the timer of a session and the rule for a refused token.
+3. Create the App from the cockpit.
+
+So no release has a session that loses its token after one hour. Until the second pull request, an App token that
+GitHub refuses early shows GitHub's error until Squawk gets the next token.
+
 - **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
   clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
   the key. The user copies no file. This uses GitHub's App manifest flow, which is not tested yet. A form for an
   existing App ID and key stays as the second way.
-- **Pick a level for each project and setting:** **Read**, **Review**, **Contribute** or an own list of permissions.
-  Squawk requests a token with only those permissions, for only that repository.
-- **Merge rights.** GitHub has no permission to push without the right to merge. The level says that a branch
-  rule must prevent a merge.
-- **Key and tokens.** The key is `<config>/github-apps/<id>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
-  it out. Tokens go to a private login folder under `<data>`, one for each App, repository and set of
+- **Add an App again** to replace its key. `GET /app` must return the App ID that the user typed before Squawk writes
+  anything, so a wrong key never replaces a working one. Squawk takes RSA keys only. The error for an invalid key has
+  a fixed text and repeats no part of the input.
+- **Pick a level for each project and setting.** Squawk requests a token with only those permissions, for only that
+  repository. The store has the name of the level (`custom` for an own list, with its permissions). The first level of
+  an App is Read. An App without a level, and a folder login with one, are errors. A change to another login removes it.
+
+  | Level | Permissions |
+  | --- | --- |
+  | **Read** (`read`) | `metadata`, `contents`, `pull_requests`, `issues`, `checks`, `statuses`, `actions`: read |
+  | **Review** (`review`) | Read, and `pull_requests`, `issues`: write |
+  | **Contribute** (`contribute`) | Review, and `contents`: write |
+  | **Contribute and workflows** (`contribute-workflows`) | Contribute, and `workflows`: write |
+  | **Own list** (`custom`) | What the user chooses from the permissions that the App has in this repository |
+
+- **Workflow files** have a level of their own, because a workflow can use the secrets of the repository. The page says
+  so. With Contribute, GitHub refuses a push that changes a workflow file.
+- **Classic branch protection.** Squawk needs `administration: read` to read it before a merge. No level has it. The
+  merge error names it, and an own list can add it. Rulesets need only `metadata`.
+- **An App that lacks a permission of the level.** Squawk asks for the permissions of the installation on the project's
+  repository. It refuses the choice and names the permission. It gets a new token before it saves the choice, so the
+  setting stays as it was when GitHub refuses. When a permission goes away later, the next token has the rest, and the
+  settings show what is missing.
+- **Merge rights.** GitHub has no permission to push without the right to merge. Each level with `contents: write` says
+  that a branch rule must prevent a merge.
+- **Repository.** A token is for the repository of `origin`. When a `git` action uses a remote that is another
+  repository, Squawk stops before it asks for a token or runs `git`, and names the reason.
+- **Key and tokens.** The key is `<config>/github-apps/app-<App ID>.pem`, mode 0600. No HTTP route returns it, and `hsq backup` leaves
+  it out. Squawk changes the key file and the login record in one transaction under the lock of the home. All requests to
+  GitHub come before it, and it checks again that the App is still in the state on which the user decided. Tokens go to a private login folder under `<data>`, one for each App, repository and set of
   permissions. A comment in `hosts.yml` holds the time when the token expires and the permissions that GitHub granted.
 - **When Squawk gets a token.** One function returns the folder with a token that is valid for at least 10 more
   minutes. It gets a new token when the saved one has less time left or its expiry time is missing. Every cockpit
@@ -249,7 +283,12 @@ folder that the user made with the command in Slice 1.
 - **Cache key.** An App token changes each hour, so its hash would empty the cache each hour. The key holds the
   login id, the repository and the permissions that GitHub granted with the token. A changed level or a
   permission removed on GitHub starts a new cache.
-- **Access.** Creating an App and changing a level need `settingsAdmin`.
+- **Requests.** `gh` cannot send a JWT without showing it in the list of processes, so
+  `features/github/github-app.ts` sends these requests itself. It uses the network settings of the host first, and goes
+  around the proxy once when the answer is HTTP 401. `scripts/check-github-execution-sites.mjs` lists each file that names
+  the address of GitHub's API.
+- **Access.** Adding, finishing or deleting an App, reading its permissions and changing a level need `settingsAdmin`. In
+  a dry run these routes sign nothing and send nothing.
 
 ## Case tables
 
@@ -279,11 +318,14 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 
 | Transition | Writes in order | Interruption | State on disk | Recovery | Result |
 | --- | --- | --- | --- | --- | --- |
-| Create an App | Key file, then the login record | After GitHub made the App, before the key file | Nothing. The code from GitHub works once | The user makes a new key on GitHub and uses the form for an existing App, or deletes the App | No login until then |
+| Create or add an App | Key file, then the login record | After GitHub made the App, before the key file has its name | A temporary file with the key, or nothing. The code from GitHub works once | The user makes a new key on GitHub and uses the form for an existing App, or deletes the App. The next start removes temporary files older than one hour | No login until then |
 | | | After the key file, before the record | A key with no record | Each read of the settings lists the key as "not finished", with Finish and Delete. Finish asks GitHub for the App's name and writes the record | One login |
 | Get a token | `hosts.yml` with its expiry time, one file replaced with a rename | Before the rename | The earlier token and a temporary file | The next call gets a new token. The next start removes temporary files older than one hour, so it never removes one that another process still writes | A valid token |
-| Remove an App login | Login record, key file, token folder | After the record | A key with no record | The settings list it as "not finished", with Delete | Nothing left |
+| Remove an App login | Login record, key file with its temporary files, token folder | After the record | A key with no record | The settings list it as "not finished", with Delete | Nothing left |
 | | | After the key file | A token folder with no record | The next start removes token folders with no record. The token expires within one hour | Nothing left |
 
-Squawk refuses to remove a login that a project uses. Finish and Delete can run again with the same result. No
+The clean-up at start removes nothing when it cannot read the store: each App then looks deleted. Only a store file that
+does not exist is an empty store.
+
+Squawk refuses to remove a login that a project uses. It removes App logins only. Finish and Delete can run again with the same result. No
 step needs a live session.

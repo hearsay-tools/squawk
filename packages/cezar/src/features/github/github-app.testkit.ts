@@ -121,7 +121,7 @@ export async function githubAppServer(f: ReturnType<typeof githubLoginFixture>) 
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
       const text = Buffer.concat(chunks).toString();
-      const entry: AppRequest = { method: request.method!, path: request.url!, login: request.headers.authorization ? 'app' : 'none', ...(text ? { body: JSON.parse(text) as AppRequest['body'] } : {}) };
+      const entry: AppRequest = { method: request.method!, path: request.url!, login: request.headers.authorization ? 'app' : 'none', ...(text ? { body: JSON.parse(text) as NonNullable<AppRequest['body']> } : {}) };
       requests.push(entry);
       const reply = answer(entry, request.headers.authorization);
       response.writeHead(reply.status, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body));
