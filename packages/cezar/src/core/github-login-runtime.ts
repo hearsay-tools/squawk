@@ -116,7 +116,13 @@ function checkedForgeRemote(repoRoot: string, configDir: string, remote: string)
   const name = redactRemote(remote);
   let configured: string[];
   try { configured = remoteUrls(repoRoot, remote, {}, false); }
-  catch (error) { throw new GithubAgentsLoginError(`A GitHub login needs a remote named ${name}, and git has none with that name in this project`, { cause: error }); }
+  catch (error) {
+    // Git exits 2 when it has no remote with the name.
+    const reason = (error as { status?: unknown }).status === 2
+      ? `A GitHub login needs a remote named ${name}, and git has none with that name in this project`
+      : `git failed to read the remote ${name} of this project. Try again`;
+    throw new GithubAgentsLoginError(reason, { cause: error });
+  }
   const matched = configured[0] === undefined ? null : forgeForRemote(configured[0]);
   const support = matched?.forge.login;
   const env = support ? layer(support.environment(configDir, 'host', process.env), process.env) : undefined;

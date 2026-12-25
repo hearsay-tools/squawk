@@ -212,26 +212,34 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return remoteOfConfigs(readLocalGitConfigs(repoRoot));
 }
 
-/** How long an answer of `git` about `origin` counts: a change in an included or global config file shows after it. */
+/** Squawk asks `git` about `origin` again after this time, so a change in an included or global config file shows. */
 const ORIGIN_TTL_MS = 60_000;
-const origins = new Map<string, { config: string; remote: ForgeRemote | null; until: number }>();
+/** While `git` fails, the last answer counts until it has this age, and `git` is not asked more often than this. */
+const ORIGIN_MAX_AGE_MS = 5 * 60_000;
+const ORIGIN_RETRY_MS = 5_000;
+interface OriginRead { config: string; answer?: { remote: ForgeRemote | null; until: number }; askAt: number }
+const origins = new Map<string, OriginRead>();
 
 /**
  * The remote named `origin`, and no other one, as `git` resolves it with included files and `insteadOf`
  * rules: a GitHub App token is for this repository only. Synchronous, because a cache key waits for it,
  * so `readUrl` asks `git` again only after a change of the project's own config files or after a minute.
+ * Throws when `git` fails and no answer for this config is young enough.
  */
 export function gitOrigin(repoRoot: string, readUrl: (repoRoot: string) => string | null | undefined): ForgeRemote | null {
   const config = readLocalGitConfigs(repoRoot).join('\0');
   const last = origins.get(repoRoot);
-  const same = last?.config === config ? last : undefined;
-  if (same && Date.now() < same.until) return same.remote;
-  const url = readUrl(repoRoot);
-  // A failure says nothing about the remote.
-  if (url === undefined) return same?.remote ?? null;
-  const remote = parseRemote(url ?? '');
-  origins.set(repoRoot, { config, remote, until: Date.now() + ORIGIN_TTL_MS });
-  return remote;
+  let read: OriginRead = last?.config === config ? last : { config, askAt: 0 };
+  if (Date.now() >= read.askAt) {
+    const url = readUrl(repoRoot);
+    const now = Date.now();
+    read = url === undefined
+      ? { ...read, askAt: now + ORIGIN_RETRY_MS }
+      : { config, answer: { remote: parseRemote(url ?? ''), until: now + ORIGIN_MAX_AGE_MS }, askAt: now + ORIGIN_TTL_MS };
+    origins.set(repoRoot, read);
+  }
+  if (!read.answer || Date.now() >= read.answer.until) throw new Error('git failed to read the remote origin of this project. Try again');
+  return read.answer.remote;
 }
 
 /** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */

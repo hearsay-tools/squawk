@@ -60,7 +60,7 @@ export type ForgeAppPermissions = Record<string, 'read' | 'write' | 'admin'>;
 
 /** The App support of a forge. A failure has the reply's text in `stderr`, as a `gh` failure has. */
 export interface ForgeLoginApp {
-  /** The repository of the checkout's `origin` remote; null when it is not on this forge. It starts no process. */
+  /** The repository of the checkout's `origin` remote; null when it is not on this forge. Throws when it cannot be read. Synchronous, and called often: keep the answer for a time. */
   repository(repoRoot: string): ForgeRemote | null;
   /** The account that the App acts as. Rejects when the key is not the key of this App ID. */
   identify(app: ForgeAppCredentials): Promise<ForgeLoginIdentity>;

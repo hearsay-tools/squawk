@@ -74,9 +74,10 @@ export function githubAppLoginKey(home: Home, choice: AppChoice, repoRoot: strin
   return `${choice.login.id}:${hash16([repositoryKey(repository), sortedGithubAppPermissions(permissions)])}`;
 }
 
-/** The permissions of the choice that the saved token does not have. No token says nothing about them. No request. */
+/** The permissions of the choice that the saved token does not have. No token, or no answer about `origin`, says nothing about them. No request. */
 export function githubAppMissingPermissions(home: Home, choice: AppChoice, repoRoot: string): GithubAppPermissions {
-  const repository = githubAppSupport(repoRoot)?.app?.repository(repoRoot);
+  let repository: ForgeRemote | null | undefined;
+  try { repository = githubAppSupport(repoRoot)?.app?.repository(repoRoot); } catch { return {}; }
   const token = repository && savedToken(appFolder(home, choice, repository));
   return token ? availableGithubAppPermissions(choice.permissions, token.permissions).missing : {};
 }

@@ -165,6 +165,15 @@ describe('the level of a GitHub App', () => {
     expect(app.requests).toEqual([]);
   });
 
+  it('is still shown while git fails, without what GitHub no longer gives', async () => {
+    await add();
+    await choose('review');
+    f.git(['remote', 'set-url', 'origin', 'https://github.com/acme/second.git']);
+    vi.stubEnv('PATH', '');
+    const { status, body } = await send('GET', '');
+    expect([status, body.cockpit?.level, body.cockpit?.missing]).toEqual([200, 'review', undefined]);
+  });
+
   it('is not saved for a login that another tab removed during the check', async () => {
     await add();
     const installation = app.client.installation;

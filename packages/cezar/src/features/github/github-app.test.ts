@@ -129,7 +129,7 @@ describe('the repository of a GitHub App token', () => {
     expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
   });
 
-  it('follows an included file after a minute, and keeps the last answer while git fails', () => {
+  it('follows an included file after a minute', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     include('https://github.com/acme/demo.git');
     useConfig(INCLUDE);
@@ -137,13 +137,31 @@ describe('the repository of a GitHub App token', () => {
     include('https://github.com/acme/second.git');
     expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
     vi.setSystemTime(Date.now() + 60_000);
-    const path = process.env.PATH;
-    vi.stubEnv('PATH', '');
-    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
-    vi.stubEnv('PATH', path);
     expect(app.client.repository(f.repo)).toMatchObject({ repo: 'second' });
     rmSync(join(f.repo, '.git', 'shared.inc'));
     vi.setSystemTime(Date.now() + 60_000);
     expect(app.client.repository(f.repo)).toBeNull();
+  });
+
+  it('is the last answer for five minutes while git fails, then an error that names git', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    const path = process.env.PATH;
+    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
+    vi.stubEnv('PATH', '');
+    vi.setSystemTime(start + 5 * 60_000 - 1);
+    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
+    vi.setSystemTime(start + 5 * 60_000);
+    expect(() => app.client.repository(f.repo)).toThrow('git failed to read the remote origin of this project');
+    vi.stubEnv('PATH', path);
+    vi.setSystemTime(start + 6 * 60_000);
+    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
+  });
+
+  it('is an error, not the earlier repository, when the config changed and git fails', () => {
+    expect(app.client.repository(f.repo)).toEqual(REPOSITORY);
+    f.git(['remote', 'set-url', 'origin', 'https://github.com/acme/second.git']);
+    vi.stubEnv('PATH', '');
+    expect(() => app.client.repository(f.repo)).toThrow('git failed to read the remote origin of this project');
   });
 });
