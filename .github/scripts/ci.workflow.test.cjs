@@ -70,7 +70,7 @@ function runShell(command, env = {}, cwd = repoRoot) {
   return spawnSync('bash', ['-e', '-c', command], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, CANCELLED: 'false', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success', SURFACE_RESULT: 'success', CLONE_GATE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success', EVENT_NAME: 'pull_request', ...env },
+    env: { ...process.env, CANCELLED: 'false', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', PLUGIN_CHECK_RESULT: 'success', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success', SURFACE_RESULT: 'success', CLONE_GATE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success', EVENT_NAME: 'pull_request', ...env },
   });
 }
 

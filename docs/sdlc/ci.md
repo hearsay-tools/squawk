@@ -610,6 +610,38 @@ rerun, trusted flake reports and Squeal recording. The local unit selector
 without `--ci` retains its iteration behavior, including an error on unmatched
 unit changes.
 
+### Plugin check
+
+The job **Plugins with this Squawk** (`plugin-check`) builds and tests plugins from other repositories with the
+Squawk of the pull request. So a change that breaks a plugin fails before it merges. `Build and package` packs
+the Squawk that it built together with the list [`.github/plugin-checks.json`](../../.github/plugin-checks.json), and
+this job downloads both. For each plugin [`scripts/plugin-checks.mjs`](../../scripts/plugin-checks.mjs) gets the pinned commit,
+installs its tools and runs `hsq plugins compat`, `npm run typecheck` and `npm run check:package` with that Squawk.
+
+- **When.** With the Vitest shards, and also for a release bump, because a new version can leave the
+  `engines.squawk` range of a plugin. `verify` accepts a skipped job only where it accepts skipped Vitest shards.
+- **A download failed.** The script tries each download two times. Then the message says to run the job again. It
+  does not mean that the change broke a plugin.
+- **A plugin failed.** Undo the change that broke it, or make a planned break.
+- **Run it here.** `npm run build && node scripts/plugin-checks.mjs`. It needs access to GitHub and npm.
+
+Each entry names a `repository` of hearsay-tools and a full `commit`. The job runs that code with
+`contents: read` and no secret. Name a commit of a branch or a merged pull request of that repository: GitHub also
+serves the commits of a fork by SHA. A plugin needs the scripts `build`, `test:built`, `typecheck` and
+`check:package`. The pin can be older than the plugin: the daily run of the
+[plugin template](https://github.com/hearsay-tools/squawk-plugin-template) tests its newest commit.
+
+**A planned break** of the template merges in this order:
+
+1. If the template can work with the old and the new Squawk, change the template first, then move the pin. Stop here.
+2. Otherwise push the change to a branch of the template repository and open its pull request. Its CI fails until
+   step 5, because no published Squawk has the change.
+3. Set the pin to that commit in the Squawk pull request. The job passes, and one review sees both changes.
+4. Merge the Squawk pull request and wait for its `dev` build.
+5. Set that build as the development dependency of the template. Its CI passes. Merge it.
+
+The next change of the pin takes the merged commit.
+
 ### CI verification
 
 The path-filtered `Windows test environment lease` workflow also runs the worker test-app
@@ -621,7 +653,7 @@ plus the complexity and clone gates. Typecheck, workflow lint, citations, classi
 feed the `Review preflight` gate. Heavy jobs wait only for their skip inputs:
 unit tests and build/package need queue proof and immutable PR inputs; Vitest also needs
 change-surface and PR-shape classification, and so do cockpit browser shards. They run beside typecheck and
-preflight. `verify` requires all of them. Other events keep their existing test inventory. The eight Vitest shards and the eight cockpit browser shards use the exact Node version in
+preflight. The plugin check waits for build/package (§ Plugin check). `verify` requires all of them. Other events keep their existing test inventory. The eight Vitest shards and the eight cockpit browser shards use the exact Node version in
 `.node-version`; typecheck, unit tests and build/package use
 exactly the `engines.node` minimum (Node 24.21.0). Every job installs Node without a GitHub API call (§ Node setup without GitHub API calls):
 
@@ -647,7 +679,7 @@ reports both. The pull request for that issue records the queue run time before 
 
 The required check keeps its name, **Unit, build, E2E, and package**. It requires
 typecheck, both unit groups and build/package on every change surface. Full-matrix changes also
-require all eight Vitest shards and all eight cockpit browser shards. Pull requests
+require the plugin check, all eight Vitest shards and all eight cockpit browser shards. Pull requests
 and merge groups require the complexity and clone gates. Packaged CLI E2E and
 cockpit browser E2E stay separate named checks. The aggregate and snapshot jobs
 remain on GitHub-hosted Ubuntu. Develop snapshot publishing still waits for this aggregate. Same-repository

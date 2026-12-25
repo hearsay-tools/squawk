@@ -4,8 +4,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import yaml from 'yaml';
 import { RELEASE_MANIFEST_DIRS } from '../packages/cezar/src/release/manifests.ts';
-import { pack, readPlugins, run } from './plugin-checks.mjs';
+import { LIMITS, pack, readPlugins, run } from './plugin-checks.mjs';
 
 const template = { name: 'template', repository: 'hearsay-tools/squawk-plugin-template', commit: 'a'.repeat(40) };
 const other = { name: 'other', repository: 'hearsay-tools/squawk-plugin-other', commit: 'b'.repeat(40) };
@@ -121,4 +123,43 @@ test('the packed folder holds the plugin list and Squawk under its public name, 
   const packed = JSON.parse(execFileSync('tar', ['-xzOf', join(root, 'out/squawk.tgz'), 'package/package.json'], { encoding: 'utf8' }));
   assert.deepEqual([packed.name, packed.version], ['@hearsay-tools/squawk', `${JSON.parse(source).version}-pr0.1`]);
   assert.equal(readFileSync(manifest, 'utf8'), source);
+});
+
+const { jobs } = yaml.parse(readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8'));
+const job = jobs['plugin-check'];
+
+test('the CI job gives the code of a plugin no write access, no secret and no Git credential', () => {
+  assert.deepEqual(job.permissions, { contents: 'read' });
+  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['persist-credentials'], false);
+  assert.doesNotMatch(JSON.stringify(job), /secrets\.|github\.token|GITHUB_TOKEN/);
+});
+
+test('the CI job tests the package that build-and-package built, also when only this job runs again', () => {
+  assert.ok(job.needs.includes('build-and-package'));
+  const build = jobs['build-and-package'].steps;
+  const upload = build.find(step => step.with?.name === 'plugin-check-squawk');
+  const download = job.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.equal(download.with.name, upload.with.name);
+  assert.equal(upload.with.overwrite, true);
+  const at = command => build.findIndex(step => step.run === command);
+  assert.ok(at('npm run build') >= 0 && at('npm run build') < at('node scripts/plugin-checks.mjs --pack "$RUNNER_TEMP/plugin-check"'));
+  for (const step of [upload, download]) assert.equal(step.with.path, '${{ runner.temp }}/plugin-check');
+  assert.equal(job.steps.at(-1).run, 'node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check"');
+});
+
+test('the CI job runs for each change that runs the full tests, a release bump included', () => {
+  const runs = ({ surface = 'full-matrix', build = 'success', cancelled = false }) => runInNewContext(
+    job.if.replace(/^\$\{\{|\}\}$/g, '').replace(/needs\.([\w-]+)/g, "needs['$1']"),
+    { cancelled: () => cancelled, needs: { 'build-and-package': { result: build }, 'change-surface': { outputs: { surface } } } });
+  assert.equal(runs({}), true);
+  for (const surface of ['docs-only', 'infra-only', '']) assert.equal(runs({ surface }), false, surface);
+  for (const build of ['failure', 'skipped', 'cancelled']) assert.equal(runs({ build }), false, build);
+  assert.equal(runs({ cancelled: true }), false);
+});
+
+test('the limits of the script end before the limit of the CI job', () => {
+  const { fetch, install, squawk, browser, ...checks } = LIMITS;
+  const perPlugin = 2 * (fetch + install + squawk + browser) + Object.values(checks).reduce((sum, limit) => sum + limit, 0);
+  const plugins = readPlugins(readFileSync(join(import.meta.dirname, '../.github/plugin-checks.json'), 'utf8'));
+  assert.ok(plugins.length * perPlugin + 5 <= job['timeout-minutes'], `${plugins.length} plugins, ${perPlugin} min for each, and 5 min for the setup`);
 });
