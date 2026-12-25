@@ -76,6 +76,17 @@ describe('task-wait-codec (schema-16 boundary mapping)', () => {
     expect(decoded?.extras).toBeUndefined();
   });
 
+  // hearsay-tools/squawk#5866
+  it('keeps the note of every wait kind over a save, and loads a saved wait without one', () => {
+    const kinds = [makePrWait, makeRequestWait, makeTimerWait, makeProcessWait, makePluginWait];
+    for (const make of kinds) {
+      const waits = [make({ note: 'read the result' }), make()];
+      const decoded = decodeRunRow(JSON.stringify(encodeStoredRunRecord(makeRunRecord({ waits }))));
+      expect(decoded?.run.waits?.map(wait => wait.note), make.name).toEqual(['read the result', undefined]);
+      expect(decoded?.extras, make.name).toBeUndefined();
+    }
+  });
+
   it('keys live wait and receipt separately even when waitId and on-disk bytes are equal (peer mode all with partial outcomes)', () => {
     const partialPeer = makePeerWait({
       ids: [P1, P2],

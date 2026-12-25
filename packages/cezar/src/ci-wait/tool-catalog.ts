@@ -62,7 +62,8 @@ const WAIT_OUTRO =
   'For a command that is already running, or that writes its own status file somewhere else, pass only its `pid` and leave `exit_file` out. ' +
   'The wake then reports `exited` without a code: read the command\'s own log or status file after it. ' +
   'Never start a watcher or helper process to copy a file into $TMPDIR. ' +
-  'An unchanged repeat names the retained wait. A changed timeout is refused and keeps that wait active; do not cancel it as a duplicate. On an unknown outcome retry the same operation_id and arguments, without a fallback timer.';
+  '`note` works with every kind and comes back to you at the wake. ' +
+  'A call that names the same target as an open wait repeats it and names the retained wait; another `note` replaces its note, and no `note` keeps it. A timer has no target, so a timer with another `note` is another timer. A changed timeout is refused and keeps that wait active; do not cancel it as a duplicate. On an unknown outcome retry the same operation_id and arguments, without a fallback timer.';
 
 export const waitToolDefinition = {
   name: 'squawk_wait',

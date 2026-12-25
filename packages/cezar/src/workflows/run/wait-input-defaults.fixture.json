@@ -141,7 +141,7 @@
     "note": {
       "type": "string",
       "maxLength": 512,
-      "description": "kind \"timer\" or \"process\": what to re-check, handed back to you at the wake."
+      "description": "Any kind: what to do or re-check at the wake, handed back to you there. When a call repeats an open wait on the same target, another note replaces its note and no note keeps it. A timer with another note is another timer."
     }
   },
   "required": [

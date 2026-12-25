@@ -346,10 +346,19 @@ describe('peer wait registration', { timeout: 45_000 }, () => {
     const registered = await handlers(run.id).registerWait({ kind: WAIT_KIND.request, request_ids: [request] }, 'squawk_wait', new AbortController().signal);
     expect(registered.answer).toMatchObject({ ok: true, kind: WAIT_KIND.request });
     expect('wait' in registered && registered.wait).toMatchObject({ kind: WAIT_KIND.request, requestIds: [request] });
+    // hearsay-tools/squawk#5866: a repeat takes a new note, and a repeat without one keeps it.
+    const again = (note?: string) => handlers(run.id).registerWait({ kind: WAIT_KIND.request, request_ids: [request], ...(note === undefined ? {} : { note }) }, 'squawk_wait', new AbortController().signal);
+    expect((await again('compare the versions')).answer).toMatchObject({ ok: true, effect: 'applied' });
+    expect((await again()).answer).toMatchObject({ ok: true, effect: 'unchanged' });
+    expect(store.getRun(run.id)?.waits).toMatchObject([{ note: 'compare the versions', requestIds: [request] }]);
     // A request to a peer reads "waiting on replies" once the run parks on it.
     release();
     await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
     expect(deriveAttention(store.getRun(run.id)!).label).toBe('waiting on replies');
+    const waitId = store.getRun(run.id)!.waits![0]!.id;
+    await service.reply(callerFor(b), { id: randomUUID(), recipientRunId: run.id, kind: 'reply', requestId: request, text: 'v2', timeoutSeconds: 600 });
+    await until(() => delivered(run.id, waitId));
+    expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === waitId)?.text).toMatch(/^Request wait .*\nYour note: compare the versions$/s);
     // The tool server answers the shape refusal as invalid_request before this handler runs.
     await expect(handlers(run.id).registerWait({ kind: WAIT_KIND.task, request_ids: [request] } as never, 'squawk_wait', new AbortController().signal)).rejects.toThrow();
   });

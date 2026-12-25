@@ -29,6 +29,9 @@ export function warnRegistrationRefused(code: WaitErrorCode | AskErrorCode): voi
   console.warn(`[hsq] wait registration refused: ${code}`);
 }
 
+const withNoteOf = (current: Wait, next: Wait): Wait =>
+  current.note === undefined || next.note === current.note ? next : { ...next, note: current.note };
+
 // Deadline timers stop through clearTimeout on waitTimers (disarm and dispose); this signal never fires.
 const deadlineSignal = new AbortController().signal;
 /** How often a timer over `TIMER_SESSION_MAX_SECONDS` compares its deadline with the wall clock. */
@@ -254,7 +257,8 @@ export class WaitEngine {
     const context: WaitWatchContext = {
       runId, store: this.context.store, host: this.host, wait, signal: abort.signal,
       resolve: (result, observed, successor) => { if (isCurrent()) this.settleWait(runId, wait.id, result, observed, successor); },
-      refresh: (previous, next, opts) => (isCurrent() ? this.refresh(runId, previous, next, undefined, undefined, opts?.restart) : false),
+      // Only a registration changes the note: a watch that updates an older copy keeps the current one.
+      refresh: (previous, next, opts) => (isCurrent() ? this.refresh(runId, previous, withNoteOf(context.wait, next), undefined, undefined, opts?.restart) : false),
       disposed: () => this.context.disposed(),
       deadlineArmed: () => this.waitTimers.has(wait.id),
       armTimer: (delay, due) => { if (isCurrent()) this.armTimer(runId, context.wait, delay, () => { if (isCurrent()) due(); }); },

@@ -77,6 +77,61 @@ it('pins a branch before runs appear, deduplicates and resumes that commit after
   expect(f.store.getRun(f.run.id)?.agentInputs?.filter(input => input.id === id)).toHaveLength(1);
 });
 
+// hearsay-tools/squawk#5866
+it('gives a workflow run note back at the wake after a restart', async () => {
+  const { f, register, current, id } = await watch({ note: 'first' }, running, { ...run, conclusion: 'success' }, jobs);
+  expect(current().note).toBe('first');
+  expect((await register({ note: 'publish the release' })).answer).toMatchObject({ wait_id: id, effect: 'applied' });
+  expect((await register({ note: undefined })).answer).toMatchObject({ wait_id: id, deduplicated: true });
+  expect((await register({ note: 'refused', timeout_seconds: 45 })).answer).toMatchObject({ code: 'duplicate_deadline' });
+  f.restart();
+  f.engine.rearm(f.store.getRun(f.run.id)!);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(current().phase).toBe(WAIT_PHASE.resolved);
+  expect(f.store.getRun(f.run.id)?.agentInputs?.find(input => input.id === id)?.text).toMatch(/\nYour note: publish the release$/);
+});
+
+const refusals: [string, Record<string, unknown>, string][] = [
+  ['repository', { repository: 'https://secret-value' }, '`repository`: must be owner/repo on GitHub.'],
+  ['missing repository', { repository: undefined }, '`repository`: Invalid input: expected string, received undefined.'],
+  ['run_id', { run_id: 'secret-value' }, '`run_id`: Invalid input: expected number, received string.'],
+  ['head_sha', { run_id: undefined, head_sha: 'secret-value' }, '`head_sha`: must be a full 40-digit commit SHA.'],
+  ['branch', { run_id: undefined, branch: 'secret-value..x' }, '`branch`: must be the exact name of one Git branch.'],
+  ['workflow', { run_id: undefined, branch: 'main', workflow: 'secret-value' }, '`workflow`: must be a workflow file name, such as ci.yml, or a numeric workflow ID.'],
+  ['until', { until: 'secret-value' }, '`until`: Invalid option: expected one of "completed"|"fail_fast".'],
+  ['timeout_seconds', { timeout_seconds: 7201 }, '`timeout_seconds`: Too big: expected number to be <=7200.'],
+  ['after_timestamp', { run_id: undefined, branch: 'main', workflow: 'ci.yml', after_timestamp: 'secret-value' }, '`after_timestamp`: Invalid ISO datetime.'],
+  ['note', { note: 'secret-value'.repeat(50) }, '`note` must be a string of at most 512 characters (every kind).'],
+  ['operation_id', { operation_id: 'secret-value' }, '`operation_id` must be a UUID (every kind).'],
+  ['two targets', { branch: 'secret-value' }, 'Give exactly one target: `run_id`, `branch` or `head_sha`.'],
+  ['no target', { run_id: undefined }, 'Give exactly one target: `run_id`, `branch` or `head_sha`.'],
+  ['workflow with run_id', { workflow: 'ci.yml' }, '`workflow`: does not go with `run_id`; use it with `branch` or `head_sha`.'],
+  ['run_attempt alone', { run_id: undefined, branch: 'main', run_attempt: 2 }, '`run_attempt`: needs `run_id`.'],
+  ['both after fields', { run_id: undefined, branch: 'main', workflow: 'ci.yml', after_run_id: 1, after_timestamp: '2026-03-01T10:00:00Z' }, 'Give `after_run_id` or `after_timestamp`, not both.'],
+  ['after without workflow', { run_id: undefined, branch: 'main', after_run_id: 1 }, '`after_run_id` and `after_timestamp` need both `branch` and `workflow`.'],
+  ['unknown field', { pr: 'secret-value' }, 'Unknown field "pr": this kind takes repository, run_id, run_attempt, head_sha, branch, workflow, after_run_id, after_timestamp, until, timeout_seconds, note, operation_id.'],
+];
+
+// One runtime serves every case: a module graph per case exhausts the test worker's memory.
+it('names what is wrong in a refused workflow_run request through the tool socket', async () => {
+  const { f } = await runtime();
+  const { CiToolController } = await import('../../ci-wait/controller.ts');
+  const { callSquawkWait } = await import('../../ci-wait/client.ts');
+  const controller = await CiToolController.start();
+  try {
+    const { env } = controller.provision(f.tools());
+    for (const [name, request, message] of refusals) {
+      const answer = await callSquawkWait({ ...target, ...request }, env);
+      expect(answer, name).toMatchObject({ ok: false, effect: 'refused', code: 'invalid_request', message });
+      expect(JSON.stringify(answer), name).not.toContain('secret-value');
+    }
+    // Very many bad fields still fit the answer: an answer over the limit reads as an unknown outcome.
+    const many = Object.fromEntries(Array.from({ length: 140 }, (_, n) => [`field-${n}-${'x'.repeat(80)}`, n]));
+    expect(await callSquawkWait({ ...target, ...many }, env)).toMatchObject({ ok: false, code: 'invalid_request', message: expect.stringContaining('Unknown field "field-0-') });
+    expect(f.store.getRun(f.run.id)?.waits ?? []).toEqual([]);
+  } finally { await controller.close(); }
+});
+
 it('ignores a prior attempt and waits for every job by default', async () => {
   const { read, current } = await watch({ run_attempt: 2 }, run, { ...running, run_attempt: 2 }, { ...run, run_attempt: 2, conclusion: 'success' });
   await vi.advanceTimersByTimeAsync(30_000);

@@ -19,6 +19,7 @@ export interface WaitInputDescriptor {
   kind: string;
   order: number;
   inputSchema: z.ZodType;
+  /** A plugin kind declares no `note`: Squawk takes it for every kind and gives it back at the wake. */
   properties: Record<string, unknown>;
   descriptions?: Record<string, string>;
   description: string;
@@ -63,7 +64,7 @@ export interface WaitRegistrationContext {
 /** What a built-in request handler reaches of the registry, for registrations outside `squawk_wait`. */
 export interface WaitRegistryPort {
   readonly store: RunStore;
-  readonly engine: Pick<WaitEngine, 'hasRoom' | 'open' | 'cancel'>;
+  readonly engine: Pick<WaitEngine, 'hasRoom' | 'open' | 'refresh' | 'cancel'>;
   disposed(): boolean;
   active(id: string): ActiveRun | undefined;
   reconcileWorkerWaits(family?: string): void;
@@ -178,6 +179,9 @@ export function checkWaitKindRegistration(row: WaitKindRegistration): void {
   if (!row.kind || row.kind.length > 64 || row.kind === 'plugin' || (row.isPlugin && builtInNames.has(row.kind))) {
     throw new Error(`wait-kind registry: reserved or invalid kind '${row.kind}'.`);
   }
+  if (row.isPlugin && row.inputs?.some(input => 'note' in input.properties)) {
+    throw new Error(`wait-kind registry: kind '${row.kind}' declares 'note', a field Squawk takes for every kind.`);
+  }
   for (const kind of row.requestKinds) {
     const owner = registryTable(requestOwners).get(kind);
     if (owner && owner !== row) throw new Error(`wait-kind registry: conflicting request kind '${kind}'.`);
@@ -213,9 +217,3 @@ export function waitKindForWait(wait: Wait): WaitKindRow | undefined {
   return waitKindRow(wait.kind === 'plugin' ? wait.pluginKind : wait.kind);
 }
 
-/** Validation failures are definite refusals, never unknown registration outcomes. */
-export function parsePluginWaitRequest(row: WaitKindRow, request: unknown) {
-  const parsed = row.inputSchema?.safeParse(request);
-  if (!parsed?.success) throw Object.assign(new Error('Invalid plugin wait request'), { code: 'invalid_request' });
-  return parsed.data;
-}

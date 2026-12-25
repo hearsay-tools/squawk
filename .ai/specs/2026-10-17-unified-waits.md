@@ -118,7 +118,10 @@ optional `deadline`, `phase` (`open` → `resolved` → `delivered`, or
 `cancelled`), the kind's payload, and a `result` once resolved. Identical
 registrations are idempotent and return the existing id (same kind and same
 target: PR URL, worker/request set, or for timers the same note and seconds
-inside one turn). At most 16 open waits per run.
+inside one turn). Every kind takes an optional `note`. A repeat on the same
+target with another note replaces the note, and one without a note keeps it. A
+timer has no target, so a timer with another note is another timer
+(hearsay-tools/squawk#5866). At most 16 open waits per run.
 
 Settled waits move to a bounded `lastWaits` history (16) for the header and the
 transcript.

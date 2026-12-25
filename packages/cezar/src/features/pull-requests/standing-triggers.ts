@@ -418,6 +418,7 @@ function successorOptionals(
   nextCursor: PrWatchCursor | undefined,
 ): Partial<PrWaitEntry> {
   return {
+    ...(settled.note !== undefined ? { note: settled.note } : {}),
     ...(settled.checks ? { checks: settled.checks } : {}),
     ...(settled.wakeOn ? { wakeOn: settled.wakeOn } : {}),
     ...(nextCursor ? { seenCursor: nextCursor } : {}),
