@@ -89,9 +89,11 @@ export class RegistryFixture {
     this.rawFile(path, request, response);
   }
 
+  /** As on registry.npmjs.org, the words after a `keywords:` qualifier change the order only. */
   private npmSearch(text: string) {
+    const ranked = [...this.packages].sort((one, other) => Number(matches(other.name, text)) - Number(matches(one.name, text)));
     return {
-      objects: this.packages.filter(({ name }) => matches(name, text)).map(({ name, version = '1.0.0', description, keywords = ['squawk-plugin'] }) =>
+      objects: ranked.map(({ name, version = '1.0.0', description, keywords = ['squawk-plugin'] }) =>
         ({ package: { name, version, description, keywords } })),
     };
   }

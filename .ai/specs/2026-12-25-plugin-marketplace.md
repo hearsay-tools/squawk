@@ -150,7 +150,7 @@ Nothing runs at boot. The first request to the marketplace route opens the cache
 | | npm | GitHub |
 | --- | --- | --- |
 | Search | `https://registry.npmjs.org/-/v1/search?text=keywords:squawk-plugin <q>&size=100` | `https://api.github.com/search/repositories?q=topic:squawk-plugin <q>&per_page=100` |
-| Kept only when | `keywords` holds `squawk-plugin` | `topics` holds `squawk-plugin`, not archived |
+| Kept only when | `keywords` holds `squawk-plugin`, and the name, description or keywords hold each word of `q`: npm only ranks by these words | `topics` holds `squawk-plugin`, not archived |
 | Detail | `/<name>/<version>`: `engines`, `deprecated`, `repository`, `dist.integrity` | `raw.githubusercontent.com/<full_name>/<default_branch>/package.json`, then `HEAD` of the entry file |
 | Detail cached by | `name@version`, 24 hours | `full_name@default_branch@pushed_at`, 24 hours, with its `ETag` |
 

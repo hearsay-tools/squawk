@@ -43,7 +43,7 @@ export function npmSource(registry: string): MarketplaceSource<NpmItem, NpmDetai
       const reply = await client.request(`${registry}/-/v1/search?${parameters}`, { maxBytes: MAX_SEARCH_BYTES, first: true });
       return jsonReply(reply, searchReplySchema).objects.flatMap(({ package: found }) => {
         const listed = searchPackageSchema.safeParse(found);
-        if (!listed.success) return [];
+        if (!listed.success || !holdsEachWord(listed.data, query)) return [];
         const { name, version, description } = listed.data;
         return [{ name, version, description: cleanAuthorText(description) }];
       });
@@ -63,4 +63,10 @@ export function npmSource(registry: string): MarketplaceSource<NpmItem, NpmDetai
       };
     },
   };
+}
+
+/** npm only ranks by the words after its `keywords:` qualifier, so a result can hold none of them. */
+function holdsEachWord({ name, description, keywords }: z.infer<typeof searchPackageSchema>, query: string): boolean {
+  const text = [name, description, ...keywords].filter(value => typeof value === 'string').join('\n').toLowerCase();
+  return query.split(' ').every(word => text.includes(word));
 }

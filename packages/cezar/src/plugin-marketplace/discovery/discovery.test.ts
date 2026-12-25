@@ -226,9 +226,14 @@ describe('what the list leaves out and cleans', () => {
     ]);
   });
 
-  it('lists only the matches of a query', async () => {
-    registries.packages = [{ name: 'notes' }, { name: 'clock' }];
-    expect((await browse(discovery(), 'clock')).entries.map(entry => entry.id)).toEqual(['npm:clock']);
+  it.each([
+    ['clock', ['npm:clock', 'npm:timer']], ['CLOCK Time', ['npm:clock', 'npm:timer']], ['wall', ['npm:clock']], ['late', ['npm:timer']], ['clock zzzznope', []], ['zzzznope', []],
+  ])('lists for the query "%s" only the npm packages that hold each word', async (query, ids) => {
+    registries.packages = [
+      { name: 'notes', description: 7 }, { name: 'clock', description: 'Time for you', keywords: ['squawk-plugin', 'Wall'] },
+      { name: 'timer', description: `A Clock ${'and more '.repeat(50)}LATE` },
+    ];
+    expect((await browse(discovery(), query)).entries.map(entry => entry.id).sort()).toEqual(ids);
   });
 });
 
