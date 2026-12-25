@@ -1,7 +1,7 @@
 import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { CHECKS_MAX, type GithubTimelineEvent } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from './github-cli.ts';
+import { githubContext, type GithubContext, type GithubProject } from './github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
   forgettingNameOnMiss,
@@ -171,12 +171,12 @@ function sharedChecksMisses(
     (n) => `${context.key}\0${n}`,
     refresh,
     (owned) => {
-      assertInteractiveGithubGateReady();
+      assertInteractiveGithubGateReady(context);
       return (async (): Promise<{ fetched: Record<number, ChecksGlyph> } | { reason: string }> => {
         const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'checks');
         if (!ownerName) return { reason: 'repository handle unavailable' };
         const runGraphql = refStatusGraphql(repoRoot, context, 'checks');
-        const fetched = await forgettingNameOnMiss(repoRoot, () => readChecksChunk(runGraphql, ownerName.owner, ownerName.name, owned));
+        const fetched = await forgettingNameOnMiss(context, () => readChecksChunk(runGraphql, ownerName.owner, ownerName.name, owned));
         return { fetched };
       })();
     },
@@ -192,7 +192,7 @@ function sharedChecksMisses(
  * Lazy checks glyphs for the given PR numbers (route-facing).
  */
 export async function fetchGithubChecks(
-  repoRoot: string,
+  project: GithubProject,
   numbers: number[],
   options?: { refresh?: boolean },
 ): Promise<GithubChecksData> {
@@ -201,9 +201,9 @@ export async function fetchGithubChecks(
   const wanted = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0).slice(0, GH_CHECKS_MAX);
   if (wanted.length === 0) return { available: true, checks: {} };
   const checks: Record<number, ChecksGlyph> = {};
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   try {
-    const entries = await sharedChecksMisses(repoRoot, wanted, context, refresh);
+    const entries = await sharedChecksMisses(project.repoRoot, wanted, context, refresh);
     for (const [n, result] of entries) {
       if ('reason' in result) return { available: false, reason: result.reason };
       checks[n] = result.glyph;

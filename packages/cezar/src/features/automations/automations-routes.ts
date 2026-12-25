@@ -13,8 +13,6 @@ import {
 import { automationListQuerySchema } from '@hearsay-tools/squawk/plugin/contract/automations';
 import { localTimeZone } from '@hearsay-tools/squawk/plugin/contract/zoned-time';
 import { AutomationCoordinator } from './coordinator.ts';
-import { GithubPoller } from './github-poller.ts';
-import { githubRepository, type GithubRepository } from './github-repository.ts';
 import { AutomationProjectUnavailableError, type ScheduleRunnerHandle } from './schedule-runner.ts';
 import { ProjectAutomationScheduler, WorkspaceAutomationScheduler } from './scheduler.ts';
 import { createAutomationService, onceCreateAnswer, type AutomationServiceProject } from './service.ts';
@@ -26,6 +24,7 @@ import {
   reconcileAutomationReceipts,
 } from './task-template.ts';
 import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService } from './tool-adapter.ts';
+import { projectGithub } from './tool-github.ts';
 import { isGithubAutomation } from './types.ts';
 import type {
   ServerPluginContext,
@@ -35,7 +34,6 @@ import type {
 import { RunStoreOpenError } from '../../runs/store-open-error.ts';
 import { retryAutomationLogReceipt } from './automation-log-retry.ts';
 import { withProjectAdmission } from '../../project-fence.ts';
-import { getRepoInfo } from '../../core/git.ts';
 
 const AUTOMATIONS_OFF = 'Automations are disabled — unset HSQ_AUTOMATIONS or set it to 1 and restart to enable them';
 
@@ -99,15 +97,16 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
     id: project.id,
     root: project.root,
     store: project.store,
+    logins: context.projectLogins(project.root),
     manager: project.manager,
     get automationStore() {
       return storeFor(project);
     },
   });
 
-  const automationProjects = new Map<string, { root: string; github?: GithubRepository }>();
+  const automationProjects = new Map<string, { root: string; github?: Awaited<ReturnType<typeof projectGithub>> }>();
   const rememberAutomationProject = async (id: string, root: string): Promise<void> => {
-    const github = githubRepository(root, (await getRepoInfo(root))?.remote);
+    const github = await projectGithub(root, context.projectLogins(root));
     automationProjects.set(id, { root, ...(github ? { github } : {}) });
   };
 
@@ -135,7 +134,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
         projectId,
         store,
         timeZone,
-        ...(project.github ? { github: { ...project.github, poller: new GithubPoller() } } : {}),
+        ...(project.github ? { github: project.github } : {}),
         onChange: emitWorkspaceAutomationChange(projectId),
         reconcileReceipts: async () => { reconcileAutomationReceipts(store, (await launchContext()).store); },
         ready: async () => {
@@ -166,6 +165,8 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
             root: target.root,
             manager: target.manager,
             store: target.store,
+            logins: context.projectLogins(target.root),
+            poller: project.github?.poller,
             definition,
             candidate,
             receiptId,
@@ -398,15 +399,15 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
       void withProjectAdmission(project.dataDir, async function manualCheck() {
         check.status = 'running';
         try {
-          const repository = githubRepository(project.root, (await getRepoInfo(project.root))?.remote);
+          const repository = await projectGithub(project.root, context.projectLogins(project.root));
           if (!repository) throw new Error('No GitHub remote is configured');
           const scheduler = new ProjectAutomationScheduler({
             projectId: project.id,
             store,
             timeZone: localTimeZone(),
-            github: { ...repository, poller: new GithubPoller() },
+            github: repository,
             launch: parsed.data.mode === 'execute'
-              ? (definition, candidate, receiptId) => launchAutomationRun({ root: project.root, manager: project.manager, store: project.store, definition, candidate, receiptId })
+              ? (definition, candidate, receiptId) => launchAutomationRun({ root: project.root, manager: project.manager, store: project.store, logins: context.projectLogins(project.root), poller: repository.poller, definition, candidate, receiptId })
               : undefined,
             onChange: (automationId, revision) => emitAutomationChange(project, automationId, revision),
           });

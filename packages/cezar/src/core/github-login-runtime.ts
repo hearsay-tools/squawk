@@ -4,8 +4,9 @@ import { gitSync } from '../git-command.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
-import { githubAgentsLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
-import { forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity } from './forge-registry.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, type GithubLogin } from './github-logins.ts';
+import { ForgeRateLimitedError, forgeForRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin } from './forge-registry.ts';
+import { githubRequestGateFor } from './github-request-gate.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
 
@@ -13,12 +14,21 @@ const CHECK_TTL_MS = 60 * 60 * 1000;
 type Route = 'host' | 'direct';
 type CachedCheck = { fingerprint: string; at: number; route: Route; identity: ForgeLoginIdentity };
 const checks = new Map<string, CachedCheck>();
+/** The checks that run now, by login, token and account. */
+const checksInFlight = new Map<string, Promise<CachedCheck>>();
+/** How long the `gh` calls of the cockpit keep the answer of a failed check, so a poll does not ask again each time. */
+const REFUSED_TTL_MS = 60_000;
+const refusals = new Map<string, { check: string; until: number; error: unknown }>();
 
 /** An author set in the environment wins over every Git config entry. */
 const AUTHOR_VARS = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'];
 
 export class GithubAgentsLoginError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
+}
+
+export class GithubCockpitLoginError extends Error {
+  constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubCockpitLoginError'; }
 }
 
 /** A verified Agents login of one launch. */
@@ -151,25 +161,57 @@ export async function identifyGithubLoginFolder(support: ForgeLogin, configDir: 
   }
 }
 
+const checkKey = (login: GithubLogin, fingerprint: string): string => JSON.stringify([login.id, login.configDir, login.account.id, fingerprint]);
+
 async function verify(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
   const { fingerprint } = githubLoginToken(configDir);
   const cached = checks.get(login.id);
   if (cached && cached.fingerprint === fingerprint && sameAccount(cached.identity, login.account) && Date.now() - cached.at < CHECK_TTL_MS) return cached;
-  const passed = (route: Route, identity: ForgeLoginIdentity): CachedCheck => {
-    const check = { fingerprint, at: Date.now(), route, identity };
-    checks.set(login.id, check);
-    return check;
-  };
-  const answered = await whoAmI(support, configDir, 'host');
+  const key = checkKey(login, fingerprint);
+  const running = checksInFlight.get(key);
+  if (running) return running;
+  const check = askGithub(support, login, configDir, fingerprint)
+    .then(passed => { checks.set(login.id, passed); return passed; })
+    .finally(() => { checksInFlight.delete(key); });
+  checksInFlight.set(key, check);
+  return check;
+}
+
+/** `verify` for calls that a timer repeats: a failed check answers for a time without a request. */
+async function verifyRepeated(support: ForgeLogin, login: GithubLogin, configDir: string): Promise<CachedCheck> {
+  const check = checkKey(login, githubLoginToken(configDir).fingerprint);
+  const refused = refusals.get(login.id);
+  if (refused && refused.check === check && Date.now() < refused.until) throw refused.error;
+  try {
+    const passed = await verify(support, login, configDir);
+    refusals.delete(login.id);
+    return passed;
+  } catch (error) {
+    // The gate of the login holds its own pause after a rate limit.
+    if (!(error instanceof ForgeRateLimitedError)) refusals.set(login.id, { check, until: Date.now() + REFUSED_TTL_MS, error });
+    throw error;
+  }
+}
+
+async function askGithub(support: ForgeLogin, login: GithubLogin, configDir: string, fingerprint: string): Promise<CachedCheck> {
+  const ask = (route: Route): Promise<ForgeLoginIdentity> =>
+    githubRequestGateFor(login.id).run(() => whoAmI(support, configDir, route), { priority: 'interactive', whenPaused: 'throw' });
+  const passed = (route: Route, identity: ForgeLoginIdentity): CachedCheck => ({ fingerprint, at: Date.now(), route, identity });
+  const answered = await ask('host');
   if (sameAccount(answered, login.account)) return passed('host', answered);
   // Another account: a proxy can have put its own token in place of the folder's.
   let direct: string;
+  let cause: unknown;
   try {
-    const identity = await whoAmI(support, configDir, 'direct');
+    const identity = await ask('direct');
     if (sameAccount(identity, login.account)) return passed('direct', identity);
     direct = `GitHub answered as ${identity.login}`;
-  } catch (error) { direct = reasonOf(error); }
-  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`);
+  } catch (error) {
+    if (error instanceof ForgeRateLimitedError) throw error;
+    direct = reasonOf(error);
+    cause = error;
+  }
+  throw new GithubAgentsLoginError(`GitHub answered as ${answered.login}. Without a proxy: ${direct}`, { cause });
 }
 
 /** A Git config file for the author of one account. The content is fixed, so launches can share it. */
@@ -234,4 +276,61 @@ export function githubAuthorEnv({ name, email }: { name: string; email: string }
   }, process.env);
 }
 
-export function clearGithubLoginVerificationCache(): void { checks.clear(); }
+function cockpitLoginError(login: GithubLogin | undefined, error: unknown): Error {
+  // A caller reads the end of the pause from this error.
+  if (error instanceof ForgeRateLimitedError) return error;
+  const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
+  return new GithubCockpitLoginError(`The Cockpit login ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
+}
+
+/** Run `use` with the project's Cockpit login. No selection, or a dry run, gives undefined. An error names the login. */
+async function withCockpitLogin<T>(repoRoot: string, home: Home, use: (login: GithubLogin) => Promise<T>): Promise<T | undefined> {
+  if (productEnv('DRY_RUN') === '1') return undefined;
+  let login: GithubLogin | undefined;
+  try {
+    login = githubCockpitLogin(home, repoRoot);
+    return login && await use(login);
+  } catch (error) { throw cockpitLoginError(login, error); }
+}
+
+/**
+ * The project's Cockpit login for the `gh` calls of a forge. `gh` takes the token from the login's
+ * folder and the repository by name, so this does not check which login `git` uses for the remote:
+ * `resolveGithubCockpitGitEnv` does.
+ */
+export function githubCockpitProjectLogin(repoRoot: string, home: Home, support: ForgeLogin): ForgeProjectLogin {
+  return {
+    key() {
+      if (productEnv('DRY_RUN') === '1') return undefined;
+      let login: GithubLogin | undefined;
+      try {
+        login = githubCockpitLogin(home, repoRoot);
+        return login && `${login.id}:${githubLoginToken(githubLoginPath(login)).fingerprint}`;
+      } catch (error) { throw cockpitLoginError(login, error); }
+    },
+    environment: () => withCockpitLogin(repoRoot, home, async login => {
+      const configDir = githubLoginPath(login);
+      const { route } = await verifyRepeated(support, login, configDir);
+      return support.environment(configDir, route, process.env);
+    }),
+  };
+}
+
+/** What to set over the process environment for the `git` commands of one cockpit action: the login
+ *  and its author. An undefined value removes the variable. Undefined for the host login. */
+export function resolveGithubCockpitGitEnv(repoRoot: string, dataDir: string, home: Home): Promise<Record<string, string | undefined> | undefined> {
+  return withCockpitLogin(repoRoot, home, async login => {
+    const configDir = githubLoginPath(login);
+    const support = projectForgeLogin(repoRoot, configDir);
+    const { route, identity } = await verify(support, login, configDir);
+    const { env, gitConfig } = support.environment(configDir, route, process.env);
+    const author = Object.fromEntries(AUTHOR_VARS.map(name => [name, undefined]));
+    return { ...layer({ env, gitConfig: [...gitConfig, ...authorEntries(repoRoot, dataDir, identity)] }, process.env), ...author };
+  });
+}
+
+export function clearGithubLoginVerificationCache(): void {
+  checks.clear();
+  checksInFlight.clear();
+  refusals.clear();
+}

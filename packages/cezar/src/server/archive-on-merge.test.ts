@@ -74,7 +74,7 @@ it('archives a merged family when a different family declares a nonexistent PR',
       code: 1, stdout: JSON.stringify({ data: { repository }, errors: [{ type: 'NOT_FOUND', path: ['repository', 'pr43'] }] }),
     });
     return JSON.stringify({ data: { repository } });
-  }, identities));
+  }, identities, undefined));
   await f.coordinator.tick();
   expect(f.store.getRun(f.id)?.archived).toBe(true);
   expect(f.store.getRun(f.ids[1]!)?.archived).toBe(false);

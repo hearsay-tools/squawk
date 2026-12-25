@@ -404,6 +404,28 @@ describe('the branch classifier (issue 08 §A)', () => {
     expect((await classesOf({ forge })).cls['cez/aaaaaaaa']).toBe('orphan');
   });
 
+  it('scans again for another Cockpit login, also while a scan of the first one runs', async () => {
+    const tip = await taskBranch(root, 'feature/login', 1);
+    const seenBy = (loginKey: string, number: number): BranchForge => ({
+      ...fakeForge({ open: [{ ...mergedPr(number, 'feature/login', tip, ''), mergeCommitOid: null, state: 'open' }] }).forge,
+      loginKey: async () => loginKey,
+    });
+    const shown = async (forge: BranchForge) => (await readRepoBranches(input({ forge }))).branches.find(row => row.name === 'feature/login')?.pr?.number;
+    expect(await Promise.all([shown(seenBy('first:1', 21)), shown(seenBy('second:1', 22))])).toEqual([21, 22]);
+    expect(await shown(seenBy('first:1', 21))).toBe(21);
+  });
+
+  it('keeps no scan whose Cockpit login changed while it ran', async () => {
+    const tip = await taskBranch(root, 'feature/login', 1);
+    const forge = (number: number, loginKeys: string[]): BranchForge => ({
+      ...fakeForge({ open: [{ ...mergedPr(number, 'feature/login', tip, ''), mergeCommitOid: null, state: 'open' }] }).forge,
+      loginKey: async () => loginKeys.length > 1 ? loginKeys.shift() : loginKeys[0],
+    });
+    const shown = async (seen: BranchForge) => (await readRepoBranches(input({ forge: seen }))).branches.find(row => row.name === 'feature/login')?.pr?.number;
+    await shown(forge(21, ['first:1', 'second:1']));
+    expect(await shown(forge(22, ['first:1']))).toBe(22);
+  });
+
   it('does not accept a short merge SHA as landing proof', async () => {
     const tip = await taskBranch(root, 'cez/aaaaaaaa', 1);
     const base = await git(root, 'rev-parse', 'main');

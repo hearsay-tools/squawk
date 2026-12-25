@@ -20,6 +20,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { loadPluginFolder } from './loader.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
 import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 
 // real-clock: the PR merges at the real time, because archive-on-merge refuses a merge time after
 // its own clock; the comment time is a stored fact that nothing compares.
@@ -124,7 +125,7 @@ async function submitMergeCard() {
   const session = { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen' };
   const cards = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
     active: new Map([[run.id, { liveSession: session } as never]]),
-    forge: createCoreCardForgeServices(repo), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
+    forge: createCoreCardForgeServices(repo, () => undefined), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
   });
   const created = await cards.handleAction(run.id, {
     action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: PR.number, branch: BRANCH, expectedHeadSha: forge.pullRequests()[0]!.headSha, brief: { summary: 'Fix', verified: [{ how: 'Tests' }] } },
@@ -266,17 +267,17 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
   });
 
   it('archives the task family once the forge reports the PR merged', async () => {
-    const { resolveProjectForge, projectForgeWebRoot } = modules.projectForge;
+    const { liveProjectForgeResolver, projectForgeWebRoot } = modules.projectForge;
     const coordinator = new modules.archive.ArchiveOnMergeCoordinator({
       projects: async () => [{ id: 'project', root: repo, status: 'ok' }],
       enabled: async () => true,
       // What start-server.ts reads: the project's forge, and its repository's web root.
       repository: async project => {
-        const projectForge = await resolveProjectForge(project.root);
+        const projectForge = await liveProjectForgeResolver(testHome())(project.root);
         return projectForge ? projectForgeWebRoot(projectForge) : undefined;
       },
       withStore: async (_project, work) => work(store, () => false, () => true),
-      lookup: (_root, identities, signal) => modules.archive.mergedPullRequestsByHost(identities, signal),
+      lookup: (_root, identities, signal) => modules.archive.mergedPullRequestsByHost(identities, signal, () => undefined),
     });
 
     // The candidate page reads the database, which the store writes behind; production flushes on its own.

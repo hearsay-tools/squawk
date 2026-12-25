@@ -159,6 +159,20 @@ describe('Issues filters in the URL', () => {
     expect(numbers()).toEqual([])
   })
 
+  it('with a GitHub App login, Assigned to me says that GitHub cannot assign issues to it', async () => {
+    stub({ gh: { ...GITHUB, viewerLogin: 'acme-bot[bot]' } })
+    renderAt('/github?filter=assigned')
+    await waitFor(() => expect(document.querySelector('[data-slot="gh-filter-gate"]')?.textContent)
+      .toContain('This project uses a GitHub App login. GitHub cannot assign issues to it.'))
+    expect(numbers()).toEqual([])
+  })
+
+  it('with a GitHub App login, My PRs shows the pull requests of the App', async () => {
+    stub({ gh: { ...GITHUB, viewerLogin: 'acme-bot[bot]', prs: [pr(10, { author: 'acme-bot[bot]' }), pr(11)] } })
+    renderAt('/github/prs?filter=mine')
+    await waitFor(() => expect(numbers()).toEqual([10]))
+  })
+
   it('has-task / no-task join non-archived runs that reference an own-repo issue', async () => {
     const runs = [
       run({ issueNumber: 1 }),
@@ -496,6 +510,13 @@ describe('GithubSidebar', () => {
     expect(row('mine').getAttribute('aria-disabled')).toBe('true')
     await waitFor(() => expect(row('has-task').getAttribute('aria-disabled')).toBe('true'))
     expect(row('review').getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('disables only Assigned to me for a GitHub App login', async () => {
+    stub({ gh: { ...GITHUB, viewerLogin: 'acme-bot[bot]' } })
+    sidebarAt('/github')
+    await waitFor(() => expect(row('assigned').getAttribute('aria-disabled')).toBe('true'))
+    expect(row('mine').getAttribute('aria-disabled')).toBeNull()
   })
 
   it('shares the list request with the routed view instead of asking again', async () => {

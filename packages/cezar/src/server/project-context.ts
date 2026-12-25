@@ -1,7 +1,8 @@
 import { projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
-import { heldPullRequestReader, projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { heldPullRequestReader, liveProjectForgeResolver, projectRepositoryDiscovery, type ProjectForgeResolver } from './project-forge.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -182,7 +183,10 @@ export class ProjectContexts {
    *  checks `disposed` between its steps, so a stale build never pumps a re-queued run. */
   private readonly buildingManagers = new Map<string, ProjectRunManager>();
 
+  private readonly projectForge: ProjectForgeResolver;
+
   constructor(private readonly deps: ProjectContextDeps) {
+    this.projectForge = deps.projectForge ?? liveProjectForgeResolver(deps.home);
     this.semaphore = deps.semaphore ?? new WorkspaceSemaphore({ home: deps.home });
   }
 
@@ -483,7 +487,7 @@ export class ProjectContexts {
       home: this.deps.home,
       createRunner: this.deps.createRunner,
       semaphore: this.semaphore,
-      cardForge: createCoreCardForgeServices(project.root, this.deps.projectForge ?? resolveProjectForge),
+      cardForge: createCoreCardForgeServices(project.root, projectLogins(project.root, this.deps.home), this.projectForge),
       heldPullRequests: this.deps.cachedProjectForge && heldPullRequestReader(project.root, this.deps.cachedProjectForge),
       briefForge: async () => await this.deps.cachedProjectForge?.(project.root) ?? null,
       sweepBranches: (keep) => this.sweep(store, { root: project.root, store, manager, home: this.deps.home }, { keep, minIntervalMs: SWEEP_MIN_INTERVAL_MS }),
@@ -523,7 +527,7 @@ export class ProjectContexts {
       // ended — scheduling a `runs.json` write from a context nobody owns any more.
       const repoHandleController = new AbortController();
       this.repoHandleControllers.set(store, repoHandleController);
-      armRepoHandle(store.repoScope, project.root, (root) => projectRepositoryDiscovery(this.deps.projectForge ?? resolveProjectForge, root), repoHandleController.signal);
+      armRepoHandle(store.repoScope, project.root, (root) => projectRepositoryDiscovery(this.projectForge, root), repoHandleController.signal);
       return { home: this.deps.home, id: project.id, root: project.root, dataDir, store, manager, state: createProjectPluginState() };
     } catch (err) {
       // A failed build must not leak the half-built context's subscriptions, nor its sweep.

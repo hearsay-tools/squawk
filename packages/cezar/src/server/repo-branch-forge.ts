@@ -8,7 +8,8 @@ import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/g
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
 import { ForgeRateLimitedError, type ForgeBranchPullRequest, type ForgeCommitPullRequests, type ForgeHeadPullRequests, type ForgeOpenPullRequests, type ForgeProjectClient } from '../core/forge-registry.ts';
-import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { githubCallLogin, HOST_LOGIN } from '../core/github-request-gate.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 
 export type ForgePr = ForgeBranchPullRequest;
 
@@ -28,6 +29,8 @@ export type BranchPrChecks = 'passing' | 'failing' | 'pending';
  * the classifier then falls back to ancestry and reports `prStateKnown: false`.
  */
 export interface BranchForge {
+  /** Tells the answers of one login of the project apart from those of another; undefined for the host login. */
+  loginKey?(repoRoot: string): Promise<string | undefined>;
   /** States of the PRs runs CREATED (`pullRequestUrl`), by number — the ref-status cache. */
   prStates(repoRoot: string, numbers: number[]): Promise<{ available: boolean; states: Record<number, BranchPrState> }>;
   /** Every PR whose head is one of `heads`, with the base and head a `merged` verdict is checked
@@ -89,8 +92,11 @@ function knownChecks(data: Awaited<ReturnType<Required<ForgeProjectClient>['chec
  * from its `branchPullRequests`, commit PRs from its `commitPullRequests`, open PRs from its `openPullRequests`, CI status from its `checks`. A project without a forge, or a forge without the method,
  * answers unavailable, and the classifier falls back to ancestry.
  */
-export function projectBranchForge(resolve: ProjectForgeResolver = resolveProjectForge): BranchForge {
+export function projectBranchForge(resolve: ProjectForgeResolver): BranchForge {
   return {
+    async loginKey(repoRoot) {
+      return githubCallLogin((await resolve(repoRoot))?.login ?? HOST_LOGIN).key;
+    },
     async prStates(repoRoot, numbers) {
       if (numbers.length === 0) return { available: true, states: {} };
       const projectForge = await resolve(repoRoot);

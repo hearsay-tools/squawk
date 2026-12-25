@@ -14,7 +14,7 @@ export interface ArchiveOnMergeDeps {
   enabled(project: ArchiveProject): Promise<boolean>;
   repository(project: ArchiveProject): Promise<string | undefined>;
   withStore<T>(project: ArchiveProject, work: (store: RunStore, isActive: (id: string) => boolean, current: () => boolean) => Promise<T>): Promise<T | undefined>;
-  lookup(root: string, identities: ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
+  lookup(root: string, identities: readonly ArchivePullRequestIdentity[], signal: AbortSignal): Promise<MergedPullRequest[]>;
 }
 interface PendingMergeSet { projectId: string; rootId: string; token: string; offset: number; merged: Map<string, MergedPullRequest> }
 

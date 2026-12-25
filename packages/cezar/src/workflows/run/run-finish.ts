@@ -14,6 +14,7 @@ import {
   hasFinishablePendingObligations,
   monitorsAnyLiveObligation,
 } from '../../core/completion-obligation-registry.ts';
+import { projectLogins } from '../../core/project-forge-login.ts';
 import { hasRegisteredRunProcess } from '../../core/process-usage.ts';
 import { worktreeDiff } from '../../git-worktree.ts';
 import { reviewGateEnabled } from '../../runs/review-gate.ts';
@@ -154,6 +155,7 @@ export class RunFinish {
     return evaluateCompletionObligations({
       runId,
       run,
+      logins: projectLogins(this.context.repoRoot, this.context.home),
       store: this.context.store,
       humanFinish,
       stepScoped,

@@ -61,12 +61,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/automations/automations-routes.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/core/git.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/automations/coordinator.ts",
       "kind": "import",
       "target": "packages/cezar/src/project-paths.ts",

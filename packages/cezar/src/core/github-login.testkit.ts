@@ -15,7 +15,8 @@ export const HOST_USER: Account = { login: 'host-user', id: 7 };
 /**
  * A repository, a home and a `gh` first on PATH. That `gh` answers `viewer` from two files of the
  * login folder: `direct` when GitHub is in NO_PROXY, `proxied` otherwise. It is a proxy that can
- * put its own token in place of the folder's. The test file seals the GitHub forge itself.
+ * put its own token in place of the folder's. Any other call goes to the request log with the login
+ * folder it used, and gets the reply that the test set. The test file seals the GitHub forge itself.
  */
 export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-github-login-')));
@@ -25,18 +26,41 @@ export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') 
   const configDir = join(userHome, 'gh-bot');
   for (const dir of [repo, bin, configDir]) mkdirSync(dir, { recursive: true });
   const calls = join(root, 'calls');
+  const requests = join(root, 'requests');
+  const replies = join(root, 'replies');
+  const offline = join(root, 'offline');
+  mkdirSync(replies);
+  let replyCount = 0;
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
+[ ! -f '${offline}' ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 case "$1 $2" in
   "auth git-credential") cat >/dev/null; [ "$3" = get ] && printf 'username=x\\npassword=%s\\n' "$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml")"; exit 0 ;;
 esac
+case "$*" in
+  *"viewer { login databaseId }"*) ;;
+  *)
+    printf '%s\t%s\n' "\${GH_CONFIG_DIR:-host}" "$(printf '%s' "$*" | tr '\n\t' '  ')" >> '${requests}'
+    for match in '${replies}'/*.match; do
+      [ -f "$match" ] || continue
+      reply="\${match%.match}"
+      [ ! -f "$reply.folder" ] || [ "$(cat "$reply.folder")" = "$GH_CONFIG_DIR" ] || continue
+      case "$*" in *"$(cat "$match")"*)
+        if [ -f "$reply.error" ]; then cat "$reply.error" >&2; exit 1; fi
+        cat "$reply.out"; exit 0 ;;
+      esac
+    done
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
 case ",$NO_PROXY," in *,github.com,*) route=direct ;; *) route=proxied ;; esac
+[ ! -f '${offline}-'"$route" ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 echo "$route token=[$GH_TOKEN$GITHUB_TOKEN]" >> '${calls}'
+[ ! -f "$GH_CONFIG_DIR/$route.limited" ] || { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
 if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
 `, { mode: 0o755 });
   vi.stubEnv('HOME', userHome);
   vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  for (const name of ['HSQ_DRY_RUN', 'HSQ_ENV_PASSTHROUGH', 'HSQ_AGENT_ENV_FULL', 'GIT_CONFIG_COUNT', 'GH_HOST', 'NO_PROXY', 'no_proxy', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL',
+  for (const name of ['HSQ_DRY_RUN', 'HSQ_ENV_PASSTHROUGH', 'HSQ_AGENT_ENV_FULL', 'GIT_CONFIG_COUNT', 'GH_HOST', 'GH_CONFIG_DIR', 'GITHUB_TOKEN', 'NO_PROXY', 'no_proxy', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL',
     'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL']) vi.stubEnv(name, undefined);
   vi.stubEnv('GH_TOKEN', 'host-token');
   clearGithubLoginVerificationCache();
@@ -48,19 +72,52 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
   git(['commit', '-q', '--allow-empty', '-m', 'first']);
   git(['remote', 'add', 'origin', remote]);
   const home = Home.sandbox(join(root, 'home'));
-  const answers = (route: 'proxied' | 'direct', account: Account | null): void => {
-    const file = join(configDir, route);
+  const answers = (route: 'proxied' | 'direct', account: Account | null, folder = configDir): void => {
+    const file = join(folder, route);
     if (account === null) rmSync(file, { force: true });
     else writeFileSync(file, JSON.stringify({ data: { viewer: { login: account.login, databaseId: account.id } } }));
   };
-  const token = (value: string, user = BOT.login): void => writeFileSync(join(configDir, 'hosts.yml'), `github.com:\n    user: ${user}\n    oauth_token: ${value}\n`);
+  const token = (value: string, user = BOT.login, folder = configDir): void => writeFileSync(join(folder, 'hosts.yml'), `github.com:\n    user: ${user}\n    oauth_token: ${value}\n`);
   token('ghs_1_first');
+  const answer = (match: string, kind: 'out' | 'error', text: string, folder?: string): void => {
+    const file = join(replies, String(9999 - replyCount++));
+    writeFileSync(`${file}.${kind}`, text);
+    if (folder !== undefined) writeFileSync(`${file}.folder`, folder);
+    writeFileSync(`${file}.match`, match);
+  };
+  const logins = [{ id: 'bot', kind: 'folder' as const, configDir, account: BOT }];
   return {
     root, repo, home, configDir, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
-    /** Select the login for the repository's agents. */
-    select(account: Account = BOT): void {
-      Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { agents: { login: 'bot' } } } });
+    /** Select the login for the repository's agents, or for the cockpit. */
+    select(account: Account = BOT, setting: 'agents' | 'cockpit' = 'agents'): void {
+      Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { [setting]: { login: 'bot' } } } });
     },
+    /** Add a second login with a folder of its own, which GitHub answers as `account`. */
+    addLogin(id: string, account: Account): string {
+      const folder = join(userHome, `gh-${id}`);
+      mkdirSync(folder);
+      token(`ghs_1_${id}`, account.login, folder);
+      answers('proxied', account, folder);
+      logins.push({ id, kind: 'folder', configDir: folder, account });
+      return folder;
+    },
+    /** Set the Cockpit login of each project root, by login id. */
+    cockpit(projects: Record<string, string>, at = home): void {
+      Home.seed(at, at.githubLogins, { version: 1, logins, projects: Object.fromEntries(Object.entries(projects).map(([path, login]) => [path, { cockpit: { login } }])) });
+    },
+    /** What `gh` answers for a call whose arguments hold `match`, for every login or only for `folder`. The last one set wins. */
+    reply(match: string, body: unknown, folder?: string): void { answer(match, 'out', typeof body === 'string' ? body : JSON.stringify(body), folder); },
+    /** `gh` fails with `stderr` for these calls. */
+    refuse(match: string, stderr: string, folder?: string): void { answer(match, 'error', stderr, folder); },
+    /** GitHub does not answer from now on, or only not for the account check on one route. */
+    goOffline(route?: 'proxied' | 'direct'): void { writeFileSync(route ? `${offline}-${route}` : offline, ''); },
+    /** GitHub limits the account check of the login in `folder` on one route. The login keeps its pause, so it needs an id of its own. */
+    limitCheck(route: 'proxied' | 'direct', folder: string): void { writeFileSync(join(folder, `${route}.limited`), ''); },
+    /** The calls that are no account check: the login folder, or `host`, and the arguments. */
+    requests: (): { folder: string; args: string }[] => existsSync(requests)
+      ? readFileSync(requests, 'utf8').trim().split('\n').map(line => { const [folder = '', args = ''] = line.split('\t'); return { folder, args }; })
+      : [],
+    clearRequests: (): void => rmSync(requests, { force: true }),
     calls: (): string[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [],
     /** The environment that an agent process gets for a session overlay. */
     child: (overlay: Record<string, string>): NodeJS.ProcessEnv => buildChildEnv({ backend: 'claude', extraEnv: overlay }),

@@ -1,6 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { ForgePrNotFoundError, ForgeRateLimitedError, z, type ForgePrDiffResult } from '@hearsay-tools/squawk/plugin';
-import { ghRepository, githubContext, projectRepository } from './github-cli.ts';
+import { ghRepository, githubContext, projectRepository, type GithubProject } from './github-cli.ts';
 import { assertInteractiveGithubGateReady, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
 import { SingleflightGroup } from './singleflight.ts';
 
@@ -43,16 +43,17 @@ export async function fetchPrFilePages(runPage: PrFilesPageRunner): Promise<unkn
 }
 
 export async function fetchGithubPrDiff(
-  repoRoot: string,
+  project: GithubProject,
   number: number,
   refresh = false,
 ): Promise<ForgePrDiffResult> {
   if (productEnv('DRY_RUN') === '1') return mockGithubPrDiff(number);
-  const context = githubContext(repoRoot);
+  const { repoRoot } = project;
+  const context = githubContext(project);
   const key = `${context.key}\0${number}`;
   return prDiffFlights.run(key, refresh, async () => {
     try {
-      assertInteractiveGithubGateReady();
+      assertInteractiveGithubGateReady(context);
       const ref = projectRepository(context);
       const head = ghPrHeadSchema.parse(
         JSON.parse(await runInteractiveGh('prDiff', repoRoot, ['pr', 'view', String(number), '--repo', ghRepository(ref), '--json', 'headRefOid'], 15_000, undefined, context)),

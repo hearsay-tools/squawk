@@ -246,7 +246,7 @@ describe('Synchronous squawk_done obligations (pr_watch_active & pr_unwatched_op
     expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run(), stepScoped: true })).toBeUndefined();
 
     // Cached merge observation satisfies synchronously; clearing cache (restart) causes one refusal again.
-    mergedPullRequestObservations.observe({ owner: 'acme', repo: 'repo', number: 42 }, {
+    mergedPullRequestObservations.observe(undefined, { owner: 'acme', repo: 'repo', number: 42 }, {
       number: 42, url: PR_URL, state: 'MERGED', mergedAt: '2026-12-10T11:00:00.000Z',
     }, Date.parse(NOW));
     expect(githubUnwatchedPrObligation.evaluate({ ...base, run: run() })).toBeUndefined();

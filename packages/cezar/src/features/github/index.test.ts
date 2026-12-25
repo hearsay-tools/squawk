@@ -12,12 +12,12 @@ describe('the GitHub forge through the registry', () => {
     ['/srv/git/demo.git', null],
     [undefined, null],
   ])('gives %s the forge %s', (remote, expected) => {
-    expect(openRemoteForge('/repo', remote)?.forge.id ?? null).toBe(expected);
+    expect(openRemoteForge('/repo', remote, () => undefined)?.forge.id ?? null).toBe(expected);
   });
 });
 
 describe('GitHub client webUrl', () => {
-  const client = openRemoteForge('/repo', 'git@github.com:acme/demo.git')!.client;
+  const client = openRemoteForge('/repo', 'git@github.com:acme/demo.git', () => undefined)!.client;
 
   it.each([
     ['repo', 'x', 'https://github.com/acme/demo'],

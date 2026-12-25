@@ -3,6 +3,7 @@ import type {
   ForgeCreatePullRequestOutcome,
   ForgeDefinition,
   ForgeProjectClient,
+  ForgeProjectLogin,
   ForgePullRequest,
   ForgePullRequestIdentity,
   ForgeRemote,
@@ -21,8 +22,8 @@ export function projectForgeOf(forge: ForgeDefinition, remote: ForgeRemote = TES
   return async (repoRoot) => openedForge(forge, repoRoot, remote);
 }
 
-export function openedForge(forge: ForgeDefinition, repoRoot: string, remote: ForgeRemote): ProjectForge {
-  return { forge, remote, client: forge.open({ repoRoot, remote }) };
+export function openedForge(forge: ForgeDefinition, repoRoot: string, remote: ForgeRemote, login?: ForgeProjectLogin): ProjectForge {
+  return { forge, remote, login, client: forge.open({ repoRoot, remote, login }) };
 }
 
 /** A PR the fake forge holds. */

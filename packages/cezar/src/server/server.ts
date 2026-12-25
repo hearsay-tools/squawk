@@ -55,6 +55,7 @@ import { ProjectContextError, ProjectContexts, type ProjectContext, type Project
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
 import { openRemoteForge, type ProjectForgeResolver } from './project-forge.ts';
 import { createServerForgeResolvers, type ForgeCacheCoordinator } from './forge-cache-client.ts';
 import type { ForgeCacheStore } from './forge-cache-store.ts';
@@ -557,7 +558,7 @@ export function createApp(deps: ServerDeps): AppType {
     // The registry match reads the remote health already has, so health reads Git once.
     const projectForge = bootRoot === undefined
       ? null
-      : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote));
+      : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote, projectLogins(bootRoot, deps.home)));
     // Callers outside the cockpit read this JSON.
     const caps = capabilities();
     return {
@@ -809,6 +810,7 @@ export function createApp(deps: ServerDeps): AppType {
       },
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
+      projectLogins: (root) => projectLogins(root, deps.home),
       resolveProjectForge: async (root) => {
         const projectForge = await liveProjectForge(root);
         return projectForge && { kind: projectForge.forge.id, detect: () => projectForge.client.detect() };

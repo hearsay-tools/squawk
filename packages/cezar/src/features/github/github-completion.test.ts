@@ -7,9 +7,15 @@ vi.mock('node:child_process', async original => ({
 import { createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { runTuple, runsPage } from './ci-wait/github-wire.testkit.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const root = '/completion-forge';
 const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
+let onLoginCheck: () => void;
+const loginDriver = createGithubProjectClient({
+  repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' },
+  login: { key: () => 'bot:token', environment: async () => { onLoginCheck(); return { env: { GH_CONFIG_DIR: '/login' }, gitConfig: [] }; } },
+});
 const sha = 'a'.repeat(40);
 const input = { method: 'squash' as const, expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true };
 const readyInput = { expectedHeadSha: sha, expectedHeadRef: 'cez/task' };
@@ -22,14 +28,14 @@ const mutations = () => calls.filter(args => args[1] === 'ready' || args.include
 
 beforeEach(() => {
   vi.stubEnv('HSQ_DRY_RUN', '0');
-  evictGithubProjectCaches(root);
+  evictGithubProjectCaches(hostProject(root));
   mergedPullRequestObservations.clear();
   pr = {
     number: 42, title: 'Task PR', url: 'https://github.com/org/repo/pull/42', state: 'OPEN', isDraft: false,
     headRefName: 'cez/task', baseRefName: 'main', headRefOid: sha, mergeable: 'MERGEABLE',
     mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [{ name: 'test', conclusion: 'SUCCESS' }],
   };
-  calls = []; onCall = () => {}; failure = undefined; workflowPage = runsPage({ workflow_runs: [runTuple({ conclusion: 'success' })] });
+  calls = []; onCall = () => {}; onLoginCheck = () => {}; failure = undefined; workflowPage = runsPage({ workflow_runs: [runTuple({ conclusion: 'success' })] });
   execFileMock.mockReset().mockImplementation((_file, args: string[], opts, reply) => {
     calls.push(args);
     expect(opts.timeout).toBeLessThanOrEqual(15_000);
@@ -194,6 +200,18 @@ describe('ready-for-review through gh', () => {
     expect(await driver.readyPR!(42, { ...readyInput, canProceed: () => proceed })).toMatchObject({ available: false, reason: expect.stringContaining('cancelled') });
     expect(calls.filter(args => args[0] === 'pr' && args[1] === 'view')).toHaveLength(1);
     expect(mutations()).toHaveLength(1);
+  });
+
+  it.each([
+    ['merge', '/actions/runs?', (canProceed: () => boolean) => loginDriver.mergePR!(42, { ...input, canProceed }), { merged: false, code: 'cancelled' }],
+    ['ready', 'view', (canProceed: () => boolean) => loginDriver.readyPR!(42, { ...readyInput, canProceed }), { available: false, reason: expect.stringContaining('cancelled') }],
+  ])('starts no %s when intent changes during the check of the login before it', async (action, lastRead, run, expected) => {
+    pr.isDraft = action === 'ready';
+    let proceed = true;
+    onLoginCheck = () => { if (calls.some(args => args.some(arg => arg.includes(lastRead)))) proceed = false; };
+    expect(await run(() => proceed)).toMatchObject(expected);
+    expect(proceed).toBe(false);
+    expect(mutations()).toEqual([]);
   });
 
   it('performs no command after cancellation or invalid input', async () => {

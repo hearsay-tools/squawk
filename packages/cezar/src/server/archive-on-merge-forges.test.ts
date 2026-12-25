@@ -33,7 +33,7 @@ describe('mergedPullRequestsByHost', () => {
       { host: FAKE_FORGE_HOST, owner: 'o', repo: 'r', number: 8 },
     ];
 
-    const merged = await mergedPullRequestsByHost(identities, new AbortController().signal, forgesByHost(custom, github));
+    const merged = await mergedPullRequestsByHost(identities, new AbortController().signal, () => undefined, forgesByHost(custom, github));
 
     expect(custom.mergedBatches).toEqual([[identities[0], identities[3]]]);
     expect(github.mergedBatches).toEqual([[identities[1]]]);
@@ -46,7 +46,7 @@ describe('mergedPullRequestsByHost', () => {
     const a = { host: FAKE_FORGE_HOST, owner: 'team-a', repo: 'r', number: 7 }, b = { host: FAKE_FORGE_HOST, owner: 'team-b', repo: 'r', number: 8 };
     const forgeFor = (identity: ArchivePullRequestIdentity) => identity.owner === 'team-a' ? first : second;
 
-    const merged = await mergedPullRequestsByHost([a, b], new AbortController().signal, forgeFor);
+    const merged = await mergedPullRequestsByHost([a, b], new AbortController().signal, () => undefined, forgeFor);
 
     expect(first.mergedBatches).toEqual([[a]]);
     expect(second.mergedBatches).toEqual([[b]]);
@@ -61,7 +61,7 @@ describe('mergedPullRequestsByHost', () => {
     ]);
     const asked = { host: FAKE_FORGE_HOST, owner: 'o', repo: 'r', number: 7 };
 
-    expect(await mergedPullRequestsByHost([asked], new AbortController().signal, forgesByHost(custom))).toEqual([{ ...asked, mergedAt: MERGED_AT }]);
+    expect(await mergedPullRequestsByHost([asked], new AbortController().signal, () => undefined, forgesByHost(custom))).toEqual([{ ...asked, mergedAt: MERGED_AT }]);
   });
 });
 
@@ -87,7 +87,7 @@ describe('archive-on-merge on a custom forge host', () => {
 
   it('archives a family whose PR the forge of its host reports merged', async () => {
     const custom = fakeForge(); merge(custom, 7);
-    const f = fixture(`https://${FAKE_FORGE_HOST}/o/r/pulls/7`, (_root, identities, signal) => mergedPullRequestsByHost(identities, signal, forgesByHost(custom)));
+    const f = fixture(`https://${FAKE_FORGE_HOST}/o/r/pulls/7`, (_root, identities, signal) => mergedPullRequestsByHost(identities, signal, () => undefined, forgesByHost(custom)));
 
     await f.coordinator.tick();
 
@@ -96,7 +96,7 @@ describe('archive-on-merge on a custom forge host', () => {
   });
 
   it('keeps a family visible with the missing-evidence blocker when no forge serves its PR host', async () => {
-    const f = fixture('https://unknown.example.com/o/r/pulls/7', (_root, identities, signal) => mergedPullRequestsByHost(identities, signal, forgesByHost(fakeForge())));
+    const f = fixture('https://unknown.example.com/o/r/pulls/7', (_root, identities, signal) => mergedPullRequestsByHost(identities, signal, () => undefined, forgesByHost(fakeForge())));
 
     await f.coordinator.tick();
 
@@ -109,7 +109,7 @@ describe('archive-on-merge on a custom forge host', () => {
     const custom = fakeForge(); merge(custom, 7);
     const lookup = vi.fn<ConstructorParameters<typeof ArchiveOnMergeCoordinator>[0]['lookup']>()
       .mockRejectedValueOnce(new ForgeRateLimitedError('the forge is rate limiting'))
-      .mockImplementation((_root, identities, signal) => mergedPullRequestsByHost(identities, signal, forgesByHost(custom)));
+      .mockImplementation((_root, identities, signal) => mergedPullRequestsByHost(identities, signal, () => undefined, forgesByHost(custom)));
     const f = fixture(`https://${FAKE_FORGE_HOST}/o/r/pulls/7`, lookup);
 
     await f.coordinator.tick();

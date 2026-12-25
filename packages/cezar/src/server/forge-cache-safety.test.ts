@@ -113,7 +113,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     const controller = new CardController(
       { store: runStore, disposed: () => false } as never,
       new RunMemory(),
-      { active, forge: createCoreCardForgeServices(repoRoot, liveResolver), questionSettlement: unsupervisedSettlement(runStore, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
+      { active, forge: createCoreCardForgeServices(repoRoot, () => undefined, liveResolver), questionSettlement: unsupervisedSettlement(runStore, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
     );
 
     // Attaching merge_pr card must call live prMergeState and refuse stale cached canMerge:true.
@@ -295,7 +295,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
 
     const run = vi.fn(async () => JSON.stringify({ state: 'closed', labels: [] }));
-    const poller = new GithubPoller({ run });
+    const poller = new GithubPoller({ login: undefined, run });
     const definition: GithubAutomationDefinition = {
       id: 'auto-1', revision: 1, name: 'Label rule', kind: 'github', enabled: true, events: ['issue.labeled'], intervalSeconds: 60,
       filters: { allLabels: ['ready'], anyLabels: [], excludeLabels: [], changedLabels: [], authors: [], assignees: [], includeExisting: false, lookbackDays: 7, maxRecords: 10, requireCurrentLabels: true },
@@ -308,7 +308,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     }, definition);
 
     expect(matches).toBe(false);
-    expect(run).toHaveBeenCalledWith('gh', ['api', 'repos/o/r/issues/42']);
+    expect(run).toHaveBeenCalledWith(['api', 'repos/o/r/issues/42']);
   });
 
   it('task-session card submission via createSessionRunsRouter invalidates shared cockpit ForgeCacheStore', async () => {

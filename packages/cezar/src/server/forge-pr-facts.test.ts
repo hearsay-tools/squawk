@@ -56,7 +56,7 @@ describe('readForgePrFacts', () => {
       },
       ...OVERVIEW,
     });
-    expect(readChecks).toHaveBeenCalledWith({ prUrl: 'https://git.example.com/o/r/pulls/7', repository: 'o/r', prNumber: 7, headSha: HEAD }, expect.any(AbortSignal));
+    expect(readChecks).toHaveBeenCalledWith({ prUrl: 'https://git.example.com/o/r/pulls/7', repository: 'o/r', prNumber: 7, headSha: HEAD }, expect.any(AbortSignal), undefined);
   });
 
   it('a failed checks read leaves the other facts', async () => {

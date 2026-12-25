@@ -69,6 +69,7 @@ function scriptedForge(read: (number: number) => ForgePrMergeStateResult): { ser
       resolveProjectForge: async () => ({
         forge: { id: 'github', label: 'GitHub' } as unknown as ForgeDefinition,
         remote: { host: 'github.com', owner: 'hearsay-tools', repo: 'squawk' },
+        login: undefined,
         client: client as never,
       }),
       getBranchHead: async () => undefined,

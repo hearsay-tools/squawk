@@ -110,7 +110,7 @@ describe('CLI project paths at real entry points', () => {
     const run = seedHistory();
     let title: string | undefined;
     vi.mocked(runHeadless).mockImplementation(async (_home, root, _task, _workflow, _model, _access, deps) => {
-      const store = deps.openStore(root, { repoHandleSignal: new AbortController().signal });
+      const store = deps.openStore(testHome(), root, { repoHandleSignal: new AbortController().signal });
       try { title = store.getRun(run.id)?.title; }
       finally { store.close(); }
     });

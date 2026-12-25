@@ -10,7 +10,7 @@ import {
   type ForgeCacheContextKey,
   type ForgeProjectClient,
 } from '../core/forge-registry.ts';
-import { githubRequestGate } from '../core/github-request-gate.ts';
+import { githubCallLogin, HOST_LOGIN } from '../core/github-request-gate.ts';
 import type { Home } from '../home/home.ts';
 import {
   DEFAULT_FRESH_TTL_MS,
@@ -50,7 +50,7 @@ import {
 import { isUnreadThread, readCardThreads, type CardThreadsRead } from './card-threads.ts';
 import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { ForgeCacheStore, type ForgeCacheEntry, type ForgeCacheKey } from './forge-cache-store.ts';
-import { resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { liveProjectForgeResolver, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 
 export {
   DEFAULT_FRESH_TTL_MS,
@@ -161,7 +161,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     this.swr = options.swr ?? true;
     this.now = options.now ?? Date.now;
     this.pausedUntil = options.pausedUntil
-      ?? (options.projectForge.forge.id === 'github' ? () => githubRequestGate.pausedUntil() : undefined);
+      ?? (options.projectForge.forge.id === 'github' ? () => githubCallLogin(options.projectForge.login ?? HOST_LOGIN).gate.pausedUntil() : undefined);
     this.onSync = options.onSync;
 
     const raw = options.projectForge.client;
@@ -723,8 +723,7 @@ export function wrapCachedProjectForge(
   options?: { swr?: boolean | undefined; now?: (() => number) | undefined; pausedUntil?: (() => number | undefined) | undefined },
 ): ProjectForge {
   return {
-    forge: projectForge.forge,
-    remote: projectForge.remote,
+    ...projectForge,
     client: new CachedForgeClient({
       projectForge,
       repoRoot,
@@ -912,7 +911,7 @@ export function wrapWriteThroughLiveProjectForge(
     };
   }
 
-  return { forge: projectForge.forge, remote: projectForge.remote, client: wrapped };
+  return { ...projectForge, client: wrapped };
 }
 
 /** Build a live, safety-critical `ProjectForgeResolver` with write-through and invalidation hooks. */
@@ -929,7 +928,7 @@ export function createWriteThroughLiveProjectForgeResolver(
 }
 
 export interface ServerForgeResolversDeps {
-  readonly home: Pick<Home, 'cache'>;
+  readonly home: Home;
   readonly projectForge?: ProjectForgeResolver | undefined;
   readonly forgeCache?: ForgeCacheCoordinator | undefined;
   readonly forgeCacheStore?: ForgeCacheStore | undefined;
@@ -950,7 +949,7 @@ export function createServerForgeResolvers(deps: ServerForgeResolversDeps): Serv
     ? undefined
     : new ForgeCacheCoordinator(deps.forgeCacheStore ?? (() => new ForgeCacheStore({ home: deps.home })));
   const forgeCache = deps.forgeCache ?? owned!;
-  const base = deps.projectForge ?? resolveLiveProjectForge;
+  const base = deps.projectForge ?? liveProjectForgeResolver(deps.home);
   const swr = deps.forgeCacheSwr ?? true;
   return {
     forgeCache,

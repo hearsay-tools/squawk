@@ -5,7 +5,7 @@ import {
   type ReviewThreadComment,
   type ReviewThreadRead,
 } from '@hearsay-tools/squawk/plugin/contract/review-threads';
-import { githubContext } from './github-cli.ts';
+import { githubContext, type GithubProject } from './github-cli.ts';
 import { readableCommentText } from './github-comment-text.ts';
 import { reviewAuthorSchema, reviewThreadShape } from './github-review-thread-shape.ts';
 import { ghFailureReason, isGithubDryRun, refStatusGraphql, type GraphqlRunner } from './github-shared.ts';
@@ -111,14 +111,14 @@ export async function readGithubReviewThreads(
 }
 
 export async function fetchGithubReviewThreads(
-  repoRoot: string,
+  project: GithubProject,
   repository: Repository | null,
   number: number,
   threadIds: readonly string[],
 ): Promise<PullRequestReviewThreads> {
   if (isGithubDryRun()) return mockReviewThreads(number, threadIds);
   if (!repository) throw new Error('This project has no GitHub remote.');
-  return readGithubReviewThreads(refStatusGraphql(repoRoot, githubContext(repoRoot), 'prReviewThreads'), repository, number, threadIds);
+  return readGithubReviewThreads(refStatusGraphql(project.repoRoot, githubContext(project), 'prReviewThreads'), repository, number, threadIds);
 }
 
 function mockReviewThreads(number: number, threadIds: readonly string[]): PullRequestReviewThreads {

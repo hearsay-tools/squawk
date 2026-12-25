@@ -25,7 +25,7 @@ import { cardThreadsInput, isForgeOfPullRequest, readCardThreads, type CardThrea
 import { CachedForgeClient, observeForgeSync } from './forge-cache-client.ts';
 import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
-import { missingForgeAbility, NO_FORGE_REASON, resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { missingForgeAbility, NO_FORGE_REASON, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
@@ -47,8 +47,8 @@ function parseRefNumbers(raw: string | undefined): number[] | null {
 }
 
 export interface ForgeRouteDeps {
-  /** A project's forge for cockpit reads; defaults to the live forge registry. */
-  projectForge?: ProjectForgeResolver | undefined;
+  /** A project's forge for cockpit reads. */
+  projectForge: ProjectForgeResolver;
   /** Safety-critical live forge resolver for mutations (`POST /github/prs/:number/merge`). */
   liveProjectForge?: ProjectForgeResolver | undefined;
 }
@@ -100,7 +100,7 @@ const readOrUnavailable = <T extends object>(read: () => Promise<T>) => readWith
  * answers 409 with `{ error }`, and ref status falls back to the required `readPullRequest`.
  */
 export function createForgeRoutes(deps: ForgeRouteDeps) {
-  const projectForge = deps.projectForge ?? resolveLiveProjectForge;
+  const { projectForge } = deps;
   const liveProjectForge = deps.liveProjectForge ?? projectForge;
 
   return new Hono<ProjectApiEnv>()

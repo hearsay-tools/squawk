@@ -71,6 +71,7 @@ async function retryGithubReceipt(
       root: project.root,
       manager: project.manager,
       store: project.store,
+      logins: project.logins,
       definition,
       candidate,
       receiptId: receipt.receiptId,

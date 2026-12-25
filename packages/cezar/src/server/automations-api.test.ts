@@ -684,6 +684,7 @@ describe('GitHub automation API', () => {
   });
 
   it('a stale-route retry releases the issue receipt without creating a run', async () => {
+    withGithubRemote(root);
     const automationStore = AutomationStore.open(join(projectPaths(root).write));
     const rule = automationStore.create({ ...input, enabled: false,
       filters: { ...input.filters, requireCurrentLabels: true, allLabels: ['friction-auto'] },

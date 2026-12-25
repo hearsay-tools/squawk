@@ -80,7 +80,7 @@ it.each([{ repository: 'r' }, { repository: 'upstream' }])('uses the verified gh
     expect(contexts.peek(other.id)).toBeUndefined(); expect(recover).not.toHaveBeenCalled();
     await vi.waitFor(async () => {
       await coordinator!.tick();
-      expect(lookupMergedPullRequests).toHaveBeenCalledWith(expect.any(String), [{ owner: 'o', repo: repository, number: 42 }], expect.any(AbortSignal));
+      expect(lookupMergedPullRequests).toHaveBeenCalledWith(expect.objectContaining({ repoRoot: expect.any(String) }), [{ owner: 'o', repo: repository, number: 42 }], expect.any(AbortSignal));
     }, { timeout: HANG_GUARD_MS });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve())); contexts.disposeAll(); store.close();

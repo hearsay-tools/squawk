@@ -38,6 +38,7 @@ import {
   viewGithubItem,
 } from './github.ts';
 import { githubForge } from './github-forge.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 type PendingCall = {
   args: string[];
@@ -191,8 +192,8 @@ afterEach(() => {
 describe('singleflight coalescing across all 7 GitHub driver read paths', () => {
   it('coalesces concurrent misses on list into one gh sequence', async () => {
     installQueuedMock();
-    const p1 = fetchGithub('/sf/list');
-    const p2 = fetchGithub('/sf/list');
+    const p1 = fetchGithub(hostProject('/sf/list'));
+    const p2 = fetchGithub(hostProject('/sf/list'));
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'repo'), 1);
     expect(pendingCalls.filter((c) => c.args[0] === 'repo')).toHaveLength(1);
     answerCall(pendingCalls[0]!, 'acme/demo\n');
@@ -207,8 +208,8 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
 
   it('coalesces concurrent misses on item into one gh sequence', async () => {
     installQueuedMock();
-    const p1 = fetchGithubItem('/sf/item', 'pr', 42);
-    const p2 = fetchGithubItem('/sf/item', 'pr', 42);
+    const p1 = fetchGithubItem(hostProject('/sf/item'), 'pr', 42);
+    const p2 = fetchGithubItem(hostProject('/sf/item'), 'pr', 42);
     // Warm detect + pr view + comments count sequentially as they arrive
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'auth'), 1);
     answerCall(pendingCalls.at(-1)!, 'tok\n');
@@ -227,8 +228,8 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
 
   it('coalesces concurrent misses on comments into one gh sequence', async () => {
     installQueuedMock();
-    const p1 = fetchGithubComments('/sf/comments', 'pr', 42);
-    const p2 = fetchGithubComments('/sf/comments', 'pr', 42);
+    const p1 = fetchGithubComments(hostProject('/sf/comments'), 'pr', 42);
+    const p2 = fetchGithubComments(hostProject('/sf/comments'), 'pr', 42);
     await waitForCount(() => pendingCalls.filter((c) => c.args.join(' ').includes('/timeline')), 1);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 1);
     expect(pendingCalls.filter((c) => c.args.join(' ').includes('/timeline'))).toHaveLength(1);
@@ -243,8 +244,8 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
 
   it('coalesces concurrent identical and overlapping misses on commentCounts', async () => {
     installQueuedMock();
-    const p1 = fetchGithubCommentCounts('/sf/counts', 'pr', [42, 43]);
-    const p2 = fetchGithubCommentCounts('/sf/counts', 'pr', [42, 43]);
+    const p1 = fetchGithubCommentCounts(hostProject('/sf/counts'), 'pr', [42, 43]);
+    const p2 = fetchGithubCommentCounts(hostProject('/sf/counts'), 'pr', [42, 43]);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'repo'), 1);
     answerCall(pendingCalls[0]!, 'acme/demo\n');
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'api'), 1);
@@ -258,8 +259,8 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
 
   it('coalesces concurrent misses on checks into one gh sequence', async () => {
     installQueuedMock();
-    const p1 = fetchGithubChecks('/sf/checks', [42, 43]);
-    const p2 = fetchGithubChecks('/sf/checks', [42, 43]);
+    const p1 = fetchGithubChecks(hostProject('/sf/checks'), [42, 43]);
+    const p2 = fetchGithubChecks(hostProject('/sf/checks'), [42, 43]);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'repo'), 1);
     expect(pendingCalls.filter((c) => c.args[0] === 'repo')).toHaveLength(1);
     answerCall(pendingCalls[0]!, 'acme/demo\n');
@@ -274,15 +275,15 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
 
   it('coalesces concurrent misses on prDiff into one gh sequence and detaches on refresh', async () => {
     installQueuedMock();
-    const p1 = fetchGithubPrDiff('/sf/diff', 42);
-    const p2 = fetchGithubPrDiff('/sf/diff', 42);
+    const p1 = fetchGithubPrDiff(hostProject('/sf/diff'), 42);
+    const p2 = fetchGithubPrDiff(hostProject('/sf/diff'), 42);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 1);
     expect(pendingCalls.filter((c) => c.args[0] === 'pr')).toHaveLength(1);
     // Start a refresh while the normal miss is still in flight: it starts a separate flight and detaches normal.
-    const pRefresh = fetchGithubPrDiff('/sf/diff', 42, true);
+    const pRefresh = fetchGithubPrDiff(hostProject('/sf/diff'), 42, true);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 2);
     // A subsequent normal call while refresh is active joins the refresh flight rather than the detached flight.
-    const pJoinedRefresh = fetchGithubPrDiff('/sf/diff', 42);
+    const pJoinedRefresh = fetchGithubPrDiff(hostProject('/sf/diff'), 42);
     const [normalHead, refreshHead] = pendingCalls.filter((c) => c.args[0] === 'pr');
     // Finish refresh first with SHA_2 / v2
     answerCall(refreshHead!, defaultReplyFor(refreshHead!.args, 2));
@@ -304,13 +305,13 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
   it('coalesces concurrent misses on mergeState into one gh sequence and detaches on mid-flight eviction', async () => {
     installQueuedMock();
     const ref = { owner: 'acme', repo: 'demo' };
-    const p1 = fetchPrMergeState('/sf/merge', ref, 42);
-    const p2 = fetchPrMergeState('/sf/merge', ref, 42);
+    const p1 = fetchPrMergeState(hostProject('/sf/merge'), ref, 42);
+    const p2 = fetchPrMergeState(hostProject('/sf/merge'), ref, 42);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 1);
     expect(pendingCalls.filter((c) => c.args[0] === 'pr')).toHaveLength(1);
     // Evict mid-flight so a subsequent concurrent read starts a new flight instead of joining the evicted one.
-    evictGithubProjectCaches('/sf/merge');
-    const p3 = fetchPrMergeState('/sf/merge', ref, 42);
+    evictGithubProjectCaches(hostProject('/sf/merge'));
+    const p3 = fetchPrMergeState(hostProject('/sf/merge'), ref, 42);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 2);
     const [oldPr, newPr] = pendingCalls.filter((c) => c.args[0] === 'pr');
     answerCall(newPr!, defaultReplyFor(newPr!.args, 2));
@@ -360,22 +361,22 @@ describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail
     const root = '/spawns/clean';
 
     // Warm repo handle via fetchGithubChecks([42]): counts both discovery and GraphQL spawns.
-    expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'passing' } });
+    expect(await fetchGithubChecks(hostProject(root), [42])).toEqual({ available: true, checks: { 42: 'passing' } });
     expect(seen.filter((a) => a[0] === 'repo')).toHaveLength(1);
     expect(getGithubTelemetrySnapshot().bySurface.checks).toEqual({ spawns: 2, cacheHits: 0 });
     // Next PR [43] reuses memoized handle (no second `gh repo view`, only 1 GraphQL spawn).
-    expect(await fetchGithubChecks(root, [43])).toEqual({ available: true, checks: { 43: 'passing' } });
+    expect(await fetchGithubChecks(hostProject(root), [43])).toEqual({ available: true, checks: { 43: 'passing' } });
     expect(seen.filter((a) => a[0] === 'repo')).toHaveLength(1);
     expect(getGithubTelemetrySnapshot().bySurface.checks).toEqual({ spawns: 3, cacheHits: 0 });
 
     // prDiff spawns pr view + files API directly (no repo discovery).
     const beforeColdDiff = seen.length;
-    expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
+    expect(await fetchGithubPrDiff(hostProject(root), 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
     expect(seen.slice(beforeColdDiff).map((a) => a[0])).toEqual(['pr', 'api']);
 
     version = 2;
     const beforeRefreshDiff = seen.length;
-    expect(await fetchGithubPrDiff(root, 42, true)).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
+    expect(await fetchGithubPrDiff(hostProject(root), 42, true)).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
     expect(seen.slice(beforeRefreshDiff).map((a) => a[0])).toEqual(['pr', 'api']);
   });
 
@@ -388,7 +389,7 @@ describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail
 
     const order: string[] = [];
     const bgWaiter = githubRequestGate.run(async () => { order.push('background'); }, { priority: 'background' });
-    const interactive = fetchGithubChecks('/gate/priority', [2]);
+    const interactive = fetchGithubChecks(hostProject('/gate/priority'), [2]);
 
     // Let both callers enter their respective RequestPermits queues; cold discovery must wait for a permit.
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -416,7 +417,7 @@ describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail
     const root = '/gate/telemetry';
 
     // Live prDiff spawns update spawn telemetry; detect cache hits update detect cacheHits telemetry.
-    await fetchGithubPrDiff(root, 42);
+    await fetchGithubPrDiff(hostProject(root), 42);
     const afterMiss = getGithubTelemetrySnapshot();
     expect(afterMiss.bySurface.prDiff).toEqual({ spawns: 2, cacheHits: 0 });
     expect(afterMiss.totalSpawns).toBe(2);
@@ -435,16 +436,16 @@ describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail
     githubRequestGate.record(true);
     expect(githubRequestGate.pausedUntil()).toBeTypeOf('number');
 
-    await expect(fetchGithub('/gate/paused')).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubItem('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubComments('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubCommentCounts('/gate/paused', 'pr', [42])).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubChecks('/gate/paused', [42])).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubRefStatus('/gate/paused', { issues: [42] })).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(fetchGithubPrDiff('/gate/paused', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithub(hostProject('/gate/paused'))).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubItem(hostProject('/gate/paused'), 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubComments(hostProject('/gate/paused'), 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubCommentCounts(hostProject('/gate/paused'), 'pr', [42])).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubChecks(hostProject('/gate/paused'), [42])).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubRefStatus(hostProject('/gate/paused'), { issues: [42] })).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(fetchGithubPrDiff(hostProject('/gate/paused'), 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
     await expect(driver.prMergeState!(42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(searchGithubItems('/gate/paused', 'pr', 'bug')).rejects.toBeInstanceOf(ForgeRateLimitedError);
-    await expect(viewGithubItem('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(searchGithubItems(hostProject('/gate/paused'), 'pr', 'bug')).rejects.toBeInstanceOf(ForgeRateLimitedError);
+    await expect(viewGithubItem(hostProject('/gate/paused'), 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
 
     expect(seen.length).toBe(callsBeforePause);
     expect(getGithubTelemetrySnapshot()).toEqual({ totalSpawns: 0, totalCacheHits: 0, bySurface: {} });
@@ -456,7 +457,7 @@ describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail
       reply(err, { stdout: '', stderr: 'HTTP 403: API rate limit exceeded' });
     });
 
-    await expect(fetchGithubPrDiff('/gate/stderr-rl', 42)).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(fetchGithubPrDiff(hostProject('/gate/stderr-rl'), 42)).rejects.toBeInstanceOf(GithubRateLimitedError);
     expect(githubRequestGate.pausedUntil()).toBeTypeOf('number');
   });
 });

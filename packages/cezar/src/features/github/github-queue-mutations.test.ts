@@ -9,6 +9,7 @@ import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { githubForge } from './github-forge.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 const root = '/queue-mutations-forge';
 const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
@@ -75,7 +76,7 @@ beforeEach(() => {
   clock += 30 * 60_000;
   vi.useFakeTimers({ now: clock, toFake: ['Date'] });
   vi.stubEnv('HSQ_DRY_RUN', '0');
-  evictGithubProjectCaches(root);
+  evictGithubProjectCaches(hostProject(root));
   mergedPullRequestObservations.clear();
   githubRequestGate.record(false);
   pr = {
@@ -193,7 +194,7 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
         runSpy.mockRestore();
       }
     }
-    evictGithubProjectCaches(root);
+    evictGithubProjectCaches(hostProject(root));
     delete pr.id;
     let proceedAfterResolve = true;
     const before = calls.length;

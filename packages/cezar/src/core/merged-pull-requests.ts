@@ -1,17 +1,18 @@
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@open-mercato/cezar-contract';
 import { pullRequestHost } from '../runs/pull-requests.ts';
-import { forgeForPullRequest, type ForgeDefinition } from './forge-registry.ts';
+import { forgeForPullRequest, type ForgeDefinition, type ForgeProjectLogin, type ProjectLogins } from './forge-registry.ts';
 
 /**
  * The merged PRs among `identities`, asked of the forge that serves each one: one
  * `mergedPullRequests` batch per forge and host. Each PR's forge is matched on its own
  * repository, so two forges that share a host get only their own PRs. A PR that no forge serves
  * is not asked, so it stays unconfirmed and keeps its family visible. Never sends a PR to another
- * host's forge.
+ * host's forge. `logins` are those of the project that asks, whatever repository a PR is in.
  */
 export async function mergedPullRequestsByHost(
   identities: readonly ArchivePullRequestIdentity[],
   signal: AbortSignal,
+  logins: ProjectLogins,
   forgeFor: (identity: ArchivePullRequestIdentity) => ForgeDefinition | null = forgeForPullRequest,
 ): Promise<MergedPullRequest[]> {
   const batches = new Map<ForgeDefinition, Map<string, ArchivePullRequestIdentity[]>>();
@@ -25,9 +26,10 @@ export async function mergedPullRequestsByHost(
   }
   const merged: MergedPullRequest[] = [];
   for (const [forge, hosts] of batches) {
+    const login = logins(forge);
     for (const group of hosts.values()) {
       if (signal.aborted) return merged;
-      merged.push(...await askedMerged(forge, group, signal));
+      merged.push(...await askedMerged(forge, group, signal, login));
     }
   }
   return merged;
@@ -39,9 +41,10 @@ async function askedMerged(
   forge: ForgeDefinition,
   group: ArchivePullRequestIdentity[],
   signal: AbortSignal,
+  login: ForgeProjectLogin | undefined,
 ): Promise<MergedPullRequest[]> {
   const asked = new Map(group.map((identity) => [repositoryNumber(identity), identity]));
-  return (await forge.mergedPullRequests(group, signal)).flatMap((pr) => {
+  return (await forge.mergedPullRequests(group, signal, login)).flatMap((pr) => {
     const identity = asked.get(repositoryNumber(pr));
     return identity ? [{ ...identity, mergedAt: pr.mergedAt }] : [];
   });

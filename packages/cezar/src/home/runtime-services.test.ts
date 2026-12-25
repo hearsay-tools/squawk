@@ -31,7 +31,7 @@ it('validates automation models with the selected default runner', async () => {
     emitChange: () => {}, changed: () => {}, hasGithubRemote: async () => false,
     githubAvailability: async () => ({ available: false, reason: 'none' }),
   });
-  const project = { id: 'selected', root, automationStore: AutomationStore.open(root), store: {} as RunStore, manager: {} as RunManager };
+  const project = { id: 'selected', root, logins: () => undefined, automationStore: AutomationStore.open(root), store: {} as RunStore, manager: {} as RunManager };
   expect(await service.create(project, { name: 'Home', kind: 'schedule',
     schedule: { type: 'once', at: '2099-01-01T09:00', timeZone: 'UTC' },
     task: { prompt: 'Home isolation', model: 'selected-model' } })).toMatchObject({ ok: true });

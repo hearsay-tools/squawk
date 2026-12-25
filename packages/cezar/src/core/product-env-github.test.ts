@@ -25,13 +25,14 @@ vi.mock('../task-branch-head.ts', () => ({ headLeftTaskBranch: async () => undef
 import { createDraftPr } from '../server/draft-pr.ts';
 import { fetchGithubPrDiff, fetchGithubChecks } from '../features/github/github.ts';
 import { openProjectRemote } from '../features/github/github-cli.ts';
+import { hostProject } from '../features/github/github-project.testkit.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); tools.output.mockReset(); });
 
 it('preferred dry-run generates GitHub results without running gh or pushing', async () => {
   vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('CEZ_DRY_RUN', '0');
-  expect((await fetchGithubPrDiff('/repo/preferred-dry', 128)).available).toBe(true);
-  expect((await fetchGithubChecks('/repo/preferred-dry', [128])).available).toBe(true);
+  expect((await fetchGithubPrDiff(hostProject('/repo/preferred-dry'), 128)).available).toBe(true);
+  expect((await fetchGithubChecks(hostProject('/repo/preferred-dry'), [128])).available).toBe(true);
   const result = await createDraftPr({ run: { worktreePath: '/repo', branch: 'cez/env' }, projectForge: projectForge() } as DraftPrInput);
   expect(result).toMatchObject({ ok: true, dryRun: true });
   expect(tools.output).not.toHaveBeenCalled();
@@ -46,9 +47,9 @@ it('an empty preferred dry-run permits actual diff and checks queries over a leg
     return JSON.stringify([{ filename: 'changed.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }]);
   });
   openProjectRemote('/repo/preferred-live', TEST_GITHUB_REMOTE, () => null);
-  const diff = await fetchGithubPrDiff('/repo/preferred-live', 71);
+  const diff = await fetchGithubPrDiff(hostProject('/repo/preferred-live'), 71);
   expect(diff).toMatchObject({ available: true, files: [{ path: 'changed.ts' }], additions: 1 });
-  expect(await fetchGithubChecks('/repo/preferred-live', [71, -1, 71])).toEqual({ available: true, checks: { 71: null } });
+  expect(await fetchGithubChecks(hostProject('/repo/preferred-live'), [71, -1, 71])).toEqual({ available: true, checks: { 71: null } });
   expect(tools.output).toHaveBeenCalled();
 });
 

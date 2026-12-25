@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GithubRequestGate } from '../../../core/github-request-gate.ts';
 import { GithubCiClient } from './github.ts';
 
 const fixture = fileURLToPath(new URL('./__fixtures__/gh.mjs', import.meta.url));
@@ -10,7 +11,7 @@ const identity = {prUrl:'https://github.com/org/repo/pull/12',repository:'org/re
 const signal = () => new AbortController().signal;
 const run = (id: number, status = 'completed', head_sha = identity.headSha) => ({id,status,head_sha});
 function client(pages: unknown, env: Record<string,string> = {}) {
- return new GithubCiClient({command:{file:process.execPath,args:[fixture]},env:{...process.env,CI_FIXTURE_RUN_PAGES:JSON.stringify(pages),...env}});
+ return new GithubCiClient({gate:new GithubRequestGate(),command:{file:process.execPath,args:[fixture]},env:{...process.env,CI_FIXTURE_RUN_PAGES:JSON.stringify(pages),...env}});
 }
 const dirs: string[] = [];
 afterEach(async()=>{for(const dir of dirs.splice(0))await rm(dir,{recursive:true,force:true});});

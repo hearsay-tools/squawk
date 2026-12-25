@@ -34,7 +34,8 @@ const ICONS: Record<GithubRowId, ComponentType<SVGProps<SVGSVGElement>>> = {
 /** Why a row cannot be opened at all. Loading and failed SEARCHES are not reasons: the list says
  *  those itself. */
 function disabledReason(id: GithubRowId, blocked: Model['blocked']): string | null {
-  if (id === 'assigned' || id === 'mine') return blocked.identity
+  if (id === 'assigned') return blocked.identity ?? blocked.assigned
+  if (id === 'mine') return blocked.identity
   if (id === 'no-task' || id === 'has-task') return blocked.tasks
   return null
 }

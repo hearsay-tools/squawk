@@ -18,7 +18,7 @@ import {
   type AutoClearMatch,
 } from '../workflows/run/card-helpers.ts';
 import { familyOf } from '../workflows/run/run-guards.ts';
-import type { ArchiveProject } from './archive-on-merge.ts';
+import type { ArchiveOnMergeDeps, ArchiveProject } from './archive-on-merge.ts';
 import { BoundedProjectPoller } from './bounded-project-poller.ts';
 
 /**
@@ -51,7 +51,7 @@ export interface CardAutoClearDeps {
     project: ArchiveProject,
     work: (store: RunStore, valid: () => boolean) => Promise<T>,
   ): Promise<T | undefined>;
-  lookup?: CardForgeServices['lookupMergedPullRequests'];
+  lookup: ArchiveOnMergeDeps['lookup'];
   /** Optional peek of an already-loaded RunManager (must never build a cold manager). */
   activeManager?(project: ArchiveProject): AutoClearManagerHandle | undefined;
   /** Forge access for `checkOpen` re-checks; absent means no re-check. */
@@ -257,7 +257,7 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
         this.setCursor(project.id, collected.nextCursor);
         return;
       }
-      const observed = await collected.batch.lookup(signal, this.deps.lookup);
+      const observed = await collected.batch.lookup(signal, (identities, lookupSignal) => this.deps.lookup(project.root, identities, lookupSignal));
       if (!current()) return;
       this.clearFailure(project.id);
       this.setCursor(project.id, collected.nextCursor);

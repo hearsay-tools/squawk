@@ -16,6 +16,7 @@
 import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { releaseEndedWorkerBranches, type FamilyEndStore } from '../workspaces/family-branch-cleanup.ts';
 import { claimRepoGitMutation } from './repo-pull.ts';
+import { liveProjectForgeResolver } from './project-forge.ts';
 import { classifyBranches, classifyInputFor, deleteBranches, projectBranchForge, type BranchForge, type ClassifyProject, type DeleteBranchesResult } from './repo-branches.ts';
 
 /** The project a sweep reads and writes: the classification's, with the run store's worker writes. */
@@ -81,7 +82,7 @@ function memoizePrStates(forge: BranchForge): BranchForge {
 }
 
 async function runSweep(project: SweepProject, options: SweepOptions): Promise<SweepResult | null> {
-  const input = await classifyInputFor(project, memoizePrStates(options.forge ?? projectBranchForge()));
+  const input = await classifyInputFor(project, memoizePrStates(options.forge ?? projectBranchForge(liveProjectForgeResolver(project.home))));
   if (!input) return null;
   const release = claimRepoGitMutation(input.root);
   // A branch switch or pull is running: the next sweep tries again.

@@ -1,12 +1,13 @@
 import type {
   ForgeProjectClient,
   ForgeProjectClientOptional,
+  ForgeProjectLogin,
   ForgeRemote,
   ForgeWebRefKind,
 } from '@hearsay-tools/squawk/plugin';
-import { githubBranchForge } from './github-branch-forge.ts';
+import { createGithubBranchForge } from './github-branch-forge.ts';
 import { githubCacheContextKey } from './github-cache-context.ts';
-import { openProjectRemote } from './github-cli.ts';
+import { HOST_LOGIN, openProjectRemote, type GithubProject } from './github-cli.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
 import { createGithubPullRequest, gitRemoteUrl } from './github-create-pr.ts';
@@ -153,6 +154,8 @@ export {
 export interface GithubProjectClientInput {
   repoRoot: string;
   remote?: ForgeRemote | null | undefined;
+  /** The login of the project; the host login when absent. */
+  login?: ForgeProjectLogin | undefined;
 }
 
 type GithubProjectClientImplemented =
@@ -190,13 +193,15 @@ export type GithubProjectClient = ForgeProjectClient &
  * The GitHub forge project client — coordinates the sibling transport, list, comment, check,
  * ref-status, branch-lookup, and mutation modules directly behind `ForgeProjectClient`.
  */
-export function createGithubProjectClient({ repoRoot, remote = null }: GithubProjectClientInput): GithubProjectClient {
+export function createGithubProjectClient({ repoRoot, remote = null, login = HOST_LOGIN }: GithubProjectClientInput): GithubProjectClient {
   openProjectRemote(repoRoot, remote, gitRemoteUrl);
+  const project: GithubProject = { repoRoot, login };
+  const branches = createGithubBranchForge(login);
   const repoRef: GithubRepoRef | null = remote ? { owner: remote.owner, repo: remote.repo } : null;
   return {
-    cacheContextKey: () => githubCacheContextKey(repoRoot, remote),
-    detect: () => detectGithub(repoRoot),
-    detectCached: () => detectGithubCached(repoRoot),
+    cacheContextKey: () => githubCacheContextKey(project, remote),
+    detect: () => detectGithub(project),
+    detectCached: () => detectGithubCached(project),
     webUrl: (kind: ForgeWebRefKind, ref: string | number): string | null => {
       if (!repoRef) return null;
       const base = `https://github.com/${repoRef.owner}/${repoRef.repo}`;
@@ -214,63 +219,63 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
           return `${base}/commit/${path}`;
       }
     },
-    createPullRequest: (input) => createGithubPullRequest(repoRoot, repoRef, input),
-    pullRequestComments: (number, opts) => fetchGithubComments(repoRoot, 'pr', number, opts?.refresh),
-    issueComments: (number, opts) => fetchGithubComments(repoRoot, 'issue', number, opts?.refresh),
+    createPullRequest: (input) => createGithubPullRequest(project, repoRef, input),
+    pullRequestComments: (number, opts) => fetchGithubComments(project, 'pr', number, opts?.refresh),
+    issueComments: (number, opts) => fetchGithubComments(project, 'issue', number, opts?.refresh),
 
-    discoverRepository: (signal) => discoverRepoHandle(repoRoot, signal),
-    resolveRepository: (signal) => resolveRepoHandle(repoRoot, signal),
-    canonicalRepository: (signal) => canonicalRepoRefGated(repoRoot, repoRef, signal),
-    forgetRepository: () => forgetRepoHandle(repoRoot),
+    discoverRepository: (signal) => discoverRepoHandle(project, signal),
+    resolveRepository: (signal) => resolveRepoHandle(project, signal),
+    canonicalRepository: (signal) => canonicalRepoRefGated(project, repoRef, signal),
+    forgetRepository: () => forgetRepoHandle(project),
 
-    list: (opts) => fetchGithub(repoRoot, opts?.refresh, opts?.limit, opts),
-    item: (kind, number, opts) => fetchGithubItem(repoRoot, kind, number, opts?.refresh),
-    commentCounts: (kind, numbers, opts) => fetchGithubCommentCounts(repoRoot, kind, numbers, opts?.refresh),
-    checks: (numbers, opts) => fetchGithubChecks(repoRoot, numbers, opts),
-    searchItems: (kind, query, opts) => searchGithubItems(repoRoot, kind, query, opts?.limit),
-    viewItem: (kind, number) => viewGithubItem(repoRoot, kind, number),
-    refStatus: (input, opts) => fetchGithubRefStatus(repoRoot, input, opts),
+    list: (opts) => fetchGithub(project, opts?.refresh, opts?.limit, opts),
+    item: (kind, number, opts) => fetchGithubItem(project, kind, number, opts?.refresh),
+    commentCounts: (kind, numbers, opts) => fetchGithubCommentCounts(project, kind, numbers, opts?.refresh),
+    checks: (numbers, opts) => fetchGithubChecks(project, numbers, opts),
+    searchItems: (kind, query, opts) => searchGithubItems(project, kind, query, opts?.limit),
+    viewItem: (kind, number) => viewGithubItem(project, kind, number),
+    refStatus: (input, opts) => fetchGithubRefStatus(project, input, opts),
     branchPushed: (numbers) => {
-      for (const number of numbers) forgetRefStatus(repoRoot, number);
+      for (const number of numbers) forgetRefStatus(project, number);
     },
-    branchPullRequests: (heads) => githubBranchForge.prsForHeads(repoRoot, heads),
-    commitPullRequests: (commits) => githubBranchForge.prsForCommits(repoRoot, commits),
-    openPullRequests: () => githubBranchForge.openPrs(repoRoot),
-    prDiff: (number, opts) => fetchGithubPrDiff(repoRoot, number, opts?.refresh),
+    branchPullRequests: (heads) => branches.prsForHeads(repoRoot, heads),
+    commitPullRequests: (commits) => branches.prsForCommits(repoRoot, commits),
+    openPullRequests: () => branches.openPrs(repoRoot),
+    prDiff: (number, opts) => fetchGithubPrDiff(project, number, opts?.refresh),
 
     prMergeState: async (number, opts) => {
-      const ref = await canonicalRepoRef(repoRoot, repoRef, (request) =>
-        runInteractiveGate(request, () => recordGithubSpawn('prMergeState')),
+      const ref = await canonicalRepoRef(project, repoRef, (context, request) =>
+        runInteractiveGate(context, request, () => recordGithubSpawn('prMergeState')),
       );
-      return fetchPrMergeState(repoRoot, ref, number, opts?.refresh);
+      return fetchPrMergeState(project, ref, number, opts?.refresh);
     },
-    prOverview: (number) => fetchGithubPrOverview(repoRoot, repoRef, number),
-    prReviewThreads: (number, threadIds) => fetchGithubReviewThreads(repoRoot, repoRef, number, threadIds),
-    readyPR: (number, input) => readyPullRequest(repoRoot, repoRef, number, input),
+    prOverview: (number) => fetchGithubPrOverview(project, repoRef, number),
+    prReviewThreads: (number, threadIds) => fetchGithubReviewThreads(project, repoRef, number, threadIds),
+    readyPR: (number, input) => readyPullRequest(project, repoRef, number, input),
 
     mergePR: async (number, input) => {
-      const result = await mergePullRequest(repoRoot, repoRef, number, input);
+      const result = await mergePullRequest(project, repoRef, number, input);
       if (result.merged) {
-        forgetRefStatus(repoRoot, number);
-        forgetGithubItem(repoRoot, 'pr', number);
+        forgetRefStatus(project, number);
+        forgetGithubItem(project, 'pr', number);
       }
       return result;
     },
 
     enqueuePR: async (number, input) => {
-      const result = await enqueuePullRequest(repoRoot, repoRef, number, input);
+      const result = await enqueuePullRequest(project, repoRef, number, input);
       if (result.queued) {
-        forgetRefStatus(repoRoot, number);
-        forgetGithubItem(repoRoot, 'pr', number);
+        forgetRefStatus(project, number);
+        forgetGithubItem(project, 'pr', number);
       }
       return result;
     },
 
     enableAutoMerge: async (number, input) => {
-      const result = await enablePullRequestAutoMerge(repoRoot, repoRef, number, input);
+      const result = await enablePullRequestAutoMerge(project, repoRef, number, input);
       if (result.enabled) {
-        forgetRefStatus(repoRoot, number);
-        forgetGithubItem(repoRoot, 'pr', number);
+        forgetRefStatus(project, number);
+        forgetGithubItem(project, 'pr', number);
       }
       return result;
     },

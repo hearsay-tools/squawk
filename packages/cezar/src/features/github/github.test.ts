@@ -66,6 +66,7 @@ import {
   THREAD_ENTRY_CAP,
   TIMELINE_EVENT_CAP,
 } from './github.ts';
+import { hostProject } from './github-project.testkit.ts';
 
 /** `rollupToChecks` collapses a `gh … --json statusCheckRollup` array — already zod-validated
  *  via `ghCheckRunSchema` at the call site — down to the single enum the GitHub tab renders,
@@ -216,7 +217,7 @@ describe('GitHub merge requirements', () => {
 
   beforeEach(() => {
     vi.stubEnv('HSQ_DRY_RUN', '0');
-    evictGithubProjectCaches(root);
+    evictGithubProjectCaches(hostProject(root));
     currentPr = { ...pr };
     rules = [[reviewRule, checkRule]];
     // GitHub reports protected=true for rulesets, with legacy protection disabled.
@@ -632,11 +633,11 @@ describe('fetchGithub per-project isolation (step 2.6)', () => {
   });
 
   it('never serves project A\'s issues/PRs to project B', async () => {
-    const a = await fetchGithub('/repo/list-iso/proj-a');
+    const a = await fetchGithub(hostProject('/repo/list-iso/proj-a'));
     expect(a.repo).toBe('owner/a');
     expect(a.issues[0]?.title).toBe('a-issue');
 
-    const b = await fetchGithub('/repo/list-iso/proj-b');
+    const b = await fetchGithub(hostProject('/repo/list-iso/proj-b'));
     expect(b.repo).toBe('owner/b');
     expect(b.issues[0]?.title).toBe('b-issue');
   });
@@ -655,10 +656,10 @@ describe('fetchGithubComments per-project isolation (step 2.6)', () => {
   });
 
   it('does not collide two projects that both have a PR #42', async () => {
-    const a = await fetchGithubComments('/repo/thread-iso/proj-a', 'pr', 42);
+    const a = await fetchGithubComments(hostProject('/repo/thread-iso/proj-a'), 'pr', 42);
     expect(a.comments[0]?.author).toBe('a-commenter');
 
-    const b = await fetchGithubComments('/repo/thread-iso/proj-b', 'pr', 42);
+    const b = await fetchGithubComments(hostProject('/repo/thread-iso/proj-b'), 'pr', 42);
     expect(b.comments[0]?.author).toBe('b-commenter');
     expect(b.comments[0]?.body).toBe('b says hi');
   });
@@ -680,25 +681,25 @@ describe('forge reads and availability cache are scoped by GitHub context, not o
   it('serves each account its own item', async () => {
     const root = '/repo/context/item';
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    expect(await fetchGithubItem(root, 'pr', 42)).toMatchObject({ item: { title: 'a-item' } });
+    expect(await fetchGithubItem(hostProject(root), 'pr', 42)).toMatchObject({ item: { title: 'a-item' } });
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
-    expect(await fetchGithubItem(root, 'pr', 42)).toMatchObject({ item: { title: 'b-item' } });
+    expect(await fetchGithubItem(hostProject(root), 'pr', 42)).toMatchObject({ item: { title: 'b-item' } });
   });
 
   it('serves each account its own comment thread', async () => {
     const root = '/repo/context/comments';
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    expect((await fetchGithubComments(root, 'pr', 42)).comments[0]?.author).toBe('a-commenter');
+    expect((await fetchGithubComments(hostProject(root), 'pr', 42)).comments[0]?.author).toBe('a-commenter');
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
-    expect((await fetchGithubComments(root, 'pr', 42)).comments[0]?.author).toBe('b-commenter');
+    expect((await fetchGithubComments(hostProject(root), 'pr', 42)).comments[0]?.author).toBe('b-commenter');
   });
 
   it('serves each account its own checks glyph', async () => {
     const root = '/repo/context/checks';
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'passing' } });
+    expect(await fetchGithubChecks(hostProject(root), [42])).toEqual({ available: true, checks: { 42: 'passing' } });
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
-    expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'failing' } });
+    expect(await fetchGithubChecks(hostProject(root), [42])).toEqual({ available: true, checks: { 42: 'failing' } });
   });
 
   it('keeps one availability answer per account', async () => {
@@ -710,15 +711,15 @@ describe('forge reads and availability cache are scoped by GitHub context, not o
       else cb(null, { stdout: '{"nameWithOwner":"owner/a"}', stderr: '' });
     });
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    detectGithubCached(root);
+    detectGithubCached(hostProject(root));
     // bound: the background probe settles on the next turns of the event loop; this only ends a hang.
-    await vi.waitFor(() => expect(detectGithubCached(root)).toEqual({ available: true }), { timeout: HANG_GUARD_MS });
+    await vi.waitFor(() => expect(detectGithubCached(hostProject(root))).toEqual({ available: true }), { timeout: HANG_GUARD_MS });
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
-    expect(detectGithubCached(root)).toBeNull();
+    expect(detectGithubCached(hostProject(root))).toBeNull();
     // bound: as above.
-    await vi.waitFor(() => expect(detectGithubCached(root)).toEqual({ available: false, reason: 'GitHub CLI is not signed in' }), { timeout: HANG_GUARD_MS });
+    await vi.waitFor(() => expect(detectGithubCached(hostProject(root))).toEqual({ available: false, reason: 'GitHub CLI is not signed in' }), { timeout: HANG_GUARD_MS });
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    expect(detectGithubCached(root)).toEqual({ available: true });
+    expect(detectGithubCached(hostProject(root))).toEqual({ available: true });
     expect(execFileMock).toHaveBeenCalledTimes(3);
   });
 });
@@ -751,7 +752,7 @@ describe('detectGithubCached', () => {
 
   it('keeps the offline GitHub demo available without probing auth', () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    expect(detectGithubCached('/repo/offline-demo')).toEqual({ available: true });
+    expect(detectGithubCached(hostProject('/repo/offline-demo'))).toEqual({ available: true });
     expect(execFileMock).not.toHaveBeenCalled();
   });
 
@@ -765,9 +766,9 @@ describe('detectGithubCached', () => {
       } else cb(null, { stdout: '{"nameWithOwner":"o/r"}', stderr: '' });
     });
     const root = `/repo/detect-auth-${empty}`;
-    detectGithubCached(root);
+    detectGithubCached(hostProject(root));
     await vi.advanceTimersByTimeAsync(0);
-    expect(detectGithubCached(root)).toEqual({ available: false, reason: 'GitHub CLI is not signed in' });
+    expect(detectGithubCached(hostProject(root))).toEqual({ available: false, reason: 'GitHub CLI is not signed in' });
     expect(execFileMock).toHaveBeenCalledTimes(1);
     expect(execFileMock.mock.calls[0]?.[1]).toEqual(['auth', 'token']);
   });
@@ -776,17 +777,17 @@ describe('detectGithubCached', () => {
     ghOk();
 
     // Cold start: nothing cached yet → null (contract-safe "unknown"), and it fires one probe.
-    expect(detectGithubCached(repoRoot)).toBeNull();
+    expect(detectGithubCached(hostProject(repoRoot))).toBeNull();
     await vi.advanceTimersByTimeAsync(0); // let the fire-and-forget probe settle
     expect(execFileMock).toHaveBeenCalledTimes(2);
 
     // Warm: within the health TTL the cached result is served with no new probe.
-    expect(detectGithubCached(repoRoot)).toEqual({ available: true });
+    expect(detectGithubCached(hostProject(repoRoot))).toEqual({ available: true });
     expect(execFileMock).toHaveBeenCalledTimes(2);
 
     // Cache expires. The bug returned null here (item vanishes); the fix returns the stale value.
     vi.setSystemTime(HEALTH_AVAILABILITY_TTL_MS + 1);
-    expect(detectGithubCached(repoRoot)).toEqual({ available: true });
+    expect(detectGithubCached(hostProject(repoRoot))).toEqual({ available: true });
 
     // …and a background revalidate was kicked off exactly once for the stale read.
     await vi.advanceTimersByTimeAsync(0);
@@ -798,16 +799,16 @@ describe('detectGithubCached', () => {
   it('starts no probe for 5 s health reads until the health TTL ends', async () => {
     ghOk();
     const root = '/repo/detect-health-ttl';
-    detectGithubCached(root);
+    detectGithubCached(hostProject(root));
     await vi.advanceTimersByTimeAsync(0);
     for (let at = 5_000; at < HEALTH_AVAILABILITY_TTL_MS; at += 5_000) {
       vi.setSystemTime(at);
-      expect(detectGithubCached(root)).toEqual({ available: true });
+      expect(detectGithubCached(hostProject(root))).toEqual({ available: true });
     }
     await vi.advanceTimersByTimeAsync(0);
     expect(execFileMock).toHaveBeenCalledTimes(2);
     vi.setSystemTime(HEALTH_AVAILABILITY_TTL_MS);
-    detectGithubCached(root);
+    detectGithubCached(hostProject(root));
     await vi.advanceTimersByTimeAsync(0);
     expect(execFileMock).toHaveBeenCalledTimes(4);
   });
@@ -816,22 +817,22 @@ describe('detectGithubCached', () => {
     ghOk();
     const a = '/repo/detect-multi-a';
     const b = '/repo/detect-multi-b';
-    detectGithubCached(a);
+    detectGithubCached(hostProject(a));
     await vi.advanceTimersByTimeAsync(0);
-    detectGithubCached(b);
+    detectGithubCached(hostProject(b));
     await vi.advanceTimersByTimeAsync(0);
     // The single-slot cache held only B here, so A read back null (→ "still being checked").
-    expect(detectGithubCached(a)).toEqual({ available: true });
-    expect(detectGithubCached(b)).toEqual({ available: true });
+    expect(detectGithubCached(hostProject(a))).toEqual({ available: true });
+    expect(detectGithubCached(hostProject(b))).toEqual({ available: true });
     expect(execFileMock).toHaveBeenCalledTimes(4); // both fresh: no extra probes
   });
 
   it('dedupes concurrent cold reads of one repository into a single probe', async () => {
     ghOk();
     const x = '/repo/detect-burst';
-    detectGithubCached(x);
-    detectGithubCached(x);
-    detectGithubCached(x);
+    detectGithubCached(hostProject(x));
+    detectGithubCached(hostProject(x));
+    detectGithubCached(hostProject(x));
     await vi.advanceTimersByTimeAsync(0);
     expect(execFileMock).toHaveBeenCalledTimes(2);
   });
@@ -1218,7 +1219,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       ],
     });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.available).toBe(true);
     expect(data.comments.map((c) => c.id)).toEqual([1, 2]);
@@ -1235,11 +1236,11 @@ describe('fetchGithubComments timeline integration (#525)', () => {
     const expected = normalizeComments(raw);
 
     routeGh({ timeline: () => raw.map((c) => ({ event: 'commented', ...c })) });
-    const viaTimeline = await fetchGithubComments(repoRoot, 'issue', 1);
+    const viaTimeline = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     __clearCommentsCacheForTests();
     routeGh({ timeline: undefined, comments: () => raw }); // force the legacy path
-    const viaLegacy = await fetchGithubComments(repoRoot, 'issue', 1);
+    const viaLegacy = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(viaTimeline.comments).toEqual(expected);
     expect(viaTimeline.comments).toEqual(viaLegacy.comments);
@@ -1295,7 +1296,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
     // which is exactly why the timeline's catch is scoped INSIDE it.
     routeGh({ timeline: undefined, comments: () => [comment(1), comment(2)] });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.available).toBe(true);
     expect(data.comments).toHaveLength(2);
@@ -1309,7 +1310,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       cb(new Error('spawn gh ENOENT'), null);
     });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.available).toBe(false);
     expect(data.reason).toMatch(/gh CLI not found/);
@@ -1334,7 +1335,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       comments: () => legacy,
     });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.comments).toHaveLength(THREAD_ENTRY_CAP); // repaired, not 3
     expect(data.truncated).toBe(true);
@@ -1354,7 +1355,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       comments: undefined, // top-up throws
     });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.available).toBe(true); // NOT the empty-thread path
     expect(data.comments.map((c) => c.id)).toEqual([1]);
@@ -1375,7 +1376,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
     ];
     routeGh({ timeline: (page) => (page === 1 ? rows.slice(0, 100) : rows.slice((page - 1) * 100, page * 100)) });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.comments).toHaveLength(THREAD_ENTRY_CAP);
     expect(data.events).toHaveLength(TIMELINE_EVENT_CAP);
@@ -1392,7 +1393,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       })),
     });
 
-    const data = await fetchGithubComments(repoRoot, 'issue', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
 
     expect(data.events).toHaveLength(TIMELINE_EVENT_CAP);
     expect(data.truncated).toBe(true);
@@ -1415,7 +1416,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       return cb(new Error('unexpected'), null);
     });
 
-    const data = await fetchGithubComments(repoRoot, 'pr', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'pr', 1);
 
     expect(data.events?.[0]).toMatchObject({ kind: 'committed', sha: commitSha, checks: 'passing' });
   });
@@ -1438,7 +1439,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       return cb(new Error('unexpected'), null);
     });
 
-    const data = await fetchGithubComments(repoRoot, 'pr', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'pr', 1);
 
     expect(data.available).toBe(true);
     expect(data.events?.[0]).toMatchObject({ kind: 'committed', sha: commitSha });
@@ -1449,7 +1450,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
     routeGh({
       timeline: () => [{ event: 'labeled', id: 1, created_at: '2026-01-01T00:00:00Z', actor: { login: 'a' }, label: { name: 'bug' } }],
     });
-    await fetchGithubComments(repoRoot, 'issue', 1);
+    await fetchGithubComments(hostProject(repoRoot), 'issue', 1);
     const calls = execFileMock.mock.calls.map((c) => (c[1] as string[]).join(' '));
     expect(calls.some((c) => c.includes('graphql'))).toBe(false);
     expect(calls.some((c) => c.includes('repo view'))).toBe(false);
@@ -1464,7 +1465,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
       }],
     });
 
-    const data = await fetchGithubComments(repoRoot, 'pr', 1);
+    const data = await fetchGithubComments(hostProject(repoRoot), 'pr', 1);
 
     expect(data.comments.map((c) => c.kind)).toEqual(['comment', 'review']);
   });
@@ -1510,15 +1511,15 @@ describe('resolveRepoHandle (#525 Phase 2)', () => {
 
   it('parses the handle and serves the second call from the memo', async () => {
     ghReturns('open-mercato/cezar');
-    expect(await resolveRepoHandle(repoRoot)).toEqual({ owner: 'open-mercato', name: 'cezar' });
-    expect(await resolveRepoHandle(repoRoot)).toEqual({ owner: 'open-mercato', name: 'cezar' });
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toEqual({ owner: 'open-mercato', name: 'cezar' });
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toEqual({ owner: 'open-mercato', name: 'cezar' });
     expect(execFileMock).toHaveBeenCalledTimes(1); // no second subprocess
   });
 
   it('memoizes a malformed slug as a permanent negative and does not retry it', async () => {
     ghReturns('not-a-clean-handle/with/too/many/parts');
-    expect(await resolveRepoHandle(repoRoot)).toBeNull();
-    expect(await resolveRepoHandle(repoRoot)).toBeNull();
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toBeNull();
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1); // retrying cannot help
   });
 
@@ -1527,18 +1528,18 @@ describe('resolveRepoHandle (#525 Phase 2)', () => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(new Error('network is unreachable'), null);
     });
-    expect(await resolveRepoHandle(repoRoot)).toBeNull();
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toBeNull();
 
     ghReturns('open-mercato/cezar'); // the blip passes
-    expect(await resolveRepoHandle(repoRoot)).toEqual({ owner: 'open-mercato', name: 'cezar' });
+    expect(await resolveRepoHandle(hostProject(repoRoot))).toEqual({ owner: 'open-mercato', name: 'cezar' });
     expect(execFileMock).toHaveBeenCalledTimes(2); // it DID retry
   });
 
   it('keys the memo per repoRoot', async () => {
     ghReturns('o/one');
-    expect(await resolveRepoHandle('/tmp/a')).toEqual({ owner: 'o', name: 'one' });
+    expect(await resolveRepoHandle(hostProject('/tmp/a'))).toEqual({ owner: 'o', name: 'one' });
     ghReturns('o/two');
-    expect(await resolveRepoHandle('/tmp/b')).toEqual({ owner: 'o', name: 'two' });
+    expect(await resolveRepoHandle(hostProject('/tmp/b'))).toEqual({ owner: 'o', name: 'two' });
     expect(execFileMock).toHaveBeenCalledTimes(2);
   });
 });
@@ -1714,7 +1715,7 @@ describe('fetchGithub omits statusCheckRollup from the list call (#664)', () => 
       cb(null, { stdout, stderr: '' });
     });
 
-    const data = await fetchGithub('/repo/no-rollup-664');
+    const data = await fetchGithub(hostProject('/repo/no-rollup-664'));
     expect(prQuery).not.toContain('statusCheckRollup');
     expect(prQuery).toContain('isDraft');
     expect(data.prs[0]?.checks).toBeNull();
@@ -1828,7 +1829,7 @@ describe('paged GitHub list (#1183)', () => {
       prs: [listNode(7, { url: 'https://github.com/owner/n/pull/7', isDraft: true, additions: 3, deletions: 1 })],
       issuesTotal: 88, prsTotal: 12, issuesNext: 'i-next', prsNext: null, hold: true,
     });
-    const pending = fetchGithub('/repo/paged-parallel', true, 50);
+    const pending = fetchGithub(hostProject('/repo/paged-parallel'), true, 50);
     await spawned;
     const kinds = spawns.map((argv) => listSide(argv)
       ?? ((graphqlVar(argv, 'query') ?? '').includes('viewer') ? 'viewer' : null)).filter(Boolean);
@@ -1853,7 +1854,7 @@ describe('paged GitHub list (#1183)', () => {
 
   it('fetchGithub with issuesDone sends first: 0 for issues and keeps prs paging', async () => {
     const { spawns } = serveList({ prs: [listNode(5)], issuesTotal: 88, prsTotal: 60 });
-    const data = await fetchGithub('/repo/paged-done', true, 50, { issuesDone: true, prsCursor: 'p1' });
+    const data = await fetchGithub(hostProject('/repo/paged-done'), true, 50, { issuesDone: true, prsCursor: 'p1' });
     const issues = spawns.find((argv) => listSide(argv) === 'issues')!;
     const prs = spawns.find((argv) => listSide(argv) === 'pullRequests')!;
     expect(firstVar(issues)).toBe(0);
@@ -1865,7 +1866,7 @@ describe('paged GitHub list (#1183)', () => {
 
   it('viewer is fetched only on a first page', async () => {
     const { spawns } = serveList();
-    const data = await fetchGithub('/repo/paged-viewer', true, 50, { issuesCursor: 'i1' });
+    const data = await fetchGithub(hostProject('/repo/paged-viewer'), true, 50, { issuesCursor: 'i1' });
     expect(spawns.some((argv) => (graphqlVar(argv, 'query') ?? '').includes('viewer'))).toBe(false);
     expect(data.viewerLogin).toBeUndefined();
   });
@@ -1880,7 +1881,7 @@ describe('paged GitHub list (#1183)', () => {
       });
       cb(err, null);
     });
-    const data = await fetchGithub('/repo/paged-stderr', true);
+    const data = await fetchGithub(hostProject('/repo/paged-stderr'), true);
     expect(data.available).toBe(false);
     expect(data.reason).toBe("gh: Field 'name' doesn't exist on type 'LabelConnection'");
   });
@@ -1953,7 +1954,7 @@ describe('searchGithubItems (#730)', () => {
         ...(fields.includes('assignees') ? { assignees: [{ login: 'Alice' }] } : {}) });
       return JSON.stringify(argv[0] === 'search' ? [hit] : hit);
     });
-    const result = await searchGithubItems('/repo/fork-metadata', 'issue', query);
+    const result = await searchGithubItems(hostProject('/repo/fork-metadata'), 'issue', query);
     expect(result.items[0]).toMatchObject({ assignees: ['Alice'] });
     expect(argvs.some(argv => argv.includes('graphql'))).toBe(false);
   });
@@ -1962,7 +1963,7 @@ describe('searchGithubItems (#730)', () => {
     const calls = ghSpy(argv => argv[0] === 'repo' ? 'owner/n' : JSON.stringify([
       searchHit({ url: 'https://github.com/other/repo/issues/4507' }),
     ]));
-    const result = await searchGithubItems('/repo/scope', 'issue', 'repo:other/repo payment');
+    const result = await searchGithubItems(hostProject('/repo/scope'), 'issue', 'repo:other/repo payment');
     expect(result).toMatchObject({ available: false, items: [], reason: expect.stringContaining('outside this repository') });
     expect(calls.some(argv => argv[0] === 'api')).toBe(false);
   });
@@ -1976,7 +1977,7 @@ describe('searchGithubItems (#730)', () => {
       if (argv[0] === 'repo') return 'owner/n';
       return new Error('Project metadata unavailable');
     });
-    const result = await searchGithubItems('/repo/exact-comments', kind, '#4507');
+    const result = await searchGithubItems(hostProject('/repo/exact-comments'), kind, '#4507');
     expect(result.items[0]?.comments).toBe(137);
     expect(calls.filter(argv => argv[0] === 'api' && argv[1]?.startsWith('repos/'))).toEqual([
       ['api', 'repos/owner/n/issues/4507', '--jq', '.comments'],
@@ -1986,7 +1987,7 @@ describe('searchGithubItems (#730)', () => {
 
   it('reports an exact-number count failure instead of inventing zero comments or no matches', async () => {
     ghSpy(argv => argv[0] === 'pr' ? JSON.stringify(searchHit()) : new Error('count lookup timed out'));
-    const result = await searchGithubItems('/repo/exact-comments-error', 'pr', '4507');
+    const result = await searchGithubItems(hostProject('/repo/exact-comments-error'), 'pr', '4507');
     expect(result).toMatchObject({ available: false, items: [], reason: expect.stringContaining('timed out') });
   });
 
@@ -1997,21 +1998,21 @@ describe('searchGithubItems (#730)', () => {
     ['pr', 'mock', [128, 124]],
   ] as const)('dry-run searches %s author/body for %s', async (kind, query, numbers) => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    const result = await searchGithubItems('/repo/dry-fields', kind, query);
+    const result = await searchGithubItems(hostProject('/repo/dry-fields'), kind, query);
     expect(result.items.map(item => item.number)).toEqual(numbers);
     expect(execFileMock).not.toHaveBeenCalled();
   });
 
   it('dry-run search defers PR checks to hydration without changing mock glyphs or caps', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    const result = await searchGithubItems('/repo/dry-checks', 'pr', 'mock');
+    const result = await searchGithubItems(hostProject('/repo/dry-checks'), 'pr', 'mock');
     expect(result.items.map(item => ({ number: item.number, checks: item.checks }))).toEqual([
       { number: 128, checks: null }, { number: 124, checks: null },
     ]);
-    expect(await fetchGithubChecks('/repo/dry-checks', [128, 124])).toEqual({
+    expect(await fetchGithubChecks(hostProject('/repo/dry-checks'), [128, 124])).toEqual({
       available: true, checks: { 128: 'passing', 124: 'failing' },
     });
-    const capped = await searchGithubItems('/repo/dry-checks', 'pr', 'mock', 1);
+    const capped = await searchGithubItems(hostProject('/repo/dry-checks'), 'pr', 'mock', 1);
     expect(capped).toMatchObject({ truncated: true, items: [{ number: 128, checks: null }] });
     expect(capped.items).toHaveLength(1);
     expect(execFileMock).not.toHaveBeenCalled();
@@ -2035,7 +2036,7 @@ describe('searchGithubItems (#730)', () => {
         : argv[1] === 'repos/owner/n/issues/4507' ? '0' : '',
     );
 
-    const res = await searchGithubItems('/repo/search-num', 'pr', '4507');
+    const res = await searchGithubItems(hostProject('/repo/search-num'), 'pr', '4507');
 
     expect(res.available).toBe(true);
     expect(res.items.map((i) => i.number)).toEqual([4507]);
@@ -2062,7 +2063,7 @@ describe('searchGithubItems (#730)', () => {
         : argv[1] === 'repos/owner/n/issues/4507' ? '0' : '',
     );
 
-    const res = await searchGithubItems('/repo/search-hash', 'issue', '#4507');
+    const res = await searchGithubItems(hostProject('/repo/search-hash'), 'issue', '#4507');
     expect(res.items.map((i) => i.number)).toEqual([4507]);
   });
 
@@ -2073,7 +2074,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-text', 'pr', 'payment-session');
+    const res = await searchGithubItems(hostProject('/repo/search-text'), 'pr', 'payment-session');
 
     expect(res.available).toBe(true);
     expect(res.items[0]?.number).toBe(4507);
@@ -2096,7 +2097,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    await searchGithubItems('/repo/search-kind', 'issue', 'flaky');
+    await searchGithubItems(hostProject('/repo/search-kind'), 'issue', 'flaky');
     expect(argvs.find((a) => a[0] === 'search')?.slice(0, 2)).toEqual(['search', 'issues']);
   });
 
@@ -2115,7 +2116,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-flagish', 'pr', '--web');
+    const res = await searchGithubItems(hostProject('/repo/search-flagish'), 'pr', '--web');
 
     expect(res.available).toBe(true);
     const search = argvs.find((a) => a[0] === 'search');
@@ -2143,7 +2144,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-issue-fields', 'issue', 'lease timing');
+    const res = await searchGithubItems(hostProject('/repo/search-issue-fields'), 'issue', 'lease timing');
 
     const search = argvs.find((a) => a[0] === 'search');
     const fields = search?.[search.indexOf('--json') + 1];
@@ -2163,7 +2164,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-pr-fields', 'pr', 'payment-session');
+    const res = await searchGithubItems(hostProject('/repo/search-pr-fields'), 'pr', 'payment-session');
 
     const search = argvs.find((a) => a[0] === 'search');
     expect(search?.[search.indexOf('--json') + 1]).toContain('isDraft');
@@ -2179,7 +2180,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-fallthrough', 'pr', '4507');
+    const res = await searchGithubItems(hostProject('/repo/search-fallthrough'), 'pr', '4507');
 
     expect(res.available).toBe(true);
     expect(res.items[0]?.title).toBe('mentions 4507');
@@ -2193,7 +2194,7 @@ describe('searchGithubItems (#730)', () => {
       if (argv[0] === 'search') return JSON.stringify([searchHit({ title: 'mentions 4507' })]);
       return '';
     });
-    const res = await searchGithubItems('/repo/search-view-fail', 'pr', '4507');
+    const res = await searchGithubItems(hostProject('/repo/search-view-fail'), 'pr', '4507');
     expect(res.available).toBe(true);
     expect(res.items[0]?.title).toBe('mentions 4507');
     expect(argvs.some((a) => a[0] === 'search')).toBe(true);
@@ -2206,7 +2207,7 @@ describe('searchGithubItems (#730)', () => {
       if (argv[0] === 'search') return JSON.stringify([searchHit({ title: 'mentions 4507' })]);
       return '';
     });
-    const res = await searchGithubItems('/repo/search-view-parse', 'pr', '4507');
+    const res = await searchGithubItems(hostProject('/repo/search-view-parse'), 'pr', '4507');
     expect(res.items[0]?.title).toBe('mentions 4507');
   });
 
@@ -2219,7 +2220,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    const res = await searchGithubItems('/repo/search-cap', 'pr', 'anything', 3);
+    const res = await searchGithubItems(hostProject('/repo/search-cap'), 'pr', 'anything', 3);
     expect(res.truncated).toBe(true);
     expect(res.items).toHaveLength(3);
   });
@@ -2231,7 +2232,7 @@ describe('searchGithubItems (#730)', () => {
       return '';
     });
 
-    await searchGithubItems('/repo/search-limit', 'pr', 'anything', 10_000);
+    await searchGithubItems(hostProject('/repo/search-limit'), 'pr', 'anything', 10_000);
     const search = argvs.find((a) => a[0] === 'search');
     expect(search?.[search.indexOf('--limit') + 1]).toBe(String(GH_SEARCH_MAX));
   });
@@ -2242,11 +2243,11 @@ describe('searchGithubItems (#730)', () => {
     // '1' appears in every fixture issue number (142 / 139 / 135), so the cap has something to bite
     // on. Before #838 the dry-run branch returned ahead of `capped` and shipped all three unflagged
     // — offline mode is the only place cap-and-truncate is exercised without `gh`.
-    const capped = await searchGithubItems('/repo/dry-cap', 'issue', '1', 2);
+    const capped = await searchGithubItems(hostProject('/repo/dry-cap'), 'issue', '1', 2);
     expect(capped.items.map((i) => i.number)).toEqual([142, 139]);
     expect(capped.truncated).toBe(true);
 
-    const whole = await searchGithubItems('/repo/dry-cap', 'issue', '1');
+    const whole = await searchGithubItems(hostProject('/repo/dry-cap'), 'issue', '1');
     expect(whole.items).toHaveLength(3);
     expect(whole.truncated).toBe(false);
 
@@ -2257,7 +2258,7 @@ describe('searchGithubItems (#730)', () => {
   it('degrades to {available:false, reason} instead of throwing when gh fails', async () => {
     ghSpy((argv) => (argv[0] === 'repo' ? 'owner/n\n' : new Error('HTTP 403: rate limit exceeded')));
 
-    const res = await searchGithubItems('/repo/search-fail', 'pr', 'anything');
+    const res = await searchGithubItems(hostProject('/repo/search-fail'), 'pr', 'anything');
     expect(res.available).toBe(false);
     expect(res.reason).toContain('rate limit');
     expect(res.items).toEqual([]);
@@ -2266,7 +2267,7 @@ describe('searchGithubItems (#730)', () => {
   it('reports a missing gh CLI with the same hint the list tier uses', async () => {
     ghSpy(() => Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
 
-    const res = await searchGithubItems('/repo/search-enoent', 'pr', 'anything');
+    const res = await searchGithubItems(hostProject('/repo/search-enoent'), 'pr', 'anything');
     expect(res.available).toBe(false);
     expect(res.reason).toContain('gh CLI not found');
   });
@@ -2274,7 +2275,7 @@ describe('searchGithubItems (#730)', () => {
   it('degrades when the repo handle is not parseable, without attempting a search', async () => {
     const argvs = ghSpy((argv) => (argv[0] === 'repo' ? 'not-a-slug/with/too/many/parts\n' : ''));
 
-    const res = await searchGithubItems('/repo/search-nohandle', 'pr', 'anything');
+    const res = await searchGithubItems(hostProject('/repo/search-nohandle'), 'pr', 'anything');
     expect(res.available).toBe(false);
     expect(res.reason).toContain('no GitHub remote');
     expect(argvs.some((a) => a[0] === 'search')).toBe(false);
@@ -2282,7 +2283,7 @@ describe('searchGithubItems (#730)', () => {
 
   it('never shells out for an empty query', async () => {
     const argvs = ghSpy(() => '');
-    const res = await searchGithubItems('/repo/search-empty', 'pr', '   ');
+    const res = await searchGithubItems(hostProject('/repo/search-empty'), 'pr', '   ');
     expect(res).toEqual({ available: true, items: [] });
     expect(argvs).toEqual([]);
   });
@@ -2314,10 +2315,10 @@ describe('searchGithubItems (#730)', () => {
       cb(null, { stdout, stderr: '' });
     });
 
-    const list = await fetchGithub('/repo/search-regression');
+    const list = await fetchGithub(hostProject('/repo/search-regression'));
     expect(list.prs.find((p) => p.number === 4507)).toBeUndefined();
 
-    const found = await searchGithubItems('/repo/search-regression', 'pr', '4507');
+    const found = await searchGithubItems(hostProject('/repo/search-regression'), 'pr', '4507');
     expect(found.items.map((i) => i.number)).toEqual([4507]);
   });
 });
@@ -2793,7 +2794,7 @@ describe('fetchRefStatuses', () => {
       sent = query;
       return reply({ r0: prNode(), r1: prNode({ state: 'MERGED' }), r2: issueNode({ state: 'CLOSED', stateReason: 'NOT_PLANNED' }) });
     });
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 12, 3]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 12, 3], undefined);
     expect(runGraphql).toHaveBeenCalledTimes(1);
     expect(sent).toContain('issueOrPullRequest');
     expect(out[7]).toEqual({ kind: githubItemSchema.shape.kind.enum.pr, status: 'ready', mergeable: 'mergeable' });
@@ -2805,20 +2806,20 @@ describe('fetchRefStatuses', () => {
     // The screenshot bug's other half: a bare `#774` in a task can be inferred as either kind, and
     // asking `issue(number:)` about a pull request is a question GitHub answers with an error.
     const runGraphql = vi.fn(async () => reply({ r0: issueNode() }));
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [774]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [774], undefined);
     expect(out[774]).toEqual({ kind: 'issue', status: 'open' });
   });
 
   it('leaves an unknown number absent rather than guessing at it', async () => {
     const runGraphql = vi.fn(async () => reply({ r0: prNode(), r1: null }));
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8], undefined);
     expect(out[7]?.status).toBe('ready');
     expect(8 in out).toBe(false);
   });
 
   it('reads a PR with no CI configured as a PR with nothing failing', async () => {
     const runGraphql = vi.fn(async () => reply({ r0: prNode({ commits: { nodes: [{ commit: { statusCheckRollup: null } }] } }) }));
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('ready');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('ready');
   });
 
   it('carries the head-commit and review timestamps into the precedence', async () => {
@@ -2835,7 +2836,7 @@ describe('fetchRefStatuses', () => {
         }),
       });
     });
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('checks-failing');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('checks-failing');
     expect(sent).toContain('committedDate');
     expect(sent).toContain('states: CHANGES_REQUESTED');
   });
@@ -2851,7 +2852,7 @@ describe('fetchRefStatuses', () => {
         r0: prNode({ reviewDecision: 'CHANGES_REQUESTED', reviewRequests: { totalCount: 1 } }),
       });
     });
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [774])).resolved[774]?.status).toBe('review-required');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [774], undefined)).resolved[774]?.status).toBe('review-required');
     expect(sent).toContain('reviewRequests(first: 20) { totalCount');
   });
 
@@ -2874,7 +2875,7 @@ describe('fetchRefStatuses', () => {
         }),
       });
     });
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [2642])).resolved[2642]?.status).toBe('changes-requested');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [2642], undefined)).resolved[2642]?.status).toBe('changes-requested');
     expect(sent).toContain('itemTypes: [REVIEW_REQUESTED_EVENT]');
   });
 
@@ -2903,7 +2904,7 @@ describe('fetchRefStatuses', () => {
         }),
       }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('changes-requested');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('changes-requested');
   });
 
   it('hands the ball back when the STANDING reviewer is the one asked after the review', async () => {
@@ -2922,7 +2923,7 @@ describe('fetchRefStatuses', () => {
         }),
       }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('review-required');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('review-required');
   });
 
   it('matches a TEAM reviewer by slug, since a team carries no login', async () => {
@@ -2940,7 +2941,7 @@ describe('fetchRefStatuses', () => {
         }),
       }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('review-required');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('review-required');
   });
 
   it('carries the head commit\'s PARENT COUNT, so "Update branch" cannot clear a review', async () => {
@@ -2968,7 +2969,7 @@ describe('fetchRefStatuses', () => {
         }),
       });
     });
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [2639])).resolved[2639]?.status).toBe('changes-requested');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [2639], undefined)).resolved[2639]?.status).toBe('changes-requested');
     // `first: 1`, not `first: 0`: the first parent's date is what a merge answers WITH.
     expect(sent).toContain('parents(first: 1) { totalCount nodes { committedDate } }');
   });
@@ -2986,7 +2987,7 @@ describe('fetchRefStatuses', () => {
         }),
       }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('review-required');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('review-required');
   });
 
   it('reads an absent timeline as an UNDATED request, not as a fresh one', async () => {
@@ -3002,7 +3003,7 @@ describe('fetchRefStatuses', () => {
         }),
       }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('changes-requested');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('changes-requested');
   });
 
   it('reads an absent reviewRequests as nobody waiting, not as somebody', async () => {
@@ -3011,7 +3012,7 @@ describe('fetchRefStatuses', () => {
     const runGraphql = vi.fn(async () =>
       reply({ r0: prNode({ reviewDecision: null, reviewRequests: null }) }),
     );
-    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolved[7]?.status).toBe('ready');
+    expect((await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolved[7]?.status).toBe('ready');
   });
 
   it('chunks past the cap, and a failed chunk costs only its own numbers', async () => {
@@ -3019,7 +3020,7 @@ describe('fetchRefStatuses', () => {
       if (query.includes('issueOrPullRequest(number: 3)')) throw new Error('HTTP 502');
       return reply({ r0: prNode(), r1: prNode() });
     });
-    const { resolved: out, failed } = await fetchRefStatuses(runGraphql, 'o', 'n', [1, 2, 3, 4], 2);
+    const { resolved: out, failed } = await fetchRefStatuses(runGraphql, 'o', 'n', [1, 2, 3, 4], undefined, 2);
     expect(runGraphql).toHaveBeenCalledTimes(2);
     expect(out[1]?.status).toBe('ready');
     expect(out[2]?.status).toBe('ready');
@@ -3032,7 +3033,7 @@ describe('fetchRefStatuses', () => {
 
   it('degrades to an empty map on any failure, never throwing', async () => {
     const runGraphql = vi.fn(async () => { throw new Error('offline'); });
-    await expect(fetchRefStatuses(runGraphql, 'o', 'n', [7])).resolves.toEqual({
+    await expect(fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined)).resolves.toEqual({
       resolved: {},
       failed: [7],
       reason: 'offline',
@@ -3041,7 +3042,7 @@ describe('fetchRefStatuses', () => {
 
   it('spawns nothing when nothing is named', async () => {
     const runGraphql = vi.fn();
-    expect(await fetchRefStatuses(runGraphql, 'o', 'n', [])).toEqual({ resolved: {}, failed: [] });
+    expect(await fetchRefStatuses(runGraphql, 'o', 'n', [], undefined)).toEqual({ resolved: {}, failed: [] });
     expect(runGraphql).not.toHaveBeenCalled();
   });
 
@@ -3054,7 +3055,7 @@ describe('fetchRefStatuses', () => {
       sent = query;
       return reply({ r0: prNode({ mergeable: 'CONFLICTING' }) });
     });
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7], undefined);
 
     expect(runGraphql).toHaveBeenCalledTimes(1);
     expect(sent).toContain('mergeable');
@@ -3075,7 +3076,7 @@ describe('fetchRefStatuses', () => {
         r3: { ...prNode(), mergeable: undefined },
       }),
     );
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8, 9, 10]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8, 9, 10], undefined);
 
     expect(out[7]?.mergeable).toBe('unknown');
     expect(out[8]?.mergeable).toBe('mergeable');
@@ -3093,7 +3094,7 @@ describe('fetchRefStatuses', () => {
         r1: prNode({ state: 'CLOSED', mergeable: 'CONFLICTING' }),
       }),
     );
-    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8]);
+    const { resolved: out } = await fetchRefStatuses(runGraphql, 'o', 'n', [7, 8], undefined);
 
     // No `mergeable` at all — the question does not apply, which is not the same as answering it.
     expect(out[7]).toEqual({ kind: githubItemSchema.shape.kind.enum.pr, status: 'merged' });
@@ -3138,7 +3139,7 @@ describe('fetchGithubRefStatus', () => {
         },
       }),
     );
-    const out = await fetchGithubRefStatus('/repo/ref-status-conflicts', { prs: [7, 8] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/ref-status-conflicts'), { prs: [7, 8] });
 
     expect(out.available).toBe(true);
     if (!out.available) throw new Error('expected available');
@@ -3169,7 +3170,7 @@ describe('fetchGithubRefStatus', () => {
       cb(Object.assign(new Error('Command failed'), { code: 1, stdout: partial, stderr: 'gh: Could not resolve…' }), null);
     });
 
-    const out = await fetchGithubRefStatus('/repo/ref-status-partial', { prs: [774, 99999999] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/ref-status-partial'), { prs: [774, 99999999] });
     expect(out.available).toBe(true);
     if (!out.available) throw new Error('expected available');
     expect(out.prs[774]).toBe('ready');
@@ -3193,7 +3194,7 @@ describe('fetchGithubRefStatus', () => {
       );
     });
 
-    const out = await fetchGithubRefStatus('/repo/ref-status-norepo', { prs: [774] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/ref-status-norepo'), { prs: [774] });
     expect(out.available).toBe(false);
   });
 
@@ -3219,16 +3220,16 @@ describe('fetchGithubRefStatus', () => {
       });
 
     stubGh(pr('OPEN', 'PENDING'));
-    const live = await fetchGithubRefStatus('/repo/recheck-live', { prs: [7] });
+    const live = await fetchGithubRefStatus(hostProject('/repo/recheck-live'), { prs: [7] });
     expect(live.recheckAfterMs).toBe(60_000); // checks running — ask again in a minute
 
     stubGh(pr('MERGED', null));
-    const merged = await fetchGithubRefStatus('/repo/recheck-merged', { prs: [8] });
+    const merged = await fetchGithubRefStatus(hostProject('/repo/recheck-merged'), { prs: [8] });
     // Immutable: not "in a long while" but "never" — which is what stops the cockpit scheduling.
     expect(merged.recheckAfterMs).toBeNull();
 
     stubGh(pr('CLOSED', null));
-    const closed = await fetchGithubRefStatus('/repo/recheck-closed', { prs: [9] });
+    const closed = await fetchGithubRefStatus(hostProject('/repo/recheck-closed'), { prs: [9] });
     expect(closed.recheckAfterMs).toBe(10 * 60_000); // reopenable, so long rather than never
   });
 
@@ -3245,7 +3246,7 @@ describe('fetchGithubRefStatus', () => {
         },
       }),
     );
-    return fetchGithubRefStatus('/repo/recheck-mixed', { prs: [7, 8] }).then((out) => {
+    return fetchGithubRefStatus(hostProject('/repo/recheck-mixed'), { prs: [7, 8] }).then((out) => {
       expect(out.recheckAfterMs).toBe(60_000);
     });
   });
@@ -3273,7 +3274,7 @@ describe('fetchGithubRefStatus', () => {
 
   it('comes back in seconds while GitHub is still computing mergeability, not in a minute', async () => {
     stubGh(unknownMergeability('UNKNOWN'));
-    const out = await fetchGithubRefStatus('/repo/mergeability-unknown', { prs: [7] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/mergeability-unknown'), { prs: [7] });
 
     expect(out.available).toBe(true);
     if (!out.available) throw new Error('expected available');
@@ -3286,14 +3287,14 @@ describe('fetchGithubRefStatus', () => {
 
   it('and does not cache that non-answer for the usual minute either', async () => {
     stubGh(unknownMergeability('UNKNOWN'));
-    await fetchGithubRefStatus('/repo/mergeability-recheck', { prs: [7] });
+    await fetchGithubRefStatus(hostProject('/repo/mergeability-recheck'), { prs: [7] });
     const calls = execFileMock.mock.calls.length;
 
     // Six seconds later the computation has landed. The cache must not still be serving the
     // shrug — this is the read that used to answer "no conflicts" for another 54 seconds.
     vi.advanceTimersByTime(6_000);
     stubGh(unknownMergeability('CONFLICTING'));
-    const second = await fetchGithubRefStatus('/repo/mergeability-recheck', { prs: [7] });
+    const second = await fetchGithubRefStatus(hostProject('/repo/mergeability-recheck'), { prs: [7] });
 
     expect(execFileMock.mock.calls.length).toBeGreaterThan(calls);
     expect(second.available && second.conflicts).toEqual([7]);
@@ -3305,12 +3306,12 @@ describe('fetchGithubRefStatus', () => {
     // A five-second poll that outlives the computation it was waiting for is a `gh` subprocess
     // every five seconds, indefinitely, for a repository that is simply never going to say.
     stubGh(unknownMergeability('UNKNOWN'));
-    await fetchGithubRefStatus('/repo/mergeability-stuck', { prs: [7] });
+    await fetchGithubRefStatus(hostProject('/repo/mergeability-stuck'), { prs: [7] });
 
     // Past the window, still unknown: the impatience is measured from the FIRST such answer, so
     // it cannot be renewed by the answers that kept it going.
     vi.advanceTimersByTime(61_000);
-    const later = await fetchGithubRefStatus('/repo/mergeability-stuck', { prs: [7] });
+    const later = await fetchGithubRefStatus(hostProject('/repo/mergeability-stuck'), { prs: [7] });
 
     expect(later.available && later.recheckAfterMs).toBe(60_000);
   });
@@ -3320,7 +3321,7 @@ describe('fetchGithubRefStatus', () => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), null);
     });
-    const out = await fetchGithubRefStatus('/repo/recheck-nogh', { prs: [7] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/recheck-nogh'), { prs: [7] });
     expect(out.available).toBe(false);
     // Five minutes, not one: a workspace with no `gh` would otherwise spawn a subprocess a minute
     // forever to be told the same thing.
@@ -3332,13 +3333,13 @@ describe('fetchGithubRefStatus', () => {
     // approximately never — doubling the cost of the one query that actually carries information.
     stubGh(JSON.stringify({ data: { repository: { r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING' } } }] }, reviews: { nodes: [] } } } } }));
 
-    await fetchGithubRefStatus('/repo/handle-memo', { prs: [7] });
+    await fetchGithubRefStatus(hostProject('/repo/handle-memo'), { prs: [7] });
     const repoViews = () => execFileMock.mock.calls.filter((call) => (call[1] as string[])[0] === 'repo').length;
     expect(repoViews()).toBe(1);
 
     // A minute later the status is stale and is re-queried — but the handle is not re-learned.
     vi.setSystemTime(new Date(Date.now() + 61_000));
-    await fetchGithubRefStatus('/repo/handle-memo', { prs: [7] });
+    await fetchGithubRefStatus(hostProject('/repo/handle-memo'), { prs: [7] });
     expect(repoViews()).toBe(1);
     expect(execFileMock.mock.calls.filter((call) => (call[1] as string[])[0] === 'api').length).toBe(2);
   });
@@ -3354,13 +3355,13 @@ describe('fetchGithubRefStatus', () => {
         },
       }),
     );
-    await fetchGithubRefStatus('/repo/forget-one', { prs: [7, 8] });
+    await fetchGithubRefStatus(hostProject('/repo/forget-one'), { prs: [7, 8] });
     vi.advanceTimersByTime(61_000);
-    forgetRefStatus('/repo/forget-one', 7);
+    forgetRefStatus(hostProject('/repo/forget-one'), 7);
 
     stubGh(unknownMergeability('UNKNOWN'));
-    const resetPr = await fetchGithubRefStatus('/repo/forget-one', { prs: [7] });
-    const siblingPr = await fetchGithubRefStatus('/repo/forget-one', { prs: [8] });
+    const resetPr = await fetchGithubRefStatus(hostProject('/repo/forget-one'), { prs: [7] });
+    const siblingPr = await fetchGithubRefStatus(hostProject('/repo/forget-one'), { prs: [8] });
     expect(resetPr.available && resetPr.recheckAfterMs).toBe(5_000);
     expect(siblingPr.available && siblingPr.recheckAfterMs).toBe(60_000);
   });
@@ -3371,8 +3372,8 @@ describe('fetchGithubRefStatus', () => {
       cb(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), null);
     });
     const root = '/repo/background-nogh';
-    expect(await resolveRepoHandle(root)).toBeNull();
-    const out = await fetchGithubRefStatus(root, { prs: [7] });
+    expect(await resolveRepoHandle(hostProject(root))).toBeNull();
+    const out = await fetchGithubRefStatus(hostProject(root), { prs: [7] });
     expect(out.available).toBe(false);
     if (out.available) throw new Error('expected unavailable');
     expect(out.reason).toContain('gh CLI not found');
@@ -3384,13 +3385,13 @@ describe('fetchGithubRefStatus', () => {
       cb(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), null);
     });
     const root = '/repo/install-gh-after-startup';
-    expect(await resolveRepoHandle(root)).toBeNull();
+    expect(await resolveRepoHandle(hostProject(root))).toBeNull();
     expect(execFileMock).toHaveBeenCalledTimes(1);
     stubGh(JSON.stringify({ data: { repository: { r0: { __typename: 'PullRequest', state: 'MERGED', isDraft: false, reviewDecision: null, commits: { nodes: [] } } } } }));
-    const out = await fetchGithubRefStatus(root, { prs: [7] });
+    const out = await fetchGithubRefStatus(hostProject(root), { prs: [7] });
     expect(out.available && out.prs[7]).toBe('merged');
     const calls = execFileMock.mock.calls.length;
-    expect(await resolveRepoHandle(root)).toEqual({ owner: 'owner', name: 'n' });
+    expect(await resolveRepoHandle(hostProject(root))).toEqual({ owner: 'owner', name: 'n' });
     expect(execFileMock).toHaveBeenCalledTimes(calls); // a later success is shared with background discovery
   });
 
@@ -3399,7 +3400,7 @@ describe('fetchGithubRefStatus', () => {
       const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
       cb(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }), null);
     });
-    const out = await fetchGithubRefStatus('/repo/ref-status-nogh', { prs: [7] });
+    const out = await fetchGithubRefStatus(hostProject('/repo/ref-status-nogh'), { prs: [7] });
     expect(out.available).toBe(false);
     if (out.available) throw new Error('expected unavailable');
     expect(out.reason).toContain('gh CLI not found');
@@ -3464,7 +3465,7 @@ describe('fetchGithubItem (#692)', () => {
 
   it('returns the viewed PR', async () => {
     ghSpy(happy);
-    const res = await fetchGithubItem('/repo/item-pr', 'pr', 42);
+    const res = await fetchGithubItem(hostProject('/repo/item-pr'), 'pr', 42);
     expect(res).toMatchObject({
       available: true,
       item: { kind: githubItemSchema.shape.kind.enum.pr, number: 42, checks: null, isDraft: false, comments: 5 },
@@ -3479,7 +3480,7 @@ describe('fetchGithubItem (#692)', () => {
     // this the second row would be answered from the first row's cache and never reach gh.
     __clearGithubItemCacheForTests();
     const argvs = ghSpy((argv) => (itemView(argv) ? new Error(message) : ''));
-    expect(await fetchGithubItem('/repo/item-missing', 'pr', 42)).toEqual({ available: true, item: null });
+    expect(await fetchGithubItem(hostProject('/repo/item-missing'), 'pr', 42)).toEqual({ available: true, item: null });
     expect(views(argvs)).toBe(1);
   });
 
@@ -3489,7 +3490,7 @@ describe('fetchGithubItem (#692)', () => {
         ? new Error('GraphQL: Could not resolve to an issue or pull request with the number of 7.')
         : '',
     );
-    expect(await fetchGithubItem('/repo/item-missing-issue', 'issue', 7)).toEqual({ available: true, item: null });
+    expect(await fetchGithubItem(hostProject('/repo/item-missing-issue'), 'issue', 7)).toEqual({ available: true, item: null });
   });
 
   it.each([
@@ -3497,29 +3498,29 @@ describe('fetchGithubItem (#692)', () => {
     'HTTP 404: Not Found (https://api.github.com/repos/owner/n)',
   ])('reports unavailable, uncached, when the repository cannot be resolved (%s)', async (message) => {
     const argvs = ghSpy((argv) => (itemView(argv) ? new Error(message) : ''));
-    const res = await fetchGithubItem('/repo/item-norepo', 'pr', 42);
+    const res = await fetchGithubItem(hostProject('/repo/item-norepo'), 'pr', 42);
     expect(res).toMatchObject({ available: false, reason: expect.stringContaining(message.slice(0, 20)) });
-    await fetchGithubItem('/repo/item-norepo', 'pr', 42);
+    await fetchGithubItem(hostProject('/repo/item-norepo'), 'pr', 42);
     expect(views(argvs)).toBe(2);
   });
 
   it('reports unavailable without viewing when the availability probe fails', async () => {
     const argvs = ghSpy((argv) => (argv[0] === 'repo' ? new Error('no git remotes found') : happy(argv)));
-    const res = await fetchGithubItem('/repo/item-probe-fail', 'pr', 42);
+    const res = await fetchGithubItem(hostProject('/repo/item-probe-fail'), 'pr', 42);
     expect(res).toMatchObject({ available: false, reason: expect.stringContaining('no git remotes') });
     expect(views(argvs)).toBe(0);
   });
 
   it('degrades to available false when gh is missing', async () => {
     ghSpy(() => new Error('spawn gh ENOENT'));
-    const res = await fetchGithubItem('/repo/item-nogh', 'issue', 7);
+    const res = await fetchGithubItem(hostProject('/repo/item-nogh'), 'issue', 7);
     expect(res.available).toBe(false);
     expect(res.available === false && res.reason).toBeTruthy();
   });
 
   it('degrades to available false on a transport failure', async () => {
     ghSpy(() => new Error('connection reset'));
-    expect(await fetchGithubItem('/repo/item-net', 'pr', 42)).toMatchObject({
+    expect(await fetchGithubItem(hostProject('/repo/item-net'), 'pr', 42)).toMatchObject({
       available: false,
       reason: expect.stringContaining('connection reset'),
     });
@@ -3529,10 +3530,10 @@ describe('fetchGithubItem (#692)', () => {
     let labels = [{ name: 'bug', color: 'd73a4a' }, { name: 'unknown', color: '' }];
     const argvs = ghSpy((argv) => itemView(argv) ? JSON.stringify(view({ labels })) : happy(argv));
     const root = `/repo/item-colours-${kind}`;
-    const first = await fetchGithubItem(root, kind, 42);
+    const first = await fetchGithubItem(hostProject(root), kind, 42);
     expect(first).toMatchObject({ item: { labels: ['bug', 'unknown'] }, labelColors: { bug: 'd73a4a' } });
     labels = [{ name: 'enhancement', color: 'a2eeef' }];
-    const refreshed = await fetchGithubItem(root, kind, 42, true);
+    const refreshed = await fetchGithubItem(hostProject(root), kind, 42, true);
     expect(refreshed).toMatchObject({ item: { labels: ['enhancement'] }, labelColors: { enhancement: 'a2eeef' } });
     expect(refreshed.available && refreshed.labelColors).toEqual({ enhancement: 'a2eeef' });
     // One cached auth and repository probe, plus a view and comment count call per lookup.
@@ -3542,24 +3543,24 @@ describe('fetchGithubItem (#692)', () => {
 
   it('returns an empty colour map when GitHub supplies no label colours', async () => {
     ghSpy((argv) => itemView(argv) ? JSON.stringify(view({ labels: [{ name: 'unknown' }] })) : happy(argv));
-    expect(await fetchGithubItem('/repo/item-no-colours', 'issue', 42)).toMatchObject({
+    expect(await fetchGithubItem(hostProject('/repo/item-no-colours'), 'issue', 42)).toMatchObject({
       item: { labels: ['unknown'] }, labelColors: {},
     });
   });
 
   it('in dry-run answers from the mock pools', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    expect(await fetchGithubItem('/repo/item-dry', 'pr', 128)).toMatchObject({
+    expect(await fetchGithubItem(hostProject('/repo/item-dry'), 'pr', 128)).toMatchObject({
       available: true,
       item: { kind: githubItemSchema.shape.kind.enum.pr, number: 128 },
       labelColors: { tests: 'c5def5' },
     });
-    expect(await fetchGithubItem('/repo/item-dry', 'issue', 142)).toMatchObject({
+    expect(await fetchGithubItem(hostProject('/repo/item-dry'), 'issue', 142)).toMatchObject({
       available: true,
       item: { kind: 'issue', number: 142 },
       labelColors: { bug: 'd73a4a' },
     });
-    expect(await fetchGithubItem('/repo/item-dry', 'pr', 99999)).toEqual({ available: true, item: null });
+    expect(await fetchGithubItem(hostProject('/repo/item-dry'), 'pr', 99999)).toEqual({ available: true, item: null });
     expect(execFileMock).not.toHaveBeenCalled();
   });
 });
@@ -3597,7 +3598,7 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
   it('comment counts alias each deduplicated number and omit missing entries', async () => {
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
     const calls = fakeGh(countsReply([7]));
-    expect(await fetchGithubCommentCounts('/counts', 'issue', [142, 139, 142, 7])).toEqual({
+    expect(await fetchGithubCommentCounts(hostProject('/counts'), 'issue', [142, 139, 142, 7])).toEqual({
       available: true, counts: { 142: 143, 139: 140 },
     });
     const sent = graphqlCalls(calls);
@@ -3612,7 +3613,7 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
     fakeGh(() => Object.assign(new Error('Command failed: gh api graphql -f query=query($owner:String!'), {
       stderr: 'HTTP 401: Bad credentials (https://api.github.com/graphql)\n',
     }));
-    expect(await fetchGithubCommentCounts('/counts-fail', 'pr', [1])).toEqual({
+    expect(await fetchGithubCommentCounts(hostProject('/counts-fail'), 'pr', [1])).toEqual({
       available: false, reason: 'HTTP 401: Bad credentials (https://api.github.com/graphql)',
     });
   });
@@ -3625,12 +3626,12 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
       }
       return '[]'; // timeline, comments and reviews: an empty thread
     });
-    const pr = await fetchGithubComments('/detail', 'pr', 7);
+    const pr = await fetchGithubComments(hostProject('/detail'), 'pr', 7);
     expect(pr.available).toBe(true);
     expect(pr.detail).toEqual({ body: 'x'.repeat(8_000), additions: 5, deletions: 2 });
     expect(calls).toContainEqual(['pr', 'view', '7', '--repo', 'github.com/owner/n', '--json', 'body,additions,deletions']);
     failView = true;
-    const issue = await fetchGithubComments('/detail', 'issue', 8);
+    const issue = await fetchGithubComments(hostProject('/detail'), 'issue', 8);
     expect(issue).toMatchObject({ available: true, comments: [] });
     expect(issue.detail).toBeUndefined();
     expect(calls).toContainEqual(['issue', 'view', '8', '--repo', 'github.com/owner/n', '--json', 'body']);

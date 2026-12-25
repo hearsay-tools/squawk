@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../features/github/built-in-forges.testkit.ts';
 import { BOT, githubLoginFixture, HOST_USER } from './github-login.testkit.ts';
-import { resolveGithubAgentsLogin } from './github-login-runtime.ts';
+import { forgeForRemote } from './forge-registry.ts';
+import { githubCockpitProjectLogin, resolveGithubAgentsLogin, resolveGithubCockpitGitEnv } from './github-login-runtime.ts';
 
 let f: ReturnType<typeof githubLoginFixture>;
 beforeEach(() => { f = githubLoginFixture(); f.answers('proxied', BOT); });
@@ -199,5 +200,71 @@ describe('a remote that chooses its own login', () => {
   it('refuses a project without origin', async () => {
     f.git(['remote', 'remove', 'origin']);
     await expect(resolve()).rejects.toThrow(/remote named origin/);
+  });
+});
+
+describe('the Cockpit login', () => {
+  const login = () => githubCockpitProjectLogin(f.repo, f.home, forgeForRemote('https://github.com/acme/demo.git')!.forge.login!);
+  const gitEnv = () => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home);
+
+  it('is the host login, with no request, when only the Agents login is set and in a dry run', async () => {
+    f.select();
+    expect(login().key()).toBeUndefined();
+    await expect(login().environment()).resolves.toBeUndefined();
+    await expect(gitEnv()).resolves.toBeUndefined();
+    f.select(BOT, 'cockpit');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    expect(login().key()).toBeUndefined();
+    await expect(login().environment()).resolves.toBeUndefined();
+    await expect(gitEnv()).resolves.toBeUndefined();
+    expect(f.calls()).toEqual([]);
+  });
+
+  it('applies a change of the setting and of the token at the next call', async () => {
+    const current = login();
+    expect(current.key()).toBeUndefined();
+    f.select(BOT, 'cockpit');
+    const first = current.key();
+    expect(first).toMatch(/^bot:[0-9a-f]{16}$/);
+    await expect(current.environment()).resolves.toMatchObject({ env: { GH_CONFIG_DIR: f.configDir, GH_TOKEN: '' } });
+    f.token('ghs_1_second');
+    expect(current.key()).not.toBe(first);
+  });
+
+  it('is the author and the credential of a git action', async () => {
+    f.select(BOT, 'cockpit');
+    vi.stubEnv('GIT_AUTHOR_NAME', 'Someone');
+    vi.stubEnv('GIT_AUTHOR_EMAIL', 'someone@example.com');
+    const env = { ...process.env, ...await gitEnv() };
+    expect(commit(f.repo, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+    expect(env).toMatchObject({ GH_CONFIG_DIR: f.configDir, GH_TOKEN: '' });
+  });
+
+  it('refuses a git action on a remote with its own login, and names a login that GitHub refuses', async () => {
+    f.select(BOT, 'cockpit');
+    f.git(['remote', 'set-url', 'origin', 'https://someone:secret@github.com/acme/demo.git']);
+    await expect(gitEnv()).rejects.toThrow(/^The Cockpit login acme-bot\[bot\] \('bot'\) cannot be used: (?!.*secret).*chooses its own login/);
+    f.answers('proxied', HOST_USER);
+    f.answers('direct', HOST_USER);
+    f.token('ghs_1_second');
+    await expect(login().environment()).rejects.toThrow(/^The Cockpit login acme-bot\[bot\].*answered as host-user/);
+  });
+
+  it('shares one check between parallel calls, and asks about a refused login once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    f.select(BOT, 'cockpit');
+    await Promise.all([login().environment(), login().environment(), login().environment()]);
+    expect(f.calls()).toHaveLength(1);
+    f.token('ghs_1_second');
+    f.answers('proxied', null);
+    for (let poll = 0; poll < 3; poll += 1) await expect(login().environment()).rejects.toThrow('HTTP 401');
+    expect(f.calls()).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 60_000);
+    await expect(login().environment()).rejects.toThrow('HTTP 401');
+    expect(f.calls()).toHaveLength(3);
+    // A new token is another login: it does not wait for the minute.
+    f.token('ghs_1_third');
+    f.answers('proxied', BOT);
+    await expect(login().environment()).resolves.toBeDefined();
   });
 });

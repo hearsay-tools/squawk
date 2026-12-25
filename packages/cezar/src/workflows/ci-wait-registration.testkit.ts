@@ -62,7 +62,7 @@ function modules(store: RunStore, root: string, active: Map<string, ActiveRun>, 
   const countAutomaticWakes = (id: string) => automaticWakes(store, active, id);
   let registry!: WaitRegistry;
   const engineHost = unused<EngineHost>('engine host', {
-    active: id => active.get(id), ciSupervisor: () => supervisor, countAutomaticWakes,
+    active: id => active.get(id), logins: () => undefined, ciSupervisor: () => supervisor, countAutomaticWakes,
     canProceedWithRun: (id, run): run is NonNullable<typeof run> => canProceedWithRun(run, () => stopped(id), value => executionBlockedByRootFinish(store, value)),
     isParked: () => false, queueWaitWake: vi.fn(),
     abortRegistrations: id => registry.abortRegistrations(id),

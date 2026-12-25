@@ -724,8 +724,8 @@ const scanTail = new Map<string, Promise<unknown>>();
 const scansInFlight = new Map<string, Promise<RepoBranchesResponse>>();
 
 /** What the answer depends on, hashed: every local and remote-tracking ref, the registered
- *  worktrees, the configured base, and the run fields the classes read. */
-async function stateKey(input: ClassifyInput): Promise<string> {
+ *  worktrees, the configured base, the run fields the classes read, and the login that reads the PRs. */
+async function stateKey(input: ClassifyInput, loginKey: string | undefined): Promise<string> {
   const [refs, worktrees] = await Promise.all([
     git(input.root, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes']),
     git(input.root, ['worktree', 'list', '--porcelain']),
@@ -734,7 +734,7 @@ async function stateKey(input: ClassifyInput): Promise<string> {
     r.id, r.status, r.archived, r.branch, r.baseBranch, r.pullRequestUrl, r.title, r.endedWorker, r.parentRunId, r.untrustedDelegation, input.isActive(r.id),
   ]);
   return createHash('sha256')
-    .update(JSON.stringify([refs.stdout, worktrees.stdout, input.configuredBase, input.currentBranch, input.hasRemote, runs]))
+    .update(JSON.stringify([refs.stdout, worktrees.stdout, input.configuredBase, input.currentBranch, input.hasRemote, runs, loginKey]))
     .digest('hex');
 }
 
@@ -750,7 +750,8 @@ function cachedScan(root: string, key: string, full: boolean): RepoBranchesRespo
  */
 async function scan(input: ClassifyInput, full: boolean): Promise<RepoBranchesResponse> {
   const { root } = input;
-  const key = await stateKey(input);
+  const loginKey = await input.forge.loginKey?.(root);
+  const key = await stateKey(input, loginKey);
   const cached = cachedScan(root, key, full);
   if (cached) return cached;
   const id = (kind: string) => `${root}\0${kind}\0${key}`;
@@ -761,6 +762,8 @@ async function scan(input: ClassifyInput, full: boolean): Promise<RepoBranchesRe
     const ready = cachedScan(root, key, full);
     if (ready) return ready;
     const { payload } = await classifyBranches(input, { diffStats: full });
+    // After a change of the login, nobody can tell which login read the PRs.
+    if (await input.forge.loginKey?.(root) !== loginKey) return payload;
     // Incomplete history must be retried on the next read, including the cockpit's Retry.
     // Equal requests still share the scan in flight; only completed answers enter the cache.
     if (payload.branches.some((entry) => entry.keptReason === INCOMPLETE_PR_LOOKUP)) branchesCache.delete(root);

@@ -45,6 +45,7 @@ import { MaintenanceClaims } from './maintenance-claims.ts';
 import { TaskOrphans } from './task-orphans.ts';
 import { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { AutoResumeScheduler } from './auto-resume.ts';
+import { projectLogins } from '../../core/project-forge-login.ts';
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import * as launchContext from './launch-context.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
@@ -231,12 +232,15 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerExecutions,
   }, memory);
 
+  const logins = projectLogins(context.repoRoot, context.home);
+  const ciSupervisor = () => host.ciResources.supervisor.forProject?.(logins) ?? host.ciResources.supervisor;
   // Phase 3: waits, questions, cards, and family reconciliation.
   const waitEngine = new WaitEngine(context, {
     active: id => host.active.get(id),
     isActive: id => host.isActive(id),
     canProceedWithRun: canProceed,
-    ciSupervisor: () => host.ciResources.supervisor,
+    logins,
+    ciSupervisor,
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),
     noticeParkedWorkers: id => workerQuestionsRef.get().noticeParkedWorkers(id),
     subagentSessionLive: id => subagentWaitsRef.get().sessionLive(id),
@@ -329,7 +333,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     active: id => host.active.get(id),
     workerExecutionStopped: isWorkerExecutionStopped,
     executionBlockedByRootFinish: isBlockedByRootFinish,
-    ciSupervisor: () => host.ciResources.supervisor,
+    logins,
+    ciSupervisor,
     countAutomaticWakes: id => wakeAdmissionRef.get().automaticWakes(id),
     reconcileWorkerWaits: family => host.reconcileWorkerWaits(family),
     openAskCard: (id, ask, state) => {

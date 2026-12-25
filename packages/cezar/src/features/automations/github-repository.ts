@@ -1,4 +1,4 @@
-import { forgeForRemote } from '../../core/forge-registry.ts';
+import { forgeForRemote, type ForgeProjectLogin, type ProjectLogins } from '../../core/forge-registry.ts';
 
 export interface GithubRepositoryName { owner: string; repo: string }
 
@@ -20,18 +20,21 @@ export function isRepositoryNameMiss(error: unknown): boolean {
   return /HTTP 404|HTTP 422|Not Found|Validation Failed|Could not resolve to a Repository/i.test(`${error.message}\n${stderr}`);
 }
 
-/** The project's GitHub repository, or undefined when `origin` is not on github.com. */
+/** The project's GitHub repository, or undefined when `origin` is not on github.com. `login` is the
+ *  project's Cockpit login; absent for the host login. */
 export function githubRepository(
   root: string,
   remote: string | undefined,
+  logins: ProjectLogins,
   resolve?: (root: string, remote: GithubRepositoryName) => Promise<GithubRepositoryName | null>,
   forget?: (repoRoot: string) => void,
-): GithubRepository | undefined {
+): (GithubRepository & { login?: ForgeProjectLogin }) | undefined {
   const match = forgeForRemote(remote);
   if (!match || match.forge.id !== 'github') return undefined;
   const fallback: GithubRepositoryName = { owner: match.remote.owner, repo: match.remote.repo };
+  const login = logins(match.forge);
   const client = resolve === undefined || forget === undefined
-    ? match.forge.open({ repoRoot: root, remote: match.remote })
+    ? match.forge.open({ repoRoot: root, remote: match.remote, login })
     : undefined;
   const canonicalRepository = client?.canonicalRepository;
   const forgetRepository = client?.forgetRepository;
@@ -47,6 +50,7 @@ export function githubRepository(
       : undefined;
   return {
     ...fallback,
+    ...(login ? { login } : {}),
     ...(canonical ? { canonical } : {}),
     ...(forgetFn ? { forget: forgetFn } : {}),
   };

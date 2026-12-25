@@ -14,7 +14,7 @@ describe('projectBranchForge', () => {
 
   it('calls refStatus and branchPullRequests on the client', async () => {
     const client = new ThisClient();
-    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, client: client as never }));
+    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, login: undefined, client: client as never }));
 
     expect(await forge.prStates('/repo', [7])).toEqual({ available: true, states: { 7: 'merged' } });
     expect(await forge.prsForHeads('/repo', ['cez/a'])).toEqual({ available: true, prs: client.prs, incomplete: new Set() });
@@ -26,11 +26,11 @@ describe('projectBranchForge', () => {
       openPullRequests: async () => open,
       checks: async () => ({ available: true as const, checks: { 8: 'pending' as const, 9: null } }),
     };
-    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, client: client as never }));
+    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, login: undefined, client: client as never }));
     expect(await forge.openPrs?.('/repo')).toEqual(open);
     expect(await forge.prChecks?.('/repo', [8, 9])).toEqual({ 8: 'pending' });
 
-    const broken = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, client: {
+    const broken = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, login: undefined, client: {
       openPullRequests: async () => { throw new Error('offline'); },
       checks: async () => ({ available: false as const, reason: 'offline' }),
     } as never }));
@@ -51,7 +51,7 @@ describe('projectBranchForge', () => {
         return { available: true as const, checks: Object.fromEntries(numbers.slice(0, CHECKS_MAX).map((n) => [n, 'passing' as const])) };
       },
     };
-    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, client: client as never }));
+    const forge = projectBranchForge(async () => ({ forge: {} as never, remote: { host: 'git.example.com', owner: 'o', repo: 'r' }, login: undefined, client: client as never }));
     const numbers = Array.from({ length: CHECKS_MAX + 1 }, (_, index) => index + 1);
     const checks = await forge.prChecks?.('/repo', numbers);
     expect(Object.keys(checks ?? {})).toHaveLength(CHECKS_MAX + 1);
@@ -63,6 +63,7 @@ describe('projectBranchForge', () => {
     const forge = projectBranchForge(async () => ({
       forge: {} as never,
       remote: { host: 'github.com', owner: 'o', repo: 'r' },
+      login: undefined,
       client: { refStatus: async () => { throw new ForgeRateLimitedError('rate limited', 123_000); } } as never,
     }));
     expect(await forge.prStates('/repo', [7])).toEqual({ available: false, states: {} });

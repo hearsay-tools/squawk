@@ -2,7 +2,6 @@ import type { ArchivePullRequestIdentity } from '@hearsay-tools/squawk/plugin/co
 import { cardPullRequestFromRecord, type SupervisorCard } from '@hearsay-tools/squawk/plugin/contract/cards';
 import { REVIEW_THREADS_KIND } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 import type { CardSweep } from '../../core/card-kind-registry.ts';
-import { mergedPullRequestsByHost } from '../../core/merged-pull-requests.ts';
 import { pullRequestKey } from '../../runs/pull-requests.ts';
 
 const MAX_PRS_PER_PROJECT_TICK = 64;
@@ -30,7 +29,7 @@ export const prCardSweep: CardSweep = {
         for (const pr of prs) unique.set(pullRequestKey(pr), pr);
         return unique.size >= MAX_PRS_PER_PROJECT_TICK ? 'full' : 'added';
       },
-      async lookup(signal, read = mergedPullRequestsByHost) {
+      async lookup(signal, read) {
         const merged = await read([...unique.values()], signal);
         return new Set(merged.map(pullRequestKey));
       },

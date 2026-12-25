@@ -7,6 +7,7 @@ import { projectMoveMarked, projectPaths } from './project-paths.ts';
 import { prepareProject } from './project-migration/auto.ts';
 import { initCommand, openStore } from './project-commands.ts';
 import { CockpitOwnership } from './server/cockpit-ownership.ts';
+import { testHome } from './home/test-home.testkit.ts';
 
 it.each(['empty', 'history', 'both'])('refuses an unmarked %s project before any write', async kind => {
   const repo = mkdtempSync(join(tmpdir(), 'unmoved-'));
@@ -21,7 +22,7 @@ it.each(['empty', 'history', 'both'])('refuses an unmarked %s project before any
     const hint = /@hearsay-tools\/squawk@0\.19\.0 hsq migrate-project/;
     await expect(prepareProject(repo, { homes: [] })).rejects.toThrow(hint);
     await expect(initCommand(repo)).rejects.toThrow(hint);
-    expect(() => openStore(repo)).toThrow(hint);
+    expect(() => openStore(testHome(), repo)).toThrow(hint);
     await expect(ownership.acquire(current)).rejects.toThrow(hint);
     expect(projectMoveMarked(repo)).toBe(false);
     expect(existsSync(current)).toBe(kind === 'both');

@@ -467,7 +467,7 @@ describe('the review_threads card', () => {
     const coordinator = new CardAutoClearCoordinator({
       projects: async () => [{ id: 'p1', root: dir }] as never,
       withStore: async (_project, work) => work(store, () => true),
-      lookup: forge.lookupMergedPullRequests,
+      lookup: (_root, identities, signal) => forge.lookupMergedPullRequests(identities, signal),
       forge: () => forge,
     }, 1);
     try {

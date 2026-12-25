@@ -1,6 +1,6 @@
 import { productEnv } from '../../../core/product-env.ts';
 import { spawn } from 'node:child_process';
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from '../merge-observations.ts';
 import { checkVerdict, type CheckVerdict } from '../github-check-verdict.ts';
 import { parseSupersededRuns, replaceSupersededRuns, supersededChecksArgs, type CheckRun } from '../github-superseded-checks.ts';
@@ -24,7 +24,8 @@ import {
   type ParsedLevel1Pr,
   type ParsedLevel2Response,
 } from './feedback.ts';
-import { GITHUB_REQUEST_LIMIT, GithubRequestGate, isGithubRateLimit } from '../../../core/github-request-gate.ts';
+import { ghCommand, githubCallLogin, GITHUB_REQUEST_LIMIT, GithubLoginChangedError, GithubLoginUnusableError, HOST_LOGIN, isGithubRateLimit, runGithubRequest, type GithubAdmission, type GithubCallLogin, type GithubRequestGate } from '../../../core/github-request-gate.ts';
+import type { ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import {
   PrWaitError,
@@ -48,7 +49,7 @@ export const CI_TERMINATE_MS = 2_000;
 
 /** A GitHub PR wait failure. */
 export class CiGithubError extends PrWaitError {
-  constructor(code: CiWaitErrorCode, message: string, transient = false) { super(code, message, transient); }
+  constructor(code: CiWaitErrorCode, message: string, transient = false, retryAfterMs?: number) { super(code, message, transient, retryAfterMs); }
 }
 
 // The helper owns gh's process group and observes the controller-owned stdin pipe.
@@ -173,6 +174,21 @@ function commandError(result: CiCommandResult): CiGithubError {
   if (/404|not found|could not resolve|no pull requests/i.test(result.stderr)) return new CiGithubError('inaccessible_pr', 'PR is inaccessible; verify its URL and repository access.');
   return new CiGithubError('command_failed', 'GitHub query failed; check connectivity and GitHub availability, then retry.', true);
 }
+/** A login that cannot be used ends the wait, as a refused host login does. A login that changed, a
+ *  rate limit on the check, and a failure to reach GitHub for it are transient. */
+function loginError(error: unknown): unknown {
+  if (error instanceof ForgeRateLimitedError) return new CiGithubError('command_failed', error.message, true, error.until);
+  if (!(error instanceof GithubLoginUnusableError)) return error;
+  if (error instanceof GithubLoginChangedError) return new CiGithubError('command_failed', error.message, true);
+  for (let cause: unknown = error.cause; cause instanceof Error; cause = cause.cause) {
+    const { stderr, signal } = cause as { stderr?: unknown; signal?: unknown };
+    const unreachable = typeof signal === 'string' || (typeof stderr === 'string' && commandError({ code: 1, stdout: '', stderr }).transient);
+    if (unreachable) return new CiGithubError('command_failed', error.message, true);
+  }
+  return new CiGithubError('authentication', error.message);
+}
+/** A reply, and the key of the login that got it. */
+type LoginReply = CiCommandResult & { loginKey: string | undefined };
 /** One bounded workflow query shared by CI waits and strict completion merging. */
 export function activeWorkflowRunsArgs(pr: Pick<CiPrIdentity, 'repository' | 'headSha'>): string[] {
   return ['api', '--hostname', 'github.com',
@@ -300,33 +316,52 @@ export function replaceSupersededChecks(checks: GithubCheck[], extra: readonly C
 export class GithubCiClient implements PrWaitPort {
   readonly forge = 'github';
   readonly label = 'GitHub';
-  private readonly gate: GithubRequestGate;
-  private readonly command: CiCommandOptions;
+  private readonly gate: GithubRequestGate | undefined;
+  readonly login: ForgeProjectLogin;
+  /** What runs in place of `gh`. */
+  private readonly command: CiCommandOptions | undefined;
   private readonly env: NodeJS.ProcessEnv;
   private readonly cwd?: string | undefined;
-  /** The supervisor passes the process-wide `githubRequestGate`; a client built alone gets its own. */
-  constructor(options: { command?: CiCommandOptions; env?: NodeJS.ProcessEnv; cwd?: string | undefined; gate?: GithubRequestGate } = {}) {
-    this.gate = options.gate ?? new GithubRequestGate();
+  /** `login` is the login of the project that waits. `gate` replaces the gate of that login. */
+  constructor(options: { command?: CiCommandOptions; env?: NodeJS.ProcessEnv; cwd?: string | undefined; gate?: GithubRequestGate; login?: ForgeProjectLogin | undefined } = {}) {
+    this.gate = options.gate;
+    this.login = options.login ?? HOST_LOGIN;
     this.env = options.env ?? process.env;
-    this.command = options.command ?? (productEnv('DRY_RUN', this.env) === '1' ? { file: process.execPath, args: ['-e', dryRunCommand] } : { file: 'gh', args: [] });
+    this.command = options.command ?? (productEnv('DRY_RUN', this.env) === '1' ? { file: process.execPath, args: ['-e', dryRunCommand] } : undefined);
     this.cwd = options.cwd;
+  }
+  /** The login of one request. The reason of a login that cannot be used reaches the agent. */
+  private callLogin(): GithubCallLogin {
+    const login = githubCallLogin(this.login);
+    return { ...login, gate: this.gate ?? login.gate };
+  }
+  private async request(login: GithubCallLogin, run: (checked: GithubCallLogin) => Promise<CiCommandResult>, options: GithubAdmission): Promise<CiCommandResult> {
+    try { return await runGithubRequest(login, run, { ...options, rateLimited: rateLimitedReply }); }
+    catch (error) { throw loginError(error); }
   }
   /**
    * One bounded gh query through the GitHub request gate, holding one of its permits. A rate-limit
    * pause is waited out before the ten-second bound starts.
    */
-  private async query(args: string[], signal: AbortSignal): Promise<CiCommandResult> {
-    (await this.gate.admit({ signal, permit: false }))();
+  private async query(args: string[], signal: AbortSignal): Promise<LoginReply> {
+    const login = this.callLogin();
+    (await login.gate.admit({ signal, permit: false }))();
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(CI_QUERY_TIMEOUT_MS)]);
     try {
-      return await this.gate.run(() => this.runCommand(args, bounded), { signal: bounded, permit: true, rateLimited: rateLimitedReply }); }
+      const reply = await this.request(login, checked => this.runCommand(args, bounded, checked), { signal: bounded, permit: true });
+      return { ...reply, loginKey: login.key }; }
     catch (error) { if (!signal.aborted && bounded.aborted) throw new CiGithubError('query_timeout', 'GitHub query exceeded ten seconds; check connectivity and retry.', true); throw error; }
   }
   /** Run one gh command under a held query permit. */
-  protected runCommand(args: string[], signal: AbortSignal): Promise<CiCommandResult> {
-    return runCiCommand({ file: this.command.file, args: [...this.command.args, ...args] }, signal, false, this.env, this.cwd);
+  protected runCommand(args: string[], signal: AbortSignal, login: GithubCallLogin): Promise<CiCommandResult> {
+    return this.runLoginCommand(args, signal, login, false);
   }
-  private async readMetadata(prUrl: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & { raw: unknown }> {
+  private async runLoginCommand(args: string[], signal: AbortSignal, login: GithubCallLogin, discardOutput: boolean): Promise<CiCommandResult> {
+    const { file, env } = await ghCommand(login, this.env);
+    const command = this.command ?? { file, args: [] };
+    return runCiCommand({ file: command.file, args: [...command.args, ...args] }, signal, discardOutput, env, this.cwd);
+  }
+  private async readMetadata(prUrl: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & Pick<LoginReply, 'loginKey'> & { raw: unknown }> {
     if (!ciWaitRequestSchema.safeParse({pr: prUrl}).success) throw new CiGithubError('invalid_request', 'Provide an HTTPS GitHub pull request URL.');
     const supplied = new URL(prUrl);
     if (supplied.hostname !== 'github.com') throw new CiGithubError('unsupported_host', 'This GitHub Enterprise host is not recognized by the forge configuration; use github.com or configure supported forge authentication.');
@@ -341,7 +376,7 @@ export class GithubCiClient implements PrWaitPort {
     const suppliedParts = supplied.pathname.split('/');
     if (!matchesGithubPullRequest({ owner: suppliedParts[1]!, repo: suppliedParts[2]!, number: Number(suppliedParts[4]) }, metadata)) throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR identity.');
     return { ...ciPrIdentitySchema.parse({ prUrl: metadata.url, repository: `${parts[1]}/${parts[2]}`, prNumber: metadata.number, headSha: metadata.headRefOid }),
-      mergeable: metadata.mergeable, mergeStateStatus: metadata.mergeStateStatus, raw };
+      mergeable: metadata.mergeable, mergeStateStatus: metadata.mergeStateStatus, loginKey: response.loginKey, raw };
   }
   async resolve(pr: string, signal: AbortSignal): Promise<CiPrIdentity> {
     const { prUrl, repository, prNumber, headSha } = await this.readMetadata(pr, signal);
@@ -349,12 +384,12 @@ export class GithubCiClient implements PrWaitPort {
   }
   /** The PR's state for a merge wait, in one bounded query with its head and mergeability. */
   async mergeState(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubPrMergeState> {
-    const { headSha, mergeable, mergeStateStatus, repository, prNumber, raw } = await this.readMetadata(pr.prUrl, signal, true);
+    const { headSha, mergeable, mergeStateStatus, repository, prNumber, loginKey, raw } = await this.readMetadata(pr.prUrl, signal, true);
     const parsed = mergeStateSchema.safeParse(raw);
     if (!parsed.success) throw new CiGithubError('malformed_data', 'GitHub returned malformed structured data; update gh and retry.');
     const { state, mergedAt, mergeCommit } = parsed.data;
     const [owner, repo] = repository.split('/');
-    if (productEnv('DRY_RUN', this.env) !== '1') mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: prNumber }, raw);
+    if (productEnv('DRY_RUN', this.env) !== '1') mergedPullRequestObservations.observe(loginKey, { owner: owner!, repo: repo!, number: prNumber }, raw);
     return { headSha, mergeable, mergeStateStatus, state, ...(mergedAt ? { mergedAt } : {}), ...(mergeCommit ? { mergeCommitSha: mergeCommit.oid.toLowerCase() } : {}) };
   }
   /** Opt-in merge supervision: current pending state and its last lifecycle event, one bounded read. */
@@ -372,7 +407,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!metadata.success || !merge.success || !matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent merge progress; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     return { headSha: metadata.data.headRefOid, mergeable: metadata.data.mergeable, mergeStateStatus: metadata.data.mergeStateStatus,
       state: merge.data.state, ...(merge.data.mergedAt ? { mergedAt: merge.data.mergedAt } : {}),
       ...(merge.data.mergeCommit ? { mergeCommitSha: merge.data.mergeCommit.oid.toLowerCase() } : {}), mergeRequest: mergeRequestObservation(raw) };
@@ -464,7 +499,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR lifecycle state; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     return lifecycleFromPr(raw);
   }
   /** Two-level PR feedback read: cheap Level 1 fingerprint tick, plus Level 2 ID/author delta only on fingerprint change. */
@@ -497,7 +532,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR feedback state; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe({ owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     const lifecycle = lifecycleFromPr(raw);
     const threads = await this.paginateReviewThreads(pr, raw.reviewThreads, signal);
     const fingerprint = buildFeedbackFingerprint(raw, threads);
@@ -519,8 +554,8 @@ export class GithubCiClient implements PrWaitPort {
   watchChecks(pr: CiPrIdentity, signal: AbortSignal): Promise<void> { return this.watch(pr, signal); }
   /** The long `--watch` passes the gate's pause but holds no permit: four watches must not starve every query. */
   async watch(pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
-    const result = await this.gate.run(() => runCiCommand({file:this.command.file,args:[...this.command.args, 'pr', 'checks', String(pr.prNumber), '--repo', `github.com/${pr.repository}`, '--watch', '--interval', String(CI_WATCH_INTERVAL_SECONDS)]}, signal, true, this.env, this.cwd),
-      { signal, permit: false, rateLimited: rateLimitedReply });
+    const args = ['pr', 'checks', String(pr.prNumber), '--repo', `github.com/${pr.repository}`, '--watch', '--interval', String(CI_WATCH_INTERVAL_SECONDS)];
+    const result = await this.request(this.callLogin(), checked => this.runLoginCommand(args, signal, checked, true), { signal, permit: false });
     if (![0,1,8].includes(result.code) || result.stderr.trim()) throw commandError(result);
   }
 }
@@ -529,16 +564,16 @@ export class GithubCiClient implements PrWaitPort {
  * The GitHub forge definition's PR wait members, each on a client that `client` builds per call,
  * so the client reads `HSQ_DRY_RUN` when the wait reads.
  */
-export function githubPrWaitMethods(client: () => GithubCiClient): Required<ForgePrWaitMethods> {
+export function githubPrWaitMethods(client: (login: ForgeProjectLogin | undefined) => GithubCiClient): Required<ForgePrWaitMethods> {
   return {
-    resolvePullRequest: (url, signal) => client().resolve(url, signal),
-    readMergeState: (pr, signal) => client().mergeState(pr, signal),
-    readChecks: (pr, signal) => client().observe(pr, signal),
-    watchChecks: (pr, signal) => client().watch(pr, signal),
-    workflowRuns: (pr, signal) => client().workflowRuns(pr, signal),
-    mergeProgress: (pr, signal) => client().mergeProgress(pr, signal),
-    requiredContexts: (pr, signal) => client().requiredContexts(pr, signal),
-    readLifecycle: (pr, signal) => client().readLifecycle(pr, signal),
-    readFeedback: (pr, signal, options) => client().readFeedback(pr, signal, options),
+    resolvePullRequest: (url, signal, login) => client(login).resolve(url, signal),
+    readMergeState: (pr, signal, login) => client(login).mergeState(pr, signal),
+    readChecks: (pr, signal, login) => client(login).observe(pr, signal),
+    watchChecks: (pr, signal, login) => client(login).watch(pr, signal),
+    workflowRuns: (pr, signal, login) => client(login).workflowRuns(pr, signal),
+    mergeProgress: (pr, signal, login) => client(login).mergeProgress(pr, signal),
+    requiredContexts: (pr, signal, login) => client(login).requiredContexts(pr, signal),
+    readLifecycle: (pr, signal, login) => client(login).readLifecycle(pr, signal),
+    readFeedback: (pr, signal, options, login) => client(login).readFeedback(pr, signal, options),
   };
 }

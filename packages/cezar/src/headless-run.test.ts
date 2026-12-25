@@ -4,6 +4,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { testHome } from './home/test-home.testkit.ts';
+import type { Home } from './home/home.ts';
 import { defaultHeadlessDeps, printHeadlessEvent, runHeadless, type HeadlessDeps } from './headless-run.ts';
 import { RunStoreOpenError } from './runs/store-open-error.ts';
 import { RunLifecycle } from './runs/lifecycle.ts';
@@ -68,7 +69,7 @@ function fixture() {
     loadWorkspaceConfig: vi.fn().mockResolvedValue({ disabledProviders: ['claude'] }),
     unavailableProviderMessage: vi.fn(() => null as string | null),
     applyProviderEnablement: vi.fn(() => ({ providers: [] })),
-    openStore: vi.fn((_root: string, opts: { repoHandleSignal: AbortSignal }) => {
+    openStore: vi.fn((_home: Home, _root: string, opts: { repoHandleSignal: AbortSignal }) => {
       trace.push('openStore');
       opts.repoHandleSignal.addEventListener('abort', () => { trace.push('abort'); });
       return store;

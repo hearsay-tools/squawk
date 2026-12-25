@@ -1,5 +1,5 @@
 import { productEnv, type RepoHandleDiscovery } from '@hearsay-tools/squawk/plugin';
-import { gh, ghInteractive, ghRepository, githubContext, parseOwnerName, projectRepository, runBackgroundGateFailFast } from './github-cli.ts';
+import { gh, ghInteractive, ghRepository, githubContext, parseOwnerName, projectRepository, runBackgroundGateFailFast, type GithubContext, type GithubProject } from './github-cli.ts';
 
 // The repo handle for the per-commit checks query (#525 Phase 2). Memoized per repoRoot — stable
 // in practice, and keyed per root rather than globally for multi-project forward-compatibility.
@@ -21,8 +21,8 @@ const repoDiscoveryFlights = new Map<string, RepoDiscoveryFlight>();
  * Keep the rejecting promise intact so strict callers retain gh's diagnostic. */
 export function sharedRepoHandle(
   repoRoot: string,
-  signal?: AbortSignal,
-  context = githubContext(repoRoot),
+  signal: AbortSignal | undefined,
+  context: GithubContext,
   onSpawn?: () => void,
 ): Promise<RepoHandle> {
   if (signal?.aborted) return Promise.reject(signal.reason);
@@ -93,8 +93,11 @@ export function __clearRepoHandleCacheForTests(): void {
 
 /** Drop this root's memoized names after a read that named them failed or was redirected: the
  *  repository may have been renamed since, and the next lookup asks GitHub again. */
-export function forgetRepoHandle(repoRoot: string): void {
-  const { key } = githubContext(repoRoot);
+export function forgetRepoHandle(project: GithubProject): void {
+  forgetHandleOf(githubContext(project));
+}
+
+function forgetHandleOf({ key }: GithubContext): void {
   repoHandleCache.delete(key);
   for (const name of canonicalNames.keys()) if (name.startsWith(`${key}\n`)) canonicalNames.delete(name);
 }
@@ -109,11 +112,11 @@ function ghErrorText(error: Error): string {
 
 /** Runs a read that names the repository; when GitHub no longer knows that name, the next read
  *  asks for the current one. The error still reaches the caller. */
-export async function forgettingNameOnMiss<T>(repoRoot: string, read: () => Promise<T>): Promise<T> {
+export async function forgettingNameOnMiss<T>(context: GithubContext, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof Error && REPOSITORY_NAME_MISS_RE.test(ghErrorText(error))) forgetRepoHandle(repoRoot);
+    if (error instanceof Error && REPOSITORY_NAME_MISS_RE.test(ghErrorText(error))) forgetHandleOf(context);
     throw error;
   }
 }
@@ -128,8 +131,11 @@ function isPermanentRepoFailure(error: unknown): boolean {
 
 /** Share the existing memo with ordinary discovery, but retain failure classification (#102).
  * An aborted owner must never publish its late result into this shared cache. */
-export async function discoverRepoHandle(repoRoot: string, signal?: AbortSignal): Promise<RepoHandleDiscovery> {
-  const context = githubContext(repoRoot);
+export function discoverRepoHandle(project: GithubProject, signal?: AbortSignal): Promise<RepoHandleDiscovery> {
+  return discoverHandle(project.repoRoot, githubContext(project), signal);
+}
+
+async function discoverHandle(repoRoot: string, context: GithubContext, signal?: AbortSignal): Promise<RepoHandleDiscovery> {
   if (signal?.aborted) return { status: 'cancelled' };
   try {
     const handle = await sharedRepoHandle(repoRoot, signal, context);
@@ -150,16 +156,28 @@ export async function discoverRepoHandle(repoRoot: string, signal?: AbortSignal)
 }
 
 /** Compatible fail-open lookup for existing API and cold-index callers. */
-export async function resolveRepoHandle(
-  repoRoot: string,
+export function resolveRepoHandle(
+  project: GithubProject,
   signal?: AbortSignal,
 ): Promise<{ owner: string; name: string } | null> {
-  const result = await discoverRepoHandle(repoRoot, signal);
+  return resolveContextRepoHandle(project.repoRoot, githubContext(project), signal);
+}
+
+/** `resolveRepoHandle` for an operation that has its context. */
+export async function resolveContextRepoHandle(
+  repoRoot: string,
+  context: GithubContext,
+  signal?: AbortSignal,
+): Promise<{ owner: string; name: string } | null> {
+  const result = await discoverHandle(repoRoot, context, signal);
   return result.status === 'resolved' ? result.handle : null;
 }
 
 type RepoRef = { owner: string; repo: string };
 const canonicalNames = new Map<string, RepoRef>();
+
+/** How `canonicalRepoRef` runs its `gh` request. */
+type CanonicalGate = (context: GithubContext, request: (context: GithubContext) => Promise<string>) => Promise<string>;
 
 /**
  * Resolves to the repository's current `{ owner, repo }` on GitHub (following renames of `remote`,
@@ -169,23 +187,23 @@ const canonicalNames = new Map<string, RepoRef>();
  * (hearsay-tools/squawk#3127).
  */
 export async function canonicalRepoRef(
-  repoRoot: string,
+  project: GithubProject,
   remote: RepoRef | null,
-  gate: (request: () => Promise<string>) => Promise<string> = request => request(),
+  gate: CanonicalGate = (context, request) => request(context),
   signal?: AbortSignal,
 ): Promise<RepoRef | null> {
   if (!remote || productEnv('DRY_RUN') === '1') return remote;
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const key = `${context.key}\n${`${remote.owner}/${remote.repo}`.toLowerCase()}`;
   const memo = canonicalNames.get(key);
   if (memo) return memo;
   try {
-    const handle = parseOwnerName(await gate(() => gh(
-      repoRoot,
+    const handle = parseOwnerName(await gate(context, checked => gh(
+      project.repoRoot,
       ['repo', 'view', ghRepository(remote), '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
       15_000,
       signal,
-      context,
+      checked,
     )));
     if (!handle) return remote;
     const ref = { owner: handle.owner, repo: handle.name };
@@ -198,12 +216,12 @@ export async function canonicalRepoRef(
 
 /**
  * Background-lane gated `canonicalRepoRef` that falls back to `remote` (or `null` without one)
- * without waiting when the shared gate is paused, never throws, and does not memoize failures.
+ * without waiting when the gate of the login is paused, never throws, and does not memoize failures.
  */
 export function canonicalRepoRefGated(
-  repoRoot: string,
+  project: GithubProject,
   remote: RepoRef | null,
   signal?: AbortSignal,
 ): Promise<RepoRef | null> {
-  return canonicalRepoRef(repoRoot, remote, request => runBackgroundGateFailFast(request, signal), signal);
+  return canonicalRepoRef(project, remote, (context, request) => runBackgroundGateFailFast(context, request, signal), signal);
 }

@@ -7,8 +7,9 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  githubRequestGate, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
+  ghCommand, githubCallLogin, type GithubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
+import { hostProject } from '../features/github/github-project.testkit.ts';
 
 const gh = vi.hoisted(() => ({ calls: [] as string[][], reply: (_args: string[]): Promise<string> => Promise.resolve('') }));
 vi.mock('../features/github/github-cli.ts', async original => ({
@@ -52,9 +53,9 @@ describe('the three pollers share one gate', () => {
 
     let answerAutomation = () => {};
     const automation = vi.fn(() => new Promise<string>(resolve => { answerAutomation = () => resolve(JSON.stringify({ state: 'open', labels: [] })); }));
-    const labels = new GithubPoller({ run: automation }).matchesCurrentLabels(candidate, definition);
+    const labels = new GithubPoller({ login: undefined, run: automation }).matchesCurrentLabels(candidate, definition);
     gh.reply = async () => JSON.stringify({ data: { repository: { nameWithOwner: 'o/r', pr101: null } } });
-    const archive = lookupMergedPullRequests('/repo', [{ owner: 'o', repo: 'r', number: 101 }], signal());
+    const archive = lookupMergedPullRequests(hostProject('/repo'), [{ owner: 'o', repo: 'r', number: 101 }], signal());
     await settle();
     expect(automation).not.toHaveBeenCalled();
     expect(gh.calls).toHaveLength(0);
@@ -78,12 +79,12 @@ describe('the three pollers share one gate', () => {
   it('pauses automations and the PR wait when archive-on-merge meets a rate limit, until the pause ends', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_000_000 });
     gh.reply = async () => { throw rateLimit(); };
-    const archive = lookupMergedPullRequests('/repo', [{ owner: 'o', repo: 'r', number: 102 }], signal());
+    const archive = lookupMergedPullRequests(hostProject('/repo'), [{ owner: 'o', repo: 'r', number: 102 }], signal());
     await expect(archive).rejects.toBeInstanceOf(GithubRateLimitedError);
     expect(githubRequestGate.pausedUntil()).toBe(Date.now() + GITHUB_PAUSE_MIN_MS);
 
     const automation = vi.fn(async () => JSON.stringify({ state: 'open', labels: [] }));
-    await expect(new GithubPoller({ run: automation }).matchesCurrentLabels(candidate, definition)).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(new GithubPoller({ login: undefined, run: automation }).matchesCurrentLabels(candidate, definition)).rejects.toBeInstanceOf(GithubRateLimitedError);
     expect(automation).not.toHaveBeenCalled();
 
     const ci = new HeldCi();
@@ -100,7 +101,7 @@ describe('the three pollers share one gate', () => {
   it('sends automation repository-name discovery through the gate, so a pause refuses it', async () => {
     githubRequestGate.record(true);
     expect(githubRequestGate.pausedUntil()).toBeDefined();
-    const repository = githubRepository('/repo', 'https://github.com/o/r.git');
+    const repository = githubRepository('/repo', 'https://github.com/o/r.git', () => undefined);
     await expect(repository!.canonical!()).resolves.toEqual({ owner: 'o', repo: 'r' });
     expect(gh.calls).toHaveLength(0);
   });
@@ -115,6 +116,63 @@ describe('GithubRequestGate', () => {
     ['HTTP 401: Bad credentials', false],
   ])('reads %j as a rate limit: %s', (text, expected) => {
     expect(isGithubRateLimit(text)).toBe(expected);
+  });
+
+  it('pauses one login and leaves the others, and a new token keeps the pause', async () => {
+    vi.resetModules();
+    const { githubRequestGateFor } = await import('./github-request-gate.ts');
+    githubRequestGateFor('paused:token-1').record(true);
+    expect(githubRequestGateFor('paused:token-2').pausedUntil()).toBeDefined();
+    expect(githubRequestGateFor('other:token-1').pausedUntil()).toBeUndefined();
+    expect(githubRequestGateFor(undefined).pausedUntil()).toBeUndefined();
+    await expect(githubRequestGateFor('other:token-1').run(async () => 'answered', { whenPaused: 'throw' })).resolves.toBe('answered');
+  });
+
+  it('counts the parallel requests of every login under one limit', async () => {
+    const releases = await Promise.all(Array.from({ length: GITHUB_REQUEST_LIMIT }, (_, index) => githubRequestGateFor(`busy-${index}:t`).admit()));
+    const request = vi.fn(async () => 'answered');
+    const waiting = githubRequestGateFor('late:t').run(request);
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+    releases.shift()!();
+    await expect(waiting).resolves.toBe('answered');
+    for (const release of releases) release();
+  });
+
+  it('starts no gh when the token changed while the request waited for its turn', async () => {
+    let key = 'queued:token-1';
+    const login = githubCallLogin({ key: () => key, environment: async () => ({ env: { GH_CONFIG_DIR: '/login' }, gitConfig: [] }) });
+    const releases = await Promise.all(Array.from({ length: GITHUB_REQUEST_LIMIT }, (_, index) => githubRequestGateFor(`ahead-${index}:t`).admit()));
+    const start = () => runGithubRequest(login, checked => ghCommand(checked, {}));
+    const queued = start().catch((error: unknown) => error);
+    await settle();
+    key = 'queued:token-2';
+    for (const release of releases) release();
+    expect(await queued).toBeInstanceOf(GithubLoginChangedError);
+    key = 'queued:token-1';
+    await expect(start()).resolves.toEqual({ file: 'gh', env: { GH_CONFIG_DIR: '/login' } });
+  });
+
+  it.each([
+    ['a request', (login: GithubCallLogin, signal: AbortSignal) => runGithubRequest(login, async () => 'answered', { signal })],
+    ['a gh command', (login: GithubCallLogin, signal: AbortSignal) => ghCommand(login, {}, signal)],
+  ])('ends %s that is aborted during the check of the login, and leaves the check to the other callers', async (_name, start) => {
+    let pass = (): void => undefined;
+    const check = new Promise<{ env: Record<string, string>; gitConfig: [] }>(resolve => { pass = () => resolve({ env: {}, gitConfig: [] }); });
+    const environment = vi.fn(() => check);
+    const login = githubCallLogin({ key: () => 'checked:t', environment });
+    const cancelled = new AbortController();
+    const ended = vi.fn();
+    void start(login, cancelled.signal).catch(ended);
+    const second = start(login, new AbortController().signal);
+    await settle();
+    cancelled.abort(new Error('caller left'));
+    await settle();
+    expect(ended).toHaveBeenCalledWith(new Error('caller left'));
+    await expect(start(login, cancelled.signal)).rejects.toThrow('caller left');
+    expect(environment).toHaveBeenCalledTimes(2);
+    pass();
+    await expect(second).resolves.toBeDefined();
   });
 
   it('doubles the pause for each further rate limit up to the maximum, and resets it after a reply', () => {

@@ -32,7 +32,7 @@ import { HistoryCursorError } from '../runs/event-history.ts';
 import { CardActionError } from '../workflows/run/card-controller.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import type { ProjectContext } from './project-context.ts';
-import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
+import { liveProjectForgeResolver, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProviderStatusBundle } from './server-types.ts';
 import { addressedRunId, addressedWait } from './squawk-codes.ts';
 import {
@@ -321,7 +321,7 @@ function createTaskActorWriteRoutes(
     });
 }
 
-export function createTaskActorCardRoutes(projectForge: ProjectForgeResolver = resolveProjectForge) {
+export function createTaskActorCardRoutes(home: Home, projectForge: ProjectForgeResolver) {
   return new Hono<TaskActorRouteEnv>()
     .post('/runs/:id/cards/:cardId/submit', jsonZodValidator(submitCardRequestSchema, { absent: {}, malformed: null }), async (c) => {
       try {
@@ -333,7 +333,7 @@ export function createTaskActorCardRoutes(projectForge: ProjectForgeResolver = r
             c.req.param('id'),
             c.req.param('cardId'),
             c.req.valid('json'),
-            { projectForge },
+            { home, projectForge },
           ),
           200,
         );
@@ -382,11 +382,11 @@ export function createTaskActorRoutes(
   deps: SessionRunsMountDeps,
   sessionController?: CoreSessionController,
 ) {
-  const projectForge = deps.projectForge ?? resolveProjectForge;
+  const projectForge = deps.projectForge ?? liveProjectForgeResolver(deps.home);
   return new Hono<TaskActorRouteEnv>()
     .route('/', createTaskActorReadRoutes(deps.cachedProjectForge ?? projectForge))
     .route('/', createTaskActorWriteRoutes(deps, sessionController))
-    .route('/', createTaskActorCardRoutes(projectForge))
+    .route('/', createTaskActorCardRoutes(deps.home, projectForge))
     .route('/', createTaskActorResolveAndDiscoverRoutes(deps));
 }
 

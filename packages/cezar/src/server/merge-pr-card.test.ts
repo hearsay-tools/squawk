@@ -24,6 +24,7 @@ import { mergePrCardInputSchema, mergePrCardKind } from '../features/pull-reques
 import { createTaskActorCardRoutes } from './task-actor-routes.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
 import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -102,7 +103,7 @@ function makeForge(clientOverrides: ForgeClientOverrides = {}, id = 'github'): C
     ...(enableAutoMerge ? { enableAutoMerge } : {}),
   };
   const forge = { id, label: id } as unknown as ForgeDefinition;
-  return { forge, remote: REMOTE, client };
+  return { forge, remote: REMOTE, login: undefined, client };
 }
 
 describe('merge_pr operator card kind', () => {
@@ -223,7 +224,7 @@ describe('merge_pr operator card kind', () => {
       c.set('caller', caller);
       await next();
     });
-    app.route('/', createTaskActorCardRoutes());
+    app.route('/', createTaskActorCardRoutes(testHome(), async () => null));
     try {
       const subRes = await app.request(`/runs/${run.id}/cards/${created.card.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updatedAt: created.card.updatedAt }) });
       expect(subRes.status).toBe(403);

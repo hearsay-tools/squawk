@@ -4,8 +4,10 @@
  * the checkout. Every server caller that talks to a forge for one project goes through here.
  */
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
-import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeRemote } from '../core/forge-registry.ts';
+import { forgeForRemote, type ForgeDefinition, type ForgeProjectClient, type ForgeProjectLogin, type ForgeRemote, type ProjectLogins } from '../core/forge-registry.ts';
+import { projectLogins } from '../core/project-forge-login.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
+import type { Home } from '../home/home.ts';
 import { sameRepository } from '../runs/pull-requests.ts';
 import type { RepoHandle } from '../runs/store.ts';
 import { heldObservations, type HeldPullRequestReader } from '../workflows/run/pull-request-facts.ts';
@@ -14,6 +16,8 @@ export interface ProjectForge {
   readonly forge: ForgeDefinition;
   readonly remote: ForgeRemote;
   readonly client: ForgeProjectClient;
+  /** The project's Cockpit login on this forge, for the reads of the definition; undefined for the host login. */
+  readonly login: ForgeProjectLogin | undefined;
 }
 
 /** The forge of a project root, or null when no forge serves its remote. */
@@ -28,10 +32,11 @@ export function missingForgeAbility(projectForge: ProjectForge | null, ability: 
 }
 
 /** The matched definition and its project client for a remote; null when none matches. */
-export function openRemoteForge(repoRoot: string, remote: string | undefined): ProjectForge | null {
+export function openRemoteForge(repoRoot: string, remote: string | undefined, logins: ProjectLogins): ProjectForge | null {
   const match = forgeForRemote(remote);
   if (!match) return null;
-  return { forge: match.forge, remote: match.remote, client: match.forge.open({ repoRoot, remote: match.remote }) };
+  const login = logins(match.forge);
+  return { forge: match.forge, remote: match.remote, login, client: match.forge.open({ repoRoot, remote: match.remote, login }) };
 }
 
 /** The remote a project's forge reads: the cached repo info's, or, on an unborn HEAD (no repo
@@ -41,12 +46,11 @@ export async function projectRemote(repoRoot: string): Promise<string | undefine
   return info ? info.remote : getRepoRemote(repoRoot);
 }
 
-/** The live, unwrapped registry resolver (never reads from `ForgeCacheStore`). */
-export const resolveLiveProjectForge: ProjectForgeResolver = async (repoRoot) =>
-  openRemoteForge(repoRoot, await projectRemote(repoRoot));
-
-/** The registry resolver: the project's remote, then the first matching forge. */
-export const resolveProjectForge: ProjectForgeResolver = resolveLiveProjectForge;
+/** The live registry resolver (never reads from `ForgeCacheStore`): the project's remote, the first
+ *  matching forge, and the project's Cockpit login from the store of `home`. */
+export function liveProjectForgeResolver(home: Home): ProjectForgeResolver {
+  return async (repoRoot) => openRemoteForge(repoRoot, await projectRemote(repoRoot), projectLogins(repoRoot, home));
+}
 
 /** Reads what `resolve`'s client holds for a project's own pull requests; `resolve` is the cached resolver. */
 export function heldPullRequestReader(repoRoot: string, resolve: ProjectForgeResolver): HeldPullRequestReader {

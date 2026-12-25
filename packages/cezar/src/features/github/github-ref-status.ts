@@ -1,5 +1,5 @@
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from './github-cli.ts';
+import { githubContext, type GithubContext, type GithubProject } from './github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
   ghUnavailableReason,
@@ -38,8 +38,8 @@ export function __clearRefStatusCacheForTests(): void {
 /**
  * Detach in-flight reads and reset UNKNOWN mergeability backoff for one reference after a mutation.
  */
-export function forgetRefStatus(repoRoot: string, number: number): void {
-  const key = refStatusKey(repoRoot, number);
+export function forgetRefStatus(project: GithubProject, number: number): void {
+  const key = refStatusKey(githubContext(project), number);
   mergeabilityUnknownSince.delete(key);
   refStatusFlights.invalidate(key);
 }
@@ -105,14 +105,14 @@ function sharedRefStatusMisses(
 ): Promise<Array<[number, RefStatusResult]>> {
   return refStatusFlights.run(
     numbers,
-    (n) => refStatusKey(repoRoot, n, context),
+    (n) => refStatusKey(context, n),
     refresh,
     (owned) => {
-      assertInteractiveGithubGateReady();
+      assertInteractiveGithubGateReady(context);
       return (async () => {
         const handle = await resolveRepoHandleStrict(repoRoot, context, 'refStatus');
         if (!handle) throw new Error('repository handle unavailable');
-        return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned);
+        return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned, context.login.key);
       })();
     },
     (n, key, result, canStore) => {
@@ -134,11 +134,11 @@ function sharedRefStatusMisses(
  * Route-facing reference status.
  */
 export async function fetchGithubRefStatus(
-  repoRoot: string,
+  project: GithubProject,
   input: { prs?: number[]; issues?: number[] },
   options?: { refresh?: boolean },
 ): Promise<GithubRefStatusData> {
-  const context = githubContext(repoRoot);
+  const context = githubContext(project);
   const refresh = options?.refresh === true;
   const asPrs = sanitizeRefNumbers(input.prs);
   const asIssues = sanitizeRefNumbers(input.issues);
@@ -158,7 +158,7 @@ export async function fetchGithubRefStatus(
     if (entry.mergeable === 'conflicting') conflicts.push(number);
   };
   try {
-    const entries = await sharedRefStatusMisses(repoRoot, wanted, context, refresh);
+    const entries = await sharedRefStatusMisses(project.repoRoot, wanted, context, refresh);
     let failure: string | undefined;
     for (const [n, result] of entries) {
       if ('reason' in result) failure ??= result.reason;
@@ -187,7 +187,7 @@ export async function fetchGithubRefStatus(
   }
 }
 
-function refStatusKey(repoRoot: string, number: number, context = githubContext(repoRoot)): string {
+function refStatusKey(context: GithubContext, number: number): string {
   return `${context.key}\0#${number}`;
 }
 

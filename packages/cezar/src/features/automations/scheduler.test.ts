@@ -239,7 +239,7 @@ describe('ProjectAutomationScheduler', () => {
     const now = Date.now();
     const timestamp = new Date(now - 60_000).toISOString();
     const items = Array.from({ length: count }, (_, index) => ({ node_id: `I_${index}`, number: index + 1, title: 'Issue', html_url: `https://github.com/acme/demo/issues/${index + 1}`, created_at: timestamp, user: { login: 'alice' }, labels: [], assignees: [], repository_url: 'https://api.github.com/repos/acme/demo' }));
-    const poller = new GithubPoller({ run: async (_executable, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (args) => {
       const perPage = Number(args.find((arg) => arg.startsWith('per_page='))?.split('=')[1]);
       const page = Number(args.find((arg) => arg.startsWith('page='))?.split('=')[1] ?? 1);
       return JSON.stringify({ items: items.slice((page - 1) * perPage, page * perPage) });
@@ -260,7 +260,7 @@ describe('ProjectAutomationScheduler', () => {
     const now = Date.now();
     const iso = (days: number) => new Date(now - days * 86_400_000).toISOString();
     const items = [1, 2].map((number) => ({ node_id: `I_${number}`, number, title: 'Issue', html_url: `https://github.com/acme/demo/issues/${number}`, created_at: iso(5), updated_at: iso(number === 1 ? 2 : 1), user: { login: 'alice' }, labels: [{ name: 'bug' }], assignees: [], repository_url: 'https://api.github.com/repos/acme/demo' }));
-    const poller = new GithubPoller({ run: async (_executable, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (args) => {
       if (args.some((arg) => arg.includes('/timeline'))) {
         const number = args.some((arg) => arg.includes('/issues/1/')) ? 1 : 2;
         return JSON.stringify([{ id: number, event: 'labeled', label: { name: 'bug' }, created_at: iso(number === 1 ? 2 : 3) }]);

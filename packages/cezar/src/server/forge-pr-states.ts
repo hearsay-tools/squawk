@@ -6,6 +6,7 @@
 import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import type { ForgePullRequest, ForgeRefStatuses } from '../core/forge-registry.ts';
+import { githubCallLogin, HOST_LOGIN } from '../core/github-request-gate.ts';
 import { readQueue } from './bounded-read-cache.ts';
 import type { ProjectForge } from './project-forge.ts';
 
@@ -15,6 +16,8 @@ const CLOSED_TTL_MS = 10 * 60_000;
 const MERGED_TTL_MS = 24 * 60 * 60_000;
 /** When to ask again after a read failed. */
 const RETRY_MS = 5 * 60_000;
+/** Reads of one PR in one request, when the login changes during a read. */
+const LOGIN_CHANGE_READS = 2;
 const CACHE_MAX = 500;
 
 const STATUS: Record<ForgePullRequest['state'], ReferenceStatus> = { open: 'open', closed: 'closed', merged: 'merged' };
@@ -23,12 +26,11 @@ const TTL: Record<ForgePullRequest['state'], number> = { open: OPEN_TTL_MS, clos
 const cache = new Map<string, { at: number; state: ForgePullRequest['state'] }>();
 const reads = readQueue(4);
 
-function cacheKey({ forge, remote }: ProjectForge, number: number): string {
-  return `${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
+function cacheKey({ forge, remote, login }: ProjectForge, number: number): string {
+  return `${githubCallLogin(login ?? HOST_LOGIN).key ?? ''}\0${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
 }
 
-function cached(projectForge: ProjectForge, number: number, now: number): ForgePullRequest['state'] | undefined {
-  const key = cacheKey(projectForge, number);
+function cached(key: string, now: number): ForgePullRequest['state'] | undefined {
   const hit = cache.get(key);
   if (!hit) return undefined;
   if (now - hit.at < TTL[hit.state]) return hit.state;
@@ -36,20 +38,22 @@ function cached(projectForge: ProjectForge, number: number, now: number): ForgeP
   return undefined;
 }
 
-function remember(projectForge: ProjectForge, number: number, state: ForgePullRequest['state']): void {
-  const key = cacheKey(projectForge, number);
+function remember(key: string, state: ForgePullRequest['state']): void {
   cache.delete(key);
   cache.set(key, { at: Date.now(), state });
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
 }
 
-async function readState(projectForge: ProjectForge, number: number): Promise<ForgePullRequest['state'] | undefined> {
-  const hit = cached(projectForge, number, Date.now());
+async function readState(projectForge: ProjectForge, number: number, readsLeft = LOGIN_CHANGE_READS): Promise<ForgePullRequest['state'] | undefined> {
+  const key = cacheKey(projectForge, number);
+  const hit = cached(key, Date.now());
   if (hit) return hit;
-  const { forge, remote } = projectForge;
+  const { forge, remote, login } = projectForge;
   try {
-    const pr = await reads(() => forge.readPullRequest({ ...remote, number }));
-    remember(projectForge, number, pr.state);
+    const pr = await reads(() => forge.readPullRequest({ ...remote, number }, undefined, login));
+    // After a change of the login, nobody can tell which login the forge read with.
+    if (cacheKey(projectForge, number) !== key) return readsLeft > 1 ? readState(projectForge, number, readsLeft - 1) : undefined;
+    remember(key, pr.state);
     return pr.state;
   } catch {
     return undefined;
@@ -78,7 +82,7 @@ export function cachedPullRequestStatuses(projectForge: ProjectForge, numbers: I
   const now = Date.now();
   const prs: Record<number, ReferenceStatus> = {};
   for (const number of new Set(numbers)) {
-    const state = cached(projectForge, number, now);
+    const state = cached(cacheKey(projectForge, number), now);
     if (state) prs[number] = STATUS[state];
   }
   return { prs, issues: {} };

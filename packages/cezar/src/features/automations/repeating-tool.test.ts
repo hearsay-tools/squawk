@@ -16,7 +16,7 @@ afterEach(() => { vi.useRealTimers(); for (const dir of dirs.splice(0)) rmSync(d
 const definition = { name: 'Review issues', kind: 'github' as const, events: ['issue.opened' as const], intervalSeconds: 300, filters: { lookbackDays: 7, maxRecords: 25 }, task: { prompt: 'Review {{github.url}}' } };
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'squawk-repeating-')); dirs.push(root);
-  const project: AutomationServiceProject = {
+  const project: AutomationServiceProject = { logins: () => undefined,
     id: 'project', root, automationStore: AutomationStore.open(join(root, 'automations')),
     store: RunStore.open(join(root, 'runs')),
     manager: { cockpitAddress: () => ({ origin: 'http://localhost:8080', projectId: 'project' }), startRun: vi.fn() } as unknown as AutomationServiceProject['manager'],
