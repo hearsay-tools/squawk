@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentRunner, AgentSession, SessionOptions } from '../agent-runner.ts';
+import type { AgentEvent, AgentRunResult, AgentRunSpec, AgentSession, SessionOptions } from '../agent-runner.ts';
 import { nativeMockPath } from '../native-mock.ts';
 import { productEnv } from '../product-env.ts';
 import type { RunnerDefinition } from '../runner-definition.ts';
@@ -13,8 +13,9 @@ export interface AcpRunnerParts extends Pick<RunnerDefinition, 'facts' | 'specSu
   readonly Session: new (bin: string | undefined, spec: AgentRunSpec, onEvent: ((event: AgentEvent) => void) | undefined, options: SessionOptions, timeoutMs?: number) => AgentSession;
 }
 
-/** The adapter of a runner whose session is one ACP process. A runner extends it with its parts. */
-export abstract class AcpRunner implements AgentRunner {
+/** The adapter of a runner whose session is one ACP process. A runner extends it with its parts and
+ *  declares `implements AgentRunner` itself: that clause marks the classes that only the factory constructs. */
+export abstract class AcpRunner {
   readonly backend;
   readonly facts;
   readonly inputDelivery;

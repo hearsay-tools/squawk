@@ -765,7 +765,7 @@ Protocol (ACP v1) on stdin and stdout. The entry is unstable: it can change in e
 
 | Export | Use |
 | --- | --- |
-| `AcpRunner` | The base class of the adapter. It finds the executable and starts the session |
+| `AcpRunner` | The base class of the adapter. It finds the executable and starts the session. Your class extends it and declares `implements AgentRunner` |
 | `AcpAgentSession` | One CLI process with one ACP session, from spawn to exit. Describe your CLI in an `AcpAgent` |
 | `acpToolPolicy` | Answers permission requests from the tool grant of the step. You give it the tool names of your CLI |
 | `acpPromptUsage`, `acpTextFailure` | Hooks for the token usage of a prompt response, and for a CLI that reports a failure as text |
