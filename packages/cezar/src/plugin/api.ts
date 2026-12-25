@@ -46,7 +46,10 @@ import { checkRunSlotsRegistration, registerRunSlots, type RunSlots } from '../r
 import { checkWaitKindRegistration, registerWaitKind, type WaitKindRow } from '../workflows/run/wait-kind-registry.ts';
 import { checkStepKindRegistration, registerStepKind, type StepKindDefinition } from '../workflows/step-kind-registry.ts';
 
-/** The register calls a plugin's setup function receives. Each call stages; nothing is live until setup ends. */
+/**
+ * The register calls a plugin's setup function receives. Each call stages; nothing is live until setup ends.
+ * Each one has a row in docs/plugins.md § What a plugin can add (test/unit/plugin-docs.test.ts).
+ */
 export interface SquawkPluginApi {
   registerRunner(definition: RunnerDefinition): void;
   registerAgentTool(tool: AgentToolDefinition): void;
@@ -58,9 +61,9 @@ export interface SquawkPluginApi {
   registerHttpRoute(route: HttpRouteDefinition): void;
   registerCockpitScreen(screen: CockpitScreenDefinition): void;
   registerCockpitComponent(component: CockpitComponentDefinition): void;
-  /** Link to a built-in page, your own screen or a literal GET handler from this setup. */
+  /** Link to your own screen or a literal GET handler from this setup. */
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
-  /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
+  /** Return text with an optional link to your own screen or GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
   /** Add a bounded, noninteractive task-header badge. */
   registerCockpitTaskBadge(provider: CockpitTaskBadgeDefinition): void;

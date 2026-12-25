@@ -17,6 +17,8 @@ const KIT_ENTRIES = ['dist/cockpit-kit.js', 'dist/cockpit-kit-test.js'];
 
 /** The theme that `build-plugin-screens.mjs` cuts from the cockpit's styles. */
 const COCKPIT_THEME = 'dist/plugin/cockpit-theme.css';
+/** The versions that `build-plugin-screens.mjs` reads from the cockpit's libraries. */
+const COCKPIT_LIBRARY_VERSIONS = 'dist/plugin/cockpit-libraries.json';
 
 /** A plugin that `<repo>/plugins/<id>/` builds on its own, and the files of its `dist/`. */
 export interface StandalonePlugin {
@@ -121,7 +123,8 @@ function standaloneGaps(plugins: readonly StandalonePlugin[], isPacked: IsPacked
  *  - one stability for every export, stated in the declarations of each plugin entry;
  *  - one runtime chunk for the cockpit kit and its test kit;
  *  - the built files of each standalone plugin, copied under `dist/features/<id>/`.
- *  And (ADR 0091): the cockpit theme that `hsq plugins build` compiles plugin styles with.
+ *  And (ADR 0091): the cockpit theme that `hsq plugins build` compiles plugin styles with, and the
+ *  library versions that `hsq plugins check` compares.
  */
 export function findPackGaps(input: PackInput): string[] {
   const packed = new Set(input.packedFiles);
@@ -137,6 +140,7 @@ export function findPackGaps(input: PackInput): string[] {
     ...stabilityGaps(input, isPacked),
     ...kitGaps(input.kitImports, isPacked),
     ...missing([COCKPIT_THEME], () => '`hsq plugins build` could not compile the styles of a plugin (run `npm run build`)'),
+    ...missing([COCKPIT_LIBRARY_VERSIONS], () => '`hsq plugins check` could not check a plugin with a screen (run `npm run build`)'),
     ...(input.bundledRunnerIds.length === 0 ? ['no bundled runner was found — the cockpit would have no runner'] : []),
     ...entries('runners', input.bundledRunnerIds, 'runner'),
     ...missing(input.runnerAssetFiles, () => 'runner asset was not copied into dist/ (run `npm run build`)'),

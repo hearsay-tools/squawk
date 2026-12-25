@@ -12,7 +12,7 @@ import { copyRunnerAssets, listRunnerAssets } from '../scripts/copy-runner-asset
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { bin: unknown; exports: PackageExports };
 
-const ENTRY_FILES = [...Object.values(packageJson.exports).flatMap(exportedFiles), 'dist/cockpit-kit-shared.js', 'dist/plugin/cockpit-theme.css',
+const ENTRY_FILES = [...Object.values(packageJson.exports).flatMap(exportedFiles), 'dist/cockpit-kit-shared.js', 'dist/plugin/cockpit-theme.css', 'dist/plugin/cockpit-libraries.json',
   ...Array.from(CONTRACT_ENTRIES.values(), name => `dist/contract/${name}.d.ts`)];
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
@@ -59,6 +59,12 @@ describe('findPackGaps', () => {
   it('requires the cockpit theme that plugins build with', () => {
     expect(findPackGaps(goodPack.filter(file => file !== 'dist/plugin/cockpit-theme.css'), RUNNERS)).toEqual([
       'dist/plugin/cockpit-theme.css is missing — `hsq plugins build` could not compile the styles of a plugin (run `npm run build`)',
+    ]);
+  });
+
+  it('requires the library versions that the package check of a plugin compares', () => {
+    expect(findPackGaps(goodPack.filter(file => file !== 'dist/plugin/cockpit-libraries.json'), RUNNERS)).toEqual([
+      'dist/plugin/cockpit-libraries.json is missing — `hsq plugins check` could not check a plugin with a screen (run `npm run build`)',
     ]);
   });
 

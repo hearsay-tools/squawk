@@ -103,11 +103,18 @@ export function pluginTsc(project: PluginProject): string {
 /** The screens of a plugin and the files that they share with its server. */
 export const SCREEN_FOLDER = 'src/screen';
 
-/** The theme of the running Squawk, which its build cuts from the cockpit's styles. */
-export function runningCockpitTheme(moduleUrl: string = import.meta.url): string {
-  const file = fileURLToPath(new URL('./cockpit-theme.css', moduleUrl));
+/** A file that the build of Squawk writes beside this module for the author commands. */
+function builtFile(name: string, content: string, moduleUrl: string): string {
+  const file = fileURLToPath(new URL(name, moduleUrl));
   if (existsSync(file)) return readFileSync(file, 'utf8');
   throw new PluginProjectError(extname(fileURLToPath(moduleUrl)) === '.ts'
-    ? 'A source checkout has no cockpit theme: only a built Squawk has it (run `npm run build`)'
-    : `This Squawk has no cockpit theme (${file}). Install it again.`);
+    ? `A source checkout has no ${content}: only a built Squawk has it (run \`npm run build\`)`
+    : `This Squawk has no ${content} (${file}). Install it again.`);
 }
+
+/** The theme of the running Squawk, which its build cuts from the cockpit's styles. */
+export const runningCockpitTheme = (moduleUrl: string = import.meta.url): string => builtFile('./cockpit-theme.css', 'cockpit theme', moduleUrl);
+
+/** The version of each `COCKPIT_LIBRARIES` package in the cockpit of the running Squawk. */
+export const runningCockpitLibraries = (moduleUrl: string = import.meta.url): Readonly<Record<string, string>> =>
+  JSON.parse(builtFile('./cockpit-libraries.json', 'list of cockpit libraries', moduleUrl)) as Record<string, string>;
