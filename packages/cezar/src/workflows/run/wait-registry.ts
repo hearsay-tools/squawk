@@ -1,10 +1,10 @@
-import { waitKindRow, parsePluginWaitRequest, type WaitRegistryPort, type WaitRequestContext, type WaitRequestHost } from './wait-kind-registry.ts';
+import { waitKindRow, type WaitRegistryPort, type WaitRequestContext, type WaitRequestHost } from './wait-kind-registry.ts';
 import { pluginWaitEntrySchema, type Wait } from '@open-mercato/cezar-contract/waits';
 import { warnRegistrationRefused, type WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, routeRegistration, waitPolicyForWait, waitRequestRow } from './wait-kinds.ts';
 import { wakeBudgetSpent, type WakeSource } from './wake-budget.ts';
 import { timerWakes } from './wake-ledger.ts';
-import { openRegistered, registrationIdentity, replayRegistration, repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
+import { openRegistered, parsePluginWaitRequest, registrationIdentity, replayRegistration, repeatRegistration, type RegistrationIdentity } from './wait-registration.ts';
 import { workerWaitRequestSchema, type WorkerWait } from '@open-mercato/cezar-contract/delegation';
 import { requestWaitRequestSchema, type RequestWaitRequest } from '@open-mercato/cezar-contract/conversations';
 import { workerWaitEntryToLegacy } from '@open-mercato/cezar-contract/waits';
@@ -16,7 +16,7 @@ import type { WorkerWaitRequest } from '@open-mercato/cezar-contract/delegation'
 import { type AskErrorCode, type WaitErrorCode, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type DeadlinedTaskWaitEntry, type RequestWaitEntry, type DeadlinedRequestWaitEntry, type ProcessWaitEntry, type TaskWaitFor, type TaskWaitRelation } from '@open-mercato/cezar-contract/waits';
 import { squawkAskRequestSchema, squawkWaitRequestSchema, type BuiltInSquawkWaitRequest, type SquawkAskRequest, type SquawkWaitRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
-import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
+import { askErrorMessage, InvalidWaitRequest, waitErrorMessage, waitFieldRefusal } from '../../ci-wait/errors.ts';
 import { AskAttachmentRefusal, cardAttachmentRefusal } from './card-attachments.ts';
 import { openAskCardOf } from './question-card-actions.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
@@ -183,8 +183,8 @@ export class WaitRegistry {
    * Open a built-in or plugin wait from `squawk_wait` (hearsay-tools/cezarion#1233). Trusted
    * capability callbacks supply run identity; the model supplies only the request. Refusals throw
    * `{ code }`. A row that registers its own handler serves its request after the shared gate;
-   * timers and processes keep their core routes. An identical timer registration (the same
-   * seconds and note in the same turn) returns the open wait it repeats.
+   * timers and processes keep their core routes. A repeat returns the open wait it repeats, with
+   * the note `repeatRegistration` gives it.
    */
   async registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<RegisteredWait> {
     const plugin = waitKindRow(request.kind);
@@ -220,25 +220,25 @@ export class WaitRegistry {
     return { ...base, store: this.context.store, host: this.host, port: this.port,
       turnId: () => state.waitIdentity.ensureCiTurn(),
       hasRoom: current => this.host.waitEngine.hasRoom(current),
-      repeat: (wait, timeoutSeconds) => repeatRegistration(this.context.store, runId, wait, timeoutSeconds, registration),
+      repeat: (wait, timeoutSeconds) => repeatRegistration(this.port, runId, wait, { timeoutSeconds, note: request.note }, registration),
       repeatOrRefuseFull: turnId => this.repeatOrRefuseFull(runId, run, request, turnId, registration, refuse),
       open: wait => this.host.waitEngine.open(runId, state, wait, OPEN_REGISTERED(registration)).wait!,
       refresh: (previous, next) => {
         this.host.waitEngine.refresh(runId, previous, next, 'persistence', registration, true);
         return next;
       },
-      inFlight: (key, timeoutSeconds, start) => this.inFlight(runId, key, timeoutSeconds, registration, capabilitySignal, start),
+      inFlight: (key, timeoutSeconds, start) => this.inFlight(runId, key, { timeoutSeconds, note: request.note }, registration, capabilitySignal, start),
     };
   }
 
   /** One registration per key at a time. A second caller awaits the first and repeats its wait;
    *  the run's abort, the registry's dispose or the capability signal ends a lookup in flight. */
-  private async inFlight(runId: string, key: string, timeoutSeconds: number, registration: RegistrationIdentity | undefined,
+  private async inFlight(runId: string, key: string, request: { timeoutSeconds: number; note: string | undefined }, registration: RegistrationIdentity | undefined,
     capabilitySignal: AbortSignal | undefined, start: (signal: AbortSignal) => Promise<Wait>): Promise<Wait> {
     const pending = this.pendingRegistrations.get(key);
     if (pending) {
       const wait = await pending.promise;
-      return repeatRegistration(this.context.store, runId, wait, timeoutSeconds, registration);
+      return repeatRegistration(this.port, runId, wait, request, registration);
     }
     const abort = new AbortController();
     const signal = capabilitySignal ? AbortSignal.any([abort.signal, capabilitySignal]) : abort.signal;
@@ -250,27 +250,27 @@ export class WaitRegistry {
 
   private async registerPluginWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal) {
     const row = waitKindRow(request.kind)!;
-    if (!row.inputSchema || !row.register) throw Object.assign(new Error('Plugin wait has no registration handler'), { code: 'invalid_request' });
-    const parsed = parsePluginWaitRequest(row, request);
+    if (!row.register) throw new InvalidWaitRequest(waitFieldRefusal('kind'));
+    const { note, ...parsed } = parsePluginWaitRequest(row, request);
     row.canonicalizePlugin?.(parsed);
     const { refuse, assertCanRegister } = this.registrationGate(runId, generation, capabilitySignal);
     const { state, run } = assertCanRegister();
     const turnId = state.waitIdentity.ensureCiTurn();
-    const registration = registrationIdentity(parsed);
+    const registration = registrationIdentity(request);
     const replay = replayRegistration(run, registration);
     if (replay) return replay as Extract<RegisteredWait, { kind: 'plugin' }>;
     const duplicate = (current: RunRecord) => current.waits?.find(wait => wait.kind === 'plugin' && wait.pluginKind === row.kind && wait.phase === 'open' && row.duplicatePlugin?.(wait, parsed, turnId));
     const repeated = duplicate(run);
-    if (repeated) return repeatRegistration(this.context.store, runId, repeated, undefined, registration) as Extract<RegisteredWait, { kind: 'plugin' }>;
+    if (repeated) return repeatRegistration(this.port, runId, repeated, { note }, registration) as Extract<RegisteredWait, { kind: 'plugin' }>;
     if (!this.host.waitEngine.hasRoom(run)) refuse('capacity');
     if (row.timersDisabled && this.context.semaphore.monitoringWakeIntervalMinutes() === null) refuse('timers_disabled');
     if (row.refusesSpentBudget && this.budgetSpent(runId, 'turn')) refuse('wake_budget_spent');
-    const wait = pluginWaitEntrySchema.parse(await row.register(parsed, { runId, turnId, via, now: Date.now(), signal: capabilitySignal }));
+    const wait = pluginWaitEntrySchema.parse({ ...await row.register(parsed, { runId, turnId, via, now: Date.now(), signal: capabilitySignal }), ...(note === undefined ? {} : { note }) });
     const { run: latest } = assertCanRegister();
     if (state.waitIdentity.ciTurnId !== turnId) refuse('turn_changed');
     // Another operation may have committed the same wait while this handler yielded.
     const concurrent = duplicate(latest);
-    if (concurrent) return repeatRegistration(this.context.store, runId, concurrent, undefined, registration) as Extract<RegisteredWait, { kind: 'plugin' }>;
+    if (concurrent) return repeatRegistration(this.port, runId, concurrent, { note }, registration) as Extract<RegisteredWait, { kind: 'plugin' }>;
     if (wait.pluginKind !== row.kind || wait.phase !== 'open') refuse('invalid_request');
     return this.host.waitEngine.open(runId, state, wait, OPEN_REGISTERED(registration)).wait!;
   }
@@ -280,7 +280,7 @@ export class WaitRegistry {
   private repeatOrRefuseFull(runId: string, run: RunRecord, request: BuiltInSquawkWaitRequest, turnId: string,
     registration: RegistrationIdentity | undefined, refuse: (code: WaitErrorCode) => never): PrWaitEntry | TimerWaitEntry | ProcessWaitEntry | undefined {
     const existing = identicalWait(run.waits ?? [], request, turnId);
-    if (existing) return repeatRegistration(this.context.store, runId, existing, waitRequestRow(request.kind).requestedTimeout(request), registration) as typeof existing;
+    if (existing) return repeatRegistration(this.port, runId, existing, { timeoutSeconds: waitRequestRow(request.kind).requestedTimeout(request), note: request.note }, registration) as typeof existing;
     if (!this.host.waitEngine.hasRoom(run)) refuse('capacity');
     return undefined;
   }
@@ -320,7 +320,7 @@ export class WaitRegistry {
     const live = recordedProcessLive({ pid: request.pid });
     const startToken = live ? processStartToken(request.pid) : undefined;
     const existing = identicalWait(run.waits ?? [], request, turnId, { ...(startToken === undefined ? {} : { startToken }), ...(exitFile === undefined ? {} : { exitFile }) });
-    if (existing && WAIT_KINDS.process.is(existing)) return repeatRegistration(this.context.store, runId, existing, request.timeout_seconds, registration) as ProcessWaitEntry;
+    if (existing && WAIT_KINDS.process.is(existing)) return repeatRegistration(this.port, runId, existing, { timeoutSeconds: request.timeout_seconds, note: request.note }, registration) as ProcessWaitEntry;
     if (!this.host.waitEngine.hasRoom(run)) refuse('capacity');
     const now = Date.now();
     const wait = processWaitEntry(request, via, turnId, now, startToken, exitFile);

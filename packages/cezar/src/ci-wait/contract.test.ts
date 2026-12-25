@@ -291,7 +291,7 @@ it('squawk_wait advertises the process fields and tells the agent how to write t
   expect(schema.properties.exit_file).toMatchObject({ type: 'string', maxLength: 4096 });
   expect(schema.properties.exit_file.description).toMatch(/^kind "process":/);
   expect(schema.properties.timeout_seconds.description).toMatch(/kind "process": 1–7200, default 1800/);
-  expect(schema.properties.note.description).toMatch(/"process"/);
+  expect(schema.properties.note).toMatchObject({ type: 'string', maxLength: 512, description: expect.stringMatching(/^Any kind: /) });
   expect(schema.properties.kind.description).toMatch(/"process" wakes you when a background command ends/);
   const description = waitToolDefinition.description;
   expect(description).toContain('Times in the answers, such as `deadline`, are UTC.');

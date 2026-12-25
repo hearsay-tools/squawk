@@ -173,7 +173,7 @@ function registerTaskWait(
   const mode = request.mode ?? 'any';
   const repeated = identicalTaskWait(run.waits ?? [], { ids: request.ids, mode, for: scope.for, relation: scope.relation });
   if (repeated && hasTaskDeadline(repeated)) {
-    return repeatRegistration(port.store, runId, repeated, request.timeoutSeconds, registration) as DeadlinedTaskWaitEntry;
+    return repeatRegistration(port, runId, repeated, { timeoutSeconds: request.timeoutSeconds }, registration) as DeadlinedTaskWaitEntry;
   }
   if (scope.relation === 'peer' && !messagingAllowed(run)) throw new MessagingOffError();
   if (!port.engine.hasRoom(run)) throw waitCapacityPolicyError();

@@ -84,6 +84,7 @@ function copyWaitBase(entry: {
   deliveredAt?: string | undefined;
   cancelledAt?: string | undefined;
   turnId: string;
+  note?: string | undefined;
 }) {
   return {
     id: entry.id,
@@ -95,6 +96,7 @@ function copyWaitBase(entry: {
     ...(entry.deliveredAt !== undefined ? { deliveredAt: entry.deliveredAt } : {}),
     ...(entry.cancelledAt !== undefined ? { cancelledAt: entry.cancelledAt } : {}),
     turnId: entry.turnId,
+    ...(entry.note !== undefined ? { note: entry.note } : {}),
   };
 }
 

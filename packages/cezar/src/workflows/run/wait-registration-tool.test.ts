@@ -23,6 +23,12 @@ describe('PR wait refusals (spec 2026-11-28-forge-plugin-seam, decision 4)', () 
     expect(answer.answer).toMatchObject({ ok: false, code: 'unsupported_host', message: 'Forge `fake` cannot report checks.' });
   });
 
+  it('names the field of a PR address no forge accepts', async () => {
+    const error = new PrWaitError('invalid_request', 'raw text the agent never reads');
+    const answer = await registrationToolHandler('run', 'g', hostRefusing(error))(request, WAIT_VIA.squawk_wait, new AbortController().signal);
+    expect(answer.answer).toMatchObject({ ok: false, code: 'invalid_request', message: '`pr` must be an HTTPS pull request URL (kind "pr").' });
+  });
+
   it('keeps the fixed message for any other error with a wait code', async () => {
     const error = new PrWaitError('unsupported_host', 'raw text the agent never reads');
     const answer = await registrationToolHandler('run', 'g', hostRefusing(error))(request, WAIT_VIA.squawk_wait, new AbortController().signal);

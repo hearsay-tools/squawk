@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Wait } from '@open-mercato/cezar-contract/waits';
 import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { seedWaits } from '../runs/run-store.testkit.ts';
-import { GENERATION, identityOf, waitRegistryFixture, type WaitRegistryFixture } from './ci-wait-registration.testkit.ts';
+import { GENERATION, identityOf, prUrl, waitRegistryFixture, type WaitRegistryFixture } from './ci-wait-registration.testkit.ts';
 import { timed } from './waits.testkit.ts';
 import { openedByWake } from './opened-by-wake.testkit.ts';
 import { commitTurnStart } from './run/wake-ledger.ts';
@@ -31,6 +31,76 @@ describe('Wait list registration and resolution', () => {
     expect((await f.registerTimer(120, 'deploy')).id).toBe(timer.id);
     expect((await f.registerTimer(180, 'deploy')).id).not.toBe(timer.id);
     expect(f.store.getRun(f.run.id)?.waits).toHaveLength(3);
+  });
+
+  // hearsay-tools/squawk#5866: a call on the same target is a repeat, whatever its note.
+  it.each([
+    ['PR', { kind: WAIT_KIND.pr, pr: prUrl(12), timeout_seconds: 30 }],
+    ['process', { kind: WAIT_KIND.process, pid: process.ppid }],
+  ] as const)('a repeated %s wait takes a new note, and keeps its note without one', async (_kind, request) => {
+    const f = waitRegistryFixture();
+    const register = async (extra: { note?: string; operation_id?: string } = {}) => (await f.tools().registerWait({ ...request, ...extra }, 'squawk_wait', new AbortController().signal)).answer;
+    const first = await register({ note: 'first' });
+    if (!first.ok) throw new Error(first.message);
+    const noteOf = () => f.waitById(first.wait_id)?.note;
+    expect(noteOf()).toBe('first');
+    expect(await register({ note: 'first' })).toMatchObject({ wait_id: first.wait_id, effect: 'unchanged', deduplicated: true });
+    expect(await register()).toMatchObject({ wait_id: first.wait_id, effect: 'unchanged' });
+    expect(noteOf()).toBe('first');
+    const operation_id = '22222222-2222-4222-8222-222222222222';
+    expect(await register({ note: 'second', operation_id })).toMatchObject({ wait_id: first.wait_id, effect: 'applied', deadline: first.deadline });
+    expect(noteOf()).toBe('second');
+    expect(await register({ note: 'second', operation_id })).toMatchObject({ wait_id: first.wait_id, replayed: true });
+    expect(await register({ note: 'third', operation_id })).toMatchObject({ ok: false, code: 'operation_conflict' });
+    expect(noteOf()).toBe('second');
+    expect(f.store.getRun(f.run.id)?.waits).toHaveLength(1);
+    await register({ note: '' });
+    expect(noteOf()).toBe('');
+  });
+
+  // A timer has no target: its note says what it is for, so a repeat never takes another timer's note.
+  it('opens two timers with the same seconds and different notes in one turn, and each wake gives back its own note', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const f = waitRegistryFixture();
+    const register = async (note?: string) => {
+      const { answer } = await f.tools().registerWait({ kind: WAIT_KIND.timer, seconds: 60, ...(note === undefined ? {} : { note }) }, 'squawk_wait', new AbortController().signal);
+      if (!answer.ok) throw new Error(answer.message);
+      return answer;
+    };
+    const notes = ['check the deploy', 'read the review', undefined];
+    const opened = [];
+    for (const note of notes) opened.push(await register(note));
+    expect(opened).toMatchObject(notes.map(() => ({ effect: 'applied', deduplicated: false })));
+    expect(new Set(opened.map(answer => answer.wait_id)).size).toBe(3);
+    expect(await register('read the review')).toMatchObject({ wait_id: opened[1]!.wait_id, effect: 'unchanged', deduplicated: true });
+    expect(await register()).toMatchObject({ wait_id: opened[2]!.wait_id, effect: 'unchanged' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(opened.map(answer => inputsFor(f, answer.wait_id).map(input => input.text))).toEqual([
+      [expect.stringContaining('fired: check the deploy.')], [expect.stringContaining('fired: read the review.')], [expect.stringContaining('fired. Continue')],
+    ]);
+  });
+
+  it('gives the replaced note of a one-shot PR wait back at the wake, also after a restart', async () => {
+    const f = waitRegistryFixture();
+    const wait = await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr: prUrl(12), timeout_seconds: 30, note: 'first' }, 'squawk_wait', GENERATION);
+    await f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr: prUrl(12), timeout_seconds: 30, note: 'read the review, then merge' }, 'squawk_wait', GENERATION);
+    await expect(f.registry.registerWait(f.run.id, { kind: WAIT_KIND.pr, pr: prUrl(12), timeout_seconds: 60, note: 'refused' }, 'squawk_wait', GENERATION))
+      .rejects.toMatchObject({ code: 'duplicate_deadline' });
+    // The new note changed the saved wait only: its one watch went on.
+    expect(f.github.supervisor.watch).toHaveBeenCalledOnce();
+    f.restart();
+    f.engine.rearm(f.store.getRun(f.run.id)!);
+    f.github.settle(12);
+    await flushMicrotasks();
+    expect(inputsFor(f, wait.id)).toEqual([expect.objectContaining({ text: expect.stringMatching(/^CI wait observation .*\nYour note: read the review, then merge$/s) })]);
+  });
+
+  it('two concurrent registrations of one PR keep the note of the later one', async () => {
+    const f = waitRegistryFixture();
+    const request = { kind: WAIT_KIND.pr, pr: prUrl(12), timeout_seconds: 30 };
+    const [first, second] = await Promise.all(['first', 'second'].map(note => f.registry.registerWait(f.run.id, { ...request, note }, 'squawk_wait', GENERATION)));
+    expect(second!.id).toBe(first!.id);
+    expect(f.waitById(first!.id)?.note).toBe('second');
   });
 
   it('cancelWait on an open CI wait aborts its watch and no observation is ever enqueued, even when the watcher settles afterwards', async () => {

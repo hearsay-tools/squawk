@@ -1,6 +1,7 @@
 import { waitKindRow, registeredWaitKinds, registerWaitKind, waitKindForWait, type WaitDisplayContext, type WaitLifecycle, type WaitRegistryPort, type WaitRowActionContext, type WaitRowActionResult, type WaitWatchContext } from './wait-kind-registry.ts';
 import { clipDisplayText, describePluginWait, owedDisplayLabel } from './wait-display.ts';
 import { builtInWaitInputs } from './wait-input-descriptors.ts';
+import { InvalidWaitRequest, waitFieldRefusal } from '../../ci-wait/errors.ts';
 import type { WaitResult } from '../waits.ts';
 import type { ProcessWaitResult, SubagentWaitResult } from '@open-mercato/cezar-contract';
 import { runningSubagents } from '@open-mercato/cezar-contract/waits';
@@ -58,7 +59,7 @@ type RegistrationPath = { pr: 'handler'; timer: 'timer'; process: 'process'; tas
 /** A task wait the CLI or `task_wait` names. */
 export type TaskListRequest = { ids: string[]; mode?: WorkerWaitRequest['mode']; for?: TaskWaitFor[]; timeoutSeconds: number };
 /** A request wait the CLI or `squawk_wait` names. */
-export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number };
+export type RequestListRequest = { requestIds: string[]; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number; note?: string };
 type TaskListVia = 'task_wait' | 'squawk_wait' | 'cez-worker-wait' | 'cez-message-wait';
 type RequestListVia = 'squawk_wait' | 'cez-worker-wait';
 
@@ -79,6 +80,8 @@ export type BuiltInWaitKindRow<K extends Wait['kind']> = WaitKindSpec & {
   deliveryLabel: (wait: Wait) => readonly { priority: number; text: string }[];
   summary: (wait: Wait) => string;
   resultText: (wait: Wait, workerStatus: (workerId: string) => string) => string;
+  /** `resultText` places the wait's note itself. Without it, the note follows the text on its own line. */
+  resultNamesNote?: true;
   footerItem: (wait: Wait) => string;
   footerKinds: readonly { order: number; text: string }[];
   resolve: (latest: Wait, result: WaitResult | undefined, observed: TaskWaitEntry | RequestWaitEntry | undefined, resolvedAt: string) => Wait;
@@ -176,14 +179,15 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     deliveryLabel: wait => [{ priority: WAIT_KINDS.timer.monitoring(wait) ? 0 : 1, text: WAIT_KINDS.timer.monitoring(wait) ? 'monitoring' : 'timer' }],
     monitoring: wait => wait.kind === 'timer' && (wait.via === 'monitoring-line' || wait.via === 'schedule-wakeup'),
     monitoringNudge: MONITORING_WAKE_NUDGE,
-    summary: wait => { const timer = wait as TimerWaitEntry; return clipWaitSummary(timer.note === undefined ? 'timer' : `timer: ${timer.note}`); },
+    summary: wait => { const timer = wait as TimerWaitEntry; return clipWaitSummary(!timer.note ? 'timer' : `timer: ${timer.note}`); },
     resultText: wait => {
       if (WAIT_KINDS.timer.monitoring(wait)) return WAIT_KINDS.timer.monitoringNudge;
       const timer = wait as TimerWaitEntry;
-      const fired = `Timer ${timer.id} fired${timer.note === undefined ? '' : `: ${timer.note}`}.`;
+      const fired = `Timer ${timer.id} fired${!timer.note ? '' : `: ${timer.note}`}.`;
       return `${fired} Continue toward the task goal; register another wait if you are still waiting.`;
     },
-    footerItem: wait => { const timer = wait as TimerWaitEntry; return `timer ${timer.id} at ${timer.deadline}${timer.note === undefined ? '' : ` (${timer.note})`}`; },
+    resultNamesNote: true,
+    footerItem: wait => { const timer = wait as TimerWaitEntry; return `timer ${timer.id} at ${timer.deadline}${!timer.note ? '' : ` (${timer.note})`}`; },
     footerKinds: [{ order: 6, text: 'timer' }],
     resolve: (latest, _result, _observed, resolvedAt) => ({ ...latest, phase: 'resolved', resolvedAt }),
     inputId: waitInputId,
@@ -225,9 +229,10 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     ...waitSelectors('process'),
     capNote: (wait, maxAutoContinues) => `automatic ${wait.kind} wake-up cap reached (${maxAutoContinues}); ${wait.kind} wait ${wait.id} cancelled`,
     deliveryLabel: () => [{ priority: 2, text: 'process' }],
-    summary: wait => { const process = wait as ProcessWaitEntry; return clipWaitSummary(process.note === undefined ? `process ${process.pid}` : `process ${process.pid}: ${process.note}`); },
+    summary: wait => { const process = wait as ProcessWaitEntry; return clipWaitSummary(!process.note ? `process ${process.pid}` : `process ${process.pid}: ${process.note}`); },
     resultText: wait => processWaitResultText(wait as ProcessWaitEntry),
-    footerItem: wait => { const process = wait as ProcessWaitEntry; return `process wait ${process.id} on PID ${process.pid}${process.note === undefined ? '' : ` (${process.note})`}, deadline ${process.deadline}`; },
+    resultNamesNote: true,
+    footerItem: wait => { const process = wait as ProcessWaitEntry; return `process wait ${process.id} on PID ${process.pid}${!process.note ? '' : ` (${process.note})`}, deadline ${process.deadline}`; },
     footerKinds: [{ order: 4, text: 'process' }],
     resolve: (latest, result, _observed, resolvedAt) => ({ ...latest as ProcessWaitEntry, phase: 'resolved', resolvedAt, result: (result as ProcessWaitResult | undefined) ?? { outcome: 'deadline', observedAt: resolvedAt } }),
     inputId: waitInputId,
@@ -520,7 +525,7 @@ export function identicalRequestWait(
 /** The stored row that serves a tool request kind, including request waits in the worker row. */
 export function waitRequestRow(kind: string) {
   const row = registeredWaitKinds().find(row => row.requestKinds.some(requestKind => requestKind === kind));
-  if (!row) throw Object.assign(new Error(`no wait row registers ${kind}`), { code: 'invalid_request' });
+  if (!row) throw new InvalidWaitRequest(waitFieldRefusal('kind'));
   return row;
 }
 
@@ -630,7 +635,9 @@ function subagentPhrase(wait: SubagentWaitEntry): string {
 /** The lifecycle input a resolved wait delivers. Its id is the wait's, so duplicates keep it.
  *  `workerStatus` names a worker's current status for a worker wait's text. */
 export function waitResultText(wait: Wait, { workerStatus = () => 'unavailable' }: { workerStatus?: (workerId: string) => string } = {}): string {
-  return waitPolicyForWait(wait).resultText(wait, workerStatus);
+  const row = waitPolicyForWait(wait);
+  const text = row.resultText(wait, workerStatus);
+  return wait.note && !row.resultNamesNote ? `${text}\nYour note: ${wait.note}` : text;
 }
 
 /** Whether a process wait found no process at its PID when it was registered: it then carries no
@@ -642,7 +649,7 @@ export function processNotRunningAtRegistration(wait: Pick<ProcessWaitEntry, 'st
 /** A process wait's result (hearsay-tools/cezarion#1446). Only the outcome and an integer exit code
  *  come from Squawk; the agent reads the command's own output with its tools. */
 function processWaitResultText(wait: ProcessWaitEntry): string {
-  const head = `Process wait ${wait.id} for PID ${wait.pid}${wait.note === undefined ? '' : ` (${wait.note})`}`;
+  const head = `Process wait ${wait.id} for PID ${wait.pid}${!wait.note ? '' : ` (${wait.note})`}`;
   const read = "Read the command's output with your own tools.";
   const result = wait.result;
   if (result?.outcome === 'exit_file') return `${head}: ${result.exitCode === undefined ? 'exit file present, not an exit code' : `exited with code ${result.exitCode}`}. ${read}`;

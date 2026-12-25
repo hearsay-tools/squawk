@@ -248,6 +248,36 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(script.watched.at(-1)?.id).toBe(successor?.id);
   });
 
+  // hearsay-tools/squawk#5866
+  it('gives a standing watch note back at every wake, across an update, a successor and a restart', async () => {
+    const script = installStandingSupervisor();
+    const { run, release } = await heldParent();
+    const register = async (extra: { note?: string; wake_on: Array<'feedback' | 'merge_blocked'> }) => {
+      const { wake_on, ...note } = extra;
+      return await manager.registerWait(run.id, { kind: WAIT_KIND.pr, pr, watch: { wake_on }, ...note }, WAIT_VIA.squawk_wait, toolGenerationOf(run.id)) as PrWaitEntry;
+    };
+    const noteOfWake = (id: string) => store.getRun(run.id)?.agentInputs?.find(input => input.id === id)?.text.match(/\nYour note: (.*)$/)?.[1];
+    const openWatch = () => prEntries(run.id).find(wait => wait.phase === WAIT_PHASE.open)!;
+    const wake = async (commentId: string) => {
+      const wait = openWatch();
+      script.settleNext(makeFeedbackOutcome(wait, commentId));
+      await until(() => store.getRun(run.id)?.lastWaits?.some(entry => entry.id === wait.id && entry.phase === WAIT_PHASE.delivered) === true);
+      return noteOfWake(wait.id);
+    };
+    const first = await register({ note: 'answer the review', wake_on: ['feedback'] });
+    expect(await register({ wake_on: ['feedback', 'merge_blocked'] })).toMatchObject({ id: first.id, note: 'answer the review' });
+    expect(await register({ note: 'answer the review, then report', wake_on: ['feedback'] })).toMatchObject({ id: first.id });
+    // Each update started a new watch: these settle the watches that ended with it.
+    for (const replaced of script.watched.slice(0, -1)) script.settleNext(makeFeedbackOutcome(replaced, 'IC_replaced'));
+    release();
+    await until(() => store.getRun(run.id)?.status === RUN_STATUS.waiting);
+    expect(await wake('IC_note_1')).toBe('answer the review, then report');
+    expect(await wake('IC_note_2')).toBe('answer the review, then report');
+    store.persistence.flush();
+    await restart(false, readPersistedRuns(join(root, '.ai/squawk')));
+    expect(openWatch()).toMatchObject({ watchId: first.watchId, watchWakeCount: 2, note: 'answer the review, then report' });
+  });
+
   it('recovers persisted chained successor across restart with zero duplicate deliveries and refuses foreign-owner writes (Table 3)', async () => {
     const script = installStandingSupervisor();
     const { run, release } = await heldParent();

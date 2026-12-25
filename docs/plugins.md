@@ -172,6 +172,11 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
+A wait kind gets [`note`](waits.md#notes-and-repeats) from Squawk: do not declare the field, or
+the registration fails. When the kind's `inputSchema` refuses a request, the agent reads the field
+and the schema's message. Give each `regex` and `refine` a message that states the rule, and never
+put the value that the agent sent in a message.
+
 A server plugin imports Squawk code only from `@hearsay-tools/squawk/plugin` and these subpaths:
 `/feature`, `/cli`, `/contract/<module>`, `/contract` (types only), `/runtime`, `/model-settings`,
 `/managed-cli`, `/pi-rpc` and `/acp`. Squawk maps them to

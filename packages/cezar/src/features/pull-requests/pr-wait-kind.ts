@@ -76,6 +76,7 @@ export function prWaitEntry(identity: CiPrIdentity, parsed: PrRequest, via: Wait
     ...(callerHead ? { headSha: parsed.head_sha!.toLowerCase(), callerHead: true as const } : {}),
     id: randomUUID(), kind: 'pr' as const, source: 'agent' as const, via, generation, turnId,
     timeoutSeconds: parsed.timeout_seconds, registeredAt: new Date(now).toISOString(), phase: 'open' as const,
+    ...(parsed.note === undefined ? {} : { note: parsed.note }),
   };
   if (parsed.watch) {
     const wakeOn = [...parsed.watch.wake_on];
@@ -123,6 +124,8 @@ function updatedStandingEntry(existing: PrWaitEntry, parsed: PrRequest, generati
   const { callerHead: _oldCallerHead, blockerFingerprint: _oldFp, blockerFirstSeenAt: _oldFirst, ...base } = existing;
   return {
     ...base,
+    // The rule of `repeatRegistration`: a new note replaces the note, and an update without one keeps it.
+    ...(parsed.note === undefined ? {} : { note: parsed.note }),
     generation,
     turnId,
     timeoutSeconds: parsed.timeout_seconds,
