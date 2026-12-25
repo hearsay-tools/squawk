@@ -142,7 +142,8 @@ async function countRemovals({ github, base, run, names, fetchImpl, log }) {
   const reader = namesReader({ github, base, fetchImpl, log });
   const add = async (from, found) => {
     const causeOf = await causeFinder({ from, groups, reader });
-    if (reader.budget.exhausted) return;
+    // Without its whole chain an earlier removal may be a repeat. This run's own removal always counts.
+    if (reader.budget.exhausted && from !== run) return;
     for (const name of found) {
       if (!counts.has(name)) continue;
       const cause = causeOf(name);

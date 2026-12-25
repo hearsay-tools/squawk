@@ -623,6 +623,16 @@ test('the lookback reads at most 100 artifacts of earlier runs and logs the stop
   assert.ok(h.messages.some((message) => message.includes('read 100 artifacts')));
 });
 
+test('a chain that uses up the 100 artifacts still counts the current removal', async () => {
+  const head = (index) => index.toString(16).padStart(40, '0');
+  const chain = Array.from({ length: 30 }, (_, index) => earlierRun({ id: 600 + index, pr: 3000 + index, names: [BOARD], shards: [2, 3, 4, 5], head: head(index), on: head(index + 1) }));
+  const h = removalHarness(...chain);
+  buildOn(h, head(0));
+  await countOf(h, 1, 'long chain');
+  assert.equal(h.fetches.length, 101, 'the current run\'s artifact and 100 earlier ones');
+  assert.ok(h.messages.some((message) => message.includes('read 100 artifacts')));
+});
+
 test('a report of 50 files with 11 removals each stays below the issue body limit', async () => {
   const files = Array.from({ length: 50 }, (_, index) => `packages/web/src/file${index}.test.ts`);
   const runs = Array.from({ length: 11 }, (_, index) => earlierRun({ id: 700 + index, pr: 3200 + index, names: files.slice(0, 49) }));
