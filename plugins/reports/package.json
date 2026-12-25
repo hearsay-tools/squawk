@@ -3,6 +3,7 @@
   "version": "0.20.0",
   "private": true,
   "description": "The Reports page and task tab of Squawk, as a plugin package.",
+  "keywords": ["squawk-plugin"],
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
