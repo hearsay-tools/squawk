@@ -79,6 +79,7 @@ import {
   sameCardContent,
   supervisorCardNoticeId,
 } from './card-helpers.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
 import { restoreUnsavedAskCards } from './unsaved-ask-cards.ts';
 
@@ -93,7 +94,7 @@ export interface CardControllerHost {
   continueRun(runId: string, opts: ContinueRunOptions, defer: boolean): ContinuationResult;
   /** A worker's question card notifies its parent with `--ask N` (`worker-questions.ts`). */
   routeWorkerQuestion?: ((runId: string) => void) | undefined;
-  retireQuestionNotice?: ((runId: string, askSeq: number) => void) | undefined;
+  readonly questionSettlement: Pick<QuestionSettlement, 'accepted' | 'closed'>;
   /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
   resetBudgetForHumanAnswer?: ((runId: string) => void) | undefined;
   /** Deliver a live native question card's answer directly through the runner seam (spec R5). */
@@ -432,14 +433,15 @@ export class CardController {
     if (isNativeQuestionCard(target) && this.host.isLiveNativeSession?.(run.id)) {
       return { ok: false, code: 'invalid_request', message: 'A live native question cannot be cleared; answer it instead.', open_cards: openCards };
     }
-    const saved = applyCardExit(this.context.store, this.host.waitEngine, run.id, { cardId: target.id, exit: 'agent-clear' })?.card ?? target;
     const askSeq = questionCardAskSeq(target);
-    if (askSeq !== undefined) this.host.retireQuestionNotice?.(run.id, askSeq);
+    if (askSeq !== undefined) this.host.questionSettlement.closed(run.id, askSeq, 'withdrawn');
+    else applyCardExit(this.context.store, this.host.waitEngine, run.id, { cardId: target.id, exit: 'agent-clear' });
+    const cleared = this.context.store.getRun(run.id) ?? run;
     return {
       ok: true,
       action: 'clear',
-      card: saved,
-      open_cards: openCardsOf(this.context.store.getRun(run.id) ?? run),
+      card: cleared.cards?.find((card) => card.id === target.id) ?? target,
+      open_cards: openCardsOf(cleared),
     };
   }
 
@@ -531,7 +533,7 @@ export class CardController {
       this.ensureBlockingBarrier(runId, cardId, submitToken, submittingCard, result);
       const { card: submittedCard, runStatus } = this.commitSubmitted(runId, cardId, submitToken, actor, result);
       const askSeq = questionCardAskSeq(submittedCard);
-      if (askSeq !== undefined) this.host.retireQuestionNotice?.(runId, askSeq);
+      if (askSeq !== undefined) this.host.questionSettlement.accepted(runId, askSeq);
       recordQuestionAnswer(this.context.store, runId, submittedCard);
       if (result.immediateDelivery) return this.finishImmediateCard(runId, cardId, submittedCard, actor);
       return this.finishSubmittedCard(runId, cardId, submittedCard, runStatus, actor);

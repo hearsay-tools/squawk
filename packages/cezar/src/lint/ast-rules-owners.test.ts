@@ -198,6 +198,21 @@ ruleCases(AST_RULES.find(rule => rule.name === "nudge-fact-write-outside-owner")
   ]
 });
 
+ruleCases(AST_RULES.find(rule => rule.name === "question-close-outside-settlement")!, {
+  "file": "packages/cezar/src/fixture.ts",
+  "valid": [
+    "questionSettlement.closed(runId, askSeq, 'finish')",
+    "closeQuestionCard(store, engine, id, cardId, { phase: 'submitted', resolvedBy: 'operator', answer, barrier: 'outcome' })",
+    "export function closeAsk(store, retire, taskId, close) { retire(taskId); }"
+  ],
+  "invalid": [
+    "closeAsk(store, retire, taskId, { type: 'human-ask-closed', askSeq, reason: 'finish' })",
+    "this.peers.workerQuestions.closeAsk(runId, close)",
+    "settleQuestionCardOnAskClose(store, engine, taskId, close, answer)",
+    "settleQuestionCardOnAcceptedAnswer(store, engine, taskId, close, answer)"
+  ]
+});
+
 // A computed receiver still ends in the module API's inputDelivery member.
 ruleCases(AST_RULES.find(rule => rule.name === 'agent-session-send-outside-handoff')!, {
   file: 'packages/cezar/src/workflows/run/fixture.ts',

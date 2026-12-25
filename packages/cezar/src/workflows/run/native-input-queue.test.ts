@@ -17,6 +17,7 @@ import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { RunModuleContext } from './types.ts';
+import { unsupervisedSettlement } from './unsupervised-settlement.testkit.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -75,8 +76,9 @@ beforeEach(() => {
     }),
     attachments: unused<InputDeliveryPeers['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('worker questions', {
-      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
+      supersedeWorkerFallback: () => false,
     }),
+    questionSettlement: unsupervisedSettlement(store, active),
     runSkills: unused<InputDeliveryPeers['runSkills']>('skills', { nativeInput, enabledSkills: () => [] }),
     humanWaits: unused<InputDeliveryPeers['humanWaits']>('human waits', { holdsAgentWaits: () => false }),
   });

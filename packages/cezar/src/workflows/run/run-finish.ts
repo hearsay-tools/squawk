@@ -53,6 +53,7 @@ import { nudgeHeldRunning, type TurnNudges } from './turn-nudges.ts';
 import type { ContinuationClose, FacadeHost, PendingContinuation, RunModuleContext, SessionTurn, StepLoop } from './types.ts';
 import type { RunLine } from './run-line.ts';
 import type { HumanWaits } from './human-waits.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
@@ -86,7 +87,8 @@ export type RunFinishFacade = Pick<
 export interface RunFinishPeers {
   readonly waitEngine: WaitEngine;
   readonly humanWaits: Pick<HumanWaits, 'holdsAgentWaits' | 'surfaceHumanWait' | 'withdrawSquawkHumanWaits'>;
-  readonly workerQuestions: Pick<WorkerQuestions, 'unansweredQuestions' | 'retireQuestionNotice' | 'closeAsk' | 'supersedeWorkerFallback' | 'noticeParkedWorker'>;
+  readonly workerQuestions: Pick<WorkerQuestions, 'unansweredQuestions' | 'supersedeWorkerFallback' | 'noticeParkedWorker'>;
+  readonly questionSettlement: Pick<QuestionSettlement, 'closed'>;
   readonly worktreeAutosave: Pick<WorktreeAutosave, 'saveWorktree' | 'autosaveCleanupBlocker'>;
   readonly line: Pick<RunLine, 'enqueueContinuation' | 'unmarkStarting' | 'leavePool' | 'park' | 'releaseSlot'>;
   readonly autoResumeScheduler: Pick<AutoResumeScheduler, 'holdFailure' | 'armHeldResume'>;
@@ -574,10 +576,7 @@ export class RunFinish {
   private closeQuestionOnFinish(runId: string): void {
     this.peers.questionCards.closeCardsOnFinish(runId);
     const askSeq = this.pendingAskSeq(runId);
-    if (askSeq !== undefined) {
-      this.peers.workerQuestions.retireQuestionNotice(runId, askSeq);
-      this.peers.workerQuestions.closeAsk(runId, { type: 'human-ask-closed', askSeq, reason: 'finish' });
-    }
+    if (askSeq !== undefined) this.peers.questionSettlement.closed(runId, askSeq, 'finish');
   }
 
   // ---- Terminal settlement & post-session teardown ------------------------

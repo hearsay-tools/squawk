@@ -18,6 +18,7 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { QueuedInput } from './queued-input.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import { admissionRefusal } from '../../runs/worker-execution.ts';
@@ -54,7 +55,8 @@ export class ContinuationAcceptance {
   constructor(private readonly context: RunModuleContext, private readonly host: ContinuationAcceptanceHost,
     private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
     private readonly queuedInput: QueuedInput, private readonly autoResumeScheduler: AutoResumeScheduler,
-    private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions) {}
+    private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions,
+    private readonly questionSettlement: Pick<QuestionSettlement, 'accepted'>) {}
   /** Accepted Continues supersede in-flight settlement even before launch or after
    * idle close. Retain these across dropActive/dispose so absence cannot look like
    * the earlier execution again; disposal alone never revokes terminal intent.
@@ -300,22 +302,20 @@ export class ContinuationAcceptance {
     if (toLine && !opts.answerInputId && !conversation && askSeq !== undefined) {
       recordQuestionAnswerBinding(this.context.store, runId, stepId, askSeq);
     }
-    if (!deferForCapacity && askSeq !== undefined) {
-      this.workerQuestions.retireQuestionNotice(runId, askSeq);
-    }
-    if (askSeq !== undefined) this.settleAnsweredQuestionCard(runId, askSeq);
+    if (askSeq !== undefined) this.acceptAnswer(runId, askSeq, deferForCapacity);
   }
 
-  /** The accepted human checkpoint answers the pending ask: its `question` card settles now, not
-   *  at the end of the opening turn (hearsay-tools/squawk#5218). */
-  private settleAnsweredQuestionCard(runId: string, askSeq: number): void {
+  /** The accepted human checkpoint answers the pending ask now, not at the end of the opening turn
+   *  (hearsay-tools/squawk#5218). A deferred wake that carries no human words answers nothing. */
+  private acceptAnswer(runId: string, askSeq: number, deferForCapacity: boolean): void {
     const run = this.context.store.getRun(runId);
     const checkpoint = atContinue.checkpoint(run);
-    if (checkpoint?.origin !== 'human') return;
+    if (checkpoint?.origin !== 'human') {
+      if (!deferForCapacity) this.questionSettlement.accepted(runId, askSeq);
+      return;
+    }
     const input = run?.agentInputs?.find(entry => entry.id === checkpoint.agentInputId);
-    this.workerQuestions.settleAnsweredQuestionCard(runId, {
-      type: 'human-input-delivered',
-      askSeq,
+    this.questionSettlement.accepted(runId, askSeq, {
       source: input ? this.workerQuestions.answerSource(runId, input) : undefined,
       closingInputId: checkpoint.agentInputId ?? checkpoint.id,
       answer: input?.text ?? checkpoint.text,

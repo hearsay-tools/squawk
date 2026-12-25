@@ -20,6 +20,7 @@ import { RunFinish } from './run-finish.ts';
 import { TaskCleanup } from './task-cleanup.ts';
 import { InputDelivery } from './input-delivery.ts';
 import { TurnNudges } from './turn-nudges.ts';
+import { QuestionSettlement } from './question-settlement.ts';
 import { WorkerQuestions } from './worker-questions.ts';
 import { FamilyReconciler } from './family-reconciler.ts';
 import { WaitRegistry } from './wait-registry.ts';
@@ -281,9 +282,19 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, host.subagentWaitMs().graceMs, host.subagentWaitMs().deadlineMs, liveness);
   subagentWaitsRef.set(subagentWaits);
 
+  const questionSettlement = new QuestionSettlement(context.store, {
+    waitEngine,
+    retireQuestionNotice: (id, askSeq, options) => workerQuestionsRef.get().retireQuestionNotice(id, askSeq, options),
+    retireInput: (id, input) => workerQuestionsRef.get().retireUnreadParentQuestion(id, input),
+    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
+    refreshPendingQuestion: (id, kind, pending) => {
+      const state = host.active.get(id);
+      if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
+    },
+  });
   const questionCallbacks = {
+    questionSettlement,
     routeWorkerQuestion: (id: string) => workerQuestionsRef.get().routeWorkerQuestion(id),
-    retireQuestionNotice: (id: string, askSeq: number) => workerQuestionsRef.get().retireQuestionNotice(id, askSeq),
     resetBudgetForHumanAnswer: (id: string) => wakeAdmissionRef.get().resetBudgetForHumanAnswer(id),
     answerNativeQuestion: (runId: string, requestId: string, answer: string) => inputDeliveryRef.get().answerNativeQuestion(runId, requestId, answer),
     afterNativeQuestionAnswered: (runId: string) => inputDeliveryRef.get().afterNativeQuestionAnswered(runId),
@@ -301,10 +312,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     openHumanAlias: (id, state, via, card) => humanWaits.openHumanAlias(id, state, via, card),
     prepareHumanAsk: state => humanWaits.prepareHumanAsk(state),
     markHumanWaitSurfaced: (id, wait, card) => humanWaits.markHumanWaitSurfaced(id, wait, card),
-    withdrawSquawkHumanWaits: id => humanWaits.withdrawSquawkHumanWaits(id),
-    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },
-    updatePendingHumanAsk: (id, value) => { const state = host.active.get(id); if (state) transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: value }); },
+    questionSettlement,
     answerNativeQuestion: questionCallbacks.answerNativeQuestion,
     afterNativeQuestionAnswered: questionCallbacks.afterNativeQuestionAnswered,
   }, MAX_AUTO_CONTINUES, memory);
@@ -367,7 +376,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerStep: (id, step) => launchContext.workerStep(context, id, step),
     isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
     isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions);
+  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions, questionSettlement);
 
   const runControl = new RunControl(context, host, {
     line,
@@ -417,6 +426,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     attachments,
     humanWaits,
     workerQuestions,
+    questionSettlement,
     waitEngine,
     questionCards,
     recoveryGate,
@@ -432,6 +442,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     waitEngine,
     humanWaits,
     workerQuestions,
+    questionSettlement,
     worktreeAutosave,
     line,
     autoResumeScheduler,
@@ -468,6 +479,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     recoveryGate,
     familyReconciler,
     workerQuestions,
+    questionSettlement,
     autoResumeScheduler,
     waitEngine,
     workerScratchCleanup,
@@ -512,6 +524,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     humanWaits,
     queuedInput,
     workerQuestions,
+    questionSettlement,
     workerExecutions,
     waitEngine,
     inputDelivery,

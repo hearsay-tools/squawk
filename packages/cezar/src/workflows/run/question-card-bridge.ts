@@ -44,7 +44,7 @@ export function settleQuestionCardOnAskClose(
   runId: string,
   close: AskCloseEvent,
   answerText?: string,
-  options?: { readonly queueWake?: boolean },
+  options?: { readonly queueWake?: boolean; readonly beforeBarrier?: () => void },
 ): void {
   const run = store.getRun(runId);
   if (!run?.cards?.length || store.claims.writeRefusal(runId)) return;
@@ -70,7 +70,7 @@ export function settleQuestionCardOnAskClose(
     : close.reason === 'parent-stopped' || close.reason === 'worker-stopped'
       ? 'stop'
       : 'auto-clear';
-  applyCardExit(store, waitEngine, runId, { cardId: target.id, exit: 'question-close', resolvedBy });
+  applyCardExit(store, waitEngine, runId, { cardId: target.id, exit: 'question-close', resolvedBy }, options);
 }
 
 /** An accepted Continue answers a linked legacy ask: settle its open `question` card now and detach

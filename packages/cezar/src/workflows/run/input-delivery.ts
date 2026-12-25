@@ -45,6 +45,7 @@ import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { hasLiveNativeQuestionCard, questionCardTarget, type QuestionCardTarget } from './question-cards.ts';
 import type { QuestionCardMessageDelivery, QuestionCards } from './question-card-actions.ts';
@@ -365,6 +366,7 @@ export interface InputDeliveryPeers {
   readonly attachments: AttachmentWriter;
   readonly humanWaits: HumanWaits;
   readonly workerQuestions: WorkerQuestions;
+  readonly questionSettlement: Pick<QuestionSettlement, 'answered' | 'accepted'>;
   readonly waitEngine: WaitEngine;
   readonly questionCards: Pick<QuestionCards, 'answerQuestionCard'>;
   readonly recoveryGate: RecoveryGate;
@@ -947,7 +949,7 @@ export class InputDelivery {
     if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
     const continuationId = atContinue.checkpoint(this.context.store.getRun(taskId))?.id;
     if (continuationId) recordQuestionAnswerBinding(this.context.store, taskId, continuationId, pendingSeq);
-    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
+    this.peers.questionSettlement.accepted(taskId, pendingSeq);
     return { ok: true, askSeq: pendingSeq, state: 'queued' };
   }
 
@@ -964,7 +966,7 @@ export class InputDelivery {
       this.context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
     }
     if (opts.answerInputId !== undefined) bindAnswerInputId(this.context.store, taskId, opts.answerInputId, pendingSeq);
-    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq, supervisorId);
+    this.peers.questionSettlement.accepted(taskId, pendingSeq);
     this.answerRoutedQuestion(taskId);
     const delivered = !!this.context.store.getRun(taskId)?.agentInputs?.find(entry => entry.id === storedId)?.deliveredAt;
     return { ok: true, askSeq: pendingSeq, state: delivered ? 'delivered' : 'queued' };
@@ -1022,12 +1024,11 @@ export class InputDelivery {
     const opensTurn = state.boundary.atTurnBoundary === session;
     if (!this.sendMessageWithNotices(runId, state, session, delivered, content)) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
-    this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
-    this.peers.workerQuestions.retireQuestionNotice(runId, askSeq);
-    this.commitRoutedAnswer(runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback);
-    // Spend the answer's admission now so later messages can steer before its turn ends.
-    if (this.peers.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
-    transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
+    this.peers.questionSettlement.answered(runId, askSeq, { source, closingInputId: reply.id }, () => {
+      this.commitRoutedAnswer(runId, state, { askSeq, delivered }, fallback);
+      // Spend the answer's admission now so later messages can steer before its turn ends.
+      if (this.peers.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
+    });
     if (!state.boundary.pendingHumanAsk) this.flushAgentInputs(runId);
     this.resumeParkedRun(runId, state);
   }
@@ -1681,13 +1682,14 @@ export class InputDelivery {
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'human-delivered', session: state.liveSession.session });
     // A human message starts a fresh completion cycle (hearsay-tools/cezarion#1301).
     startCompletionCycle(state);
+    const commit = () => this.commitAnswer(runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     if (answeringAskSeq !== undefined) {
       const answer = prepared.blocks.filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text').map(b => b.text).join('\n').trim() || undefined;
-      this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId, answer });
-      this.peers.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
+      this.peers.questionSettlement.answered(runId, answeringAskSeq, { closingInputId: messageId, answer }, commit);
+    } else {
+      commit();
+      transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     }
-    this.commitAnswer(runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
-    transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     // A native answer or a full bundle leaves remaining messages to steer behind the answer.
     if (answeringAskSeq !== undefined && !state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
     this.resumeParkedRun(runId, state, beforeHumanReset);

@@ -57,6 +57,7 @@
     "cez/liveness-timer-outside-owner": "error",
     "cez/nudge-fact-write-outside-owner": "error",
     "cez/outcome-write-outside-commit-outcome": "error",
+    "cez/question-close-outside-settlement": "error",
     "cez/run-fact-write-outside-owner": "error",
     "cez/run-internals": "error",
     "cez/run-memory-field-outside-owner": "error",

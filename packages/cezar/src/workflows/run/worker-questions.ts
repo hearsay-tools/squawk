@@ -34,20 +34,18 @@ import { WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts
 import { historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { providerOwnsInboxInput } from './inbox-claims.ts';
-import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
+import { pendingHumanAskSeq } from './pending-ask-facts.ts';
 import {
   boundAskSeqOfInput,
-  closeAsk,
   isAskClosed,
   questionAnswerInputId,
   recordQuestionAnswerBinding,
   undeliveredQuestionAnswerId,
-  type AskCloseEvent,
 } from './pending-question-answer.ts';
 export { questionAnswerInputId };
-import { settleQuestionCardOnAcceptedAnswer, settleQuestionCardOnAskClose } from './question-card-bridge.ts';
 import type { RunMemory } from './run-memory.ts';
 import { closeQuestionCard, isAgentQuestionCard, isNativeQuestionCard, openQuestionCards, questionCardAskSeq, questionCardOfAsk } from './question-cards.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { WaitEngine } from './wait-engine.ts';
@@ -63,10 +61,8 @@ interface WorkerQuestionsHost {
   openHumanAlias(id: string, state: ActiveRun | undefined, via: WaitVia, card?: AskRequest): HumanWaitEntry | undefined;
   prepareHumanAsk(state: ActiveRun): void;
   markHumanWaitSurfaced(id: string, wait: HumanWaitEntry, card?: AskRequest): void;
-  withdrawSquawkHumanWaits(id: string): void;
-  withdrawQuestionWaits(id: string, askSeq: number): void;
   deleteUnreadInput(id: string, input: string): void;
-  updatePendingHumanAsk(id: string, value: boolean): void;
+  readonly questionSettlement: Pick<QuestionSettlement, 'accepted' | 'closed'>;
   answerNativeQuestion?(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult;
   afterNativeQuestionAnswered?(runId: string): void;
 }
@@ -153,15 +149,19 @@ export class WorkerQuestions {
     return noticeIds;
   }
 
-  /** Retire an unread supervisor question notice for `taskId` (and optionally a specific `askSeq`). */
-  retireQuestionNotice(taskId: string, askSeq?: number, supervisorId?: string): void {
+  /** Retire an unread supervisor question notice for `taskId` (and optionally a specific `askSeq`).
+   *  A refused write is logged; with `strict` it throws. */
+  retireQuestionNotice(taskId: string, askSeq?: number, options?: { readonly strict?: boolean }): void {
     const pendingAsk = this.context.store.transcriptFacts.transcriptFacts(taskId).pendingAsk;
     const tracked = this.trackedNoticeOf(taskId, askSeq, pendingAsk?.seq === askSeq ? pendingAsk?.routedMessageId : undefined);
-    const targetSupervisorId = supervisorId ?? supervisorIdOf(this.context.store.getRun(taskId)) ?? tracked?.supervisorId;
+    const targetSupervisorId = supervisorIdOf(this.context.store.getRun(taskId)) ?? tracked?.supervisorId;
     if (targetSupervisorId) {
       for (const noticeId of this.questionNoticeIds(taskId, askSeq, tracked, targetSupervisorId)) {
         try { this.retireUnreadParentQuestion(targetSupervisorId, noticeId); }
-        catch (error) { console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+        catch (error) {
+          if (options?.strict) throw error;
+          console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     if (tracked || !this.memory?.read(taskId, 'questionNotice')) this.memory?.write(taskId, 'questionNotice', undefined);
@@ -202,7 +202,7 @@ export class WorkerQuestions {
     if (!ask || ask.fallback) return;
     // A stopped or destroyed asker's question closes first, retiring any queued answer.
     if (!['queued', 'running', 'waiting'].includes(task.status) || task.stopping || (task.delegation?.role === 'worker' && task.delegation.destroy)) {
-      this.closeQuestion(taskId, ask.seq, 'worker-stopped');
+      this.host.questionSettlement.closed(taskId, ask.seq, 'worker-stopped');
       return;
     }
     if (this.undeliveredAnswer(taskId, ask.seq)) { this.recordUndelivered(taskId, ask.seq, undefined); return; }
@@ -226,7 +226,7 @@ export class WorkerQuestions {
     const cards = openQuestionCards(task).filter(card => card.phase === 'open' && isAgentQuestionCard(card));
     if (!cards.length) return;
     if (!['queued', 'running', 'waiting'].includes(task.status) || task.stopping || (task.delegation?.role === 'worker' && task.delegation.destroy)) {
-      for (const card of cards) this.closeQuestion(task.id, questionCardAskSeq(card)!, 'worker-stopped');
+      for (const card of cards) this.host.questionSettlement.closed(task.id, questionCardAskSeq(card)!, 'worker-stopped');
       return;
     }
     for (const card of cards) {
@@ -263,7 +263,7 @@ export class WorkerQuestions {
       unreadable: id => this.context.store.isUnreadable(id),
       supervisorEnding: sup => rootFinishRequested(this.context.store, sup.id) || historyDeletionPending(this.context.store, sup.id),
     });
-    if ('close' in routing) { this.closeQuestion(task.id, askSeq, routing.close); return; }
+    if ('close' in routing) { this.host.questionSettlement.closed(task.id, askSeq, routing.close); return; }
     if ('undeliverable' in routing) { this.answerUndelivered(task.id, askSeq, routing.undeliverable); return; }
     // Another process owns the supervisor row: keep the ask un-notified for the owner or retry.
     if (this.context.store.claims.writeRefusal(supervisorId)) return;
@@ -331,7 +331,7 @@ export class WorkerQuestions {
     const ask = this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk;
     if (ask?.seq !== askSeq) return;
     const spent = this.host.countAutomaticWakes(workerId) + 1;
-    if (this.isWorkerFallbackAsk(workerId, askSeq) || spent > this.maxAutoContinues) { this.closeQuestion(workerId, askSeq, 'undeliverable', reason); return; }
+    if (this.isWorkerFallbackAsk(workerId, askSeq) || spent > this.maxAutoContinues) { this.host.questionSettlement.closed(workerId, askSeq, 'undeliverable', reason); return; }
     const parentId = supervisorIdOf(run) ?? workerId;
     const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${'or message your parent later with hsq message request.'}`;
     const questions = askRequestOf(ask)?.questions;
@@ -344,7 +344,7 @@ export class WorkerQuestions {
       this.context.store.commitOutcome(workerId, { kind: 'charged', automaticWakes: spent }, { enqueue: [input] });
     } catch (error) {
       console.warn(`[hsq] undelivered question answer not queued: ${error instanceof Error ? error.message : String(error)}`);
-      this.closeQuestion(workerId, askSeq, 'undeliverable', reason);
+      this.host.questionSettlement.closed(workerId, askSeq, 'undeliverable', reason);
       return;
     }
     this.recordUndelivered(workerId, askSeq, reason);
@@ -358,7 +358,7 @@ export class WorkerQuestions {
     if (card.phase !== 'open') return;
     const parentId = supervisorIdOf(this.context.store.getRun(workerId)) ?? workerId;
     const spent = this.host.countAutomaticWakes(workerId) + 1;
-    if (spent > this.maxAutoContinues) { this.closeQuestion(workerId, askSeq, 'undeliverable', reason); return; }
+    if (spent > this.maxAutoContinues) { this.host.questionSettlement.closed(workerId, askSeq, 'undeliverable', reason); return; }
     const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${'or message your parent later with hsq message request.'}`;
     const questions = askRequestOf({ questions: card.payload.questions })?.questions;
     const text = questions?.length ? questions.map(question => `${question.header}: ${notice}`).join('\n') : notice;
@@ -376,7 +376,7 @@ export class WorkerQuestions {
     closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, {
       phase: 'submitted', resolvedBy: 'auto-clear', answer: text, barrier: deliveredLiveNative ? 'detach' : 'outcome',
     });
-    this.retireQuestionNotice(workerId, askSeq);
+    this.host.questionSettlement.accepted(workerId, askSeq);
     this.recordUndelivered(workerId, askSeq, reason);
     if (deliveredLiveNative) this.host.afterNativeQuestionAnswered?.(workerId);
   }
@@ -395,30 +395,6 @@ export class WorkerQuestions {
   private recordUndelivered(workerId: string, askSeq: number, reason: string | undefined): void {
     if (this.context.store.eventLog.readEvents(workerId).some(event => event.type === 'worker-question-undelivered' && event.askSeq === askSeq)) return;
     this.context.store.eventLog.appendEvent(workerId, { type: 'worker-question-undelivered', askSeq, reason: reason ?? 'the parent could not take it' });
-  }
-
-  /** The task's pending question closes unanswered (hearsay-tools/cezarion#2410): queued answers,
-   *  unread supervisor notices, the agent's wait shown for it and Squawk's human wait all go. */
-  closeQuestion(workerId: string, askSeq: number, reason: QuestionCloseReason, detail?: string): void {
-    const card = questionCardOfAsk(this.context.store.getRun(workerId), askSeq);
-    if (card) {
-      if (card.phase !== 'open') return;
-      if (detail) this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
-      closeQuestionCard(this.context.store, this.host.waitEngine, workerId, card.id, { phase: 'cleared', resolvedBy: reason === 'undeliverable' ? 'auto-clear' : 'stop', barrier: 'detach', askClosed: reason });
-      this.retireQuestionNotice(workerId, askSeq);
-      return;
-    }
-    if (this.context.store.transcriptFacts.transcriptFacts(workerId).pendingAsk?.seq !== askSeq) return;
-    // The wait shown for it goes before the close (hearsay-tools/squawk#4797). A failed write
-    // leaves the question pending for the next sweep. The close retires every queued answer.
-    try {
-      this.retireQuestionNotice(workerId, askSeq);
-      this.host.withdrawQuestionWaits(workerId, askSeq);
-    } catch (error) { console.warn(`[hsq] worker question not closed: ${error instanceof Error ? error.message : String(error)}`); return; }
-    if (detail) this.context.store.eventLog.appendEvent(workerId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
-    this.closeAsk(workerId, { type: 'human-ask-closed', askSeq, reason });
-    this.host.withdrawSquawkHumanWaits(workerId);
-    this.host.updatePendingHumanAsk(workerId, hasPendingHumanAsk(workerId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)));
   }
 
   /**
@@ -637,15 +613,15 @@ export class WorkerQuestions {
       const reason = outcome ? this.settledQuestionClose(message.senderRunId, outcome.status, parentSettled) : undefined;
       if (!reason) continue;
       const ask = this.context.store.transcriptFacts.transcriptFacts(message.senderRunId).pendingAsk;
-      if (ask && !ask.fallback && ask.routedMessageId === message.id) this.closeQuestion(message.senderRunId, ask.seq, reason);
+      if (ask && !ask.fallback && ask.routedMessageId === message.id) this.host.questionSettlement.closed(message.senderRunId, ask.seq, reason);
     }
   }
 
   /** Every open question of `run` closes unanswered: its question cards and a native or saved ask. */
   private closeOpenQuestions(run: RunRecord, reason: QuestionCloseReason): void {
     const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
-    if (ask) this.closeQuestion(run.id, ask.seq, reason);
-    for (const card of openQuestionCards(run).filter(isAgentQuestionCard)) this.closeQuestion(run.id, questionCardAskSeq(card)!, reason);
+    if (ask) this.host.questionSettlement.closed(run.id, ask.seq, reason);
+    for (const card of openQuestionCards(run).filter(isAgentQuestionCard)) this.host.questionSettlement.closed(run.id, questionCardAskSeq(card)!, reason);
   }
 
   /** Why a pre-E5 routed question with this outcome closes, or undefined while it still stands. */
@@ -716,61 +692,18 @@ export class WorkerQuestions {
     this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `${WORKER_FALLBACK_REPLY_NOTE} (${spent}/${this.maxAutoContinues})` });
   }
 
-  /**
-   * Supersede Squawk's idle fallback question when supervisor steering, human Continue, or a clean
-   * close arrives (hearsay-tools/cezarion#1301): retire the unread supervisor notice first, then
-   * close the ask as `superseded` and withdraw Squawk's human waits. Pre-E5 conversation outcomes
-   * close via the delegation lifecycle listener on `human-ask-closed`.
-   */
+  /** Supersede Squawk's idle fallback question when supervisor steering, human Continue, or a clean
+   *  close arrives (hearsay-tools/cezarion#1301). Pre-E5 conversation outcomes close via the
+   *  delegation lifecycle listener on `human-ask-closed`. */
   supersedeWorkerFallback(runId: string): boolean {
-    const run = this.context.store.getRun(runId);
     const ask = this.context.store.transcriptFacts.transcriptFacts(runId).pendingAsk;
-    const supervisorId = supervisorIdOf(run);
-    if (supervisorId === undefined || !ask || !this.isWorkerFallbackAsk(runId, ask.seq)) return false;
-    try {
-      this.retireUnreadParentQuestion(supervisorId, questionNoticeId(runId, ask.seq));
-      if (ask.routedMessageId !== undefined) {
-        this.retireUnreadParentQuestion(supervisorId, ask.routedMessageId);
-      }
-      this.memory?.write(runId, 'questionNotice', undefined);
-    } catch (error) {
-      console.warn(`[hsq] fallback question not superseded: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
-    }
-    this.closeAsk(runId, { type: 'human-ask-closed', askSeq: ask.seq, reason: 'superseded' });
-    this.host.withdrawSquawkHumanWaits(runId);
-    this.host.updatePendingHumanAsk(runId, hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)));
-    return true;
+    return !!ask && this.pendingWorkerFallback(runId) && this.host.questionSettlement.closed(runId, ask.seq, 'superseded');
   }
 
-  /** Close the task's ask, record which input closed it, and retire every other queued answer
-   *  to it (`closeAsk`, hearsay-tools/squawk#4779). Also settles any linked `question` card. */
-  closeAsk(taskId: string, close: AskCloseEvent): void {
-    const answerText = this.resolveClosedAskAnswerText(taskId, close);
-    closeAsk(this.context.store, (id, input) => this.retireUnreadParentQuestion(id, input), taskId, close);
-    settleQuestionCardOnAskClose(this.context.store, this.host.waitEngine, taskId, close, answerText);
-    this.retireClosedAskNotices(taskId, close.askSeq);
-  }
-
-  /** Settle the `question` card of the ask an accepted Continue answers. The ask itself closes
-   *  at the end of the opening turn (`closeAsk`). */
-  settleAnsweredQuestionCard(taskId: string, close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>): void {
-    settleQuestionCardOnAcceptedAnswer(this.context.store, this.host.waitEngine, taskId, close, this.resolveClosedAskAnswerText(taskId, close));
-  }
-
-  private resolveClosedAskAnswerText(taskId: string, close: AskCloseEvent): string | undefined {
-    if (close.type !== 'human-input-delivered') return undefined;
-    if (close.answer?.trim()) return close.answer;
-    if (close.source === 'parent' && close.closingInputId !== undefined) {
-      return this.context.store.getRun(taskId)?.agentInputs?.find((input) => input.id === close.closingInputId)?.text;
-    }
-    return undefined;
-  }
-
-  /** Retire the supervisor's unread notice of each ask the transcript records as closed, or of
-   *  `askSeq` only. Keyed on the durable close record, so recovery retires a notice that a crash
-   *  left after the close (hearsay-tools/squawk#4779). */
-  retireClosedAskNotices(taskId: string, askSeq?: number): void {
+  /** Retire the supervisor's unread notice of each ask the transcript records as closed. Keyed on
+   *  the durable close record, so recovery retires a notice that a crash left after the close
+   *  (hearsay-tools/squawk#4779). */
+  private retireClosedAskNotices(taskId: string): void {
     const supervisorId = supervisorIdOf(this.context.store.getRun(taskId));
     if (supervisorId === undefined) return;
     const { projectionIds } = this.context.store.transcriptFacts.transcriptFacts(taskId);
@@ -779,7 +712,7 @@ export class WorkerQuestions {
       const seq = Number(id.slice(QUESTION_NOTICE_PROJECTION_PREFIX.length));
       const card = questionCardOfAsk(this.context.store.getRun(taskId), seq);
       const closed = card ? card.phase !== 'open' && card.phase !== 'submitting' : isAskClosed(projectionIds, seq);
-      if ((askSeq !== undefined && seq !== askSeq) || !closed) continue;
+      if (!closed) continue;
       try { this.retireUnreadParentQuestion(supervisorId, questionNoticeId(taskId, seq)); }
       catch (error) { console.warn(`[hsq] closed question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
     }

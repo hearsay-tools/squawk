@@ -33,6 +33,7 @@ import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './for
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 import { shownUpdatedAt } from '../workflows/run/submit-card.testkit.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 const SHA_STALE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_LIVE = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -112,7 +113,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     const controller = new CardController(
       { store: runStore, disposed: () => false } as never,
       new RunMemory(),
-      { active, forge: createCoreCardForgeServices(repoRoot, liveResolver), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
+      { active, forge: createCoreCardForgeServices(repoRoot, liveResolver), questionSettlement: unsupervisedSettlement(runStore, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
     );
 
     // Attaching merge_pr card must call live prMergeState and refuse stale cached canMerge:true.
@@ -340,7 +341,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     const cardCtrl = new CardController(
       { store: runStore, disposed: () => false } as never,
       new RunMemory(),
-      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
+      { active: new Map(), questionSettlement: unsupervisedSettlement(runStore, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
     );
     const manager = {
       submitCard: async (id: string, targetCardId: string, submission: Parameters<CardController['submitCard']>[2], actor: Parameters<CardController['submitCard']>[3], opts: Parameters<CardController['submitCard']>[4]) => {

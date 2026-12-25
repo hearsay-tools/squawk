@@ -9,6 +9,7 @@ import { GENERATION, waitRegistryFixture } from './ci-wait-registration.testkit.
 import { CardController } from './run/card-controller.ts';
 import { openWaitList } from './waits.ts';
 import { RunMemory } from './run/run-memory.ts';
+import { unsupervisedSettlement } from './run/unsupervised-settlement.testkit.ts';
 
 it('refuses new PR waits but keeps saved waits cancellable without polling', async () => {
   const f = waitRegistryFixture();
@@ -26,7 +27,7 @@ it('refuses new PR waits but keeps saved waits cancellable without polling', asy
 it('keeps saved cards clearable without looking up their pull requests', async () => {
   const { store, run, active } = waitRegistryFixture();
   const controller = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
-    active, deliverConversationInput: vi.fn(), continueRun: vi.fn(),
+    active, questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
   });
   const request = { action: 'set', kind: 'merge_pr', title: 'Merge' } as const;
   expect(await controller.handleAction(run.id, request, GENERATION)).toMatchObject({ ok: false, code: 'unknown_card_kind' });

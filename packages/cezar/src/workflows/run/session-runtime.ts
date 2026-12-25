@@ -62,6 +62,7 @@ import { beginUsageInvocation, recordUsagePeaks } from './usage-accounting.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import type { WakeAdmission } from './wake-admission.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { ciWorkflowResumeStepIndex, continuationNextStep, isSyntheticContinuation, waitingWorkflowStepIndex } from './workflow-position.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
@@ -80,6 +81,7 @@ export interface SessionRuntimePeers {
   readonly humanWaits: HumanWaits;
   readonly queuedInput: QueuedInput;
   readonly workerQuestions: WorkerQuestions;
+  readonly questionSettlement: Pick<QuestionSettlement, 'answered'>;
   readonly workerExecutions: TaskExecutions;
   readonly waitEngine: WaitEngine;
   readonly inputDelivery: InputDelivery;
@@ -782,7 +784,7 @@ export class SessionRuntime {
     catch (error) { this.peers.inputDelivery.latchAgentInputError(runId, state, session!, `agent input delivery checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); return false; }
     if (opening) { state.inputState.selectOpeningInput(undefined); this.facade.reconcileWorkerWaits(); }
     if (askSeq !== undefined) {
-      this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source: answer.answerSource, closingInputId: answer.inputId });
+      this.peers.questionSettlement.answered(runId, askSeq, { source: answer.answerSource, closingInputId: answer.inputId });
       answer.askSeq = undefined;
       state.inputState.clearOpeningAnswer();
     }

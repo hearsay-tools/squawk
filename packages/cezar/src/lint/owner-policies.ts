@@ -128,6 +128,19 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/cezar/src/runs/task-wait-codec.ts"
     ]
   },
+  "question-close-outside-settlement": {
+    "name": "question-close-outside-settlement",
+    "message": "Settle a question through QuestionSettlement in packages/cezar/src/workflows/run/question-settlement.ts (hearsay-tools/squawk#5876): answered, accepted or closed. It settles the ask, its card, its wait, the supervisor's notice and the queued answers together, in the one order that recovery can complete.",
+    "files": [
+      "packages/cezar/src/**/*.ts"
+    ],
+    "ignores": [
+      "packages/cezar/src/**/*.test.ts",
+      "packages/cezar/src/**/*.testkit.ts",
+      "packages/cezar/src/workflows/run/question-card-bridge.ts",
+      "packages/cezar/src/workflows/run/question-settlement.ts"
+    ]
+  },
   "run-fact-write-outside-owner": {
     "name": "run-fact-write-outside-owner",
     "message": "A run lifecycle fact has one owner that records it when the thing happens (ADR 0064, .ai/specs/2026-11-15-run-lifecycle-facts.md). `workflowCursor` and `parkReason` are written only by the exits' fields() in runs/run-exits.ts: for the cursor, name the step and the mode in the ExitCall (`{ stepId, cursor: 'start' | 'resume' }`) of the exit you move the run with. `continuesStepId` is written only by workflows/continuation-admission.ts, once, on the synthetic step a Continue admits. `doneAccepted` is recorded only by `recordDoneAccepted` in workflows/run/run-finish.ts; `retireDoneAccepted` and `spendDoneFreeTurn` in workflows/run/turn-settler.ts retire it and spend its free turn, all through RunStore.commitOutcome (`done-accepted`, `done-retired`, `done-free-turn`). (hearsay-tools/squawk#3774).",
