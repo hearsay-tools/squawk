@@ -1,6 +1,6 @@
 // Native captures for the antigravity mock, equal to runners/antigravity/__fixtures__/skill-list.json and skill-trigger.json.
 // skillList: metadata excerpts, no skill bodies. skillTrigger: the minimal native frames of one skill turn.
-import { acpSkillTrigger } from '../mock-acp-skill-trigger.mjs';
+import { acpSkillTrigger } from './acp/skill-trigger.mjs';
 
 export const skillList = {
   "event": "command_result",
