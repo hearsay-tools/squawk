@@ -1,10 +1,9 @@
-import type { TaskStatusGroup } from './task-origin'
 import { runWorkflowLabel } from '@open-mercato/cezar-api-client/contract/run-labels'
 import type { ArchiveFinishedScope, ProcessUsage, RunRecord, RunSummary, RunStatus } from '@open-mercato/cezar-api-client'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { matchesRunSearch } from '@open-mercato/cezar-api-client/contract/run-search'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
-import { isOwnedWorker, runTitle, type BucketLabel } from '@/lib/task-groups'
+import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 
 /**
  * The pure half of the Tasks table (the `/` overview): search, the header's archive count, the
@@ -475,15 +474,4 @@ export function usageCells(
         }
       : { text: '', kind: 'none' },
   }
-}
-
-/** Use the same reference availability for a project's Finished table and its column picker. */
-export function projectTaskReferencesVisible(
-  groups: TaskStatusGroup<RunSummary>[],
-  isCollapsed: (label: BucketLabel) => boolean,
-  detailedTable = false,
-): boolean {
-  return detailedTable || groups.filter((group) => !isCollapsed(group.label)).some((group) =>
-    group.rows.some((run) => taskReference(run) !== undefined),
-  )
 }

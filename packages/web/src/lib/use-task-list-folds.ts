@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { hostStorageKey } from './host-storage'
 import { readStoredCollapsed, writeStoredCollapsed, type SidebarCollapsed } from './sidebar-collapse'
-import { parseSectionParam, SECTION_PARAM, SIDEBAR_SECTIONS, type BucketLabel, type ListView } from './task-groups'
+import { BUCKET_ORDER, parseSectionParam, SECTION_PARAM, SIDEBAR_SECTIONS, type BucketLabel, type ListView } from './task-groups'
 import { useSearchParamsWriter } from './use-search-params-writer'
 
 /** Browser-local, like the sidebar's section folds, and in its own key: folding Finished on the
@@ -10,6 +10,14 @@ import { useSearchParamsWriter } from './use-search-params-writer'
 export const TASK_LIST_FOLDS_STORAGE_KEY = 'cez-task-list-folds'
 
 const CHANGED = 'cez-task-list-folds-changed'
+
+const ALL_GROUPS: ReadonlySet<BucketLabel> = new Set(BUCKET_ORDER)
+const NO_GROUPS: ReadonlySet<BucketLabel> = new Set()
+
+/** What a search reveals: a folded group on the page holds a match, so every one of them opens. */
+export function revealedBySearch(query: string): ReadonlySet<BucketLabel> {
+  return query.trim() === '' ? NO_GROUPS : ALL_GROUPS
+}
 
 /**
  * The status groups' fold state for one task list. `scope` names the list (`project:<id>` or

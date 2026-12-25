@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
-import { TasksOverview } from '@/routes/tasks-overview'
+import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 
 afterEach(cleanup)
 
