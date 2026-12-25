@@ -35,7 +35,7 @@ const CARD_KINDS: ReadonlySet<QuestionKind> = new Set(['card', 'native']);
 export const onCardOnly = (kind: QuestionKind) => CARD_KINDS.has(kind);
 const { agent: AGENT, lifecycle: LIFECYCLE } = agentInputSchema.shape.source.enum;
 
-export interface AskedQuestion { readonly runId: string; readonly parentId: string; readonly askSeq: number; readonly noticeId: string; readonly answerId: string; readonly otherAnswerId: string }
+export interface AskedQuestion { readonly runId: string; readonly parentId: string; readonly askSeq: number; readonly noticeId: string; readonly noticeText: string; readonly answerId: string; readonly otherAnswerId: string }
 
 /** The settlement module over a real store, with the real human waits, cards and notices. `dir` is
  *  the store's directory, `<root>/.ai/squawk`. */
@@ -62,20 +62,25 @@ export function settlementOver(store: RunStore, dir: string): SettlementFixture 
 }
 
 const QUESTIONS = [{ header: 'Pick', question: 'Which parser?' }];
+const questionsOf = (kind: QuestionKind, runId: string) => kind === 'fallback' ? [{ header: WORKER_FALLBACK_HEADER, question: WORKER_FALLBACK_QUESTION(runId) }] : QUESTIONS;
 
 /** A waiting worker with one open question of `kind` and every record it can have: the
  *  supervisor's unread notice, the shown wait or card, and two answers queued to it. `baselineSha`:
- *  the commit of the worker's directory, for a test that runs the worker again. */
-export function askQuestion(store: RunStore, f: SettlementFixture, kind: QuestionKind, baselineSha = '0'.repeat(40)): AskedQuestion {
+ *  the commit of the worker's directory, for a test that runs the worker again. `told` false: the
+ *  question has not reached its supervisor yet. */
+export function askQuestion(store: RunStore, f: SettlementFixture, kind: QuestionKind, { baselineSha = '0'.repeat(40), told = true } = {}): AskedQuestion {
   const parentId = store.createRun({ title: 'Supervisor', workflow: 'quick-task', task: 'mock:hold', runner: 'claude', steps: [TASK_STEP] }).id;
   setRunStatus(store, parentId, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'steer'], receipts: [] } });
   const runId = waitingWorker(store, parentId, dirname(dirname(f.dir)), baselineSha);
   f.active.set(runId, createActiveRun({ cwd: '/', pendingHumanAsk: true, autonomous: false }));
   const askSeq = openQuestion(store, f, runId, kind);
   const noticeId = questionNoticeId(runId, askSeq);
-  store.commitAgentInputs(parentId, [{ id: noticeId, source: LIFECYCLE, parentRunId: parentId, text: formatSupervisorQuestionNotice(runId, askSeq, { questions: QUESTIONS }), createdAt: now() }]);
-  store.eventLog.appendEvent(runId, { type: 'supervisor-question-notified', projectionId: questionNoticeProjectionId(askSeq), askSeq, supervisorRunId: parentId, noticeId });
-  const question = { runId, parentId, askSeq, noticeId, answerId: questionAnswerInputId(runId, askSeq), otherAnswerId: undeliveredQuestionAnswerId(runId, askSeq) };
+  const noticeText = formatSupervisorQuestionNotice(runId, askSeq, { questions: questionsOf(kind, runId) });
+  if (told) {
+    store.commitAgentInputs(parentId, [{ id: noticeId, source: LIFECYCLE, parentRunId: parentId, text: noticeText, createdAt: now() }]);
+    store.eventLog.appendEvent(runId, { type: 'supervisor-question-notified', projectionId: questionNoticeProjectionId(askSeq), askSeq, supervisorRunId: parentId, noticeId });
+  }
+  const question = { runId, parentId, askSeq, noticeId, noticeText, answerId: questionAnswerInputId(runId, askSeq), otherAnswerId: undeliveredQuestionAnswerId(runId, askSeq) };
   if (!onCardOnly(kind)) queueAnswers(store, question);
   return question;
 }
@@ -107,7 +112,7 @@ function openQuestion(store: RunStore, f: SettlementFixture, runId: string, kind
     store.commitWait(runId, makeHumanWait({ id: randomUUID(), askSeq }));
     return askSeq;
   }
-  const questions = kind === 'fallback' ? [{ header: WORKER_FALLBACK_HEADER, question: WORKER_FALLBACK_QUESTION(runId) }] : QUESTIONS;
+  const questions = questionsOf(kind, runId);
   const requestId = randomUUID();
   const askSeq = store.eventLog.appendEvent(runId, { type: 'ask.requested', requestId, questions }).seq;
   store.commitWait(runId, makeHumanWait({ id: randomUUID(), askSeq, questions, ...(kind === 'fallback' ? { source: WAIT_SOURCE.cezar, via: WAIT_VIA['no-wait'] } : {}) }));

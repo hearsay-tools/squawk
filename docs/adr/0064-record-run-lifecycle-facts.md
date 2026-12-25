@@ -31,8 +31,9 @@ A question leaves up to five records: the ask in the transcript, its `question` 
 shown for it, the supervisor's unread notice and the answers queued to it. They settle together in
 one place, `QuestionSettlement` (`workflows/run/question-settlement.ts`). A caller names what
 happened to the question: it was `answered`, an answer was `accepted`, or it `closed` unanswered.
-The module owns which records are left and the order of their writes, so recovery can complete them
-from a crash after any write. Routing a question to its supervisor stays in
+The module owns which records are left and the order of their writes. After a crash between two
+writes, recovery completes the records, except in the cases that the module's crash tests name.
+Recovery does not repeat the caller's action: a Finish that a crash cut short is lost. Routing a question to its supervisor stays in
 `run/worker-questions.ts`, and opening a human wait stays with its owner above.
 
 ## Context

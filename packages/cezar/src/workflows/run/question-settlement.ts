@@ -1,4 +1,4 @@
-import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import { isOpenCardPhase, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { HumanAskClosedEvent } from '@open-mercato/cezar-contract/events';
 import type { RunStore } from '../../runs/store.ts';
 import { pendingHumanAskSeq } from './pending-ask-facts.ts';
@@ -24,10 +24,12 @@ interface QuestionEnd {
   readonly whileSubmitting?: true;
   /** A refused notice write leaves the question open. Otherwise it is logged and the close goes on. */
   readonly needsNoticeGone?: true;
+  /** A refused wait write is logged and the close goes on: a finished task has no next sweep. */
+  readonly mayLeaveWait?: true;
 }
 
 const QUESTION_ENDS: Record<QuestionEndReason, QuestionEnd> = {
-  finish: { resolvedBy: 'operator', event: 'finish' },
+  finish: { resolvedBy: 'operator', event: 'finish', mayLeaveWait: true },
   superseded: { resolvedBy: 'auto-clear', event: 'superseded', needsNoticeGone: true },
   'parent-stopped': { resolvedBy: 'stop', event: 'parent-stopped' },
   'worker-stopped': { resolvedBy: 'stop', event: 'worker-stopped' },
@@ -53,8 +55,9 @@ export interface QuestionSettlementHost {
  * The one place that settles a question (hearsay-tools/squawk#5876, ADR 0064). A question leaves up
  * to five records: the ask in the transcript, its `question` card, the human wait shown for it, the
  * supervisor's unread notice and the answers queued to it. A caller names what happened to the
- * question. The verb writes every record that is left, in the one order its comment states, so a
- * crash after any write leaves a state that recovery completes.
+ * question. The verb writes every record that is left, in the one order its comment states. After a
+ * crash between two writes, recovery completes the records, except in the cases that
+ * `question-settlement-crash.test.ts` and `question-settlement-close-crash.test.ts` name.
  *
  * A question of `squawk_ask` or of a runner lives on its card and is not in the transcript's pending
  * ask. Its card barrier takes the place of the human wait, and the live turn's pending-question flag
@@ -96,50 +99,61 @@ export class QuestionSettlement {
   }
 
   /**
-   * The question ends unanswered. Returns whether it closed. Order: the notice, the waits, the card,
-   * the close record, the queued answers, the card barrier, the live turn. A refused wait write leaves
-   * the question open for the next sweep. `detail` is noted in the transcript before the close.
+   * The question ends unanswered. Returns whether it closed. Order: the waits, the card, the close
+   * record, the queued answers, the card barrier, the live turn. A refused wait write leaves the
+   * question open for the next sweep, except for `finish`. `detail` is noted in the transcript
+   * before the close. A question that lives on its card has no wait and no queued answer.
    *
-   * A question that lives on its card has no wait and no queued answer: the notice, then the card
-   * with its close event.
+   * The supervisor's notice: with an open card, the card goes first and the notice last; without a
+   * card, the notice goes first. Recovery retires the notice of a closed card, but it never tells a
+   * supervisor twice, so a question that a crash leaves open on its card must still have its notice.
+   * `superseded` needs the notice gone before anything else, with a card too.
    */
   closed(runId: string, askSeq: number, reason: QuestionEndReason, detail?: string): boolean {
     const end = QUESTION_ENDS[reason];
-    if (!end.event || !this.inTranscript(runId, askSeq)) return this.closeCard(runId, askSeq, end, detail);
+    const card = this.cardOf(runId, askSeq);
+    if (!end.event || !this.inTranscript(runId, askSeq)) return this.closeCard(runId, askSeq, card, end, detail);
+    const noticeLast = card !== undefined && isOpenCardPhase(card.phase) && !end.needsNoticeGone;
     try {
-      this.host.retireQuestionNotice(runId, askSeq, { strict: end.needsNoticeGone === true });
+      if (!noticeLast) this.host.retireQuestionNotice(runId, askSeq, { strict: end.needsNoticeGone === true });
       this.host.withdrawQuestionWaits(runId, askSeq);
     } catch (error) {
-      console.warn(`[hsq] question not closed: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
+      console.warn(`[hsq] question notice or wait not settled: ${error instanceof Error ? error.message : String(error)}`);
+      if (!end.mayLeaveWait) return false;
     }
     this.noteUndelivered(runId, detail);
     this.closeRecords(runId, { type: 'human-ask-closed', askSeq, reason: end.event });
+    if (noticeLast) this.host.retireQuestionNotice(runId, askSeq);
     this.refresh(runId, 'human-wait-opened');
     return true;
   }
 
-  private closeCard(runId: string, askSeq: number, end: QuestionEnd, detail: string | undefined): boolean {
-    const card = this.cardOf(runId, askSeq);
+  private closeCard(runId: string, askSeq: number, card: SupervisorCard | undefined, end: QuestionEnd, detail: string | undefined): boolean {
     if (!card || !(card.phase === 'open' || (end.whileSubmitting && card.phase === 'submitting'))) return false;
-    this.host.retireQuestionNotice(runId, askSeq);
     this.noteUndelivered(runId, detail);
-    return closeQuestionCard(this.store, this.host.waitEngine, runId, card.id, {
+    const closed = closeQuestionCard(this.store, this.host.waitEngine, runId, card.id, {
       phase: 'cleared', resolvedBy: end.resolvedBy, barrier: 'detach', askClosed: end.event, outcomeSummary: end.outcomeSummary,
       ...(card.phase === 'submitting' ? { from: 'submitting' as const } : {}),
     }) !== undefined;
+    if (closed) this.host.retireQuestionNotice(runId, askSeq);
+    return closed;
   }
 
   /** The card of an ask in the transcript, the close record, the other queued answers, then the card
    *  barrier. The card goes first: recovery completes an open ask whose card is settled, and leaves
    *  the open card of a closed ask as it is, because a converted ask looks the same. The barrier goes
-   *  last: when it resolves, its wake can start work at once, and that work reads the ask. */
+   *  last: when it resolves, its wake can start work at once, and that work reads the ask. A queued
+   *  answer that cannot be retired does not hold the barrier: the ask is closed, so the stale-answer
+   *  guard (`retireStaleQueuedAnswers`) retires it before the next delivery. */
   private closeRecords(runId: string, close: AskCloseEvent): void {
     const answerText = close.type === 'human-input-delivered' ? this.answerText(runId, close) : undefined;
     let recorded = false;
     const recordClose = () => {
       recorded = true;
-      closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
+      closeAsk(this.store, (id, input) => {
+        try { this.host.retireInput(id, input); }
+        catch (error) { console.warn(`[hsq] queued question answer not retired: ${error instanceof Error ? error.message : String(error)}`); }
+      }, runId, close);
     };
     settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText, { beforeBarrier: recordClose });
     if (!recorded) recordClose();

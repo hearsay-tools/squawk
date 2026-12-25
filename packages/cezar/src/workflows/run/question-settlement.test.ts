@@ -8,7 +8,7 @@ import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { openCardBarrierWait } from './card-barrier.ts';
-import { askClosedEvent } from './pending-question-answer.ts';
+import { askClosedEvent, retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { askQuestion, onCardOnly, QUESTION_KINDS, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './question-settlement.testkit.ts';
 
 /** One table for the settlement of a question (hearsay-tools/squawk#5876): each verb on each kind of
@@ -109,20 +109,57 @@ describe('a saved ask whose card is the last one on the card barrier', () => {
 });
 
 describe('a refused write', () => {
-  it('of the wait leaves the question open for the next sweep', () => {
-    const q = askQuestion(store, f, 'saved');
+  it.each([{ kind: 'saved', notice: 'gone' }, { kind: 'saved-with-card', notice: 'unread' }] as const)('of the wait leaves a $kind question open for the next sweep, its notice $notice', ({ kind, notice }) => {
+    const q = askQuestion(store, f, kind);
     vi.spyOn(store, 'commitOutcome').mockImplementationOnce(() => { throw new Error('disk full'); });
     expect(f.settlement.closed(q.runId, q.askSeq, 'worker-stopped')).toBe(false);
-    expect(questionRecords(store, q)).toEqual({ ...asked('saved'), notice: 'gone' });
+    expect(questionRecords(store, q)).toEqual({ ...asked(kind), notice });
     expect(f.settlement.closed(q.runId, q.askSeq, 'worker-stopped')).toBe(true);
-    expect(questionRecords(store, q)).toMatchObject({ ask: 'closed', wait: WAIT_PHASE.cancelled });
+    expect(questionRecords(store, q)).toMatchObject({ ask: 'closed', wait: WAIT_PHASE.cancelled, notice: 'gone' });
   });
 
-  it.each([{ reason: 'superseded', closes: false }, { reason: 'worker-stopped', closes: true }] as const)('of the notice: $reason closes $closes', ({ reason, closes }) => {
-    const q = askQuestion(store, f, 'fallback');
-    vi.spyOn(store, 'commitAgentInputs').mockImplementationOnce(() => { throw new Error('disk full'); });
+  it.each(QUESTION_KINDS.filter(kind => !onCardOnly(kind)))('of the wait does not stop a Finish: a %s question closes and only its wait stays', kind => {
+    const q = askQuestion(store, f, kind);
+    vi.spyOn(store, 'commitOutcome').mockImplementationOnce(() => { throw new Error('disk full'); });
+    expect(f.settlement.closed(q.runId, q.askSeq, 'finish')).toBe(true);
+    expect(questionRecords(store, q)).toEqual({ ask: 'closed', card: hasCard(kind) ? 'cleared' : undefined, wait: WAIT_PHASE.open, notice: 'gone', answers: [] });
+  });
+
+  it.each((['fallback', 'saved-with-card'] as const).flatMap(kind => [{ kind, reason: 'superseded', closes: false }, { kind, reason: 'worker-stopped', closes: true }] as const))('of the notice: $reason closes a $kind question $closes', ({ kind, reason, closes }) => {
+    const q = askQuestion(store, f, kind);
+    const commit = store.commitAgentInputs.bind(store);
+    vi.spyOn(store, 'commitAgentInputs').mockImplementation((id, inputs) => { if (id === q.parentId) throw new Error('disk full'); return commit(id, inputs); });
     expect(f.settlement.closed(q.runId, q.askSeq, reason)).toBe(closes);
     expect(questionRecords(store, q)).toMatchObject({ ask: closes ? 'closed' : 'open', wait: closes ? WAIT_PHASE.cancelled : WAIT_PHASE.open, notice: 'unread' });
+  });
+});
+
+describe('a refused write after the card of a saved ask is closed', () => {
+  const verbs = [
+    { verb: 'answered', settle: (q: AskedQuestion) => { f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }); }, left: ['answer'] },
+    { verb: 'closed', settle: (q: AskedQuestion) => { f.settlement.closed(q.runId, q.askSeq, 'worker-stopped'); }, left: [] },
+  ];
+
+  it.each(verbs)('$verb: an answer that stays queued does not hold the card barrier, and it is retired before the next delivery', ({ settle, left }) => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    const commit = store.commitAgentInputs.bind(store);
+    const refused = vi.spyOn(store, 'commitAgentInputs').mockImplementation((id, inputs) => { if (id === q.runId) throw new Error('disk full'); return commit(id, inputs); });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    settle(q);
+    expect(questionRecords(store, q)).toMatchObject({ ask: 'closed', notice: 'gone', answers: ['answer', 'other'] });
+    expect(openCardBarrierWait(store.getRun(q.runId))).toBeUndefined();
+    refused.mockRestore();
+    retireStaleQueuedAnswers(store, (id, input) => f.workerQuestions.retireUnreadParentQuestion(id, input), q.runId);
+    expect(questionRecords(store, q).answers).toEqual(left);
+  });
+
+  it.each(verbs)('$verb: a refused close record keeps the card barrier', ({ settle }) => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    const append = store.eventLog.appendEvent.bind(store.eventLog);
+    vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => { if (event.type.startsWith('human-')) throw new Error('disk full'); return append(id, event); });
+    expect(() => { settle(q); }).toThrow('disk full');
+    expect(questionRecords(store, q)).toMatchObject({ ask: 'open', card: expect.stringMatching(/cleared|submitted/) as string, answers: ['answer', 'other'] });
+    expect(openCardBarrierWait(store.getRun(q.runId))).toBeDefined();
   });
 });
 
