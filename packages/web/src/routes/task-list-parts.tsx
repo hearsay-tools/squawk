@@ -6,7 +6,6 @@ import { CheckCheckIcon, ListChecksIcon, MoreHorizontalIcon, SearchXIcon, XIcon 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { queryKeys, useArchivedRuns } from '@/api/queries'
-import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { CenteredState } from '@/components/centered-state'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
@@ -134,11 +133,6 @@ export function BranchChip({ branch }: { branch: string }) {
   return <Path value={branch} variant="chip" />
 }
 
-/** A runner's name as its definition in `GET /api/v1/runners` gives it; the id until the list answers. */
-export function RunnerName({ runner }: { runner: string }) {
-  return runnerDisplayName(useRunners().data, runner)
-}
-
 /**
  * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Finished
  * pages. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
@@ -152,8 +146,7 @@ export function TaskBulkActions({
   markReadPending = false,
   onMarkAllRead,
   onArchiveFinished,
-  focusReturnRef,
-  surface = 'both',
+  surface,
 }: {
   view: ListView
   unread: number
@@ -162,15 +155,14 @@ export function TaskBulkActions({
   markReadPending?: boolean
   onMarkAllRead: () => void
   onArchiveFinished: () => void
-  focusReturnRef?: React.RefObject<HTMLElement | null>
   /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
-  surface?: 'both' | 'desktop' | 'mobile'
+  surface: 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
   const sweepable = finished > 0 || archivePending
-  const showDesktop = surface !== 'mobile'
-  const showMobile = surface !== 'desktop'
+  const showDesktop = surface === 'desktop'
+  const showMobile = surface === 'mobile'
 
   // A CSS-hidden Radix menu would keep its modal focus trap after a desktop resize.
   React.useEffect(() => {
@@ -235,8 +227,7 @@ export function TaskBulkActions({
               if (archiveSelected.current || window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches) {
                 event.preventDefault()
                 archiveSelected.current = false
-                const root = focusReturnRef?.current ?? document
-                root.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
+                document.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
               }
             }}
           >
@@ -271,7 +262,7 @@ function columnCheckboxLabel(column: TaskColumnDefinition): string {
   return column.summaryLabel ?? column.label
 }
 
-/** Shared column selector popover for Project Tasks and Global Tasks. */
+/** Shared column selector popover for both Finished pages. */
 export function TaskColumnsPopover({
   columns,
   expandedColumns,
@@ -347,8 +338,8 @@ export function tasksSearchPlaceholder(desktop: boolean): string {
 }
 
 /**
- * Shared Tier 2 control strip for Project Tasks and Global Tasks: search input, compact origin
- * filter, optional route-specific controls (e.g. Global Tasks Filters button), Columns popover, and
+ * Shared Tier 2 control strip for both Finished pages: search input, compact origin
+ * filter, optional route-specific controls (e.g. the workspace page's Filters button), Columns popover, and
  * compact group fold controls in one horizontal bar.
  */
 function TaskSearchInput({
@@ -475,7 +466,7 @@ export function TaskControlStrip({
   allGroupsCollapsed?: boolean | undefined
   onSetAllFolds?: ((labels: readonly BucketLabel[], folded: boolean) => void) | undefined
   extraControls?: ReactNode
-  /** When controlled by a parent filter toggle (Global Tasks), gates mobile OriginFilter visibility. */
+  /** When controlled by a parent filter toggle (the workspace page), gates mobile OriginFilter visibility. */
   mobileOriginOpen?: boolean | undefined
   /** Mobile-only overflow trigger placed beside Search and Filters on Tier 2. */
   mobileActions?: ReactNode

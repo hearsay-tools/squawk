@@ -284,7 +284,7 @@ describe('groupRuns', () => {
       run({ id: 'waiting', status: RUN_STATUS.waiting }),
       run({ id: 'running', status: RUN_STATUS.running }),
     ]
-    const sidebar = groupRuns(runs, 'active', undefined, SIDEBAR_BUCKET_ORDER)
+    const sidebar = groupRuns(runs, 'active', SIDEBAR_BUCKET_ORDER)
     expect(shape(sidebar)).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
     // Working and Finished pages keep unpinned tasks in groupRuns (hearsay-tools/squawk#5453, hearsay-tools/squawk#5454).
     expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])

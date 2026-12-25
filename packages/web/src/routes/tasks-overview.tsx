@@ -73,12 +73,10 @@ import { ARCHIVED_WINDOW, BUCKET_ORDER, isFinishedOrArchived, listCounts, runTit
 import { projectRunToTaskModel } from '@/lib/task-model'
 import {
   archivedTabCount,
-  groupMembers,
   groupProjectRuns,
   matchesOrigin,
   originCounts,
   originFilterParam,
-  rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
@@ -343,7 +341,7 @@ function deriveProjectTaskGroups({
     '',
   )
   const inOrigin = (run: RunSummary) => matchesOrigin(run, origin)
-  const groups = groupProjectRuns([...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin), view, all)
+  const groups = groupProjectRuns([...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin), view)
   const withPages = withArchivedPages(all, archivedPages?.query === '' ? archivedPages.runs : [])
   const archivedFull = listCounts(all).archived >= ARCHIVED_WINDOW
   const scoped = all.filter(inOrigin)
@@ -351,7 +349,7 @@ function deriveProjectTaskGroups({
     groups,
     needle,
     revealed: new Set<BucketLabel>(needle ? groups.map((group) => group.label) : []),
-    visibleCount: groups.reduce((total, group) => total + groupMembers(group).length, 0),
+    visibleCount: groups.reduce((total, group) => total + group.rows.length, 0),
     originTotals: originCounts(withPages, view, taskFilters),
     activeCount: originCounts(all, 'active', taskFilters)[origin] ?? 0,
     archivedCount: archivedTabCount(all, withPages, origin, archivedPages?.plainHasMore, archivedTotal, taskFilters),
@@ -378,43 +376,36 @@ function ProjectTaskResults({
   onShowAll: () => void
   groups: TaskStatusGroup<RunSummary>[]
   folds: ReturnType<typeof useTaskListFoldsFromUrl>
-  grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'group' | 'showHeader' | 'showReference'>
+  grouped: Omit<React.ComponentProps<typeof GroupedTasks>, 'rows' | 'showReference'>
 }) {
   if (groups.length === 0) {
     return <TasksEmptyState view={view} query={query} origin={origin} taskFilters={taskFilters} onShowAll={onShowAll} />
   }
-  const open = groups.filter((group) => !folds.isCollapsed(group.label))
   const showReference = projectTaskReferencesVisible(groups, folds.isCollapsed)
   return (
     <div className="flex flex-col gap-3">
-      {groups.map((group) => {
-        const members = groupMembers(group)
-        return (
-          <StatusGroupSection
-            key={group.label}
-            id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
-            label={group.label}
-            count={members.length}
-            members={members}
-            folded={folds.isFolded(group.label)}
-            collapsed={folds.isCollapsed(group.label)}
-            onToggle={() => folds.toggle(group.label)}
-          >
-            <GroupedTasks group={group} showHeader={group === open[0]} showReference={showReference} {...grouped} />
-          </StatusGroupSection>
-        )
-      })}
+      {groups.map((group) => (
+        <StatusGroupSection
+          key={group.label}
+          id={`tasks-group-${view}-${group.label.replaceAll(' ', '-')}`}
+          label={group.label}
+          count={group.rows.length}
+          members={group.rows}
+          folded={folds.isFolded(group.label)}
+          collapsed={folds.isCollapsed(group.label)}
+          onToggle={() => folds.toggle(group.label)}
+        >
+          <GroupedTasks rows={group.rows} showReference={showReference} {...grouped} />
+        </StatusGroupSection>
+      ))}
     </div>
   )
 }
 
-type GroupedTask = { run: RunSummary; queuePosition: number | null }
-
 function GroupedTasks({
-  showHeader,
   showReference,
   desktop,
-  group,
+  rows,
   detailedTable,
   columns,
   expandedColumns,
@@ -427,10 +418,9 @@ function GroupedTasks({
   showCost,
   runners,
 }: {
-  showHeader: boolean
   showReference: boolean
   desktop: boolean
-  group: TaskStatusGroup<RunSummary>
+  rows: readonly RunSummary[]
   detailedTable: boolean
   columns: readonly TaskColumnDefinition[]
   expandedColumns: NormalizedExpandedColumns
@@ -443,19 +433,11 @@ function GroupedTasks({
   showCost: boolean
   runners?: RunnersResponse | undefined
 }) {
-  const rows: GroupedTask[] = React.useMemo(
-    () =>
-      group.rows.flatMap((row) =>
-        rowTasks(row).map((run) => ({ run, queuePosition: run.status === 'queued' ? row.queuePosition : null })),
-      ),
-    [group.rows],
-  )
   const models = React.useMemo(
     () =>
-      rows.map(({ run, queuePosition }) =>
+      rows.map((run) =>
         projectRunToTaskModel({
           run,
-          queuePosition,
           runners,
           now,
           showTokens,
@@ -497,12 +479,11 @@ function GroupedTasks({
                 />
               ))}
             </div>
-            <TaskListItems itemSize={76} items={rows} itemKey={({ run }) => run.id}>
-              {({ run, queuePosition }, index) => (
+            <TaskListItems itemSize={76} items={rows} itemKey={(run) => run.id}>
+              {(run, index) => (
                 <TableRow
                   rowIndex={index + 2}
                   run={run}
-                  queuePosition={queuePosition}
                   onQuickArchive={onArchiveRun}
                   onTogglePin={onTogglePin}
                   now={now}
@@ -522,7 +503,6 @@ function GroupedTasks({
       items={models}
       density={desktop ? 'table' : 'card'}
       now={now}
-      showHeader={showHeader}
       showProject={false}
       showReferences={showReference}
       expandedColumns={expandedColumns}
@@ -541,7 +521,6 @@ function GroupedTasks({
 const TableRow = React.memo(function TableRow({
   rowIndex,
   run,
-  queuePosition,
   onQuickArchive,
   onTogglePin,
   now,
@@ -550,7 +529,6 @@ const TableRow = React.memo(function TableRow({
 }: {
   rowIndex: number
   run: RunSummary
-  queuePosition: number | null
   onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   now: number
@@ -579,22 +557,13 @@ const TableRow = React.memo(function TableRow({
       {columns.map((column) => {
         if (column.id === 'memory') return null
         if (column.id === 'cpu') {
-          const cpuExpanded = isColumnExpanded('cpu', expandedColumns)
-          const memoryExpanded = isColumnExpanded('memory', expandedColumns)
-          return queuePosition !== null && (cpuExpanded || memoryExpanded) ? (
-            <div
-              role="cell"
+          return (
+            <UsageTds
               key={column.id}
-              data-slot="queue-note"
-              data-column-id="cpu-memory"
-              aria-colspan={2}
-              style={{ gridColumn: 'span 2' }}
-              className={cn(TD_BASE, 'text-right font-mono text-xs text-supporting-foreground')}
-            >
-              #{queuePosition} in queue
-            </div>
-          ) : (
-            <UsageTds key={column.id} run={run} cpuExpanded={cpuExpanded} memoryExpanded={memoryExpanded} />
+              run={run}
+              cpuExpanded={isColumnExpanded('cpu', expandedColumns)}
+              memoryExpanded={isColumnExpanded('memory', expandedColumns)}
+            />
           )
         }
         return (

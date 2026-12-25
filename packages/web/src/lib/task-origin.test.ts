@@ -10,7 +10,6 @@ import { groupRuns } from '@/lib/task-groups'
 import {
   availableOrigin,
   groupIndexedTasks,
-  groupMembers,
   groupProjectRuns,
   groupTone,
   matchesOrigin,
@@ -71,7 +70,7 @@ const task = (entry: RunIndexEntry) => ({ run: entry })
 
 function shape<R>(groups: TaskStatusGroup<R>[], name: (row: R) => string): string[] {
   return groups.map((group) => `${group.label}: ${group.rows
-    .map((row) => name(row.run))
+    .map(name)
     .join(', ')}`)
 }
 
@@ -133,7 +132,7 @@ describe('groupTone', () => {
 
     const groups = groupRuns([done, run(), failed], 'active')
     const finished = groups.find((group) => group.label === 'Finished')!
-    expect(groupTone('Finished', groupMembers(finished))).toBe('danger')
+    expect(groupTone('Finished', finished.rows.map((row) => row.run))).toBe('danger')
     const openPhase = 'open' as const
     const doneWithCard = { ...done, openCards: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'manual', authority: 'supervisor' as const, blocking: false, notify: 'while-open' as const, phase: openPhase, title: 'Verify' }] }
     expect(groupTone('Needs you', [doneWithCard])).toBe('pending')
@@ -141,17 +140,17 @@ describe('groupTone', () => {
 })
 
 describe('groupProjectRuns', () => {
-  it('keeps the sidebar grouping, with queue numbers from the unfiltered list', () => {
-    const first = run({ status: RUN_STATUS.queued, createdAt: '2026-10-24T09:00:00.000Z' })
-    const second = run({ status: RUN_STATUS.queued, createdAt: '2026-10-24T09:01:00.000Z', cockpitFilters: ['automations'] })
+  it('keeps the sidebar grouping and hands back the caller’s own runs', () => {
+    const queued = run({ status: RUN_STATUS.queued })
     const review = run({ status: RUN_STATUS.review })
-    const all = [first, second, review]
-    const visible = all.filter((entry) => matchesOrigin(entry, 'automations'))
+    const done = run({ status: RUN_STATUS.done })
+    const failed = run({ status: RUN_STATUS.failed })
 
-    const groups = groupProjectRuns(visible, 'active', all)
-    expect(groups).toEqual([{ label: 'Working', rows: [{ kind: 'run', run: second, queuePosition: 2 }] }])
-    // Unfiltered, it is exactly the sidebar's answer.
-    expect(groupProjectRuns(all, 'active', all)).toEqual(groupRuns(all, 'active'))
+    expect(groupProjectRuns([queued, review, done, failed], 'active')).toEqual([
+      { label: 'Needs you', rows: [review] },
+      { label: 'Working', rows: [queued] },
+      { label: 'Finished', rows: [done, failed] },
+    ])
   })
 })
 
@@ -166,10 +165,8 @@ describe('groupIndexedTasks', () => {
       run({ status: RUN_STATUS.queued }),
     ]
     const tasks = runs.map((summary) => task(indexed('p1', summary)))
-    const groups = groupIndexedTasks(tasks, 'active', tasks.map(({ run }) => run))
-    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupRuns(runs, 'active'), (summary) => summary.id))
-    const queued = groups.flatMap((group) => group.rows).find((row) => row.kind === 'run' && row.run.run.status === 'queued')
-    expect(queued).toMatchObject({ queuePosition: 1 })
+    const groups = groupIndexedTasks(tasks, 'active')
+    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupProjectRuns(runs, 'active'), (summary) => summary.id))
   })
 
   it('never merges equal task or parent ids from two projects', () => {
@@ -179,27 +176,16 @@ describe('groupIndexedTasks', () => {
     // A worker whose parent id exists in ANOTHER project: it is still an owned worker, so not a row.
     const worker = indexed('alpha', run({ id: 'w', status: RUN_STATUS.running, delegation: { role: 'worker', parentRunId: 'parent' } } as Partial<RunRecord>))
     const tasks = [a, b, parent, worker].map(task)
-    const groups = groupIndexedTasks(tasks, 'active', tasks.map(({ run }) => run))
+    const groups = groupIndexedTasks(tasks, 'active')
     const name = ({ run }: { run: RunIndexEntry }) => `${run.projectId}/${run.id}`
     expect(shape(groups, name)).toEqual(['Working: beta/parent', 'Finished: beta/same, alpha/same'])
     // The rows are the caller's own objects, not namespaced copies.
-    expect(groups[1]!.rows[1]).toMatchObject({ kind: 'run', run: tasks[0] })
-  })
-
-  it('numbers each project’s queue separately, from the full index', () => {
-    const entries = [
-      indexed('alpha', run({ id: 'q', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:00:00.000Z' })),
-      indexed('beta', run({ id: 'q', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:01:00.000Z' })),
-      indexed('beta', run({ id: 'q2', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:02:00.000Z', cockpitFilters: ['automations'] })),
-    ]
-    const visible = entries.filter((entry) => matchesOrigin(entry, 'automations')).map(task)
-    const groups = groupIndexedTasks(visible, 'active', entries)
-    expect(groups[0]!.rows).toEqual([{ kind: 'run', run: visible[0], queuePosition: 2 }])
+    expect(groups[1]!.rows[1]).toBe(tasks[0])
   })
 
   it('collapses archived history into one Archived group', () => {
     const tasks = [run({ archived: true, status: RUN_STATUS.failed }), run({ archived: true })].map((summary) => task(indexed('p', summary)))
-    expect(groupIndexedTasks(tasks, 'archived', []).map((group) => group.label)).toEqual(['Archived'])
+    expect(groupIndexedTasks(tasks, 'archived').map((group) => group.label)).toEqual(['Archived'])
   })
 
   it('matches sidebar 5-tier Needs you ordering on pre-sorted desc index entries', () => {
@@ -216,9 +202,9 @@ describe('groupIndexedTasks', () => {
       run({ id: 'perm', status: RUN_STATUS.running, hasPendingPermission: true, createdAt: ts(1) }),
     ]
     const tasks = runs.map((summary) => task(indexed('p1', summary)))
-    const groups = groupIndexedTasks(tasks, 'active', tasks.map(({ run }) => run))
-    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupRuns(runs, 'active'), (summary) => summary.id))
-    expect(groups[0]!.rows.map((r) => r.run.run.id)).toEqual(['perm', 'blk', 'rev', 'op', 'sup'])
+    const groups = groupIndexedTasks(tasks, 'active')
+    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupProjectRuns(runs, 'active'), (summary) => summary.id))
+    expect(groups[0]!.rows.map(({ run }) => run.id)).toEqual(['perm', 'blk', 'rev', 'op', 'sup'])
   })
 })
 

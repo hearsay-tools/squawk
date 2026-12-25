@@ -72,7 +72,6 @@ import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
   groupIndexedTasks,
   originCounts,
-  rowTasks,
   type TaskOrigin,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
@@ -326,10 +325,6 @@ export function WorkspaceFinishedRoute() {
     for (const run of remote.remoteInput?.runs ?? []) keys.add(`${run.hostId}\u0000${run.projectId}`)
     return keys.size
   }, [registry, remote.savedHosts, remote.remoteInput])
-  const allIndexRuns = React.useMemo(
-    () => (remote.remoteInput ? [...indexRuns, ...remote.remoteInput.runs] : indexRuns),
-    [indexRuns, remote.remoteInput],
-  )
   const allTasks = React.useMemo(
     () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
     [indexRuns, registry, remote.remoteInput],
@@ -344,7 +339,6 @@ export function WorkspaceFinishedRoute() {
     filters,
     view,
     groupBy,
-    index: allIndexRuns,
     taskFilters,
   })
   const groups = React.useMemo(() => groupGlobalTasks(visible, groupBy), [visible, groupBy])
@@ -353,9 +347,7 @@ export function WorkspaceFinishedRoute() {
       return statusGroups.some(
         (group) =>
           !folds.isCollapsed(group.label) &&
-          group.rows.some((row) =>
-            rowTasks(row).some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
-          ),
+          group.rows.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
       )
     }
     return groups.some((group) =>
@@ -651,14 +643,12 @@ function GroupedTaskLists({
   onSetRead: (item: TaskRowModel, read: boolean) => void
   busy: boolean
 }) {
-  const open = statusGroups.filter((group) => !folds.isCollapsed(group.label))
   const density = desktop ? ('table' as const) : ('card' as const)
 
-  const toModels = (tasks: readonly { task: GlobalTask; queuePosition: number | null }[]) =>
-    tasks.map(({ task, queuePosition }) =>
+  const toModels = (tasks: readonly GlobalTask[]) =>
+    tasks.map((task) =>
       globalTaskToTaskModel({
         task,
-        queuePosition,
         runners,
         now,
         showTokens,
@@ -697,7 +687,7 @@ function GroupedTaskLists({
                 id={`global-group-${view}-${group.label.replaceAll(' ', '-')}`}
                 label={group.label}
                 count={group.rows.length}
-                members={group.label === 'Finished' ? group.rows.map((row) => row.run.run) : []}
+                members={group.label === 'Finished' ? group.rows.map((task) => task.run) : []}
                 folded={folds.isFolded(group.label)}
                 collapsed={collapsed}
                 onToggle={() => folds.toggle(group.label)}
@@ -705,17 +695,7 @@ function GroupedTaskLists({
                 {collapsed ? null : (
                   <TaskTable
                     {...sharedTableProps}
-                    items={group.rows.map((row) =>
-                      globalTaskToTaskModel({
-                        task: row.run,
-                        queuePosition: row.run.run.status === 'queued' ? row.queuePosition : null,
-                        runners,
-                        now,
-                        showTokens,
-                        showCost,
-                      }),
-                    )}
-                    showHeader={group === open[0]}
+                    items={toModels(group.rows)}
                     showProject
                   />
                 )}
@@ -758,7 +738,7 @@ function GroupedTaskLists({
                 </h2>
                 <TaskTable
                   {...sharedTableProps}
-                  items={toModels(orderedTasks.map((task) => ({ task, queuePosition: null })))}
+                  items={toModels(orderedTasks)}
                   showHeader={index === 0}
                   showProject={groupBy !== 'project'}
                 />
@@ -774,14 +754,12 @@ function useStatusGroups({
   filters,
   view,
   groupBy,
-  index,
   taskFilters,
 }: {
   tasks: readonly GlobalTask[]
   filters: GlobalTaskFilters
   view: ListView
   groupBy: GroupBy
-  index: readonly (RunIndexEntry & { hostId?: string | undefined })[]
   taskFilters: readonly CockpitTaskFilterItem[]
 }) {
   const visible = React.useMemo(() => filterGlobalTasks(tasks, filters, view), [tasks, filters, view])
@@ -798,8 +776,8 @@ function useStatusGroups({
     [tasks, visible, filters, view, taskFilters],
   )
   const statusGroups = React.useMemo(
-    () => (groupBy === 'none' ? groupIndexedTasks(visible, view, index) : []),
-    [groupBy, visible, view, index],
+    () => (groupBy === 'none' ? groupIndexedTasks(visible, view) : []),
+    [groupBy, visible, view],
   )
   const revealed = React.useMemo(
     () => new Set<BucketLabel>(filters.query.trim() !== '' ? statusGroups.map((group) => group.label) : []),
@@ -807,19 +785,4 @@ function useStatusGroups({
   )
   const folds = useTaskListFolds('global', view, revealed)
   return { visible, originTotals, statusGroups, folds }
-}
-
-/** A project's tag chip, quiet muted pill used in FilterBar and metadata. */
-export function TagChip({ tag, className }: { tag: string; className?: string | undefined }) {
-  return (
-    <span
-      data-slot="project-tag"
-      className={cn(
-        'inline-flex max-w-full items-center truncate rounded-full bg-muted px-1.5 py-px text-xs font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      {tag}
-    </span>
-  )
 }

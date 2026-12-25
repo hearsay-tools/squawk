@@ -324,7 +324,7 @@ export function GlobalTasksLoadError({ groupBy, filterDetailsOpen, message, onRe
 }) {
   return (
     <TablePage
-      route="global-tasks"
+      route="global-finished"
       density="empty"
       rootProps={{
         'data-presentation': groupBy === 'none' ? 'summary' : 'cards',
