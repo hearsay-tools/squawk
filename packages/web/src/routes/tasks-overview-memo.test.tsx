@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as events from '@/api/global-events'
 import { createQueryClient } from '@/api/query-client'
-import { TasksOverview } from './tasks-overview'
+import { TasksOverview } from './tasks-overview-harness.testkit'
 import { NOW, run, setOverviewDesktop } from './tasks-overview.testkit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })

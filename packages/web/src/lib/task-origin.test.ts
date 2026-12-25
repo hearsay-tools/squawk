@@ -9,8 +9,7 @@ import type { CockpitTaskFilterItem, RunIndexEntry, RunRecord, RunSummary } from
 import { groupRuns } from '@/lib/task-groups'
 import {
   availableOrigin,
-  groupIndexedTasks,
-  groupProjectRuns,
+  groupTaskRows,
   groupTone,
   matchesOrigin,
   mergeTaskFilters,
@@ -139,22 +138,18 @@ describe('groupTone', () => {
   })
 })
 
-describe('groupProjectRuns', () => {
-  it('keeps the sidebar grouping and hands back the caller’s own runs', () => {
-    const queued = run({ status: RUN_STATUS.queued })
-    const review = run({ status: RUN_STATUS.review })
-    const done = run({ status: RUN_STATUS.done })
-    const failed = run({ status: RUN_STATUS.failed })
+describe('groupTaskRows', () => {
+  it('keeps the sidebar grouping and hands back the caller’s own rows', () => {
+    const [queued, review, done, failed] = [RUN_STATUS.queued, RUN_STATUS.review, RUN_STATUS.done, RUN_STATUS.failed]
+      .map((status) => ({ run: run({ status }) }))
 
-    expect(groupProjectRuns([queued, review, done, failed], 'active')).toEqual([
+    expect(groupTaskRows([queued!, review!, done!, failed!], 'active')).toEqual([
       { label: 'Needs you', rows: [review] },
       { label: 'Working', rows: [queued] },
       { label: 'Finished', rows: [done, failed] },
     ])
   })
-})
 
-describe('groupIndexedTasks', () => {
   it('matches the sidebar for one project: review, failures, human and non-human waits, pins', () => {
     const runs = [
       run({ status: RUN_STATUS.review }),
@@ -165,8 +160,8 @@ describe('groupIndexedTasks', () => {
       run({ status: RUN_STATUS.queued }),
     ]
     const tasks = runs.map((summary) => task(indexed('p1', summary)))
-    const groups = groupIndexedTasks(tasks, 'active')
-    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupProjectRuns(runs, 'active'), (summary) => summary.id))
+    const groups = groupTaskRows(tasks, 'active')
+    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupRuns(runs, 'active'), ({ run }) => run.id))
   })
 
   it('never merges equal task or parent ids from two projects', () => {
@@ -176,7 +171,7 @@ describe('groupIndexedTasks', () => {
     // A worker whose parent id exists in ANOTHER project: it is still an owned worker, so not a row.
     const worker = indexed('alpha', run({ id: 'w', status: RUN_STATUS.running, delegation: { role: 'worker', parentRunId: 'parent' } } as Partial<RunRecord>))
     const tasks = [a, b, parent, worker].map(task)
-    const groups = groupIndexedTasks(tasks, 'active')
+    const groups = groupTaskRows(tasks, 'active')
     const name = ({ run }: { run: RunIndexEntry }) => `${run.projectId}/${run.id}`
     expect(shape(groups, name)).toEqual(['Working: beta/parent', 'Finished: beta/same, alpha/same'])
     // The rows are the caller's own objects, not namespaced copies.
@@ -185,7 +180,7 @@ describe('groupIndexedTasks', () => {
 
   it('collapses archived history into one Archived group', () => {
     const tasks = [run({ archived: true, status: RUN_STATUS.failed }), run({ archived: true })].map((summary) => task(indexed('p', summary)))
-    expect(groupIndexedTasks(tasks, 'archived').map((group) => group.label)).toEqual(['Archived'])
+    expect(groupTaskRows(tasks, 'archived').map((group) => group.label)).toEqual(['Archived'])
   })
 
   it('matches sidebar 5-tier Needs you ordering on pre-sorted desc index entries', () => {
@@ -202,8 +197,8 @@ describe('groupIndexedTasks', () => {
       run({ id: 'perm', status: RUN_STATUS.running, hasPendingPermission: true, createdAt: ts(1) }),
     ]
     const tasks = runs.map((summary) => task(indexed('p1', summary)))
-    const groups = groupIndexedTasks(tasks, 'active')
-    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupProjectRuns(runs, 'active'), (summary) => summary.id))
+    const groups = groupTaskRows(tasks, 'active')
+    expect(shape(groups, ({ run }) => run.id)).toEqual(shape(groupRuns(runs, 'active'), ({ run }) => run.id))
     expect(groups[0]!.rows.map(({ run }) => run.id)).toEqual(['perm', 'blk', 'rev', 'op', 'sup'])
   })
 })

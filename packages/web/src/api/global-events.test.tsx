@@ -22,7 +22,7 @@ import { TaskQuickList } from '../components/task-quick-list'
 import { TaskBadges } from '../routes/task-thread/run-header'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RunNotifications } from '../components/run-notifications'
-import { TasksOverview } from '../routes/tasks-overview'
+import { TasksOverview } from '../routes/tasks-overview-harness.testkit'
 import type { ApiRun, ProviderStatusResponse, RunRecord, RunsIndexResponse, RunSummary } from '@open-mercato/cezar-api-client'
 
 // Reducer/lifecycle tests control named frames at the adapter seam. Actual ownership and

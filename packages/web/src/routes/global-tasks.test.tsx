@@ -1306,6 +1306,25 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 }),
     ).toBeTruthy()
   })
+
+  it('replaces a loaded page with the error of a later read, until Retry brings the list back', async () => {
+    stubFetch()
+    const client = createQueryClient()
+    renderPage(client)
+    await screen.findByText('Bump the runner')
+
+    stubFetch({ indexStatus: 500 })
+    act(() => void client.invalidateQueries())
+    // The query retries a 5xx once with a backoff.
+    expect(await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 })).toBeTruthy()
+    expect(rowIds()).toEqual([])
+    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).toBeNull()
+
+    stubFetch()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
+    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).not.toBeNull()
+  })
 })
 
 it('hides indexed workers while preserving parked-parent waiting phases', async () => {

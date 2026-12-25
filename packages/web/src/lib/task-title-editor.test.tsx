@@ -6,7 +6,7 @@ import { run, setOverviewDesktop } from '@/routes/tasks-overview.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createQueryClient } from '@/api/query-client'
 import { MemoryRouter } from 'react-router'
-import { TasksOverview } from '@/routes/tasks-overview'
+import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { TaskTitleEditorProvider, useTaskTitleEditor } from './task-title-editor'
 

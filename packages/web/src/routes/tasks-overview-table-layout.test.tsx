@@ -9,7 +9,7 @@ import { queryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProcessUsage, RunSummary } from '@open-mercato/cezar-api-client'
 import type { ListView } from '@/lib/task-groups'
-import { TasksOverview } from '@/routes/tasks-overview'
+import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 

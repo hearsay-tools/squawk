@@ -8,7 +8,7 @@ import { vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { ReferenceStatusProvider } from '@/components/reference-status'
-import { TasksOverview } from '@/routes/tasks-overview'
+import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 
 export const AUTOMATIONS_FILTER: CockpitTaskFilterItem = {
   id: 'automations',

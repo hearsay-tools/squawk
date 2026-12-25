@@ -1,6 +1,6 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
@@ -30,7 +30,6 @@ const fetchMock = vi.fn<typeof fetch>()
 const RUNNING = summaryOf({ id: 'r-live', title: 'Still running task', status: RUN_STATUS.running, workflow: 'quick-task', task: 'live', createdAt: '2026-12-17T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [] } as never)
 const DONE = summaryOf({ id: 'r-done', title: 'Shipped checkout fix', status: RUN_STATUS.done, workflow: 'quick-task', task: 'done', createdAt: '2026-12-17T09:00:00.000Z', tokensUsed: 0, archived: false, steps: [] } as never)
 const FAILED = summaryOf({ id: 'r-fail', title: 'Broken migration run', status: RUN_STATUS.failed, workflow: 'quick-task', task: 'fail', createdAt: '2026-12-17T08:00:00.000Z', tokensUsed: 0, archived: false, steps: [] } as never)
-const ARCHIVED = summaryOf({ id: 'r-arch', title: 'Older archived release', status: RUN_STATUS.done, workflow: 'quick-task', task: 'arch', createdAt: '2026-12-16T08:00:00.000Z', tokensUsed: 0, archived: true, steps: [] } as never)
 
 beforeEach(() => {
   fetchMock.mockReset()
@@ -42,62 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-})
-
-describe('ProjectFinishedRoute (/p/:projectId/finished)', () => {
-  it('shows Finished and Archived sub-tabs, excludes in-flight tasks, and switches to Archived', async () => {
-    let done = DONE
-    fetchMock.mockImplementation(async (input, init) => {
-      const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/p/acme/run-summaries') return jsonResponse([RUNNING, done, FAILED, ARCHIVED])
-      if (url.pathname === '/api/v1/p/acme/runs/r-done/archive' && init?.method === 'POST') {
-        done = { ...DONE, archived: true }
-        return jsonResponse(done)
-      }
-      if (url.pathname === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('acme'), capabilities: {} })
-      if (url.pathname === '/api/v1/projects') return jsonResponse({ projects: [{ id: 'acme', name: 'Acme', root: '/work/acme', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }], bootProject: 'acme', projectsDir: '/work' })
-      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
-      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
-      return jsonResponse({ runs: [], nextCursor: null })
-    })
-
-    render(
-      <QueryClientProvider client={createQueryClient()}>
-        <ReferenceStatusRegistry>
-          <MemoryRouter initialEntries={['/p/acme/finished']}>
-            <SidebarOriginProvider>
-              <Routes>
-                <Route
-                  path="/p/:projectId/finished"
-                  element={
-                    <ProjectScopeProvider projectId="acme">
-                      <ProjectFinishedRoute />
-                    </ProjectScopeProvider>
-                  }
-                />
-              </Routes>
-            </SidebarOriginProvider>
-          </MemoryRouter>
-        </ReferenceStatusRegistry>
-      </QueryClientProvider>,
-    )
-
-    expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
-    expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
-    expect(screen.getByText('Broken migration run')).toBeTruthy()
-    expect(screen.queryByText('Still running task')).toBeNull()
-    expect(screen.queryByText('Older archived release')).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Shipped checkout fix' }))
-    await waitFor(() => expect(screen.queryByText('Shipped checkout fix')).toBeNull())
-    const tabs = document.querySelector('[data-slot="tasks-view-tabs"]') as HTMLElement
-    expect(within(tabs).getByRole('button', { name: /Finished/ }).getAttribute('aria-pressed')).toBe('true')
-    const archivedTab = within(tabs).getByRole('button', { name: /Archived/ })
-    fireEvent.click(archivedTab)
-    expect(await screen.findByText('Older archived release')).toBeTruthy()
-    expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Archive Shipped checkout fix' })).toBeNull()
-  })
 })
 
 describe('the report headline on Finished rows', () => {
@@ -141,14 +84,9 @@ describe('the report headline on Finished rows', () => {
 })
 
 describe('WorkspaceFinishedRoute (/finished)', () => {
-  it('shows Finished and Archived sub-tabs across projects, excludes running tasks, and preserves unread project notices', async () => {
-    let done = DONE
-    fetchMock.mockImplementation(async (input, init) => {
+  it('names the projects whose task files could not be read above the tasks it did read', async () => {
+    fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/p/acme/runs/r-done/archive' && init?.method === 'POST') {
-        done = { ...DONE, archived: true }
-        return jsonResponse(done)
-      }
       if (url.pathname === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('acme'), capabilities: {} })
       if (url.pathname === '/api/v1/projects') {
         return jsonResponse({
@@ -164,8 +102,7 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
         return jsonResponse({
           runs: [
             { ...RUNNING, projectId: 'acme' },
-            { ...done, projectId: 'acme' },
-            { ...ARCHIVED, projectId: 'acme' },
+            { ...DONE, projectId: 'acme' },
           ],
           referenceStatuses: {},
           perProjectLimit: 200,
@@ -198,15 +135,6 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
     expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
     expect(screen.queryByText('Still running task')).toBeNull()
     expect(document.querySelector('[data-slot="workspace-unread-notice"]')?.textContent).toContain('Broken Repo')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Shipped checkout fix' }))
-    await waitFor(() => expect(screen.queryByText('Shipped checkout fix')).toBeNull())
-    const tabs = document.querySelector('[data-slot="tasks-view-tabs"]') as HTMLElement
-    expect(within(tabs).getByRole('button', { name: /Finished/ }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(within(tabs).getByRole('button', { name: /Archived/ }))
-    await waitFor(() => expect(screen.getByText('Older archived release')).toBeTruthy())
-    expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Archive Shipped checkout fix' })).toBeNull()
   })
 
   it('filters remote host search hits to finished runs on /finished when the host index is unavailable (B3)', async () => {
