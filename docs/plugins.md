@@ -758,6 +758,30 @@ A runner plugin folder is self-contained and needs no `npm install` or `node_mod
   folders are copied into `<config>/plugins/` with no `node_modules` ancestor
   (`packages/cezar/test/e2e/runner-copy-out.test.ts`).
 
+#### ACP runners
+
+`@hearsay-tools/squawk/plugin/acp` has the parts of a runner whose CLI speaks the Agent Client
+Protocol (ACP v1) on stdin and stdout. The entry is unstable: it can change in each release.
+
+| Export | Use |
+| --- | --- |
+| `AcpRunner` | The base class of the adapter. It finds the executable and starts the session |
+| `AcpAgentSession` | One CLI process with one ACP session, from spawn to exit. Describe your CLI in an `AcpAgent` |
+| `acpToolPolicy` | Answers permission requests from the tool grant of the step. You give it the tool names of your CLI |
+| `acpPromptUsage`, `acpTextFailure` | Hooks for the token usage of a prompt response, and for a CLI that reports a failure as text |
+| `createAcpReplay`, `mapAcpFrame`, `statelessReplay` | Map recorded frames to cockpit events, for the tests of the runner |
+| `acpMcpBridge` | Offers Squawk's tools to a CLI that accepts only HTTP MCP servers. `AcpAgentSession` starts it for you |
+| `AcpSession`, `AcpTransport`, `AcpEvents`, `AcpRpcError`, `addUsage` and the schemas | The wire below the session, for a runner that needs its own session |
+
+An `AcpAgent` holds only what differs between CLIs: how to start the process, the `AcpHooks` for its
+frames, its tool policy, and the system prompt of the opening turn. Its optional parts are an input
+gate, start options, a start note, and functions that run when the process exits or fails. To add a
+method of `AgentSession`, extend `AcpAgentSession`, as
+`packages/cezar/src/runners/antigravity/antigravity-session.ts` does.
+
+`facts.ts` and `spec-support.ts` load when Squawk starts, so they must not import `/acp`. Spread
+`ACP_SESSION_FACTS` and `ACP_SESSION_SPEC_SUPPORT` from `@hearsay-tools/squawk/plugin` there.
+
 ### Outside forges
 
 A forge plugin lets Squawk open and follow pull requests on a host that the bundled GitHub forge

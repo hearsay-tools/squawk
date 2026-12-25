@@ -1,14 +1,22 @@
-import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { z, type AgentRunSpec } from '@hearsay-tools/squawk/plugin';
-import { spawnSessionLeader, signalSession, boundOutputDrainAfterExit } from '@hearsay-tools/squawk/plugin/runtime';
-import { AcpTransport, AcpRpcError } from '@hearsay-tools/squawk/plugin/acp';
-import { ANTIGRAVITY_MCP_NAME } from './mcp-name.ts';
+import { createServer } from 'node:http';
+import { z } from 'zod';
+import type { AgentRunSpec } from '../agent-runner.ts';
+import { boundOutputDrainAfterExit } from '../runner-runtime.ts';
+import { signalSession, spawnSessionLeader } from '../session-process.ts';
+import { AcpRpcError, AcpTransport } from './transport.ts';
 
 const mcpFrameSchema = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string(), params: z.unknown().optional() });
 
-/** Antigravity accepts HTTP MCP only. The private stdio command stays caller-owned. */
-export async function antigravityMcp(spec: AgentRunSpec, env: NodeJS.ProcessEnv) {
+export interface AcpMcpBridge {
+  /** The `mcpServers` entry for `AcpSession.open`. */
+  readonly descriptor: Record<string, unknown>;
+  close(): Promise<void>;
+}
+
+/** Offers the stdio command of `spec.squawkTools` as an HTTP MCP server on loopback, behind a token
+ *  of this session, for an agent that takes HTTP servers only. The command stays Squawk's own child. */
+export async function acpMcpBridge(spec: AgentRunSpec, env: NodeJS.ProcessEnv, name: string): Promise<AcpMcpBridge | undefined> {
   if (!spec.squawkTools) return undefined;
   const command = spec.squawkTools;
   const child = spawnSessionLeader(command.command, command.args, { cwd: spec.cwd, env, scope: spec.scope, purpose: 'agent-mcp', timings: spec.timings });
@@ -38,7 +46,7 @@ export async function antigravityMcp(spec: AgentRunSpec, env: NodeJS.ProcessEnv)
   if (!address || typeof address === 'string') throw new Error('MCP bridge has no address');
   let closing: Promise<void> | undefined;
   return {
-    descriptor: { type: 'http', name: ANTIGRAVITY_MCP_NAME, url: `http://127.0.0.1:${address.port}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] },
+    descriptor: { type: 'http', name, url: `http://127.0.0.1:${address.port}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${token}` }] },
     close(): Promise<void> {
       return closing ??= (async () => {
         rpc.close(); server.closeAllConnections(); server.close(); child.stdin.end();

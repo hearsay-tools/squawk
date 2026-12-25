@@ -70,6 +70,21 @@ describe('ACP capability negotiation', () => {
     else { await expect(opened).rejects.toThrow('explicit opt-in'); expect(methods).toEqual(['initialize']); }
     output.end(); await session.transport.completion;
   });
+
+  it.each([['session/load', false], ['session/resume', true]])('takes updates that arrive before the %s response as live work: %s', async (method, live) => {
+    const input = new PassThrough(); const output = new PassThrough(); const events: AgentEvent[] = [];
+    const send = (frame: object) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`);
+    input.on('data', chunk => {
+      const { id, method: called } = JSON.parse(String(chunk));
+      if (called === method) send({ method: 'session/update', params: { sessionId: 'saved', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'early' } } } });
+      send({ id, result: called === 'initialize' ? { protocolVersion: 1, agentCapabilities: { loadSession: true, ...(live ? { sessionCapabilities: { resume: {} } } : {}) } } : {} });
+    });
+    const session = new AcpSession({ input, output }, { backend: 'fixture', clientInfo: { name: 'test', version: '1' }, event: event => events.push(event) });
+    await session.initialize();
+    await session.open({ cwd: '/repo', sessionId: 'saved', loadFallback: true });
+    output.end(); await session.transport.completion;
+    expect(events.filter(event => event.type === 'text')).toEqual(live ? [{ type: 'text', text: 'early' }] : []);
+  });
 });
 
 it('maps partial tool updates, reasoning, plans and USD usage without clearing absent values', () => {

@@ -20,6 +20,7 @@ For the setup function and for runners, forges and card kinds. It also exports t
 | `PROJECT_AGENTS_FILE`, `EDITOR_PLUS_COMMIT_NOTE` | For the config files of a runner: the entry of the repository's `AGENTS.md`, and the note that a task reads the committed files |
 | `MULTI_PROVIDER_PREFIXES` | The variables with model credentials, by prefix, for a runner that can use the models of many providers |
 | `SQUAWK_SIDE_SPEC_SUPPORT` | The entries of `specSupport` that are the same for each runner |
+| `ACP_SESSION_FACTS`, `ACP_SESSION_SPEC_SUPPORT` | Unstable: the facts and the entries of `specSupport` that `AcpAgentSession` sets for each [ACP runner](plugins.md#acp-runners) |
 | `MOCK_BASELINE_PROMPT`, `COMMON_MOCK_SCENARIOS`, `STDIO_ASK_MOCK_SCENARIOS`, `PROVIDER_ERROR_MOCK_SCENARIOS`, `NATIVE_APPROVAL_MOCK_SCENARIOS` | The prompts that start each scenario of a runner's mock CLI |
 | `ForgeRateLimitedError`, `ForgePrNotFoundError`, `PrWaitError` | The errors that a forge throws ([Outside forges](plugins.md#outside-forges)) |
 | `CardSubmitRefusalError` | The error that refuses the answer to a card ([Card kinds](plugins.md#card-kinds)) |

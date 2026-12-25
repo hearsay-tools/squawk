@@ -23,7 +23,8 @@ export interface AcpOpenOptions {
   cwd: string;
   mcpServers?: readonly Record<string, unknown>[];
   sessionId?: string;
-  /** Loading can replay history. A runner opts in instead of silently replaying tools. */
+  /** `session/load` replays the history as updates before it answers. Those are not live work, so the
+   *  session drops them. A runner opts in. */
   loadFallback?: boolean;
 }
 
@@ -99,7 +100,7 @@ export class AcpSession {
       this.options.event?.({ type: 'session', sessionId: id, resumed: method !== 'new' });
       this.options.uiEvent?.({ type: 'session.started', sessionId: id, backend: this.options.backend, cwd: options.cwd });
       this.hooks.normalizeOptions?.(result.configOptions);
-      for (const update of this.earlyUpdates) if (update.sessionId === id) this.events.update(update.update);
+      if (method !== 'load') for (const update of this.earlyUpdates) if (update.sessionId === id) this.events.update(update.update);
       return id;
     } finally {
       this.opening = false;

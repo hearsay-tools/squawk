@@ -1,19 +1,13 @@
 #!/usr/bin/env node
-// ACP v1 encoder. Shared scenarios own content; this module owns native framing and timing.
-import readline from 'node:readline';
-import { appendFileSync, closeSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+// The Antigravity CLI: its flags, tool names, transcripts, native question and subagents. The ACP
+// session itself is mock-acp-agent.mjs.
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { lifecycleCall, ciPrompt, toolPrompt, probeCiTool } from './mock-ci-tool.mjs';
-import { afterParityPark, scenarioFor, play } from './mock-scenario.mjs';
-import { withoutSessionContextParts } from './mock-session-context.mjs';
-import { loadControls } from './mock-controls.mjs';
-import { waitForRelease } from './mock-lifecycle.mjs';
-import { answerNudge } from './mock-nudge.mjs';
-import { PI_FAILURES } from './mock-provider-failures.mjs';
-import { knownSession, saveSession } from './mock-acp-sessions.mjs';
+import { afterParityPark } from './mock-scenario.mjs';
+import { acpMock } from './mock-acp-agent.mjs';
+import { acpSessionStore } from './mock-acp-sessions.mjs';
 import { SKILL_TOKEN } from './mock-skill-trigger.mjs';
 
 // The Antigravity CLI's identity: a bare version and a help text that lists its acp command.
@@ -30,33 +24,14 @@ if (process.argv.includes('--print=/skills')) {
   console.log(JSON.stringify({ event: 'result', result: { conversation_id: '', status: 'SUCCESS', response: '' } }));
   process.exit(0);
 }
-let antigravity = false;
-const { failureControl, delivery } = await loadControls({ failure: ['provider', 'unread'], delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
-const write = frame => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`);
-const reply = (id, result) => write({ id, result });
-let sessionId = 'mock-acp-session';
-let active;
-let sessionParams = {};
-const steers = [];
+const failureText = message => `\n⚠ agent executor error: ${message}\n`;
+const mock = await acpMock({
+  runner: 'acp', sessionPrefix: 'mock-acp', contextSize: 1048576, skillToken: SKILL_TOKEN, failure: failureText,
+  tool: (name, input) => ({ title: name, kind: 'other', rawInput: input }),
+});
+const { context, pending, write, reply, refuse, update, content, usage, request } = mock;
 let mcpTurns = 0;
 let pendingAsk;
-const recordedArgs = process.argv.slice(2);
-if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(recordedArgs)}\n`);
-let serverId = 0;
-const pending = new Map();
-const update = value => write({ method: 'session/update', params: { sessionId, update: value } });
-const content = (sessionUpdate, text) => update({ sessionUpdate, content: { type: 'text', text } });
-const request = (method, params, nativeId) => new Promise(resolve => {
-  const id = nativeId ?? `agent-${++serverId}`;
-  pending.set(id, resolve); write({ id, method, params });
-});
-const context = {
-  runner: 'acp', session: {}, nativeFailureControl: Boolean(failureControl),
-  lifecycle: ([name, args]) => lifecycleCall('acp', sessionParams, name, args),
-  toolPrompt: text => toolPrompt('acp', sessionParams, text),
-  ciPrompt: text => ciPrompt('acp', sessionParams, text),
-  async crash(text) { const { crashWithStderr } = await import('./mock-runner-crash.mjs'); if (crashWithStderr(text, '{"jsonrpc":"2.0","method":"session/update')) await new Promise(() => {}); },
-};
 function childTranscriptEncoder(childId, step) {
   const planned = new Map();
   return {
@@ -81,106 +56,35 @@ function childTranscriptEncoder(childId, step) {
     reply() {},
   };
 }
+/** The scenario's task call is a native subagent, whose steps the CLI writes to a transcript. */
 function encoder(turn) {
-  const send = value => { if (active === turn && !turn.cancelled) update(value); };
-  const text = (sessionUpdate, value) => send({ sessionUpdate, content: { type: 'text', text: value } });
+  const wire = mock.encoder(turn);
   let childId;
   const childStep = { n: 0 };
   return {
-    open() {},
-    text: ({ parts }) => text('agent_message_chunk', parts.join('')),
-    reasoning: step => text('agent_thought_chunk', step.text),
-    toolStart: ({ call }) => {
-      if (call.name === 'task') { childId = '9dd5e689-4ed3-4ffe-c184-fd285bcce2a8'; spawnMockSubagent(childId, call.id, 'Park Reviewer'); return; }
-      send({ sessionUpdate: 'tool_call', toolCallId: call.id, title: call.name, kind: 'other', status: 'in_progress', rawInput: call.input });
+    toolStart: step => {
+      if (step.call.name !== 'task') { wire.toolStart(step); return; }
+      childId = '9dd5e689-4ed3-4ffe-c184-fd285bcce2a8'; spawnMockSubagent(childId, step.call.id, 'Park Reviewer');
     },
-    toolEnd: ({ call }) => {
-      if (call.name === 'task') return;
-      send({ sessionUpdate: 'tool_call_update', toolCallId: call.id, status: call.isError ? 'failed' : 'completed', rawOutput: call.output });
-    },
-    progress: () => send({ sessionUpdate: 'usage_update', used: 7, size: 1048576 }),
-    end: ({ error } = {}) => {
-      if (error) text('agent_message_chunk', `\n⚠ agent executor error: ${PI_FAILURES[error] ?? error}\n`);
-      echoSteers(turn);
-      turn.finishPrompt?.();
-    },
-    // The CLI reads a steer in the running turn, early or late.
-    readSteers: () => { echoSteers(turn); return []; },
-    closeInput: () => closeSync(0),
-    child: (_step, playChild) => playChild(childId ? childTranscriptEncoder(childId, childStep) : encoder(turn)),
-    reply: ({ prompt }) => text('agent_message_chunk', `Investigating: ${prompt}`),
+    toolEnd: step => { if (step.call.name !== 'task') wire.toolEnd(step); },
+    child: (step, playChild) => childId ? playChild(childTranscriptEncoder(childId, childStep)) : wire.child(step, playChild),
   };
 }
-const promptText = frame => withoutSessionContextParts(frame.params.prompt).filter(block => block.type === 'text').map(block => block.text).join('\n');
-const sendProbe = marker => update({ sessionUpdate: 'usage_update', used: Number(marker), size: 1048576 });
-function acknowledge(frame, result, text) {
-  if (delivery) delivery.ack(text, () => reply(frame.id, result));
-  else reply(frame.id, result);
-}
-async function prompt(frame) {
-  const text = promptText(frame);
-  if (text === 'mock:account-homes') { accountHomes(frame); return; }
-  if (text === 'mock:transcript-read') { transcriptRead(frame); return; }
-  if (text === 'mock:transcript-hooks') { transcriptHooks(frame); return; }
-  if (text === 'mock:subagent-nested') { await subagentNested(frame); return; }
-  if (delivery?.rejects(text)) { write({ id: frame.id, error: { code: -32000, message: 'owned turn rejected' } }); return; }
-  if (active) { steer(frame, text); return; }
-  let cancel;
-  const turn = { cancelled: false, cancelledPromise: new Promise(resolve => { cancel = resolve; }), cancel: () => { turn.cancelled = true; cancel(); } };
-  turn.frameId = frame.id;
-  active = turn;
-  if (pendingAsk) { await answerAsk(text); finishAnswer(frame, text, turn); return; }
-  try { await playTurn(frame, text, turn); }
-  catch (error) { write({ id: (turn.carrier ?? frame).id, error: { code: -32603, message: error.message } }); }
-  finally { active = undefined; await turn.afterTurn?.(); }
-}
-function finishAnswer(frame, text, turn) {
-  echoSteers(turn);
-  update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
-  active = undefined;
-  acknowledge(turn.carrier ?? frame, { stopReason: 'end_turn', usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 } }, turn.carrierText ?? text);
-}
-async function playTurn(frame, text, turn) {
-  turn.finishPrompt = () => {
-    if (turn.replied) return;
-    turn.replied = true;
-    if (!turn.cancelled) update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
-    acknowledge(turn.carrier ?? frame, { stopReason: turn.cancelled ? 'cancelled' : 'end_turn', usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 } }, turn.carrierText ?? text);
-  };
-  // An unread crash stops before the first yield can accept a concurrent steer.
-  if (failureControl?.failure === 'unread' && failureControl.failureFor(text) === 'unread') process.exit(1);
-  const held = delivery?.holdResponse(text);
-  delivery?.probe(sendProbe);
-  await held;
-  const failure = await failureControl?.failureFor(text);
-  if (failure) { content('agent_message_chunk', `\n⚠ agent executor error: ${PI_FAILURES[failure]}\n`); steers.length = 0; }
-  else { await runPrompt(answerNudge(text), turn); echoSteers(turn); }
-  turn.finishPrompt();
-}
+const OWN_PROMPTS = new Map([
+  ['mock:account-homes', accountHomes], ['mock:transcript-read', transcriptRead], ['mock:transcript-hooks', transcriptHooks], ['mock:subagent-nested', subagentNested],
+]);
 const permissionWaitError = () =>
-  `Can't add this prompt to session ${sessionId}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`;
-/** A steer ends the running prompt at once; the steer's own response ends the turn.
- *  CLI 1.5.14 rejects a mid-turn steer while the running prompt waits on a permission or question. */
-function steer(frame, text) {
-  if (active.onSteer?.(frame, text)) return;
-  if (pending.size > 0) {
-    write({ id: frame.id, error: { code: -32603, message: permissionWaitError() } });
-    return;
-  }
-  steers.push(text);
-  const { carrier, carrierText, frameId } = active;
-  const answer = () => {
-    if (!carrier) reply(frameId, { stopReason: 'end_turn' });
-    else acknowledge(carrier, { stopReason: 'end_turn' }, carrierText);
-  };
-  if (delivery) { delivery.steerAck(text, answer); delivery.probe(sendProbe); } else answer();
-  active.carrier = frame; active.carrierText = text;
-  active.onSteerAccepted?.(text);
+  `Can't add this prompt to session ${mock.sessionId}: the running prompt is waiting for a permission or question answer; answer it or send session/cancel, then send this prompt again`;
+/** CLI 1.5.14 rejects a mid-turn steer while the running prompt waits on a permission or question. */
+function interceptSteer(frame, text, turn) {
+  if (turn.onSteer?.(frame, text)) return true;
+  if (pending.size > 0) refuse(frame.id, -32603, permissionWaitError());
+  return pending.size > 0;
 }
 function accountHomes(frame) {
   content('agent_message_chunk', JSON.stringify({ gemini: flag('--gemini-dir'), appData: flag('--app-data-dir'), geminiHome: process.env.GEMINI_HOME, home: process.env.HOME, config: process.env.XDG_CONFIG_HOME, ssh: process.env.SSH_CONNECTION,
     addDir: flag('--add-dir') }));
-  update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
+  usage();
   reply(frame.id, { stopReason: 'end_turn' });
 }
 /** A CLI 1.5.18 turn-held subagent: spawn via invoke_subagent, child read_file in transcript,
@@ -200,7 +104,7 @@ async function subagentNested(frame) {
   const mcpArgs = { query: 'shared' };
   const childCall = { toolCallId: `${childId}:call_child_cmd`, name: 'run_command', args: cmdArgs, kind: 'execute', title: 'echo sub-ok', rawInput: cmdArgs };
   update({ sessionUpdate: 'tool_call', ...childCall, status: 'pending' });
-  const perm = await request('session/request_permission', { sessionId, toolCall: { sessionUpdate: 'tool_call', ...childCall, status: 'pending' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
+  const perm = await request('session/request_permission', { sessionId: mock.sessionId, toolCall: { sessionUpdate: 'tool_call', ...childCall, status: 'pending' }, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
   const allowed = perm.outcome?.optionId === 'allow';
   if (allowed) {
     update({ sessionUpdate: 'tool_call_update', ...childCall, status: 'in_progress' });
@@ -227,7 +131,7 @@ async function subagentNested(frame) {
     { step_index: 5, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content: `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-26T22:30:38Z sender=${childId} priority=MESSAGE_PRIORITY_HIGH content=${allowed ? 'sub-ok' : 'denied'}\n</SYSTEM_MESSAGE>` },
   ]);
   content('agent_message_chunk', allowed ? 'Subagent reported: sub-ok' : 'Subagent command denied');
-  update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
+  usage();
   reply(frame.id, { stopReason: 'end_turn', usage: { inputTokens: 3, outputTokens: 4, totalTokens: 7 } });
 }
 /** Appends rows to the session's Antigravity transcript file, matching the CLI 1.5.14 layout. */
@@ -254,7 +158,7 @@ function transcriptRead(frame) {
     { step_index: 1, type: 'GENERIC', status: 'DONE', content: 'Created At: 2026-11-22T21:27:12+01:00\nCompleted At: 2026-11-22T21:27:12+01:00\n1: mock transcript line' },
   ]);
   content('agent_message_chunk', 'Read notes.txt.');
-  update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
+  usage();
   reply(frame.id, { stopReason: 'end_turn' });
 }
 /** SessionStart and internal SYSTEM reminders written to transcript_full.jsonl, with no tool call. */
@@ -265,20 +169,16 @@ function transcriptHooks(frame) {
   ]);
   content('agent_message_chunk', 'Checked hooks.');
   appendTranscriptRows(frame.params.sessionId, [hookTranscriptRow(3, 'Stop', 'Stop hook finished.')]);
-  update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
+  usage();
   reply(frame.id, { stopReason: 'end_turn' });
 }
 function authenticate(frame) {
   if (frame.params.methodId !== 'oauth-personal' || existsSync(join(flag('--gemini-dir') ?? '.', 'antigravity-cli', 'mock-login.json'))) { reply(frame.id, {}); return; }
-  write({ id: frame.id, error: { code: -32603, message: 'No browser is available here (this is a remote (SSH) session, so the browser\'s sign-in redirect can\'t reach this machine). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.' } });
-}
-function echoSteers(turn) {
-  if (turn.cancelled) return;
-  for (const text of steers.splice(0)) content('agent_message_chunk', text.startsWith('/probe-') ? `${SKILL_TOKEN} ${text}` : `saw: ${text}`);
+  refuse(frame.id, -32603, 'No browser is available here (this is a remote (SSH) session, so the browser\'s sign-in redirect can\'t reach this machine). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.');
 }
 async function runtimeProbe(text, turn) {
   if (text === 'mock:acp-mcp-name-limit') {
-    const server = sessionParams.mcpServers[0];
+    const server = mock.sessionParams.mcpServers[0];
     const response = await fetch(server.url, { method: 'POST', headers: Object.fromEntries(server.headers.map(header => [header.name, header.value])), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
     const { result } = await response.json();
     // The CLI drops a tool whose qualified name breaks its 64-character limit.
@@ -287,7 +187,7 @@ async function runtimeProbe(text, turn) {
     }
     const toolCall = { toolCallId: `mcp-${mcpTurns}`, name: `mcp_${server.name}_squawk_ask`, title: `Run mcp_${server.name}_squawk_ask`, kind: 'other', rawInput: {} };
     update({ sessionUpdate: 'tool_call', ...toolCall, status: 'pending' });
-    const answer = await request('session/request_permission', { sessionId, toolCall, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
+    const answer = await request('session/request_permission', { sessionId: mock.sessionId, toolCall, options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] });
     if (answer.outcome?.optionId !== 'allow') throw new Error('Squawk MCP permission was not trusted');
     update({ sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: 'completed', rawOutput: 'Asked' });
     content('agent_message_chunk', mcpTurns === 1 ? 'FIRST_OK' : 'SECOND_OK'); return true;
@@ -303,7 +203,7 @@ async function runtimeProbe(text, turn) {
     return true;
   }
   if (text === 'mock:acp-runtime-workspace') {
-    writeFileSync(join(sessionParams.cwd, 'workspace-proof'), JSON.stringify({ processCwd: process.cwd(), sessionCwd: sessionParams.cwd, additionalDirectories: sessionParams.additionalDirectories }));
+    writeFileSync(join(mock.sessionParams.cwd, 'workspace-proof'), JSON.stringify({ processCwd: process.cwd(), sessionCwd: mock.sessionParams.cwd, additionalDirectories: mock.sessionParams.additionalDirectories }));
     return true;
   }
   if (text === 'mock:acp-eager-done') {
@@ -319,59 +219,24 @@ async function nativePrompt(text, turn) {
   if (text.includes('mock:permission-late')) { await latePermission(turn, text.includes('mock:permission-late-error')); return true; }
   return false;
 }
-async function runPrompt(text, turn) {
-  if (await nativePrompt(text, turn)) return;
+async function playPrompt(text, turn) {
+  if (await nativePrompt(text, turn)) return true;
   // The CLI's quota refusal, verbatim from a live CLI 1.5.14 turn (hearsay-tools/squawk#4098).
-  if (text.includes('mock:quota')) { content('agent_message_chunk', '\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h54m9s.\n'); return; }
+  if (text.includes('mock:quota')) { content('agent_message_chunk', '\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h54m9s.\n'); return true; }
   if (text.includes('mock:late-error')) {
     // A background command wakes the idle session, and that model step fails.
     content('agent_message_chunk', 'Started in the background.');
-    turn.afterTurn = async () => { content('agent_message_chunk', '\n⚠ agent executor error: 503 Service Unavailable\n'); update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 }); };
-    return;
+    turn.afterTurn = async () => { content('agent_message_chunk', failureText('503 Service Unavailable')); usage(); };
+    return true;
   }
-  if (scheduleWakeup(text)) return;
-  if (process.env.HSQ_MOCK_PERMISSION_PROBE === '1') await policyProbe();
-  if (text.includes('mock:acp-extended-updates')) extendedUpdates();
-  if (/mock:(?:ask-native|ask-bad)/.test(text)) return askQuestion(text);
+  if (scheduleWakeup(text)) return true;
+  if (/mock:(?:ask-native|ask-bad)/.test(text)) { await askQuestion(text); return true; }
   // A resumed process holds no open question: the answer arrives as the opening prompt (or card barrier wake).
   if (context.session.resumeAfterAsk && /(?:^|:\s+)Question:\s*(?:Vitest|Node test)\s*$/m.test(text)) {
-    content('agent_message_chunk', `Answer received: ${text.trim()}${await context.lifecycle(['squawk_done', {}])}`); return;
+    content('agent_message_chunk', `Answer received: ${text.trim()}${await context.lifecycle(['squawk_done', {}])}`); return true;
   }
-  if (/mock:(?:acp-permission|acp-ask|approval|permission-default)/.test(text)) return permissionPrompt(text, turn);
-  if (text.startsWith('/probe-')) { content('agent_message_chunk', `${SKILL_TOKEN} ${text}`); return; }
-  if (process.env.HSQ_MOCK_CI_PR) await probeCiTool('acp', sessionParams);
-  const scenario = scenarioFor(text, context);
-  const wire = encoder(turn);
-  if (scenario) {
-    if (scenario.name === 'no-progress' && text.includes('ignore-term')) ignoreEof = true;
-    await Promise.race([play(scenario, wire), turn.cancelledPromise]);
-    if (scenario.name === 'no-progress') await turn.cancelledPromise;
-  }
-  else {
-    wire.text({ parts: ['Investigating: ', text] });
-    const call = { id: 'read-1', name: 'read', input: { path: 'README.md' }, output: 'mock file' };
-    wire.toolStart({ call }); wire.toolEnd({ call });
-  }
-}
-async function permissionPrompt(text, turn) {
-  const defaultPermission = text.includes('mock:permission-default');
-  const malformed = text.includes('mock:approval-malformed');
-  const toolCall = { toolCallId: 'permission-tool', name: defaultPermission ? 'run_command' : 'generate_image',
-    title: defaultPermission ? 'pwd' : 'Run generate_image',
-    kind: defaultPermission ? 'execute' : 'other', rawInput: defaultPermission ? { CommandLine: 'pwd' } : {} };
-  let options = [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject-once', name: 'Deny', kind: 'reject_once' }];
-  if (text.includes('one-option')) options = options.slice(0, 1);
-  const responsePromise = request('session/request_permission', { sessionId, toolCall, options: malformed ? [] : options }, text.includes('long-id') ? 'native-id-'.repeat(64) : undefined);
-  if (text.includes('mock:approval-turn-end')) {
-    await waitForRelease();
-    content('agent_message_chunk', `Turn ended with the approval still pending.${await context.lifecycle(['squawk_done', {}])}`);
-    return;
-  }
-  const response = await responsePromise;
-  if (turn.cancelled) return;
-  if (malformed) content('agent_message_chunk', `Malformed permission refused${await context.lifecycle(['squawk_done', {}])}`);
-  else if (text.includes('mock:acp-')) content('agent_message_chunk', JSON.stringify(response));
-  else content('agent_message_chunk', `Approval response: ${response.outcome.optionId === 'allow-once' ? 'allow' : 'deny'}${await context.lifecycle(['squawk_done', {}])}`);
+  if (text.includes('mock:acp-extended-updates')) extendedUpdates();
+  return false;
 }
 
 /** Reproduces CLI 1.5.14 mid-turn steer races with permission/question waits (hearsay-tools/squawk#4181). */
@@ -394,27 +259,27 @@ async function permissionRacePrompt(text, turn) {
     if (raced) return false;
     raced = true;
     if (askRace) {
-      write({ id: frame.id, error: { code: -32603, message: permissionWaitError() } });
+      refuse(frame.id, -32603, permissionWaitError());
       resolvePermission({ outcome: { outcome: 'ask' } });
       return true;
     }
     if (autoBeforeReject) {
       // Incident order: permission arrives and settles before the steer's RPC rejection lands.
-      void request('session/request_permission', { sessionId, toolCall: call, options }).then(answer => {
-        write({ id: frame.id, error: { code: -32603, message: permissionWaitError() } });
+      void request('session/request_permission', { sessionId: mock.sessionId, toolCall: call, options }).then(answer => {
+        refuse(frame.id, -32603, permissionWaitError());
         resolvePermission(answer);
       });
       return true;
     }
     if (text.includes('perm-first')) {
       // Permission frame reaches stdout before the racing steer's RPC rejection, while still open.
-      void request('session/request_permission', { sessionId, toolCall: call, options }).then(resolvePermission);
-      write({ id: frame.id, error: { code: -32603, message: permissionWaitError() } });
+      void request('session/request_permission', { sessionId: mock.sessionId, toolCall: call, options }).then(resolvePermission);
+      refuse(frame.id, -32603, permissionWaitError());
       return true;
     }
     // Early-rejection order: RPC rejection arrives before session/request_permission is read.
-    write({ id: frame.id, error: { code: -32603, message: permissionWaitError() } });
-    void request('session/request_permission', { sessionId, toolCall: call, options }).then(resolvePermission);
+    refuse(frame.id, -32603, permissionWaitError());
+    void request('session/request_permission', { sessionId: mock.sessionId, toolCall: call, options }).then(resolvePermission);
     return true;
   };
   const answer = await Promise.race([permissionDone, turn.cancelledPromise]);
@@ -466,7 +331,7 @@ function spawnMockSubagent(childId, toolCallId, role) {
   const invoke = { toolCallId, name: 'invoke_subagent', args: invokeArgs, kind: 'other', title: 'Run invoke_subagent', rawInput: invokeArgs };
   update({ sessionUpdate: 'tool_call', ...invoke, status: 'in_progress' });
   update({ sessionUpdate: 'tool_call_update', ...invoke, status: 'completed' });
-  appendTranscriptRows(sessionId, [
+  appendTranscriptRows(mock.sessionId, [
     { step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'invoke_subagent', args: invokeArgs }] },
     { step_index: 2, type: 'GENERIC', status: 'DONE', content: `Created At: 2026-11-26T23:30:25+01:00\nCompleted At: 2026-11-26T23:30:28+01:00\nCreated the following subagent:\n{\n  "conversationId": "${childId}"\n}` },
   ]);
@@ -483,7 +348,7 @@ async function subagentParity() {
 }
 /** R77: a mid-turn hook in transcript_full.jsonl, a squawk_wait park, then a late hook after the park. */
 async function hookAfterPark(text, turn) {
-  const targetSession = sessionId;
+  const targetSession = mock.sessionId;
   appendTranscriptRows(targetSession, [hookTranscriptRow(1, 'PreInvocation', 'Mid-turn hook context.')]);
   const wait = await context.lifecycle(['squawk_wait', { kind: 'timer', seconds: 600, note: 'Check hook status.' }]);
   content('agent_message_chunk', `Watching.${wait}`);
@@ -498,14 +363,14 @@ async function latePermission(turn, fail) {
   turn.afterTurn = async () => {
     const toolCall = { toolCallId: 'call_late', name: 'generate_image', title: 'Run generate_image', kind: 'other', rawInput: {} };
     update({ sessionUpdate: 'tool_call', ...toolCall, status: 'in_progress' });
-    const response = await request('session/request_permission', { sessionId, toolCall,
+    const response = await request('session/request_permission', { sessionId: mock.sessionId, toolCall,
       options: [{ optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject-once', name: 'Deny', kind: 'reject_once' }] });
     const allowed = response?.outcome?.optionId === 'allow-once';
     // The model step after the answer fails: the CLI's failure text, then the step's usage update.
-    if (fail) { content('agent_message_chunk', '\n⚠ agent executor error: 503 Service Unavailable\n'); update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 }); return; }
+    if (fail) { content('agent_message_chunk', failureText('503 Service Unavailable')); usage(); return; }
     update({ sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: allowed ? 'completed' : 'failed', rawOutput: { output: '' } });
     content('agent_message_chunk', `Approval response: ${allowed ? '{"reply":"once"}' : '{"reply":"reject"}'}${await context.lifecycle(['squawk_done', {}])}`);
-    update({ sessionUpdate: 'usage_update', used: 7, size: 1048576 });
+    usage();
   };
 }
 
@@ -523,74 +388,22 @@ function extendedUpdates() {
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'extended-tool', status: 'completed', rawOutput: 'extension survived' });
 }
 
-async function policyProbe() {
-  const calls = [
-    { kind: 'read', title: 'Run read_file?', rawInput: { path: 'README.md' } },
-    { kind: 'execute', title: 'git status', rawInput: { CommandLine: 'git status --short' } },
-    { kind: 'execute', title: 'pwd', rawInput: { CommandLine: 'pwd' } },
-  ];
-  for (const [index, call] of calls.entries()) {
-    await request('session/request_permission', { sessionId, toolCall: { toolCallId: `policy-tool-${index}`, ...call },
-      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
-    }, `policy-${index}`);
-  }
-}
-let mintedId;
-function recorded(frame) {
-  // Connection credentials stay in memory; recordings retain only their structure.
-  const copy = structuredClone(frame);
-  for (const server of copy.params?.mcpServers ?? []) {
-    if (server.type !== 'http') continue;
-    server.url = 'http://127.0.0.1:0/mcp'; server.headers = [{ name: 'Authorization', value: '<session-token>' }];
-  }
-  // This process's session/new id differs per process; two recordings of the same requests compare
-  // equal. A resumed id is the caller's and stays as it is.
-  if (mintedId && copy.params?.sessionId === mintedId) copy.params.sessionId = 'mock-acp-session';
-  return JSON.stringify(copy);
+/** Started without the CLI's `acp` argument, the mock is a plain ACP agent that echoes the option. */
+const antigravity = () => process.argv.includes('acp') || Boolean(mock.sessionParams._meta?.antigravity);
+function configOptions(id, value) {
+  if (id && !antigravity()) return [{ id, currentValue: value }];
+  if (id === 'model' && value.startsWith('mock-')) console.error('/archive/google/genai/types.py:18270: SyntaxWarning: invalid escape sequence');
+  return [{ id: 'thought_level', category: 'thought_level', currentValue: id === 'thought_level' ? value : 'medium' }];
 }
 
-function setConfig(frame) {
-  if (antigravity && frame.params.configId === 'model' && frame.params.value.startsWith('mock-')) {
-    console.error('/archive/google/genai/types.py:18270: SyntaxWarning: invalid escape sequence');
-    if (frame.params.value === 'mock-invalid-model') {
-      write({ id: frame.id, error: { code: -32602, message: 'Requested model is unavailable' } }); return;
-    }
-    if (frame.params.value === 'mock-no-thinking') { reply(frame.id, { configOptions: [] }); return; }
-    if (frame.params.value === 'mock-low-thinking') {
-      reply(frame.id, { configOptions: [{ id: 'thought_level', category: 'thought_level', options: [{ value: 'low', name: 'Low' }] }] }); return;
-    }
-  }
-  reply(frame.id, { configOptions: antigravity ? [{ id: 'thought_level', category: 'thought_level', currentValue: frame.params.configId === 'thought_level' ? frame.params.value : 'medium' }] : [{ id: frame.params.configId, currentValue: frame.params.value }] });
-}
-
-async function handle(frame) {
-  if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${recorded(frame)}\n`);
-  if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${recorded(frame)}\n`);
-  if (['session/new', 'session/resume', 'session/load'].includes(frame.method)) {
-    antigravity = Boolean(frame.params._meta?.antigravity) || process.argv.includes('acp');
-  }
-  if (!frame.method) { pending.get(frame.id)?.(frame.result); pending.delete(frame.id); return; }
-  switch (frame.method) {
-    case 'initialize': reply(frame.id, { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true, sse: true } }, authMethods: [{ id: 'gemini-api-key', name: 'Gemini API key' }, { id: 'oauth-personal', name: 'Google' }], agentInfo: { name: 'Antigravity ACP Server', version: '1.5.18' } }); break;
-    case 'authenticate': authenticate(frame); break;
-    case 'session/new':
-      // Like the CLI, each session gets its own id; recordings show it as mock-acp-session.
-      sessionParams = frame.params; sessionId = mintedId = `mock-acp-${randomUUID()}`; saveSession(sessionId);
-      reply(frame.id, { sessionId, configOptions: [{ id: 'thought_level', category: 'thought_level', currentValue: 'medium' }] }); break;
-    // A conversation the CLI does not hold (one the retired registry server saved) is refused.
-    case 'session/resume': case 'session/load': if (!knownSession(frame.params.sessionId)) { write({ id: frame.id, error: { code: -32603, message: 'conversation not found' } }); break; }
-      context.session.resumeAfterAsk = true; sessionParams = frame.params; sessionId = frame.params.sessionId; reply(frame.id, { configOptions: [{ id: 'thought_level', category: 'thought_level', currentValue: 'medium' }] }); break;
-    case 'session/set_config_option': setConfig(frame); break;
-    case 'session/prompt': await prompt(frame); break;
-    case 'session/cancel': active?.cancel(); break;
-    default: if (frame.id !== undefined) write({ id: frame.id, error: { code: -32601, message: `Unknown method: ${frame.method}` } });
-  }
-}
-
-let ignoreEof = false;
-const lines = readline.createInterface({ input: process.stdin });
-lines.on('line', line => { void handle(JSON.parse(line)); });
-lines.on('close', () => {
-  active?.cancel(); for (const resolve of pending.values()) resolve({ outcome: { outcome: 'cancelled' } });
-  if (!ignoreEof) process.exit(0);
+mock.serve({
+  hello: { agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true, sse: true } }, authMethods: [{ id: 'gemini-api-key', name: 'Gemini API key' }, { id: 'oauth-personal', name: 'Google' }], agentInfo: { name: 'Antigravity ACP Server', version: '1.5.18' } },
+  // The CLI refuses a session it does not hold, such as one the retired registry server saved.
+  sessions: acpSessionStore({ file: process.env.HSQ_MOCK_ANTIGRAVITY_SESSIONS_FILE, suffix: '.antigravity-sessions.json', refused: ['registry-session'] }),
+  configOptions, authenticate, encoder, interceptSteer, playPrompt,
+  ownPrompt: text => OWN_PROMPTS.get(text),
+  pendingAnswer: () => pendingAsk && answerAsk,
+  commandTool: (line, title = line) => ({ name: 'run_command', title, kind: 'execute', rawInput: { CommandLine: line } }),
+  readTool: path => ({ kind: 'read', title: 'Run read_file?', rawInput: { path } }),
+  otherTool: name => ({ name, title: `Run ${name}`, kind: 'other', rawInput: {} }),
 });

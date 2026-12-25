@@ -54,3 +54,14 @@ export interface AcpHooks {
   /** Only advertise filesystem reads when this callback is provided. */
   readTextFile?(params: unknown): Promise<{ content: string }>;
 }
+
+const textSchema = z.object({ text: z.string() });
+/** The `updateError` hook of an agent that writes a failure as one message chunk. `shape` must match
+ *  the whole chunk; the error is its trimmed text. */
+export function acpTextFailure(shape: RegExp): (update: Record<string, unknown>) => string | undefined {
+  return update => {
+    const content = textSchema.safeParse(update.content);
+    if (update.sessionUpdate !== 'agent_message_chunk' || !content.success) return undefined;
+    return shape.test(content.data.text) ? content.data.text.trim() : undefined;
+  };
+}

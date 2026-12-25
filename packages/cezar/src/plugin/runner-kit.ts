@@ -20,6 +20,8 @@ export type {
   ContentBlock, InputDelivery, SessionOptions, ToolGrant,
 } from '../core/agent-runner.ts';
 export { SQUAWK_SIDE_SPEC_SUPPORT } from '../core/agent-runner-values.ts';
+// What `AcpAgentSession` (`@hearsay-tools/squawk/plugin/acp`) decides for the runners built on it.
+export { ACP_SESSION_FACTS, ACP_SESSION_SPEC_SUPPORT } from '../core/acp/session-data.ts';
 export type { EffortLevel } from '@open-mercato/cezar-contract/effort';
 export type { RunnerAgentConfig } from '@open-mercato/cezar-contract/runners';
 

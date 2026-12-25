@@ -36,6 +36,8 @@ export const RUNNER_MOCKS: ReadonlyMap<string, string> = new Map(bundledRunnerId
   [id, mockScript(id, readFileSync(join(repoRoot, 'packages/cezar/src/runners', id, 'mock.ts'), 'utf8'))]));
 const REQUIRED_MOCKS = new Set([...RUNNER_MOCKS.values()].map(name => `packages/cezar/scripts/${name}`));
 
+/** The shared scenarios, or the shared ACP agent, which plays them for a runner's mock. */
+const SCENARIO_MODULE = /mock-(?:scenario|acp-agent)\.mjs$/;
 const SHARED = ['agent-echo', 'autonomous', 'cezar-ask', 'cezar-done', 'cezar-tool', 'ci-wait',
   'crash-stderr', 'deferred-turn-start', 'hold', 'multi-pr-refs', 'no-progress', 'gate-prompt-ack',
   'silent-tail', 'turn-messages', 'ack-only', 'busy-progress', 'provider-error',
@@ -106,7 +108,7 @@ export const mockScenarioBoundary: AstRule = {
     const sites: EsNode[] = [];
     const scenario = (node: EsNode) => {
       const value = stringOf(child(node, 'source'));
-      if (value?.endsWith('mock-scenario.mjs')) imported = true;
+      if (value !== undefined && SCENARIO_MODULE.test(value)) imported = true;
     };
     return {
       ImportDeclaration: scenario,
@@ -124,7 +126,7 @@ export const mockScenarioBoundary: AstRule = {
       },
       'Program:exit'(node) {
         if (!imported) {
-          if (REQUIRED_MOCKS.has(file)) report(node, 'Runner mocks must import mock-scenario.mjs, so every runner plays the same scenarios and a parity test compares like with like (hearsay-tools/cezarion#2774).', { line: 1, column: 0 });
+          if (REQUIRED_MOCKS.has(file)) report(node, 'Runner mocks must import mock-scenario.mjs, or mock-acp-agent.mjs for an ACP CLI, so every runner plays the same scenarios and a parity test compares like with like (hearsay-tools/cezarion#2774).', { line: 1, column: 0 });
           return;
         }
         for (const site of sites) report(site, 'Use mock-scenario.mjs for shared scenario selection and scripts. A scenario one mock copies drifts from the others, and parity tests then compare different scenarios (hearsay-tools/cezarion#2769).');
