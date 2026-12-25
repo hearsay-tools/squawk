@@ -1,0 +1,162 @@
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { HumanAskClosedEvent } from '@open-mercato/cezar-contract/events';
+import type { RunStore } from '../../runs/store.ts';
+import { pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { closeAsk, type AskCloseEvent } from './pending-question-answer.ts';
+import { settleQuestionCardOnAcceptedAnswer, settleQuestionCardOnAskClose } from './question-card-bridge.ts';
+import { closeQuestionCard, NATIVE_ASK_SUPERSEDED_NOTE, questionCardOfAsk } from './question-cards.ts';
+import type { WaitEngine } from './wait-engine.ts';
+
+/** The input that answers a question. `closingInputId`: its id, so a replay of that input is never
+ *  a stale answer. `answer`: its text, when the caller has it. */
+export type QuestionAnswerInput = Pick<Extract<AskCloseEvent, { type: 'human-input-delivered' }>, 'source' | 'closingInputId' | 'answer'>;
+
+/** Why a question ends unanswered: a reason the transcript records, `withdrawn` (the agent took it
+ *  back, which writes no close event) or `replaced` (a newer native question took its place). */
+export type QuestionEndReason = Exclude<HumanAskClosedEvent['reason'], 'converted'> | 'withdrawn' | 'replaced';
+
+interface QuestionEnd {
+  readonly resolvedBy: NonNullable<SupervisorCard['resolvedBy']>;
+  /** The reason on the `human-ask-closed` event. Absent: no event. */
+  readonly event?: Exclude<HumanAskClosedEvent['reason'], 'converted'>;
+  readonly outcomeSummary?: string;
+  /** The card also closes while an answer to it is being submitted. */
+  readonly whileSubmitting?: true;
+  /** A refused notice write leaves the question open. Otherwise it is logged and the close goes on. */
+  readonly needsNoticeGone?: true;
+}
+
+const QUESTION_ENDS: Record<QuestionEndReason, QuestionEnd> = {
+  finish: { resolvedBy: 'operator', event: 'finish' },
+  superseded: { resolvedBy: 'auto-clear', event: 'superseded', needsNoticeGone: true },
+  'parent-stopped': { resolvedBy: 'stop', event: 'parent-stopped' },
+  'worker-stopped': { resolvedBy: 'stop', event: 'worker-stopped' },
+  undeliverable: { resolvedBy: 'auto-clear', event: 'undeliverable' },
+  'step-timeout': { resolvedBy: 'auto-clear', event: 'step-timeout' },
+  withdrawn: { resolvedBy: 'agent' },
+  replaced: { resolvedBy: 'agent', event: 'superseded', outcomeSummary: NATIVE_ASK_SUPERSEDED_NOTE, whileSubmitting: true },
+};
+
+export interface QuestionSettlementHost {
+  readonly waitEngine?: WaitEngine | undefined;
+  /** Retire the supervisor's unread notice of the question. `strict`: a refused write throws. */
+  retireQuestionNotice(runId: string, askSeq: number, options?: { readonly strict?: boolean }): void;
+  /** Take an input its run no longer owes off the queue. */
+  retireInput(runId: string, inputId: string): void;
+  /** Cancel the human waits shown for the question, Squawk's own included. A refused write throws. */
+  withdrawQuestionWaits(runId: string, askSeq: number): void;
+  /** Tell the live turn, if there is one, whether a question is still pending. */
+  refreshPendingQuestion(runId: string, by: 'input-submitted' | 'human-wait-opened', pending: boolean): void;
+}
+
+/**
+ * The one place that settles a question (hearsay-tools/squawk#5876, ADR 0064). A question leaves up
+ * to five records: the ask in the transcript, its `question` card, the human wait shown for it, the
+ * supervisor's unread notice and the answers queued to it. A caller names what happened to the
+ * question. The verb writes every record that is left, in the one order its comment states, so a
+ * crash after any write leaves a state that recovery completes.
+ *
+ * A question of `squawk_ask` or of a runner lives on its card and is not in the transcript's pending
+ * ask. Its card barrier takes the place of the human wait, and the live turn's pending-question flag
+ * is not refreshed for it: the flag is read from the transcript, so a refresh would drop it while
+ * another native card is open.
+ */
+export class QuestionSettlement {
+  constructor(private readonly store: RunStore, private readonly host: QuestionSettlementHost) {}
+
+  /**
+   * An input that answers the question was delivered. Order: the close record in the transcript,
+   * the other queued answers, the card, the notice, `commit`, the live turn.
+   *
+   * `commit` is the caller's own delivery commit, which settles the wait. The close record goes
+   * first: a crash before `commit` replays the input as the one that closed the question, and
+   * recovery settles the wait. The opening turn passes no `commit`: its answer and its handled
+   * opening input are one commit that must be saved first, and its turn end reads the flag.
+   */
+  answered(runId: string, askSeq: number, input: QuestionAnswerInput, commit?: () => void): void {
+    const onCardOnly = !this.inTranscript(runId, askSeq) && this.cardOf(runId, askSeq) !== undefined;
+    this.closeRecords(runId, { type: 'human-input-delivered', askSeq, ...input });
+    this.host.retireQuestionNotice(runId, askSeq);
+    if (!commit) return;
+    commit();
+    if (!onCardOnly) this.refresh(runId, 'input-submitted');
+  }
+
+  /**
+   * An answer is on its way: it is queued, a Continue that carries it was accepted, or it was given
+   * on the card. Order: the notice, then the card. The ask stays open until `answered`.
+   *
+   * Without `input` the card is not touched: an answer given on the card has closed it already.
+   */
+  accepted(runId: string, askSeq: number, input?: QuestionAnswerInput): void {
+    this.host.retireQuestionNotice(runId, askSeq);
+    if (!input) return;
+    const close = { type: 'human-input-delivered' as const, askSeq, ...input };
+    settleQuestionCardOnAcceptedAnswer(this.store, this.host.waitEngine, runId, close, this.answerText(runId, close));
+  }
+
+  /**
+   * The question ends unanswered. Returns whether it closed. Order: the notice, the waits, the close
+   * record, the queued answers, the card, the live turn. A refused wait write leaves the question
+   * open for the next sweep. `detail` is noted in the transcript before the close.
+   *
+   * A question that lives on its card has no wait and no queued answer: the notice, then the card
+   * with its close event.
+   */
+  closed(runId: string, askSeq: number, reason: QuestionEndReason, detail?: string): boolean {
+    const end = QUESTION_ENDS[reason];
+    if (!end.event || !this.inTranscript(runId, askSeq)) return this.closeCard(runId, askSeq, end, detail);
+    try {
+      this.host.retireQuestionNotice(runId, askSeq, { strict: end.needsNoticeGone === true });
+      this.host.withdrawQuestionWaits(runId, askSeq);
+    } catch (error) {
+      console.warn(`[hsq] question not closed: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+    this.noteUndelivered(runId, detail);
+    this.closeRecords(runId, { type: 'human-ask-closed', askSeq, reason: end.event });
+    this.refresh(runId, 'human-wait-opened');
+    return true;
+  }
+
+  private closeCard(runId: string, askSeq: number, end: QuestionEnd, detail: string | undefined): boolean {
+    const card = this.cardOf(runId, askSeq);
+    if (!card || !(card.phase === 'open' || (end.whileSubmitting && card.phase === 'submitting'))) return false;
+    this.host.retireQuestionNotice(runId, askSeq);
+    this.noteUndelivered(runId, detail);
+    return closeQuestionCard(this.store, this.host.waitEngine, runId, card.id, {
+      phase: 'cleared', resolvedBy: end.resolvedBy, barrier: 'detach', askClosed: end.event, outcomeSummary: end.outcomeSummary,
+      ...(card.phase === 'submitting' ? { from: 'submitting' as const } : {}),
+    }) !== undefined;
+  }
+
+  /** The close record, the other queued answers, then the card of an ask in the transcript. */
+  private closeRecords(runId: string, close: AskCloseEvent): void {
+    const answerText = close.type === 'human-input-delivered' ? this.answerText(runId, close) : undefined;
+    closeAsk(this.store, (id, input) => this.host.retireInput(id, input), runId, close);
+    settleQuestionCardOnAskClose(this.store, this.host.waitEngine, runId, close, answerText);
+  }
+
+  private answerText(runId: string, input: QuestionAnswerInput): string | undefined {
+    if (input.answer?.trim()) return input.answer;
+    if (input.source !== 'parent' || input.closingInputId === undefined) return undefined;
+    return this.store.getRun(runId)?.agentInputs?.find((entry) => entry.id === input.closingInputId)?.text;
+  }
+
+  private cardOf(runId: string, askSeq: number): SupervisorCard | undefined {
+    return questionCardOfAsk(this.store.getRun(runId), askSeq);
+  }
+
+  private inTranscript(runId: string, askSeq: number): boolean {
+    const facts = this.store.transcriptFacts.transcriptFacts(runId);
+    return facts.pendingGateSeq === askSeq || facts.pendingAsk?.seq === askSeq;
+  }
+
+  private noteUndelivered(runId: string, detail: string | undefined): void {
+    if (detail) this.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `Question not delivered to the parent: ${detail}.` });
+  }
+
+  private refresh(runId: string, by: 'input-submitted' | 'human-wait-opened'): void {
+    this.host.refreshPendingQuestion(runId, by, pendingHumanAskSeq(this.store.transcriptFacts, runId) !== undefined);
+  }
+}

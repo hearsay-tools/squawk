@@ -1,0 +1,119 @@
+import { sealTestRunners } from '../core/runner-registry.testkit.ts';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { copyGitTemplate } from '../git-fixture.testkit.ts';
+import { crashStore, setRunStatus } from '../runs/run-store.testkit.ts';
+import { RunStore } from '../runs/store.ts';
+import { createFixtureManager, drainFixtureManagers } from './fixture-claude.testkit.ts';
+import { recordQuestionAnswerBinding } from './run/pending-question-answer.ts';
+import { askQuestion, dieAfterWrites, onCardOnly, questionRecords, settlementOver, type AskedQuestion, type QuestionKind, type QuestionRecords, type SettlementFixture } from './run/question-settlement.testkit.ts';
+
+sealTestRunners();
+
+/**
+ * The process dies after each durable write of a settlement, and the project opens again
+ * (hearsay-tools/squawk#5876): the real recovery completes the records from every such point. A
+ * write is a transcript event, an outcome commit, an input queue commit or a row update.
+ */
+const roots: string[] = [];
+beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const dir of roots.splice(0)) { await drainFixtureManagers(dir); rmSync(dir, { recursive: true, force: true }); }
+});
+
+interface Scenario {
+  readonly name: string;
+  readonly kind: QuestionKind;
+  /** What the store holds before the verb, beside the question. */
+  readonly before?: (store: RunStore, q: AskedQuestion) => void;
+  readonly settle: (store: RunStore, f: SettlementFixture, q: AskedQuestion) => void;
+}
+
+/** Settle, die after `writes` writes, open the project again and recover. */
+async function recovered(scenario: Scenario, writes: number): Promise<{ landed: number; store: RunStore; q: AskedQuestion }> {
+  const root = mkdtempSync(join(tmpdir(), 'cez-settlement-crash-'));
+  roots.push(root);
+  const headSha = copyGitTemplate(root);
+  const dir = join(root, '.ai/squawk');
+  const dying = RunStore.open(dir, { keepLive: true });
+  const f = settlementOver(dying, dir);
+  const q = askQuestion(dying, f, scenario.kind, headSha);
+  scenario.before?.(dying, q);
+  dying.persistence.flush();
+  const { landed } = dieAfterWrites(dying, writes);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try { scenario.settle(dying, f, q); } catch (error) { expect(String(error)).toContain('the process died'); }
+  vi.restoreAllMocks();
+  crashStore(dying);
+  const store = RunStore.open(dir, { keepLive: true });
+  const manager = createFixtureManager(store, root);
+  await manager.recover();
+  await vi.waitFor(() => {
+    expect(questionRecords(store, q).answers).toEqual([]);
+    expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.queued);
+    expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.running);
+  }, { timeout: 15_000 });
+  return { landed: landed(), store, q };
+}
+
+/** The records after recovery from a death at every write, the last one included. */
+async function expectAfterEveryWrite(scenario: Scenario, records: QuestionRecords): Promise<void> {
+  const whole = await recovered(scenario, Number.POSITIVE_INFINITY);
+  expect({ afterWrite: whole.landed, ...questionRecords(whole.store, whole.q) }).toEqual({ afterWrite: whole.landed, ...records });
+  expect(whole.landed).toBeGreaterThan(1);
+  for (let write = 1; write < whole.landed; write += 1) {
+    const { store, q } = await recovered(scenario, write);
+    expect({ afterWrite: write, ...questionRecords(store, q) }).toEqual({ afterWrite: write, ...records });
+  }
+}
+
+const deliver = (store: RunStore, q: AskedQuestion, inputIds: string[]) =>
+  store.commitOutcome(q.runId, [{ kind: 'delivered', inputIds, at: new Date().toISOString() }, { kind: 'answered', askSeq: q.askSeq }]);
+
+const ANSWERED: QuestionRecords = { ask: 'closed', card: undefined, wait: WAIT_PHASE.delivered, notice: 'gone', answers: [] };
+const CLOSED: QuestionRecords = { ...ANSWERED, wait: WAIT_PHASE.cancelled };
+const CARD_CLOSED: QuestionRecords = { ask: 'card', card: 'cleared', wait: undefined, notice: 'gone', answers: [] };
+
+describe('a crash inside `answered`', { timeout: 60_000 }, () => {
+  it.each((['saved', 'gate', 'fallback'] as const).flatMap((kind): Scenario[] => [
+    { name: `a message answers a ${kind} question`, kind, settle: (store, f, q) => f.settlement.answered(q.runId, q.askSeq, { answer: 'Use zod' }, () => { deliver(store, q, []); }) },
+    { name: `the supervisor's queued answer reaches a ${kind} question`, kind, settle: (store, f, q) =>
+      f.settlement.answered(q.runId, q.askSeq, { source: 'parent', closingInputId: q.answerId }, () => { deliver(store, q, [q.answerId]); }) },
+  ]))('$name', scenario => expectAfterEveryWrite(scenario, ANSWERED));
+});
+
+describe('a crash inside `accepted`', { timeout: 60_000 }, () => {
+  it.each((['saved', 'gate'] as const).map(kind => ({ kind })))('a Continue answers a $kind question', async ({ kind }) => {
+    const { store, q, landed } = await recovered({
+      name: '', kind,
+      before: (dying, asked) => {
+        const id = `continue-${randomUUID()}`;
+        dying.updateRun(asked.runId, { continuationMessage: { id, text: 'mock:agent-echo use zod', origin: 'human', createdAt: new Date().toISOString() } });
+        recordQuestionAnswerBinding(dying, asked.runId, id, asked.askSeq);
+      },
+      settle: (_store, f, asked) => f.settlement.accepted(asked.runId, asked.askSeq, { answer: 'use zod' }),
+    }, 1);
+    expect(landed).toBe(1);
+    expect(questionRecords(store, q)).toEqual(ANSWERED);
+  });
+});
+
+describe('a crash inside `closed`', { timeout: 60_000 }, () => {
+  /** A failed parent keeps its workers, and recovery closes their questions. */
+  const parentFailed = (store: RunStore, q: AskedQuestion) => { setRunStatus(store, q.parentId, RUN_STATUS.failed); };
+
+  it.each((['saved', 'fallback', 'card', 'native'] as const).map((kind): Scenario => ({
+    name: `the parent of a ${kind} question failed`, kind, before: parentFailed,
+    settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'parent-stopped'); },
+  })))('$name', scenario => expectAfterEveryWrite(scenario, onCardOnly(scenario.kind) ? CARD_CLOSED : CLOSED));
+
+  it('a fallback question is superseded', () => expectAfterEveryWrite({
+    name: '', kind: 'fallback', settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'superseded'); },
+  }, CLOSED));
+});

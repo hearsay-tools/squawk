@@ -964,7 +964,7 @@ export class InputDelivery {
       this.context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
     }
     if (opts.answerInputId !== undefined) bindAnswerInputId(this.context.store, taskId, opts.answerInputId, pendingSeq);
-    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq, supervisorId);
+    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
     this.answerRoutedQuestion(taskId);
     const delivered = !!this.context.store.getRun(taskId)?.agentInputs?.find(entry => entry.id === storedId)?.deliveredAt;
     return { ok: true, askSeq: pendingSeq, state: delivered ? 'delivered' : 'queued' };

@@ -153,15 +153,19 @@ export class WorkerQuestions {
     return noticeIds;
   }
 
-  /** Retire an unread supervisor question notice for `taskId` (and optionally a specific `askSeq`). */
-  retireQuestionNotice(taskId: string, askSeq?: number, supervisorId?: string): void {
+  /** Retire an unread supervisor question notice for `taskId` (and optionally a specific `askSeq`).
+   *  A refused write is logged; with `strict` it throws. */
+  retireQuestionNotice(taskId: string, askSeq?: number, options?: { readonly strict?: boolean }): void {
     const pendingAsk = this.context.store.transcriptFacts.transcriptFacts(taskId).pendingAsk;
     const tracked = this.trackedNoticeOf(taskId, askSeq, pendingAsk?.seq === askSeq ? pendingAsk?.routedMessageId : undefined);
-    const targetSupervisorId = supervisorId ?? supervisorIdOf(this.context.store.getRun(taskId)) ?? tracked?.supervisorId;
+    const targetSupervisorId = supervisorIdOf(this.context.store.getRun(taskId)) ?? tracked?.supervisorId;
     if (targetSupervisorId) {
       for (const noticeId of this.questionNoticeIds(taskId, askSeq, tracked, targetSupervisorId)) {
         try { this.retireUnreadParentQuestion(targetSupervisorId, noticeId); }
-        catch (error) { console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
+        catch (error) {
+          if (options?.strict) throw error;
+          console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
     if (tracked || !this.memory?.read(taskId, 'questionNotice')) this.memory?.write(taskId, 'questionNotice', undefined);

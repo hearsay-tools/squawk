@@ -13,6 +13,7 @@ import { NO_WAIT_NOTE } from '../turn-end.ts';
 import { isSquawkHumanWait, openWaits } from '../waits.ts';
 import { clearHeldHumanInputTimer, clearUnreadInputTimer } from './input-timers.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { isAskClosed, questionAnswerState } from './pending-question-answer.ts';
 import { askCardFields, humanWaitCard } from './turn-markers.ts';
 import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -201,12 +202,29 @@ export class HumanWaits {
   }
 
   /** A question that closes unanswered leaves no wait shown for it (hearsay-tools/squawk#4797): the
-   *  agent's human wait shown as its `askSeq` settles `cancelled`, so no card or Question tab stays
-   *  on a closed question. A refused write throws, so the close stays pending for the next sweep. */
+   *  human wait shown as its `askSeq` and Squawk's own waits settle `cancelled` in one commit, so no
+   *  card or Question tab stays on a closed question. A refused write throws. */
   withdrawQuestionWaits(runId: string, askSeq: number): void {
     const ids = WAIT_KINDS.human.selectOpen(this.context.store.getRun(runId)?.waits ?? [])
-      .filter(wait => !isSquawkHumanWait(wait) && wait.askSeq === askSeq).map(wait => wait.id);
+      .filter(wait => isSquawkHumanWait(wait) || wait.askSeq === askSeq).map(wait => wait.id);
     if (ids.length) this.host.waitEngine.cancel(runId, ids);
+  }
+
+  /** A crash between an answer's close record and its delivery commit leaves the wait shown for the
+   *  answered question open (hearsay-tools/squawk#5876). Recovery settles it as answered, before a
+   *  saved wait can open its question again. While that answer is still queued to a waiting run, the
+   *  wait stays: only a run with a wait takes the Continue that delivers it. A refused write leaves
+   *  the wait for the next recovery. */
+  settleAnsweredQuestionWaits(runId: string): boolean {
+    const { store } = this.context;
+    const run = store.getRun(runId);
+    const { projectionIds } = store.transcriptFacts.transcriptFacts(runId);
+    const ids = WAIT_KINDS.human.selectOpen(run?.waits ?? [])
+      .filter(wait => wait.askSeq !== undefined && isAskClosed(projectionIds, wait.askSeq)).map(wait => wait.id);
+    if (!run || !ids.length) return false;
+    if (run.status === 'waiting' && run.agentInputs?.some(input => !input.deliveredAt && questionAnswerState(store, runId, input) === 'closed')) return false;
+    try { return store.commitOutcome(runId, { kind: 'answered', waitIds: ids }).answered.length > 0; }
+    catch (error) { console.warn(`[hsq] human wait checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); return false; }
   }
 
   /** Whether a closing session leaves the run waits to park on. Squawk's own human waits end with the

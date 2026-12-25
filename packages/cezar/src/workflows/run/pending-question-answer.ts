@@ -134,7 +134,7 @@ function isStaleAnswer(projectionIds: readonly string[], openAskSeq: number | un
 
 export type AskCloseEvent =
   | { type: 'human-input-delivered'; askSeq: number; source?: 'human' | 'parent' | 'cezar' | undefined; closingInputId?: string | undefined; answer?: string | undefined }
-  | { type: 'human-ask-closed'; askSeq: number; reason: 'finish' | 'superseded' | 'parent-stopped' | 'worker-stopped' | 'undeliverable' };
+  | { type: 'human-ask-closed'; askSeq: number; reason: 'finish' | 'superseded' | 'parent-stopped' | 'worker-stopped' | 'undeliverable' | 'step-timeout' };
 
 /** The one on-close cleanup (hearsay-tools/squawk#4779): close the ask and record which input
  *  closed it in the same transcript event, then retire every other queued answer to it. A crash
