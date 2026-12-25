@@ -11,6 +11,7 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_VIA, WAIT_SOURCE } from '@open-mercato/ceza
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
+import { runnerDefinition } from '../core/runner-registry.ts';
 
 import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.testkit.ts';
 import { root, parent, until, store, worker, manager, collect, terminal, timeline } from './worker-wait-core.testkit.ts';
@@ -65,7 +66,13 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       expect(closed).toEqual([expect.objectContaining({ via: 'squawk_done' })]);
     });
 
-    if (!exemptionFor('U6n', runner)) it(`${runner} U6n squawk_done from a native subagent is refused each time and changes nothing, and the session's own squawk_done is still accepted`, async () => {
+    it(`${runner} U6n squawk_done from a native subagent is refused each time and changes nothing, and the session's own squawk_done is still accepted`, async () => {
+      const exemption = exemptionFor('U6n', runner);
+      if (exemption) {
+        expect(exemption.kind).toBe('capability-absent');
+        expect(runnerDefinition(runner).facts.childWork).toBe('none');
+        return;
+      }
       nativeWire(runner);
       const answers = join(root, 'subagent-answers');
       process.env.HSQ_MOCK_CI_RESULT = answers;

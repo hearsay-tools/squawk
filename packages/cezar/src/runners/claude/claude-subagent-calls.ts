@@ -20,7 +20,7 @@ export class ClaudeSubagentCalls {
     if (!this.#prefix || msg.type !== 'assistant' || typeof parent !== 'string' || !parent || parent.startsWith(FORKED_COMMAND_PREFIX)) return;
     if (!Array.isArray(msg.message?.content)) return;
     for (const block of msg.message.content as ({ type?: unknown; id?: unknown; name?: unknown } | null)[]) {
-      if (block?.type === 'tool_use' && typeof block.name === 'string' && block.name.startsWith(this.#prefix)) this.#ids.add(block.id);
+      if (block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string' && block.name.startsWith(this.#prefix)) this.#ids.add(block.id);
     }
   }
 

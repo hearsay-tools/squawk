@@ -17,7 +17,8 @@ import { MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
 import { NO_WAIT_NUDGE_NOTE } from './turn-end.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
-import { manager, restart, root, semaphore, store, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { manager, restart, root, semaphore, store, terminal, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { toolCall } from './waits-parity.testkit.ts';
 import { SUBAGENT_CRITERIA, subagentExemptionFor, subagentExemptionsFor, type SubagentCriterion } from './waits-subagents-rows.testkit.ts';
 
 /**
@@ -141,6 +142,15 @@ export function subagentCells(runners: readonly RunnerDefinition[]): void {
         expect(settledOf(id, wait.id)).toMatchObject({ result: { reason: 'interrupted' } });
         expect(wakeInputs(id, wait.id).map(input => input.text)).toEqual([expect.stringContaining(`Squawk restarted, and the 1 native subagent still running`)]);
         expect(wakes(id)).toBe(0);
+      });
+
+      cell('U38', async () => {
+        const { id, wait } = await parkedOnSubagents(runner);
+        const accept = vi.spyOn(manager, 'acceptDone');
+        expect(manager.sendMessage(id, [{ type: 'text', text: toolCall('squawk_done', {}) }])).toBe(true);
+        await until(() => terminal.includes(store.getRun(id)?.status ?? '') && !manager.isActive(id));
+        expect(accept.mock.results.map(result => result.value)).toEqual([expect.objectContaining({ ok: true, finishes: 'at_turn_end' })]);
+        expect(settledOf(id, wait.id)).toMatchObject({ phase: WAIT_PHASE.cancelled, children: [expect.objectContaining({ status: SUBAGENT_STATUS.running })] });
       });
     });
 

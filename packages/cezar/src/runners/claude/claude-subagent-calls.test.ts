@@ -13,11 +13,12 @@ const observed = (...frames: ClaudeStreamMessage[]) => {
   return calls;
 };
 
-it('names a call from a subagent, also from one that a forked command started', () => {
-  const calls = observed(frame('toolu_task', 'child'), frame('toolu_in_fork', 'grandchild'));
+it('names a call from a subagent, also from one that a forked command started and from a fork that the agent started with its Skill tool', () => {
+  const calls = observed(frame('toolu_task', 'child'), frame('toolu_in_fork', 'grandchild'), frame('toolu_skill', 'skill-fork'));
   expect(calls.has(meta('child'))).toBe(true);
   expect(calls.has(meta('child'))).toBe(true);
   expect(calls.has(meta('grandchild'))).toBe(true);
+  expect(calls.has(meta('skill-fork'))).toBe(true);
 });
 
 it.each([
@@ -33,6 +34,8 @@ it.each([
 
 it('counts a call without an ID, or in a session without Squawk\'s tools, as the session\'s own', () => {
   expect(observed(frame('toolu_task', 'child')).has({})).toBe(false);
+  const withoutId = { ...frame('toolu_task', 'x'), message: { role: 'assistant', content: [{ type: 'tool_use', name: DONE, input: {} }] } };
+  expect(observed(withoutId).has({})).toBe(false);
   const withoutTools = new ClaudeSubagentCalls(undefined);
   withoutTools.observe(frame('toolu_task', 'child'));
   expect(withoutTools.has(meta('child'))).toBe(false);
