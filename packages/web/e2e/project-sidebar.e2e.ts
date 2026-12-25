@@ -82,9 +82,10 @@ function assertProject(projectId: string, path: string): void {
     value => JSON.stringify(value) === JSON.stringify(lit))).toEqual(lit)
   expect(browser.count(`${nav} button`)).toBe(0)
   expect(browser.count('[data-slot="sidebar"] [data-slot="project-header"]')).toBe(1)
-  // Git carries its own worktree list instead of the task list (#622); every other view keeps the task list.
-  expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(path === '/git' ? 0 : 1)
-  expect(browser.count('[data-slot="sidebar"] [data-slot="git-sidebar"]')).toBe(path === '/git' ? 1 : 0)
+  // Every view keeps the task list: Git draws its sections inside its page (hearsay-tools/squawk#5570).
+  expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(1)
+  expect(browser.count('[data-slot="sidebar"] [data-slot="git-sidebar"]')).toBe(0)
+  expect(browser.waitForValue(`document.querySelectorAll('[data-slot="section-page-list"] [data-slot="git-sidebar"]').length`, value => value === (path === '/git' ? 1 : 0))).toBe(path === '/git' ? 1 : 0)
   expect(browser.count('[data-slot="project-groups"], [data-slot="repo-chip"]')).toBe(0)
 }
 

@@ -1,0 +1,136 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import type { HostState } from '@open-mercato/cezar-api-client'
+
+import { barHost, filterSwitchList, placeVisibleOrder, projectFact, switchList, type SwitchList } from '@/lib/project-switch-model'
+import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
+import { failed, signalOf, switchNav, waits } from '@/test/project-switch.testkit'
+
+const ROOT = { currentProjectId: null, activeHostId: null }
+const [A, B, C] = [makeProject('a', 'A'), makeProject('b', 'B'), makeProject('c', 'C')]
+const DAY = 24 * 60
+const needYou = (list: SwitchList) => list.needYou.map((row) => row.project.name)
+const listed = (list: SwitchList) => list.hosts.map((host) => [host.label, ...host.projects.map((row) => row.project.name)])
+
+describe('the Need you group', () => {
+  it('lists the longest wait first, then a project with only a failed result', () => {
+    expect(needYou(switchList(switchNav({ projects: [A, B, C], signals: { a: waits(5), b: waits(20), c: failed(DAY) } }), ROOT))).toEqual(['B', 'A', 'C'])
+  })
+
+  it('lists the older failure first of two projects with only failed results', () => {
+    expect(needYou(switchList(switchNav({ projects: [A, B], signals: { a: failed(DAY), b: failed(2 * DAY) } }), ROOT))).toEqual(['B', 'A'])
+  })
+
+  it('lists a wait with no known start after the known starts and before the failed results', () => {
+    const signals = { a: failed(3 * DAY), b: signalOf({ needsYou: 1 }), c: waits(1) }
+    expect(needYou(switchList(switchNav({ projects: [A, B, C], signals }), ROOT))).toEqual(['C', 'B', 'A'])
+  })
+
+  it('ranks the projects of every host together, names the host of each and does not repeat them', () => {
+    const list = switchList(switchNav({
+      projects: [A, B], signals: { a: waits(5) }, hosts: [makeHostProjectsEntry('h1', 'connected', [C, B], 'Lab')], remote: { h1: { c: waits(9) } },
+    }), ROOT)
+    expect(list.needYou.map((row) => [row.project.name, row.hostLabel])).toEqual([['C', 'Lab'], ['A', 'This server']])
+    expect(listed(list)).toEqual([['This server', 'B'], ['Lab', 'B']])
+  })
+
+  it('never has the open project, which stays in its place under its host', () => {
+    const list = switchList(switchNav({ projects: [A, B], signals: { a: waits(5), b: waits(1) } }), { ...ROOT, currentProjectId: 'a' })
+    expect(needYou(list)).toEqual(['B'])
+    expect(list.hosts[0]?.projects).toMatchObject([{ project: A, current: true }])
+  })
+
+  it('is empty while the counts load', () => {
+    const list = switchList(switchNav({ projects: [A], signals: null }), ROOT)
+    expect([needYou(list), list.hosts[0]?.projects.map(projectFact)]).toEqual([[], ['counts unknown']])
+  })
+})
+
+describe('the host groups', () => {
+  it('keeps the projects of an offline host, with unknown counts', () => {
+    const list = switchList(switchNav({
+      projects: [A], hosts: [makeHostProjectsEntry('h1', 'unreachable', [B, C], 'Lab')], remote: { h1: { b: waits(9) } },
+    }), ROOT)
+    expect(needYou(list)).toEqual([])
+    expect(list.hosts[1]).toMatchObject({ label: 'Lab', state: 'unreachable', note: null })
+    expect(list.hosts[1]?.projects.map((row) => [row.project.name, projectFact(row)])).toEqual([['B', 'counts unknown'], ['C', 'counts unknown']])
+  })
+
+  it('has This server first, then the saved hosts by name', () => {
+    const hosts = [makeHostProjectsEntry('h1', 'connected', [], 'Zeta'), makeHostProjectsEntry('h2', 'connected', [], 'alpha')]
+    expect(listed(switchList(switchNav({ projects: [B, A], hosts }), ROOT))).toEqual([['This server', 'B', 'A'], ['alpha'], ['Zeta']])
+  })
+
+  it('takes the projects of an open saved host from the registry, and links those of This server away', () => {
+    const list = switchList(switchNav({ projects: [B], local: [A], hosts: [makeHostProjectsEntry('h1', 'connected', [C], 'Lab')] }), { currentProjectId: 'b', activeHostId: 'h1' })
+    expect(list.hosts.map((host) => [host.label, host.open, ...host.projects.map((row) => [row.project.name, row.open])])).toEqual([
+      ['This server', false, ['A', false]], ['Lab', true, ['B', true]],
+    ])
+  })
+
+  it('still lists the open host when it is not a saved host', () => {
+    expect(listed(switchList(switchNav({ projects: [B], hosts: [], local: [A] }), { currentProjectId: 'b', activeHostId: 'gone' }))).toEqual([['This server', 'A'], ['gone', 'B']])
+  })
+
+  it.each([
+    { name: 'connected without projects', host: makeHostProjectsEntry('h1', 'connected', []), remote: {}, note: 'No projects' },
+    { name: 'connected without an answer', host: makeHostProjectsEntry('h1', 'connected', null), remote: {}, note: 'Could not load projects' },
+    { name: 'offline and never seen', host: makeHostProjectsEntry('h1', 'unreachable', null), remote: {}, note: null },
+    { name: 'all under Need you', host: makeHostProjectsEntry('h1', 'connected', [B]), remote: { h1: { b: waits(1) } }, note: 'All its projects are under Need you' },
+  ])('says why a host lists no project: $name', ({ host, remote, note }) => {
+    expect(switchList(switchNav({ projects: [A], hosts: [host], remote }), ROOT).hosts[1]?.note).toBe(note)
+  })
+})
+
+it.each([
+  { signal: waits(1), fact: '1 task needs you' },
+  { signal: signalOf({ needsYou: 2, failedUnread: 1 }), fact: '2 tasks need you' },
+  { signal: failed(1, 2), fact: '2 failed results unread' },
+  { signal: signalOf({ inMotion: 3, finishedUnread: 1 }), fact: '3 working' },
+  { signal: signalOf({ finishedUnread: 1 }), fact: '1 unread result' },
+  { signal: undefined, fact: 'idle' },
+])('names the unit of the state: $fact', ({ signal, fact }) => {
+  expect(projectFact({ signal, known: true })).toBe(fact)
+})
+
+describe('the filter', () => {
+  const list = switchList(switchNav({
+    projects: [makeProject('a', 'parcel-pilot'), makeProject('b', 'web')], signals: { a: waits(5) }, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('c', 'parcel-api')], 'Lab')],
+  }), ROOT)
+
+  it('matches words of the project and host names, in both parts', () => {
+    const found = filterSwitchList(list, ' PARCEL ')
+    expect([needYou(found), listed(found)]).toEqual([['parcel-pilot'], [['Lab', 'parcel-api']]])
+    expect(listed(filterSwitchList(list, 'lab parcel'))).toEqual([['Lab', 'parcel-api']])
+  })
+
+  it('keeps everything for no words and nothing for no match', () => {
+    expect(filterSwitchList(list, ' ')).toEqual(list)
+    expect(filterSwitchList(list, 'zzz')).toEqual({ needYou: [], hosts: [] })
+  })
+})
+
+it('puts the reordered visible projects in their own places of the whole order', () => {
+  expect(placeVisibleOrder(['a', 'hidden', 'b', 'c'], ['c', 'a', 'b'])).toEqual(['c', 'hidden', 'a', 'b'])
+  expect(placeVisibleOrder(['a', 'b'], ['b', 'gone', 'a'])).toEqual(['b', 'a'])
+})
+
+describe('the host the bar names', () => {
+  it.each<{ state: HostState; health: 'offline' | 'degraded' | undefined }>([
+    { state: 'connected', health: undefined }, { state: 'connecting', health: undefined }, { state: 'paused', health: undefined },
+    { state: 'unreachable', health: 'offline' }, { state: 'needs-node', health: 'offline' }, { state: 'not-hosted', health: 'offline' },
+    { state: 'identity-changed', health: 'offline' }, { state: 'cannot-persist', health: 'offline' },
+    { state: 'version-mismatch', health: 'degraded' }, { state: 'several-servers', health: 'degraded' },
+  ])('says $health for $state', ({ state, health }) => {
+    expect(barHost([{ id: 'h1', label: 'Lab', state }])?.health).toBe(health)
+  })
+
+  it('is an offline host before a degraded one, then the first by name', () => {
+    const hosts = [
+      { id: 'h1', label: 'Alpha', state: 'version-mismatch' }, { id: 'h2', label: 'Zeta', state: 'unreachable' }, { id: 'h3', label: 'Beta', state: 'needs-node' },
+    ] as const
+    expect(barHost(hosts)).toEqual({ id: 'h3', name: 'Beta', health: 'offline' })
+    expect(barHost([hosts[0]])).toEqual({ id: 'h1', name: 'Alpha', health: 'degraded' })
+    expect(barHost([])).toBeNull()
+  })
+})

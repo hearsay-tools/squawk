@@ -384,6 +384,12 @@ export const runRecordSchema = z.object({
   status: runStatusSchema,
   /** Live native approval attention; grants themselves never persist. */
   hasPendingPermission: z.boolean().optional(),
+  /** ISO-8601 instant the pending permission wait began; present only while `hasPendingPermission`
+   *  is. Absent on a record written before the field. */
+  permissionSince: z.string().optional(),
+  /** ISO-8601 instant the run began to wait for the user's next message with no wait or card open
+   *  (`waitsForReply`); present only while it does. Absent on a wait that began before the field. */
+  replySince: z.string().optional(),
   /** Exact ISO-8601 instant this run resumes itself after a provider usage limit stopped it
    *  (spec 2026-08-03-auto-resume-after-usage-limit). Present only on a `waiting` run with a
    *  pending automatic resume (hearsay-tools/cezarion#1236; a `failed` one before) — its absence
@@ -562,6 +568,8 @@ export const runSummarySchema = z.object({
   titleOrigin: z.enum(['user', 'auto', 'marker']).optional(),
   status: runStatusSchema,
   hasPendingPermission: runRecordSchema.shape.hasPendingPermission,
+  permissionSince: runRecordSchema.shape.permissionSince,
+  replySince: runRecordSchema.shape.replySince,
   /** The run's top open wait (`computeWaitingOn`), which `deriveAttention` reads. The wait list
    *  itself stays on the record. */
   waitingOn: waitingOnSchema.optional(),
@@ -707,7 +715,7 @@ export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
 
 /** Keys a summary copies verbatim from the record when the record has them. */
 const SUMMARY_OPTIONAL_KEYS = [
-  'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
+  'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'permissionSince', 'replySince', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
   'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'pluginOptions', 'diffStat', 'inputTokens',

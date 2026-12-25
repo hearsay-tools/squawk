@@ -8,11 +8,8 @@
  */
 import type { HostRunIndexEntry } from '@hearsay-tools/squawk/plugin/contract/hosts';
 import {
-  emptyProjectSignal,
-  isZeroProjectSignal,
-  runSignalCategory,
+  changeProjectSignal,
   type ProjectSignal,
-  type SignalCategory,
 } from '@hearsay-tools/squawk/plugin/contract/project-signal';
 import {
   runIndexEntrySchema,
@@ -135,7 +132,7 @@ export class HostIndexStore {
     return this.referenceStatusesMap;
   }
 
-  /** Non-zero per-project signal counts maintained incrementally on row mutations (O(projects)). */
+  /** Non-zero per-project signals maintained incrementally on row mutations (O(projects)). */
   getProjectSignals(): Record<string, ProjectSignal> {
     const result: Record<string, ProjectSignal> = {};
     for (const [projectId, signal] of this.signalsByProject) {
@@ -425,8 +422,7 @@ export class HostIndexStore {
       }
       liveKeys.add(key);
     }
-    const category = runSignalCategory(row);
-    if (category) this.adjustSignal(row.projectId, category, 1);
+    this.changeSignal(row.projectId, undefined, row);
   }
 
   private replaceRowInternal(key: string, previous: HostRunIndexEntry, next: HostRunIndexEntry): void {
@@ -451,12 +447,7 @@ export class HostIndexStore {
         if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(next.projectId);
       }
     }
-    const prevCategory = runSignalCategory(previous);
-    const nextCategory = runSignalCategory(next);
-    if (prevCategory !== nextCategory) {
-      if (prevCategory) this.adjustSignal(previous.projectId, prevCategory, -1);
-      if (nextCategory) this.adjustSignal(next.projectId, nextCategory, 1);
-    }
+    this.changeSignal(next.projectId, previous, next);
   }
 
   private removeRowInternal(key: string, previous: HostRunIndexEntry): void {
@@ -478,16 +469,21 @@ export class HostIndexStore {
         if (liveKeys.size === 0) this.liveUsageKeysByProject.delete(previous.projectId);
       }
     }
-    const category = runSignalCategory(previous);
-    if (category) this.adjustSignal(previous.projectId, category, -1);
+    this.changeSignal(previous.projectId, previous, undefined);
   }
 
-  private adjustSignal(projectId: string, category: SignalCategory, delta: 1 | -1): void {
-    const existing = this.signalsByProject.get(projectId);
-    const next = existing ?? emptyProjectSignal();
-    next[category] = Math.max(0, next[category] + delta);
-    if (isZeroProjectSignal(next)) this.signalsByProject.delete(projectId);
-    else if (!existing) this.signalsByProject.set(projectId, next);
+  /** Call it after the row maps changed: a recount reads the project's current rows. */
+  private changeSignal(projectId: string, previous: HostRunIndexEntry | undefined, next: HostRunIndexEntry | undefined): void {
+    const signal = changeProjectSignal(this.signalsByProject.get(projectId), previous, next, () => this.projectRows(projectId));
+    if (signal) this.signalsByProject.set(projectId, signal);
+    else this.signalsByProject.delete(projectId);
+  }
+
+  private *projectRows(projectId: string): Iterable<HostRunIndexEntry> {
+    for (const key of this.keysByProject.get(projectId) ?? []) {
+      const row = this.rowsByKey.get(key);
+      if (row) yield row;
+    }
   }
 }
 

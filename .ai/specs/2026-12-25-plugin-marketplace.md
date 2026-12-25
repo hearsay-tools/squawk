@@ -141,7 +141,7 @@ A value that is not `sha256:` and 64 lowercase hex characters is a usage error.
 Exit codes stay 1 and 2. For `update <id>`, the failed result carries the same `code`. Codes:
 
 `usage`, `task-context`, `legacy-home`, `source-invalid`, `fetch-failed`, `package-refused`, `engine-mismatch`,
-`id-taken`, `not-installed`, `digest-mismatch`, `trust-required`, `declined`, `locked`, `manifest-invalid`, `release-in-use`, `failed`.
+`id-required`, `id-taken`, `not-installed`, `digest-mismatch`, `trust-required`, `declined`, `locked`, `manifest-invalid`, `release-in-use`, `failed`.
 
 ### Discovery
 
@@ -264,7 +264,7 @@ Body of `POST /plugins/operations`, a strict union on `action`:
 | `remove` | `id` | `remove <id> --json` |
 
 The server sends `--name` when the body has `name`. A review and its install use the same `name`, so an id that the user
-chose after `id-taken` reaches both commands.
+chose after `id-taken` or `id-required` (the package name gives no valid id) reaches both commands.
 
 **Sources.** The API is stricter than the CLI, because npm reads `foo@..`, `foo@.x` and `foo@x.tgz` as a folder or a file:
 

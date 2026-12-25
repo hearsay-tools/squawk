@@ -23,6 +23,7 @@ import { productEnv } from '../core/product-env.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
+import { waitsForReply } from '@open-mercato/cezar-contract/attention';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { CARD_ATTACHMENT_LIMITS, type CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase } from '@open-mercato/cezar-contract/cards';
@@ -50,7 +51,10 @@ export type WritePath = (typeof WRITE_PATHS)[number];
 
 /** What a commit reads from the store: the records it holds and the family archive it stages. */
 interface CommitHooks {
+  /** Loads a run the store does not hold, which moves the revision its commit is checked against. */
   peek(id: string): RunRecord | undefined;
+  /** The record in memory only, never a load, so a write by another process still refuses the commit. */
+  held(id: string): RunRecord | undefined;
   completionArchiveBlocker(run: RunRecord): string | undefined;
   stageArchive(staged: Map<string, RunRecord | null>, run: RunRecord, archived: boolean): void;
 }
@@ -131,6 +135,19 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     if (!write.archived) write.hooks.restore();
   }),
   rule('redact-patch', UPDATES, (write) => { write.patch = redactPatch(write.patch, write.hooks.redact); }),
+  // A plain reply wait starts at the write that enters it and ends at the write that leaves it. Only
+  // the entry dates it, so a later write never dates a wait an older version opened (hearsay-tools/squawk#5912).
+  rule('reply-since', ['commit', 'debouncedUpdate'], (write) => {
+    if (write.path !== 'commit') {
+      const replySince = replyStart(write.run, { ...write.run, ...write.patch });
+      if (replySince !== write.run.replySince) write.patch = { ...write.patch, replySince };
+      return;
+    }
+    for (const [id, run] of [...write.staged]) {
+      const replySince = run ? replyStart(write.hooks.held(id), run) : undefined;
+      if (run && replySince !== run.replySince) write.staged.set(id, { ...run, replySince });
+    }
+  }, 'It compares the record before and after the write. The debounced save changes the held record in assign, so it runs before that; the durable save takes it in its commit, on a copy.'),
   rule('assign', UPDATES, (write) => {
     if (write.path === 'durableUpdate') write.run = { ...write.run, ...write.patch };
     else Object.assign(write.run, write.patch);
@@ -150,6 +167,17 @@ export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
     // A copy, set to `undefined` and never deleted: a caller may stage the held record itself.
     for (const [id, run] of [...write.staged]) if (run && isStaleResume(run)) write.staged.set(id, { ...run, autoResumeAt: undefined });
   }, 'The durable save takes it in its commit. A commit stages a copy; the debounced save and a load change the held record.'),
+  // A permission wait starts at the write that raises its flag and ends at the write that lowers it,
+  // so a second request while one is open keeps the first start (hearsay-tools/squawk#5912).
+  rule('permission-since', ['commit', 'debouncedUpdate'], (write) => {
+    if (write.path !== 'commit') {
+      if (isStalePermissionSince(write.run)) write.run.permissionSince = permissionStart(write.run);
+      return;
+    }
+    for (const [id, run] of [...write.staged]) {
+      if (run && isStalePermissionSince(run)) write.staged.set(id, { ...run, permissionSince: permissionStart(run) });
+    }
+  }, 'The durable save takes it in its commit, on a copy. A load keeps what the record says: the start of a wait an older version opened is unknown.'),
   rule('completion-actions', ['commit'], prepareCompletionActions,
     'Only a commit creates an action, because the action and its archive must be durable: updateRun routes an opted-in Done and option changes to a commit (hearsay-tools/cezarion#2324). The debounced save only retires one (retire-completion-action).'),
   // Both update saves resolve an edited task alike (hearsay-tools/cezarion#2323).
@@ -286,6 +314,21 @@ export function stageArchiveFields(run: RunRecord, archived: boolean, now: strin
  *  the appointment of a `waiting` run, so any time that is not a usage-limit hold is stale. */
 function isStaleResume(run: RunRecord): boolean {
   return run.autoResumeAt !== undefined && !isUsageLimitHold(run);
+}
+
+/** `permissionSince` and the pending flag must be both there or both absent. */
+function isStalePermissionSince(run: RunRecord): boolean {
+  return Boolean(run.hasPendingPermission) !== (run.permissionSince !== undefined);
+}
+
+function permissionStart(run: RunRecord): string | undefined {
+  return run.hasPendingPermission ? new Date().toISOString() : undefined;
+}
+
+/** The start of the plain reply wait of `next`, or `undefined` when it is in none or its start is unknown. */
+function replyStart(previous: RunRecord | undefined, next: RunRecord): string | undefined {
+  if (!waitsForReply(next)) return undefined;
+  return previous && !waitsForReply(previous) ? new Date().toISOString() : next.replySince;
 }
 
 export function redactText(text: string, sessionSecrets: readonly string[], hostSecrets: () => readonly string[]): string {

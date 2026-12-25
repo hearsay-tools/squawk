@@ -9,6 +9,7 @@ import {
   SIDEBAR_LIST_GROUP_CLASS, SIDEBAR_LIST_GROUP_LABEL_CLASS, SIDEBAR_LIST_ICON_CLASS, SIDEBAR_LIST_ROW_CLASS,
   SIDEBAR_LIST_ROW_HOVER_CLASS, SIDEBAR_SELECTED_CLASS,
 } from '@/components/nav-row-styles'
+import { SECTION_PICKER_CLASS } from '@/components/section-page'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
@@ -41,7 +42,7 @@ function disabledReason(id: GithubRowId, blocked: Model['blocked']): string | nu
 }
 
 /** The count beside a filter: a known count prints, zero included; an unknown one is a muted
- *  dash, never a blank that reads as zero next to a real 0. One rule for the sidebar and pills. */
+ *  dash, never a blank that reads as zero next to a real 0. One rule for the list and the pills. */
 function FilterCountText({ id, model, className }: { id: GithubRowId; model: Model; className: string }) {
   const count = model.counts[id]
   const text = formatCount(count)
@@ -56,13 +57,12 @@ function FilterCountText({ id, model, className }: { id: GithubRowId; model: Mod
 }
 
 /**
- * The two filter groups of the desktop sidebar (32px rows). `activeId` lights one row
+ * The two filter groups of the page's first column (32px rows). `activeId` lights one row
  * (`aria-current="page"`).
  */
-export function GithubFilterList({ model, activeId, onNavigate, keep }: {
+export function GithubFilterList({ model, activeId, keep }: {
   model: Model
   activeId?: GithubRowId | null
-  onNavigate?: (() => void) | undefined
   /** The list on screen: its rows carry its narrows (`githubListNarrows`) to the new filter. */
   keep?: { view: GithubListView; narrows: string } | undefined
 }) {
@@ -103,7 +103,7 @@ export function GithubFilterList({ model, activeId, onNavigate, keep }: {
             }
             const { view, filter } = filterForRow(id)
             return (
-              <Link key={id} to={githubFilterPath(view, filter, undefined, '', keep?.view === view ? keep.narrows : '')} data-gh-filter={id} aria-current={active ? 'page' : undefined} onClick={onNavigate} className={className}>
+              <Link key={id} to={githubFilterPath(view, filter, undefined, '', keep?.view === view ? keep.narrows : '')} data-gh-filter={id} aria-current={active ? 'page' : undefined} className={className}>
                 {content}
               </Link>
             )
@@ -114,7 +114,7 @@ export function GithubFilterList({ model, activeId, onNavigate, keep }: {
   )
 }
 
-/** The phone strip's order: All open first, since it is the list `/github` opens on. */
+/** The pill strip's order: All open first, since it is the list `/github` opens on. */
 function allFirst(rows: readonly { id: GithubRowId; label: string }[], all: GithubRowId) {
   return [...rows.filter((row) => row.id === all), ...rows.filter((row) => row.id !== all)]
 }
@@ -124,7 +124,7 @@ const PILL_ROWS: Record<GithubListView, readonly { id: GithubRowId; label: strin
 }
 
 /**
- * The phone's filters for the open list (hearsay-tools/squawk#5169): the view's rows as 44px pills
+ * The filters of a narrow page for the open list (hearsay-tools/squawk#5169): the view's rows as 44px pills
  * in one row that scrolls sideways, the open one lit. The list follows on the same screen, so
  * `/github` opens on its issues rather than on a menu. A pill keeps the list's narrows.
  */
@@ -135,7 +135,7 @@ export function GithubFilterPills({ model, view, activeId, narrows }: {
   narrows: string
 }) {
   return (
-    <nav aria-label={view === 'issues' ? 'Issue filters' : 'Pull request filters'} data-slot="gh-filter-pills" className={SCREEN_PILL_STRIP_CLASS}>
+    <nav aria-label={view === 'issues' ? 'Issue filters' : 'Pull request filters'} data-slot="gh-filter-pills" className={cn(SECTION_PICKER_CLASS, SCREEN_PILL_STRIP_CLASS)}>
       {PILL_ROWS[view].map(({ id, label }) => {
         const reason = disabledReason(id, model.blocked)
         const content = (

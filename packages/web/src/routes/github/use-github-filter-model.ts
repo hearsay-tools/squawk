@@ -12,12 +12,10 @@ import {
 } from './github-sidebar-model'
 
 /**
- * What the sidebar list and the phone's filter pills both read: the shared open list, the
+ * What the filter list and the filter pills both read: the shared open list, the
  * project's runs (for the task join) and the two qualifier searches, reduced to counts.
  *
- * `scope` is the EXPLICIT project scope. The sidebar renders in the shell, above the
- * `ProjectScopeProvider`, so `queryScope()` there still names the previous project; binding the
- * scope here is what keeps these reads on the entries the routed GitHub view fills.
+ * `scope` is the EXPLICIT project scope, so these reads share the entries the GitHub view fills.
  *
  * Every query is one the routed view already makes (list, runs) or a single cached `gh search`
  * (capped at 50 hits) — never a request per PR. Searches wait for the list to say the forge is

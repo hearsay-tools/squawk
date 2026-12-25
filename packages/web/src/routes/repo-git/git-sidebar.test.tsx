@@ -612,7 +612,7 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     const row = q('[data-slot="git-back-row"]')!
     expect(row.parentElement?.getAttribute('data-slot')).toBe('page-shell-frame')
     expect(row.parentElement?.firstElementChild).toBe(row)
-    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['-mt-3', 'md:hidden']))
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['-mt-3', 'section-picker']))
     expect(row.className).not.toMatch(/(^|\s)(p[xt]-|pt-|px-)/)
   })
 
@@ -634,12 +634,13 @@ describe('the phone Git view (hearsay-tools/squawk#5169)', () => {
     await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
   })
 
-  it('desktop /git is Recently on main without the phone chrome', async () => {
+  // A desktop window can hold a narrow page: `section-page.css` hides the pills beside the list.
+  it('desktop /git keeps the section pills for a narrow page, without the phone Refresh', async () => {
     setDesktop(true)
     stub()
     renderRoute('/git')
     await waitFor(() => expect(q('[data-slot="repo-commits"]')).not.toBeNull())
-    expect(q('[data-slot="git-phone-sections"]')).toBeNull()
+    expect(q('[data-slot="git-phone-sections"]')?.className.split(/\s+/)).toContain('section-picker')
     expect(q('[data-slot="git-refresh"]')).toBeNull()
   })
 
@@ -674,7 +675,7 @@ describe('the suspended lazy Git routes (routes.tsx fallbacks)', () => {
   it('keeps the whole Back to Git tap box inside the flush loading surface (no pull-up margin)', () => {
     renderFallback('/git/changes')
     const row = q('[data-slot="git-back-row"]')!
-    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['px-4', 'pt-2']))
+    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(['px-(--page-shell-gutter)', 'pt-2']))
     expect(row.className).not.toContain('-mt-')
   })
 })

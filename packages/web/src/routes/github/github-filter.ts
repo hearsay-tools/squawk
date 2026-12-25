@@ -26,7 +26,7 @@ export function filterGithubItems(
   opts: {
     query?: string
     labels?: readonly string[]
-    /** The GitHub sidebar's predicates (#622): assignee logins (any of them), author login, and
+    /** The GitHub filter list's predicates (#622): assignee logins (any of them), author login, and
      *  number sets for the task join and the search-backed PR filters. An empty `includeNumbers`
      *  is an answer ("nothing"), not absence. */
     assignees?: readonly string[]

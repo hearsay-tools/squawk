@@ -27,14 +27,11 @@ import { useWorkspaceSignals } from '@/components/use-workspace-signals'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
 import { ToolsMenu, forgeNote, toolsBlocker } from '@/components/tools-menu'
 import { useDocumentTitle } from '@/lib/use-document-title'
-import { GitSidebar } from '@/routes/repo-git/git-sidebar'
-import { GithubSidebar } from '@/routes/github/github-sidebar'
-import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { workingRoots } from '@/lib/working-run'
 import { projectSignal, projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
-import { PROJECT_ONLY, WorkspaceProjectContext, pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
+import { WorkspaceProjectContext, pathnameProjectId, useActiveProjectId } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
@@ -134,39 +131,6 @@ function unanswered(query: AnswerState): boolean {
 function shellNavPending(shellHealth: HealthResponse | undefined, health: AnswerState, registry: AnswerState): AppShellProps['navPending'] {
   if (unanswered(registry)) return 'registry'
   return shellHealth === undefined && unanswered(health) ? 'health' : undefined
-}
-
-/** Views that have their own sidebar list; everything else keeps the task list. */
-function shellViewSidebar(
-  flatPathname: string,
-  forgeAvailable: boolean,
-  sidebarProjectId: string | null,
-  bootProjectId: string | null,
-  registry: ProjectsResponse | undefined,
-  health: HealthResponse | undefined,
-): ReactNode {
-  if (/^\/settings(?:\/|$)/.test(flatPathname)) {
-    return (
-      <SettingsSidebar
-        navigation={health?.navigation}
-        settings={health?.cockpitSettingsSections}
-        projectId={sidebarProjectId}
-        projectName={
-          sidebarProjectId === null
-            ? null
-            : (registry?.projects.find((project) => project.id === sidebarProjectId)?.name ??
-              (sidebarProjectId === bootProjectId ? (repoChipOf(health)?.name ?? null) : null))
-        }
-      />
-    )
-  }
-  if (sidebarProjectId === null) return undefined
-  return /^\/github(?:\/|$)/.test(flatPathname) && forgeAvailable ? (
-    // Explicit scope, not `queryScope()`: this subtree sits above the ProjectScopeProvider.
-    <GithubSidebar scope={sidebarProjectId} />
-  ) : /^\/git(?:\/|$)/.test(flatPathname) ? (
-    <GitSidebar scope={sidebarProjectId} />
-  ) : undefined
 }
 
 function shellRepoChip(
@@ -385,15 +349,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(projectSlots.hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
-  const flatPathname = PROJECT_ONLY.test(pathname) ? '' : stripProjectPrefix(pathname)
-  const viewSidebar = shellViewSidebar(
-    flatPathname,
-    forgeAvailable,
-    sidebarProjectId,
-    bootProjectId,
-    registry,
-    shellHealth,
-  )
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
   const navPending = shellNavPending(shellHealth, health, projectsQuery)
   const hostOffline = hostConnection.offline
@@ -417,7 +372,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           hostLive={hostOffline ? 'false' : undefined}
           {...projectSlots}
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
-          sidebarList={viewSidebar}
           mobileProjects={mobileProjects}
           projectCounts={projectCounts}
           workspaceCounts={workspaceCounts}

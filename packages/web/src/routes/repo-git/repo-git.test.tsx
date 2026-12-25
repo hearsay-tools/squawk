@@ -659,7 +659,8 @@ describe('the Git view All branches section', () => {
     renderAt('/git/branches')
     const filter = await screen.findByLabelText('Filter branches')
     // Listed once, in the checkout block (issue 06 §3).
-    expect(document.querySelector('[data-slot="base-branch-picker"]')).toBeNull()
+    expect(document.querySelectorAll('[data-slot="base-branch-picker"]')).toHaveLength(1)
+    expect(document.querySelector('[data-slot="git-checkout"] [data-slot="base-branch-picker"]')).not.toBeNull()
 
     fireEvent.change(filter, { target: { value: 'FEAT' } })
     expect(document.querySelector('[data-slot="branch-row"][data-branch="feature"]')).not.toBeNull()

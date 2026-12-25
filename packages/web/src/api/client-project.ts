@@ -104,7 +104,7 @@ export async function getRunnerSkills(
 
 export async function getRepo(
   opts?: ReadOptions,
-  /** For callers outside the routed view's scope (the shell's Git sidebar); else `queryScope()`. */
+  /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
 ): Promise<RepoResponse> {
   return unwrap(
@@ -153,7 +153,7 @@ export async function getRepoPullBranches(opts?: ReadOptions): Promise<RepoPullB
  */
 export async function pullRepo(
   input: RepoPullInput,
-  /** For callers outside the routed view's scope (the shell's Git sidebar); else `queryScope()`. */
+  /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
 ): Promise<RepoPullResponse | RepoPullConfirmation> {
   const response = await cez.api.v1.p[':projectId'].repo.pull.$post({
@@ -187,7 +187,7 @@ export async function pullRepo(
  *  all come back as 409 whose ApiError carries git's own reason. */
 export async function createRepoBranch(
   input: { name: string; from?: string },
-  /** For callers outside the routed view's scope (the shell's Git sidebar); else `queryScope()`. */
+  /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
 ): Promise<RepoBranchResponse> {
   return unwrap(
@@ -255,7 +255,7 @@ export async function getConfig(opts?: ReadOptions): Promise<ConfigResponse> {
  *  unrelated user keys survive; `null` clears a knob back to its default. */
 export async function putConfig(
   patch: SetConfigInput,
-  /** For callers outside the routed view's scope (the shell's Git sidebar); else `queryScope()`. */
+  /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
 ): Promise<SetConfigResponse> {
   return unwrap(
@@ -434,7 +434,7 @@ export async function deleteWorkflow(name: string): Promise<DeleteWorkflowRespon
  *  retention state, the total, and the current keep-limit. */
 export async function getWorktrees(
   opts?: ReadOptions,
-  /** For callers outside the routed view's scope (the shell's Git sidebar); else `queryScope()`. */
+  /** An explicit project scope (the Git section list); else `queryScope()`. */
   projectId?: string,
 ): Promise<WorktreesResponse> {
   return unwrap(

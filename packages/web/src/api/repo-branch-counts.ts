@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { cez, init, unwrap, type ReadOptions } from './client'
 
 /** The branch classification's counts alone (`GET /repo/branches/counts`,
- *  hearsay-tools/cezarion#2029): what the Git sidebar reads, without the rows or a diff stat per
+ *  hearsay-tools/cezarion#2029): what the Git section list reads, without the rows or a diff stat per
  *  branch. */
 export async function getRepoBranchCounts(opts?: ReadOptions, projectId?: string): Promise<RepoBranchCountsResponse> {
   return unwrap(
@@ -14,7 +14,7 @@ export async function getRepoBranchCounts(opts?: ReadOptions, projectId?: string
   )
 }
 
-/** `getRepoBranchCounts` for an EXPLICIT scope: the always-mounted Git sidebar reads these, so it
+/** `getRepoBranchCounts` for an EXPLICIT scope: the always-mounted Git section list reads these, so it
  *  never asks for a diff stat per branch. The key sits under `queryKeys.repoBranches`, so every
  *  invalidation of the full list reaches it too. */
 export function useProjectRepoBranchCounts(scope: string) {

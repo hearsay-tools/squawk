@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, readTestEnv } from './agent-browser'
+import { expectSectionPage } from './section-page.testkit'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 let browser: AgentBrowser
@@ -16,9 +17,9 @@ afterAll(() => browser?.close())
 
 const sidebar = '[data-slot="settings-sidebar"]'
 
-describe('Settings view sidebar (#622)', () => {
+describe('Settings section list (#622), the first column of the page (hearsay-tools/squawk#5570)', () => {
   for (const theme of ['light', 'dark']) {
-    it(`${theme}: navigates between project and global sections without duplicate desktop navigation`, () => {
+    it(`${theme}: navigates between project and global sections with one section list, inside the page`, () => {
       browser.setViewport(1440, 900)
       browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
@@ -28,10 +29,11 @@ describe('Settings view sidebar (#622)', () => {
         const nav = document.querySelector('${sidebar}');
         if (!row || !nav) return null;
         return { groups: [...nav.querySelectorAll('nav')].map(n => n.dataset.scope),
-          duplicate: document.querySelector('[data-slot="main"] [data-slot="settings-nav"]') !== null,
+          lists: document.querySelectorAll('${sidebar}').length,
+          inPage: nav.closest('[data-slot="main"] [data-slot="section-page-list"]') !== null,
           taskList: document.querySelector('[data-slot="task-quick-list"]') !== null };
       })()`)
-      expect(facts).toEqual({ groups: ['project', 'global'], duplicate: false, taskList: false })
+      expect(facts).toEqual({ groups: ['project', 'global'], lists: 1, inPage: true, taskList: true })
       browser.screenshot(`${artifacts}/settings-sidebar-${theme}.png`, { viewport: true })
       browser.click(`${sidebar} [data-section="appearance"]`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-section="appearance"][aria-current="page"]')?.getAttribute('href')`)).toBe('/settings/global/appearance')
@@ -45,7 +47,7 @@ describe('Settings view sidebar (#622)', () => {
         .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools'] }))
       browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
-      // The project index has its own sidebar row, General, and the Settings view tab lands there too.
+      // The project index has its own row, General, and the Settings view tab lands there too.
       browser.click(`${sidebar} [data-section="general"]`)
       browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
@@ -57,6 +59,44 @@ describe('Settings view sidebar (#622)', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector('${sidebar}') === null`)
     })
   }
+
+  it('shows the list on a wide page and the picker on a narrow one, never both (hearsay-tools/squawk#5570)', () => {
+    expectSectionPage(browser, {
+      url: `${base}/p/default/settings/agent-defaults`, ready: '[data-route="settings-agent-defaults"] [data-slot="agents-system-prompt"]',
+      list: sidebar, picker: '.settings-section-picker', shot: `${artifacts}/section-page-settings`,
+    })
+  })
+
+  it('keeps an unsaved edit when the page changes between the list and the picker', () => {
+    const prompt = '[data-slot="agents-system-prompt"]'
+    browser.setViewport(1440, 900)
+    browser.goto(`${base}/p/default/settings/agent-defaults`)
+    browser.fill(prompt, 'Unsaved words')
+    browser.setViewport(1024, 900)
+    browser.waitForFunction(`document.querySelector('.settings-section-picker')?.checkVisibility() === true`)
+    expect(browser.evaluate(`document.querySelector('${prompt}').value`)).toBe('Unsaved words')
+    browser.setViewport(1440, 900)
+    browser.waitForFunction(`document.querySelector('${sidebar}')?.checkVisibility() === true`)
+    expect(browser.evaluate(`document.querySelector('${prompt}').value`)).toBe('Unsaved words')
+  })
+
+  it('scrolls a list longer than the window by itself, and keeps it in place while the page scrolls', () => {
+    browser.setViewport(1440, 420)
+    browser.goto(`${base}/p/default/settings/agent-defaults`)
+    browser.waitForFunction(`document.querySelector('[data-slot="agents-system-prompt"]') !== null`)
+    const facts = waitForSettledSample(browser, `(() => {
+      const main = document.querySelector('[data-slot="main"]');
+      const list = document.querySelector('[data-slot="section-page-list"]');
+      const last = list?.querySelector('nav:last-of-type a:last-of-type');
+      if (!main || !last) return null;
+      main.scrollTop = 200;
+      list.scrollTop = list.scrollHeight;
+      const box = last.getBoundingClientRect(), view = main.getBoundingClientRect();
+      return { pageScrolls: main.scrollTop === 200, listScrolls: list.scrollTop > 0,
+        inPlace: Math.abs(list.getBoundingClientRect().top - view.top) <= 1, lastRowShown: box.top >= view.top && box.bottom <= view.bottom };
+    })()`)
+    expect(facts).toEqual({ pageScrolls: true, listScrolls: true, inPlace: true, lastRowShown: true })
+  })
 
   it('keeps the mobile section picker and index cards at 360px', () => {
     browser.setViewport(360, 640)

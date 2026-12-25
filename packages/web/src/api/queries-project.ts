@@ -40,8 +40,8 @@ export function useRepo(projectId?: string) {
   })
 }
 
-/** `useRepo` with an EXPLICIT scope, for the Git sidebar above the `ProjectScopeProvider`. The key
- *  is `queryKeys.repo`'s shape, so the sidebar and the routed view share one cache entry and every
+/** `useRepo` with an EXPLICIT scope, for the Git section list. The key
+ *  is `queryKeys.repo`'s shape, so the list and the routed view share one cache entry and every
  *  `queryKeys.repo` invalidation reaches both. */
 export function useProjectRepo(scope: string) {
   return useQuery({
@@ -112,8 +112,7 @@ export function useWorktrees() {
 }
 
 /**
- * `useWorktrees` for an EXPLICIT project scope. The Git sidebar renders in the shell, above the
- * `ProjectScopeProvider`, so `queryScope()` there still names the previous project. Shares
+ * `useWorktrees` for an EXPLICIT project scope (the Git section list). Shares
  * `queryKeys.worktrees`' entry for the project on screen, so the global stream's worktrees
  * invalidation keeps it live.
  */

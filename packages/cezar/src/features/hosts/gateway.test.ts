@@ -5,7 +5,9 @@ import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
 
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import { join } from 'node:path';
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -25,6 +27,7 @@ import {
   GATEWAY_READ_HEADERS_TIMEOUT_MS,
   GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
 } from './gateway.ts';
+import { readSavedHostProjects, savedHostProjectsPath } from './saved-projects.ts';
 
 const EXPECTED_GATEWAY_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
@@ -35,7 +38,7 @@ import {
   streamChunkedUpload,
   waitForSupervisorSignal,
 } from './gateway.testkit.ts';
-import { addHost, removeHost } from './registry.ts';
+import { addHost, readHostsRegistry, removeHost } from './registry.ts';
 import { HOST_PROJECTS_MAX_RESPONSE_BYTES } from './routes.ts';
 import { HostSupervisorManager } from './supervisor.ts';
 
@@ -622,6 +625,130 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     for (const row of rawJson.hosts) expect(Object.keys(row).sort()).toEqual(['id', 'label', 'projects', 'state']);
     expect(supervisor.ensureCalls).toEqual([]);
     for (const sock of slowSockets) sock.destroy();
+  });
+
+  describe('saved project lists of offline hosts on GET /api/v1/hosts/projects (hearsay-tools/squawk#5912)', () => {
+    /** A connected host whose next project answer is `answer.body`, sent by `answer.hold` if set; `restart` is a new server on the same home. */
+    async function savedListRig(options: { hostProjectsDeadline?: () => AbortSignal } = {}) {
+      const answer: { body: string; hold?: ((send: () => void) => void) | undefined } = { body: '' };
+      const listed = (...names: string[]) => {
+        const projects = names.map((name) => ({ ...SAMPLE_REMOTE_PROJECT, id: name, name }));
+        answer.body = JSON.stringify({ projects, bootProject: null, projectsDir: '/srv' });
+        return projects;
+      };
+      const ctx = await rig.makeConnectedApp((_req, res) => {
+        const { body, hold } = answer;
+        const send = () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(body); };
+        if (hold) hold(send);
+        else send();
+      }, options);
+      const read = async (app: typeof ctx.app) => {
+        const res = await apiRequest(app, '/api/v1/hosts/projects');
+        expect(res.status).toBe(200);
+        return hostsProjectsResponseSchema.parse(await res.json()).hosts;
+      };
+      const restart = (state: HostState) => {
+        const supervisor = new FakeHostSupervisor(ctx.home);
+        supervisor.setHost('box-1', { state, ...(state === 'connected' ? { localPort: ctx.upstream.port } : {}) });
+        return rig.makeApp(ctx.home, ctx.repoRoot, ctx.store, supervisor);
+      };
+      return { ...ctx, answer, listed, read, restart };
+    }
+
+    it('state restore 1: a server that starts with the host offline names the projects last read from it', async () => {
+      const { app, listed, read, restart } = await savedListRig();
+      const projects = listed('api', 'web');
+      await read(app);
+      for (const state of ['connecting', 'unreachable'] as const) {
+        expect(await read(restart(state))).toEqual([{ id: 'box-1', label: 'box-1', state, projects }]);
+      }
+    });
+
+    it('state restore 2: the list the host sends on its next connection replaces the saved one, also when it is empty', async () => {
+      const { app, listed, read, restart } = await savedListRig();
+      listed('api', 'web');
+      await read(app);
+      for (const next of [['docs'], []]) {
+        const projects = listed(...next);
+        expect(await read(restart('connected'))).toMatchObject([{ state: 'connected', projects }]);
+        expect(await read(restart('unreachable'))).toMatchObject([{ state: 'unreachable', projects }]);
+      }
+    });
+
+    it('state restore 3: an offline host with no readable saved list shows its state, no projects and no error', async () => {
+      const { app, home, listed, read, restart } = await savedListRig();
+      expect(await read(restart('unreachable'))).toEqual([{ id: 'box-1', label: 'box-1', state: 'unreachable', projects: [] }]);
+      listed('api');
+      await read(app);
+      writeFileSync(savedHostProjectsPath(home), '{not json');
+      expect(await read(restart('unreachable'))).toEqual([{ id: 'box-1', label: 'box-1', state: 'unreachable', projects: [] }]);
+    });
+
+    it('state restore 4: removing the host deletes its saved list, and the same id added again starts without one', async () => {
+      const { app, home, listed, read, restart } = await savedListRig();
+      listed('api');
+      await read(app);
+      expect((await apiRequest(app, '/api/v1/hosts/box-1', { method: 'DELETE' })).status).toBe(200);
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
+      expect(await read(app)).toEqual([]);
+      addHost(home, { id: 'box-1', sshAlias: 'box-1', label: 'box-1' });
+      expect(await read(restart('unreachable'))).toMatchObject([{ projects: [] }]);
+    });
+
+    it.each([
+      ['malformed JSON', '{not json'],
+      ['a partial list', JSON.stringify({ projects: [SAMPLE_REMOTE_PROJECT, { id: 'cut' }], bootProject: null, projectsDir: '/srv' })],
+    ])('keeps the last good list after %s', async (_label, body) => {
+      const { app, answer, listed, read, restart } = await savedListRig();
+      const projects = listed('api');
+      await read(app);
+      answer.body = body;
+      expect(await read(app)).toMatchObject([{ state: 'connected', projects: null }]);
+      expect(await read(restart('unreachable'))).toMatchObject([{ projects }]);
+    });
+
+    it('saves a list when it arrives, and an older read that ends later does not replace a newer one', async () => {
+      // No deadline: it would end the stalled read, and a save after all reads would then pass too.
+      const { app, home, supervisor, answer, listed, read, restart } = await savedListRig({ hostProjectsDeadline: () => new AbortController().signal });
+      const silent = await rig.startSilentTcpServer();
+      addHost(home, { id: 'stalled', sshAlias: 'stalled', label: 'stalled' });
+      supervisor.setHost('stalled', { state: 'connected', localPort: silent.port });
+      const saved = () => readSavedHostProjects(home, readHostsRegistry(home).hosts).get('box-1');
+
+      listed('api', 'removed-later');
+      const arrived = new Promise<() => void>((resolve) => { answer.hold = resolve; });
+      const first = read(app);
+      const sendOlder = await arrived;
+      answer.hold = undefined;
+      const newer = listed('api');
+      const second = read(app);
+      await vi.waitFor(() => expect(saved()).toEqual(newer), { timeout: 10_000 }); // bound: one loopback read; the stalled host still holds both requests
+      sendOlder();
+      supervisor.setHost('stalled', { state: 'unreachable' });
+      silent.destroySockets();
+      await Promise.all([first, second]);
+      expect(saved()).toEqual(newer);
+      expect(await read(restart('unreachable'))).toContainEqual(expect.objectContaining({ id: 'box-1', projects: newer }));
+    });
+
+    it('answers 200 with the live list when the home refuses to save it', async () => {
+      const { app, home, listed, read } = await savedListRig();
+      const projects = listed('api');
+      mkdirSync(join(home.config, '.migrating'));
+      expect(await read(app)).toMatchObject([{ state: 'connected', projects }]);
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
+    });
+
+    it('answers the saved list for a host that drops while its list is read', async () => {
+      const { app, supervisor, upstream, listed, read } = await savedListRig();
+      const projects = listed('api');
+      await read(app);
+      upstream.server.prependOnceListener('request', (req) => {
+        supervisor.setHost('box-1', { state: 'unreachable' });
+        req.socket.destroy();
+      });
+      expect(await read(app)).toEqual([{ id: 'box-1', label: 'box-1', state: 'unreachable', projects }]);
+    });
   });
 
   it.each(['DELETE', 'OPTIONS'] as const)(

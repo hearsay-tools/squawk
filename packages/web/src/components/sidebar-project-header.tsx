@@ -120,16 +120,19 @@ function openInDisabled(root: string | undefined, project: ReturnType<typeof men
 
 /**
  * The project's `…` menu: Mark all read, Open in / Copy path (local handoff only) and Project
- * settings. One component for two homes, the desktop header above and the mobile drawer's
- * current-project row (#621), so the items, the `localHandoff` gate and the Mark all read
+ * settings. One component for each home (the desktop header above, the mobile drawer's
+ * current-project row (#621), the project switch), so the items, the `localHandoff` gate and the Mark all read
  * batching cannot drift apart. It reads its own data (health, registry, runs) from the query
  * cache the shell already fills; `projectId` says which project it acts on.
+ *
+ * `settingsLink` false leaves out Project settings, where another menu has it.
  *
  * `onNavigate` closes the drawer when Project settings is chosen; the header falls back to the
  * sidebar's own close-on-navigate context.
  */
-export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassName, align = 'start', alignOffset, side, onOpenChange }: {
+export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassName, align = 'start', alignOffset, side, onOpenChange, settingsLink = true }: {
   projectId: string | null
+  settingsLink?: boolean
   onNavigate?: (() => void) | undefined
   triggerRef?: React.Ref<HTMLButtonElement>
   /** Size classes for the trigger; its colours and states are shared. */
@@ -188,17 +191,19 @@ export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassNam
           <CheckCheckIcon aria-hidden="true" /> Mark all read
           <span className="ml-auto text-xs text-soft-foreground">{markAllReadLabel({ marking, runs, unread })}</span>
         </DropdownMenuItem>
-        <DropdownMenuSeparator className="mx-0" />
         {local && <>
+          <DropdownMenuSeparator className="mx-0" />
           <ProjectOpenSubmenu projectId={projectId ?? 'default'} disabled={openInDisabled(root, project)} />
           <DropdownMenuItem className={itemClass} disabled={!root} onSelect={() => { void copyPath() }}>
             <CopyIcon aria-hidden="true" /> Copy path
           </DropdownMenuItem>
-          <DropdownMenuSeparator className="mx-0" />
         </>}
-        <DropdownMenuItem asChild className={itemClass}>
-          <Link to="/settings" onClick={onNavigate ?? sidebarNavigate}><SettingsIcon aria-hidden="true" /> Project settings</Link>
-        </DropdownMenuItem>
+        {settingsLink && <>
+          <DropdownMenuSeparator className="mx-0" />
+          <DropdownMenuItem asChild className={itemClass}>
+            <Link to="/settings" onClick={onNavigate ?? sidebarNavigate}><SettingsIcon aria-hidden="true" /> Project settings</Link>
+          </DropdownMenuItem>
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   )

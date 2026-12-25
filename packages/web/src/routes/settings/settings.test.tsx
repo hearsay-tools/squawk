@@ -151,7 +151,8 @@ describe('the settings shell', () => {
     expect(ids).toEqual(PROJECT_SECTIONS)
     // The active section is marked for assistive tech, not just by color.
     expect(nav.querySelector('[aria-current="page"]')?.getAttribute('data-section')).toBe('agent-defaults')
-    expect(document.querySelector('[data-slot="settings-nav"]')).toBeNull()
+    // The page's own list is its first column, never a second list inside the section.
+    expect(document.querySelector('[data-slot="section-page-content"] [data-slot="settings-nav"]')).toBeNull()
   })
 
   it('names the directly linked section in the mobile disclosure', async () => {

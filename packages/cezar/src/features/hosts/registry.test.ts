@@ -1,6 +1,6 @@
 // real-clock: static ISO timestamps in corrupt-file fixtures are not compared to current time
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Home } from '../../home/home.ts';
@@ -11,8 +11,11 @@ import {
   getHostById,
   readHostsRegistry,
   removeHost,
+  saveHostProjects,
   updateHost,
 } from './registry.ts';
+import { SAMPLE_REMOTE_PROJECT } from './gateway.testkit.ts';
+import { readSavedHostProjects, savedHostProjectsPath } from './saved-projects.ts';
 
 const concurrentFixture = fileURLToPath(new URL('./registry-concurrent.fixture.testkit.ts', import.meta.url));
 
@@ -55,6 +58,81 @@ describe('hosts registry (<config>/hosts.json, hearsay-tools/squawk#4537)', () =
     const removed = removeHost(home, 'build-box');
     expect(removed.id).toBe('build-box');
     expect(readHostsRegistry(home).hosts).toEqual([]);
+  });
+
+  describe('saved project lists (<state>/host-projects.json, hearsay-tools/squawk#5912)', () => {
+    const projects = [SAMPLE_REMOTE_PROJECT];
+    const lists = (home: Home) => Object.fromEntries(readSavedHostProjects(home, readHostsRegistry(home).hosts));
+
+    it('deletes the saved list of a removed host and keeps the others', () => {
+      const home = Home.sandbox(storeRoot());
+      const [a, b] = [addHost(home, { sshAlias: 'a' }), addHost(home, { sshAlias: 'b' })];
+      saveHostProjects(home, [{ entry: a, projects }, { entry: b, projects }]);
+      removeHost(home, 'a');
+      expect(JSON.parse(readFileSync(savedHostProjectsPath(home), 'utf8'))).toEqual({ hosts: { b: { addedAt: b.addedAt, projects } } });
+      removeHost(home, 'b');
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
+    });
+
+    it('saves nothing for a host removed, edited or added again while its list was read', () => {
+      const home = Home.sandbox(storeRoot());
+      const removed = addHost(home, { sshAlias: 'removed' });
+      removeHost(home, 'removed');
+      const edited = addHost(home, { sshAlias: 'edited' });
+      updateHost(home, 'edited', { sshAlias: 'other-machine' });
+      const again = addHost(home, { sshAlias: 'again', now: new Date('2026-12-20T09:00:00.000Z') });
+      removeHost(home, 'again');
+      addHost(home, { sshAlias: 'again', now: new Date('2026-12-20T10:00:00.000Z') });
+      saveHostProjects(home, [removed, edited, again].map((entry) => ({ entry, projects })));
+      expect(existsSync(savedHostProjectsPath(home))).toBe(false);
+    });
+
+    it('does not use the list of a host that was added again since', () => {
+      const home = Home.sandbox(storeRoot());
+      saveHostProjects(home, [{ entry: addHost(home, { sshAlias: 'a', now: new Date('2026-12-20T09:00:00.000Z') }), projects }]);
+      const old = readFileSync(savedHostProjectsPath(home));
+      removeHost(home, 'a');
+      addHost(home, { sshAlias: 'a', now: new Date('2026-12-20T10:00:00.000Z') });
+      writeFileSync(savedHostProjectsPath(home), old);
+      expect(lists(home)).toEqual({});
+    });
+
+    it('keeps the list through a label or alias edit', () => {
+      const home = Home.sandbox(storeRoot());
+      saveHostProjects(home, [{ entry: addHost(home, { sshAlias: 'a' }), projects }]);
+      updateHost(home, 'a', { label: 'Renamed', sshAlias: 'a.internal' });
+      expect(lists(home)).toEqual({ a: projects });
+    });
+
+    it.each(['{not json', '{"hosts":{"a":{"addedAt":"2026-12-20T09:00:00.000Z"}}}'])('reads %s as no list and replaces it', (bytes) => {
+      const home = Home.sandbox(storeRoot());
+      const entry = addHost(home, { sshAlias: 'a' });
+      saveHostProjects(home, [{ entry, projects: [] }]);
+      writeFileSync(savedHostProjectsPath(home), bytes);
+      expect(lists(home)).toEqual({});
+      saveHostProjects(home, [{ entry, projects }]);
+      expect(lists(home)).toEqual({ a: projects });
+    });
+
+    it('keeps working when the list cannot be written or deleted', () => {
+      const home = Home.sandbox(storeRoot());
+      const entry = addHost(home, { sshAlias: 'a' });
+      // A directory in the file's place fails every read, write and delete, for root too.
+      mkdirSync(savedHostProjectsPath(home), { recursive: true });
+      expect(() => saveHostProjects(home, [{ entry, projects }])).not.toThrow();
+      expect(lists(home)).toEqual({});
+      expect(removeHost(home, 'a').id).toBe('a');
+      expect(readHostsRegistry(home).hosts).toEqual([]);
+    });
+
+    it('does not rewrite an unchanged list', () => {
+      const home = Home.sandbox(storeRoot());
+      const entry = addHost(home, { sshAlias: 'a' });
+      saveHostProjects(home, [{ entry, projects }]);
+      const { ino } = statSync(savedHostProjectsPath(home));
+      saveHostProjects(home, [{ entry, projects: [{ ...SAMPLE_REMOTE_PROJECT }] }]);
+      expect(statSync(savedHostProjectsPath(home)).ino).toBe(ino);
+    });
   });
 
   it('enforces the id grammar, refuses "local", and refuses duplicates', () => {

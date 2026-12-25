@@ -37,17 +37,16 @@ export function gitSectionLabel(section: GitSection, branch: string | null): str
 const ORDER: readonly GitListSection[] = ['main', 'not-landed', 'cleanup', 'branches']
 
 /**
- * The Git sections (issue 06 §3), shared by the desktop sidebar (`variant="sidebar"`, 32px rows)
- * and the phone's pill strip above the open section (`variant="pills"`, hearsay-tools/squawk#5169:
+ * The Git sections (issue 06 §3), shared by the page's first column (`variant="sidebar"`, 32px
+ * rows) and the pill strip of a narrow page, above the open section (`variant="pills"`, hearsay-tools/squawk#5169:
  * 44px pills in one row that scrolls sideways). The open section is lit in both.
  * A null count draws nothing: unknown is never shown as zero.
  */
-export function GitSectionList({ branch, counts, variant, active, onNavigate }: {
+export function GitSectionList({ branch, counts, variant, active }: {
   branch: string | null
   counts: Record<GitListSection, string | null>
   variant: 'sidebar' | 'pills'
   active?: GitSection | null
-  onNavigate?: (() => void) | undefined
 }) {
   const pills = variant === 'pills'
   return (
@@ -62,7 +61,6 @@ export function GitSectionList({ branch, counts, variant, active, onNavigate }: 
             to={GIT_SECTION_PATH[section]}
             data-git-section={section}
             aria-current={current ? 'page' : undefined}
-            onClick={onNavigate}
             className={pills ? SCREEN_PILL_CLASS : cn(
               // The final board sets the sidebar label at 12.5px; the shared row class still says 13.
               SIDEBAR_LIST_ROW_CLASS, 'text-[12.5px]', SIDEBAR_LIST_ROW_HOVER_CLASS, current && SIDEBAR_SELECTED_CLASS,

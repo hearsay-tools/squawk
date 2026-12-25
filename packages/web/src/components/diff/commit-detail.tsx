@@ -82,7 +82,8 @@ export function CommitDetail({
       ) : (
         <>
           <div data-slot="commit-meta" className={cn('flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border px-4 py-3', flushOnPhone && 'max-md:px-0')}>
-            <div className="min-w-0 flex-1">
+            {/* The floor sends the view toggles to their own line in a narrow pane, not the subject. */}
+            <div className="min-w-[min(100%,14rem)] flex-1">
               <Heading className="break-words text-sm leading-snug font-semibold text-foreground">{commit.data.subject}</Heading>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                 <span>{commit.data.author}</span>

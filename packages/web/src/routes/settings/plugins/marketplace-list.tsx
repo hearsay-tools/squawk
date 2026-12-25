@@ -1,7 +1,9 @@
+import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import type { PluginMarketplaceEntry, PluginMarketplaceResponse, PluginMarketplaceSource } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
-import { Skeleton } from '@/components/ui/skeleton'
 import { checkTimeText } from '@/lib/format'
+import type { EntryChanges } from './marketplace'
 import { MarketplaceEntry } from './marketplace-entry'
+import { installedFromEntry } from './plugin-source'
 
 const SOURCE_LABEL = { npm: 'npm', github: 'GitHub' } as const satisfies Record<keyof PluginMarketplaceResponse['sources'], string>
 
@@ -44,24 +46,16 @@ export function SourceNotices({ answer }: { answer: PluginMarketplaceResponse | 
   )
 }
 
-export function MarketplaceList({ entries, squawkVersion }: { entries: readonly PluginMarketplaceEntry[]; squawkVersion: string | undefined }) {
+export function MarketplaceList({ entries, squawkVersion, changes, installed }: {
+  entries: readonly PluginMarketplaceEntry[]
+  squawkVersion: string | undefined
+  changes: EntryChanges | undefined
+  installed: readonly InstalledPlugin[]
+}) {
   return (
     <ul aria-label="Plugins" className="flex flex-col gap-3">
-      {entries.map(entry => <MarketplaceEntry key={entry.id} entry={entry} squawkVersion={squawkVersion} />)}
+      {entries.map(entry => <MarketplaceEntry key={entry.id} entry={entry} squawkVersion={squawkVersion} changes={changes}
+        installed={installedFromEntry(entry, installed) !== undefined} />)}
     </ul>
-  )
-}
-
-export function MarketplaceSkeleton() {
-  return (
-    <div data-slot="plugins-skeleton" aria-hidden="true" className="flex flex-col gap-3">
-      {[0, 1, 2].map(row => (
-        <div key={row} className="flex flex-col gap-3 rounded-md border border-border px-3.5 py-3">
-          <Skeleton className="h-5 w-1/2" />
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-10 w-full" />
-        </div>
-      ))}
-    </div>
   )
 }

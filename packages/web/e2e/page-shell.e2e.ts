@@ -15,6 +15,8 @@ interface ShellSample {
   density: string | null
   route: string | null
   titleLeft: number | null
+  /** The section list beside the page, which moves the title by its width. */
+  listWidth: number
   titleVisible: boolean
   headerButtons: Array<{ label: string; height: number; width: number; right: number; visible: boolean }>
   primaryAction: { label: string; height: number; right: number; visible: boolean } | null
@@ -85,6 +87,7 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
         density: shell?.getAttribute('data-density') ?? null,
         route: shell?.getAttribute('data-route') ?? null,
         titleLeft: titleRect ? Math.round(titleRect.left) : null,
+        listWidth: Math.round(document.querySelector('[data-slot="section-page-list"]')?.getBoundingClientRect().width ?? 0),
         titleVisible: Boolean(titleRect),
         headerButtons: actions,
         primaryAction: primaryEl && primaryRect ? {
@@ -127,7 +130,7 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(['empty', 'sparse', 'full'], entry.name).toContain(sample.density)
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} desktop overflow`).toBe(false)
-        if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft })
+        if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} header button "${button.label}" height`).toBe(36)
           expect(button.right, `${entry.name} header button "${button.label}" inside viewport`).toBeLessThanOrEqual(DESKTOP.width)
@@ -164,7 +167,7 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(['empty', 'sparse', 'full'], entry.name).toContain(sample.density)
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} mobile overflow`).toBe(false)
-        if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft })
+        if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} mobile button "${button.label}" height`).toBeGreaterThanOrEqual(44)
           expect(button.right, `${entry.name} mobile button "${button.label}" right`).toBeLessThanOrEqual(PHONE.width + 1)

@@ -864,14 +864,16 @@ describe('reserved plugin screen routes match static cockpit routes', () => {
     const projectLayout = routes.find((route) => route.path === '/p/:projectId')
     expect(projectLayout?.children?.length).toBeGreaterThan(0)
     const segments = new Set<string>()
-    for (const route of routes) {
-      const seg = firstSegment(route.path)
-      if (seg && seg !== 'p') segments.add(seg)
+    // A pathless layout route adds no segment of its own: its children sit at its parent's level.
+    const add = (level: RouteObject[]) => {
+      for (const route of level) {
+        const seg = firstSegment(route.path)
+        if (seg && seg !== 'p') segments.add(seg)
+        if (route.path === undefined) add(route.children ?? [])
+      }
     }
-    for (const route of projectLayout?.children ?? []) {
-      const seg = firstSegment(route.path)
-      if (seg) segments.add(seg)
-    }
+    add(routes)
+    add(projectLayout?.children ?? [])
     return [...segments].sort()
   }
 
