@@ -2,13 +2,15 @@ import type { GithubAppLevel, GithubAppPermissions } from '@open-mercato/cezar-c
 
 const READ: GithubAppPermissions = { metadata: 'read', contents: 'read', pull_requests: 'read', issues: 'read', checks: 'read', statuses: 'read', actions: 'read' };
 const REVIEW: GithubAppPermissions = { ...READ, pull_requests: 'write', issues: 'write' };
+const CONTRIBUTE: GithubAppPermissions = { ...REVIEW, contents: 'write' };
 
 /** What each level asks GitHub for. A project saves the name of its level, so a change here applies to it. */
 const LEVELS: Readonly<Record<Exclude<GithubAppLevel, 'custom'>, GithubAppPermissions>> = {
   read: READ,
   review: REVIEW,
-  // Without `workflows`: a push that changes `.github/workflows` can reach the secrets of the repository.
-  contribute: { ...REVIEW, contents: 'write' },
+  contribute: CONTRIBUTE,
+  // A level of its own: a workflow can use the secrets of the repository.
+  'contribute-workflows': { ...CONTRIBUTE, workflows: 'write' },
 };
 
 const ACCESS = ['read', 'write', 'admin'] as const;

@@ -16,7 +16,8 @@ export const HOST_USER: Account = { login: 'host-user', id: 7 };
  * A repository, a home and a `gh` first on PATH. That `gh` answers `viewer` from two files of the
  * login folder: `direct` when GitHub is in NO_PROXY, `proxied` otherwise. It is a proxy that can
  * put its own token in place of the folder's. Any other call goes to the request log with the login
- * folder it used, and gets the reply that the test set. The test file seals the GitHub forge itself.
+ * folder it used, and gets the reply that the test set. A file in `tokens` with the name of a token
+ * answers `viewer` for that token. The test file seals the GitHub forge itself.
  */
 export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-github-login-')));
@@ -30,6 +31,8 @@ export function githubLoginFixture(remote = 'https://github.com/acme/demo.git') 
   const replies = join(root, 'replies');
   const offline = join(root, 'offline');
   mkdirSync(replies);
+  const tokens = join(root, 'tokens');
+  mkdirSync(tokens);
   let replyCount = 0;
   writeFileSync(join(bin, 'gh'), `#!/bin/sh
 [ ! -f '${offline}' ] || { echo "error connecting to api.github.com" >&2; exit 1; }
@@ -55,7 +58,8 @@ case ",$NO_PROXY," in *,github.com,*) route=direct ;; *) route=proxied ;; esac
 [ ! -f '${offline}-'"$route" ] || { echo "error connecting to api.github.com" >&2; exit 1; }
 echo "$route token=[$GH_TOKEN$GITHUB_TOKEN]" >> '${calls}'
 [ ! -f "$GH_CONFIG_DIR/$route.limited" ] || { echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; }
-if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
+token=$(sed -n 's/.*oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml" 2>/dev/null)
+if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; elif [ -n "$token" ] && [ -f '${tokens}'/"$token" ]; then cat '${tokens}'/"$token"; else echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; fi
 `, { mode: 0o755 });
   vi.stubEnv('HOME', userHome);
   vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`);
@@ -88,7 +92,7 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; else echo "
   const logins = [{ id: 'bot', kind: 'folder' as const, configDir, account: BOT }];
   const sent = join(root, 'sent');
   return {
-    root, repo, home, configDir, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
+    root, repo, home, configDir, tokens, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
     /** Select the login for the repository's agents, or for the cockpit. */
     select(account: Account = BOT, setting: 'agents' | 'cockpit' = 'agents'): void {
       Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { [setting]: { login: 'bot' } } } });

@@ -7,7 +7,7 @@ export const githubLoginSettingSchema = z.enum(['cockpit', 'agents']);
 export type GithubLoginSetting = z.infer<typeof githubLoginSettingSchema>;
 
 /** What a GitHub App may do in one project. `custom` has a permission list of its own. */
-export const githubAppLevelSchema = z.enum(['read', 'review', 'contribute', 'custom']);
+export const githubAppLevelSchema = z.enum(['read', 'review', 'contribute', 'contribute-workflows', 'custom']);
 export type GithubAppLevel = z.infer<typeof githubAppLevelSchema>;
 
 /** GitHub's names of App permissions, such as `pull_requests`, with their access. */
