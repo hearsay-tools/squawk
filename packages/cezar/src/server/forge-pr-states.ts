@@ -16,6 +16,8 @@ const CLOSED_TTL_MS = 10 * 60_000;
 const MERGED_TTL_MS = 24 * 60 * 60_000;
 /** When to ask again after a read failed. */
 const RETRY_MS = 5 * 60_000;
+/** Reads of one PR in one request, when the login changes during a read. */
+const LOGIN_CHANGE_READS = 2;
 const CACHE_MAX = 500;
 
 const STATUS: Record<ForgePullRequest['state'], ReferenceStatus> = { open: 'open', closed: 'closed', merged: 'merged' };
@@ -42,7 +44,7 @@ function remember(key: string, state: ForgePullRequest['state']): void {
   while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
 }
 
-async function readState(projectForge: ProjectForge, number: number): Promise<ForgePullRequest['state'] | undefined> {
+async function readState(projectForge: ProjectForge, number: number, readsLeft = LOGIN_CHANGE_READS): Promise<ForgePullRequest['state'] | undefined> {
   const key = cacheKey(projectForge, number);
   const hit = cached(key, Date.now());
   if (hit) return hit;
@@ -50,7 +52,7 @@ async function readState(projectForge: ProjectForge, number: number): Promise<Fo
   try {
     const pr = await reads(() => forge.readPullRequest({ ...remote, number }, undefined, login));
     // After a change of the login, nobody can tell which login the forge read with.
-    if (cacheKey(projectForge, number) !== key) return readState(projectForge, number);
+    if (cacheKey(projectForge, number) !== key) return readsLeft > 1 ? readState(projectForge, number, readsLeft - 1) : undefined;
     remember(key, pr.state);
     return pr.state;
   } catch {

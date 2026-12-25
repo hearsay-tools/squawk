@@ -28,6 +28,17 @@ it('reads again and holds no state of the first login when the login changes dur
   expect(cachedPullRequestStatuses(opened(login('before:1')), [7]).prs).toEqual({});
 });
 
+it('gives no state after two reads when the login changes during each read', async () => {
+  let change = 0;
+  const project = opened({ key: () => `login:${change}`, environment: async () => ({ env: {}, gitConfig: [] }) });
+  const read = vi.spyOn(project.forge, 'readPullRequest').mockImplementation(async () => {
+    change += 1;
+    return { number: 7, state: 'open', headSha: 'a'.repeat(40), headRef: 'cez/a', baseRef: 'main' } as const;
+  });
+  expect(await pullRequestRefStatuses(project, [7])).toMatchObject({ available: false });
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it('answers and forgets with a login that cannot be read, so finished work does not fail on it', () => {
   const unreadable = opened({ key: () => { throw new Error('no token'); }, environment: async () => undefined });
   expect(cachedPullRequestStatuses(unreadable, [7]).prs).toEqual({});
