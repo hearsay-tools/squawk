@@ -136,7 +136,11 @@ test('the CI job gives the code of a plugin no write access, no secret and no Gi
 
 test('the CI job tests the package that build-and-package built, also when only this job runs again', () => {
   assert.ok(job.needs.includes('build-and-package'));
-  const build = jobs['build-and-package'].steps;
+  const { outputs, steps: build } = jobs['build-and-package'];
+  // A dispatched release pull request builds its merge commit, not the commit of the run.
+  assert.equal(outputs.commit, '${{ steps.checkout.outputs.commit }}');
+  assert.ok(build.find(step => step.id === 'checkout').uses.startsWith('actions/checkout@'));
+  assert.equal(job.steps.find(step => step.uses?.startsWith('actions/checkout@')).with.ref, '${{ needs.build-and-package.outputs.commit }}');
   const upload = build.find(step => step.with?.name === 'plugin-check-squawk');
   const download = job.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.with.name, upload.with.name);

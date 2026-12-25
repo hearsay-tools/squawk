@@ -1022,12 +1022,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
 
     steps:
       - *resolve-dispatch
       # PR-aware dispatch verifies the same merge result as the PR event.
       # Bare dispatch keeps the immutable SHA receiving the check.
       - name: Check out repository
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event.pull_request.number || steps['resolve-dispatch'].outputs.valid == 'true') && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr_number) || github.sha }}
@@ -1146,7 +1149,7 @@ jobs:
           retention-days: 3
 
   # Plugins of other repositories, at the commits that .github/plugin-checks.json pins, with the Squawk
-  # that build-and-package packed. That job packs the list too, so both come from one merge result.
+  # that build-and-package packed. The script, the list and Squawk come from the commit which that job used.
   # The code of a plugin gets no secret (docs/sdlc/ci.md § Plugin check).
   plugin-check:
     name: Plugins with this Squawk
@@ -1161,19 +1164,27 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.build-and-package.outputs.commit }}
           persist-credentials: false
 
       - name: Install Node.js from nodejs.org
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
         uses: ./.github/actions/node-dist
         with:
           node-version: '24.21.0'
 
       - name: Set up Node.js
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24.21.0'
           token: ''
+
+      - name: Set up Node.js without node-dist
+        if: hashFiles('.github/actions/node-dist/action.yml') == ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
 
       - name: Download the packed Squawk
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
