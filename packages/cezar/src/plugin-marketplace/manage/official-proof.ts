@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { InstalledPluginSource } from '../../plugin/trust-store.ts';
 import { PUBLIC_REGISTRIES, type RegistryEndpoints } from '../discovery/discovery.ts';
-import { claimedRepository, githubTier, isOfficialRepository, npmSourceName, npmTier, ownedRefs } from '../discovery/provenance.ts';
+import { githubTier, isOfficialRepository, npmSourceName, npmTier, ownedRefs, secureGithubRepository } from '../discovery/provenance.ts';
 import { jsonReply, MAX_MANIFEST_BYTES } from '../discovery/registry-reply.ts';
 import { SourceClient, SourceError } from '../discovery/source-client.ts';
 import type { Inspection } from './command.ts';
@@ -56,7 +56,7 @@ export class OfficialProof {
       const name = npmSourceName(source.spec);
       return name !== null && npmTier(name) === 'official' ? () => this.npmHolds(name, version, source.integrity) : undefined;
     }
-    const fullName = source.kind === 'git' ? claimedRepository(source.url) : null;
+    const fullName = source.kind === 'git' ? secureGithubRepository(source.url) : null;
     if (source.kind !== 'git' || fullName === null || !isOfficialRepository(fullName)) return undefined;
     return () => this.githubHolds(fullName, source.ref, source.commit);
   }

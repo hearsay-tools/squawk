@@ -1,7 +1,7 @@
 import type { InstalledPlugin, PluginOperation, PluginOperationErrorCode, PluginOperationRequest, PluginOperationResult, PluginReview, PluginsInstalledResponse, PluginSource } from '@open-mercato/cezar-contract/plugin-management';
 import type { PluginFailureReason } from '../../plugin/loader.ts';
 import type { InstalledPluginSource, PluginsManifestRead } from '../../plugin/trust-store.ts';
-import { claimedRepository } from '../discovery/provenance.ts';
+import { secureGithubRepository } from '../discovery/provenance.ts';
 import type { CommandFailure, Inspection } from './command.ts';
 import type { InstalledRow } from './installed-state.ts';
 import type { ProofResult } from './official-proof.ts';
@@ -86,7 +86,8 @@ function sourceAnswer(source: InstalledPluginSource, { hostDetails }: View): Plu
   switch (source.kind) {
     case 'npm': return { kind: 'npm', spec: source.spec, packageName: source.resolvedName, integrity: source.integrity };
     case 'git': {
-      const repository = claimedRepository(source.url);
+      // Another transport to GitHub keeps its own address: a rebuilt one would look safer than it was.
+      const repository = secureGithubRepository(source.url);
       const url = repository === null ? hostDetails ? source.url : null : `https://github.com/${repository}`;
       return { kind: 'git', url, ref: source.ref ?? null, commit: source.commit };
     }

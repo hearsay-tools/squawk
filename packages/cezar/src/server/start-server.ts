@@ -210,7 +210,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
   server.once('close', () => {
     resolveCockpitOrigin('');
     resolveProjectsReady([]);
-    archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); void appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
+    archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); void appLifecycle?.onServerStop().catch(() => undefined); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
     pluginSockets.close();
     closeForgeCache();

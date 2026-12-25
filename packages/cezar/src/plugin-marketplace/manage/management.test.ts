@@ -156,6 +156,7 @@ describe('a hosted cockpit', () => {
   const MARK = 'host-secret';
   const sources: InstalledPluginSource[] = [
     { kind: 'folder', spec: `/srv/${MARK}` }, { kind: 'tarball', spec: `/srv/${MARK}.tgz`, integrity: 'sha512-AAAA' }, { kind: 'git', url: `https://git.example/${MARK}?token=${MARK}`, commit: 'a'.repeat(40) },
+    { kind: 'git', url: `http://github.com/${MARK}/notes`, commit: 'a'.repeat(40) }, { kind: 'git', url: `git://github.com/${MARK}/notes`, commit: 'a'.repeat(40) },
   ];
 
   it.each(sources)('gets no path or host address of %j, and a local one does', async source => {
@@ -201,6 +202,12 @@ describe('a hosted cockpit', () => {
 it('rebuilds a GitHub address, so nothing around the repository name leaves the host', () => {
   const { management } = manager({ home: seedPlugins({ kind: 'git', url: 'ssh://git@github.com/ann/notes.git', ref: 'main', commit: 'a'.repeat(40) }) });
   expect(management.installed(HOSTED).plugins[0]!.source).toEqual({ kind: 'git', url: 'https://github.com/ann/notes', ref: 'main', commit: 'a'.repeat(40) });
+});
+
+it.each(['http://github.com/ann/notes', 'git://github.com/ann/notes'])('never shows %s as a safer address', url => {
+  const { management } = manager({ home: seedPlugins({ kind: 'git', url, commit: 'a'.repeat(40) }) });
+  expect(management.installed(LOCAL).plugins[0]!.source).toMatchObject({ url });
+  expect(management.installed(HOSTED).plugins[0]!.source).toMatchObject({ url: null });
 });
 
 it('lists no installed plugin of a legacy home, whose file has another meaning', () => {

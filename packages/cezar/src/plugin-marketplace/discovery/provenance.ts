@@ -42,8 +42,10 @@ export function npmSourceName(spec: string): string | null {
   return source?.kind === 'npm' ? source.name : null;
 }
 
-/** The authenticated ways to reach a GitHub repository. */
-const SECURE_GITHUB = /^(?:https:\/\/|ssh:\/\/|git@)/i;
+/** The full name of a GitHub repository whose recorded URL proves the host: https or ssh. */
+export function secureGithubRepository(url: string): string | null {
+  return /^(?:https:\/\/|ssh:\/\/|git@)/i.test(url) ? claimedRepository(url) : null;
+}
 
 /**
  * The tier of an installed plugin from its recorded source, without a request. It repeats the name
@@ -52,9 +54,9 @@ const SECURE_GITHUB = /^(?:https:\/\/|ssh:\/\/|git@)/i;
  */
 export function installedTier(source: InstalledPluginSource): PluginMarketplaceTier | 'local' {
   if (source.kind === 'npm') return npmTier(npmSourceName(source.spec) ?? '');
-  const fullName = source.kind === 'git' ? claimedRepository(source.url) : null;
-  if (source.kind !== 'git' || fullName === null) return 'local';
-  return SECURE_GITHUB.test(source.url) && isOfficialRepository(fullName) && ownedRefs(source.ref) !== null ? 'official' : 'third-party';
+  if (source.kind !== 'git' || claimedRepository(source.url) === null) return 'local';
+  const fullName = secureGithubRepository(source.url);
+  return fullName !== null && isOfficialRepository(fullName) && ownedRefs(source.ref) !== null ? 'official' : 'third-party';
 }
 
 /** Whether the owner is ours. GitHub ignores the case of a name in a URL. */

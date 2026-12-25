@@ -120,15 +120,20 @@ describe('POST /plugins/operations', () => {
   });
 });
 
-/** The non-GET routes of `app` that answer without `settingsAdmin`. It throws when there is none to check. */
+/**
+ * The routes of `app` that take a change without `settingsAdmin`. It throws when there is none to
+ * check. Hono lists a middleware and a handler for every method alike as `ALL`, so each `ALL` path gets
+ * a POST too: a path with only a middleware answers 404.
+ */
 async function openMutations(app: Hono): Promise<string[]> {
-  const mutations = app.routes.filter(({ method }) => method !== 'ALL' && method !== 'GET');
-  if (mutations.length === 0) throw new Error('the router has no mutation');
-  const answers = await Promise.all(mutations.map(async ({ method, path }) => {
-    const response = await app.request(path.replace(/:\w+/g, 'x'), { method });
-    return { route: `${method} ${path}`, closed: response.status === 409 && JSON.stringify(await response.json()) === JSON.stringify(DISABLED) };
+  const routes = app.routes.filter(({ method }) => method !== 'GET');
+  if (routes.every(({ method }) => method === 'ALL')) throw new Error('the router has no mutation');
+  const answers = await Promise.all(routes.map(async ({ method, path }) => {
+    const response = await app.request(path.replace(/:\w+|\*/g, 'x'), { method: method === 'ALL' ? 'POST' : method });
+    const refused = response.status === 409 && await response.text() === JSON.stringify(DISABLED);
+    return { route: `${method} ${path}`, closed: refused || (method === 'ALL' && response.status === 404) };
   }));
-  return answers.filter(answer => !answer.closed).map(answer => answer.route);
+  return [...new Set(answers.filter(answer => !answer.closed).map(answer => answer.route))];
 }
 
 describe('every mutation of the router', () => {
@@ -140,7 +145,8 @@ describe('every mutation of the router', () => {
 
   it('is found by the check when it is open', async () => {
     const { app } = routes({ settingsAdmin: false });
-    expect(await openMutations(new Hono().route('/', app).delete('/plugins/installed/:id', c => c.json({})).post('/plugins/marketplace', c => c.json({})))).toEqual(['DELETE /plugins/installed/:id', 'POST /plugins/marketplace']);
+    expect(await openMutations(new Hono().route('/', app).delete('/plugins/installed/:id', c => c.json({})).post('/plugins/marketplace', c => c.json({})))).toEqual(expect.arrayContaining(['DELETE /plugins/installed/:id', 'POST /plugins/marketplace']));
+    expect(await openMutations(new Hono().route('/', app).all('/plugins/x', c => c.json({})).all('/plugins/installed', c => c.json({})))).toEqual(['ALL /plugins/installed', 'ALL /plugins/x']);
     await expect(openMutations(new Hono().get('/plugins/installed', c => c.json({})))).rejects.toThrow('no mutation');
   });
 });

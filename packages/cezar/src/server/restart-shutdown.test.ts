@@ -185,4 +185,24 @@ describe('restart shutdown', () => {
       close.mockRestore();
     }
   });
+
+  it('a rejected stop of a plugin command does not end the process when the server just closes', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const close = vi.spyOn(PluginManagement.prototype, 'close').mockRejectedValue(new Error('no stop'));
+    try {
+      const server = startServer({ home: testHome(), version: '0.0.0-test' }, 0);
+      if (!server.listening) await once(server, 'listening');
+      const closed = once(server, 'close');
+      server.close();
+      await bounded(closed, 'the server close');
+      // Node reports an unhandled rejection before the next turn of the event loop.
+      await new Promise(resolve => { setImmediate(resolve); });
+      expect(close).toHaveBeenCalled();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+      close.mockRestore();
+    }
+  });
 });

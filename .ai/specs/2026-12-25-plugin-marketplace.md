@@ -281,8 +281,8 @@ The entries of the marketplace answer carry `installSource`, `installCommand`, `
 and the version. Without `settingsAdmin` the two gated routes give 409 and name `hsq remote-settings enable`.
 
 **Host paths and messages.** A hosted cockpit gets no local path: a `folder` or `tarball` source has only its kind.
-A git URL on another
-host than GitHub is `null`, because it can name an internal host or hold a token. It gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
+A git URL that is not https or ssh to
+GitHub is `null`, because it can name an internal host or hold a token. A local cockpit shows such a URL as it was recorded. It gets a fixed text for each error code, as health does ([ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md) § 5). A
 local cockpit also gets the message of the command.
 
 **Remote hosts.** The gateway answers 404 for every `/api/v1/plugins/*` path before it connects, with the
