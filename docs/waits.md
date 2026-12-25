@@ -5,13 +5,35 @@ a [timer](#timers), a [message request](workers.md#request-deadlines-and-waits)
 or a [background job](task-files.md#long-commands). For other tasks and user input,
 see [Wait limits](#wait-limits) and [Questions for you](#questions-for-you).
 
+## Notes and repeats
+
+Every kind takes an optional `note` of at most 512 characters, including a kind that a plugin
+adds. The wake gives the note back to the agent, also after a cockpit restart. A standing watch
+gives it back at each wake.
+
+A call that names the same target as an open wait repeats it: Squawk returns that wait and opens
+no second one. The target is the pull request, the requests, the workflow run or the process.
+
+- The note does not count when Squawk looks for a repeat.
+- A repeat with another `note` replaces the note. After an empty `note` the wake gives none back.
+- A repeat without a `note` keeps the note.
+- A repeat with another deadline is refused (`duplicate_deadline`) and changes nothing. A standing
+  watch takes a new `timeout_seconds` instead.
+
+A timer has no target. Its `seconds`, `close_session` and `note` together say what it is for, so
+only a call with the same three values in the same turn repeats it. A timer with another `note`, or
+without one, is another timer, and each wake gives back its own note.
+
+A refusal of invalid arguments (`invalid_request`) names the field and its rule, or the rule
+between fields that the call breaks. It does not repeat the value that the agent sent.
+
 ## Choose a PR wait
 
 With `kind: "pr"` and a PR URL in `pr`, Squawk watches the PR in one of two modes:
 
 - **[Standing PR Watch](#standing-pr-watch) (`watch`):** For a PR this task owns, pass `watch: { wake_on, checks?, seen? }`.
   Squawk maintains one chained, poll-only subscription per `(task, PR)` across turns. Calling
-  `squawk_wait` again for the same PR updates `wake_on`, `checks`, `seen`, `head_sha`, or
+  `squawk_wait` again for the same PR updates `wake_on`, `checks`, `seen`, `head_sha`, `note` or
   `timeout_seconds` in place via `WaitEngine.refresh`, keeping the same `watchId`, cursor, and
   wake counter. `squawk_cancel_wait` withdraws the chain.
 - **One-shot wait (`until`):** For an external or dependency PR this task does not own, pass
@@ -41,8 +63,8 @@ makes no forge request.
 
 ## Timers
 
-With `kind: "timer"`, set `seconds` (60–604,800, which is 7 days) and an optional `note`. Squawk
-wakes the agent after that interval and returns the note. No configuration or
+With `kind: "timer"`, set `seconds` (60–604,800, which is 7 days) and an optional
+[`note`](#notes-and-repeats). Squawk wakes the agent after that interval. No configuration or
 worker permission is needed. A timer whose time passed while Squawk was stopped or the computer
 slept fires once: after a restart, or at the next check. Squawk checks timers over 2 hours every hour.
 
@@ -96,7 +118,7 @@ repository on github.com. No PR URL or timer is needed. Supply `repository` and 
 - `branch` pins the branch's commit on the first successful read. `head_sha` selects a
   full 40-digit commit directly. Squawk waits for matching runs to appear and then for
   all matching runs it sees. Use `workflow` (file name or numeric workflow ID) to narrow
-  the set. A later push does not move the pinned commit.
+  the set, but not with `run_id`. A later push does not move the pinned commit.
 - For the **next** run, give `branch`, `workflow` and one exclusive lower bound:
   `after_run_id` (a run in the repository) or `after_timestamp` (UTC, for example
   `2026-03-01T10:00:00Z`). Squawk selects the first new run, not another attempt of
@@ -370,8 +392,32 @@ When the work is done and verified, the agent calls `squawk_done` with an option
 applies, the task finishes at the end of that turn: its open waits are cancelled and the summary is
 written as a note. In a workflow step that is not the last, `squawk_done` finishes that step
 and Squawk starts the next one. `squawk_done` refuses while owned workers are live or uncollected,
-a worker question is unanswered or a question to you is still pending, and says what to do first. It
-also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
+a worker question is unanswered or a question to you is still pending, and says what to do first.
+
+It also refuses with `process_wait_active` while a command the agent waits for (`kind: "process"`) is
+still running, in every workflow step and each time the agent calls it (hearsay-tools/squawk#5846). To
+get the result, the agent ends its turn, and Squawk wakes it when the command ends. If the agent does
+not need the result, it cancels the wait with `squawk_cancel_wait` and calls `squawk_done` again. Your
+own **Finish** still works, and cancels the wait. Open timers and
+one-shot PR waits do not refuse it.
+
+It also refuses with `native_subagent` when a native subagent calls it, each time
+(hearsay-tools/squawk#5865). Only the agent that Squawk started can finish the task; a subagent
+returns its result to the agent that started it. The refusal changes nothing in the task: its waits,
+its messages and a `squawk_done` that was already accepted stay as they are. Squawk identifies the
+caller from data that the runner gives, never from the text of the call, and a caller that the data
+does not identify counts as the task's own agent:
+
+| Runner | What identifies a subagent |
+| --- | --- |
+| Codex | `parent_thread_id` in the MCP request's `x-codex-turn-metadata` |
+| Claude | The MCP request has only the tool call's ID. Squawk refuses it when the session's stream has already shown that ID in a subagent's message. Claude writes that message first, but nothing makes Squawk read it first, so a call that arrives earlier is accepted. A typed command that runs as a fork is the only agent of its turn, so it can finish the task |
+| Antigravity | `antigravity.google/parent_conversation_id` in the MCP request |
+| OMP | `agent.parentId` in the tool call's context |
+| OpenCode | The MCP request has no caller. Squawk's OpenCode plugin refuses the call before the request when the calling session has a parent session. If OpenCode cannot look that session up, the call is accepted |
+| Pi | Pi starts no native subagents. A Pi extension can add them, and Pi does not tell Squawk about those |
+
+It also refuses while a result or a message for the agent is still to be delivered (`input_pending`), returning ready wait results and queued messages directly in `delivered` to handle in the current turn while keeping any items already handed to the harness in `owed`.
 A result or a progress message that arrives after an accepted `squawk_done` is delivered first, and the
 task finishes when that turn ends, without spending the automatic-wake budget. A message from you, a
 new request from another task, a failed result, or a wait or question the agent opens withdraws the

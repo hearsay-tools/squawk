@@ -1,5 +1,5 @@
 import { cockpitTaskFilterIdSchema } from '@open-mercato/cezar-api-client/contract/cockpit-items'
-import type { CockpitTaskFilterItem, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { deriveAttention, type AttentionTone } from './attention'
 import {
@@ -7,11 +7,9 @@ import {
   BUCKET_ORDER,
   bucketOf,
   compareRuns,
-  groupRuns,
   isOwnedWorker,
   listCounts,
   needsYouTier,
-  queuePositions,
   statusWeight,
   type BucketLabel,
   type ListView,
@@ -19,16 +17,16 @@ import {
 
 /**
  * The Tasks pages' origin filter and status groups (hearsay-tools/cezarion#1616,
- * hearsay-tools/squawk#5459): the pure half shared by Project tasks and All tasks.
+ * hearsay-tools/squawk#5459): the pure half shared by both Finished pages, the
+ * Working pages and the sidebar.
  *
  * Filtering operates purely on server-published `health.cockpitTaskFilters` and server-projected
  * `run.cockpitFilters` / `run.cockpitFilterUnknown`. Built-in origins are `'all'` and `'direct'`;
  * plugin-registered filter IDs extend the strip in `(order, id)` order.
  *
- * Grouping is the sidebar's own `groupRuns`, called directly so the two surfaces cannot disagree
- * about which task needs you. What this module adds is the part the sidebar never needed: the
- * cross-project index has run ids that are only unique per project, so its rows are namespaced
- * before grouping and mapped back after.
+ * Grouping uses the sidebar's own `compareRuns` and `bucketOf`, so the two surfaces cannot disagree
+ * about which task needs you. Rows are grouped as objects, never by run id: ids are only unique
+ * per project.
  */
 
 export type TaskOrigin = 'all' | 'direct' | (string & {})
@@ -163,17 +161,10 @@ export function archivedTabCount(
   return full && plainHasMore !== false ? `${loaded}+` : loaded
 }
 
-/** One row of a status group, over any row type: a project's `RunSummary` or a global task. */
-export type TaskGroupRow<R> = { kind: 'run'; run: R; queuePosition: number | null }
-
+/** One status group in display order, over any row type. */
 export interface TaskStatusGroup<R> {
   label: BucketLabel
-  rows: TaskGroupRow<R>[]
-}
-
-/** Every task in a group: what its heading counts. */
-export function groupMembers<R>(group: TaskStatusGroup<R>): R[] {
-  return group.rows.map((row) => row.run)
+  rows: R[]
 }
 
 /**
@@ -195,44 +186,7 @@ export function groupTone(label: BucketLabel, members: readonly RunSummary[]): A
   }
 }
 
-/** The project tasks' groups: filter first, then group, with queue numbers from the full list. */
-export function groupProjectRuns(
-  visible: readonly RunSummary[],
-  view: ListView,
-  all: readonly RunSummary[],
-): TaskStatusGroup<RunSummary>[] {
-  return groupRuns(visible, view, queuePositions(all))
-}
-
-/** A host+project-qualified key. Local rows leave hostId empty; remote rows prefix it. */
-const qualified = (projectId: string, id: string, hostId?: string | undefined) =>
-  hostId === undefined ? `\u0000${projectId}\u0000${id}` : `${hostId}\u0000${projectId}\u0000${id}`
-
-const scopeOf = (projectId: string, hostId?: string | undefined) =>
-  hostId === undefined ? `\u0000${projectId}` : `${hostId}\u0000${projectId}`
-
-function scopedQueuePositions(
-  all: readonly (RunIndexEntry & { hostId?: string | undefined })[],
-): Map<string, number> {
-  const queuedByScope = new Map<string, { projectId: string; hostId: string | undefined; runs: RunIndexEntry[] }>()
-  for (const run of all) {
-    if (run.archived || run.status !== 'queued') continue
-    const key = scopeOf(run.projectId, run.hostId)
-    let bucket = queuedByScope.get(key)
-    if (!bucket) {
-      bucket = { projectId: run.projectId, hostId: run.hostId, runs: [] }
-      queuedByScope.set(key, bucket)
-    }
-    bucket.runs.push(run)
-  }
-  const positions = new Map<string, number>()
-  for (const { projectId, hostId, runs } of queuedByScope.values()) {
-    for (const [id, position] of queuePositions(runs)) positions.set(qualified(projectId, id, hostId), position)
-  }
-  return positions
-}
-
-function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readonly T[]): T[] {
+function orderPreSortedActive<T extends { run: RunSummary }>(filtered: readonly T[]): T[] {
   // 5 needs-you tiers (0..4) + 10 non-needs-you status weights (5..14) = 15 ranks × 2 pin partitions.
   const RANKS = 15
   const buckets: T[][] = Array.from({ length: RANKS * 2 }, () => [])
@@ -256,7 +210,7 @@ function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readon
   return out
 }
 
-function orderIndexedTasks<T extends { run: RunIndexEntry }>(tasks: readonly T[], view: ListView): T[] {
+function orderTaskRows<T extends { run: RunSummary }>(tasks: readonly T[], view: ListView): T[] {
   const wantArchived = view === 'archived'
   const filtered: T[] = []
   let prevCreatedAt: string | undefined
@@ -272,37 +226,23 @@ function orderIndexedTasks<T extends { run: RunIndexEntry }>(tasks: readonly T[]
 }
 
 /**
- * The global tasks' groups. Shares `compareRuns`, `bucketOf` and `queuePositions` with the
- * sidebar's `groupRuns` without allocating namespaced clones per row. Queue numbers come from
- * each `(host, project)`'s FULL queue in `all`, computed only for scopes that hold at least one
- * queued run.
+ * A Finished page's status groups, over any row that holds a run: one project's or the
+ * workspace's. Shares `compareRuns` and `bucketOf` with the sidebar's `groupRuns` and hands back
+ * the caller's own rows.
  */
-export function groupIndexedTasks<T extends { run: RunIndexEntry; hostId?: string | undefined }>(
+export function groupTaskRows<T extends { run: RunSummary }>(
   tasks: readonly T[],
   view: ListView,
-  all: readonly (RunIndexEntry & { hostId?: string | undefined })[],
 ): TaskStatusGroup<T>[] {
-  const sorted = orderIndexedTasks(tasks, view)
-  const positions = scopedQueuePositions(all)
-  const byBucket = new Map<BucketLabel, TaskGroupRow<T>[]>()
-  for (const task of sorted) {
+  const byBucket = new Map<BucketLabel, T[]>()
+  for (const task of orderTaskRows(tasks, view)) {
     const label = bucketOf(task.run, view)
-    const queuePosition =
-      task.run.status === 'queued'
-        ? positions.get(qualified(task.run.projectId, task.run.id, task.hostId)) ?? null
-        : null
-    const row: TaskGroupRow<T> = { kind: 'run', run: task, queuePosition }
     const rows = byBucket.get(label)
-    if (rows) rows.push(row)
-    else byBucket.set(label, [row])
+    if (rows) rows.push(task)
+    else byBucket.set(label, [task])
   }
   return BUCKET_ORDER.filter((label) => byBucket.has(label)).map((label) => ({
     label,
-    rows: byBucket.get(label) as TaskGroupRow<T>[],
+    rows: byBucket.get(label) as T[],
   }))
-}
-
-/** A row's tasks in display order: its one run. */
-export function rowTasks<R>(row: TaskGroupRow<R>): R[] {
-  return [row.run]
 }

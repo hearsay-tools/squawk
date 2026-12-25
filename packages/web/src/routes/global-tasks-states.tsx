@@ -1,12 +1,9 @@
 import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
-import { TablePage } from '@/components/page-shell'
-import type { GroupBy } from '@/lib/global-tasks'
 import { Link } from 'react-router'
-import { ArchiveIcon, LayersIcon, XIcon } from '@/components/design-icons'
-import { AlertCircleIcon, ListChecksIcon, SearchXIcon } from 'lucide-react'
+import { XIcon } from '@/components/design-icons'
+import { AlertCircleIcon } from 'lucide-react'
 import type { HostSearchUnanswered, HostState, ProjectsResponse } from '@open-mercato/cezar-api-client'
-import { CenteredState } from '@/components/centered-state'
 import { RelativeTime } from '@/components/data-primitives'
 import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill, HostStatePill } from '@/components/host-state-pill'
@@ -16,7 +13,7 @@ import { deriveAttention } from '@/lib/attention'
 import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import { runStatusPresentation } from '@/lib/status-semantics'
-import { runTitle, type ListView } from '@/lib/task-groups'
+import { runTitle } from '@/lib/task-groups'
 import type { ExtraHostSearchHit } from './global-tasks-hosts'
 
 export interface HostIndexStatusEntry {
@@ -255,94 +252,3 @@ export function OtherProjects({ registry }: { registry: readonly { id: string; n
     </section>
   )
 }
-
-/** What an empty global list honestly means, given how it got empty. */
-export function GlobalTasksEmptyState({
-  mode = 'tasks',
-  view,
-  filtered,
-  unloadedHosts = [],
-}: {
-  mode?: 'tasks' | 'finished'
-  view: ListView
-  filtered: boolean
-  unloadedHosts?: readonly HostIndexStatusEntry[]
-}) {
-  if (filtered) {
-    return (
-      <CenteredState
-        heading="h2"
-        icon={<SearchXIcon />}
-        tone="neutral"
-        title="No matching tasks"
-        subtitle="No task in any project matches these filters."
-      />
-    )
-  }
-  const hasLoading = unloadedHosts.some((host) => host.kind === 'loading')
-  const hasOffline = unloadedHosts.some((host) => host.kind === 'offline')
-  if (hasLoading || hasOffline) {
-    const title = hasLoading && !hasOffline ? 'Loading remote host tasks…' : 'No tasks available yet'
-    const subtitle = hasLoading && hasOffline
-      ? 'Connected hosts are loading and offline hosts have no cached tasks.'
-      : hasLoading
-        ? 'No local tasks yet. Tasks from connected remote hosts are loading.'
-        : 'No local tasks yet. Offline hosts are not connected and have no cached tasks.'
-    return (
-      <CenteredState
-        heading="h2"
-        icon={<ListChecksIcon />}
-        tone="neutral"
-        title={title}
-        subtitle={subtitle}
-      />
-    )
-  }
-  return view === 'archived' ? (
-    <CenteredState
-      heading="h2"
-      icon={<ArchiveIcon />}
-      tone="neutral"
-      title="Nothing archived yet"
-      subtitle="Finished tasks you archive land here, from every project."
-    />
-  ) : (
-    <CenteredState
-      heading="h2"
-      icon={<ListChecksIcon />}
-      tone="neutral"
-      title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
-      subtitle={mode === 'finished' ? 'Completed tasks across projects appear here.' : 'Start a task in any project and it shows up here.'}
-    />
-  )
-}
-
-/** The page when the index or the registry did not load: the reason, and Retry. */
-export function GlobalTasksLoadError({ groupBy, filterDetailsOpen, message, onRetry }: {
-  groupBy: GroupBy
-  filterDetailsOpen: boolean
-  message: string
-  onRetry: () => void
-}) {
-  return (
-    <TablePage
-      route="global-tasks"
-      density="empty"
-      rootProps={{
-        'data-presentation': groupBy === 'none' ? 'summary' : 'cards',
-        'data-filter-details': String(filterDetailsOpen),
-      }}
-      className="pb-[calc(90px+env(safe-area-inset-bottom))]"
-      bodyClassName="gap-[22px]"
-    >
-      <CenteredState
-        icon={<LayersIcon />}
-        tone="danger"
-        title="Tasks across projects did not load"
-        subtitle={message}
-        actions={<Button variant="outline" onClick={onRetry}>Retry</Button>}
-      />
-    </TablePage>
-  )
-}
-

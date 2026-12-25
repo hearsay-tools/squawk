@@ -540,6 +540,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     registerAsk: (...args) => waitRegistry.registerAsk(...args),
     cancelWait: (...args) => waitRegistry.cancelWait(...args),
     acceptDone: (...args) => host.acceptDone(...args),
+    refuseSubagentDone: (...args) => runFinish.refuseSubagentDone(...args),
     handleCardAction: (...args) => cardController.handleAction(...args),
     acceptReport: (...args) => taskReporter.accept(...args),
     awaitToolService: (key, signal) => toolServicesSlot.awaitToolService(key, signal),

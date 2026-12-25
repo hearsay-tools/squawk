@@ -73,7 +73,7 @@ function draw(over: { brief?: PullRequestBrief | undefined; card?: Partial<Super
   const host: CardViewHost = over.place === 'page' ? { needsYou: { key: 'k', cardId: CARD, clear: () => {} } } : {}
   return render(
     <QueryClientProvider client={seedRunners(createQueryClient())}>
-      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" surface="thread" host={host} /></MemoryRouter>
+      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" host={host} /></MemoryRouter>
     </QueryClientProvider>,
   )
 }

@@ -23,21 +23,17 @@ import {
   AskDeliveryNotices,
   AskFreeTextBody,
   DesktopStepPills,
-  FoldedAskRow,
   PendingAskHeader,
   PendingAskSecondaryActions,
   SingleAskFooterControls,
   SteppedFooterControls,
   SupervisorNotifiedPill,
   questionAnswered,
-  type FreeTextReplyRenderProps,
 } from './ask-card-parts'
 import { ReadOnlyAsk } from './ask-card-read-only'
 import { Markdown } from './markdown'
 import { ConversationMessage, useReplyCopy } from './thread-items'
 import type { AskClosedReason, ThreadAsk } from './thread-state'
-
-export type { FreeTextReplyRenderProps }
 
 /** Where a card shows: the transcript (context inline), Session's pinned card (`Show context` goes
  *  to the Needs you tab), or a view that draws the context above the card. */
@@ -51,12 +47,6 @@ export interface AskOptionsAnswers {
 }
 
 export type AskOptionsDelivery = (answers: AskOptionsAnswers) => Promise<string | undefined> | void
-
-/** The host owns the fold state of a pinned card. */
-export interface AskCardFold {
-  folded: boolean
-  onFoldChange: (folded: boolean) => void
-}
 
 /** What a closed question's card says (hearsay-tools/cezarion#1260, hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2410). */
 const ASK_CLOSED_LABEL: Record<AskClosedReason, string> = {
@@ -111,7 +101,6 @@ export function AskCard({
   projectId,
   onShowOrigin,
   onAnswered,
-  renderFreeTextReply,
   onStop,
   stopping = false,
   onFinish,
@@ -121,8 +110,7 @@ export function AskCard({
   optionsDelivery,
   sendLabel,
   surface = 'transcript',
-  fold,
-  compact,
+  compact = false,
   readOnly = false,
 }: {
   ask: ThreadAsk
@@ -133,17 +121,15 @@ export function AskCard({
   projectId?: string | undefined
   /** Jump to the question's original place in the transcript (hearsay-tools/cezarion#1495). */
   onShowOrigin?: (() => void) | undefined
-  /** Called after an answer is delivered cleanly (used by Activity's inline triage drawer). */
+  /** Called after an answer is delivered cleanly. */
   onAnswered?: (() => void) | undefined
-  /** Shared composer rendered inside the embedded free-text reply mode. */
-  renderFreeTextReply?: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
   /** Optional Stop action kept reachable while a pending ask waits for a reply. */
   onStop?: (() => void | Promise<unknown>) | undefined
   stopping?: boolean | undefined
   /** Optional Finish action kept reachable in Options mode when the waiting run can close cleanly. */
   onFinish?: (() => void | Promise<unknown>) | undefined
   finishing?: boolean | undefined
-  /** Offer `Write a reply` beside the options. Default: on the pinned card, or with `renderFreeTextReply`. */
+  /** Offer `Write a reply` beside the options. Default: on the pinned card. */
   replyMode?: boolean | undefined
   /** Optional shared delivery hook so option clicks and the reply composer share one in-flight guard. */
   delivery?: AskAnswerDelivery | undefined
@@ -152,13 +138,10 @@ export function AskCard({
   /** Optional submit button label replacing `Send answer` / `Send answer & reopen`. */
   sendLabel?: string | undefined
   /** `decision-zone` pins the card at the viewport bottom and links its context to the Needs you
-   *  tab; `question` leaves the context to the Question view and always offers `Show where it was
+   *  tab; `question` leaves the context to the action view and always offers `Show where it was
    *  asked`. */
   surface?: AskCardSurface | undefined
-  /** Given when the host lets the card fold to one row. */
-  fold?: AskCardFold | undefined
-  /** The phone's one-row header and footer. Defaults to true when `fold` is given and `compact`
-   *  is omitted. */
+  /** The phone's one-row header and footer. */
   compact?: boolean | undefined
   /** No answer controls: a supervised task's transcript inside its supervisor's Activity tab
    *  (hearsay-tools/squawk#4713). Any pending ask shows read only with a link to the task's own page,
@@ -200,7 +183,6 @@ export function AskCard({
       surface={surface}
       onShowOrigin={showOrigin}
       onAnswered={onAnswered}
-      renderFreeTextReply={renderFreeTextReply}
       onStop={onStop}
       stopping={stopping}
       onFinish={onFinish}
@@ -209,8 +191,7 @@ export function AskCard({
       delivery={delivery}
       optionsDelivery={optionsDelivery}
       sendLabel={sendLabel}
-      fold={fold}
-      compact={compact ?? fold !== undefined}
+      compact={compact}
       supervisorNotified={supervisorNotified}
     />
   )
@@ -228,8 +209,7 @@ export function AskCard({
  * as an ordinary agent response, with its time and the same copy actions. It is the one way to
  * draw a decision's context on the Needs you action view, for a question and for every other card
  * kind. The thread owns scrolling, even for long context. It takes the agent response body size
- * (hearsay-tools/squawk#5142), except in the phone Question view, where it stands alone above the
- * card and stays compact, so context, options and footer fit one 390 × 844 screen.
+ * (hearsay-tools/squawk#5142).
  */
 export function AskContext({ text, ts }: { text: string; ts?: string | undefined }) {
   const { markdownRef, actions, error } = useReplyCopy(text)
@@ -241,7 +221,7 @@ export function AskContext({ text, ts }: { text: string; ts?: string | undefined
         data-slot="ask-context"
         role="region"
         aria-label="Context"
-        className="break-words text-foreground max-md:in-data-[slot=question-view-context]:text-sm"
+        className="break-words text-foreground"
       >
         <Markdown breaks sentAt={ts}>{text}</Markdown>
       </div>
@@ -403,13 +383,7 @@ function usePendingAskState(
   }
 }
 
-function PendingAskBody({
-  state,
-  renderFreeTextReply,
-}: {
-  state: ReturnType<typeof usePendingAskState>
-  renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
-}) {
+function PendingAskBody({ state }: { state: ReturnType<typeof usePendingAskState> }) {
   const singleCommentId = useId()
   const disabled = state.delivery.isPending || state.blocked
   if (state.mode === 'reply') {
@@ -422,7 +396,6 @@ function PendingAskBody({
         onRemoveAttachment={state.removeReplyAttachment}
         onSubmit={state.sendFreeText}
         disabled={disabled}
-        renderFreeTextReply={renderFreeTextReply}
       />
     )
   }
@@ -504,7 +477,6 @@ interface PendingAskProps {
   surface: AskCardSurface
   onShowOrigin: (() => void) | undefined
   onAnswered: (() => void) | undefined
-  renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
   onStop: (() => void | Promise<unknown>) | undefined
   stopping: boolean
   onFinish: (() => void | Promise<unknown>) | undefined
@@ -513,7 +485,6 @@ interface PendingAskProps {
   delivery: AskAnswerDelivery | undefined
   optionsDelivery: AskOptionsDelivery | undefined
   sendLabel: string | undefined
-  fold: AskCardFold | undefined
   compact: boolean
   supervisorNotified: boolean
 }
@@ -565,7 +536,6 @@ function PendingAskContent({
   surface,
   onShowOrigin,
   onAnswered,
-  renderFreeTextReply,
   onStop,
   stopping,
   onFinish,
@@ -574,11 +544,10 @@ function PendingAskContent({
   delivery,
   optionsDelivery,
   sendLabel,
-  fold,
   compact,
   supervisorNotified,
 }: Omit<PendingAskProps, 'delivery'> & { delivery: AskAnswerDelivery }) {
-  const showModeSwitch = replyMode ?? (surface === 'decision-zone' || renderFreeTextReply !== undefined)
+  const showModeSwitch = replyMode ?? surface === 'decision-zone'
   const cardRef = useRef<HTMLDivElement>(null)
   const draftState = usePendingAskState(ask, draftKey, run.id, delivery, optionsDelivery, showModeSwitch, onAnswered)
   // Every step change is a tap on Next, Back, a step pill or a summary row: show the new step.
@@ -597,7 +566,6 @@ function PendingAskContent({
   const attachmentCount = askAttachmentCount(run, ask)
   const contextHref = surface === 'decision-zone' && (ask.context || attachmentCount > 0) ? askContextHref(run, draftKey) : undefined
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
-  const folded = fold?.folded === true
   const stopControl = (
     <PendingAskSecondaryActions
       onFinish={onFinish}
@@ -619,29 +587,22 @@ function PendingAskContent({
       data-ask-mode={state.mode}
       data-pinned={ask.placement === 'pinned' ? 'true' : undefined}
       data-delivery={state.delivery.mode}
-      data-folded={fold ? String(folded) : undefined}
       className="rounded-xl border border-accent-strong/30 bg-accent-strong/[0.04] [html:not(.light)_&]:bg-card"
     >
-      {folded ? (
-        <FoldedPendingAskRow state={state} stepLabel={stepLabel} compact={compact} onOpen={() => fold.onFoldChange(false)} />
-      ) : (
-        <OpenPendingAsk
-          state={state}
-          stepLabel={stepLabel}
-          showModeSwitch={showModeSwitch}
-          contextHref={contextHref}
-          attachmentCount={attachmentCount}
-          onShowOrigin={onShowOrigin}
-          compact={compact}
-          supervisorNotified={supervisorNotified}
-          onFold={fold ? () => fold.onFoldChange(true) : undefined}
-          renderFreeTextReply={renderFreeTextReply}
-          stopControl={stopControl}
-          actionError={actionError}
-          hasOptionsDelivery={optionsDelivery !== undefined}
-          sendLabel={sendLabel}
-        />
-      )}
+      <OpenPendingAsk
+        state={state}
+        stepLabel={stepLabel}
+        showModeSwitch={showModeSwitch}
+        contextHref={contextHref}
+        attachmentCount={attachmentCount}
+        onShowOrigin={onShowOrigin}
+        compact={compact}
+        supervisorNotified={supervisorNotified}
+        stopControl={stopControl}
+        actionError={actionError}
+        hasOptionsDelivery={optionsDelivery !== undefined}
+        sendLabel={sendLabel}
+      />
     </div>
   )
 }
@@ -656,8 +617,6 @@ function OpenPendingAsk({
   onShowOrigin,
   compact,
   supervisorNotified,
-  onFold,
-  renderFreeTextReply,
   stopControl,
   actionError,
   hasOptionsDelivery,
@@ -671,8 +630,6 @@ function OpenPendingAsk({
   onShowOrigin: (() => void) | undefined
   compact: boolean
   supervisorNotified: boolean
-  onFold: (() => void) | undefined
-  renderFreeTextReply: ((props: FreeTextReplyRenderProps) => ReactNode) | undefined
   stopControl: ReactNode
   actionError: string | undefined
   hasOptionsDelivery: boolean
@@ -691,7 +648,6 @@ function OpenPendingAsk({
         attachmentCount={attachmentCount}
         onShowOrigin={contextHref === undefined ? onShowOrigin : undefined}
         compact={compact}
-        onFold={onFold}
         supervisorNotified={supervisorNotified}
       />
 
@@ -712,7 +668,7 @@ function OpenPendingAsk({
             <SupervisorNotifiedPill />
           </div>
         ) : null}
-        <PendingAskBody state={state} renderFreeTextReply={renderFreeTextReply} />
+        <PendingAskBody state={state} />
       </div>
 
       <div
@@ -724,7 +680,6 @@ function OpenPendingAsk({
           hasComment={hasComment}
           resuming={state.delivery.mode === 'resume'}
           sendLabel={sendLabel}
-          hasCustomReply={renderFreeTextReply !== undefined}
           stopControl={stopControl}
           compact={compact}
         />
@@ -738,39 +693,11 @@ function OpenPendingAsk({
   )
 }
 
-/** The folded card's row: the current step's question, and its position when there are several. */
-function FoldedPendingAskRow({
-  state,
-  stepLabel,
-  compact,
-  onOpen,
-}: {
-  state: ReturnType<typeof usePendingAskState>
-  stepLabel: string
-  compact: boolean
-  onOpen: () => void
-}) {
-  const question = state.questions[Math.min(state.stepIndex, state.questions.length - 1)]
-  if (state.onCommentStep) {
-    return <FoldedAskRow tag="Comment" text="Add a comment, then send." position={undefined} compact={compact} onOpen={onOpen} />
-  }
-  return (
-    <FoldedAskRow
-      tag={question?.header ?? ''}
-      text={question?.question ?? ''}
-      position={state.stepped ? stepLabel : undefined}
-      compact={compact}
-      onOpen={onOpen}
-    />
-  )
-}
-
 function PendingAskFooter({
   state,
   hasComment,
   resuming,
   sendLabel,
-  hasCustomReply,
   stopControl,
   compact,
 }: {
@@ -778,12 +705,10 @@ function PendingAskFooter({
   hasComment: boolean
   resuming: boolean
   sendLabel: string | undefined
-  hasCustomReply: boolean
   stopControl: ReactNode
   compact: boolean
 }) {
   if (state.mode === 'reply') {
-    if (hasCustomReply) return null
     const replyLabel = sendLabel?.includes('& continue')
       ? 'Send reply & continue'
       : resuming

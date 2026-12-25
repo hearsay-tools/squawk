@@ -57,9 +57,9 @@ describe('panelArcs', () => {
 })
 
 describe('panelCounts and idleLead', () => {
-  it('counts pills and live workers', () => {
-    const tasks = [run({ workers: [worker(), worker({ status: RUN_STATUS.done, rung: 'done' })] }), run()]
-    expect(panelCounts({ tasks })).toBe('2 active tasks · 1 worker')
+  it('counts pills and open workers, with a worker in review', () => {
+    const tasks = [run({ workers: [worker(), worker({ status: RUN_STATUS.review, rung: 'needs-review' }), worker({ status: RUN_STATUS.done, rung: 'done' })] }), run()]
+    expect(panelCounts({ tasks })).toBe('2 active tasks · 2 workers')
     expect(panelCounts({ tasks: [run()] })).toBe('1 active task')
   })
 

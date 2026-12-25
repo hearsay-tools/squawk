@@ -31,7 +31,7 @@ import { GitSidebar } from '@/routes/repo-git/git-sidebar'
 import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
-import { isWorkingRun } from '@/lib/working-run'
+import { workingRoots } from '@/lib/working-run'
 import { projectSignal, projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import { PROJECT_ONLY, WorkspaceProjectContext, pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
@@ -43,7 +43,7 @@ import { projectForgeInfo } from '@/lib/git-actions'
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
 // Unlike the rail, page counts overlap: a live task with optional actions also appears on Working.
 function navCounts(runs: readonly RunSummary[]): ProjectSignal {
-  return { ...projectSignal(runs), needsYou: needsYouDecisionCount(runs), inMotion: runs.filter(isWorkingRun).length }
+  return { ...projectSignal(runs), needsYou: needsYouDecisionCount(runs), inMotion: workingRoots(runs).length }
 }
 
 // The index disables structural sharing. Keep count objects stable across unrelated event ticks.

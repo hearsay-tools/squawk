@@ -89,6 +89,9 @@ describe('normalizeMergeState', () => {
     }],
     ['a failing check blocks', { ...readyPr, mergeStateStatus: 'BLOCKED', statusCheckRollup: [failingCheck] }, readableRules,
       blocked('checks-failing', 'Failing checks: test.')],
+    ['a required check that failed to start blocks as a failing check',
+      { ...readyPr, mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ ...failingCheck, conclusion: 'STARTUP_FAILURE' }] }, readableRules,
+      blocked('checks-failing', 'Failing checks: test.')],
     ['requested changes block', { ...readyPr, mergeStateStatus: 'BLOCKED', reviewDecision: 'CHANGES_REQUESTED' }, readableRules,
       blocked('reviews', 'Changes were requested.')],
     ['a missing required review blocks', { ...readyPr, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' }, readableRules,
@@ -118,7 +121,7 @@ describe('normalizeMergeState', () => {
   it.each([
     ['SUCCESS', 'passing'], ['NEUTRAL', 'passing'], ['SKIPPED', 'passing'],
     ['FAILURE', 'failing'], ['TIMED_OUT', 'failing'], ['ACTION_REQUIRED', 'failing'], ['CANCELLED', 'failing'],
-    ['STALE', 'unknown'], ['STARTUP_FAILURE', 'unknown'],
+    ['STARTUP_FAILURE', 'failing'], ['STALE', 'unknown'],
   ])('shows a completed check run with conclusion %s as %s', (conclusion, state) => {
     const pr = { ...readyPr, statusCheckRollup: [{ __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion }] };
     expect(normalizeMergeState(pr, allMethodsPolicy, readableRules).checks).toEqual([{ name: 'test', state, required: true }]);

@@ -23,7 +23,7 @@ const descriptions: Record<string, string> = {
   get exit_file() {
     return `kind "process": optional. ${jobs() ? 'The `exitFile` that `hsq job start` printed for this `pid`, in any `--dir`, or a' : 'A'} file that your own wrapper writes the exit code to, in $TMPDIR or the worktree, with a new name for each command. Leave it out for a command that is already running or that writes its status file somewhere else.`;
   },
-  note: 'kind "timer" or "process": what to re-check, handed back to you at the wake.',
+  note: 'Any kind: what to do or re-check at the wake, handed back to you there. When a call repeats an open wait on the same target, another note replaces its note and no note keeps it. A timer with another note is another timer.',
 };
 const kindDescriptions: Record<string, string> = {
   request: '"request" waits for replies to requests you sent',

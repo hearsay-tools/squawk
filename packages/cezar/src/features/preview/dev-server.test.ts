@@ -1,3 +1,4 @@
+// real-clock: fixed registration timestamps only; no clock-dependent assertions.
 import { Home } from '../../home/home.ts';
 import { testHome, useTestHome } from '../../home/test-home.testkit.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -10,6 +11,7 @@ import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { processStartToken } from '../../core/process-stat.ts';
+import type { SpawnScope } from '../../core/spawn-scope.ts';
 import { DevServer, probePort, SHUTDOWN_STOP, sweepPreviewLeftovers, trimLog, type DevServerState } from './dev-server.ts';
 import { groupRunning, stopGroup } from '../../detached-process.ts';
 import { forgetLegacyRunIds, LEGACY_RUNS_FILE } from '../../legacy-runs.ts';
@@ -210,6 +212,34 @@ describe('DevServer', () => {
     supervisor.start();
     await reached(supervisor, 'exited');
     expect(supervisor.logTail().join('\n')).toMatch(/ENOENT/);
+  });
+
+  it.runIf(process.platform !== 'win32')('runs the command in the execution policy of its task, placed around the wrapper', async () => {
+    const server: PreviewServer = { port: 0, command: 'echo "server $BOX"', label: 'fake', registeredAt: '2026-10-02T10:00:00.000Z', answeredAtRegistration: false };
+    const around = (label: string, file: string, args: readonly string[]): [string, string[]] => ['/bin/sh', ['-c', `echo ${label}; exec "$0" "$@"`, file, ...args]];
+    const wrap = vi.fn<NonNullable<SpawnScope['wrap']>>((file, args) => {
+      const [boxed, argv] = around('boxed', file, args);
+      return { file: boxed, argv, env: { BOX: 'on' } };
+    });
+    const scope: SpawnScope = { command: (file, args) => around('placed', file, args), started: () => {}, wrap };
+    const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview'), scope });
+    supervisors.push(supervisor);
+    supervisor.start();
+    await reached(supervisor, 'exited');
+    expect(supervisor.logTail()).toEqual(['placed', 'boxed', 'server on']);
+    expect(wrap).toHaveBeenCalledWith('/bin/sh', ['-c', server.command], { cwd: root, env: expect.any(Object), purpose: 'preview' });
+  });
+
+  it('starts nothing when the execution policy of its task refuses', async () => {
+    const command = vi.fn<SpawnScope['command']>((file, args) => [file, [...args]]);
+    const server: PreviewServer = { port: 0, command: 'echo leaked', label: 'fake', registeredAt: '2026-10-02T10:00:00.000Z', answeredAtRegistration: false };
+    const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview'), scope: { command, started: () => {}, wrap: () => { throw new Error('refused by policy'); } } });
+    supervisors.push(supervisor);
+    supervisor.start();
+    await reached(supervisor, 'exited');
+    expect(supervisor.logTail().join('\n')).toContain('refused by policy');
+    expect(supervisor.logTail().join('\n')).not.toContain('leaked');
+    expect(command).not.toHaveBeenCalled();
   });
 
   it('closes stdin: a fixture that reads it gets EOF and exits', async () => {

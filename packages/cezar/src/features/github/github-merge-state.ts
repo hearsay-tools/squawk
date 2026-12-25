@@ -1,7 +1,8 @@
 import { z, type ForgeMergeMethod, type ForgePrMergeState } from '@hearsay-tools/squawk/plugin';
 import type { GithubPrCheck } from '@hearsay-tools/squawk/plugin/contract/github';
 import type { GithubMergeRequirements } from './github-merge-requirements.ts';
-import { supersedingRun, type CheckRun } from './github-superseded-checks.ts';
+import { checkVerdict, type CheckVerdict } from './github-check-verdict.ts';
+import { replaceSupersededRuns, type CheckRun } from './github-superseded-checks.ts';
 
 const mergeCheckSchema = z.object({
   name: z.string().optional(),
@@ -60,12 +61,16 @@ type MergeEligibilityInput = {
   methods: ForgeMergeMethod[];
 };
 
+const MERGE_STATES: Record<CheckVerdict, GithubPrCheck['state']> = {
+  passed: 'passing', skipped: 'passing', failed: 'failing', cancelled: 'failing', pending: 'pending', unknown: 'unknown',
+};
+
+function mergeCheckVerdict(check: MergeCheck): CheckVerdict {
+  return checkVerdict((check.conclusion || check.state || check.status || '').toUpperCase());
+}
+
 function mergeCheckState(check: MergeCheck): GithubPrCheck['state'] {
-  const value = (check.conclusion || check.state || check.status || '').toUpperCase();
-  if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(value)) return 'passing';
-  if (['FAILURE', 'ERROR', 'TIMED_OUT', 'ACTION_REQUIRED', 'CANCELLED'].includes(value)) return 'failing';
-  if (['PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING', 'REQUESTED'].includes(value)) return 'pending';
-  return 'unknown';
+  return MERGE_STATES[mergeCheckVerdict(check)];
 }
 
 function mergePrLifecycleState(pr: MergePr): ForgePrMergeState['state'] {
@@ -107,7 +112,7 @@ function mergePrCheckRow(check: MergeCheck, requirements: GithubMergeRequirement
 }
 
 function isCancelled(check: MergeCheck): boolean {
-  return (check.conclusion || check.state || check.status || '').toUpperCase() === 'CANCELLED';
+  return mergeCheckVerdict(check) === 'cancelled';
 }
 
 function mergeCheckRun(check: MergeCheck): CheckRun {
@@ -126,18 +131,10 @@ export function rollupCancelledNames(rollup: readonly MergeCheck[] | null | unde
 }
 
 function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extraRuns: readonly CheckRun[]): GithubPrCheck[] {
-  const rollup = pr.statusCheckRollup ?? [];
   // A cancelled run that a later run of its check and workflow replaced, such as a `cancel-in-progress`
   // run, stays on the head (hearsay-tools/squawk#5289). The rollup omits some runs, so `extraRuns` joins it.
-  // A replacement already in the rollup drops the cancelled entry; one only `extraRuns` shows takes its place.
-  const rollupRuns = new Map(rollup.map((check): [MergeCheck, CheckRun] => [check, mergeCheckRun(check)]));
-  const fromRollup = new Set(rollupRuns.values());
-  const runs = [...fromRollup, ...extraRuns];
-  const checks: GithubPrCheck[] = rollup.flatMap((check) => {
-    const replacement = supersedingRun(rollupRuns.get(check)!, runs);
-    if (!replacement) return [mergePrCheckRow(check, requirements)];
-    return fromRollup.has(replacement) ? [] : [mergePrCheckRow(replacementCheck(replacement), requirements)];
-  });
+  const checks = replaceSupersededRuns(pr.statusCheckRollup ?? [], extraRuns, mergeCheckRun, replacementCheck)
+    .map((check) => mergePrCheckRow(check, requirements));
   for (const name of requirements.requiredChecks) {
     if (!checks.some((check) => check.name === name)) checks.push({ name, state: 'pending', required: true });
   }

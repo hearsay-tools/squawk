@@ -1,4 +1,5 @@
 import type { ActivityRequest, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
+import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { Link } from 'react-router'
 
 import { CodedTitle } from '@/components/squawk-code'
@@ -18,7 +19,7 @@ import type { OnHover } from './use-wait-highlight'
 /**
  * One compact pill of the global view (spec 2026-11-05-live-activity-view, "Global view"): the
  * status shape, the title, a small heartbeat, one line (the card's verb in the rung tone and its
- * main line) and one dot for each live worker. The title link covers the pill, so the pill is a
+ * main line) and one dot for each open worker. The title link covers the pill, so the pill is a
  * link to its task; the narrow layout's "→ <task>" links sit above it. Like the project card, a
  * live running pill takes the running border, and a pill that needs the user shows how long it
  * has waited and its Answer or Open task action.
@@ -45,12 +46,12 @@ const NO_WAITS: readonly PeerWait[] = []
 const PEER_LINK = 'relative z-[1] inline-flex min-h-tap items-center text-[12px] text-message-peer-accent hover:underline focus-visible:outline-2 focus-visible:outline-ring'
 
 function WorkerDots({ task }: { task: ActivityRun }) {
-  const live = task.workers.filter((worker) => isLiveStatus(worker.status))
-  if (live.length === 0) return null
+  const open = task.workers.filter((worker) => isOpenWorkerStatus(worker.status))
+  if (open.length === 0) return null
   return (
     <div data-slot="activity-pill-workers" className="mt-1.5 ml-[19px] flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-      {live.map((worker) => <RunShape key={worker.runId} run={worker} role="worker" />)}
-      <span className="ml-0.5">{live.length} worker{live.length === 1 ? '' : 's'}</span>
+      {open.map((worker) => <RunShape key={worker.runId} run={worker} role="worker" />)}
+      <span className="ml-0.5">{open.length} worker{open.length === 1 ? '' : 's'}</span>
     </div>
   )
 }

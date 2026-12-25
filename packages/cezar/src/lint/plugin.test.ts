@@ -78,6 +78,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'test-enum-literal': ['packages/web/src/enum-violation.test.tsx', "const x = { status: 'done' };\n"],
   "agent-session-send-outside-handoff": ["packages/cezar/src/send-session.ts", "session.sendMessage(content);"],
   "ask-requested-read-outside-projection": ["packages/web/src/ask-reader.ts", "event.type === 'ask.requested';"],
+  "card-close-outside-exits": ["packages/cezar/src/card-closer.ts", "const next = { ...card, phase: 'cleared' };"],
   "detached-spawn-outside-helper": ["packages/cezar/src/detached-options.ts", "const options = { detached: true };"],
   "e2e-raw-run-seed": ["packages/web/e2e/raw-seed.e2e.ts", "writeFileSync('runs.json', '[]');"],
   "git-spawn-outside-helper": ["packages/cezar/src/raw-git.ts", "spawn('git', ['status']);"],

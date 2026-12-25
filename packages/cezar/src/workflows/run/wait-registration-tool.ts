@@ -1,11 +1,11 @@
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { randomUUID } from 'node:crypto';
-import { waitErrorCodeSchema, type Wait, type WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
+import { waitErrorCodeSchema, type Wait, type WaitErrorCode, type WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
 import { squawkWaitRequestSchema, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { SquawkToolHandlers, WaitRegistration } from '../../ci-wait/controller.ts';
-import { waitErrorMessage } from '../../ci-wait/errors.ts';
+import { InvalidWaitRequest, waitErrorMessage, waitFieldRefusal } from '../../ci-wait/errors.ts';
 import { cliCommandAdvertised } from '../../core/cli-registry.ts';
-import { PrWaitRefusal } from '../../core/forge-pr-wait.ts';
+import { PrWaitError, PrWaitRefusal } from '../../core/forge-pr-wait.ts';
 import { openWaitList, reportedDeadline, waitAnswerKind, waitKeepsSlot } from '../waits.ts';
 import type { ToolHost } from './squawk-tools.ts';
 import { registrationIdentity, replayRegistration } from './wait-registration.ts';
@@ -26,14 +26,19 @@ function accepted(host: ToolHost, runId: string, wait: Wait, receipt: WaitRegist
     wait_id: wait.id, kind: waitAnswerKind(wait), ...(reportedDeadline(wait) !== undefined ? { deadline: reportedDeadline(wait) } : {}),
     ...sessionReminder(wait), open_waits: openWaitList(run?.waits ?? []) }, wait };
 }
+function refusalMessage(error: unknown, code: WaitErrorCode): string {
+  // A PR wait refusal names the forge and what it lacks (spec 2026-11-28-forge-plugin-seam, decision 4).
+  if (error instanceof PrWaitRefusal || error instanceof InvalidWaitRequest) return error.message;
+  if (error instanceof PrWaitError && code === 'invalid_request') return waitFieldRefusal('pr');
+  return waitErrorMessage(code);
+}
 function refused(host: ToolHost, runId: string, request: SquawkWaitRequestInput, error: unknown): WaitRegistration {
   const fields = error && typeof error === 'object' ? error : {};
   const code = waitErrorCodeSchema.safeParse('code' in fields ? fields.code : undefined);
   if (!code.success) throw error;
   const retained = 'retainedWait' in fields ? openWaitList([fields.retainedWait as Wait])[0] : undefined;
   return { answer: { ok: false, effect: 'refused', operation_id: request.operation_id, code: code.data,
-    // A PR wait refusal names the forge and what it lacks (spec 2026-11-28-forge-plugin-seam, decision 4).
-    message: error instanceof PrWaitRefusal ? error.message : waitErrorMessage(code.data), open_waits: openWaitList(host.store.getRun(runId)?.waits ?? []),
+    message: refusalMessage(error, code.data), open_waits: openWaitList(host.store.getRun(runId)?.waits ?? []),
     ...(retained ? { retained_wait: retained } : {}) } };
 }
 // Serialize only overlapping retries of one operation. Different operations retain their

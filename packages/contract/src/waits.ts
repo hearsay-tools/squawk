@@ -116,6 +116,8 @@ const waitBaseShape = {
   deliveredAt: z.iso.datetime().optional(),
   cancelledAt: z.iso.datetime().optional(),
   turnId: z.string().min(1).max(256),
+  /** What the agent asked to get back at the wake. Every `squawk_wait` kind takes it (hearsay-tools/squawk#5866). */
+  note: z.string().max(NOTE_MAX).optional(),
 };
 
 /** A pull request's checks or its merge (hearsay-tools/cezarion#1425; kind `ci` before it, which
@@ -152,7 +154,6 @@ export const timerWaitEntrySchema = z.object({
   kind: z.literal('timer'),
   deadline: z.iso.datetime(),
   seconds: z.number().int().min(TIMER_MIN_SECONDS).max(TIMER_MAX_SECONDS),
-  note: z.string().max(NOTE_MAX).optional(),
   /** The agent releases the session and slot while a short timer runs (hearsay-tools/squawk#188). */
   closeSession: z.literal(true).optional(),
 }).strict();
@@ -186,7 +187,6 @@ export const processWaitEntrySchema = z.object({
   pid: pidSchema,
   startToken: z.string().min(1).max(256).optional(),
   exitFile: z.string().min(1).max(PROCESS_EXIT_FILE_MAX).optional(),
-  note: z.string().max(NOTE_MAX).optional(),
   result: processWaitResultSchema.optional(),
 }).strict();
 export type ProcessWaitEntry = z.infer<typeof processWaitEntrySchema>;
@@ -546,10 +546,10 @@ export type AskErrorCode = z.infer<typeof askErrorCodeSchema>;
 // `not_final_step` is kept the same way: every agent step accepts a done since
 // hearsay-tools/cezarion#1620.
 export const doneErrorCodeSchema = z.enum([
-  'workers_outstanding', 'workers_uncollected', 'worker_questions', 'requests_outstanding', 'requests_unanswered', 'human_question_pending', 'blocking_card_pending', 'pr_watch_active', 'pr_unwatched_open', 'worker_wait_pending',
+  'workers_outstanding', 'workers_uncollected', 'worker_questions', 'requests_outstanding', 'requests_unanswered', 'human_question_pending', 'blocking_card_pending', 'process_wait_active', 'pr_watch_active', 'pr_unwatched_open', 'worker_wait_pending',
   'root_finish_pending', 'not_final_step', 'manager_disposed', 'capability_revoked', 'run_missing', 'run_not_running', 'run_stopping',
   'session_replaced', 'session_closed', 'run_cancelled', 'finish_requested', 'generation_mismatch', 'invalid_request',
-  'unavailable', 'input_pending',
+  'unavailable', 'input_pending', 'native_subagent',
 ]);
 export type DoneErrorCode = z.infer<typeof doneErrorCodeSchema>;
 

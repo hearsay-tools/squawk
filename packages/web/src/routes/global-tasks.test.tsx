@@ -19,8 +19,9 @@ import { workspaceQueryKeys } from '@/api/queries'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
+import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
-import { GlobalTasksRoute } from './global-tasks'
+import { WorkspaceFinishedRoute } from './global-tasks'
 import { resolveConflictsPrompt } from './task-thread/run-actions'
 
 /**
@@ -77,8 +78,8 @@ const RUNS: RunIndexEntry[] = [
     projectId: 'api',
     id: 'a1',
     title: 'Add checkout endpoint',
-    status: RUN_STATUS.running,
-    createdAt: '2026-07-14T10:00:00Z',
+    status: RUN_STATUS.done,
+    createdAt: '2026-07-14T09:00:00Z',
     archived: false,
     workflow: 'quick-task',
     workflowLabel: 'quick-task',
@@ -94,8 +95,8 @@ const RUNS: RunIndexEntry[] = [
     projectId: 'web',
     id: 'w1',
     title: 'Checkout page',
-    status: RUN_STATUS.review,
-    createdAt: '2026-07-14T09:00:00Z',
+    status: RUN_STATUS.done,
+    createdAt: '2026-07-14T10:00:00Z',
     archived: false,
     workflow: 'plan-first',
     workflowLabel: 'plan-first',
@@ -163,13 +164,7 @@ function stubFetch({
     {
       method: 'GET',
       path: '/api/v1/runners',
-      respond: () =>
-        jsonResponse({
-          runners: [
-            { id: 'claude', name: 'Claude Code', available: true },
-            { id: 'codex', name: 'Codex', available: true },
-          ],
-        }),
+      respond: () => jsonResponse(RUNNERS_RESPONSE),
     },
     {
       method: 'GET',
@@ -211,7 +206,7 @@ function stubFetch({
             : {}),
         }),
     },
-    { method: 'POST', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)\/(messages|continue)$/, respond: () => jsonResponse({ ok: true }) },
+    { method: 'POST', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)\/continue$/, respond: () => jsonResponse({ ok: true }) },
     { path: '/api/v1/projects', respond: () => jsonResponse({ projects, bootProject: 'api', projectsDir: '/repos' }) },
     {
       path: '/api/v1/workspace/runs-index',
@@ -352,12 +347,12 @@ function setArchived(index: MockIndex, archiveStatus: number, archive: RegExpExe
   return jsonResponse(index.rows.find((run) => run.id === id))
 }
 
-function renderPage(client = createQueryClient(), entry = '/tasks') {
+function renderPage(client = createQueryClient(), entry = '/finished') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <SidebarOriginProvider>
-          <GlobalTasksRoute />
+          <WorkspaceFinishedRoute />
           <Toaster />
           <LocationProbe />
         </SidebarOriginProvider>
@@ -495,6 +490,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       )
       expect(keys).toEqual(['storefront', 'backend', ' untagged'])
     })
+    // Every group keeps the same columns; only the first shows their names.
+    expect([...document.querySelectorAll('[data-slot="task-table-head"]')].map((head) => head.classList.contains('sr-only'))).toEqual([false, true, true])
     const storefront = document.querySelector('[data-group-key="storefront"]')!
     expect(
       [...storefront.querySelectorAll('[data-slot="global-task-row"]')].map((row) =>
@@ -516,7 +513,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   describe('filters live in the URL', () => {
     it('keeps grouping alone out of the filter badge and disclosure', async () => {
       stubFetch()
-      renderPage(createQueryClient(), '/tasks?group=project')
+      renderPage(createQueryClient(), '/finished?group=project')
       await screen.findByText('Add checkout endpoint')
       const toggle = screen.getByRole('button', { name: 'Filters' })
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
@@ -528,7 +525,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
     it('does not change the scroll anchor visibility revision when Filters opens', async () => {
       stubFetch()
-      renderPage(createQueryClient(), '/tasks')
+      renderPage(createQueryClient(), '/finished')
       await screen.findByText('Add checkout endpoint')
       const snapshot = vi.spyOn(TaskListScrollAnchor.prototype, 'getSnapshotBeforeUpdate')
       try {
@@ -544,19 +541,19 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
     it('keeps the facet panel behind a closed Filters toggle until something narrows the list', async () => {
       stubFetch()
-      renderPage(createQueryClient(), '/tasks')
+      renderPage(createQueryClient(), '/finished')
       await screen.findByText('Add checkout endpoint')
       const toggle = screen.getByRole('button', { name: 'Filters' })
       expect(toggle.getAttribute('aria-expanded')).toBe('false')
       expect(toggle.getAttribute('data-active')).toBe('false')
       expect(toggle.getAttribute('aria-controls')).toBe('global-tasks-filters')
-      expect(document.querySelector('[data-route="global-tasks"]')?.getAttribute('data-filter-details')).toBe('false')
+      expect(document.querySelector('[data-route="global-finished"]')?.getAttribute('data-filter-details')).toBe('false')
       expect(toggle.querySelector('[data-slot="filters-count"]')).toBeNull()
     })
 
     it('opens and highlights Filters, with a count, when the URL restores a facet', async () => {
-      stubFetch()
-      renderPage(createQueryClient(), '/tasks?status=running&group=project')
+      stubFetch({ runs: RUNS.map((run) => (run.id === 'a1' ? { ...run, status: RUN_STATUS.failed } : run)) })
+      renderPage(createQueryClient(), '/finished?status=failed&group=project')
       await screen.findByText('Add checkout endpoint')
       const toggle = screen.getByRole('button', { name: 'Filters' })
       expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -568,8 +565,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
 
     it('restores a filtered, grouped view from the query string alone', async () => {
       // The refresh case: a reload re-enters the route with only the URL to go on.
-      stubFetch()
-      renderPage(createQueryClient(), '/tasks?tag=storefront&status=running&group=tag')
+      stubFetch({ runs: RUNS.map((run) => (run.id === 'a1' ? { ...run, status: RUN_STATUS.failed } : run)) })
+      renderPage(createQueryClient(), '/finished?tag=storefront&status=failed&group=tag')
       await screen.findByText('Add checkout endpoint')
 
       expect(rowIds()).toEqual(['a1'])
@@ -651,7 +648,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
         // Back to the default: the sidebar's status groups (hearsay-tools/cezarion#1616).
         expect(document.querySelectorAll('[data-slot="task-group"]')).toHaveLength(0)
         expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-          .toEqual(['Needs you', 'Working', 'Finished'])
+          .toEqual(['Finished'])
       })
     })
 
@@ -679,14 +676,14 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       await waitFor(() => expect(search()).toBe('?archived=1'))
       await waitFor(() => expect(rowIds()).toEqual(['i1']))
 
-      fireEvent.click(screen.getByRole('button', { name: /^Active(·|$)/ }))
+      fireEvent.click(screen.getByRole('button', { name: /^Finished(·|$)/ }))
       await waitFor(() => expect(search()).toBe(''))
       await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
     })
 
     it('keeps the view alongside the filters rather than dropping one for the other', async () => {
       stubFetch()
-      renderPage(createQueryClient(), '/tasks?archived=1')
+      renderPage(createQueryClient(), '/finished?archived=1')
       // The chips come from the registry, so wait for it rather than for the URL, which is
       // already what it will be.
       const storefront = await screen.findByRole('button', { name: /storefront/ })
@@ -696,7 +693,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       fireEvent.click(storefront)
       await waitFor(() => expect(search()).toBe('?tag=storefront&archived=1'))
 
-      fireEvent.click(screen.getByRole('button', { name: /^Active(·|$)/ }))
+      fireEvent.click(screen.getByRole('button', { name: /^Finished(·|$)/ }))
       await waitFor(() => expect(search()).toBe('?tag=storefront'))
     })
 
@@ -704,9 +701,9 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       stubFetch({ runs: RUNS.map((run) => (run.id === 'i1' ? { ...run, archived: true } : run)) })
       render(
         <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter initialEntries={['/tasks?archived=1']}>
+          <MemoryRouter initialEntries={['/finished?archived=1']}>
             <SidebarOriginProvider>
-              <GlobalTasksRoute />
+              <WorkspaceFinishedRoute />
               <SharedViewProbe />
             </SidebarOriginProvider>
           </MemoryRouter>
@@ -942,8 +939,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     // Into the RUN'S OWN project — `queryScope()` would have named the boot project here, which
     // is the whole reason this page sends through the project-explicit seam.
     await waitFor(() => {
-      const posted = sent.find((request) => request.method === 'POST' && request.path.includes('/messages'))
-      expect(posted?.path).toBe('/api/v1/p/api/runs/a1/messages')
+      const posted = sent.find((request) => request.method === 'POST' && request.path.includes('/continue'))
+      expect(posted?.path).toBe('/api/v1/p/api/runs/a1/continue')
       expect(posted?.body).toMatchObject({ text: resolveConflictsPrompt(42) })
     })
   })
@@ -1027,18 +1024,19 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
   })
 
   describe('cost, CPU and memory', () => {
-    it('shows a running task’s live sample and its cost', async () => {
+    it('shows the live sample and the cost of an archived task that still runs', async () => {
       stubFetch({
         runs: [
           {
             ...RUNS[0]!,
             status: RUN_STATUS.running,
+            archived: true,
             costUsd: 0.31,
             usage: { cpuPct: 84, rssBytes: 612 * 1024 * 1024, procCount: 3 },
           },
         ],
       })
-      renderPage()
+      renderPage(createQueryClient(), '/finished?archived=1')
       await screen.findByText('Add checkout endpoint')
 
       fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Add checkout endpoint' }))
@@ -1146,9 +1144,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
 
     it('is absent where there is no read state to change', async () => {
-      // `a1` is still running — nothing to have read yet, and a button that did nothing would
-      // say otherwise.
-      stubFetch()
+      // A cancelled task is never unread: you stopped it yourself, so there is no receipt to take.
+      stubFetch({ runs: [{ ...RUNS[0]!, status: RUN_STATUS.cancelled, finishedAt: RUNS[0]!.createdAt }] })
       renderPage()
       await screen.findByText('Add checkout endpoint')
 
@@ -1158,16 +1155,10 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     })
   })
 
-  it('archives a finished task in its OWN project and drops it from Active', async () => {
+  it('archives a finished task in its OWN project and drops it from Finished', async () => {
     stubFetch()
     renderPage()
     await screen.findByText('Bump the runner')
-
-    // `i1` is done; `a1` is running, so it has no archive button at all.
-    const a1Trigger = screen.getByRole('button', { name: 'Usage and telemetry for Add checkout endpoint' })
-    fireEvent.click(a1Trigger)
-    expect(document.querySelector('[data-slot="task-telemetry-popover"] [data-action="archive-run"]')).toBeNull()
-    fireEvent.click(a1Trigger)
 
     fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
     fireEvent.click(
@@ -1191,10 +1182,8 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
     renderPage()
     await screen.findByText('Bump the runner')
-    // The running task has no swipe surface; the finished one does.
     const swipeSurface = (id: string) =>
       document.querySelector(`[data-slot="global-task-row"][data-run-id="${id}"]`)!.closest('[data-slot="task-row-swipe"][data-swipe="on"]')
-    expect(swipeSurface('a1')).toBeNull()
     expect(swipeSurface('i1')).not.toBeNull()
     const card = document.querySelector('[data-slot="global-task-row"][data-run-id="i1"]')!
     fireEvent.pointerDown(card, { pointerId: 1, clientX: 300, clientY: 40, button: 0 })
@@ -1238,7 +1227,7 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     )
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('still running'))
-    // Rolled back: the row is still in the Active list.
+    // Rolled back: the row is still in the Finished list.
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
   })
 
@@ -1317,16 +1306,35 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
       await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 }),
     ).toBeTruthy()
   })
+
+  it('replaces a loaded page with the error of a later read, until Retry brings the list back', async () => {
+    stubFetch()
+    const client = createQueryClient()
+    renderPage(client)
+    await screen.findByText('Bump the runner')
+
+    stubFetch({ indexStatus: 500 })
+    act(() => void client.invalidateQueries())
+    // The query retries a 5xx once with a backoff.
+    expect(await screen.findByText('Tasks across projects did not load', {}, { timeout: 5000 })).toBeTruthy()
+    expect(rowIds()).toEqual([])
+    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).toBeNull()
+
+    stubFetch()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1', 'i1']))
+    expect(document.querySelector('[data-slot="tasks-view-tabs"]')).not.toBeNull()
+  })
 })
 
 it('hides indexed workers while preserving parked-parent waiting phases', async () => {
   const runs = [
-    { ...RUNS[0]!, id: 'worker', delegation: { role: 'worker' as const, parentRunId: '10000000-0000-4000-8000-000000000001' } },
+    { ...RUNS[0]!, id: 'worker', archived: true, delegation: { role: 'worker' as const, parentRunId: '10000000-0000-4000-8000-000000000001' } },
     // An index row carries its summary's `waitingOn` and `waitWakePending` (hearsay-tools/cezarion#1301).
-    { ...RUNS[0]!, id: 'parked', status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitingOn: { kind: 'workers' as const, count: 0 } },
-    { ...RUNS[0]!, id: 'wake-pending', status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitWakePending: true as const },
+    { ...RUNS[0]!, id: 'parked', archived: true, status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitingOn: { kind: 'workers' as const, count: 0 } },
+    { ...RUNS[0]!, id: 'wake-pending', archived: true, status: RUN_STATUS.waiting, delegation: { role: 'root' as const }, waitWakePending: true as const },
   ]
-  stubFetch({ runs }); renderPage()
+  stubFetch({ runs }); renderPage(createQueryClient(), '/finished?archived=1')
   await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="parked"]')).not.toBeNull())
   expect(document.querySelector('[data-slot="global-task-row"][data-run-id="worker"]')).toBeNull()
   expect(screen.queryByText('Worker')).toBeNull()
@@ -1337,8 +1345,8 @@ it('hides indexed workers while preserving parked-parent waiting phases', async 
 })
 
 it('shows a parked parent human question from the slim workspace index', async () => {
-  stubFetch({ runs: [{ ...RUNS[0]!, id: 'asking-parent', status: RUN_STATUS.waiting, delegation: { role: 'root' }, waitingOn: { kind: WAIT_KIND.human } }] })
-  renderPage()
+  stubFetch({ runs: [{ ...RUNS[0]!, id: 'asking-parent', archived: true, status: RUN_STATUS.waiting, delegation: { role: 'root' }, waitingOn: { kind: WAIT_KIND.human } }] })
+  renderPage(createQueryClient(), '/finished?archived=1')
   await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="asking-parent"]')).not.toBeNull())
   const row = document.querySelector('[data-slot="global-task-row"][data-run-id="asking-parent"]')
   expect(row?.textContent).toContain('Needs you')
@@ -1361,6 +1369,7 @@ it('renders a parent request-wait as a global-task-row and hides the worker', as
         ...RUNS[0]!,
         id: 'parent-wait',
         title: 'Parent wait',
+        archived: true,
         status: RUN_STATUS.waiting,
         delegation: { role: 'root' },
         waitingOn: { kind: 'workers', count: 0, replies: true },
@@ -1369,13 +1378,14 @@ it('renders a parent request-wait as a global-task-row and hides the worker', as
         ...RUNS[0]!,
         id: 'request-wait',
         title: 'Worker wait',
+        archived: true,
         status: RUN_STATUS.waiting,
         delegation: { role: 'worker', parentRunId: '10000000-0000-4000-8000-000000000001' },
         waitingOn: { kind: 'workers', count: 0, replies: true },
       },
     ],
   })
-  renderPage()
+  renderPage(createQueryClient(), '/finished?archived=1')
   await waitFor(() => expect(document.querySelector('[data-slot="global-task-row"][data-run-id="parent-wait"]')).not.toBeNull())
   const row = document.querySelector('[data-slot="global-task-row"][data-run-id="parent-wait"]')
   expect(row?.textContent).toContain('Waiting for worker replies')
@@ -1413,7 +1423,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     expect(row.querySelector('[data-slot="task-meta-line"]')!.contains(project)).toBe(true)
     expect(row.querySelector('[data-task-control="title"]')!.parentElement!.contains(project)).toBe(false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Needs you', 'Working', 'Finished'])
+      .toEqual(['Finished'])
     const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
     expect(chips.getByRole('button', { name: 'Automations 1' })).toBeTruthy()
 
@@ -1427,7 +1437,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
 
   it('hides the origin filter strip and lists every task when no plugin filters are registered (hearsay-tools/squawk#5459)', async () => {
     stubFetch({ runs: [...RUNS, automated] })
-    renderPage(createQueryClient(), '/tasks?origin=automations')
+    renderPage(createQueryClient(), '/finished?origin=automations')
     await screen.findByText('Nightly health')
     expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
     expect(rowIds()).toContain('nightly-run')
@@ -1436,7 +1446,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
 
   it('keeps a linked Automations origin in the URL while another filter changes with automations off (hearsay-tools/squawk#1401)', async () => {
     stubFetch({ runs: [...RUNS, automated] })
-    renderPage(createQueryClient(), '/tasks?origin=automations')
+    renderPage(createQueryClient(), '/finished?origin=automations')
     await screen.findByText('Nightly health')
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'runner' } })
     await waitFor(() => expect(search()).toContain('q=runner'))
@@ -1448,7 +1458,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     renderPage()
     await screen.findByText('Nightly health')
     const projectOf = (id: string) => PROJECTS.find((entry) => entry.id === id)!.name
-    // Working (the direct task) sorts above Finished (the automation one).
+    // The direct task is newer than the automation one.
     expect(projectBadges()).toEqual([projectOf('api'), projectOf('web')])
     expect(rowLabelBadges()).toEqual(['health'])
     expect(document.querySelector('[data-slot="global-tasks-table"]')?.textContent).not.toContain('Direct task')
@@ -1498,7 +1508,7 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
 
   it('keeps the project filter visible with multiple selections across origin changes', async () => {
     stubFetch({ runs: [...RUNS, automated], automations: {} })
-    renderPage(createQueryClient(), '/tasks?project=api&project=web&origin=direct')
+    renderPage(createQueryClient(), '/finished?project=api&project=web&origin=direct')
     await waitFor(() => expect(rowIds()).toEqual(['w1', 'a1']))
     expect(document.querySelector('[data-slot="facet-project"]')).not.toBeNull()
     fireEvent.click(within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement).getByRole('button', { name: /^All/ }))
@@ -1520,8 +1530,8 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     stubFetch()
     renderPage()
     await screen.findByText('Bump the runner')
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
-    expect(rowIds()).toEqual(['w1', 'a1'])
+    fireEvent.click(screen.getByRole('button', { name: 'Finished 3' }))
+    expect(rowIds()).toEqual([])
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'runner' } })
     await waitFor(() => expect(rowIds()).toEqual(['i1']))
     expect(screen.getByRole('button', { name: 'Finished 1' }).getAttribute('aria-expanded')).toBe('true')
@@ -1581,12 +1591,13 @@ it('keeps task row telemetry accessible after a group move and a filter round tr
   localStorage.clear()
   stubFetch()
   const client = createQueryClient()
-  renderPage(client, '/tasks?tasks=flat')
+  renderPage(client, '/finished?tasks=flat&group=status')
   await screen.findByText('Bump the runner')
   const row = () => document.querySelector<HTMLElement>('[data-slot="global-task-row"][data-run-id="i1"]')!
   fireEvent.click(within(row()).getByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
   expect(document.querySelector('[data-slot="task-telemetry-popover"]')).not.toBeNull()
-  act(() => client.setQueryData(workspaceQueryKeys.runsIndex, (previous: { runs: RunIndexEntry[] }) => ({ ...previous, runs: previous.runs.map((run) => (run.id === 'i1' ? { ...run, status: RUN_STATUS.running } : run)) })))
+  act(() => client.setQueryData(workspaceQueryKeys.runsIndex, (previous: { runs: RunIndexEntry[] }) => ({ ...previous, runs: previous.runs.map((run) => (run.id === 'i1' ? { ...run, status: RUN_STATUS.failed } : run)) })))
+  await waitFor(() => expect(row().closest('[data-group-key]')?.getAttribute('data-group-key')).toBe('failed'))
   const input = screen.getByRole('textbox', { name: 'Search tasks across projects' })
   fireEvent.change(input, { target: { value: 'Checkout' } })
   await waitFor(() => expect(row()).toBeNull())
@@ -1620,7 +1631,7 @@ it('sorts pinned tasks first inside grouped views', async () => {
       { ...RUNS[0]!, id: 'a-pinned', title: 'Pinned API task', pinned: true },
     ],
   })
-  renderPage(createQueryClient(), '/tasks?group=project')
+  renderPage(createQueryClient(), '/finished?group=project')
   await screen.findByText('Pinned API task')
   expect(rowIds()).toEqual(['a-pinned', 'a-unpinned'])
 })

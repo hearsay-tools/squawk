@@ -26,7 +26,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 const cases = [
   { name: 'default', env: {}, expected: {
     root: '/home/operator/.cezar', workspaceConfig: '/home/operator/.cezar/config.json',
-    workspaceUiState: '/home/operator/.cezar/ui-state.json', agentAccounts: '/home/operator/.cezar/agent-accounts.json',
+    workspaceUiState: '/home/operator/.cezar/ui-state.json', agentAccounts: '/home/operator/.cezar/agent-accounts.json', githubLogins: '/home/operator/.cezar/github-logins.json',
     remoteSettings: '/home/operator/.cezar/remote-settings', serverInstances: '/home/operator/.cezar/server-instances',
     versions: '/home/operator/.cezar/versions', bin: '/home/operator/.cezar/bin',
     backups: '/home/operator/.cezar/backups',
@@ -38,7 +38,7 @@ const cases = [
   } },
   { name: 'override', env: { HSQ_HOME: '/srv/cockpit' }, expected: {
     root: '/srv/cockpit', workspaceConfig: '/srv/cockpit/config.json',
-    workspaceUiState: '/srv/cockpit/ui-state.json', agentAccounts: '/srv/cockpit/agent-accounts.json',
+    workspaceUiState: '/srv/cockpit/ui-state.json', agentAccounts: '/srv/cockpit/agent-accounts.json', githubLogins: '/srv/cockpit/github-logins.json',
     remoteSettings: '/srv/cockpit/remote-settings', serverInstances: '/srv/cockpit/server-instances',
     versions: '/srv/cockpit/versions', bin: '/srv/cockpit/bin',
     backups: '/srv/cockpit/backups',

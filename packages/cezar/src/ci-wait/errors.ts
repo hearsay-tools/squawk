@@ -1,11 +1,11 @@
 import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, WaitErrorCode, Wait } from '@open-mercato/cezar-contract/waits';
-import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
+import { NOTE_MAX, TIMER_MAX_SECONDS, TIMER_MIN_SECONDS, WAIT_MESSAGE_MAX } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
 import { REPORT_ISSUES_MAX, TASK_REPORT_LIMITS, type SquawkReportAnswer } from '@open-mercato/cezar-contract/task-report';
 import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
 import type { CiWaitErrorCode } from '@open-mercato/cezar-contract';
-import { advertisedWaitInputs, hasRegisteredWaitKind } from '../workflows/run/wait-kind-registry.ts';
+import { advertisedWaitInputs, hasRegisteredWaitKind, type WaitInputDescriptor } from '../workflows/run/wait-kind-registry.ts';
 import type { z } from 'zod';
 
 /** Safe diagnostics shared by the manager and private transport. Never forward raw errors. */
@@ -18,7 +18,7 @@ const messages: Record<CiWaitErrorCode, string> = {
   capacity: 'CI wait registration capacity is exhausted; retry later.',
   persistence: 'CI wait could not be saved; check local storage and retry.',
   query_timeout: 'GitHub metadata lookup timed out; check connectivity and retry.',
-  invalid_request: 'Invalid CI wait arguments.',
+  invalid_request: 'Invalid squawk_wait arguments, and Squawk cannot tell which field is the cause. Check every field against the squawk_wait input schema.',
   malformed_data: 'GitHub returned invalid CI metadata; check the pull request and retry.',
   output_limit: 'GitHub CI metadata exceeded the output limit; inspect the pull request before retrying.',
   command_failed: 'The GitHub CI query failed; check GitHub CLI connectivity and retry.',
@@ -175,6 +175,7 @@ export function askInvalidInput(error?: z.ZodError): string {
 const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'workers_uncollected' | 'worker_questions' | 'requests_outstanding' | 'requests_unanswered'>, string> = {
   human_question_pending: 'Your question to the user is still unanswered. End your turn to wait for the answer; call squawk_done after it if the task is then complete.',
   blocking_card_pending: 'A required supervisor card is still open. End your turn to wait for completion, or clear the card with squawk_action before finishing.',
+  process_wait_active: 'A command you wait for is still running. If you need its result, do not call squawk_done: end your turn, and Squawk wakes you when it ends. If you do not need it, cancel the wait with squawk_cancel_wait, then call squawk_done again.',
   pr_watch_active: 'An active standing PR watch cannot enter Pending Finish yet: either no merge in flight has been observed yet, or more than one unmerged standing watch is open (only a single eligible standing watch can enter Pending Finish). End your turn to keep watching until the PR enters the merge queue or auto-merge is armed, or withdraw extra or unwanted watches with squawk_cancel_wait before calling squawk_done.',
   pr_unwatched_open: 'This task created a pull request that is not known to be merged and has no active PR watch. Register a standing watch with squawk_wait (kind: "pr", watch: ...) to supervise it, or call squawk_done again to confirm human hand-off.',
   worker_wait_pending: 'A worker wait is still pending, including any result awaiting delivery. End your turn to receive its result, then call squawk_done again.',
@@ -193,6 +194,7 @@ const doneMessages: Record<Exclude<DoneErrorCode, 'workers_outstanding' | 'worke
   generation_mismatch: 'This tool belongs to an earlier session. Use the current session tool.',
   invalid_request: 'Invalid squawk_done arguments.',
   unavailable: `Squawk could not accept squawk_done now. Retry once; if it fails again, end your turn and say the task is complete.`,
+  native_subagent: 'You are a subagent, so you cannot finish this task. Return your result to the agent that started you. Only that agent calls squawk_done.',
   // hearsay-tools/squawk#4697: deliverable results and messages arrive directly in `delivered`.
   input_pending: 'Pending input was delivered in `delivered`. Handle it in this turn, then call squawk_done again if the task is still complete.',
 };
@@ -256,10 +258,13 @@ function waitFieldRules(): Record<string, string> {
   const hasPr = kinds.includes('pr');
   const timed = [...(hasPr ? ['pr'] : []), 'process', ...(hasRequest ? ['request'] : [])];
   return {
+    operation_id: 'must be a UUID (every kind)',
+    note: `must be a string of at most ${NOTE_MAX} characters (every kind)`,
     // hearsay-tools/cezarion#1425, hearsay-tools/squawk#4808: agents using removed kinds learn the current spelling here.
     kind: `must be ${formatQuotedKinds(kinds)} (wait on tasks with task_wait${hasPr ? ', and kind "ci" was replaced by kind "pr"' : ''}); ask the user with squawk_ask`,
     ...(hasPr ? {
       pr: 'must be an HTTPS pull request URL (kind "pr")',
+      head_sha: 'must be a full 40-digit commit SHA (kind "pr")',
       until: 'must be "checks" or "merge" (kind "pr"; use `watch` for standing merge-block supervision)',
       wake_on_conflict: 'must be true or false (kind "pr")',
       checks: 'must be "required" or "all" (kind "pr")',
@@ -272,7 +277,6 @@ function waitFieldRules(): Record<string, string> {
     } : {}),
     seconds: `must be an integer between ${TIMER_MIN_SECONDS} and ${TIMER_MAX_SECONDS} (kind "timer")`,
     close_session: 'must be true or false (kind "timer")',
-    note: 'must be a string of at most 512 characters (kind "timer" or "process")',
     pid: 'must be an integer of at least 2: the `pid` that the job start command printed (kind "process")',
     exit_file: 'must be a path of 1 to 4096 characters (kind "process")',
     wait_id: 'must be a wait_id that squawk_wait or task_wait answered',
@@ -281,18 +285,65 @@ function waitFieldRules(): Record<string, string> {
 
 function waitFieldsSummary(): string {
   const requestPart = hasRegisteredWaitKind('request') ? 'kind "request" takes request_ids, mode and timeout_seconds; ' : '';
-  const prPart = hasRegisteredWaitKind('pr') ? 'kind "pr" takes pr, watch, until, wake_on_conflict, checks, head_sha and timeout_seconds; ' : '';
-  return `${prPart}${requestPart}kind "timer" takes seconds, close_session and note; kind "process" takes pid, exit_file, timeout_seconds and note`;
+  const prPart = hasRegisteredWaitKind('pr') ? 'kind "pr" takes pr, head_sha, timeout_seconds and either watch or any of until, wake_on_conflict and checks; ' : '';
+  return `${prPart}${requestPart}kind "timer" takes seconds and close_session; kind "process" takes pid, exit_file and timeout_seconds; every kind takes note and operation_id`;
 }
 
 export function waitInvalidInput(error?: z.ZodError): string {
   const rules = waitFieldRules();
   const fields = waitFieldsSummary();
   const issue = error?.issues[0];
-  if (issue?.code === 'unrecognized_keys') return `Unknown field ${issue.keys.map(key => JSON.stringify(key.slice(0, 64))).join(', ')}: ${fields}.`;
-  const field = error?.issues.map(entry => entry.path[0]).find((key): key is string => typeof key === 'string' && key in rules);
-  if (field) return `\`${field}\` ${rules[field]}.`;
+  // An unknown key inside a field, such as `watch`, is that field's failure.
+  if (issue?.code === 'unrecognized_keys' && !issue.path.length) return `Unknown field ${unknownKeys(issue)}: ${fields}.`;
+  const field = error?.issues.map(entry => entry.path[0]).find((key): key is string => typeof key === 'string' && Object.hasOwn(rules, key));
+  if (field) return waitFieldRefusal(field);
   return `The arguments must be a JSON object: ${fields}.`;
+}
+
+/** The refusal of one built-in field: its name and its rule. */
+export function waitFieldRefusal(field: string): string {
+  return `\`${field}\` ${waitFieldRules()[field]}.`;
+}
+
+const unknownKeys = (issue: z.core.$ZodIssueUnrecognizedKeys) => issue.keys.slice(0, 8).map(key => JSON.stringify(key.slice(0, 64))).join(', ');
+
+/** Zod's text for a rule that its schema gives no message. It says nothing about the rule. */
+const BARE_ZOD_MESSAGE = 'Invalid input';
+
+/** One failure of a registered kind's own schema: the field first, or the rule between fields. */
+function registeredWaitIssue(issue: z.core.$ZodIssue, input: WaitInputDescriptor | undefined): string {
+  const path = issue.path.map(String).join('.').slice(0, 128);
+  if (issue.code === 'unrecognized_keys') {
+    if (path) return `Unknown field ${unknownKeys(issue)} in \`${path}\``;
+    const own = Object.keys(input?.properties ?? {}).filter(field => field !== 'kind' && field !== 'operation_id');
+    return `Unknown field ${unknownKeys(issue)}: this kind takes ${[...own, 'note', 'operation_id'].join(', ')}`;
+  }
+  const help = issue.path.length ? input?.descriptions?.[String(issue.path[0])] : input?.description;
+  const message = (issue.message === BARE_ZOD_MESSAGE && help ? help : issue.message).slice(0, 400);
+  return path ? `\`${path}\`: ${message}` : message;
+}
+
+/** Room for the last separator and the count of the failures left out. */
+const LEFT_OUT_MAX = 64;
+
+/** Refuse a registered kind's request with its failing fields, from the kind's own schema and help.
+ *  The text stays inside the answer's limit: a longer answer would read as an unknown outcome. */
+export function registeredWaitInvalidInput(input: WaitInputDescriptor | undefined, error: z.ZodError): string {
+  const first = new Map<string, z.core.$ZodIssue>();
+  for (const issue of error.issues) {
+    const key = issue.path.length ? issue.path.join('.') : issue.message;
+    if (!first.has(key)) first.set(key, issue);
+  }
+  const failures = [...first.values()].map(issue => registeredWaitIssue(issue, input).replace(/\.$/, '').slice(0, WAIT_MESSAGE_MAX - LEFT_OUT_MAX));
+  let named = 1;
+  let text = failures[0] ?? 'Invalid arguments';
+  while (named < failures.length && text.length + failures[named]!.length < WAIT_MESSAGE_MAX - LEFT_OUT_MAX) text += `; ${failures[named++]}`;
+  return named < failures.length ? `${text}; and ${failures.length - named} more.` : `${text}.`;
+}
+
+/** A `squawk_wait` request that names its failing field or broken rule, never the value sent. */
+export class InvalidWaitRequest extends Error {
+  readonly code = 'invalid_request';
 }
 
 /** A safe refusal shared by tool and delegation transports. */

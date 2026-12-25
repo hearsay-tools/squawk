@@ -6,20 +6,26 @@ import { vi } from 'vitest'
 import type {
   CockpitTaskFilterItem, HostProjectsEntry, HostRunIndexEntry, HostRunsIndexState, HostsRunsSearchResponse, ProjectListEntry, RunIndexEntry,
 } from '@open-mercato/cezar-api-client'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
 import { Toaster } from '@/components/ui/toaster'
 import { initHostContext } from '@/lib/host-context'
 import {
-  jsonResponse, makeHealthResponse, makeHostRunSummary, makeHostsProjectsResponse,
+  jsonResponse, makeHealthResponse, makeHostRunEntry as runningRunEntry, makeHostRunSummary as runningRunSummary, makeHostsProjectsResponse,
   makeHostsRunsIndexResponse, makeProject, makeProjectsResponse,
 } from '@/test/multi-host.testkit'
-import { GlobalTasksRoute } from './global-tasks'
+import { WorkspaceFinishedRoute } from './global-tasks'
 
-export {
-  makeHostProjectsEntry, makeHostRunEntry, makeHostRunsIndexState, makeHostRunSummary, makeProject,
-} from '@/test/multi-host.testkit'
+export { makeHostProjectsEntry, makeHostRunsIndexState, makeProject } from '@/test/multi-host.testkit'
+
+/** The shared fixtures start as running tasks, which the Finished page does not list. */
+export const makeHostRunSummary: typeof runningRunSummary = (id, over) =>
+  runningRunSummary(id, { status: RUN_STATUS.done, ...over })
+
+export const makeHostRunEntry: typeof runningRunEntry = (hostId, projectId, id, over) =>
+  runningRunEntry(hostId, projectId, id, { status: RUN_STATUS.done, ...over })
 
 export interface AllTasksFixture {
   localProjects?: ProjectListEntry[]
@@ -70,7 +76,7 @@ export function mountAllTasks(fixture: AllTasksFixture) {
   const requests: Array<{ method: string; url: string }> = []
   const failedOnce = new Set<string>()
   const localProjects = fixture.localProjects ?? [makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })]
-  if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/tasks` })
+  if (fixture.hostPrefix) initHostContext({ pathname: `/h/${fixture.hostPrefix}/finished` })
   const exactGet: Record<string, () => unknown> = {
     '/api/v1/hosts/projects': () => makeHostsProjectsResponse({ localProjects, hosts: fixture.hostProjects ?? [] }),
     '/api/v1/hosts/runs-index': () => makeHostsRunsIndexResponse({ hosts: fixture.hostStates ?? [], runs: fixture.hostRuns ?? [] }),
@@ -123,8 +129,8 @@ export function mountAllTasks(fixture: AllTasksFixture) {
   const client = createQueryClient()
   const onRender = vi.fn()
   render(
-    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/tasks']}><SidebarOriginProvider>
-      <Profiler id="all-tasks" onRender={onRender}><GlobalTasksRoute /></Profiler><Toaster />
+    <QueryClientProvider client={client}><ReferenceStatusRegistry><MemoryRouter initialEntries={[fixture.initialEntry ?? '/finished']}><SidebarOriginProvider>
+      <Profiler id="all-tasks" onRender={onRender}><WorkspaceFinishedRoute /></Profiler><Toaster />
     </SidebarOriginProvider></MemoryRouter></ReferenceStatusRegistry></QueryClientProvider>,
   )
   return { client, requests, onRender }

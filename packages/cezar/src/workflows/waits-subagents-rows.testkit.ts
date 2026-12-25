@@ -15,6 +15,7 @@ export const SUBAGENT_CRITERIA = [
   { id: 'U35', name: 'a duplicate child notification wakes nothing more' },
   { id: 'U36', name: 'the deadline wakes the parent and spends one wake' },
   { id: 'U37', name: 'a restart with no session continues the parent once, for free, saying its subagents stopped' },
+  { id: 'U38', name: 'the session\'s own squawk_done is accepted while a subagent still runs, and finishes the task' },
 ] as const;
 export type SubagentCriterion = (typeof SUBAGENT_CRITERIA)[number]['id'];
 

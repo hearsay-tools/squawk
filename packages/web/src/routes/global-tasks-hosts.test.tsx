@@ -17,7 +17,7 @@ import {
 beforeEach(() => { resetHostContextForTests() })
 afterEach(() => { act(() => resetToasts()); cleanup(); resetHostContextForTests(); vi.unstubAllGlobals() })
 
-describe('GlobalTasksRoute multi-host merge, actions, states, and preservation', () => {
+describe('WorkspaceFinishedRoute multi-host merge, actions, states, and preservation', () => {
   it('merges colliding (projectId, runId) across local and two hosts with plain <a> links, HostBadge, ref statuses, and per-host row/bulk routing', async () => {
     const sharedProj = makeProject('shared', 'Shared', { repoUrl: 'https://github.com/acme/shared' })
     const done = { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z' } as const
@@ -69,7 +69,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     let releaseDiscovery!: () => void
     const holdHostsProjects = new Promise<void>((resolve) => { releaseDiscovery = resolve })
     const { requests } = mountAllTasks({
-      initialEntry: '/tasks?host=removed-host',
+      initialEntry: '/finished?host=removed-host',
       holdHostsProjects,
       localProjects: [proj],
       localRuns: [{ projectId: 'p1', ...makeHostRunSummary('local-done', { status: RUN_STATUS.done, finishedAt: '2026-11-30T12:00:00Z', title: 'Local task' }) }],
@@ -153,7 +153,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
 
   it.each([
     { label: 'zero saved hosts at root', hostPrefix: null },
-    { label: 'host-prefixed All tasks (/h/lab-a)', hostPrefix: 'lab-a' },
+    { label: 'host-prefixed Finished (/h/lab-a)', hostPrefix: 'lab-a' },
   ])('$label renders no host badge/facet/strip and never fetches /api/v1/hosts/runs-index', async ({ hostPrefix }) => {
     const { client, requests, onRender } = mountAllTasks({
       hostPrefix,
@@ -177,7 +177,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     const liveRun = makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Needle live row' })
     const extraRun = makeHostRunEntry('lab-a', 'p1', 'old-hit', { title: 'Needle beyond window', archived: false })
     const { client, requests } = mountAllTasks({
-      initialEntry: '/tasks?q=needle&host=removed-host&project=lab-a/p1',
+      initialEntry: '/finished?q=needle&host=removed-host&project=lab-a/p1',
       localProjects: [p1],
       hostProjects: [
         makeHostProjectsEntry('lab-a', 'connected', [p1, p2], 'Lab A'),
@@ -289,7 +289,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
       hostStates: [makeHostRunsIndexState('lab-a', { label: 'Lab A' })],
       hostRuns: [makeHostRunEntry('lab-a', 'p1', 'live-hit', { title: 'Live hit' })],
       hostSearchResponses: { needle: { runs: [extraRun], truncated: [], unanswered: [] } },
-      initialEntry: '/tasks?origin=missing&q=needle',
+      initialEntry: '/finished?origin=missing&q=needle',
     })
     // Initial health fails transiently on lab-a -> no filters -> ?origin=missing coerces to All so extra hit renders.
     await waitFor(() => expect(document.querySelector('[data-slot="host-search-extra-row"][data-run-id="old-hit"]')).not.toBeNull())

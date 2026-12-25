@@ -1,7 +1,7 @@
 import type { ActivityProject, ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
+import { isOpenWorkerStatus } from '@open-mercato/cezar-api-client/contract/run-predicates'
 
 import { projectNotice, type PeerWait } from './activity-model'
-import { isLiveStatus } from './now-box'
 
 /**
  * What the global view (`/activity`, spec 2026-11-05-live-activity-view, "Global view") derives
@@ -61,10 +61,10 @@ export function panelWaitArcs(tasks: readonly { runId: string }[], waits: readon
   return waits.filter((wait) => pills.has(wait.waiterRunId) && pills.has(wait.peerRunId))
 }
 
-/** "3 active tasks · 2 workers": the panel header's count of pills and live workers. */
+/** "3 active tasks · 2 workers": the panel header's count of pills and open workers. */
 export function panelCounts(project: Pick<ActivityProject, 'tasks'>): string {
   const tasks = project.tasks.length
-  const workers = project.tasks.reduce((sum, task) => sum + task.workers.filter((worker) => isLiveStatus(worker.status)).length, 0)
+  const workers = project.tasks.reduce((sum, task) => sum + task.workers.filter((worker) => isOpenWorkerStatus(worker.status)).length, 0)
   const parts = [`${tasks} active task${tasks === 1 ? '' : 's'}`]
   if (workers > 0) parts.push(`${workers} worker${workers === 1 ? '' : 's'}`)
   return parts.join(' · ')

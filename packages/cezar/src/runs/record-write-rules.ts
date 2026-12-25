@@ -25,7 +25,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { CARD_ATTACHMENT_LIMITS, type CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
-import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
+import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase } from '@open-mercato/cezar-contract/cards';
 import { TASK_REPORT_LIMITS, type TaskReport } from '@open-mercato/cezar-contract/task-report';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
@@ -33,6 +33,7 @@ import type { AgentInput, ConversationState, DelegationState, RunPullRequest } f
 import { redactMcpTokenPattern, redactSecrets } from '../core/secret-redaction.ts';
 import { ConversationIdInUseError } from './conversation-identity.ts';
 import { mergePullRequests, repositoryWebRoot } from './pull-requests.ts';
+import { closeCards, stripDeliveryPending, type CardExit } from './card-exits.ts';
 import { applyExit, type RunExitId } from './run-exits.ts';
 import {
   ISSUE_URL_RE, PR_URL_RE, refUrlNumber, referencedPrDeclaration, rescopeRun, resolveIssueReference, resolveReferencedRef,
@@ -106,6 +107,8 @@ const hasOwn = (patch: object, key: string) => Object.prototype.hasOwnProperty.c
 
 /** The rules, in the order every path runs them. */
 export const RECORD_WRITE_RULES: readonly RecordWriteRule[] = [
+  // The row that creates a run sets its policy for good (ADR 0090).
+  rule('execution-policy', UPDATES, ({ patch }) => { if (hasOwn(patch, 'executionPolicy')) throw new Error('The execution policy of a task cannot change.'); }),
   // A patched issue number is its writer's, no longer the number reference resolution seeded.
   rule('issue-seed', UPDATES, ({ run, patch }) => { if (hasOwn(patch, 'issueNumber')) delete run.referencedIssueNumberSeeded; }),
   rule('pull-requests', UPDATES, ({ run, patch, hooks }) => {
@@ -471,27 +474,7 @@ export function clearPin(run: RunRecord): void {
 
 /** Manual archive silently clears open non-blocking cards and any pending card delivery (§6). */
 function clearArchivedCards(run: RunRecord, now: string): void {
-  if (!run.cards?.length) return;
-  let changed = false;
-  const next = run.cards.map((card) => {
-    if (isOpenCardPhase(card.phase) && !card.blocking) {
-      changed = true;
-      const {
-        submitToken: _token,
-        submitStartedAt: _startedAt,
-        submittedValues: _values,
-        effectiveTarget: _target,
-        deliveryPending: _pending,
-        ...base
-      } = card;
-      return { ...base, phase: 'cleared' as const, resolvedAt: now, resolvedBy: 'archive' as const, updatedAt: now };
-    }
-    if (card.deliveryPending !== undefined) {
-      changed = true;
-      const { deliveryPending: _pending, ...clean } = card;
-      return clean;
-    }
-    return card;
-  });
-  if (changed) run.cards = pruneClosedCards(next);
+  if (!run.cards?.some((card) => card.deliveryPending !== undefined || (isOpenCardPhase(card.phase) && !card.blocking))) return;
+  const exits = run.cards.filter((card) => !card.blocking).map((card): CardExit => ({ cardId: card.id, exit: 'archive' }));
+  run.cards = closeCards({ cards: run.cards.map(stripDeliveryPending), waits: run.waits }, exits, now).cards;
 }

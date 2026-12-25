@@ -118,7 +118,10 @@ optional `deadline`, `phase` (`open` → `resolved` → `delivered`, or
 `cancelled`), the kind's payload, and a `result` once resolved. Identical
 registrations are idempotent and return the existing id (same kind and same
 target: PR URL, worker/request set, or for timers the same note and seconds
-inside one turn). At most 16 open waits per run.
+inside one turn). Every kind takes an optional `note`. A repeat on the same
+target with another note replaces the note, and one without a note keeps it. A
+timer has no target, so a timer with another note is another timer
+(hearsay-tools/squawk#5866). At most 16 open waits per run.
 
 Settled waits move to a bounded `lastWaits` history (16) for the header and the
 transcript.
@@ -706,7 +709,9 @@ nudge, and the dry-run mocks answering it) are recorded with it.
   `ask-line` wait only where the turn already raised the prose gate; from 2b it opens nothing.
 - **`cezar_done` keeps the completion gate.** It refuses with `blocking_card_pending` while a
   question card is open, with `human_question_pending` while an earlier turn's native question is
-  pending, and with `worker_wait_pending` while a worker wait is
+  pending, with `process_wait_active` while a process wait is open (hearsay-tools/squawk#5846),
+  with `native_subagent` when a native subagent calls it (hearsay-tools/squawk#5865), and
+  with `worker_wait_pending` while a worker wait is
   registered, as the done line is overridden today; a root parent also refuses with
   `worker_questions`, `workers_outstanding` or `workers_uncollected`, listing up to 64 workers
   and the command that clears each. The session refusals are the ones `cezar_wait` and `cezar_ask` answer. An

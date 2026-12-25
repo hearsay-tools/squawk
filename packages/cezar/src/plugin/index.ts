@@ -7,6 +7,7 @@ export type { AgentToolDefinition, AgentToolResult, AgentToolRun, AgentToolSessi
 export type { WaitKindRow, WaitKindRegistration, WaitLifecycle, WaitInputDescriptor, WaitDisplayContext, WaitRowActionContext, WaitRowActionResult } from '../workflows/run/wait-kind-registry.ts';
 export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../workflows/step-kind-registry.ts';
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
+export type { ExecutionPrepareContext, ExecutionProviderConfig, ExecutionProviderDefinition, ExecutionWrapContext, PreparedExecutionPolicy } from '../core/execution-policy-registry.ts';
 export type {
   ForgeAvailability,
   ForgeCacheContextKey,
@@ -18,6 +19,9 @@ export type {
   ForgeEnqueueInput,
   ForgeEnqueueResult,
   ForgeListOptions,
+  ForgeLogin,
+  ForgeLoginEnvironment,
+  ForgeLoginIdentity,
   ForgeMergeInput,
   ForgeMergeMethod,
   ForgeMergeResult,

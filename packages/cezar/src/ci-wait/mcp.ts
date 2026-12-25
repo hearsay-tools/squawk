@@ -15,7 +15,7 @@ export async function createCiMcpServer(env: NodeJS.ProcessEnv = process.env): P
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: tools.map(tool => tool.definition) }));
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const tool = tools.find(candidate => candidate.definition.name === request.params.name);
-    return tool ? tool.invoke(request.params.arguments) : { isError: true, content: [{ type: 'text', text: 'Unknown tool' }] };
+    return tool ? tool.invoke(request.params.arguments, request.params._meta) : { isError: true, content: [{ type: 'text', text: 'Unknown tool' }] };
   });
   return server;
 }

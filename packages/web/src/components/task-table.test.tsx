@@ -66,6 +66,12 @@ describe('TaskTable', () => {
     expect(document.querySelectorAll('[data-slot="task-report-headline"]')).toHaveLength(1)
   })
 
+  it.each(['table', 'card'] as const)('shows a queued task its place in the queue at %s density', (density) => {
+    const queued = makeRun({ status: RUN_STATUS.queued, statePreview: undefined, waitingOn: undefined })
+    renderWithRouter(<TaskTable density={density} items={[projectRunToTaskModel({ run: queued, queuePosition: 2, runners: RUNNERS_RESPONSE, now })]} now={now} liveUsageSource="snapshot" showReferences={false} />)
+    expect(document.querySelector('[data-slot="queue-note"]')?.textContent).toBe('#2 in queue')
+  })
+
   it('mutes the headline with the title of a read, finished row', () => {
     const finished = { status: RUN_STATUS.done, statePreview: undefined, waitingOn: undefined, finishedAt: '2026-11-27T10:10:00.000Z', reportHeadline: 'All done' }
     const rows = [makeRun({ ...finished, id: 'read', seenAt: '2026-11-27T10:12:00.000Z' }), makeRun({ ...finished, id: 'unread' })]

@@ -1,4 +1,5 @@
 // real-clock: tests drive real git worktrees and child processes without clock-dependent calendar math.
+import { resetTestProvider, TEST_PROVIDER, testProvider } from '../core/execution-policy.testkit.ts';
 import { onRemovalRelease } from '../runs/removal-release-probe.testkit.ts';
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -98,9 +99,9 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     rmSync(homeDir, { recursive: true, force: true });
   });
 
-  async function seedOwnedTask(extra: Pick<RunRecord, 'delegation'> = {}) {
+  async function seedOwnedTask(extra: Pick<RunRecord, 'delegation' | 'executionPolicy'> = {}) {
     const baseSha = git(root, 'rev-parse', 'HEAD');
-    const run = store.createRun({ title: 'owned task', workflow: 'quick-task', task: 'work', steps: [] });
+    const run = store.createRun({ title: 'owned task', workflow: 'quick-task', task: 'work', steps: [], executionPolicy: extra.executionPolicy });
     const workspace = await createOwnedWorkspace(root, run.id, baseSha);
     setRunStatus(store, run.id, RUN_STATUS.done, {
       finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: workspace.path, branch: workspace.branch, baseBranch: 'main',
@@ -110,8 +111,8 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     return { run: store.getRun(run.id)!, workspace, baseSha };
   }
 
-  async function seedLegacyTask(title = 'legacy') {
-    const rec = store.createRun({ title, workflow: 'quick-task', task: 'work', steps: [] });
+  async function seedLegacyTask(title = 'legacy', executionPolicy?: RunRecord['executionPolicy']) {
+    const rec = store.createRun({ title, workflow: 'quick-task', task: 'work', steps: [], executionPolicy });
     const wt = await createWorktree(root, rec.id, 'main');
     setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: wt.path, branch: wt.branch, baseBranch: 'main', workspace: undefined });
     return { run: store.getRun(rec.id)!, wt };
@@ -338,6 +339,34 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const receipt = await readReceipt(loc);
     expect(receipt?.reclaimedAt).toBe(reclaimedAt);
     expect(receipt?.branchIdentity).toBeTruthy();
+  });
+
+  it.each(['remove', 'reclaim'] as const)('%s runs worktreeTeardown in the execution policy of the task, for owned and legacy worktrees', async mode => {
+    const executionPolicy = { provider: TEST_PROVIDER };
+    const marker = join(root, 'policy-teardown.txt');
+    writeTeardownConfig([`echo "$BOX" >> '${marker}'`]);
+    const wrap = vi.spyOn(testProvider, 'wrap').mockImplementation((file, args) => ({ file, argv: [...args], env: { BOX: 'boxed' } }));
+    const owned = await seedOwnedTask({ executionPolicy });
+    const legacy = await seedLegacyTask('legacy', executionPolicy);
+    for (const id of [owned.run.id, legacy.run.id]) {
+      const outcome = await removeTaskWorkspace(root, store, id, removeOpts(mode === 'reclaim' ? { mode, stopScope: false, removeBranch: false } : {}));
+      expect(outcome).toMatchObject({ state: 'complete' });
+      expect(outcome).not.toHaveProperty('teardownWarning');
+      expect(wrap).toHaveBeenLastCalledWith('bash', ['-lc', expect.any(String)], expect.objectContaining({ purpose: 'worktree-teardown', runId: id }));
+    }
+    expect(readFileSync(marker, 'utf8')).toBe('boxed\nboxed\n');
+    resetTestProvider();
+  });
+
+  it('removes the worktree without running worktreeTeardown when the execution policy refuses it', async () => {
+    const marker = join(root, 'refused-teardown.txt');
+    writeTeardownConfig([`echo ran > '${marker}'`]);
+    const { run, workspace } = await seedOwnedTask({ executionPolicy: { provider: 'gone' } });
+    expect(await removeTaskWorkspace(root, store, run.id, removeOpts())).toMatchObject({
+      state: 'complete', teardownWarning: expect.stringContaining("Execution policy 'gone' refused to start the process"),
+    });
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(workspace.path)).toBe(false);
   });
 
   it('reclaim skips when scopes.empty is false for a plain task (D5) without running worktreeTeardown', async () => {
@@ -645,13 +674,13 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(existsSync(forReclaim.wtPath)).toBe(false);
     expect(branchExists(root, forReclaim.branch)).toBe(true);
 
-    // Teardown ran for all three listed legacy tasks and never forged a receipt or sidecar.
+    // Teardown ran for all three listed legacy tasks, in their scopes, and forged no receipt or other sidecar.
     const teardownCwds = execFileSync('cat', [logFile], { encoding: 'utf8' }).trim().split('\n');
     expect(teardownCwds).toHaveLength(3);
     expect(existsSync(join(root, '.git', 'cezar-owned-workspaces'))).toBe(false);
     for (const item of [forDelete, forRemove, forReclaim]) {
-      expect(sidecarsFor(movedDir, item.rec.id)).toEqual([]);
-      expect(sidecarsFor(legacyDir, item.rec.id)).toEqual([]);
+      const sidecars = [...sidecarsFor(movedDir, item.rec.id), ...sidecarsFor(legacyDir, item.rec.id)];
+      expect(sidecars.filter(name => name !== `${item.rec.id}.scope.json`)).toEqual([]);
     }
   });
 

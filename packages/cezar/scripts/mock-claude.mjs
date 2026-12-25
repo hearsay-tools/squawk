@@ -55,7 +55,7 @@ const emit = (obj) => {
 
 // `--help` lists the options Squawk feature-detects (#505).
 if (process.argv.includes('--help')) {
-  process.stdout.write('Usage: claude [options]\n  --input-format <format>\n  --replay-user-messages  Re-emit user messages from stdin back on stdout\n  --include-hook-events  Include all hook lifecycle events in the output stream\n');
+  process.stdout.write('Usage: claude [options]\n  --input-format <format>\n  --replay-user-messages  Re-emit user messages from stdin back on stdout\n  --include-hook-events  Include all hook lifecycle events in the output stream\n  --permission-prompts <mode>  Who answers permission prompts; see --permission-prompt-tool\n');
   process.exit(0);
 }
 
@@ -75,10 +75,16 @@ const sessionFlag = process.argv.includes('--resume') ? '--resume' : '--session-
 emit({ type: 'system', subtype: 'init', session_id: process.argv[process.argv.indexOf(sessionFlag) + 1] ?? 'session_mock' });
 
 let turn = 0;
+/** The frame real Claude (2.1.355) writes for a subagent's tool call before it sends the MCP request. */
+function announceSubagentCall(id, name, input) {
+  const [server] = Object.keys(JSON.parse(process.argv[process.argv.indexOf('--mcp-config') + 1]).mcpServers);
+  emit({ type: 'assistant', parent_tool_use_id: 'toolu_mock_task', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: `mcp__${server}__${name}`, input }] } });
+  emit({ type: 'user', parent_tool_use_id: 'toolu_mock_task', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'answered' }] } });
+}
 const scenarioContext = {
   runner: 'claude', lifecycle, session: {}, unsupported: ['provider-error', 'provider-unavailable', 'provider-rate-limit', 'provider-not-found', 'provider-credit', 'steer-late'],
   nativeFailureControl: Boolean(failureControl),
-  toolPrompt: async prompt => (await tools()).toolPrompt('claude', process.argv.slice(2), prompt),
+  toolPrompt: async prompt => (await tools()).toolPrompt('claude', process.argv.slice(2), prompt, announceSubagentCall),
   ciPrompt: async prompt => (await tools()).ciPrompt('claude', process.argv.slice(2), prompt),
   async crash(prompt) {
     const { crashWithStderr } = await import('./mock-runner-crash.mjs');
@@ -703,6 +709,10 @@ function nativeScenarioTool(call) {
   };
 }
 
+/** A resumed run repeats its prompt only in `--append-system-prompt`. */
+const systemPromptAt = process.argv.indexOf('--append-system-prompt') + 1;
+const withSystemPrompt = userText => systemPromptAt ? `${userText}\n${process.argv[systemPromptAt]}` : userText;
+
 // Ordered matchers preserve scenario priority and the silent-tail fall-through.
 const earlyReplies = [
   'ack-only', 'autonomous', 'silent-tail', 'steer-tool',
@@ -710,6 +720,7 @@ const earlyReplies = [
   'subagent-after-park',
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:forked-skill'), replyWithForkedSkill],
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:subagent-background'), async userText => (await import('./mock-claude-subagents.mjs')).replyWithBackgroundSubagents(userText, { emit, afterParityPark })],
+  [userText => !userText.includes('[cez-namer]') && /mock:(approval|permission-late)\b/.test(withSystemPrompt(userText)), async userText => (await import('./mock-claude-permissions.mjs')).replyWithPermission(withSystemPrompt(userText), { emit, lifecycle })],
   'multi-pr-refs', 'turn-messages', 'cezar-tool', 'ci-wait',
   [userText => !userText.includes('[cez-namer]') && userText.includes('mock:preview-serve'), replyWithPreview],
 ];
@@ -732,8 +743,30 @@ async function dispatchReply(scenarios, userText, uuid) {
   return false;
 }
 
-function isSkillListRequest(msg) {
-  return msg.type === 'control_request' && msg.request?.subtype === 'get_skills_dialog';
+/** Take a control frame, which is no user input; false for every other line. */
+function takeControlFrame(msg) {
+  if (msg.type === 'control_response') {
+    void import('./mock-claude-permissions.mjs').then(({ takeControlResponse }) => takeControlResponse(msg));
+    return true;
+  }
+  if (msg.type !== 'control_request') return false;
+  if (msg.request?.subtype === 'get_skills_dialog') {
+    import('./mock-skill-list.mjs').then(({ mockSkillList }) => {
+      const answer = mockSkillList('claude');
+      answer.response.request_id = msg.request_id;
+      process.stdout.write(`${JSON.stringify(answer)}\n`);
+    });
+    return true;
+  }
+  if (msg.request?.subtype !== 'list_models') return false;
+  process.stdout.write(`${JSON.stringify({
+    type: 'control_response',
+    response: {
+      subtype: 'success', request_id: msg.request_id,
+      response: { models: ['opus', 'sonnet', 'haiku'].map(value => ({ value, displayName: value })) },
+    },
+  })}\n`);
+  return true;
 }
 
 const rl = createInterface({ input: process.stdin });
@@ -748,24 +781,7 @@ rl.on('line', (line) => {
   let skillBlocks;
   try {
     const msg = JSON.parse(trimmed);
-    if (isSkillListRequest(msg)) {
-      import('./mock-skill-list.mjs').then(({ mockSkillList }) => {
-        const answer = mockSkillList('claude');
-        answer.response.request_id = msg.request_id;
-        process.stdout.write(`${JSON.stringify(answer)}\n`);
-      });
-      return;
-    }
-    if (msg.type === 'control_request' && msg.request?.subtype === 'list_models') {
-      process.stdout.write(`${JSON.stringify({
-        type: 'control_response',
-        response: {
-          subtype: 'success', request_id: msg.request_id,
-          response: { models: ['opus', 'sonnet', 'haiku'].map(value => ({ value, displayName: value })) },
-        },
-      })}\n`);
-      return;
-    }
+    if (takeControlFrame(msg)) return;
     uuid = typeof msg.uuid === 'string' ? msg.uuid : undefined;
     const blocks = msg?.message?.content ?? [];
     userText = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n') || '(no text)';
@@ -806,5 +822,6 @@ rl.on('line', (line) => {
 });
 rl.on('close', () => {
   // EOF = session over; finish any in-flight turn then exit cleanly.
+  void import('./mock-claude-permissions.mjs').then(({ closePermissions }) => closePermissions());
   queue.then(() => process.exit(0));
 });

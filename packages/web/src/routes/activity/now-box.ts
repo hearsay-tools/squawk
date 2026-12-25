@@ -247,9 +247,17 @@ function settledBox(run: ActivityRun | ActivityWorker, main: string): NowBox {
   return { verb: SETTLED_VERB[run.status] ?? run.status, tone: toneOf(run), icon: SETTLED_ICON[run.status] ?? 'done', main }
 }
 
+/** The open workers of a settled root: "1 live worker", "1 worker in review" or "1 live worker · 1 in review". */
+function openWorkersText(workers: readonly ActivityWorker[]): string {
+  const live = workers.filter((worker) => isLiveStatus(worker.status)).length
+  const inReview = workers.filter((worker) => worker.status === 'review').length
+  if (inReview === 0) return plural(live, 'live worker')
+  return live === 0 ? `${plural(inReview, 'worker')} in review` : `${plural(live, 'live worker')} · ${inReview} in review`
+}
+
 /** The root card's box: one row of the state table, or the retained-root row (D8). */
 export function rootNow(run: ActivityRun, ctx: NowContext): NowBox {
-  if (!isLiveStatus(run.status)) return settledBox(run, plural(run.workers.filter((worker) => isLiveStatus(worker.status)).length, 'live worker'))
+  if (!isLiveStatus(run.status)) return settledBox(run, openWorkersText(run.workers))
   return liveNow(run, ctx)
 }
 

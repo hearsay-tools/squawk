@@ -549,7 +549,8 @@ subagents need no worker creation, worktree, collection or destruction. Use Squa
 that needs its own worktree, its own commits or a tracked lifecycle. Workers may use native
 subagents too; a root's worker may also start one shared-workspace Squawk worker ([A worker that
 starts a worker](#a-worker-that-starts-a-worker)). An agent may message its own subagents with its
-runner's tools; it reaches another Squawk task only through `hsq message`.
+runner's tools; it reaches another Squawk task only through `hsq message`. A native subagent cannot
+finish the task: Squawk refuses its `squawk_done` ([Finishing a task](waits.md#finishing-a-task)).
 
 Where a runner's native tool for reaching another session is separate from subagent messaging, a
 per-run adapter control turns it off: Codex's cross-thread message board, and an OpenCode plugin

@@ -36,6 +36,12 @@ it('registers the same reference idempotently and rejects conflicts and new post
   expect(registry.waitKindForWait(makePluginWait({ pluginKind: 'missing' }))).toBeUndefined();
 });
 
+it('refuses a plugin kind that declares the note Squawk takes for every kind', async () => {
+  const registry = await fixture();
+  const inputs = registry.row.inputs.map(input => ({ ...input, properties: { ...input.properties, note: { type: 'string' } } }));
+  expect(() => registry.registerWaitKind({ ...registry.row, inputs })).toThrow(/'fixture' declares 'note'/);
+});
+
 it('imports the tool catalog before registration, then builds its schema lazily after seal', async () => {
   const registry = await fixture();
   const { flatWaitInputSchema, waitToolDefinition } = await import('../../ci-wait/tool-catalog.ts');

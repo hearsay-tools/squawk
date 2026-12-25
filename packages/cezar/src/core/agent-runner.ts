@@ -216,6 +216,10 @@ export interface SessionOptions {
   onPidChange?: (pid: number) => void;
 }
 
+/** What a runner sends beside a tool call's arguments: the MCP request's `_meta`, or `{ agent }` from
+ *  an extension's call context. Only scalars, up to one object deep, reach the session. */
+export type AgentToolCallMeta = Readonly<Record<string, unknown>>;
+
 /**
  * A live logical agent session. A backend may replace its process during the
  * session (`onPidChange`) and resume the same native session id for follow-ups.
@@ -232,6 +236,10 @@ export interface AgentSession {
   readonly pid?: number | undefined;
   /** Write a user message into the live session. False when it is closed. */
   sendMessage(content: ContentBlock[]): boolean;
+  /** True when a native subagent of this session made the Squawk tool call (hearsay-tools/squawk#5865).
+   *  Read only the runner's own data about the call. False when that data does not say, because a
+   *  wrong true refuses the session's own agent. Absent when the runner has no such data. */
+  isSubagentToolCall?(meta: AgentToolCallMeta): boolean;
   /** Resolve a native approval using opaque runner-owned request/option ids. */
   respondPermission?(requestId: string, optionId: string): boolean;
   /** Answer a live native question using the `requestId` emitted on its `ask.requested` event.

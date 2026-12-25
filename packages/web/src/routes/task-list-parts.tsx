@@ -1,17 +1,14 @@
 import * as React from 'react'
 import { useRef, type ReactNode } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { CheckCheckIcon, ListChecksIcon, MoreHorizontalIcon, SearchXIcon, XIcon } from 'lucide-react'
+import { CheckCheckIcon, MoreHorizontalIcon, XIcon } from 'lucide-react'
 
 import type { ArchivedRunsResponse, CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { queryKeys, useArchivedRuns } from '@/api/queries'
-import { runnerDisplayName, useRunners } from '@/api/runners'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
-import { CenteredState } from '@/components/centered-state'
 import { Count, Path, formatFullTime } from '@/components/data-primitives'
-import { ArchiveIcon, PlusIcon, SearchIcon, SlidersHorizontalIcon } from '@/components/design-icons'
-import { PageShellActionButton, PageShellSparseFooter, pageShellDensity } from '@/components/page-shell'
+import { ArchiveIcon, SearchIcon, SlidersHorizontalIcon } from '@/components/design-icons'
 import { GroupFoldControls, OriginFilter } from '@/components/task-status-groups'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,7 +18,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Link } from '@/lib/project-router'
 import {
   isColumnExpanded,
   type NormalizedExpandedColumns,
@@ -29,11 +25,10 @@ import {
   type TaskColumnId,
 } from '@/lib/task-columns'
 import { ARCHIVED_WINDOW, listCounts, type BucketLabel, type ListView } from '@/lib/task-groups'
-import { availableOrigin, originEmptyText, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, type originCounts as originCountsFn, type TaskOrigin } from '@/lib/task-origin'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import type { SearchParamsUpdate } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
-import type { ArchivedPages } from './tasks-overview'
 
 /** A timestamp's full local date and time, for the `title` of a relative age. */
 export function fullTime(iso: string | undefined): string | undefined {
@@ -45,7 +40,7 @@ const VIEW_TAB =
   'inline-flex min-h-tap max-md:min-w-tap max-md:-mb-px md:min-h-0 md:h-8 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const VIEW_TAB_ACTIVE = 'border-accent-text font-medium text-foreground'
 
-/** Active or Archived on a task list, with the number of tasks it holds. */
+/** Finished or Archived on a task list, with the number of tasks it holds. */
 export function ViewTab({
   view,
   current,
@@ -78,26 +73,24 @@ export function ViewTab({
   )
 }
 
-/** Shared Active / Archived tab strip mounted in Tier 1 of Project Tasks and Global Tasks. */
+/** The Finished / Archived tab strip in Tier 1 of both Finished pages. */
 export function TaskViewTabs({
   view,
   onSelect,
   activeCount,
   archivedCount,
-  activeLabel = 'Active',
   trailing,
 }: {
   view: ListView
   onSelect: (view: ListView) => void
   activeCount: number | string
   archivedCount: number | string
-  activeLabel?: string
   trailing?: ReactNode
 }) {
   return (
     <div data-slot="tasks-view-tabs" className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <ViewTab view="active" current={view} onSelect={onSelect} count={activeCount}>
-        {activeLabel}
+        Finished
       </ViewTab>
       <ViewTab view="archived" current={view} onSelect={onSelect} count={archivedCount}>
         Archived
@@ -112,22 +105,30 @@ export function Dash() {
   return <span className="text-xs text-soft-foreground">—</span>
 }
 
+/** A list's count beside the tabs. `quiet` keeps it for assistive technology only. */
+export function ListCount({ slot, text, quiet }: { slot: string; text: string; quiet: boolean }) {
+  return (
+    <span
+      data-slot={slot}
+      className={cn('self-center truncate text-xs text-soft-foreground tabular-nums', quiet && 'sr-only')}
+    >
+      {text}
+    </span>
+  )
+}
+
 export function resultCaption(count: number, incomplete: boolean, needle: string): string {
   return `${count} ${count === 1 ? 'task' : 'tasks'}${incomplete ? ' loaded' : ''}${needle ? ` matching “${needle}”` : ''}`
 }
 
-/** The list's count shown inline beside the tabs when informative. */
+/** One project's count, shown when a search or a partly loaded list makes it news. */
 export function ResultCount({ count, incomplete, needle }: { count: number; incomplete: boolean; needle: string }) {
   return (
-    <span
-      data-slot="tasks-result-count"
-      className={cn(
-        'self-center truncate text-xs text-soft-foreground tabular-nums',
-        needle === '' && !incomplete && 'sr-only',
-      )}
-    >
-      {resultCaption(count, incomplete, needle)}
-    </span>
+    <ListCount
+      slot="tasks-result-count"
+      text={resultCaption(count, incomplete, needle)}
+      quiet={needle === '' && !incomplete}
+    />
   )
 }
 
@@ -136,14 +137,9 @@ export function BranchChip({ branch }: { branch: string }) {
   return <Path value={branch} variant="chip" />
 }
 
-/** A runner's name as its definition in `GET /api/v1/runners` gives it; the id until the list answers. */
-export function RunnerName({ runner }: { runner: string }) {
-  return runnerDisplayName(useRunners().data, runner)
-}
-
 /**
- * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Project Tasks
- * and Global Tasks. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
+ * Shared bulk actions (`Mark all read` and `Archive finished`) for Tier 1 of both Finished
+ * pages. On mobile, both sweeps collapse into one `Task actions` overflow menu so the
  * header stays compact above the first row.
  */
 export function TaskBulkActions({
@@ -154,8 +150,7 @@ export function TaskBulkActions({
   markReadPending = false,
   onMarkAllRead,
   onArchiveFinished,
-  focusReturnRef,
-  surface = 'both',
+  surface,
 }: {
   view: ListView
   unread: number
@@ -164,15 +159,14 @@ export function TaskBulkActions({
   markReadPending?: boolean
   onMarkAllRead: () => void
   onArchiveFinished: () => void
-  focusReturnRef?: React.RefObject<HTMLElement | null>
   /** Split desktop header buttons from the mobile toolbar overflow menu while sharing one component. */
-  surface?: 'both' | 'desktop' | 'mobile'
+  surface: 'desktop' | 'mobile'
 }) {
   const archiveSelected = React.useRef(false)
   const [actionsOpen, setActionsOpen] = React.useState(false)
   const sweepable = finished > 0 || archivePending
-  const showDesktop = surface !== 'mobile'
-  const showMobile = surface !== 'desktop'
+  const showDesktop = surface === 'desktop'
+  const showMobile = surface === 'mobile'
 
   // A CSS-hidden Radix menu would keep its modal focus trap after a desktop resize.
   React.useEffect(() => {
@@ -237,8 +231,7 @@ export function TaskBulkActions({
               if (archiveSelected.current || window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches) {
                 event.preventDefault()
                 archiveSelected.current = false
-                const root = focusReturnRef?.current ?? document
-                root.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
+                document.querySelector<HTMLButtonElement>('[data-slot="overview-tab"][data-view="active"]')?.focus()
               }
             }}
           >
@@ -273,7 +266,7 @@ function columnCheckboxLabel(column: TaskColumnDefinition): string {
   return column.summaryLabel ?? column.label
 }
 
-/** Shared column selector popover for Project Tasks and Global Tasks. */
+/** Shared column selector popover for both Finished pages. */
 export function TaskColumnsPopover({
   columns,
   expandedColumns,
@@ -349,8 +342,8 @@ export function tasksSearchPlaceholder(desktop: boolean): string {
 }
 
 /**
- * Shared Tier 2 control strip for Project Tasks and Global Tasks: search input, compact origin
- * filter, optional route-specific controls (e.g. Global Tasks Filters button), Columns popover, and
+ * Shared Tier 2 control strip for both Finished pages: search input, compact origin
+ * filter, optional route-specific controls (e.g. the workspace page's Filters button), Columns popover, and
  * compact group fold controls in one horizontal bar.
  */
 function TaskSearchInput({
@@ -477,7 +470,7 @@ export function TaskControlStrip({
   allGroupsCollapsed?: boolean | undefined
   onSetAllFolds?: ((labels: readonly BucketLabel[], folded: boolean) => void) | undefined
   extraControls?: ReactNode
-  /** When controlled by a parent filter toggle (Global Tasks), gates mobile OriginFilter visibility. */
+  /** When controlled by a parent filter toggle (the workspace page), gates mobile OriginFilter visibility. */
   mobileOriginOpen?: boolean | undefined
   /** Mobile-only overflow trigger placed beside Search and Filters on Tier 2. */
   mobileActions?: ReactNode
@@ -574,25 +567,21 @@ export function answeredOnce(query: { isPending: boolean; failureCount: number; 
 export function useTaskHeaderScope(
   scope: ReactNode,
   scopePending: boolean | undefined,
-  /** False while the route shows no header (an error view): the wait starts over, as a header
-   *  that mounts again would. */
-  shown = true,
 ): { scope: ReactNode; ready: boolean } {
   const [mountedWithoutScope, setMountedWithoutScope] = React.useState(false)
-  if (!shown && mountedWithoutScope) setMountedWithoutScope(false)
   React.useEffect(() => {
-    if (!shown || !scopePending || mountedWithoutScope) return undefined
+    if (!scopePending || mountedWithoutScope) return undefined
     const timer = setTimeout(() => setMountedWithoutScope(true), SCOPE_WAIT_MS)
     return () => clearTimeout(timer)
-  }, [shown, scopePending, mountedWithoutScope])
-  if (!shown || (scopePending && !mountedWithoutScope)) return { scope: undefined, ready: false }
+  }, [scopePending, mountedWithoutScope])
+  if (scopePending && !mountedWithoutScope) return { scope: undefined, ready: false }
   if (!scope && !mountedWithoutScope) setMountedWithoutScope(true)
   return { scope: mountedWithoutScope ? undefined : scope, ready: true }
 }
 
 /**
  * The header fields every task list shares: the title with its `· scope` suffix (desktop only;
- * the mobile top bar already names the scope), and Tier 1, the Active/Archived tabs, behind the
+ * the mobile top bar already names the scope), and Tier 1, the page's tabs, behind the
  * scope wait of `useTaskHeaderScope`.
  */
 export function taskListHeader({
@@ -619,58 +608,21 @@ export function taskListHeader({
   }
 }
 
-export function tasksOverviewHeader({
-  title = 'Project tasks',
-  scope,
-  status,
-  secondaryActions,
-}: {
-  title?: string
-  scope: { scope: ReactNode; ready: boolean }
-  status: ReactNode
-  secondaryActions: ReactNode
-}) {
-  return {
-    ...taskListHeader({ title, scope, status }),
-    secondaryActions,
-    primaryAction: (
-      <PageShellActionButton asChild variant="primary" data-slot="new-task-inline">
-        <Link to="/new">
-          <PlusIcon aria-hidden="true" />
-          New task
-        </Link>
-      </PageShellActionButton>
-    ),
-  }
-}
-
-export function tasksOverviewSparseFooter(
-  ready: boolean,
-  visibleCount: number,
-  view: ListView,
-  needle: string,
-  mode: 'tasks' | 'finished' = 'tasks',
-) {
-  if (!ready || visibleCount <= 0 || needle !== '') return undefined
-  const label = view === 'archived' ? 'archived' : mode === 'finished' ? 'finished' : 'active'
-  return (
-    <PageShellSparseFooter
-      summary={`${visibleCount} ${label} ${visibleCount === 1 ? 'task' : 'tasks'} in this project.`}
-      actions={
-        <Button variant="outline" size="sm" asChild>
-          <Link to="/new">Start another task</Link>
-        </Button>
-      }
-    />
-  )
-}
-
-export function tasksOverviewDensity(runs: RunSummary[] | undefined, visibleCount: number) {
-  return runs === undefined ? 'full' : pageShellDensity(visibleCount)
-}
-
-export function tasksOverviewRootProps(detailedTable: boolean) {
-  return { 'data-presentation': detailedTable ? 'resources' : 'summary' }
+/** Archived runs older than the run list's window (#864). */
+export type ArchivedPages = {
+  runs: readonly RunSummary[]
+  /** The search text these pages answer (`''` for the plain pages), or null while they are a
+   *  previous text's pages kept on screen until the next ones load. */
+  query: string | null
+  /** Whether the server has an older page. */
+  hasMore: boolean
+  loading: boolean
+  onLoadMore: () => void
+  /** The last page request failed: the tab still shows what it has and offers a retry. */
+  failed?: boolean
+  /** Whether the unfiltered archive has an older page, whatever text these pages answer; absent
+   *  while no unfiltered page has loaded. */
+  plainHasMore?: boolean | undefined
 }
 
 /** How long the Archived tab waits after a keystroke before it asks the server to search. */
@@ -729,7 +681,7 @@ export function useArchivedPages(runs: readonly RunSummary[] | undefined, view: 
 export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
   if (pages.failed) {
     return (
-      <p role="alert" data-slot="archived-older-error" className="mt-3.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
+      <p role="alert" data-slot="archived-older-error" className="mt-0.5 flex items-center justify-center gap-2.5 text-[13px] text-muted-foreground">
         Could not load older archived tasks.
         <Button variant="outline" onClick={pages.onLoadMore}>
           Retry
@@ -742,7 +694,7 @@ export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
     <Button
       data-slot="archived-older"
       variant="outline"
-      className="mt-3.5 self-center"
+      className="mt-0.5 self-center"
       disabled={pages.loading}
       onClick={pages.onLoadMore}
     >
@@ -751,7 +703,16 @@ export function ArchivedOlder({ pages }: { pages: ArchivedPages }) {
   )
 }
 
-export function TasksLoading({ error, onRetry }: { error?: string | undefined; onRetry?: (() => void) | undefined }) {
+export function TasksLoading({
+  error,
+  onRetry,
+  label = 'Loading tasks',
+}: {
+  error?: string | undefined
+  onRetry?: (() => void) | undefined
+  /** The loading card's accessible name; `null` leaves it to the card's own text. */
+  label?: string | null
+}) {
   return error ? (
     <div role="alert" className="rounded-xl border border-border bg-card p-6">
       <h2 className="text-lg">Could not load tasks</h2>
@@ -761,7 +722,7 @@ export function TasksLoading({ error, onRetry }: { error?: string | undefined; o
       </Button>
     </div>
   ) : (
-    <div role="status" aria-label="Loading tasks" className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+    <div role="status" aria-label={label ?? undefined} className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
       Loading tasks…
     </div>
   )
@@ -781,68 +742,4 @@ export function setParam(key: string, value: string | null): SearchParamsUpdate 
     else current.set(key, value)
     return current
   }
-}
-
-export function TasksEmptyState({
-  view,
-  query,
-  origin = 'all',
-  taskFilters,
-  onShowAll,
-  mode = 'tasks',
-}: {
-  view: ListView
-  query: string
-  origin?: TaskOrigin
-  taskFilters?: readonly CockpitTaskFilterItem[] | undefined
-  onShowAll?: () => void
-  mode?: 'tasks' | 'finished'
-}) {
-  const needle = query.trim()
-  const kind = needle || origin !== 'all' ? 'search-miss' : view === 'archived' ? 'archive' : 'no-tasks'
-  return (
-    <div data-slot="tasks-empty" data-empty-kind={kind} className="flex flex-1 flex-col">
-      {kind === 'search-miss' ? (
-        <CenteredState
-          heading="h2"
-          icon={<SearchXIcon />}
-          tone="neutral"
-          title="No matching tasks"
-          subtitle={needle ? `No tasks match “${needle}”.` : originEmptyText(origin, taskFilters)}
-          actions={
-            onShowAll ? (
-              <Button variant="outline" data-action="clear-task-filters" onClick={onShowAll}>
-                Show all tasks
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : kind === 'archive' ? (
-        <CenteredState
-          heading="h2"
-          icon={<ArchiveIcon />}
-          tone="neutral"
-          title="Nothing archived yet"
-          subtitle="Finished tasks you archive land here."
-        />
-      ) : (
-        <CenteredState
-          heading="h2"
-          icon={<ListChecksIcon />}
-          tone="primary"
-          backdrop
-          title={mode === 'finished' ? 'No finished tasks yet' : 'No tasks yet'}
-          subtitle={mode === 'finished' ? 'Completed tasks appear here.' : 'Describe a task to get started.'}
-          actions={
-            <Button asChild>
-              <Link to="/new">
-                <PlusIcon aria-hidden="true" />
-                New task
-              </Link>
-            </Button>
-          }
-        />
-      )}
-    </div>
-  )
 }

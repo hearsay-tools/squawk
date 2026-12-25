@@ -16,6 +16,7 @@ export { removedRunnerLabel, removedRunnerMessage } from './runner.ts';
 export * from './runners.ts';
 export * from './runs.ts';
 export * from './create-run-input.ts';
+export * from './execution-policy.ts';
 export * from './queued-messages.ts';
 export * from './task-options.ts';
 export * from './run-labels.ts';
@@ -91,3 +92,5 @@ export * from './hosts.ts';
 export * from './task-result.ts';
 export * from './task-wait.ts';
 export * from './task-workspace.ts';
+
+export * from './github-login-requests.ts';

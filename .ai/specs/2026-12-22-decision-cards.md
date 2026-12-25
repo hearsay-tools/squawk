@@ -173,12 +173,17 @@ forge write methods.
 - It reads the first comment and the last 5, each up to 4,000 characters, and says how many comments
   it does not show. HTML tags, hidden HTML comments and images are taken out; a comment without other
   text says so. Comment text is untrusted: no HTML, no image, and a link asks first.
-- Each thread and each shown comment has its own visible link to its address on GitHub. The address
-  comes from GitHub's answer, not from the agent. The link of a thread is the address of its first
-  comment. The pull request and the fix commit are links too. Each of these links is at least 44 px high
-  on a phone. A link inside the text of a comment or a reply keeps the height of its line.
-- What the agent wrote (recommendation, proposed reply, fix commit) stands in one block that names the
-  agent. The note belongs to the operator and says "Your note".
+- Each thread and each shown comment has its own visible link to its address on GitHub. The link of
+  each comment is an icon with a spoken name. The link of a thread shows words; on a phone it is an
+  icon with the same name. The address comes from GitHub's answer, not from the agent. The link of a
+  thread is the address of its first comment. The pull request and the fix commit are links too. Each
+  of these links is at least 44 px high on a phone. A link inside the text of a comment or a reply
+  keeps the height of its line.
+- The agent's recommendation and fix stand in one line that names the agent. Under the choice, words
+  that name the agent say what the pressed choice does. The agent's reply stands there, and shows for
+  **Resolve**.
+- The note belongs to the operator and says "Your note". It opens on request, and is open for
+  **Return to agent** and when it has text.
 - The recommendation is preselected. A second card preselects nothing.
 - The view marks a PR that is not open, a head that is not `expectedHeadSha`, a resolved thread and a
   thread that the PR no longer has. **Resolve** is disabled for a resolved thread. A resolved thread

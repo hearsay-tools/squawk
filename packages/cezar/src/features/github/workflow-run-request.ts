@@ -3,28 +3,39 @@ import type { WaitInputDescriptor } from '../../workflows/run/wait-kind-registry
 import { clipWaitSummary } from '../../workflows/run/wait-kinds.ts';
 
 const id = z.number().int().positive();
-export const commitSha = z.string().regex(/^[a-f0-9]{40}$/i).toLowerCase();
-const workflow = z.union([id, z.string().max(255).regex(/^[^/\\\s]+\.ya?ml$/i)]);
+export const commitSha = z.string().regex(/^[a-f0-9]{40}$/i, 'must be a full 40-digit commit SHA').toLowerCase();
+// A string that fails the pattern alone reports the pattern's issue, any other value the union's.
+const WORKFLOW_RULE = 'must be a workflow file name, such as ci.yml, or a numeric workflow ID';
+const workflow = z.union([id, z.string().max(255).regex(/^[^/\\\s]+\.ya?ml$/i, WORKFLOW_RULE)], WORKFLOW_RULE);
+const REPOSITORY_RULE = 'must be owner/repo on GitHub';
+const BRANCH_RULE = 'must be the exact name of one Git branch';
+
+type TargetFields = { run_id?: number | undefined; run_attempt?: number | undefined; head_sha?: string | undefined; branch?: string | undefined;
+  workflow?: string | number | undefined; after_run_id?: number | undefined; after_timestamp?: string | undefined };
+
+/** The rules between fields. Each refusal names the fields it concerns; `path` is the one to change. */
+function targetRules(target: TargetFields, ctx: z.RefinementCtx): void {
+  const refuse = (message: string, path: string[] = []) => ctx.addIssue({ code: 'custom', path, message });
+  if ([target.run_id, target.branch, target.head_sha].filter(value => value !== undefined).length !== 1) refuse('Give exactly one target: `run_id`, `branch` or `head_sha`');
+  if (target.run_id && target.workflow) refuse('does not go with `run_id`; use it with `branch` or `head_sha`', ['workflow']);
+  if (target.run_attempt && !target.run_id) refuse('needs `run_id`', ['run_attempt']);
+  if (target.after_run_id && target.after_timestamp) refuse('Give `after_run_id` or `after_timestamp`, not both');
+  if ((target.after_run_id || target.after_timestamp) && !(target.branch && target.workflow)) refuse('`after_run_id` and `after_timestamp` need both `branch` and `workflow`');
+}
 // Antigravity rejects lookaheads in advertised patterns. Keep exclusions in server-side refinements.
 export const workflowRequest = z.object({
   kind: z.literal('workflow_run'), operation_id: z.uuid().optional(),
-  repository: z.string().max(141).regex(/^[\w-]+\/[\w.-]+$/)
-    .refine(repo => !repo.endsWith('/.') && !repo.endsWith('/..')).toLowerCase(),
+  repository: z.string().max(141).regex(/^[\w-]+\/[\w.-]+$/, REPOSITORY_RULE)
+    .refine(repo => !repo.endsWith('/.') && !repo.endsWith('/..'), REPOSITORY_RULE).toLowerCase(),
   run_id: id.optional(), run_attempt: id.optional(), head_sha: commitSha.optional(),
-  branch: z.string().min(1).max(1024).regex(/^[^\s~^:?*[\\]+$/)
-    .refine(ref => !ref.startsWith('-') && !ref.includes('..') && !ref.includes('@{'))
+  branch: z.string().min(1).max(1024).regex(/^[^\s~^:?*[\\]+$/, BRANCH_RULE)
+    .refine(ref => !ref.startsWith('-') && !ref.includes('..') && !ref.includes('@{'), BRANCH_RULE)
     .refine(ref => !ref.endsWith('.') && !/\p{Cc}/u.test(ref) && ref !== 'HEAD'
-      && ref.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))).optional(),
+      && ref.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock')), BRANCH_RULE).optional(),
   workflow: workflow.optional(), after_run_id: id.optional(), after_timestamp: z.iso.datetime().optional(),
   until: z.enum(['completed', 'fail_fast']).default('completed'),
   timeout_seconds: z.number().int().min(1).max(7200).default(1800),
-}).strict().refine(target => {
-  if ([target.run_id, target.branch, target.head_sha].filter(value => value !== undefined).length !== 1) return false;
-  if (target.run_id && target.workflow) return false;
-  if (target.run_attempt && !target.run_id) return false;
-  if (target.after_run_id && target.after_timestamp) return false;
-  return !(target.after_run_id || target.after_timestamp) || !!(target.branch && target.workflow);
-});
+}).strict().superRefine(targetRules);
 export type WorkflowRequest = z.infer<typeof workflowRequest>;
 
 export const workflowPayloadSchema = z.object({

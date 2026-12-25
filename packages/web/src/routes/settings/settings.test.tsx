@@ -131,7 +131,7 @@ afterEach(() => {
 
 // Settings -> Sidebar limits was removed in hearsay-tools/squawk#5454 (Needs you is uncapped and
 // Working/Finished show only pinned tasks).
-const PROJECT_SECTIONS = ['agent-defaults', 'agent-config', 'session-context', 'worktrees', 'prompt-templates']
+const PROJECT_SECTIONS = ['github-login', 'agent-defaults', 'agent-config', 'session-context', 'worktrees', 'prompt-templates']
 const GLOBAL_SECTIONS = [
   'appearance',
   'preferences',

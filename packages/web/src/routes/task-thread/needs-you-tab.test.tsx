@@ -169,7 +169,6 @@ describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
     // The Needs you tab moves focus to the first option in the side pane.
     fireEvent.click(questionTab)
     expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
-    expect(sidePane().querySelector('[data-slot="ask-fold"]')).toBeNull()
   })
 
   it('Send, or an option that sends, beside Session: Session\'s delivery sends it once, and the page goes to /tasks/:id', async () => {

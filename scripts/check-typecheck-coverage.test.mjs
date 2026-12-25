@@ -23,7 +23,7 @@ function fixture(t) {
     'typecheck:package': 'npm run typecheck:package -w app',
   } });
   put('packages/app/package.json', { name: 'app', type: 'module', scripts: {
-    typecheck: 'tsc --noEmit -p tsconfig.json',
+    typecheck: 'tsc --noEmit --checkers 2 -p tsconfig.json',
     'typecheck:package': 'tsc --noEmit -p tsconfig.package.json',
   } });
   const options = { noEmit: true, target: 'ES2022', types: [], strict: true };

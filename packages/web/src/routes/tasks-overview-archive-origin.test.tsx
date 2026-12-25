@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { RunRecord } from '@open-mercato/cezar-api-client'
-import { TasksOverview } from '@/routes/tasks-overview'
+import { TasksOverview } from '@/routes/tasks-overview-harness.testkit'
 
 afterEach(cleanup)
 
@@ -157,6 +157,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const runs = [
       run({ id: 'direct', autonomous: true }),
       automated({ id: 'auto-done' }),
+      automated({ id: 'auto-failed', status: RUN_STATUS.failed }),
       automated({ id: 'auto-running', status: RUN_STATUS.running }),
     ]
     const { rerender } = renderOverview({ runs, onArchiveFinished, origin: 'automations', onOriginChange }, false)
@@ -164,9 +165,9 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(chips.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('false')
     expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
     expect(chips.getByRole('button', { name: 'Automations 2' }).getAttribute('aria-pressed')).toBe('true')
-    expect(rowIds()).toEqual(['/tasks/auto-running', '/tasks/auto-done'])
+    expect(rowIds()).toEqual(['/tasks/auto-done', '/tasks/auto-failed'])
     // The sweep names the origin and how many it will archive.
-    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 2' }))
     expect(onArchiveFinished).toHaveBeenCalledWith('automations')
     fireEvent.click(chips.getByRole('button', { name: 'Direct 1' }))
     expect(onOriginChange).toHaveBeenCalledWith('direct')
@@ -262,21 +263,22 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(onMarkAllRead).toHaveBeenCalledWith('direct')
   })
 
-  it('heads each group with its name and count, and turns the Finished dot red on a failure', () => {
+  it('lists only the Finished group, with its name and count, and turns its dot red on a failure', () => {
     renderOverview({ runs: [run({ status: RUN_STATUS.review }), run(), run({ status: RUN_STATUS.failed }), run({ status: RUN_STATUS.running })] }, false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket')))
-      .toEqual(['Needs you', 'Working', 'Finished'])
+      .toEqual(['Finished'])
     expect(within(heading('Finished')).getByRole('button', { name: /Finished 2/ }).getAttribute('aria-expanded')).toBe('true')
     // The dot alone reports the failure; the name keeps the section's own ink.
     expect(heading('Finished').closest('[data-slot="task-status-group"]')?.getAttribute('data-tone')).toBe('danger')
     expect(within(heading('Finished')).getByRole('img', { name: 'contains failed tasks' })).toBeTruthy()
     expect(within(heading('Finished')).getByText('Finished').className).toContain('text-semantic-green')
-    expect(heading('Working').querySelector('[data-slot="status-dot"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('shows one Archived group for history', () => {
     renderOverview({ view: 'archived', runs: [run({ archived: true, status: RUN_STATUS.failed }), run({ archived: true })] }, false)
     expect([...document.querySelectorAll('[data-slot="task-status-group"]')].map((group) => group.getAttribute('data-bucket'))).toEqual(['Archived'])
+    // History reports no failure on its heading, so its dot says nothing.
+    expect(heading('Archived').querySelector('[data-slot="status-dot"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('folds a group, keeps its heading, reveals matches during a search and restores the fold after', () => {
@@ -300,7 +302,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(rowIds()).toEqual(['/tasks/c'])
   })
 
-  it('keeps Active and Archived folds apart', () => {
+  it('keeps Finished and Archived folds apart', () => {
     renderOverview({ runs: [run()] }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
     cleanup()

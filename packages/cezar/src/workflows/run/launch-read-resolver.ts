@@ -574,6 +574,7 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       allowMessaging: input.allowMessaging ?? workflow.allowMessaging ?? projectGrants.allowMessaging,
       wakeLimit: input.wakeLimit ?? workflow.wakeLimit ?? projectGrants.wakeLimit,
       pluginOptions: input.pluginOptions,
+      executionPolicy: input.executionPolicy,
       // Persist the explicit opt-out so queued-run restart recovery and the
       // session Git routes can distinguish it from a removed isolated worktree.
       worktree: input.worktree === false ? false : undefined,

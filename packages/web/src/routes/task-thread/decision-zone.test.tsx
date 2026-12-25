@@ -41,14 +41,14 @@ describe('ThreadDecisionZone dock memory (replaces usePendingAskFold)', () => {
   it('starts a pending ask folded on a phone and keeps it open after tapping the Question tab or remounting', () => {
     const run = runFor('run-phone-1')
     const ask = askFor('first-1')
-    const first = renderHook(() => useCardDockState(run, 'thread', true, { ask }))
+    const first = renderHook(() => useCardDockState(run, true, { ask }))
     expect(first.result.current.panelTab).toBeUndefined()
 
     act(() => first.result.current.clickTab(first.result.current.model.tabs[0]!))
     expect(first.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
     first.unmount()
 
-    const remounted = renderHook(() => useCardDockState(run, 'thread', true, { ask }))
+    const remounted = renderHook(() => useCardDockState(run, true, { ask }))
     expect(remounted.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
   })
 
@@ -56,18 +56,18 @@ describe('ThreadDecisionZone dock memory (replaces usePendingAskFold)', () => {
     const ask = askFor('codex-1')
     const runA = runFor('run-a')
     const runB = runFor('run-b')
-    const first = renderHook(() => useCardDockState(runA, 'thread', true, { ask }))
+    const first = renderHook(() => useCardDockState(runA, true, { ask }))
     act(() => openDockQuestion('run-a', runA, { ask }))
     expect(first.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
 
-    const second = renderHook(() => useCardDockState(runB, 'thread', true, { ask }))
+    const second = renderHook(() => useCardDockState(runB, true, { ask }))
     expect(second.result.current.panelTab).toBeUndefined()
   })
 
   it('folds on desktop when clicking the active tab and reopens via openDockQuestion', () => {
     const run = runFor('run-desk-1')
     const ask = askFor('desk-1')
-    const hook = renderHook(() => useCardDockState(run, 'thread', false, { ask }))
+    const hook = renderHook(() => useCardDockState(run, false, { ask }))
     expect(hook.result.current.panelTab?.id).toBe(standaloneAskTabId(ask))
 
     act(() => hook.result.current.clickTab(hook.result.current.activeTab!))

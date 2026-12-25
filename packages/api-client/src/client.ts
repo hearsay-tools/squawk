@@ -1,6 +1,7 @@
 import { hc } from 'hono/client'
 import type { Hono } from 'hono'
-import type { ClientRequestOptions, ClientResponse } from 'hono/client'
+import type { ClientRequest, ClientRequestOptions, ClientResponse } from 'hono/client'
+import type { ExtractSchema, Schema } from 'hono/types'
 import type { SuccessStatusCode } from 'hono/utils/http-status'
 
 /**
@@ -29,6 +30,32 @@ export interface SquawkClientOptions {
   fetch?: ClientRequestOptions['fetch']
 }
 
+/** The next path segment after `At`, for each route path in `P`. */
+type NextSegment<P extends string, At extends string> = P extends `${At}/${infer Rest}`
+  ? Rest extends `${infer Segment}/${string}` ? Segment : Rest
+  : never
+
+type RoutesUnder<P extends string, At extends string> = P extends `${At}/${string}` ? P : never
+
+type RouteAt<S, Path extends string> = Path extends keyof S
+  ? S[Path] extends Schema[string] ? ClientRequest<string, Path, S[Path]> : never
+  : unknown
+
+/** `S` as nested path segments. `P` is the route paths below `At`. */
+type RouteTree<S, P extends string, At extends string = ''> = {
+  [Segment in NextSegment<P, At> as Segment extends '' ? 'index' : Segment]:
+    & RouteAt<S, `${At}/${Segment}`>
+    & ([RoutesUnder<P, `${At}/${Segment}`>] extends [never]
+      ? unknown
+      : RouteTree<S, RoutesUnder<P, `${At}/${Segment}`>, `${At}/${Segment}`>)
+}
+
+/**
+ * The type `hc<T>` returns, built one path segment at a time. Hono's own type makes one object
+ * per route and compares them all to merge them, which took most of the typecheck's CPU time.
+ */
+export type SquawkClient<T> = RouteTree<ExtractSchema<T>, keyof ExtractSchema<T> & string>
+
 /**
  * Build a typed client for a Squawk service.
  *
@@ -41,15 +68,16 @@ export function createSquawkClient<
   // them here would reject perfectly good app types. `Hono` as the default is the untyped
   // fallback: `createSquawkClient()` with no type argument still returns a working client.
   T extends Hono<any, any, any> = Hono,
->(options: SquawkClientOptions = {}): ReturnType<typeof hc<T>> {
+>(options: SquawkClientOptions = {}): SquawkClient<T> {
   const { baseUrl = '', token, headers, fetch } = options
-  return hc<T>(baseUrl, {
+  const client: unknown = hc(baseUrl, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
     ...(fetch ? { fetch } : {}),
   })
+  return client as SquawkClient<T>
 }
 
 /**

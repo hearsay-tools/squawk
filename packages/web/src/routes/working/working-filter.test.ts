@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ProjectListEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import { deriveAttention } from '@/lib/attention'
 import { filterGlobalTasks, NO_FILTERS, toGlobalTasks } from '@/lib/global-tasks'
+import { isActivityWorkingRoot, isWorkingRoot, workingRoots } from '@/lib/working-run'
 import { buildFlow } from '@/routes/activity/activity-flow-model'
 import { summaryOf, openHumanWait } from '@/test/run-summary-fixture'
 import { timerWait, workerWait } from '@/test/wait-fixtures'
@@ -13,9 +15,6 @@ import {
   allowedLocalProjectIds,
   filterProjectActivity,
   filterWorkspaceActivity,
-  isActivityWorkingRoot,
-  isWorkingMember,
-  isWorkingRun,
 } from './working-filter'
 
 let seq = 0
@@ -48,53 +47,107 @@ function registryEntry(id: string, tags?: string[]): ProjectListEntry {
   }
 }
 
-describe('isWorkingRun', () => {
-  it('includes running, queued, and agent-waiting root tasks (timer/worker/auto-resume)', () => {
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running }))).toBe(true)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.queued }))).toBe(true)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [timerWait()] }))).toBe(true)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [workerWait({ workerIds: ['w1'] })] }))).toBe(true)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, autoResumeAt: '2026-12-17T14:00:00.000Z' }))).toBe(true)
+const openCard = (blocking: boolean) => ({
+  id: '00000000-0000-4000-8000-000000000001',
+  kind: 'manual',
+  title: 'Approve',
+  authority: 'supervisor' as const,
+  blocking,
+  notify: 'while-open' as const,
+  phase: cardOpenPhaseSchema.enum.open,
+  createdAt: iso(-500),
+})
+
+type Status = RunRecord['status']
+interface MembershipCase {
+  name: string
+  root: Partial<RunRecord> & Partial<RunSummary>
+  workers?: Status[]
+  working: boolean
+}
+
+const MEMBERSHIP: MembershipCase[] = [
+  { name: 'a running task', root: { status: RUN_STATUS.running }, working: true },
+  { name: 'a queued task', root: { status: RUN_STATUS.queued }, working: true },
+  { name: 'a task that waits for a timer', root: { status: RUN_STATUS.waiting, waits: [timerWait()] }, working: true },
+  { name: 'a task that waits for its worker', root: { status: RUN_STATUS.waiting, waits: [workerWait({ workerIds: ['w1'] })] }, workers: [RUN_STATUS.running], working: true },
+  { name: 'a task that waits for its usage limit', root: { status: RUN_STATUS.waiting, autoResumeAt: '2026-12-17T14:00:00.000Z' }, working: true },
+  { name: 'a live task with an optional card', root: { status: RUN_STATUS.running, openCards: [openCard(false)] }, working: true },
+  { name: 'a finished parent with a running worker', root: { status: RUN_STATUS.done }, workers: [RUN_STATUS.done, RUN_STATUS.running], working: true },
+  { name: 'a finished parent with a queued worker', root: { status: RUN_STATUS.done }, workers: [RUN_STATUS.queued], working: true },
+  { name: 'a finished parent with a waiting worker', root: { status: RUN_STATUS.done }, workers: [RUN_STATUS.waiting], working: true },
+  { name: 'a finished parent with a worker in review', root: { status: RUN_STATUS.done }, workers: [RUN_STATUS.review], working: true },
+  { name: 'a cancelled parent with a running worker', root: { status: RUN_STATUS.cancelled }, workers: [RUN_STATUS.running], working: true },
+  { name: 'a finished parent whose workers all settled', root: { status: RUN_STATUS.done }, workers: [RUN_STATUS.done, RUN_STATUS.failed, RUN_STATUS.cancelled], working: false },
+  { name: 'a finished task', root: { status: RUN_STATUS.done }, working: false },
+  { name: 'a finished task with an optional card', root: { status: RUN_STATUS.done, openCards: [openCard(false)] }, working: false },
+  { name: 'a cancelled task', root: { status: RUN_STATUS.cancelled }, working: false },
+  { name: 'a failed task', root: { status: RUN_STATUS.failed }, working: false },
+  { name: 'a failed parent with a running worker', root: { status: RUN_STATUS.failed }, workers: [RUN_STATUS.running], working: false },
+  { name: 'a task in review', root: { status: RUN_STATUS.review }, working: false },
+  { name: 'a parent in review with a running worker', root: { status: RUN_STATUS.review }, workers: [RUN_STATUS.running], working: false },
+  { name: 'a task that asks the user', root: { status: RUN_STATUS.waiting, waits: [openHumanWait()] }, working: false },
+  { name: 'a task whose turn ended on the user', root: { status: RUN_STATUS.waiting }, working: false },
+  { name: 'a task that needs permission', root: { status: RUN_STATUS.running, hasPendingPermission: true }, working: false },
+  { name: 'a live task with a blocking card', root: { status: RUN_STATUS.running, openCards: [openCard(true)] }, working: false },
+  { name: 'a finished parent with a blocking card and a running worker', root: { status: RUN_STATUS.done, openCards: [openCard(true)] }, workers: [RUN_STATUS.running], working: false },
+]
+
+/** One task as both sources show it: rows of the run list, and a root of the Activity snapshot. */
+function bothViews({ name, root, workers = [] }: MembershipCase) {
+  const summary = runSummary({ id: `root of ${name}`, title: name, ...root })
+  const workerRuns = workers.map((status, n) => ({
+    ...runSummary({ id: `worker ${n} of ${name}`, status }),
+    delegation: { role: 'worker' as const, parentRunId: summary.id },
+  }))
+  const task = activityRun({
+    runId: summary.id,
+    title: name,
+    status: summary.status,
+    rung: deriveAttention(summary).rung,
+    ...(summary.openCards ? { openCards: [...summary.openCards] as never } : {}),
+    workers: workerRuns.map((run) => worker({ runId: run.id, status: run.status, rung: deriveAttention(run).rung })),
+  })
+  return { list: [summary, ...workerRuns], task }
+}
+
+describe('Working membership', () => {
+  it.each(MEMBERSHIP)('$name: the run list and the Activity row agree ($working)', (entry) => {
+    const { list, task } = bothViews(entry)
+    expect(workingRoots(list).map((run) => run.id)).toEqual(entry.working ? [task.runId] : [])
+    expect(isActivityWorkingRoot(task)).toBe(entry.working)
   })
 
-  it('keeps a live task with only a non-blocking open card so it matches Activity live rows', () => {
-    const withNonBlocking = runSummary({
-      status: RUN_STATUS.running,
-      openCards: [{
-        id: '00000000-0000-4000-8000-000000000001',
-        kind: 'manual',
-        authority: 'supervisor',
-        blocking: false,
-        notify: 'while-open',
-        phase: cardOpenPhaseSchema.enum.open,
-        title: 'FYI',
-      }],
-    })
-    expect(isWorkingRun(withNonBlocking)).toBe(true)
+  it('counts from the run list exactly the roots the project page draws', () => {
+    const views = MEMBERSHIP.map(bothViews)
+    const list = views.flatMap((view) => view.list)
+    const page = filterProjectActivity(project({ tasks: views.map((view) => view.task) }), list, '', 'all')
+    const counted = workingRoots(list).map((run) => run.title)
+    expect(counted).toEqual(MEMBERSHIP.filter((entry) => entry.working).map((entry) => entry.name))
+    expect(page.project.tasks.map((task) => task.title)).toEqual(counted)
   })
 
-  it('excludes finished, archived, owned workers, human-blocked, permission-blocked, and blocking-card tasks', () => {
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.done }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.failed }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.cancelled }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.review }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running, archived: true }))).toBe(false)
-    expect(isWorkingRun({ ...runSummary({ status: RUN_STATUS.running }), delegation: { role: 'worker', parentRunId: 'p1' } })).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [openHumanWait()] }))).toBe(false)
-    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running, hasPendingPermission: true }))).toBe(false)
-    expect(isWorkingRun(runSummary({
-      status: RUN_STATUS.running,
-      openCards: [{
-        id: '00000000-0000-4000-8000-000000000002',
-        kind: 'question',
-        authority: 'supervisor',
-        blocking: true,
-        notify: 'while-open',
-        phase: cardOpenPhaseSchema.enum.open,
-        title: 'Question',
-      }],
-    }))).toBe(false)
+  it('takes an open worker the list does not show as a fact, and never lets it admit an excluded run', () => {
+    const owns = () => true
+    expect(isWorkingRoot(runSummary({ status: RUN_STATUS.done }))).toBe(false)
+    expect(isWorkingRoot(runSummary({ status: RUN_STATUS.done }), true)).toBe(true)
+    expect(workingRoots([runSummary({ id: 'lone', status: RUN_STATUS.done })], owns).map((run) => run.id)).toEqual(['lone'])
+    expect(workingRoots([
+      runSummary({ status: RUN_STATUS.review }),
+      runSummary({ status: RUN_STATUS.failed }),
+      runSummary({ status: RUN_STATUS.waiting, waits: [openHumanWait()] }),
+      runSummary({ status: RUN_STATUS.done, openCards: [openCard(true)] }),
+      runSummary({ status: RUN_STATUS.done, archived: true }),
+      { ...runSummary({ status: RUN_STATUS.running }), delegation: { role: 'worker', parentRunId: 'p1' } },
+    ], owns)).toEqual([])
+  })
+
+  it('leaves out an archived task and an archived worker', () => {
+    expect(workingRoots([runSummary({ status: RUN_STATUS.running, archived: true })])).toEqual([])
+    expect(workingRoots([
+      runSummary({ id: 'parent', status: RUN_STATUS.done }),
+      { ...runSummary({ status: RUN_STATUS.running, archived: true }), delegation: { role: 'worker', parentRunId: 'parent' } },
+    ])).toEqual([])
   })
 })
 
@@ -275,60 +328,7 @@ describe('allowedLocalProjectIds & filterWorkspaceActivity', () => {
   })
 })
 
-describe('Working root membership state model (B4 class fix)', () => {
-  it('distinguishes visible Working Activity roots from Needs-you, review, failed, blocking-card, and idle terminal roots', () => {
-    expect(isActivityWorkingRoot(activityRun({ runId: 'live', status: RUN_STATUS.running, rung: 'running' }))).toBe(true)
-    expect(
-      isActivityWorkingRoot(
-        activityRun({
-          runId: 'done-with-worker',
-          status: RUN_STATUS.done,
-          rung: 'done',
-          workers: [worker({ runId: 'w1' })],
-        }),
-      ),
-    ).toBe(true)
-    expect(isActivityWorkingRoot(activityRun({ runId: 'done-idle', status: RUN_STATUS.done, rung: 'done', workers: [] }))).toBe(false)
-    expect(isActivityWorkingRoot(activityRun({ runId: 'in-review', status: RUN_STATUS.review, rung: 'needs-review' }))).toBe(false)
-    expect(isActivityWorkingRoot(activityRun({ runId: 'failed', status: RUN_STATUS.failed, rung: 'failed' }))).toBe(false)
-    expect(isActivityWorkingRoot(activityRun({ runId: 'asks-user', status: RUN_STATUS.waiting, rung: 'needs-you' }))).toBe(false)
-    expect(
-      isActivityWorkingRoot(
-        activityRun({
-          runId: 'blocked-card',
-          status: RUN_STATUS.running,
-          rung: 'running',
-          openCards: [{ id: 'c1', kind: 'manual', title: 'Approve', authority: 'supervisor', blocking: true, notify: 'while-open', phase: cardOpenPhaseSchema.enum.open, createdAt: iso(-500) }],
-        }),
-      ),
-    ).toBe(false)
-  })
-
-  it('never admits review, failed, Needs-you, blocking-card, archived, or owned-worker runs via activeActivityRootKeys', () => {
-    const activeKeys = new Set(['done-with-worker', 'rev', 'fail', 'human', 'arch', 'worker'])
-    expect(isWorkingMember(runSummary({ id: 'done-with-worker', status: RUN_STATUS.done }), activeKeys)).toBe(true)
-    expect(isWorkingMember(runSummary({ id: 'done-without-worker', status: RUN_STATUS.done }), activeKeys)).toBe(false)
-    expect(isWorkingMember(runSummary({ id: 'rev', status: RUN_STATUS.review }), activeKeys)).toBe(false)
-    expect(isWorkingMember(runSummary({ id: 'fail', status: RUN_STATUS.failed }), activeKeys)).toBe(false)
-    expect(isWorkingMember(runSummary({ id: 'human', status: RUN_STATUS.waiting, waits: [openHumanWait()] }), activeKeys)).toBe(false)
-    expect(isWorkingMember(runSummary({ id: 'arch', status: RUN_STATUS.done, archived: true }), activeKeys)).toBe(false)
-    expect(
-      isWorkingMember(
-        runSummary({
-          id: 'worker',
-          status: RUN_STATUS.running,
-          delegation: {
-            role: 'worker',
-            parentRunId: 'parent-1',
-            permissions: [],
-            workspace: { ownerRunId: 'worker', resourceId: 'worker', kind: 'owned-isolated', path: '/worker', branch: 'worker', baselineSha: 'a'.repeat(40) },
-          },
-        }),
-        activeKeys,
-      ),
-    ).toBe(false)
-  })
-
+describe('hidden Activity roots', () => {
   it('ignores hidden Activity roots as direct search matches while still allowing awaited context', () => {
     const reviewTask = activityRun({ runId: 'rev', title: 'Needs review task', status: RUN_STATUS.review, rung: 'needs-review' })
     const failedTask = activityRun({ runId: 'fail', title: 'Broken build', status: RUN_STATUS.failed, rung: 'failed' })

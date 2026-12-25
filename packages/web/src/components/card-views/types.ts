@@ -42,7 +42,6 @@ export interface CardViewProps<P = unknown> {
   onSettled?: (() => void) | undefined
   busy: boolean
   error: string | undefined
-  surface: 'thread' | 'drawer'
   compact: boolean
   viewProps: P
   host?: CardViewHost | undefined

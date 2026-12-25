@@ -13,6 +13,8 @@ import { PI_ENV } from './env.ts';
 import { PI_MOCK } from './mock.ts';
 import { PI_DISPLAY } from './display.ts';
 
+const piAgentDir = (env: NodeJS.ProcessEnv, home: string): string => env.PI_CODING_AGENT_DIR?.trim() || join(home, '.pi', 'agent');
+
 /** The Pi runner. */
 export const piRunner = defineRunner({
   id: 'pi',
@@ -33,7 +35,8 @@ export const piRunner = defineRunner({
   accounts: {
     ...PI_ACCOUNTS,
     // `$PI_CODING_AGENT_DIR` relocates Pi's agent dir; a blank value is ignored.
-    homeDir: (env, home) => env.PI_CODING_AGENT_DIR?.trim() || join(home, '.pi', 'agent'),
+    homeDir: piAgentDir,
+    sandboxPaths: (env, home) => ({ readOnly: [join(home, '.agents', 'skills')], readWrite: [piAgentDir(env, home)] }),
   },
   env: PI_ENV,
   mock: PI_MOCK,

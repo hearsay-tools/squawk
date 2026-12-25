@@ -57,23 +57,12 @@ const RECOMMENDED_ACTIONS = Object.freeze([
 const RECOMMENDED_ACTION_SET = new Set(RECOMMENDED_ACTIONS);
 
 const CONFIDENCE_LEVELS = new Set(['high', 'medium', 'low']);
-const PROOF_CLASSES = new Set([
-  'tautological-helper-echo',
-  'mock-echo',
-  'vanished-copy-dead-filter',
-  'cannot-fail-vacuous',
-]);
 
 const TEST_PATH_RE = /\.(?:test|spec|e2e|testkit)\.[a-z0-9]+$/i;
 const COMPANION_STRIP_RE = /^(.*)\.(?:test|spec|e2e)(\.[a-z0-9]+)$/i;
 const IGNORED_TEST_EXT_RE = /\.(?:snap|png|jpe?g|webp|gif|svg|ico|pdf|gz|zip|map|lock)$/i;
 const IGNORED_PATH_PREFIX_RE = /(?:^|\/)(?:node_modules|dist)\//;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
-
-function shellQuote(value) {
-  const text = String(value);
-  return /^[A-Za-z0-9_./:@%+=,-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
-}
 
 function defaultState() {
   return {
@@ -372,7 +361,7 @@ function buildAnthropicRequest(batch, options = {}) {
     'Use action "delete-candidate" only for pure duplicates or dead tests with no lost behavioral guard.',
     'When a COMPANION_SOURCE (<path>) section is present for a test file, it contains the production file under test at the target commit; use it to spot tautological-helper-echo, mock-echo, vanished-copy-dead-filter, and brittle-implementation-pin candidates.',
     'Return ONLY one strict JSON object matching this schema with no surrounding prose:',
-    '{"findings":[{"file":"<exact path from batch>","testName":"<test name or symbol>","line":12,"badTestClass":"<one of the 8 classes>","action":"repair|tighten|delete-candidate|investigate","confidence":"high|medium|low","summary":"<one factual sentence>","evidence":"<short signal>","suggestedProof":true}]}',
+    '{"findings":[{"file":"<exact path from batch>","testName":"<test name or symbol>","line":12,"badTestClass":"<one of the 8 classes>","action":"repair|tighten|delete-candidate|investigate","confidence":"high|medium|low","summary":"<one factual sentence>","evidence":"<short signal>"}]}',
     'If no candidate meets the rubric, return {"findings":[]}.',
   ].join('\n');
 
@@ -436,13 +425,7 @@ function trimmed(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function buildProofCommand(file, action, badTestClass, suggestedProof, proofContext) {
-  const wantsProof = suggestedProof === true || action === 'repair' || PROOF_CLASSES.has(badTestClass);
-  if (!wantsProof || !proofContext?.squealImportedSha || !proofContext?.proofBaseSha) return null;
-  return `squeal proof ${shellQuote(file)} --base ${shellQuote(proofContext.proofBaseSha)}`;
-}
-
-function normalizeFinding(item, allowedSet, proofContext) {
+function normalizeFinding(item, allowedSet) {
   if (!item || typeof item !== 'object') return null;
   const file = trimmed(item.file);
   if (!file || (allowedSet && !allowedSet.has(file))) return null;
@@ -463,7 +446,6 @@ function normalizeFinding(item, allowedSet, proofContext) {
     confidence: CONFIDENCE_LEVELS.has(rawConfidence) ? rawConfidence : 'medium',
     summary,
     evidence: sanitizeCell(trimmed(item.evidence), 180),
-    proofCommand: buildProofCommand(file, action, badTestClass, item.suggestedProof, proofContext),
   };
 }
 
@@ -513,7 +495,7 @@ function parseFindings(rawResponse, options = {}) {
   const findings = [];
   let dropped = 0;
   for (const item of parsed.findings) {
-    const normalized = normalizeFinding(item, allowedSet, options);
+    const normalized = normalizeFinding(item, allowedSet);
     if (normalized) findings.push(normalized);
     else dropped += 1;
   }
@@ -527,13 +509,12 @@ function shortSha(sha) {
 function renderFindingsTable(findings) {
   if (!findings.length) return ['No bad-test candidates found in this batch.'];
   const header = [
-    '| File | Test | Class | Action | Confidence | Summary | Squeal proof |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| File | Test | Class | Action | Confidence | Summary |',
+    '| --- | --- | --- | --- | --- | --- |',
   ];
   const rows = findings.map((f) => {
     const loc = f.line ? `\`${sanitizeCell(f.file)}:${f.line}\`` : `\`${sanitizeCell(f.file)}\``;
-    const proof = f.proofCommand ? `\`${sanitizeCell(f.proofCommand, 200)}\`` : '—';
-    return `| ${loc} | ${f.testName} | \`${f.badTestClass}\` | **${f.action}** | ${f.confidence} | ${f.summary} | ${proof} |`;
+    return `| ${loc} | ${f.testName} | \`${f.badTestClass}\` | **${f.action}** | ${f.confidence} | ${f.summary} |`;
   });
   return [...header, ...rows];
 }
@@ -556,9 +537,6 @@ function renderRunSection(result) {
     '',
     `- Scanned: ${result.scannedFiles.length} test file(s); remaining in batch: ${result.remainingFiles.length}; model: \`${result.model}\`.`,
   ];
-  if (result.squealImportedSha) {
-    lines.push(`- Squeal shared results imported from \`refs/squeal/${shortSha(result.squealImportedSha)}\`.`);
-  }
   for (const note of result.notes ?? []) lines.push(`- Note: ${note}`);
   lines.push('');
   if (result.findings.length > 0) {
@@ -634,11 +612,6 @@ function renderReport(result) {
   if (nextResumeLine) lines.push(nextResumeLine);
   const callStats = formatAnthropicCallStats(result);
   if (callStats) lines.push(`- **Anthropic call:** ${callStats}`);
-  lines.push(
-    result.squealImportedSha
-      ? `- **Squeal import:** \`refs/squeal/${shortSha(result.squealImportedSha)}\``
-      : '- **Squeal import:** unavailable (read-only proof hints omitted)',
-  );
   if (result.issueNumber) lines.push(`- **Triage issue:** ${result.repo}#${result.issueNumber}`);
   for (const note of result.notes ?? []) lines.push(`- **Note:** ${note}`);
   if (result.error) lines.push('', `> [!WARNING]\n> ${result.error}`);
@@ -1014,7 +987,6 @@ function resolveScanConfig(options) {
     baseShaOverride: trimmed(pick(options.baseShaOverride, env.BASE_SHA_OVERRIDE, '')),
     targetShaOverride: trimmed(pick(options.targetShaOverride, env.TARGET_SHA_OVERRIDE, '')),
     resumeAfterOverride: trimmed(pick(options.resumeAfterOverride, env.RESUME_AFTER_OVERRIDE, '')),
-    squealImportedSha: normalizeSha(pick(options.squealImportedSha, env.SQUEAL_IMPORTED_SHA, '')),
     maxFiles: clampMaxFiles(pick(options.maxFiles, env.MAX_FILES, DEFAULT_MAX_FILES)),
     maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
     maxLines: options.maxLines ?? DEFAULT_MAX_LINES,
@@ -1065,7 +1037,6 @@ async function handleEmptyBatch({ cfg, github, issue, headSha, plan, state, note
     rangeStart: plan.rangeStart,
     targetSha: plan.targetSha,
     model: cfg.model,
-    squealImportedSha: cfg.squealImportedSha,
     issueNumber,
     runAt: cfg.nowIso,
     findings: [],
@@ -1098,7 +1069,7 @@ function summarizeBatchEntries(batch) {
   }));
 }
 
-async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection }) {
+async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, selection }) {
   const payload = buildAnthropicRequest(selection.batch, { model: cfg.model, boundary: cfg.boundary });
   const startMs = cfg.nowMs();
   try {
@@ -1107,8 +1078,6 @@ async function executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanSt
     const anthropic = extractResponseMetadata(rawResponse, durationMs);
     const parsed = parseFindings(rawResponse, {
       allowedFiles: selection.batch.map((entry) => entry.file),
-      squealImportedSha: cfg.squealImportedSha,
-      proofBaseSha: plan.rangeStart,
     });
     return { ...parsed, anthropic };
   } catch (error) {
@@ -1149,7 +1118,6 @@ async function finalizeBatchResult({ cfg, github, currentIssue, headSha, plan, s
     rangeStart: plan.rangeStart,
     targetSha: plan.targetSha,
     model: cfg.model,
-    squealImportedSha: cfg.squealImportedSha,
     issueNumber: currentIssue?.number ?? null,
     runAt: cfg.nowIso,
     findings: parsedFindings.findings,
@@ -1182,7 +1150,6 @@ function buildAbortResult(status, cfg, extra = {}) {
     dryRun: cfg.dryRun,
     repo: cfg.repo,
     model: cfg.model,
-    squealImportedSha: cfg.squealImportedSha,
     runAt: cfg.nowIso,
     findings: [],
     scannedFiles: [],
@@ -1330,7 +1297,7 @@ async function runScan(options = {}) {
   }
 
   const currentIssue = await acquireLeaseIfNeeded({ cfg, github, issue, leased });
-  const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, plan, selection });
+  const parsedFindings = await executeAnthropicBatch({ cfg, github, currentIssue, releasedPlanState, selection });
   if (!parsedFindings.ok) {
     if (!cfg.dryRun && currentIssue) await releaseLeaseIfOwned(github, currentIssue, releasedPlanState, cfg.runId);
     return buildAbortResult('error-malformed-output', cfg, {
@@ -1384,7 +1351,6 @@ module.exports = {
   LEASE_TTL_MS,
   BAD_TEST_CLASSES,
   RECOMMENDED_ACTIONS,
-  shellQuote,
   parseState,
   serializeState,
   isTestPath,

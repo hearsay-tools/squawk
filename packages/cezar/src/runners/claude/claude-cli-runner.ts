@@ -1,12 +1,14 @@
 import { openingContent, claudeSkillContent, summarizeRunnerStderr, AUTO_END_DELAY_MS, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, isSignalTerminationExit, SessionEndedBeforeAcknowledgement, trackChildExit, unknownToolGrant, signalSession, spawnSessionLeader, waitForEofExit, buildChildEnv, squawkToolEnvNames, squawkToolNames, costWeightedTokens, readNdjson, InputSubmissions } from '@hearsay-tools/squawk/plugin/runtime';
-import { productEnv, type RunnerTimings, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery, type ToolGrant } from '@hearsay-tools/squawk/plugin';
+import { productEnv, type RunnerTimings, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery, type ToolGrant } from '@hearsay-tools/squawk/plugin';
 import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
 import { resolveClaudeExecutable } from './claude-executable.ts';
 import { claudeSettingSourceArgs } from './claude-setting-sources.ts';
 import { CLAUDE_FACTS } from './facts.ts';
+import { CLAUDE_PROMPT_HOST_ARGS, ClaudePermissions } from './claude-permissions.ts';
 import { CLAUDE_SPEC_SUPPORT } from './spec-support.ts';
+import { ClaudeSubagentCalls } from './claude-subagent-calls.ts';
 
 // Re-exported for backends and the run manager that still import them from here.
 export type { AgentSession, SessionOptions } from '@hearsay-tools/squawk/plugin';
@@ -76,7 +78,9 @@ export class ClaudeCliRunner implements AgentRunner {
     onEvent?: (event: AgentEvent) => void,
     opts: SessionOptions = {},
   ): AgentSession {
-    const args = buildClaudeArgs(spec, process.env, claudeHelpFeatures(this.bin));
+    const features = claudeHelpFeatures(this.bin);
+    // Without a cockpit no one can answer a card: Claude then refuses by itself what it would ask.
+    const args = buildClaudeArgs(spec, process.env, { ...features, permissionPromptTool: features.permissionPromptTool && opts.onUiEvent !== undefined });
 
     let child: ChildProcessWithoutNullStreams;
     try {
@@ -126,7 +130,11 @@ export class ClaudeCliRunner implements AgentRunner {
     const humanUnsettled = new Set<string>();
     let queuedTurnPending = false;
     // hearsay-tools/cezarion#1512: after a result with no line queued, Claude may start a parent turn itself.
-    let nativeTurn: 'none' | 'possible' | 'running' = 'none';
+    // Its `init` frame starts it, seconds before the first assistant frame.
+    let nativeTurn: 'none' | 'possible' | 'starting' | 'running' = 'none';
+    // `endWhenQuiet`: closed to input, up for a late permission request (hearsay-tools/squawk#5656).
+    let closingAfterDone = false;
+    const takesInput = () => stdinOpen && !closingAfterDone && !permissions.open;
     const submissions = new InputSubmissions();
     let reportedModel: string | undefined;
     let reportedSession: string | undefined, sessionReported = false;
@@ -152,14 +160,39 @@ export class ClaudeCliRunner implements AgentRunner {
       // the timer the opening result would start here has nothing to cancel it,
       // and closing stdin under a queued turn truncates it (#146). The final
       // result brings the count to 0 and arms the window as before.
-      if (!opts.autoEndAfterFirstTurn || !stdinOpen || autoEndTimer || agentWritePending) return;
-      if (unsettled.size > 0 || refusalRetry || deferredHuman.length) return;
+      if (!(opts.autoEndAfterFirstTurn || closingAfterDone) || !stdinOpen || autoEndTimer || agentWritePending) return;
+      if (unsettled.size > 0 || refusalRetry || deferredHuman.length || permissions.open || nativeTurn === 'starting' || nativeTurn === 'running') return;
       autoEndTimer = setTimeout(() => {
         autoEndTimer = undefined;
-        if (opts.shouldAutoEnd?.() !== false) end();
+        if (closingAfterDone || opts.shouldAutoEnd?.() !== false) end();
       }, AUTO_END_DELAY_MS);
       autoEndTimer.unref?.();
     };
+    const cancelAutoEnd = () => {
+      if (autoEndTimer) clearTimeout(autoEndTimer);
+      autoEndTimer = undefined;
+    };
+    /** Announce the turn that runs after a result: the queued line's, or one Claude starts itself. */
+    const reopenTurn = () => {
+      if (queuedTurnPending) queuedTurnPending = false;
+      else if (nativeTurn === 'possible' || nativeTurn === 'starting') nativeTurn = 'running';
+      else return;
+      cancelAutoEnd();
+      emitUi(claudeTurnStarted);
+    };
+    const permissions = new ClaudePermissions({
+      write: frame => {
+        if (!stdinOpen || !child.stdin.writable) return false;
+        child.stdin.write(`${JSON.stringify(frame)}\n`);
+        return true;
+      },
+      emit: opts.onUiEvent,
+      note: message => onEvent?.({ type: 'note', message }),
+      // A background subagent asks after its parent's result too. Claude starts a parent turn once the
+      // subagent ends, so the turn reopens here and that turn's result closes it.
+      working: () => { cancelAutoEnd(); reopenTurn(); },
+      settled: () => { if (takesInput()) opts.onAgentInputReady?.(); },
+    });
     const skillInputAllowed = () => this.facts.skillTriggerMidTurn || (unsettled.size === 0 && nativeTurn !== 'running');
     const sendMessage = (content: ContentBlock[], acknowledge?: (error?: Error | null) => void, inputIds: readonly string[] = [], humanFollowUp = false, retryWrite = false): boolean => {
       if (!stdinOpen) return false;
@@ -182,10 +215,7 @@ export class ClaudeCliRunner implements AgentRunner {
         attemptDidWork = false;
       }
       // A follow-up inside the reopen window cancels the scheduled close.
-      if (autoEndTimer) {
-        clearTimeout(autoEndTimer);
-        autoEndTimer = undefined;
-      }
+      cancelAutoEnd();
       const uuid = randomUUID();
       const line = JSON.stringify({
         type: 'user',
@@ -236,6 +266,7 @@ export class ClaudeCliRunner implements AgentRunner {
       }
       if (!stdinOpen) return;
       stdinOpen = false;
+      permissions.expire();
       cancelRefusalRetry();
       try {
         child.stdin.end();
@@ -255,6 +286,7 @@ export class ClaudeCliRunner implements AgentRunner {
     const interrupt = (intentional = true): void => {
       if (!hasExited()) terminatedBySquawk ||= intentional;
       stdinOpen = false;
+      permissions.expire();
       cancelRefusalRetry();
       if (hasExited() || killTimer) return;
       signalChild('SIGTERM', intentional);
@@ -320,12 +352,11 @@ export class ClaudeCliRunner implements AgentRunner {
     };
 
     const announceQueuedTurn = (msg: ClaudeStreamMessage): void => {
-      if (queuedTurnPending && (isParentAssistantFrame(msg) || msg.type === 'assistant' || msg.type === 'user' || msg.type === 'result')) {
-        queuedTurnPending = false;
-        emitUi(claudeTurnStarted);
-      } else if (nativeTurn === 'possible' && isParentAssistantFrame(msg)) {
-        nativeTurn = 'running';
-        emitUi(claudeTurnStarted);
+      const frameOfTurn = msg.type === 'assistant' || msg.type === 'user' || msg.type === 'result';
+      if (isParentAssistantFrame(msg) || (queuedTurnPending && frameOfTurn)) reopenTurn();
+      else if (nativeTurn === 'possible' && msg.type === 'system' && msg.subtype === 'init') {
+        nativeTurn = 'starting';
+        cancelAutoEnd();
       }
     };
 
@@ -513,15 +544,19 @@ export class ClaudeCliRunner implements AgentRunner {
       scheduleAutoEnd();
     };
 
+    const subagentCalls = new ClaudeSubagentCalls(spec.squawkTools?.name);
     const handleStreamLine = (line: string): void => {
       const msg = parseStreamLine(line);
       if (msg === undefined) return;
+      subagentCalls.observe(msg);
       announceQueuedTurn(msg);
       if (consumeReplay(msg)) return;
       opts.onActivity?.();
+      if (permissions.handle(msg)) return;
       noteApiRetry(msg);
       const identity = observeFrame(msg);
       if (scheduleRefusalRetry(msg, identity)) return;
+      if (msg.type === 'result') permissions.endTurn();
       if (!deliverFrame(msg)) return;
       if (msg.type === 'result') settleResult(msg, identity);
     };
@@ -536,6 +571,7 @@ export class ClaudeCliRunner implements AgentRunner {
         onEvent?.({ type: 'error', message: refusalRetry.message });
       }
       stdinOpen = false;
+      permissions.expire();
       cancelRefusalRetry();
     };
 
@@ -630,10 +666,10 @@ export class ClaudeCliRunner implements AgentRunner {
     const session: AgentSession = {
       result,
       openingReady,
-      sendMessage: content => sendMessage(content, undefined, [], true),
+      sendMessage: content => takesInput() && sendMessage(content, undefined, [], true),
       sendAgentMessage: (content, inputIds = []) => {
         // #505: allowed mid-turn — the CLI steers the line into the running turn.
-        if (!stdinOpen || refusalRetry || agentWritePending) return false;
+        if (!takesInput() || refusalRetry || agentWritePending) return false;
         let resolve!: () => void, reject!: (error: Error) => void;
         const acknowledged = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
         agentWritePending = true;
@@ -646,7 +682,8 @@ export class ClaudeCliRunner implements AgentRunner {
           agentWritePending = false;
           if (error) failed(error);
           else resolve();
-          if (stdinOpen && agentInputReady) { opts.onAgentInputReady?.(); scheduleAutoEnd(); }
+          if (takesInput() && agentInputReady) opts.onAgentInputReady?.();
+          if (stdinOpen && agentInputReady) scheduleAutoEnd();
         }, inputIds);
         if (!sent) { agentWritePending = false; child.off('close', closed); return false; }
         // Claude has no per-prompt RPC receipt: successful pipe write is the
@@ -657,12 +694,22 @@ export class ClaudeCliRunner implements AgentRunner {
         for (const input of deferredHuman.splice(0)) humanUnsettled.delete(input.id);
       },
       holdsHumanInput: () => humanUnsettled.size > 0,
+      isSubagentToolCall: (meta: AgentToolCallMeta) => subagentCalls.has(meta),
       heldHumanInputCount: () => humanUnsettled.size,
+      respondPermission: (requestId, optionId) => permissions.answer(requestId, optionId),
       end,
+      // hearsay-tools/squawk#1680: a line Claude still runs keeps the plain close, whose EOF lets it finish.
+      endWhenQuiet: () => {
+        if (!stdinOpen || closingAfterDone) return;
+        closingAfterDone = true;
+        if (unsettled.size > 0) end();
+        else scheduleAutoEnd();
+      },
+      get closingQuietly() { return closingAfterDone && stdinOpen; },
       interrupt,
       pid: child.pid,
       get open() {
-        return stdinOpen;
+        return stdinOpen && !closingAfterDone;
       },
     };
     this.lastSession = session;
@@ -678,16 +725,19 @@ export class ClaudeCliRunner implements AgentRunner {
  * `HSQ_CLAUDE_PERMISSION_MODE` selects `dontAsk` / `acceptEdits` / `bypass`
  * (`bypass` emits `--dangerously-skip-permissions` instead). Unset or unknown
  * keeps today's path: `HSQ_APPROVAL_GATE=1` opts into `acceptEdits` (#435).
+ * Every mode but `dontAsk` can ask, and its requests open permission cards (`claude-permissions.ts`).
  * `HSQ_CLAUDE_SETTING_SOURCES` optionally adds `--setting-sources`.
  */
 /** Optional CLI flags Squawk feature-detects, because an older CLI rejects unknown options
  * at startup. `--replay-user-messages` is the read signal (#505); without it, result
  * coverage (`user_message_uuids`) still reports reads. `--include-hook-events` streams every
- * hook's lifecycle (#961); without it the CLI still reports SessionStart/Setup hooks. */
+ * hook's lifecycle (#961); without it the CLI still reports SessionStart/Setup hooks.
+ * `--permission-prompt-tool` sends permission requests; without it Claude refuses the calls itself. */
 export interface ClaudeHelpFeatures {
   replayUserMessages: boolean;
   includeHookEvents: boolean;
   includePartialMessages: boolean;
+  permissionPromptTool: boolean;
 }
 
 /** Read the installed CLI's own `--help` once per binary. */
@@ -703,6 +753,7 @@ export function claudeHelpFeatures(bin: string): ClaudeHelpFeatures {
     replayUserMessages: help.includes('--replay-user-messages'),
     includeHookEvents: help.includes('--include-hook-events'),
     includePartialMessages: help.includes('--include-partial-messages'),
+    permissionPromptTool: help.includes('--permission-prompt-tool'),
   };
   helpFeatures.set(bin, features);
   return features;
@@ -711,7 +762,7 @@ export function claudeHelpFeatures(bin: string): ClaudeHelpFeatures {
 export function buildClaudeArgs(
   spec: AgentRunSpec,
   env: NodeJS.ProcessEnv = process.env,
-  features: { replayUserMessages: boolean; includeHookEvents?: boolean; includePartialMessages?: boolean } = { replayUserMessages: true },
+  features: { replayUserMessages: boolean; includeHookEvents?: boolean; includePartialMessages?: boolean; permissionPromptTool?: boolean } = { replayUserMessages: true },
 ): string[] {
   const args: string[] = [
     '--input-format',
@@ -725,7 +776,9 @@ export function buildClaudeArgs(
   // Every hook's lifecycle, so the transcript can show what hooks told the agent (#961).
   if (features.includeHookEvents) args.push('--include-hook-events');
   if (features.includePartialMessages) args.push('--include-partial-messages');
-  args.push(...claudePermissionArgs(env));
+  const permissionArgs = claudePermissionArgs(env);
+  args.push(...permissionArgs);
+  if (features.permissionPromptTool && !spec.minimal && !permissionArgs.includes('dontAsk')) args.push(...CLAUDE_PROMPT_HOST_ARGS);
   // Refuse other Claude sessions' SendMessage on every launch; fails open (spec 2026-10-27-task-communication-protocol § 11).
   args.push('--settings', JSON.stringify({ crossSessionInbound: 'refuse' }));
   args.push(...claudeSettingSourceArgs(env));

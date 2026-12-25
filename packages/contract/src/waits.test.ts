@@ -415,6 +415,8 @@ describe('squawk_done', () => {
     const pendingFinish = { ok: true, finishes: 'on_merge', completes: 'task', watch_id: '77777777-7777-4777-8777-777777777777', pr_key: 'acme/repo#12', open_waits: [] };
     expect(squawkDoneAnswerSchema.parse(pendingFinish)).toEqual(pendingFinish);
     expect(squawkDoneAnswerSchema.safeParse({ ...pendingFinish, watch_id: undefined }).success).toBe(false);
+    expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'process_wait_active', message: 'm' }).ok).toBe(false);
+    expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'native_subagent', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_watch_active', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.parse({ ok: false, code: 'pr_unwatched_open', message: 'm' }).ok).toBe(false);
     expect(squawkDoneAnswerSchema.safeParse({ ...step, next_step: undefined }).success).toBe(false);

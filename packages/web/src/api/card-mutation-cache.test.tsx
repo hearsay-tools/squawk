@@ -92,7 +92,7 @@ function renderDock(cards: SupervisorCard[]) {
       run,
       submit: useSubmitRunCard('r', 'p'),
       dismiss: useDismissRunCard('r', 'p'),
-      dock: useCardDockState(run, 'thread', false),
+      dock: useCardDockState(run, false),
     }
   }, { wrapper })
   /** Submit like the card stack does: the dock settles right after the answer. */

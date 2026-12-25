@@ -1,7 +1,7 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import './register-all-runners.testkit.ts';
 import { describe, expect, it } from 'vitest';
-import { buildChildEnv, buildCommandEnv, withoutHomeEnv, looksSecret } from './agent-env.ts';
+import { buildChildEnv, buildCommandEnv, withoutHomeEnv, looksSecret, unsetEnvKey } from './agent-env.ts';
 
 // The cases build child envs for several runners and the legacy id; each reads its allow-list prefixes from the registry.
 /**
@@ -386,6 +386,18 @@ describe('agent-profile config dirs reach the child', () => {
       source: { PATH: '/usr/bin', HSQ_AGENT_ENV_FULL: '1', CLAUDE_CONFIG_DIR: '/home/u/.claude' },
     });
     expect(env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-klaudiusz');
+  });
+});
+
+describe('unsetEnvKey', () => {
+  it.each(['0', '1'])('removes a variable of the host and of the overlay, in any spelling (HSQ_AGENT_ENV_FULL=%s)', full => {
+    const env = buildChildEnv({
+      backend: 'claude',
+      source: { PATH: '/usr/bin', Gh_Host: 'host', GH_TOKEN: 'kept', HSQ_AGENT_ENV_FULL: full },
+      extraEnv: { [unsetEnvKey('GH_HOST')]: '', [unsetEnvKey('GIT_AUTHOR_NAME')]: '', GIT_AUTHOR_NAME: 'overlay' },
+    });
+    expect(env).toMatchObject({ PATH: '/usr/bin', GH_TOKEN: 'kept' });
+    expect(Object.keys(env).filter(name => /^-|gh_host|author/i.test(name))).toEqual([]);
   });
 });
 

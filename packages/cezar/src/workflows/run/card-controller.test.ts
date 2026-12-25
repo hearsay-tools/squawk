@@ -26,7 +26,8 @@ import {
   cardOutcomeNoticeId,
   supervisorCardNoticeId,
 } from './card-controller.ts';
-import { clearBlockingCardsOnStop, formatCardBarrierResultText, openCardBarrierWait } from './card-barrier.ts';
+import { formatCardBarrierResultText, openCardBarrierWait } from './card-barrier.ts';
+import { clearBlockingCardsOnStop } from './card-exit-apply.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
 import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';

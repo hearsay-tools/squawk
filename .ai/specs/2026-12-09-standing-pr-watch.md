@@ -64,7 +64,7 @@ Instead, a Standing PR Watch is modeled as a **chain of one-shot `PrWaitEntry` r
 ### 2. Trigger model, check scope, and `squawk_wait` upsert surface
 
 Extend `squawk_wait(kind: "pr")` rather than adding a new tool across all six runner adapters (`docs/waits.md`):
-- **Standing watch mode:** Pass `watch: { wake_on, checks?: "required" | "all", seen?: string }` (plus `pr`, optional `head_sha`, optional `timeout_seconds` up to 7,200 s for the per-entry park bound). Calling again for the same PR updates `wake_on`/`checks`/`seen` in place. `squawk_cancel_wait` withdraws the chain.
+- **Standing watch mode:** Pass `watch: { wake_on, checks?: "required" | "all", seen?: string }` (plus `pr`, optional `head_sha`, optional `timeout_seconds` up to 7,200 s for the per-entry park bound). Calling again for the same PR updates `wake_on`/`checks`/`seen`, and `note` when it gives one, in place. The note comes back at every wake of the chain. `squawk_cancel_wait` withdraws the chain.
 - **One-shot dependency mode:** Retain `until: "checks" | "merge"` (with `wake_on_conflict`) for external/dependency PRs this task does not own. Remove `until: "merge_or_blocked"` under the no-compatibility promise (replaced by standing watch with `merge_blocked`; mark the S2 PR title `!`).
 
 | Trigger | Wakes when |

@@ -25,7 +25,8 @@ plugin API types and the runner kit. Paths are under `packages/cezar/src/` unles
   packages that the host owner installs and trusts with `hsq plugins install`.)
 - No cockpit UI and no HTTP route installs, removes, enables or disables a plugin, on a local
   cockpit and on a hosted one (`HSQ_REMOTE=1`). Only a person with write access to the host's
-  config folder adds or removes a plugin.
+  config folder adds or removes a plugin. (Amended 2026-12-25 by [ADR 0092](0092-install-plugins-from-the-cockpit.md): a cockpit
+  with `settingsAdmin` also installs, updates and removes installed packages.)
 
 ### 2. Plugin format and API object
 

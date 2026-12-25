@@ -16,6 +16,8 @@ protected:
   - path: ".github/scripts/pr-test-proof.*"
   - path: ".github/scripts/pr-test-input.*"
   - path: ".github/scripts/review-threads.*"
+  - path: ".github/scripts/classify-review-threads.*"
+  - path: ".github/scripts/resolve-codex-thread.*"
   - path: ".github/scripts/review-signal.*"
   - path: ".github/scripts/review-apps.*"
   - path: ".github/scripts/review-router.*"

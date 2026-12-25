@@ -268,6 +268,12 @@ interface CachedGlobalTaskModel {
 
 const globalTaskModelCache = new WeakMap<GlobalTask, CachedGlobalTaskModel>()
 
+/** Midnight of a local day. A row reads the clock only to tell today's resume time from another
+ *  day's, so models built from this stay the same between two ticks of the page's clock. */
+export function startOfLocalDay(ms: number): number {
+  return new Date(ms).setHours(0, 0, 0, 0)
+}
+
 function localDayKey(ms: number): string {
   const date = new Date(ms)
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`

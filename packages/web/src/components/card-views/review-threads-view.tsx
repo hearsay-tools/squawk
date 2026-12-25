@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
+import { ExternalLinkIcon } from 'lucide-react'
+import type { CardField, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import {
   isReviewThreadGone,
@@ -16,7 +17,8 @@ import {
   type ReviewThreadsCardInput,
 } from '@open-mercato/cezar-api-client/contract/review-threads'
 import { queryKeys, useCardThreads } from '@/api/queries'
-import { Path, RelativeTime, Sha } from '@/components/data-primitives'
+import { Avatar, Path, RelativeTime, Sha } from '@/components/data-primitives'
+import { BotIcon, PlusIcon, RefreshCwIcon } from '@/components/design-icons'
 import { SegmentedControl } from '@/components/facet-filter'
 import { GithubSync } from '@/components/github-sync'
 import { Pill } from '@/components/pill'
@@ -35,16 +37,25 @@ type ReadThread = Extract<ReviewThreadRead, { state: 'read' }>
 type ViewProps = CardViewProps<ReviewThreadsCardInput>
 
 const CHOICES: Record<ReviewThreadChoice, string> = { resolve: 'Resolve', return: 'Return to agent', leave: 'Leave open' }
+/** What the pressed choice makes the agent do. Resolve with a reply says it with the reply. */
+const EFFECTS: Record<ReviewThreadChoice, string> = {
+  resolve: 'The agent resolves the thread. If you write a note, it first posts a reply that follows the note.',
+  return: 'The agent works on this thread again. Your note tells it what to change.',
+  leave: 'The agent does nothing on this thread.',
+}
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** An address that the forge gave, or that names a commit of this repository. One tap opens it. */
-function ForgeLink({ href, about, children }: { href: string; about?: string; children: ReactNode }) {
+function ForgeLink({ href, about, quiet = false, children }: { href: string; about?: string; quiet?: boolean; children: ReactNode }) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex min-w-0 items-center text-link-foreground underline underline-offset-2 max-md:min-h-tap max-md:min-w-tap touch:min-h-tap touch:min-w-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground active:opacity-75"
+      className={cn(
+        'inline-flex min-w-0 items-center max-md:min-h-tap max-md:min-w-tap touch:min-h-tap touch:min-w-tap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground active:opacity-75',
+        quiet ? 'justify-end gap-1.5 text-muted-foreground pointer-hover:text-foreground' : 'text-link-foreground underline underline-offset-2',
+      )}
     >
       {children}
       {about ? <span className="sr-only">: {about}</span> : null}
@@ -84,14 +95,23 @@ function Comment({ comment, forge, about }: { comment: ReviewThreadComment; forg
   const { author, createdAt, editedAt, text, cut, url } = comment
   return (
     <li data-slot="review-thread-comment" className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        <Avatar login={author} />
         <span className="min-w-0 font-medium wrap-anywhere text-foreground">{author}</span>
-        <RelativeTime iso={createdAt} ago />
-        {editedAt ? <span>edited</span> : null}
-        <span className="md:ms-auto"><ForgeLink href={url} about={`${about}, ${author}`}>Open comment on {forge}</ForgeLink></span>
+        <RelativeTime iso={createdAt} ago className="shrink-0" />
+        {editedAt ? <span className="shrink-0">edited</span> : null}
+        <span className="ms-auto flex shrink-0">
+          <ForgeLink quiet href={url} about={`${about}, ${author}`}>
+            <span className="sr-only">Open comment on {forge}</span>
+            <ExternalLinkIcon aria-hidden="true" className="size-3" />
+          </ForgeLink>
+        </span>
       </div>
-      {text ? <CommentText text={text} /> : <p className="text-[13px] text-muted-foreground">This comment has no text to show here.</p>}
-      {cut ? <p className="text-xs text-muted-foreground">The comment is longer. <ForgeLink href={url} about={about}>Read all of it on {forge}</ForgeLink></p> : null}
+      {/* The indent is the avatar and its gap. */}
+      <div className="flex max-w-[var(--measure)] min-w-0 flex-col gap-1 ps-6.5">
+        {text ? <CommentText text={text} /> : <p className="text-[13px] text-muted-foreground">This comment has no text to show here.</p>}
+        {cut ? <p className="text-xs text-muted-foreground">The comment is longer. <ForgeLink href={url} about={about}>Read all of it on {forge}</ForgeLink></p> : null}
+      </div>
     </li>
   )
 }
@@ -100,38 +120,115 @@ function Comments({ thread, forge, about }: { thread: ReadThread; forge: string;
   const [first, ...latest] = thread.comments
   const hidden = thread.commentCount - thread.comments.length
   return (
-    <ul className="flex min-w-0 flex-col gap-3 border-s-2 border-border ps-3">
+    <ul className="flex min-w-0 flex-col gap-3.5">
       <Comment comment={first!} forge={forge} about={about} />
-      {hidden > 0 ? <li className="text-xs text-muted-foreground">{plural(hidden, 'comment')} between these {hidden === 1 ? 'is' : 'are'} not shown.</li> : null}
+      {hidden > 0 ? <li className="ps-6.5 text-xs text-muted-foreground">{plural(hidden, 'comment')} between these {hidden === 1 ? 'is' : 'are'} not shown.</li> : null}
       {latest.map((comment) => <Comment key={comment.id} comment={comment} forge={forge} about={about} />)}
     </ul>
   )
 }
 
-/** What the agent wrote on the card. None of it is read from the forge. */
-function AgentPart({ proposal: { recommendation, proposedReply, fixCommit }, repository, about }: {
+/** What the agent recommends, and its fix. None of it is read from the forge. */
+function AgentLine({ proposal: { recommendation, fixCommit }, repository, about }: {
   proposal: ReviewThreadProposal
   repository: string
   about: string
 }) {
   return (
-    <div data-slot="review-thread-agent" className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted px-3 py-2 text-[13px] wrap-anywhere">
-      <p className="flex flex-wrap items-center gap-x-1">
-        <span><strong className="font-semibold">The agent</strong> recommends <strong className="font-semibold">{CHOICES[recommendation]}</strong>.</span>
-        {fixCommit ? <span className="inline-flex flex-wrap items-center gap-x-1">Its fix: <ForgeLink href={`${repository}/commit/${fixCommit}`} about={about}><Sha sha={fixCommit} variant="inline" /></ForgeLink></span> : null}
-      </p>
-      {proposedReply ? (
-        <>
-          <p className="text-xs text-muted-foreground">The agent posts this reply if you choose {CHOICES.resolve}:</p>
-          <ForeignText>{proposedReply}</ForeignText>
-        </>
+    <div data-slot="review-thread-agent" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] wrap-anywhere">
+      <BotIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      <span><strong className="font-semibold">The agent</strong> recommends <strong className="font-semibold">{CHOICES[recommendation]}</strong>.</span>
+      {fixCommit ? <span className="inline-flex flex-wrap items-center gap-x-1">Its fix: <ForgeLink href={`${repository}/commit/${fixCommit}`} about={about}><Sha sha={fixCommit} variant="inline" /></ForgeLink></span> : null}
+    </div>
+  )
+}
+
+function ChoiceEffect({ choice, proposedReply }: { choice: ReviewThreadChoice; proposedReply: string | undefined }) {
+  const reply = choice === 'resolve' ? proposedReply : undefined
+  return (
+    <div data-slot="review-thread-effect" className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground">
+      <p>{reply ? 'The agent posts this reply, then resolves the thread:' : EFFECTS[choice]}</p>
+      {reply ? (
+        <div className="min-w-0 border-s-2 border-border ps-2.5 text-[13px] text-foreground wrap-anywhere">
+          <ForeignText>{reply}</ForeignText>
+        </div>
       ) : null}
     </div>
   )
 }
 
-function ThreadFacts({ thread, forge, about }: { thread: ReviewThreadRead | undefined; forge: string; about: string }) {
-  if (!thread) return null
+/** The note field opens on request, for Return to agent, and whenever it has text. */
+function Note({ field, value, choice, disabled, onChange }: {
+  field: CardField
+  value: string
+  choice: string
+  disabled: boolean
+  onChange: (next: unknown) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  // Also set by typing, so that the field does not close under the person who empties it.
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    if (asked) ref.current?.querySelector('textarea')?.focus()
+  }, [asked])
+  if (!asked && !value && choice !== 'return') {
+    return (
+      <Button type="button" size="sm" variant="ghost" className="-ms-2.5 self-start" disabled={disabled} onClick={() => setAsked(true)}>
+        <PlusIcon aria-hidden="true" className="size-3.5" />Add a note
+      </Button>
+    )
+  }
+  return (
+    <div ref={ref}>
+      <CardFieldControl field={field} value={value} disabled={disabled} onChange={(next) => { setAsked(true); onChange(next) }} />
+    </div>
+  )
+}
+
+/** The operator's answer for one thread: the choice, what it does, and the note. */
+function Answer({ number, proposal, thread, props }: {
+  number: number
+  proposal: ReviewThreadProposal
+  thread: ReviewThreadRead | undefined
+  props: ViewProps
+}) {
+  const { fields, values, setValue, busy } = props
+  const { threadId, proposedReply } = proposal
+  const resolved = thread?.state === 'read' && thread.isResolved
+  const choice = reviewThreadValue(values, 'choice', threadId)
+  const note = fields.find(({ id }) => id === reviewThreadFieldId('note', threadId))
+  return (
+    <>
+      <div className="flex max-w-full overflow-x-auto">
+        <SegmentedControl<ReviewThreadChoice>
+          slot="review-thread-choice"
+          label={`Your choice for thread ${number}`}
+          size="touch"
+          value={choice}
+          options={(['resolve', 'return', 'leave'] as const).map((value) => ({
+            value,
+            label: value === 'leave' && resolved ? 'Leave as it is' : CHOICES[value],
+            disabled: busy || (value === 'resolve' && resolved),
+            ...(value === 'resolve' && resolved ? { title: 'This thread is already resolved' } : {}),
+          }))}
+          onChange={(next) => chooseForThread(proposal, thread, next, { setValue })}
+        />
+      </div>
+      {choice ? <ChoiceEffect choice={choice as ReviewThreadChoice} proposedReply={proposedReply} /> : null}
+      {note ? (
+        <Note
+          field={{ ...note, label: `Your note for thread ${number}` }}
+          value={reviewThreadValue(values, 'note', threadId)}
+          choice={choice}
+          disabled={busy}
+          onChange={(next) => setValue(note.id, next)}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function ThreadFacts({ thread, forge, about }: { thread: ReviewThreadRead; forge: string; about: string }) {
   if (isReviewThreadGone(thread)) return <p className="text-[13px] text-muted-foreground">This thread is not on the pull request any more. You do not need to choose.</p>
   if (thread.state === 'unread') return <CardNotice slot="review-thread-unread">{forge} did not answer about this thread: {thread.reason}</CardNotice>
   return thread.state === 'read' ? <Comments thread={thread} forge={forge} about={about} /> : null
@@ -140,16 +237,19 @@ function ThreadFacts({ thread, forge, about }: { thread: ReviewThreadRead | unde
 function ThreadHeading({ thread, forge, about }: { thread: ReviewThreadRead | undefined; forge: string; about: string }) {
   const read = thread?.state === 'read' ? thread : undefined
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-      <h4 className="text-[13px] font-semibold">{about}</h4>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-xs max-md:min-h-tap max-md:pt-0.5 max-md:pb-2.5 touch:min-h-tap">
+      <h4 className="text-[13px] font-semibold whitespace-nowrap">{about}</h4>
       {read ? (
         <>
-          <span className="ms-auto"><ForgeLink href={read.comments[0]!.url} about={about}>Open thread on {forge}</ForgeLink></span>
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <Path wrap value={read.line ? `${read.path}:${read.line}` : read.path} className="min-w-0 text-muted-foreground" />
-            {read.isResolved ? <Pill dot="success">Resolved</Pill> : null}
-            {read.isOutdated ? <Pill title="The code of this thread changed after it was written">Outdated</Pill> : null}
-          </div>
+          <Path wrap value={read.line ? `${read.path}:${read.line}` : read.path} className="min-w-0 text-muted-foreground max-md:order-1 max-md:basis-full" />
+          {read.isResolved ? <Pill dot="success" className="max-md:order-1">Resolved</Pill> : null}
+          {read.isOutdated ? <Pill title="The code of this thread changed after it was written" className="max-md:order-1">Outdated</Pill> : null}
+          <span className="ms-auto flex">
+            <ForgeLink quiet href={read.comments[0]!.url} about={about}>
+              <span className="max-md:sr-only">Open thread on {forge}</span>
+              <ExternalLinkIcon aria-hidden="true" className="size-3 shrink-0" />
+            </ForgeLink>
+          </span>
         </>
       ) : null}
     </div>
@@ -164,46 +264,22 @@ function Thread({ number, proposal, thread, forge, repository, props }: {
   repository: string
   props: ViewProps
 }) {
-  const { fields, values, setValue, busy } = props
-  const { threadId } = proposal
   const about = `Thread ${number}`
-  const seen = reviewThreadValue(values, 'seen', threadId)
+  const seen = reviewThreadValue(props.values, 'seen', proposal.threadId)
   const change = thread && thread.state !== 'unread' && seen ? reviewThreadChange(seen, thread) : undefined
-  const resolved = thread?.state === 'read' && thread.isResolved
-  const note = fields.find(({ id }) => id === reviewThreadFieldId('note', threadId))
   return (
-    <li data-slot="review-thread" data-thread={number} className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background p-3">
+    <li data-slot="review-thread" data-thread={number} className="flex min-w-0 flex-col divide-y divide-border rounded-lg border border-border bg-background">
       <ThreadHeading thread={thread} forge={forge} about={about} />
-      {change ? <CardNotice slot="review-thread-changed">This thread {REVIEW_THREAD_CHANGE_TEXT[change]} after you read it.{change === 'resolved' || change === 'deleted' ? '' : ' Choose again.'}</CardNotice> : null}
-      <ThreadFacts thread={thread} forge={forge} about={about} />
-      <AgentPart proposal={proposal} repository={repository} about={about} />
-      {thread && isReviewThreadGone(thread) ? null : (
-        <>
-          <div className="flex max-w-full overflow-x-auto">
-            <SegmentedControl<ReviewThreadChoice>
-              slot="review-thread-choice"
-              label={`Your choice for thread ${number}`}
-              size="touch"
-              value={reviewThreadValue(values, 'choice', threadId)}
-              options={(['resolve', 'return', 'leave'] as const).map((value) => ({
-                value,
-                label: value === 'leave' && resolved ? 'Leave as it is' : CHOICES[value],
-                disabled: busy || (value === 'resolve' && resolved),
-                ...(value === 'resolve' && resolved ? { title: 'This thread is already resolved' } : {}),
-              }))}
-              onChange={(choice) => chooseForThread(proposal, thread, choice, { setValue })}
-            />
-          </div>
-          {note ? (
-            <CardFieldControl
-              field={{ ...note, label: `Your note for thread ${number}` }}
-              value={reviewThreadValue(values, 'note', threadId)}
-              disabled={busy}
-              onChange={(next) => setValue(note.id, next)}
-            />
-          ) : null}
-        </>
-      )}
+      {thread ? (
+        <div className="flex min-w-0 flex-col gap-3 p-3">
+          {change ? <CardNotice slot="review-thread-changed">This thread {REVIEW_THREAD_CHANGE_TEXT[change]} after you read it.{change === 'resolved' || change === 'deleted' ? '' : ' Choose again.'}</CardNotice> : null}
+          <ThreadFacts thread={thread} forge={forge} about={about} />
+        </div>
+      ) : null}
+      <div className="flex min-w-0 flex-col gap-2.5 p-3">
+        <AgentLine proposal={proposal} repository={repository} about={about} />
+        {thread && isReviewThreadGone(thread) ? null : <Answer number={number} proposal={proposal} thread={thread} props={props} />}
+      </div>
     </li>
   )
 }
@@ -234,7 +310,11 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
         {name}
         {pull ? <span>head <Sha sha={pull.headSha} variant="inline" /></span> : null}
         <GithubSync sync={data?.sync} pending={query.isFetching} retry={retry} />
-        {(data || reason) && !syncOffersRetry ? <Button type="button" size="sm" variant="outline" disabled={query.isFetching} onClick={retry}>Read again</Button> : null}
+        {(data || reason) && !syncOffersRetry ? (
+          <Button type="button" size="sm" variant="ghost" className="ms-auto" disabled={query.isFetching} onClick={retry}>
+            <RefreshCwIcon aria-hidden="true" className="size-3.5" />Read again
+          </Button>
+        ) : null}
       </div>
       {!data && !reason ? <p role="status" className="text-[13px] text-muted-foreground">Reading the review threads…</p> : null}
       {reason ? <CardNotice slot="review-threads-unavailable">Review threads unavailable: {reason}</CardNotice> : null}

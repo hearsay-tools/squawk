@@ -109,3 +109,14 @@ esac
       .toEqual(['pr', 'view', 'https://github.com/acme/demo/pull/7', '--json', 'state,headRefOid,headRefName,baseRefName,mergedAt']);
   });
 });
+
+describe('GitHub login environment', () => {
+  it('uses only the token of the login folder, and adds GitHub to NO_PROXY on the direct route', () => {
+    const base = { NO_PROXY: 'localhost', GH_TOKEN: 'host' };
+    const host = githubForge.login!.environment('/tmp/gh-agent', 'host', base);
+    expect(host.env).toEqual({ GH_CONFIG_DIR: '/tmp/gh-agent', GH_TOKEN: '', GITHUB_TOKEN: '', GH_HOST: '' });
+    const direct = githubForge.login!.environment('/tmp/gh-agent', 'direct', base);
+    expect(direct.env).toEqual({ ...host.env, NO_PROXY: 'localhost,github.com,.github.com', no_proxy: 'localhost,github.com,.github.com' });
+    expect(direct.gitConfig).toEqual(host.gitConfig);
+  });
+})

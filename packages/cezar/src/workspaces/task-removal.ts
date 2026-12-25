@@ -19,6 +19,7 @@ import type {
 } from '@open-mercato/cezar-contract';
 import { loadConfig, readRawConfig } from '../config.ts';
 import { describeProcesses, isCurrentProcess, recordedProcessLive } from '../core/process-stat.ts';
+import type { SpawnScope } from '../core/spawn-scope.ts';
 import { inspectWorktreeReclaimBlocker } from '../git-worktree.ts';
 import type { Home } from '../home/home.ts';
 import { fallbackProjectWriteError, isFallbackProjectPath, projectPaths } from '../project-paths.ts';
@@ -93,7 +94,7 @@ export interface TaskRemovalStore {
   readonly queries?: Partial<Pick<RunFamilyReads, 'listWorkersOf'> & Pick<RunQueries, 'listRunsWithWorktree'>> | undefined;
   readonly eventLog?: Partial<Pick<RunEventLog, 'appendEvent' | 'readEventsAsync'>> | undefined;
   readonly taskExecutions?: Partial<Pick<TaskExecutions,
-    'readTaskExecution' | 'readTaskExecutionState' | 'readTaskProcesses' | 'taskResourceHolders' | 'taskResourcesSafe' | 'scopes'
+    'readTaskExecution' | 'readTaskExecutionState' | 'readTaskProcesses' | 'taskResourceHolders' | 'taskResourcesSafe' | 'scopes' | 'spawnScope'
   >> | undefined;
   readonly taskResults?: ReclaimStore['taskResults'] | undefined;
 }
@@ -116,7 +117,7 @@ export interface TaskRemovalOptions {
   home?: Home | undefined;
   teardownConfig?: unknown;
   hasTeardownConfig?: boolean | undefined;
-  runTeardown?: ((repoRoot: string, rawConfig: unknown) => Promise<string | undefined>) | undefined;
+  runTeardown?: ((repoRoot: string, rawConfig: unknown, scope: SpawnScope | undefined) => Promise<string | undefined>) | undefined;
   stopActive?: boolean | undefined;
   stopScope?: boolean | undefined;
   discardWork?: boolean | undefined;
@@ -308,19 +309,23 @@ async function runPhase4Teardown(
   runId: string,
   target: RemovalTarget,
   options: TaskRemovalOptions,
+  store: TaskRemovalStore,
 ): Promise<string | undefined> {
   if (target.kind !== 'receipted-owned' && target.kind !== 'legacy-owned') return undefined;
   let error: string | undefined;
   try {
     const raw = await loadRawTeardownConfig(repoRoot, options);
+    const scope = store.taskExecutions?.spawnScope?.(runId, { teardown: true });
     error = options.runTeardown
-      ? await options.runTeardown(repoRoot, raw)
+      ? await options.runTeardown(repoRoot, raw, scope)
       : target.kind === 'receipted-owned'
-        ? await runWorktreeTeardown(repoRoot, raw, target.owned)
-        : target.path ? await runLegacyWorktreeTeardown(repoRoot, raw, runId, target.path) : undefined;
+        ? await runWorktreeTeardown(repoRoot, raw, target.owned, scope)
+        : target.path ? await runLegacyWorktreeTeardown(repoRoot, raw, runId, target.path, scope) : undefined;
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
+  // A removal ends the scope in phase 5; a reclaim leaves it, so nothing else ends an idle keeper.
+  if (options.mode === 'reclaim') void store.taskExecutions?.scopes?.releaseKeeperIfIdle(runId);
   return error ? `worktree teardown failed: ${error}` : undefined;
 }
 
@@ -621,7 +626,7 @@ async function runPhase2Intent(ctx: PhaseContext, now: () => string): Promise<Ta
 
 async function runPhase4AndRecord(ctx: PhaseContext): Promise<string | undefined> {
   const { repoRoot, store, runId, target, recordSurvives, options } = ctx;
-  const teardownWarning = await runPhase4Teardown(repoRoot, runId, target, options);
+  const teardownWarning = await runPhase4Teardown(repoRoot, runId, target, options, store);
   options.assertAttached?.();
   if (teardownWarning) {
     if (recordSurvives) store.eventLog?.appendEvent?.(runId, { type: 'lifecycle', message: teardownWarning });

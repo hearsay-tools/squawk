@@ -115,6 +115,12 @@ export function bucketOf(run: RunSummary, view: ListView): BucketLabel {
   return 'Finished'
 }
 
+/** Whether a run belongs on a Finished page: finished work, and every archived run whatever its
+ *  status. */
+export function isFinishedOrArchived(run: RunSummary): boolean {
+  return run.archived || bucketOf(run, 'active') === 'Finished'
+}
+
 /**
  * What every surface calls a run — the R1-marked plug-in point, now wired (R2 Step 2.4).
  *
@@ -282,13 +288,10 @@ export function sidebarActiveRunId(
 export function groupRuns(
   runs: readonly RunSummary[],
   view: ListView,
-  /** Queue numbers from the FULL queue. A Tasks page that filters before grouping passes the
-   *  positions of its unfiltered list, so a search or an origin filter never renumbers the queue
-   *  (hearsay-tools/cezarion#1616). The sidebar groups the whole list and takes the default. */
-  positions: ReadonlyMap<string, number> = queuePositions(runs),
   /** The section order; the sidebar passes `SIDEBAR_BUCKET_ORDER`. */
   order: readonly BucketLabel[] = BUCKET_ORDER,
 ): QuickListBucket[] {
+  const positions = queuePositions(runs)
   const sorted = sortRuns(runs, view).filter((run) => !isOwnedWorker(run))
   const byBucket = new Map<BucketLabel, QuickListRow[]>()
   const push = (label: BucketLabel, row: QuickListRow) => {

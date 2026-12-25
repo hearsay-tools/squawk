@@ -21,11 +21,12 @@ const oneModeTakesOneId = (ids: readonly string[], mode: string | undefined, ctx
 };
 const waitTimeoutSeconds = z.number().int().min(1).max(PEER_WAIT_MAX_SECONDS).default(PEER_WAIT_DEFAULT_SECONDS);
 
+/** The fields every kind takes, a registered plugin kind included. */
+const registrationFields = { operation_id: z.uuid().optional(), note: z.string().max(NOTE_MAX).optional() };
+
 /** `squawk_wait`. The `pr` branch keeps the removed `cezar_wait_for_ci`'s bounds and default;
  *  it replaced kind `ci` (hearsay-tools/cezarion#1425). Kind `task` moved to `task_wait`
  *  (E6 S4, hearsay-tools/squawk#4808), while kind `request` waits on request replies. */
-const registrationFields = { operation_id: z.uuid().optional() };
-
 export const builtInSquawkWaitRequestSchema = z.discriminatedUnion('kind', [
   ciWaitRequestSchema.extend({ kind: z.literal('pr'), ...registrationFields }).strict(),
   z.object({
@@ -38,14 +39,12 @@ export const builtInSquawkWaitRequestSchema = z.discriminatedUnion('kind', [
     kind: z.literal('timer'), ...registrationFields,
     seconds: z.number().int().min(TIMER_MIN_SECONDS).max(TIMER_MAX_SECONDS),
     close_session: z.boolean().optional(),
-    note: z.string().max(NOTE_MAX).optional(),
   }).strict(),
   z.object({
     kind: z.literal('process'), ...registrationFields,
     pid: pidSchema,
     exit_file: z.string().min(1).max(PROCESS_EXIT_FILE_MAX).optional(),
     timeout_seconds: z.number().int().min(1).max(PROCESS_TIMEOUT_MAX_SECONDS).default(PROCESS_TIMEOUT_DEFAULT_SECONDS),
-    note: z.string().max(NOTE_MAX).optional(),
   }).strict(),
 ]);
 export type BuiltInSquawkWaitRequest = z.infer<typeof builtInSquawkWaitRequestSchema>;

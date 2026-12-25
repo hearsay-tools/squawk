@@ -13,6 +13,8 @@ import { OPENCODE_ENV } from './env.ts';
 import { OPENCODE_MOCK } from './mock.ts';
 import { OPENCODE_DISPLAY } from './display.ts';
 
+const opencodeConfigDir = (env: NodeJS.ProcessEnv, home: string): string => join(env.XDG_CONFIG_HOME?.trim() || join(home, '.config'), 'opencode');
+
 /** The OpenCode runner. */
 export const opencodeRunner = defineRunner({
   id: 'opencode',
@@ -33,7 +35,17 @@ export const opencodeRunner = defineRunner({
   accounts: {
     ...OPENCODE_ACCOUNTS,
     // OpenCode's config dir sits under `$XDG_CONFIG_HOME`, else `~/.config`.
-    homeDir: (env, home) => join(env.XDG_CONFIG_HOME?.trim() || join(home, '.config'), 'opencode'),
+    homeDir: opencodeConfigDir,
+    // The login and the sessions are in the data dir, plugin skills in the cache dir.
+    sandboxPaths: (env, home) => ({
+      readOnly: [join(home, '.agents', 'skills')],
+      readWrite: [
+        opencodeConfigDir(env, home),
+        join(env.XDG_DATA_HOME?.trim() || join(home, '.local', 'share'), 'opencode'),
+        join(env.XDG_CACHE_HOME?.trim() || join(home, '.cache'), 'opencode'),
+        join(env.XDG_STATE_HOME?.trim() || join(home, '.local', 'state'), 'opencode'),
+      ],
+    }),
   },
   env: OPENCODE_ENV,
   mock: OPENCODE_MOCK,

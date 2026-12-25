@@ -14,7 +14,7 @@ beforeEach(() => vi.resetModules());
 
 const deployRequest = z.object({ kind: z.literal('deploy'), operation_id: z.uuid().optional(), environment: z.string().min(1) });
 
-async function deployRuntime(lifecycle: Partial<WaitLifecycle> = {}) {
+async function deployRuntime(lifecycle: Partial<WaitLifecycle> = {}, inputSchema: NonNullable<WaitKindRegistration['inputSchema']> = deployRequest) {
   const registry = await import('./wait-kind-registry.ts');
   const { BUILT_IN_WAIT_ROWS } = await import('./wait-kinds.ts');
   const { registerBuiltInWaitKinds } = await import('../../built-in-wait-kinds.ts');
@@ -23,8 +23,8 @@ async function deployRuntime(lifecycle: Partial<WaitLifecycle> = {}) {
   const disarm = vi.fn();
   const deploy: WaitKindRegistration = {
     ...BUILT_IN_WAIT_ROWS.plugin, kind: 'deploy', isPlugin: true, requestKinds: ['deploy'],
-    inputSchema: deployRequest,
-    inputs: [{ kind: 'deploy', order: 100, inputSchema: deployRequest, properties: { environment: { type: 'string' } },
+    inputSchema,
+    inputs: [{ kind: 'deploy', order: 100, inputSchema, properties: { environment: { type: 'string' } },
       descriptions: { environment: 'kind "deploy": the environment whose rollout ends the wait.' }, description: '"deploy" waits for a rollout to finish.' }],
     answerKind: () => 'deploy',
     register: (request, context) => makePluginWait({ pluginKind: 'deploy', turnId: context.turnId, via: context.via,
@@ -73,6 +73,49 @@ it('opens, watches and resolves a plugin wait through squawk_wait and the engine
   expect(watches[0]!.signal.aborted).toBe(true);
   expect(disarm).toHaveBeenCalledOnce();
   expect(computeWaitingOn(f.store.getRun(f.run.id)!)).toBeUndefined();
+});
+
+// hearsay-tools/squawk#5866: the note is Squawk's field, so a plugin kind gets it with no code of its own.
+it('takes, updates and gives back a note on a plugin wait whose schema and handlers never see it', async () => {
+  const { f, watches } = await deployRuntime();
+  const register = (extra: Record<string, unknown> = {}) => f.tools().registerWait({ kind: 'deploy', environment: 'staging', ...extra }, WAIT_VIA.squawk_wait, new AbortController().signal);
+  const opened = await register({ note: 'first' });
+  if (!('wait' in opened) || opened.wait.kind !== WAIT_KIND.plugin) throw new Error(JSON.stringify(opened.answer));
+  const { id } = opened.wait;
+  expect(opened.wait).toMatchObject({ note: 'first', payload: { environment: 'staging' } });
+  const captured = watches[0]!.wait;
+  expect((await register({ note: 'run the smoke test' })).answer).toMatchObject({ ok: true, wait_id: id, effect: 'applied' });
+  expect((await register()).answer).toMatchObject({ ok: true, wait_id: id, effect: 'unchanged' });
+  // A watch that saves progress over the copy it read before the new note keeps the new note.
+  if (captured.kind !== WAIT_KIND.plugin) throw new Error('expected the plugin wait');
+  expect(watches[0]!.refresh(captured, { ...captured, payload: { environment: 'staging', step: 2 } })).toBe(true);
+  expect(f.waitById(id)).toMatchObject({ note: 'run the smoke test', payload: { step: 2 } });
+
+  f.restart();
+  f.engine.rearm(f.store.getRun(f.run.id)!);
+  watches.at(-1)!.resolve({ rollout: 'finished' });
+  expect(f.store.getRun(f.run.id)?.agentInputs).toContainEqual(expect.objectContaining({ id,
+    text: `Plugin wait ${id} ended. External data follows: {"rollout":"finished"}.\nYour note: run the smoke test` }));
+});
+
+it('refuses a bad request of a plugin kind with the field from its own schema', async () => {
+  const { f } = await deployRuntime();
+  const refused = async (request: { kind: string } & Record<string, unknown>) => (await f.tools().registerWait(request, WAIT_VIA.squawk_wait, new AbortController().signal)).answer;
+  expect(await refused({ kind: 'deploy', environment: 7 })).toMatchObject({ ok: false, code: 'invalid_request', message: '`environment`: Invalid input: expected string, received number.' });
+  const unknown = await refused({ kind: 'secret-kind' });
+  expect(unknown).toMatchObject({ ok: false, code: 'invalid_request', message: expect.stringMatching(/^`kind` must be "pr", "timer", "process" or "deploy"/) });
+  expect(JSON.stringify(unknown)).not.toContain('secret-kind');
+  expect(f.store.getRun(f.run.id)?.waits ?? []).toEqual([]);
+});
+
+it('keeps a refusal with many long rules inside the answer limit and counts the rules it leaves out', async () => {
+  const rules = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`field_${n}`, z.string(`rule ${n} ${'x'.repeat(500)}`)]));
+  const { f } = await deployRuntime({}, z.object({ kind: z.literal('deploy'), operation_id: z.uuid().optional(), ...rules }));
+  const { answer } = await f.tools().registerWait({ kind: 'deploy' }, WAIT_VIA.squawk_wait, new AbortController().signal);
+  const { squawkWaitAnswerSchema } = await import('@open-mercato/cezar-contract/wait-tools');
+  // The tool server sends only an answer this schema accepts.
+  expect(squawkWaitAnswerSchema.parse(answer)).toMatchObject({ ok: false, code: 'invalid_request',
+    message: expect.stringMatching(/^`field_0`: rule 0 x+; `field_1`: rule 1 .*; and \d+ more\.$/) });
 });
 
 it('clears a replaced timer when armTimer is called again for the same wait', async () => {

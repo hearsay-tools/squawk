@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { profileEnv } from '../../core/agent-profiles.ts';
+import { agentHomeDir, runnerSandboxPaths } from '../../paths.ts';
 import { prepareAntigravityAccount } from './account-home.ts';
 import { antigravityRunner } from './definition.ts';
 import { AntigravityRunner } from './antigravity-runner.ts';
@@ -42,4 +43,13 @@ it('runs two accounts side by side with separate Gemini and secret-storage homes
   expect(outputs.map(output => output.gemini)).toEqual(homes);
   expect(outputs.map(output => output.home)).toEqual(homes.map(home => join(home, '.squawk-home')));
   expect(outputs.map(output => output.config)).toEqual(homes.map(home => join(home, '.squawk-home/.config')));
+});
+
+it('names the account home, and the entries it shares with the default home, as sandbox paths', () => {
+  const shared = runnerSandboxPaths('antigravity', { HOME: '/home/u', GEMINI_HOME: agentHomeDir('antigravity') });
+  expect(shared.readWrite).toEqual([agentHomeDir('antigravity')]);
+  expect(shared.readOnly.filter(path => path.startsWith(agentHomeDir('antigravity')))).toEqual([]);
+  const account = runnerSandboxPaths('antigravity', { HOME: '/accounts/work/.squawk-home', GEMINI_HOME: '/accounts/work' });
+  expect(account.readWrite).toEqual(['/accounts/work']);
+  expect(account.readOnly).toEqual(expect.arrayContaining(['AGENTS.md', 'config/skills'].map(name => join(agentHomeDir('antigravity'), name))));
 });

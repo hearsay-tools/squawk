@@ -173,7 +173,37 @@ thread is unresolved, then one line for each app.
 
 A review app added or removed changes `REVIEW_APPS` in `.github/scripts/review-apps.cjs`,
 `PROVIDERS` in `.github/scripts/review-router.cjs`, the provider choices in
-`.github/workflows/review-router.yml`, and the list above.
+`.github/workflows/review-router.yml`, `APPS` in
+`.github/scripts/classify-review-threads.cjs`, and the list above.
+
+### Review thread groups
+
+To measure how many review threads need a person, run this on any pull request. It only
+reads GitHub:
+
+```bash
+node .github/scripts/classify-review-threads.cjs --pr <n>
+```
+
+It writes JSON to stdout and a summary to stderr. Each thread gets one group:
+
+| Group | When |
+| --- | --- |
+| `verified-fix` | The last agent reply says "Fixed in `<commit>`", the commit is on the head and comes after the reviewed commit, the reply names no unfinished part, and the app has no open objection |
+| `deferred-small` | The last agent reply leaves the finding undone, and the app rated it Minor, Trivial, P2 or P3 |
+| `invalid` | The last agent reply declines the finding, and the app says that its finding is wrong or resolves the thread. An app that only accepts the trade-off does not count |
+| `human-or-unknown` | A person opened the thread or replied, or an app that is not CodeRabbit, Cubic, Greptile or Codex opened it, replied or resolved it |
+| `insufficient-evidence` | Everything else. `reason` says what is missing |
+
+A reply counts as an agent reply only with the note `🤖 … responding on behalf of <login>`.
+Without the note it counts as a person's reply. The one exception is the exact question that
+`resolve-codex-thread.cjs --question` prints. The note is text, not proof of identity, so
+no command that changes GitHub may trust these groups. GitHub does not say when a thread was
+resolved, so the output has no blocking time.
+
+`appResponse` says how the app answered the last agent reply. CodeRabbit reacts with 🚀 after
+it reads a reply and has nothing to add (`no-objection`). Greptile's 👍 is only a `receipt`: it
+comes within seconds, also on a reply that Greptile then disputes.
 
 ### Before the PR
 

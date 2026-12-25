@@ -9,7 +9,7 @@
 
 import type { UiEvent, UiToolItem } from '@hearsay-tools/squawk/plugin';
 
-const FORKED_COMMAND_PREFIX = 'forked-command-';
+export const FORKED_COMMAND_PREFIX = 'forked-command-';
 
 interface ForkedCommandStart {
   readonly description?: string | undefined;

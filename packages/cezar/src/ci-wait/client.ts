@@ -1,3 +1,4 @@
+import { CALL_META_HEADER, encodeCallMeta } from './call-meta.ts';
 import type { AgentToolResult } from './tool-registry.ts';
 import { agentToolCatalogSchema, agentToolResultSchema } from '@open-mercato/cezar-contract/agent-tools';
 import { productEnv } from '../core/product-env.ts';
@@ -50,7 +51,7 @@ export function callSquawkReport(input: unknown, env: NodeJS.ProcessEnv = proces
   return callTool(input, env, 'squawk_report', squawkReportAnswerSchema, { ok: false, code: 'unavailable' }, 65_536);
 }
 
-export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: string, schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, unavailable: T, maxAnswerBytes = 32_768, timeoutMs = 15_000, typedErrors = false, method = 'POST', formatted = false): Promise<T> {
+export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: string, schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, unavailable: T, maxAnswerBytes = 32_768, timeoutMs = 15_000, typedErrors = false, method = 'POST', headers: Record<string, string> = {}): Promise<T> {
   const socketPath = productEnv('TOOL_SOCKET', env); const token = productEnv('TOOL_TOKEN', env);
   if (!socketPath || !token) return Promise.resolve(unavailable);
   return new Promise(resolve => {
@@ -58,7 +59,7 @@ export function callTool<T>(input: unknown, env: NodeJS.ProcessEnv, route: strin
     const finish = (answer: T) => { if (done) return; done = true; clearTimeout(timer); resolve(answer); };
     // One connection per call (hearsay-tools/cezarion#1465): Node 24.15 raised an uncaught EPIPE
     // from a pooled keep-alive socket after a large schedule call when the controller closed.
-    const req = request({ socketPath, agent: false, path: route ? `/api/v1/tools/${encodeURIComponent(route)}` : '/api/v1/tools', method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(formatted ? { accept: 'application/x-squawk-tool-result+json' } : {}) } }, response => {
+    const req = request({ socketPath, agent: false, path: route ? `/api/v1/tools/${encodeURIComponent(route)}` : '/api/v1/tools', method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers } }, response => {
       const chunks: Buffer[] = []; let bytes = 0;
       response.on('data', (chunk: Buffer) => { bytes += chunk.length; if (bytes > maxAnswerBytes) req.destroy(); else chunks.push(chunk); });
       response.on('error', () => finish(unavailable));
@@ -98,30 +99,33 @@ export async function fetchToolCatalog(env: NodeJS.ProcessEnv = process.env) {
   if (!catalog) throw new Error('Squawk tool catalog unavailable: the owning session is closed or the private IPC connection failed.');
   return catalog;
 }
-export async function invokeRemoteTool(name: string, input: unknown, env: NodeJS.ProcessEnv = process.env, policy?: { timeoutMs: number; unavailable: AgentToolResult }) {
+export async function invokeRemoteTool(name: string, input: unknown, env: NodeJS.ProcessEnv = process.env, policy?: { timeoutMs: number; unavailable: AgentToolResult }, meta?: unknown) {
   // Core wait calls recover a committed registration receipt after a lost IPC response.
   if (name === 'squawk_wait') {
     const { formatWaitTool } = await import('./tools.ts');
     return formatWaitTool(await callSquawkWait(input, env));
   }
   const unavailable = policy?.unavailable ?? { content: [{ type: 'text' as const, text: UNAVAILABLE }], isError: true, details: null };
-  return callTool(input, env, name, agentToolResultSchema, unavailable, 4_194_304, policy?.timeoutMs ?? 15_000, false, 'POST', true);
+  const callMeta = encodeCallMeta(meta);
+  return callTool(input, env, name, agentToolResultSchema, unavailable, 4_194_304, policy?.timeoutMs ?? 15_000, false, 'POST',
+    { accept: 'application/x-squawk-tool-result+json', ...(callMeta ? { [CALL_META_HEADER]: callMeta } : {}) });
 }
 export async function remoteSquawkTools(env: NodeJS.ProcessEnv = process.env) {
   const catalog = await fetchToolCatalog(env);
   return { instructions: catalog.instructions, tools: catalog.tools.map(tool => ({ definition: tool, label: tool.label, trigger: tool.trigger,
-    invoke: (input: unknown) => invokeRemoteTool(tool.name, input, env, tool) })) };
+    invoke: (input: unknown, meta?: unknown) => invokeRemoteTool(tool.name, input, env, tool, meta) })) };
 }
 
-/** Pi and OMP use the same async extension registration contract. */
+/** Pi and OMP use the same async extension registration contract. OMP names the calling agent in
+ *  the context's `agent`; Pi's context has none. */
 export async function registerRemoteSquawkTools(host: { registerTool(tool: {
   name: string; label: string; description: string;
   parameters: Awaited<ReturnType<typeof fetchToolCatalog>>['tools'][number]['inputSchema'];
-  execute(callId: string, params: unknown): Promise<AgentToolResult>;
+  execute(callId: string, params: unknown, signal?: unknown, onUpdate?: unknown, context?: { agent?: unknown }): Promise<AgentToolResult>;
 }): void }) {
   const { tools } = await remoteSquawkTools();
   for (const tool of tools) host.registerTool({
     name: tool.definition.name, label: tool.label, description: tool.definition.description, parameters: tool.definition.inputSchema,
-    execute: async (_callId, params) => tool.invoke(params),
+    execute: async (_callId, params, _signal, _onUpdate, context) => tool.invoke(params, { agent: context?.agent }),
   });
 }

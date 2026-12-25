@@ -1202,7 +1202,7 @@ it('shows the project and global Settings groups instead of tasks on a project s
   expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe('/p/shop/settings/agent-defaults')
   // The project group leads with General, the project index.
   expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/p/shop/settings')
-  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
+  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'GitHub login', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
   await expectGlobalSettingsGroup('/p/shop/settings/agent-defaults')
   // A project page keeps "This project" first (hearsay-tools/squawk#4934).
   const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
@@ -1252,6 +1252,31 @@ describe('GitHub view sidebar list (#622)', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="task-quick-list"]')).not.toBeNull())
     expect(document.querySelector('[data-slot="github-sidebar"]')).toBeNull()
   })
+})
+
+it('counts a finished task with a live worker on Working in the project navigation (hearsay-tools/squawk#5862)', async () => {
+  const [liveParent, reviewParent, settledParent] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string]
+  const child = (id: string, parentRunId: string, status: RunRecord['status']) => ({
+    ...run({ id, title: id, status }), delegation: { role: 'worker' as const, parentRunId },
+  })
+  const runs = [
+    run({ id: 'live' }),
+    run({ id: liveParent, status: RUN_STATUS.done }),
+    child('w1', liveParent, RUN_STATUS.running),
+    run({ id: reviewParent, status: RUN_STATUS.done }),
+    child('w2', reviewParent, RUN_STATUS.review),
+    run({ id: settledParent, status: RUN_STATUS.done }),
+    child('w3', settledParent, RUN_STATUS.done),
+  ]
+  serve({
+    '/api/v1/health': HEALTH,
+    '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar' },
+    '/api/v1/run-summaries': runs,
+    '/api/v1/p/cezar/run-summaries': runs,
+    '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+  })
+  renderShell('/p/cezar/working')
+  await waitFor(() => expect(mainNav().getByRole('link', { name: 'Working' }).getAttribute('aria-description')).toBe('3 working'))
 })
 
 it('does not render shell chrome for unrelated token ticks or active-task usage', async () => {

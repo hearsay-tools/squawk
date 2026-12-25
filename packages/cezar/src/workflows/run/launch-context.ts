@@ -2,6 +2,8 @@ import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
+import { resolveGithubAgentsLogin } from '../../core/github-login-runtime.ts';
+import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
@@ -208,6 +210,8 @@ export async function launchParts(
   const ensureRootDelegation = attachment?.ensureRootDelegation
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;
+  // Before the parts: a launch part that throws is skipped, and a login that fails must stop the launch.
+  const agentsLogin = await resolveGithubAgentsLogin(repoRoot, dataDir, home);
   const resolved = await resolveLaunchParts({
     runId,
     dataDir,
@@ -222,9 +226,15 @@ export async function launchParts(
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
+  const withLogin = agentsLogin ? {
+    ...resolved,
+    // Last, so that no part can put the host login back.
+    env: { ...resolved.env, ...agentsLogin.overlay({ ...env, ...resolved.env }, runner ?? DEFAULT_RUNNER_ID) },
+    agentsLogin: agentsLogin.identity,
+  } : resolved;
   const guidance = run?.autoMergePr && prLifecycle()?.guidance.autoMerge;
-  if (!guidance) return resolved;
-  return { ...resolved, prompts: [...resolved.prompts, guidance] };
+  if (!guidance) return withLogin;
+  return { ...withLogin, prompts: [...withLogin.prompts, guidance] };
 }
 
 /**

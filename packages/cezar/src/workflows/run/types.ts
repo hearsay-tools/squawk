@@ -6,7 +6,7 @@ import type { SquawkDoneAnswer, SquawkDoneRequest, SquawkWaitRequestInput } from
 import type { AskRequest } from '../../core/ask.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { DoneRequest } from './turn-boundary.ts';
-import type { ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
+import type { AgentRunSpec, ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import type { CiToolSession, SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import type { CiResources } from '../../ci-wait/resource-pool.ts';
@@ -69,6 +69,8 @@ export interface StartRunInput {
   wakeLimit?: WakeLimit | undefined;
   /** Validated manual choices, applied once when the store builds a fresh row. */
   pluginOptions?: Record<string, boolean> | undefined;
+  /** The execution policy of the new task (ADR 0090), written once into its row. */
+  executionPolicy?: RunRecord['executionPolicy'];
   /** Attachments from the queued prompt stack (#472), re-encoded from disk by
    *  `hydrateQueuedInput` at dequeue. Kept separate from `images` because those
    *  are persisted into `taskImages` by `startRun()` — folding
@@ -172,6 +174,7 @@ export type StepSessionLaunch = {
   model: StepModel;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
+  scope: AgentRunSpec['scope'];
 };
 
 /** An owned worker's delegation record. */
@@ -222,6 +225,7 @@ export type ContinuationSessionLaunch = {
   settings: ContinuationSettings;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
+  scope: AgentRunSpec['scope'];
   brief: string | undefined;
 };
 

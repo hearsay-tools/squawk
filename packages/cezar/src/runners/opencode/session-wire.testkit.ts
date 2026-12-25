@@ -45,7 +45,7 @@ export const OPENCODE_SESSION_WIRE: SessionWire = {
   expectCiWire: (rows, { descriptor, governed, backend }) => {
     const config = rows.map(wireRecord).find(row => row?.type === 'runtime-config')?.config as { mcp?: Record<string, { command?: unknown }>; plugin?: unknown } | undefined;
     expect(config?.mcp?.[descriptor.name]?.command).toEqual([descriptor.command, ...descriptor.args]);
-    if (governed) expect(config?.plugin).toEqual(runnerGolden(backend, 'runtimePlugins').map(shippedScriptPath));
+    expect(config?.plugin).toEqual(['opencode-subagent-done.mjs', ...(governed ? runnerGolden(backend, 'runtimePlugins') : [])].map(shippedScriptPath));
   },
   expectSquawkToolAdmission: () => {},
   expectGovernedWire: (ordinary, governed, _resume, backend) => {

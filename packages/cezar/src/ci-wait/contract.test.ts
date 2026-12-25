@@ -117,7 +117,7 @@ describe('squawk_done tool contract', () => {
       expect(squawkServerInstructions(env)).toContain('- squawk_done: load when the task is complete and verified.');
       expect(squawkServerInstructions(env)).toContain('- squawk_ask: load for a user decision or missing input');
     }
-    expect(doneToolDefinition.description).toBe(`Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, one of your questions or another blocking card is still open, or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`);
+    expect(doneToolDefinition.description).toBe(`Finish the task, or in a workflow step that is not the last, finish that step. Call it when the goal is fully achieved and verified and you have no question for the user; end your turn after it answers. Squawk closes the session at the end of this turn and cancels every open wait; after a step, Squawk starts the next step, and the answer names it. It refuses, naming what to do first, while owned workers are live or uncollected, a worker question is unanswered, one of your questions or another blocking card is still open, a command you wait for is still running (process_wait_active: end your turn to get its result, or cancel the wait with squawk_cancel_wait), or input for you is still to be delivered (input_pending: ready wait results and queued messages are returned directly in delivered to handle in this turn before calling squawk_done again; items already handed to the harness stay listed in owed until your turn ends). It also refuses a native subagent (native_subagent): return your result to the agent that started you, and only that agent calls squawk_done. A result or message that arrives after it is accepted is delivered with a note, and the task still finishes when that turn ends; a new message from the user, a new request or instruction, a failed result, or a wait or question you register withdraws it, so call squawk_done again when the task is complete.`);
     expect(doneToolDefinition.inputSchema).toMatchObject({ type: 'object', additionalProperties: false, properties: { summary: { type: 'string', maxLength: 2000 } } });
     expect(doneToolDefinition.inputSchema).not.toHaveProperty('required');
   });
@@ -291,7 +291,7 @@ it('squawk_wait advertises the process fields and tells the agent how to write t
   expect(schema.properties.exit_file).toMatchObject({ type: 'string', maxLength: 4096 });
   expect(schema.properties.exit_file.description).toMatch(/^kind "process":/);
   expect(schema.properties.timeout_seconds.description).toMatch(/kind "process": 1–7200, default 1800/);
-  expect(schema.properties.note.description).toMatch(/"process"/);
+  expect(schema.properties.note).toMatchObject({ type: 'string', maxLength: 512, description: expect.stringMatching(/^Any kind: /) });
   expect(schema.properties.kind.description).toMatch(/"process" wakes you when a background command ends/);
   const description = waitToolDefinition.description;
   expect(description).toContain('Times in the answers, such as `deadline`, are UTC.');
@@ -397,4 +397,10 @@ it('advertises squawk_ask context limit with artifact fallback and start_task pa
     expect(actionToolDefinition.description).toContain(field);
   }
   expect(actionToolDefinition.description).toContain('"workflow" and "skill" are mutually exclusive');
+});
+
+it('sends work that continues the request to a worker and names the three uses of a start_task card', () => {
+  const { description } = actionToolDefinition;
+  expect(description).toContain('goes to a supervised worker (task_start), not to a card');
+  expect(description).toContain('Use start_task only when the user asked for a separate task, when you found unrelated work this task does not need (set blocking to false), or when you cannot start the workers the work needs.');
 });

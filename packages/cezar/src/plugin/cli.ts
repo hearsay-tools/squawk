@@ -74,6 +74,7 @@ const CONTRIBUTION_LABELS = {
   removalSlots: 'removal slots',
   runLifecycleListeners: 'run lifecycle listeners',
   launchParts: 'launch parts',
+  executionProviders: 'execution providers',
   completionObligations: 'completion obligations',
   taskSpawnGates: 'task spawn gates',
   activityRequestReaders: 'activity request readers',

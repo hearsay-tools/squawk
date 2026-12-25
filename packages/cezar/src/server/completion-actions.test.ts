@@ -266,3 +266,27 @@ it('enqueues passing BEHIND/BLOCKED PRs when canEnqueue is true and defers when 
   expect(fUnknown.enqueue).not.toHaveBeenCalled();
   expect(fUnknown.store().getRun(fUnknown.id)).toMatchObject({ archived: false, completionAction: { phase: 'blocked', message: expect.stringContaining('merge-queue state') } });
 });
+
+it('waits, without a second submission, for a draft that entered the merge queue while it was marked ready', async () => {
+  const f = fixture({}, 'https://github.com/o/r', { enqueue: true });
+  f.state({ requiresMergeQueue: true, isDraft: true });
+  f.ready.mockImplementationOnce(async () => {
+    f.state({ isDraft: false, isInMergeQueue: true });
+    return f.read();
+  });
+  const coord = f.coordinator();
+  await coord.tick();
+  expect(f.store().getRun(f.id)?.completionAction).toMatchObject({ phase: 'blocked', message: 'PR is in the merge queue; waiting for merge to complete.' });
+  // The queue drops the PR on the same head: that head counts as submitted.
+  f.state({ isInMergeQueue: false });
+  await coord.tick();
+  expect(f.enqueue).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)?.completionAction?.message).toContain('removed from the merge queue');
+});
+it('does not merge when the local branch moves after the PR was checked', async () => {
+  const f = fixture();
+  f.head.mockResolvedValueOnce('a'.repeat(40)).mockResolvedValueOnce('b'.repeat(40));
+  await f.coordinator().tick();
+  expect(f.merge).not.toHaveBeenCalled();
+  expect(f.store().getRun(f.id)?.completionAction?.message).toBe('The task branch changed. Wait for CI on the new head.');
+});

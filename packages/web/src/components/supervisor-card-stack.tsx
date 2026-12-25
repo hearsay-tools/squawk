@@ -52,8 +52,8 @@ import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
 
 /**
- * Supervisor Card dock rendered above the task-thread composer and inside the Activity triage
- * drawer (`.ai/specs/2026-12-09-supervisor-card-views.md` §2–§3, Recorded Decisions D1–D5).
+ * Supervisor Card dock rendered above the task-thread composer and in the task's Needs you tab
+ * (`.ai/specs/2026-12-09-supervisor-card-views.md` §2–§3, Recorded Decisions D1–D5).
  *
  * Shows one compact strip (**Needs you · N**, one `PillTab` per card with a form, one **To do**
  * tab for `group: 'todo'` cards, and desktop barrier copy for 2+ blocking items) and at most one
@@ -63,11 +63,8 @@ export interface SupervisorCardStackProps {
   run: ApiRun
   projectId?: string | undefined
   hostId?: string | undefined
-  surface?: 'thread' | 'drawer'
   /** Surface-owned data (pinned ask, reply delivery, besideNeedsYou, secondary actions) for registered views. */
   host?: CardViewHost | undefined
-  /** Fired after the last open card settles cleanly without a resume refusal. */
-  onAllResolved?: (() => void) | undefined
 }
 
 interface RefusalNotice {
@@ -77,12 +74,11 @@ interface RefusalNotice {
 
 type CardShellVariant = 'blocking' | 'operator' | 'checklist' | 'default'
 
-function stackClass(surface: 'thread' | 'drawer', host: CardViewHost | undefined, panelTab: DockTab | undefined) {
+function stackClass(host: CardViewHost | undefined) {
   return cn(
     'flex min-w-0 flex-col',
     host?.needsYou && !host.besideNeedsYou ? 'h-full flex-1 gap-0' : 'gap-1.5',
-    surface === 'thread' && 'min-h-0 flex-initial',
-    surface === 'drawer' && panelTab !== undefined && panelScrollsItself(panelTab) && 'min-h-0 flex-1',
+    'min-h-0 flex-initial',
   )
 }
 
@@ -140,17 +136,14 @@ export function SupervisorCardStack({
   run,
   projectId,
   hostId,
-  surface = 'thread',
   host,
-  onAllResolved,
 }: SupervisorCardStackProps) {
   const dockId = useId()
   const compact = !useIsDesktop()
-  const dock = useCardDockState(run, surface, compact, host)
+  const dock = useCardDockState(run, compact, host)
   const { totalItemCount, blockingCount } = dock.model
   const { engineDraftStore, notices, setNotices, getValues, renderCard } = useCardControls({
-    run, projectId, hostId, surface, compact, host, settleCard: dock.settleCard,
-    onAllResolved: totalItemCount <= 1 ? onAllResolved : undefined,
+    run, projectId, hostId, compact, host, settleCard: dock.settleCard,
   })
   if (totalItemCount === 0 && notices.length === 0) return null
 
@@ -166,12 +159,10 @@ export function SupervisorCardStack({
       tab={sel.panelTab}
       run={run}
       projectId={projectId}
-      surface={surface}
       compact={compact}
       host={host}
       hideHeader={sel.hideHeader}
       totalItemCount={totalItemCount}
-      onAllResolved={onAllResolved}
       renderCard={renderCard}
     />
   ) : null
@@ -180,10 +171,9 @@ export function SupervisorCardStack({
     <CardEngineDraftContext.Provider value={engineDraftStore}>
       <section
         data-slot="supervisor-card-stack"
-        data-surface={surface}
         data-open-tab={sel.panelTab?.id}
         aria-label="Action items"
-        className={stackClass(surface, host, sel.panelTab)}
+        className={stackClass(host)}
       >
         <CardResumeNotices
           notices={notices}
@@ -235,7 +225,7 @@ function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard
 
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
-  run, projectId, hostId, surface = 'thread', compact, host, settleCard, onAllResolved, onActionError,
+  run, projectId, hostId, compact, host, settleCard, onActionError,
 }: SupervisorCardStackProps & {
   compact: boolean
   settleCard: (cardId: string) => void
@@ -313,10 +303,8 @@ export function useCardControls({
       toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
-        if (!inActionView(host)) setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
-        if (surface === 'drawer' || inActionView(host)) toast(message)
-      } else {
-        onAllResolved?.()
+        if (inActionView(host)) toast(message)
+        else setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
       }
       return undefined
     } catch (error) {
@@ -340,7 +328,6 @@ export function useCardControls({
       await dismissMutation.mutateAsync(card.id)
       if (activeRunIdRef.current !== originRunId) return
       settleCard(card.id)
-      onAllResolved?.()
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return
       onActionError?.(error)
@@ -362,7 +349,6 @@ export function useCardControls({
         fields={fields}
         projectId={projectId}
         hostId={hostId}
-        surface={surface}
         compact={compact}
         host={host}
         variant={variant}
@@ -378,10 +364,7 @@ export function useCardControls({
         }}
         onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
         onDismiss={() => void handleDismiss(card)}
-        onSettled={() => {
-          settleCard(card.id)
-          onAllResolved?.()
-        }}
+        onSettled={() => settleCard(card.id)}
       />
     )
   }
@@ -407,12 +390,10 @@ function CardDockPanel({
   tab,
   run,
   projectId,
-  surface,
   compact,
   host,
   hideHeader,
   totalItemCount,
-  onAllResolved,
   renderCard,
 }: {
   panelDomId: string
@@ -420,12 +401,10 @@ function CardDockPanel({
   tab: DockTab
   run: ApiRun
   projectId: string | undefined
-  surface: 'thread' | 'drawer'
   compact: boolean
   host: CardViewHost | undefined
   hideHeader: boolean
   totalItemCount: number
-  onAllResolved: (() => void) | undefined
   renderCard: (card: SupervisorCard, variant: CardShellVariant) => React.ReactNode
 }) {
   const body = tab.kind === 'standalone-ask' && host !== undefined ? (
@@ -434,9 +413,8 @@ function CardDockPanel({
       projectId={projectId}
       ask={tab.ask}
       host={host}
-      surface={surface}
       compact={compact}
-      onAnswered={totalItemCount <= 1 ? (host.onAnswered ?? onAllResolved) : undefined}
+      onAnswered={totalItemCount <= 1 ? host.onAnswered : undefined}
     />
   ) : tab.kind === 'todo' ? (
     <div
@@ -448,12 +426,10 @@ function CardDockPanel({
   ) : tab.kind === 'card' ? (
     <SingleCardPanel tab={tab} renderCard={renderCard} />
   ) : null
-  const selfScrolling = panelScrollsItself(tab)
   const panelClass = cn(
     'flex min-w-0 flex-col',
     host?.needsYou && 'min-h-0 flex-1',
-    surface === 'thread' && !host?.needsYou && !selfScrolling && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
-    surface === 'drawer' && selfScrolling && 'min-h-0 flex-1',
+    !host?.needsYou && !panelScrollsItself(tab) && 'min-h-0 flex-1 max-h-[min(60dvh,28rem)] overflow-y-auto md:max-h-[min(64dvh,34rem)]',
   )
 
   return (
@@ -475,8 +451,7 @@ function CardDockPanel({
   )
 }
 
-/** The tab's view owns its scroll (`frame: 'own'`, or a standalone ask). In the drawer such a panel
- *  fills the drawer's height, so the Question view pins its card under a scrolling context. */
+/** The tab's view owns its scroll (`frame: 'own'`, or a standalone ask). */
 function panelScrollsItself(tab: DockTab): boolean {
   return tab.kind === 'standalone-ask' || (tab.kind === 'card' && tab.view.frame === 'own')
 }
@@ -534,7 +509,6 @@ interface SupervisorCardItemProps {
   fields: readonly CardField[]
   projectId: string | undefined
   hostId: string | undefined
-  surface: 'thread' | 'drawer'
   compact: boolean
   host: CardViewHost | undefined
   variant: CardShellVariant
@@ -750,7 +724,6 @@ function SupervisorCardItem({
   fields: rawFields,
   projectId,
   hostId,
-  surface,
   compact,
   host,
   variant,
@@ -790,7 +763,6 @@ function SupervisorCardItem({
     onSettled,
     busy,
     error,
-    surface,
     compact,
     host,
   }
@@ -815,7 +787,7 @@ function SupervisorCardItem({
   const rendered = view.frame === 'own' ? (
     <article
       {...cardArticleAttrs(card, view.id, busy)}
-      className={cn('min-w-0', surface === 'drawer' && 'flex min-h-0 flex-1 flex-col')}
+      className="min-w-0"
     >
       {/* Above the options: one tap on an option can send the answer. */}
       <CardChangedNotice shown={changed} className="px-1 pb-1.5" />

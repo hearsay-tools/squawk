@@ -30,6 +30,18 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/**/*.testkit.ts"
     ]
   },
+  "card-close-outside-exits": {
+    "name": "card-close-outside-exits",
+    "message": "Close a supervisor card through an exit in packages/cezar/src/runs/card-exits.ts (hearsay-tools/squawk#5859): applyCardExit or writeCardExits (workflows/run/card-exit-apply.ts) on a live run, closeCards inside another commit. It strips the submit fields, decides about waitId and names the event, so no closer can skip one. Add a row to CARD_EXITS for a new way to close a card.",
+    "files": [
+      "packages/cezar/src/**/*.ts"
+    ],
+    "ignores": [
+      "packages/cezar/src/**/*.test.ts",
+      "packages/cezar/src/**/*.testkit.ts",
+      "packages/cezar/src/runs/card-exits.ts"
+    ]
+  },
   "detached-spawn-outside-helper": {
     "name": "detached-spawn-outside-helper",
     "message": "Start a process that outlives its caller through packages/cezar/src/detached-process.ts (hearsay-tools/cezarion#1815): startOwnedGroup or spawnDetached for one Squawk stops later, with stopGroup ending its whole group, or startAndForget for one Squawk never stops.",

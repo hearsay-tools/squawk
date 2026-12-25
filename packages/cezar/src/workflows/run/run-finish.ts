@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import type { AgentToolCallMeta } from '../../core/agent-runner.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
 import { batchWakeSource, chargeWake, turnsAtStart, wakeBudgetSpent, wakeSourceOf, type WakeCharge } from './wake-budget.ts';
@@ -304,7 +305,7 @@ export class RunFinish {
    * Refused, the answer says what to do first, and nothing is recorded. The gate, in order: the
    * session, a root finish, the user's question, input still owed to the agent
    * (`input_pending`), then the completion gate: for a root its workers' questions, live workers
-   * and uncollected results. The turn end re-checks the completion gate (`deferParentCompletion`).
+   * and uncollected results, then the registered completion obligations. The turn end re-checks the completion gate (`deferParentCompletion`).
    */
   acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer {
     const parsed = squawkDoneRequestSchema.parse(request);
@@ -325,6 +326,15 @@ export class RunFinish {
     try { recordDoneAccepted(this.context.store, this.context.store.transcriptFacts, runId, { session: generation, at: new Date().toISOString(), summary: parsed.summary }); }
     catch { return this.refuseDone(runId, 'unavailable', doneErrorMessage('unavailable')); }
     return doneAnswer(this.context.store.getRun(runId) ?? liveRun, state!);
+  }
+
+  /** hearsay-tools/squawk#5865: the live session decides who called from the runner's own data. A
+   *  caller it cannot identify counts as the session's agent. The refusal changes nothing in the run. */
+  refuseSubagentDone(runId: string, generation: string, meta: AgentToolCallMeta): SquawkDoneAnswer | undefined {
+    const live = this.facade.active.get(runId)?.liveSession;
+    if (live?.ciGeneration !== generation || !live.session?.isSubagentToolCall?.(meta)) return undefined;
+    console.warn('[hsq] squawk_done refused: native_subagent');
+    return { ok: false, code: 'native_subagent', message: doneErrorMessage('native_subagent') };
   }
 
   private refuseDone(runId: string, code: DoneErrorCode, message: string, workers: { worker_id: string; reason: 'outstanding' | 'uncollected' | 'question' }[] = [], owed: DoneOwedInput[] = []): SquawkDoneAnswer {

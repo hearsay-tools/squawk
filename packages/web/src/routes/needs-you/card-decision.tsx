@@ -212,7 +212,7 @@ function StandaloneDecision({ run, projectId, onResolved, onStale }: CardDecisio
   if (!tab || (sequences && !sequences.includes(tab.ask.askSeq))) return <Stale onStale={onStale} />
   return (
     <ActionView tab={tab} runId={run.id} projectId={projectId} linkedCardId={null} hideHeader>
-      <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} surface="thread" compact={compact} onAnswered={onResolved} />
+      <StandaloneAskView run={run} projectId={projectId} ask={tab.ask} host={host} compact={compact} onAnswered={onResolved} />
     </ActionView>
   )
 }

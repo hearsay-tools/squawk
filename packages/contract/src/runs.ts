@@ -14,6 +14,7 @@ import { runStatusSchema, stepKindSchema, stepStatusSchema } from './run-status.
 import { referenceStatusSchema } from './reference-status.ts';
 import { previewServerSchema } from './preview.ts';
 import { createRunInputBaseSchema } from './create-run-input.ts';
+import { executionPolicySchema, startExecutionPolicySchema } from './execution-policy.ts';
 import { runWorkflowLabel } from './run-labels.ts';
 import { ARCHIVED_RUNS_PAGE_MAX, SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { pullRequestUrlParts } from './pull-request-urls.ts';
@@ -313,6 +314,8 @@ export const runRecordSchema = z.object({
   /** The composer's per-task agent account (spec 2026-07-29-agent-profiles), applying to steps
    *  on `runner`. Absent = the run follows the project's own selection. */
   agentProfile: z.string().optional(),
+  /** GitHub Agents login used by the last successful launch. */
+  agentsLogin: z.object({ login: z.string().min(1), id: z.number().int().positive() }).optional(),
   /** Echo of the extra system prompt the run used (POST override or config default). */
   systemPrompt: z.string().optional(),
   /** Legacy generated-inbox preference, retained only to read historical run records. */
@@ -375,6 +378,8 @@ export const runRecordSchema = z.object({
   workerAcknowledgements: z.array(workerAcknowledgementSchema).max(1_024).optional(),
   /** Accepted per-task boolean plugin choices. Set at task start; a plugin can change its own later. */
   pluginOptions: pluginOptionsSchema.optional(),
+  /** The execution policy every process of this task runs under (ADR 0090). Set at creation, never changed. */
+  executionPolicy: executionPolicySchema.optional(),
   status: runStatusSchema,
   /** Live native approval attention; grants themselves never persist. */
   hasPendingPermission: z.boolean().optional(),
@@ -937,6 +942,8 @@ export const createRunInputSchema = createRunInputBaseSchema
     clientRequestId: z.string().uuid().optional(),
     /** Only manual starts carry plugin choices. Hash the request, not the mutable run. */
     pluginOptions: startPluginOptionsSchema.optional(),
+    /** Operator starts only: a worker takes the policy of the task that starts it (ADR 0090). */
+    executionPolicy: startExecutionPolicySchema.optional(),
     /** Workspace mode for task-actor and operator starts (spec 2026-12-03-task-actors Decision 1). */
     workspace: z.enum(['owned', 'shared', 'project']).optional(),
     /** Baseline ref for an `owned` task-actor start (default `parent-head`). */

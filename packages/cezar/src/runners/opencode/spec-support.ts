@@ -10,7 +10,7 @@ import { SQUAWK_SIDE_SPEC_SUPPORT, type AgentRunSpecSupport } from '@hearsay-too
  * fresh session. Held against the recorded HTTP requests by the harness parity matrix.
  */
 export const OPENCODE_SPEC_SUPPORT: AgentRunSpecSupport = {
-  squawkTools: { honored: true, via: 'merged OPENCODE_CONFIG_CONTENT local mcp entry' },
+  squawkTools: { honored: true, via: 'merged OPENCODE_CONFIG_CONTENT local mcp entry, with the opencode-subagent-done.mjs plugin whose tool.execute.before hook refuses a squawk_done from a session that has a parent (hearsay-tools/squawk#5865)' },
   ...SQUAWK_SIDE_SPEC_SUPPORT,
   systemPrompt: { honored: true, via: 'prepended to the opening prompt_async text through prependSystemPrompt' },
   skill: { honored: true, via: 'POST session command; acknowledgement on SSE' },

@@ -1,15 +1,24 @@
-import { parsePluginWaitRequest } from './wait-kind-registry.ts';
-import { WaitDeadlineConflict } from '../../ci-wait/errors.ts';
+import type { WaitKindRow, WaitRegistryPort } from './wait-kind-registry.ts';
+import { InvalidWaitRequest, registeredWaitInvalidInput, WaitDeadlineConflict, waitFieldRefusal } from '../../ci-wait/errors.ts';
 import { createHash } from 'node:crypto';
 import type { Wait, WaitRegistrationReceipt } from '@open-mercato/cezar-contract/waits';
 import type { SquawkWaitRequest } from '@open-mercato/cezar-contract/wait-tools';
-import type { RunRecord, RunStore } from '../../runs/store.ts';
+import type { RunRecord } from '../../runs/store.ts';
 import { builtInSquawkWaitRequestSchema } from '@open-mercato/cezar-contract/wait-tools';
 import { waitPolicyForWait, waitRequestRow } from './wait-kinds.ts';
 
 export type RegistrationIdentity = Pick<WaitRegistrationReceipt, 'operationId' | 'requestHash'>;
 /** An agent or CLI registration: withdraw Squawk's human waits, commit with its receipt, park at a boundary. */
 export const openRegistered = (receipt: RegistrationIdentity | undefined) => ({ withdraw: true, receipt, onCommitFailure: 'persistence' as const, park: true });
+/** Validate a plugin kind's request. `note` belongs to Squawk: the kind's schema and handlers never
+ *  see it. A failure is a definite refusal, never an unknown registration outcome. */
+export function parsePluginWaitRequest(row: WaitKindRow, request: SquawkWaitRequest) {
+  const { note, ...own } = request;
+  if (!row.inputSchema) throw new InvalidWaitRequest(waitFieldRefusal('kind'));
+  const parsed = row.inputSchema.safeParse(own);
+  if (!parsed.success) throw new InvalidWaitRequest(registeredWaitInvalidInput(row.inputs?.find(input => input.kind === request.kind), parsed.error));
+  return { ...parsed.data, ...(note === undefined ? {} : { note }) };
+}
 export function registrationIdentity(request: SquawkWaitRequest): RegistrationIdentity | undefined {
   if (!request.operation_id) return undefined;
   const row = waitRequestRow(request.kind);
@@ -34,12 +43,26 @@ export function replayRegistration(run: RunRecord | undefined, identity: Registr
 export function registrationReceipt(identity: RegistrationIdentity | undefined, wait: Wait, deduplicated = false): WaitRegistrationReceipt | undefined {
   return identity ? { ...identity, wait, deduplicated } : undefined;
 }
-export function repeatRegistration(store: RunStore, runId: string, wait: Wait, requestedTimeout: number | undefined, identity?: RegistrationIdentity): Wait {
+/**
+ * A registration that repeats an open wait returns that wait. A call repeats a wait when it names the
+ * same target (hearsay-tools/squawk#5866), so a repeat with another note replaces the note, and a
+ * repeat without one keeps it. A timer has no target: its note is part of what makes a repeat, so
+ * the note never changes here. A refused repeat changes nothing.
+ */
+export function repeatRegistration(port: Pick<WaitRegistryPort, 'store' | 'engine'>, runId: string, wait: Wait,
+  request: { timeoutSeconds?: number | undefined; note?: string | undefined }, identity?: RegistrationIdentity): Wait {
   const keptTimeout = waitPolicyForWait(wait).repeatTimeout(wait);
-  if (requestedTimeout !== undefined && keptTimeout !== requestedTimeout) {
+  if (request.timeoutSeconds !== undefined && keptTimeout !== request.timeoutSeconds) {
     throw new WaitDeadlineConflict(wait);
   }
+  // The wait can settle while a registration joins one in flight: only an open one takes the note.
+  const current = port.store.getRun(runId)?.waits?.find(entry => entry.id === wait.id);
+  if (request.note !== undefined && current?.phase === 'open' && current.note !== request.note) {
+    const next = { ...current, note: request.note };
+    port.engine.refresh(runId, current, next, 'persistence', identity, false);
+    return next;
+  }
   const receipt = registrationReceipt(identity, wait, true);
-  if (receipt) store.commitWaitRegistration(runId, receipt);
+  if (receipt) port.store.commitWaitRegistration(runId, receipt);
   return wait;
 }

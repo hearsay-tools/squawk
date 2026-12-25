@@ -58,6 +58,7 @@ function requestWaitBuilder(
     ...(request.mode === undefined ? {} : { mode: request.mode }),
     requestIds: request.requestIds,
     requestOutcomes: [],
+    ...(request.note === undefined ? {} : { note: request.note }),
   };
 }
 
@@ -126,7 +127,7 @@ function registerRequestListWait(
   assertRequestWaitScope(run, request.requestIds, (id) => port.store.getRun(id), port.store.conversations);
   const repeated = identicalRequestWait(run.waits ?? [], request);
   if (repeated && hasRequestDeadline(repeated)) {
-    return repeatRegistration(port.store, runId, repeated, request.timeoutSeconds, registration) as DeadlinedRequestWaitEntry;
+    return repeatRegistration(port, runId, repeated, request, registration) as DeadlinedRequestWaitEntry;
   }
   if (!port.engine.hasRoom(run)) throw waitCapacityPolicyError();
   const entry = requestWaitBuilder(request, via, Date.now(), state.waitIdentity.ensureCiTurn());
@@ -155,6 +156,7 @@ function registerRequest(request: RequestWaitRequest, context: WaitRequestContex
         requestIds: request.request_ids,
         ...(request.mode === undefined ? {} : { mode: request.mode }),
         timeoutSeconds: request.timeout_seconds,
+        ...(request.note === undefined ? {} : { note: request.note }),
       },
       'squawk_wait',
       context.registration,

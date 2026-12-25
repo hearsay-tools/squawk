@@ -1,4 +1,4 @@
-/** Multi-host bulk-action and remote-host data hooks for GlobalTasksRoute (hearsay-tools/squawk#4541). */
+/** Multi-host bulk-action and remote-host data hooks for WorkspaceFinishedRoute (hearsay-tools/squawk#4541). */
 import * as React from 'react'
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import type {
