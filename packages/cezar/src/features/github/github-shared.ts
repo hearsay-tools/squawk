@@ -54,7 +54,7 @@ export interface GithubRepoRef {
 }
 
 // `gh … --json` output — validated at the boundary, extras stripped.
-export const ghAuthor = z.object({ login: z.string() }).nullish();
+export const ghAuthor = z.object({ login: z.string(), __typename: z.string().optional() }).nullish();
 // `color` is the 6-hex GitHub label color (no `#`), '' when gh omits it.
 export const ghLabel = z.object({ name: z.string(), color: z.string().default('') });
 export const ghIssueSchema = z.object({

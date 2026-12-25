@@ -207,6 +207,20 @@ it('never shows a project the data of another login on the same repository', asy
 
 const REFUSED = expect.stringMatching(/^The Cockpit login acme-bot\[bot\] \('bot'\) cannot be used: .*HTTP 401/);
 
+it('gives an App one name, as the viewer and as the author of its pull requests', async () => {
+  const s = await start();
+  answerReads(f.configDir, 'acme-bot', { count: 0, checks: 'SUCCESS', state: 'OPEN', head: 'a'.repeat(40) });
+  f.reply('viewer { login }', { data: { viewer: { login: BOT.login } } });
+  const row = { number: 42, title: 'Work', createdAt: CREATED_AT, url: 'https://github.com/acme/acme-bot/pull/42', body: '', additions: 1, deletions: 0 };
+  f.reply('pullRequests(first', { data: { repository: { pullRequests: {
+    totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ ...row, author: { __typename: 'Bot', login: 'acme-bot' }, labels: { nodes: [] } }],
+  } } } });
+  f.reply('pr view 42 ', { ...row, author: { login: 'app/acme-bot' }, labels: [], state: 'OPEN' });
+  f.cockpit({ [f.repo]: 'bot' });
+  expect((await s.api('/github')).body).toMatchObject({ viewerLogin: BOT.login, prs: [{ author: BOT.login }] });
+  expect((await s.api('/github/items/pr/42')).body).toMatchObject({ item: { author: BOT.login } });
+});
+
 it('names the reason and sends no request when GitHub refuses the login', async () => {
   f.answers('proxied', null);
   const s = await start(() => { f.clearRequests(); f.cockpit({ [f.repo]: 'bot' }); });

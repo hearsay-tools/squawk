@@ -8,7 +8,7 @@ import { useSearchParamsWriter, type SearchParamsUpdate } from '@/lib/use-search
 
 import type { GithubView } from './github'
 import {
-  GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, parseGithubFilter, rowsFromSearch, searchQueryFor, type GithubFilter,
+  appLoginReason, GITHUB_NARROW_KEYS, githubListNarrows, isSearchBackedFilter, issueNumbersWithTask, parseGithubFilter, rowsFromSearch, searchQueryFor, type GithubFilter,
 } from './github-sidebar-model'
 
 /**
@@ -186,6 +186,14 @@ export function useGithubSidebarFilter(
   return { backedQuery, filterSearch, fullList, filterRows, filterGate, openItems, narrow }
 }
 
+/** Why a filter about the viewer cannot be applied to this login, or null. */
+function identityGateReason(view: GithubView, activeFilter: GithubFilter, viewerLogin: string | undefined): string | null {
+  const assigned = view === 'issues' && activeFilter === 'assigned'
+  if (!assigned && !(view === 'prs' && activeFilter === 'mine')) return null
+  if (!viewerLogin) return 'GitHub login unavailable, so this filter cannot be applied.'
+  return assigned ? appLoginReason(viewerLogin) : null
+}
+
 /** A filter that cannot be applied yet (loading) or at all (blocked) must show NOTHING plus its
  *  reason, never the unfiltered list under a filter's name and never a fake "no matches". */
 function githubFilterGate({
@@ -202,9 +210,8 @@ function githubFilterGate({
   filterSearch: ReturnType<typeof useGithubSearch>
 }): GithubFilterGate | null {
   if (!gh?.available) return null
-  if (((view === 'issues' && activeFilter === 'assigned') || (view === 'prs' && activeFilter === 'mine')) && !gh.viewerLogin) {
-    return { kind: 'blocked', message: 'GitHub login unavailable, so this filter cannot be applied.' }
-  }
+  const identityReason = identityGateReason(view, activeFilter, gh.viewerLogin)
+  if (identityReason) return { kind: 'blocked', message: identityReason }
   if (taskFilter && !taskNumbers) {
     return runsQuery.isError
       ? { kind: 'blocked', message: 'The task list is unavailable, so this filter cannot be applied.' }

@@ -29,7 +29,7 @@ export const GH_GRAPHQL_PAGE_MAX = 100;
 export type ListSide = 'issues' | 'pullRequests';
 
 // Labels up to 100, which is what `gh issue list --json labels` read before the GraphQL page.
-const LIST_NODE_FIELDS = 'number title author { login } createdAt url body labels(first: 100) { nodes { name color } }';
+const LIST_NODE_FIELDS = 'number title author { __typename login } createdAt url body labels(first: 100) { nodes { name color } }';
 const listQuery = (side: ListSide): string => `
 query ($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
@@ -139,13 +139,24 @@ function recordLabelColor(labelColors: Record<string, string>, label: { name: st
   if (label.color && !labelColors[label.name]) labelColors[label.name] = label.color;
 }
 
-function flattenGithubIssue(issue: ListNode, recordColor: (label: { name: string; color: string }) => void): GithubItem {
+/**
+ * GitHub names an App `name` in GraphQL, `app/name` in `gh pr view` and `name[bot]` elsewhere, also
+ * as the viewer. The login of a project can be an App, so the rows of such a project use the last form.
+ */
+function authorName(author: z.infer<typeof ghAuthor>, context: GithubContext): string {
+  const login = author?.login ?? '?';
+  if (context.login.key === undefined) return login;
+  if (login.startsWith('app/')) return `${login.slice('app/'.length)}[bot]`;
+  return author?.__typename === 'Bot' && !login.endsWith('[bot]') ? `${login}[bot]` : login;
+}
+
+function flattenGithubIssue(issue: ListNode, context: GithubContext, recordColor: (label: { name: string; color: string }) => void): GithubItem {
   issue.labels.forEach(recordColor);
   return {
     kind: 'issue',
     number: issue.number,
     title: issue.title,
-    author: issue.author?.login ?? '?',
+    author: authorName(issue.author, context),
     createdAt: issue.createdAt,
     labels: issue.labels.map((label) => label.name),
     body: (issue.body ?? '').slice(0, 8_000),
@@ -155,14 +166,14 @@ function flattenGithubIssue(issue: ListNode, recordColor: (label: { name: string
   };
 }
 
-function flattenGithubPr(pr: ListNode, recordColor: (label: { name: string; color: string }) => void): GithubItem {
+function flattenGithubPr(pr: ListNode, context: GithubContext, recordColor: (label: { name: string; color: string }) => void): GithubItem {
   pr.labels.forEach(recordColor);
   const isDraft = pr.isDraft ?? false;
   return {
     kind: 'pr',
     number: pr.number,
     title: pr.title,
-    author: pr.author?.login ?? '?',
+    author: authorName(pr.author, context),
     createdAt: pr.createdAt,
     labels: [...pr.labels.map((label) => label.name), ...(isDraft ? ['draft'] : [])],
     body: (pr.body ?? '').slice(0, 8_000),
@@ -224,8 +235,8 @@ async function loadGithubPage(
   ]);
   const labelColors: Record<string, string> = {};
   const recordColor = (label: { name: string; color: string }) => recordLabelColor(labelColors, label);
-  const issues = issuesPage.nodes.map((issue) => flattenGithubIssue(issue, recordColor));
-  const prs = prsPage.nodes.map((pr) => flattenGithubPr(pr, recordColor));
+  const issues = issuesPage.nodes.map((issue) => flattenGithubIssue(issue, context, recordColor));
+  const prs = prsPage.nodes.map((pr) => flattenGithubPr(pr, context, recordColor));
   return githubListData({
     repo: `${ownerName.owner}/${ownerName.name}`,
     issues,
@@ -285,6 +296,7 @@ function toSearchItem(
   kind: 'issue' | 'pr',
   hit: (z.infer<typeof ghSearchHitSchema> | z.infer<typeof ghViewHitSchema>) & { commentsCount: number },
   labelColors: Record<string, string>,
+  context: GithubContext,
 ): GithubItem {
   for (const label of hit.labels) {
     if (label.color && !labelColors[label.name]) labelColors[label.name] = label.color;
@@ -293,7 +305,7 @@ function toSearchItem(
     kind,
     number: hit.number,
     title: hit.title,
-    author: hit.author?.login ?? '?',
+    author: authorName(hit.author, context),
     createdAt: hit.createdAt,
     labels: hit.labels.map((l) => l.name),
     body: (hit.body ?? '').slice(0, 8_000),
@@ -364,7 +376,7 @@ async function finishViewHit(
     undefined,
     context,
   )));
-  return toSearchItem(kind, { ...hit, commentsCount }, labelColors);
+  return toSearchItem(kind, { ...hit, commentsCount }, labelColors, context);
 }
 
 /**
@@ -455,7 +467,7 @@ export async function searchGithubItems(
     })) return { available: false, reason: 'GitHub returned results outside this repository. Remove repository qualifiers and try again.', items: [] };
     return {
       available: true,
-      items: hits.map((hit) => toSearchItem(kind, hit, labelColors)),
+      items: hits.map((hit) => toSearchItem(kind, hit, labelColors, context)),
       truncated: hits.length >= capped,
       labelColors,
     };

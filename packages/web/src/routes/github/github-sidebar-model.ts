@@ -131,6 +131,10 @@ export function countTitle(id: GithubRowId, count: FilterCount | null): string |
     : `At least ${count.value}: only the loaded pages are counted. Scroll to load more.`
 }
 
+/** Why "Assigned to me" cannot be applied to this login, or null. */
+export const appLoginReason = (viewerLogin: string | undefined): string | null =>
+  viewerLogin?.endsWith('[bot]') ? 'This project uses a GitHub App login. GitHub cannot assign issues to it.' : null
+
 const sameLogin = (a: string | undefined, b: string | undefined) =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase()
 

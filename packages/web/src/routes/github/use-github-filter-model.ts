@@ -6,6 +6,7 @@ import {
   FAILING_QUERY,
   GITHUB_PAGE_SIZE,
   REVIEW_QUERY,
+  appLoginReason,
   filterCounts,
   issueNumbersWithTask,
 } from './github-sidebar-model'
@@ -43,6 +44,7 @@ export function useGithubFilterModel(scope: string) {
     /** The row-level reasons a filter cannot be applied at all (not merely "still loading"). */
     blocked: {
       identity: gh?.available === true && !gh.viewerLogin ? 'GitHub login unavailable.' : null,
+      assigned: appLoginReason(gh?.viewerLogin),
       tasks: runs.isError && !runs.data ? 'Task list unavailable.' : null,
     },
   }
