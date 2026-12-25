@@ -173,6 +173,18 @@ describe('hsq plugins check: the package', () => {
       ]);
     });
 
+    it.each([
+      ['a package.json that is not JSON', '{'],
+      ['a package.json that is not an object', 'null'],
+      ['a package.json without a version', '{"name":"react"}'],
+      ['no package.json', undefined],
+    ])('names a library with %s', async (_case, manifest) => {
+      const source = { ...screen.source, 'node_modules/react/index.js': '', 'node_modules/react/package.json': manifest };
+      expect(await problems({ source, packed: screen.packed, cockpitLibraries, squawkVersion: '0.20.0' })).toEqual([
+        'package.json: installs react (unknown version), but the cockpit of Squawk 0.20.0 has react 19.2.7. Run: npm install --save-dev --save-exact react@19.2.7 (cockpit-version)',
+      ]);
+    });
+
     it('does not look at a plugin without a screen', async () => {
       expect(await problems({ source: { 'node_modules/react/package.json': '{"name":"react","version":"18.0.0"}' }, cockpitLibraries })).toEqual([]);
     });

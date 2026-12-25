@@ -212,11 +212,20 @@ function cockpitHas(cockpit: string, version: string): boolean {
   return built !== undefined && satisfiesRange(cockpit, `^${built.major}.${built.minor}.0`);
 }
 
+/** The version in the package.json of `folder`. A broken install can have none. */
+function installedVersion(folder: string): string {
+  try {
+    const { version } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Json;
+    if (typeof version === 'string') return version;
+  } catch { /* The message names it. */ }
+  return '(unknown version)';
+}
+
 /** npm does not compare these versions, because Squawk declares no dependency on the libraries. */
 function versionProblems({ project: { root }, screens, options }: Checked): PackageProblem[] {
   const installed = screens.length === 0 ? [] : COCKPIT_LIBRARIES.flatMap(name => {
     const folder = installedPackage(root, name);
-    return folder ? [{ name, version: String((JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Json).version) }] : [];
+    return folder ? [{ name, version: installedVersion(folder) }] : [];
   });
   if (installed.length === 0) return [];
   const cockpit = options.cockpitLibraries ?? runningCockpitLibraries();
