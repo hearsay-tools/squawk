@@ -38,8 +38,8 @@ const HOUR = 3_600_000;
 const shift = (iso, hours) => new Date(Date.parse(iso) - hours * HOUR).toISOString();
 
 // An earlier merge-group run that removed pull request `pr` `hours` before the current run: its
-// Vitest `shards` failed twice and each uploaded `names`.
-function earlierRun({ id, pr, hours = 2, names = [MANAGER], shards = [2] }) {
+// Vitest `shards` failed twice and each uploaded `names`. Its group is the commit `head`, built on `on`.
+function earlierRun({ id, pr, hours = 2, names = [MANAGER], shards = [2], head = SHA, on = 'c'.repeat(40) }) {
   const jobs = shards.map((shard) => {
     const job = vitestJob(shard, 'failure');
     job.started_at = shift(job.started_at, hours);
@@ -49,7 +49,7 @@ function earlierRun({ id, pr, hours = 2, names = [MANAGER], shards = [2] }) {
   const base = run(id);
   const artifact = (shard) => `failed-test-files-vitest-shard-${shard}`;
   return {
-    run: { ...base, conclusion: 'failure', created_at: shift(base.created_at, hours), head_branch: `gh-readonly-queue/main/pr-${pr}-${'c'.repeat(40)}` },
+    run: { ...base, conclusion: 'failure', created_at: shift(base.created_at, hours), head_sha: head, head_branch: `gh-readonly-queue/main/pr-${pr}-${on}` },
     jobs,
     artifacts: Object.fromEntries(shards.map((shard) => [artifact(shard), listArchive(names)])),
     artifactTimes: Object.fromEntries(shards.map((shard) => [artifact(shard), shift('2026-11-12T01:20:00Z', hours)])),
@@ -86,8 +86,11 @@ function routes(state) {
       })),
     // GitHub applies `created`; this fake returns every earlier run so that the reporter's own window check is tested.
     'GET /repos/{owner}/{repo}/actions/workflows/ci.yml/runs': (args) => {
-      assert.equal(args.event, 'merge_group'); assert.equal(args.status, 'failure'); assert.equal(args.per_page, 50);
-      return { workflow_runs: state.history.map((scope) => scope.run) };
+      assert.equal(args.event, 'merge_group');
+      const runs = state.history.map((scope) => scope.run);
+      if (args.status === undefined) { assert.equal(args.per_page, 100); return { workflow_runs: runs }; }
+      assert.equal(args.status, 'failure'); assert.equal(args.per_page, 50);
+      return { workflow_runs: runs.filter((item) => item.conclusion === 'failure') };
     },
     'GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}': (args) => {
       assert.equal(args.archive_format, 'zip'); assert.equal(args.request.redirect, 'manual');

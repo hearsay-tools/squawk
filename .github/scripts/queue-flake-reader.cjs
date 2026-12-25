@@ -51,11 +51,14 @@ function assertValidRepo(owner, repo) {
   if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo)) throw new Error('Invalid repository');
 }
 
-function eligible(run, owner, repo) {
-  return run?.status === 'completed' && run.name === 'CI' && run.path === '.github/workflows/ci.yml'
+// A merge-group CI run of this repository, in any state.
+function groupRun(run, owner, repo) {
+  return run?.name === 'CI' && run.path === '.github/workflows/ci.yml'
     && run.event === 'merge_group' && run.head_repository?.full_name === `${owner}/${repo}`
     && /^gh-readonly-queue\//.test(run.head_branch ?? '');
 }
+
+const eligible = (run, owner, repo) => run?.status === 'completed' && groupRun(run, owner, repo);
 
 function validateRun(run) {
   if (!Number.isSafeInteger(run.id) || run.id < 1 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1
@@ -64,9 +67,12 @@ function validateRun(run) {
   }
 }
 
-const QUEUE_BRANCH = /^gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/;
+const QUEUE_BRANCH = /^gh-readonly-queue\/.+\/pr-(\d+)-([0-9a-f]{40})$/;
 // The pull request number a merge-group run queued, or undefined.
 const queuedPr = (run) => QUEUE_BRANCH.exec(run.head_branch ?? '')?.[1];
+// The commit a merge group was built on, or undefined: the head of the group before it in the
+// queue, or of the base branch.
+const groupBase = (run) => QUEUE_BRANCH.exec(run.head_branch ?? '')?.[2];
 
 function shardOf(job) {
   for (const kind of SHARD_KINDS) {
@@ -199,6 +205,6 @@ const listReports = (github, base, query) => github.paginate('GET /repos/{owner}
 const ours = (item) => item.user?.login === BOT && !item.pull_request && (item.body ?? '').includes(MARK.report);
 
 module.exports = {
-  LABEL, CONFIRM_LABEL, BOT, SHARD_KINDS, MARK, NOTES, REMOVAL_MARKED, visible, assertValidRepo, eligible, validateRun,
-  queuedPr, findShards, requireLabels, readShardNames, keepTreeNames, listReports, ours,
+  LABEL, CONFIRM_LABEL, BOT, SHARD_KINDS, MARK, NOTES, REMOVAL_MARKED, visible, assertValidRepo, groupRun, eligible, validateRun,
+  queuedPr, groupBase, findShards, requireLabels, readShardNames, keepTreeNames, listReports, ours,
 };
