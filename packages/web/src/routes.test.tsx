@@ -431,6 +431,7 @@ describe('the global settings area (/settings/global)', () => {
     ['/settings/global/resources', 'settings-global-resources'],
     ['/settings/global/projects', 'settings-global-projects'],
     ['/settings/global/agents', 'settings-global-agents'],
+    ['/settings/global/plugins', 'settings-global-plugins'],
   ]
   for (const [url, route] of GLOBAL_CASES) {
     it(`${url} → ${route}, unscoped`, async () => {

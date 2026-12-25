@@ -221,7 +221,7 @@ export type CockpitPageAction = z.infer<typeof cockpitPageActionSchema>;
 export const MAX_COCKPIT_SETTINGS_SECTIONS = 16;
 const reservedSettings = new Set([
   'appearance', 'agents', 'agent-defaults', 'agent-config', 'session-context', 'resources', 'worktrees',
-  'projects', 'preferences', 'prompt-templates', 'general', 'skills', 'global',
+  'projects', 'preferences', 'prompt-templates', 'github-login', 'plugins', 'general', 'skills', 'global',
 ]);
 const fieldBase = {
   id: cockpitItemIdSchema.refine(id => !['constructor', 'prototype'].includes(id)),

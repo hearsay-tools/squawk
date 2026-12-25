@@ -84,11 +84,10 @@ export class SourceClient {
         method, redirect: 'error', signal: controller.signal,
         headers: { 'user-agent': 'squawk', ...headers },
       });
+      // The pause starts before the body, which can be too large, late or cut off.
+      if (isRateLimit(response)) this.pause(response);
       const body = await boundedText(response, maxBytes);
-      if (isRateLimit(response, body)) {
-        this.until = Math.max(this.until, pauseEnd(response.headers, this.now()));
-        throw new SourceError('the source is rate-limited');
-      }
+      if (response.status === 403 && /rate.?limit/i.test(body)) this.pause(response);
       return { status: response.status, body, etag: response.headers.get('etag') };
     } catch (error) {
       if (error instanceof SourceError) throw error;
@@ -96,7 +95,14 @@ export class SourceClient {
     } finally {
       clearTimeout(timer);
       this.active.delete(controller);
+      // Ends a reply whose body nobody read.
+      controller.abort();
     }
+  }
+
+  private pause({ headers }: Response): never {
+    this.until = Math.max(this.until, pauseEnd(headers, this.now()));
+    throw new SourceError('the source is rate-limited');
   }
 
   private async admit(first: boolean): Promise<void> {
@@ -131,10 +137,8 @@ async function boundedText(response: Response, maxBytes: number): Promise<string
 }
 
 /** GitHub sends `x-ratelimit-*` with every reply, so only a used-up limit counts on a 403. */
-function isRateLimit({ status, headers }: Response, body: string): boolean {
-  if (status === 429) return true;
-  return status === 403
-    && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0' || /rate.?limit/i.test(body));
+function isRateLimit({ status, headers }: Response): boolean {
+  return status === 429 || (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'));
 }
 
 function pauseEnd(headers: Headers, now: number): number {

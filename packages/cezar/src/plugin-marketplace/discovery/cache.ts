@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Home } from '../../home/home.ts';
 import { privateDirectory } from '../../home/private-files.ts';
-import { closeQuietly, createPrivateFileIfMissing, isTransientLockError, rollbackQuietly } from '../../server/forge-cache-sqlite.ts';
+import { closeQuietly, createPrivateFileIfMissing, isTransientLockError, rollbackQuietly, sqlitePrimaryCode } from '../../server/forge-cache-sqlite.ts';
 
 /**
  * The saved answers of the plugin registries, `<cache>/plugin-marketplace.db` (spec
  * 2026-12-25-plugin-marketplace § Cache). The first read or write opens the file. Every row can be
  * read again from its registry, so a damaged file or an unknown schema version is deleted and built
- * again, and a folder that refuses writes leaves the cache in memory. It holds no secret.
+ * again. Any other failure keeps the file, and the cache goes on in memory. It holds no secret.
  */
 
 const FILE = 'plugin-marketplace.db';
@@ -19,6 +19,11 @@ const MAX_BYTES = 8 * 1024 * 1024;
 /** Another Squawk server on the same home holds the file for one short transaction at most. */
 const BUSY_TIMEOUT_MS = 250;
 
+// SQLite primary result codes.
+const SQLITE_ERROR = 1;
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
+
 const SCHEMA = `
 CREATE TABLE entries (
   key TEXT PRIMARY KEY, payload TEXT NOT NULL, etag TEXT,
@@ -26,6 +31,8 @@ CREATE TABLE entries (
 ) STRICT;
 PRAGMA user_version = ${SCHEMA_VERSION};
 `;
+
+const SAVED_ROWS = 'SELECT key, payload, etag, synced_at, accessed_at, bytes FROM entries';
 
 const EVICT = `
 DELETE FROM entries WHERE key IN (
@@ -97,18 +104,20 @@ export class MarketplaceCache {
   }
 
   /**
-   * One transaction. While another server holds the file, the cache answers `busy`. A file that
-   * fails otherwise is built again once; when the new one fails too, the cache moves to memory.
+   * One transaction. While another server holds the file, the cache answers `busy`. After another
+   * failure the file is opened again once, and deleted first only when it is damaged. When that
+   * fails too, the cache goes on in memory with the saved answers, and the file stays.
    */
   private run<T>(work: (db: DatabaseSync) => T, busy: T): T {
     if (this.closed) return busy;
-    for (const recover of [() => rebuiltDatabase(this.path), memoryDatabase]) {
+    for (const again of [true, false]) {
       try {
         return transaction(this.db ??= openDatabase(this.path), work);
       } catch (error) {
         if (isTransientLockError(error)) return busy;
         closeQuietly(this.db);
-        this.db = recover();
+        this.db = again ? null : memoryDatabase(this.path);
+        if (again && isDamage(error)) removeFile(this.path);
       }
     }
     return transaction(this.db!, work);
@@ -138,29 +147,54 @@ function openDatabase(path: string): DatabaseSync {
     return db;
   } catch (error) {
     closeQuietly(db);
+    // The fixed statements above get a generic error only from a file format or a table they do not know.
+    if (sqlitePrimaryCode(error) === SQLITE_ERROR) throw new ForeignFileError('unknown schema', { cause: error });
     throw error;
   }
 }
 
-function prepareSchema(db: DatabaseSync): void {
-  const tables = db.prepare('SELECT count(*) AS count FROM sqlite_master').get()!.count;
-  if (tables === 0) db.exec(SCHEMA);
-  const version = db.prepare('PRAGMA user_version').get()!.user_version;
-  if (version !== SCHEMA_VERSION) throw new Error(`unknown schema version ${String(version)}`);
-  if (db.prepare('PRAGMA quick_check(1)').get()!.quick_check !== 'ok') throw new Error('damaged file');
+/** A file that is no cache of this schema version. */
+class ForeignFileError extends Error {}
+
+/**
+ * Whether the file itself is unusable, so that only a new one helps. A full disk, a refused write,
+ * a read error and every other SQLite code say nothing about the saved answers.
+ */
+function isDamage(error: unknown): boolean {
+  const code = sqlitePrimaryCode(error);
+  return error instanceof ForeignFileError || code === SQLITE_CORRUPT || code === SQLITE_NOTADB;
 }
 
-function rebuiltDatabase(path: string): DatabaseSync {
+function prepareSchema(db: DatabaseSync): void {
+  if (db.prepare('SELECT count(*) AS count FROM sqlite_master').get()!.count === 0) db.exec(SCHEMA);
+  assertSchema(db);
+}
+
+function assertSchema(db: DatabaseSync): void {
+  const version = db.prepare('PRAGMA user_version').get()!.user_version;
+  if (version !== SCHEMA_VERSION) throw new ForeignFileError(`unknown schema version ${String(version)}`);
+  db.prepare(SAVED_ROWS);
+}
+
+/** Leave the file when the folder refuses the removal: the next open then fails again. */
+function removeFile(path: string): void {
   try {
     for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(`${path}${suffix}`, { force: true });
-    return openDatabase(path);
-  } catch {
-    return memoryDatabase();
-  }
+  } catch { /* the folder is not writable */ }
 }
 
-function memoryDatabase(): DatabaseSync {
+/** A cache in memory with the answers that the file at `path` still gives. */
+function memoryDatabase(path: string): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   db.exec(SCHEMA);
+  let file: DatabaseSync | null = null;
+  try {
+    file = new DatabaseSync(path, { readOnly: true });
+    file.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    assertSchema(file);
+    const copy = db.prepare('INSERT INTO entries VALUES (:key, :payload, :etag, :synced_at, :accessed_at, :bytes)');
+    for (const row of file.prepare(SAVED_ROWS).iterate()) copy.run(row);
+  } catch { /* the file is missing or cannot be read: the cache starts empty */ }
+  closeQuietly(file);
   return db;
 }

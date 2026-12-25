@@ -1,5 +1,6 @@
 // real-clock: every clock that discovery reads is the injected `now`
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -186,7 +187,7 @@ describe('formats', () => {
     const marketplace = discovery();
     const { entries, sources } = await browse(marketplace);
     expect(entries).toMatchObject([
-      { id: 'npm:notes', format: 'unchecked', compatible: false, squawkEngine: null, installSource: 'notes' },
+      { id: 'npm:notes', format: 'unchecked', compatible: false, squawkEngine: null, installSource: 'notes', installCommand: 'hsq plugins install notes' },
       { id: 'github:ann/tools', format: 'unchecked', compatible: false, version: null, installSource: 'https://github.com/ann/tools' },
     ]);
     expect(sources).toMatchObject({ npm: { state: 'ok', refreshing: false }, github: { state: 'ok', refreshing: false } });
@@ -235,6 +236,7 @@ it.each([
 describe('what the list leaves out and cleans', () => {
   it('keeps only packages with the keyword and live repositories with the topic', async () => {
     registries.packages = [{ name: 'listed' }, { name: 'other', keywords: ['squawk'] }, { name: 'Not A Name' }, { name: '-rf' }, { name: 'no-version', version: 'latest' }];
+    registries.packages.push({ name: '~notes' }, { name: 'notes.tgz' }, { name: '@ann/notes.tar.gz' }, { name: '@ann/notes.tgz' });
     registries.repositories = [{ full_name: 'ann/listed' }, { full_name: 'ann/other', topics: ['squawk'] }, { full_name: 'ann/old', archived: true }, { full_name: 'ann/../x' }];
     expect((await browse(discovery())).entries.map(entry => entry.id)).toEqual(['npm:listed', 'github:ann/listed']);
   });
@@ -370,6 +372,22 @@ describe('a rate limit', () => {
     expect(registries.take().filter(request => !request.startsWith('GET npm/'))).toEqual([]);
     now += 1;
     expect((await browse(marketplace)).entries.map(entry => entry.id)).toEqual(['npm:notes', 'github:ann/tools']);
+  });
+
+  const limits = [['429', 429, { 'retry-after': '120' }], ['403 with retry-after', 403, { 'retry-after': '120' }], ['403 with a used-up limit', 403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(START / 1000 + 120) }]] as const;
+  const bodies = {
+    'never ends': (response: ServerResponse) => { response.write('{'); },
+    'is cut off': (response: ServerResponse) => { response.write('{', () => response.destroy()); },
+    'is over 1 MiB': (response: ServerResponse) => { response.end('x'.repeat(1024 * 1024 + 1)); },
+  };
+  it.each(limits.flatMap(limit => (Object.keys(bodies) as Array<keyof typeof bodies>).map(body => [...limit, body] as const)))('%s (%i, %j) pauses the source when its body %s', async (_name, status, headers, body) => {
+    registries.replace('api', (_request, response) => { response.writeHead(status, headers); bodies[body](response); });
+    const marketplace = discovery({ requestTimeoutMs: 1_000 });
+    const paused = { state: 'rate-limited', retryAt: new Date(START + 120_000).toISOString() };
+    expect((await browse(marketplace)).sources.github).toMatchObject(paused);
+    registries.take();
+    expect((await browse(marketplace, '', true)).sources.github).toMatchObject(paused);
+    expect(registries.take().filter(request => request.startsWith('GET api/'))).toEqual([]);
   });
 
   it('refresh skips the rest after a failure, but not the 60-second pause of a rate limit', async () => {

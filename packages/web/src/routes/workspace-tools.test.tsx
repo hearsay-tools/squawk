@@ -38,6 +38,11 @@ describe('Workspace tools', () => {
     expect(screen.getByRole('dialog', { name: 'New project' })).toBeTruthy()
   })
 
+  it('links to the plugins page', () => {
+    render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(screen.getByRole('link', { name: 'Browse plugins' }).getAttribute('href')).toBe('/settings/global/plugins')
+  })
+
   it('rechecks the real tool inventory and copies only the reported diagnostics', async () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: mocks.copy.mockResolvedValue(undefined) } })
     mocks.refetch.mockResolvedValue({ isError: false, data: { checks: [] } })

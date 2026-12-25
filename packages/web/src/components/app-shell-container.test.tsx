@@ -1185,7 +1185,7 @@ async function expectGlobalSettingsGroup(entry: string) {
   const global = await screen.findByRole('navigation', { name: 'Global · every project' })
   expect(within(global).getByRole('link', { name: 'Appearance' }).getAttribute('href')).toBe('/settings/global/appearance')
   expect(within(global).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('/settings/global/agents')
-  expect([...global.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Appearance', 'Preferences', 'Resources', 'Agents', 'Projects'])
+  expect([...global.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['Appearance', 'Preferences', 'Resources', 'Agents', 'Plugins', 'Projects'])
   expect(within(global).getByRole('link', { name: 'Preferences' }).getAttribute('href')).toBe('/settings/global/preferences')
   expect(within(global).queryByRole('link', { name: 'Keyboard' })).toBeNull()
   // The global area has no index page, so its group has no General row.

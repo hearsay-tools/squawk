@@ -20,6 +20,7 @@ import { SessionContextPreviewPanel } from './session-context-preview'
 import { valueForKey } from './session-context-keys'
 import { FILE_TOKEN_LABEL, SESSION_CONTEXT_TOKENS, addRule, insertToken, lineRange } from './session-context-draft'
 import { useSettingsDraft } from './settings-save-bar'
+import { useSettled } from './use-settled'
 
 const DOCS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs/context-injection.md'
 
@@ -70,16 +71,6 @@ function LoadingShape() {
       <Skeleton className="h-[420px] rounded-lg max-md:hidden" />
     </div>
   )
-}
-
-/** The draft as it stood once typing paused, so the preview asks once per pause, not per key. */
-function useSettled(value: string, delayMs = 250): string {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delayMs)
-    return () => clearTimeout(timer)
-  }, [value, delayMs])
-  return settled
 }
 
 type SaveFailure = { kind: 'conflict'; message: string } | { kind: 'error'; message: string }

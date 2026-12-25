@@ -1,13 +1,14 @@
 import type { CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { cockpitIcon } from '@/components/nav-items'
 import { BellIcon, BotIcon, FoldersIcon, GaugeIcon, KeyRoundIcon, PaletteIcon } from '@/components/design-icons'
-import { FileCogIcon, FileStackIcon, FileTextIcon, FolderGit2Icon } from 'lucide-react'
+import { FileCogIcon, FileStackIcon, FileTextIcon, FolderGit2Icon, PuzzleIcon } from 'lucide-react'
 import { lazy, type ComponentType, type SVGProps } from 'react'
 
 const GlobalAgentsSection = lazy(() => import('./accounts-section').then((m) => ({ default: m.GlobalAgentsSection })))
 const AgentConfigSection = lazy(() => import('./agent-config-section').then((m) => ({ default: m.AgentConfigSection })))
 const AgentDefaultsSection = lazy(() => import('./agent-defaults-section').then((m) => ({ default: m.AgentDefaultsSection })))
 const AppearanceSection = lazy(() => import('./appearance').then((m) => ({ default: m.AppearanceSection })))
+const PluginsSection = lazy(() => import('./plugins/plugins-section').then((m) => ({ default: m.PluginsSection })))
 const ProjectsSection = lazy(() => import('./projects-section').then((m) => ({ default: m.ProjectsSection })))
 const PromptTemplatesSection = lazy(() => import('./prompt-templates-section').then((m) => ({ default: m.PromptTemplatesSection })))
 const ResourcesSection = lazy(() => import('./resources-section').then((m) => ({ default: m.ResourcesSection })))
@@ -39,6 +40,7 @@ export type SettingsSectionId =
   | 'session-context'
   | 'resources'
   | 'worktrees'
+  | 'plugins'
   | 'projects'
   | 'preferences'
   | 'prompt-templates'
@@ -134,6 +136,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     scope: 'global',
   },
   {
+    id: 'plugins',
+    title: 'Plugins',
+    description: 'Find plugins for Squawk on npm and GitHub.',
+    icon: PuzzleIcon,
+    component: PluginsSection,
+    scope: 'global',
+  },
+  {
     id: 'projects',
     title: 'Projects',
     description: 'The workspace registry and where GitHub checkouts land.',
@@ -157,6 +167,7 @@ export function settingsSectionPath(scope: SettingsScope, id: string): string {
 }
 
 export const GLOBAL_SETTINGS_HOME = settingsSectionPath('global', 'appearance')
+export const PLUGINS_SETTINGS_PATH = settingsSectionPath('global', 'plugins')
 
 export type SectionEntry = SettingsSection | {
   id: string
