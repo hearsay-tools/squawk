@@ -40,7 +40,7 @@ describe('Workspace tools', () => {
 
   it('links to the plugins page', () => {
     render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
-    expect(screen.getByRole('link', { name: 'Browse plugins' }).getAttribute('href')).toBe('/settings/global/plugins')
+    expect(screen.getByRole('link', { name: 'Browse plugins' }).getAttribute('href')).toBe('/settings/global/plugins?tab=marketplace')
   })
 
   it('rechecks the real tool inventory and copies only the reported diagnostics', async () => {

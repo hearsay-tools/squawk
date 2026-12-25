@@ -88,6 +88,7 @@ describe('hsq plugins inspect <source>', () => {
     { label: 'a package that lists Squawk as a dependency', code: 'package-refused', source: () => greeter({ packageJson: { dependencies: { '@hearsay-tools/squawk': '*' } } }), message: /dependencies lists @hearsay-tools\/squawk/ },
     { label: 'dependencies without node_modules/', code: 'package-refused', source: () => greeter({ packageJson: { dependencies: { tool: '^1.0.0' } } }), message: /ships no node_modules\// },
     { label: 'another Squawk version', code: 'engine-mismatch', source: () => greeter({ engines: '^0.18.0' }), message: /requires Squawk \^0\.18\.0/ },
+    { label: 'a package name that gives no id', code: 'id-required', source: () => greeter({ name: '@fixture/9greeter' }), message: /gives no valid plugin id/ },
     { label: 'the id of a bundled plugin', code: 'id-taken', source: () => greeter(), name: 'reports', message: /is the id of a bundled plugin/ },
     { label: 'the id of an installed plugin', code: 'id-taken', source: () => greeter(), name: 'other', message: /is already installed/ },
     { label: 'the id of a manual plugin folder', code: 'id-taken', source: home => { mkdirSync(join(home.plugins, 'greeter'), { recursive: true }); return greeter(); }, message: /is a manual plugin folder/ },

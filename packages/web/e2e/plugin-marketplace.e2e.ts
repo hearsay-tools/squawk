@@ -36,11 +36,18 @@ const waitForNames = (expected: string[]) => {
   browser.waitForFunction(`JSON.stringify(${NAMES}) === ${JSON.stringify(JSON.stringify(expected))}`)
 }
 
+/** The space between the tab bar and its selected tab, above and below. */
+const TAB_INSETS = `(() => {
+  const [bar, tab] = ['[data-slot="tabs-list"]', '[data-slot="tabs-trigger"][data-state="active"]'].map(selector => document.querySelector(selector).getBoundingClientRect())
+  return [tab.top - bar.top, bar.bottom - tab.bottom]
+})()`
+
 describe('the plugin marketplace', () => {
   it('opens from Workspace tools, filters, searches and clears', () => {
     browser.goto(`${baseUrl}/tools`)
     browser.click('[data-slot="tools-plugins"]')
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
+    expect(waitForSettledSample(browser, TAB_INSETS)).toEqual([3, 3])
 
     browser.click('[data-slot="plugin-tier-filter"] [data-value="third-party"]')
     browser.click('[data-slot="plugin-compatible-filter"]')
@@ -54,7 +61,7 @@ describe('the plugin marketplace', () => {
 
   it('fits a 360 px phone with 44 px touch targets', () => {
     browser.setViewport(360, 780)
-    browser.goto(`${baseUrl}/settings/global/plugins`)
+    browser.goto(`${baseUrl}/settings/global/plugins?tab=marketplace`)
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
     settleVisual(browser, '[data-slot="plugins-section"]', { idle: true })
     const [scrollWidth, innerWidth, small] = waitForSettledSample<[number, number, string[]]>(
@@ -67,6 +74,7 @@ describe('the plugin marketplace', () => {
     )
     expect(scrollWidth).toBeLessThanOrEqual(innerWidth)
     expect(small).toEqual([])
+    expect(waitForSettledSample(browser, TAB_INSETS)).toEqual([3, 3])
     browser.screenshot(`${artifactsDir}/plugin-marketplace-phone.png`)
   })
 })
