@@ -258,6 +258,16 @@ export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
   };
 }
 
+/** The environment of the login for one caller. An abort ends only the wait of this caller: other callers can need the same check. */
+async function environmentFor(login: GithubCallLogin, signal: AbortSignal = never): Promise<ForgeLoginEnvironment | undefined> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    void login.environment().then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /**
  * Run `request` under the gate of the login. The check of the login takes a permit of its own, so it
  * comes before the permit of the request. `gh` reads the token from the folder when it starts, and the
@@ -269,7 +279,7 @@ export async function runGithubRequest<T>(
   options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {},
 ): Promise<T> {
   if (login.key === undefined) return login.gate.run(() => request(login), options);
-  const environment = await login.environment();
+  const environment = await environmentFor(login, options.signal);
   return login.gate.run(() => request({
     ...login,
     async environment() {
@@ -285,8 +295,8 @@ export function overlaidEnv(base: NodeJS.ProcessEnv, overrides: Readonly<Record<
 }
 
 /** The program and the environment of one `gh` call. */
-export async function ghCommand(login: GithubCallLogin, base: NodeJS.ProcessEnv = process.env): Promise<{ file: string; env: NodeJS.ProcessEnv }> {
-  const environment = login.key === undefined ? undefined : await login.environment();
+export async function ghCommand(login: GithubCallLogin, base: NodeJS.ProcessEnv = process.env, signal?: AbortSignal): Promise<{ file: string; env: NodeJS.ProcessEnv }> {
+  const environment = login.key === undefined ? undefined : await environmentFor(login, signal);
   return { file: 'gh', env: overlaidEnv(base, environment?.env ?? {}) };
 }
 
@@ -294,7 +304,7 @@ export interface GhOptions { cwd: string; timeout: number; maxBuffer?: number | 
 
 /** Run `gh` and answer its stdout. A failure is the error of `execFile`, with `stdout` and `stderr`. */
 export async function runGh(login: GithubCallLogin, args: readonly string[], options: GhOptions): Promise<string> {
-  const { file, env } = await ghCommand(login, options.env);
+  const { file, env } = await ghCommand(login, options.env, options.signal);
   const { stdout } = await exec(file, [...args], {
     cwd: options.cwd,
     env,

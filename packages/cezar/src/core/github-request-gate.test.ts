@@ -7,7 +7,7 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  ghCommand, githubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, RequestPermits, type GithubRequestPriority,
+  ghCommand, githubCallLogin, type GithubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
 import { hostProject } from '../features/github/github-project.testkit.ts';
 
@@ -151,6 +151,28 @@ describe('GithubRequestGate', () => {
     expect(await queued).toBeInstanceOf(GithubLoginChangedError);
     key = 'queued:token-1';
     await expect(start()).resolves.toEqual({ file: 'gh', env: { GH_CONFIG_DIR: '/login' } });
+  });
+
+  it.each([
+    ['a request', (login: GithubCallLogin, signal: AbortSignal) => runGithubRequest(login, async () => 'answered', { signal })],
+    ['a gh command', (login: GithubCallLogin, signal: AbortSignal) => ghCommand(login, {}, signal)],
+  ])('ends %s that is aborted during the check of the login, and leaves the check to the other callers', async (_name, start) => {
+    let pass = (): void => undefined;
+    const check = new Promise<{ env: Record<string, string>; gitConfig: [] }>(resolve => { pass = () => resolve({ env: {}, gitConfig: [] }); });
+    const environment = vi.fn(() => check);
+    const login = githubCallLogin({ key: () => 'checked:t', environment });
+    const cancelled = new AbortController();
+    const ended = vi.fn();
+    void start(login, cancelled.signal).catch(ended);
+    const second = start(login, new AbortController().signal);
+    await settle();
+    cancelled.abort(new Error('caller left'));
+    await settle();
+    expect(ended).toHaveBeenCalledWith(new Error('caller left'));
+    await expect(start(login, cancelled.signal)).rejects.toThrow('caller left');
+    expect(environment).toHaveBeenCalledTimes(2);
+    pass();
+    await expect(second).resolves.toBeDefined();
   });
 
   it('doubles the pause for each further rate limit up to the maximum, and resets it after a reply', () => {
