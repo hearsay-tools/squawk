@@ -974,6 +974,23 @@ webhooks gets a notice with the install command, and the saved webhooks work aft
 The tests of each release candidate run the newest released plugin, so a Squawk change that breaks
 it stops the release. A rollback to a version with its own Webhooks runs no plugin test.
 
+A review at `289d56142` found all seven acceptance criteria of the Webhooks epic hold. Squawk
+0.20.0 is the first stable release without Webhooks. The review found two limits.
+hearsay-tools/squawk#5888: the check with the released plugin runs only in the nightly and on a
+release candidate, so a breaking change reaches `dev`, pull request and nightly builds first; the
+plugin repository tests its changes and releases against one pinned nightly; and the upgrade of a
+user with saved webhooks was proven once, by hand. hearsay-tools/squawk#5889: the trust step
+follow-up hearsay-tools/squawk#5735 holds on three of six criteria and in part on three. The
+refusal inside a task reads one environment variable, and ADR 0087 says more than that. The other
+follow-up, hearsay-tools/squawk#5736, holds on all seven criteria.
+
+The plugin work continues in two epics (owner, 2026-12-24): hearsay-tools/squawk#5829 makes a
+plugin easy to write and maintain, and hearsay-tools/squawk#5836 adds a marketplace and
+installation from the cockpit ([spec](2026-12-25-plugin-marketplace.md)). They run before the four
+stations shell (owner, 2026-12-25), so the GitHub, Preview and Activity moves still wait.
+`cez/feature-folder-escape` lists 372 exceptions at `289d56142`. The 24 Webhooks exceptions were
+removed with the feature, and the 372 do not include them.
+
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
 `github*` schema names. The routes serve every forge, so no forge plugin may need the GitHub
