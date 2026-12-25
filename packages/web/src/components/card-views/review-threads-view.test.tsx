@@ -77,6 +77,8 @@ function draw(over: { input?: Partial<ReviewThreadsCardInput>; place?: 'session'
 }
 
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+const effect = (number: number) => document.querySelector<HTMLElement>(`[data-thread="${number}"] [data-slot="review-thread-effect"]`)
+const addNote = (number: number) => fireEvent.click(box(number).getByRole('button', { name: 'Add a note' }))
 const box = (number: number) => within(document.querySelector<HTMLElement>(`[data-thread="${number}"]`)!)
 const send = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Send 2 choices/ })
 const choice = (number: number, name: string) => box(number).getByRole<HTMLButtonElement>('button', { name })
@@ -112,7 +114,8 @@ describe('review threads card view', () => {
     expect(box(2).getByText('src/a.ts')).toBeTruthy()
     const agent = document.querySelector('[data-thread="1"] [data-slot="review-thread-agent"]')!
     expect(agent.textContent).toContain('The agent recommends Resolve.')
-    expect(agent.textContent).toContain('The agent posts this reply if you choose Resolve:Fixed, thanks.')
+    expect(box(1).getByText('The agent posts this reply, then resolves the thread:')).toBeTruthy()
+    expect(effect(1)!.textContent).toContain('Fixed, thanks.')
     expect(slot('review-threads-older')).toBeNull()
   })
 
@@ -133,6 +136,60 @@ describe('review threads card view', () => {
       expect(link.className).toContain('max-md:min-h-tap')
     }
     expect(within(slot('review-threads-now')!).getByRole('link', { name: 'acme/app#12' }).getAttribute('href')).toBe(PR_URL)
+  })
+
+  it('says what each pressed choice does, and shows the reply only for Resolve', async () => {
+    draw()
+    await ready()
+    fireEvent.click(choice(1, 'Return to agent'))
+    expect(effect(1)!.textContent).toBe('The agent works on this thread again. Your note tells it what to change.')
+    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
+    fireEvent.click(choice(1, 'Leave open'))
+    expect(effect(1)!.textContent).toBe('The agent does nothing on this thread.')
+    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(box(1).getByText('Fixed, thanks.')).toBeTruthy()
+    fireEvent.click(choice(2, 'Resolve'))
+    expect(effect(2)!.textContent).toBe('The agent resolves the thread. If you write a note, it first posts a reply that follows the note.')
+  })
+
+  it('says nothing about an effect while no choice is pressed', async () => {
+    draw({ input: { follows: CARD } })
+    await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
+    expect(effect(1)).toBeNull()
+    expect(box(1).queryByText('Fixed, thanks.')).toBeNull()
+  })
+
+  it('opens the note on request, for Return to agent, and keeps a field that has text', async () => {
+    draw()
+    await ready()
+    const note = (number: number) => box(number).queryByLabelText<HTMLTextAreaElement>(`Your note for thread ${number}`)
+    expect(note(1)).toBeNull()
+    expect(note(2)).toBeTruthy()
+    expect(box(2).queryByRole('button', { name: 'Add a note' })).toBeNull()
+    fireEvent.click(choice(2, 'Leave open'))
+    expect(note(2)).toBeNull()
+    fireEvent.click(box(1).getByRole('button', { name: 'Add a note' }))
+    expect(document.activeElement).toBe(note(1))
+    fireEvent.change(note(1)!, { target: { value: 'Keep it.' } })
+    fireEvent.change(note(1)!, { target: { value: '' } })
+    expect(note(1)).toBeTruthy()
+    fireEvent.click(choice(2, 'Return to agent'))
+    fireEvent.change(note(2)!, { target: { value: 'Use a map.' } })
+    fireEvent.click(choice(2, 'Leave open'))
+    expect(note(2)!.value).toBe('Use a map.')
+  })
+
+  it('names the icon link of a comment, and draws its author without an image', async () => {
+    pull.threads = [thread('A', { comments: [{ ...comment('A1'), avatarUrl: 'https://img.example.com/a.png' } as ReturnType<typeof comment>] }), thread('B')]
+    draw()
+    await ready()
+    const link = box(1).getByRole('link', { name: 'Open comment on GitHub: Thread 1, ada' })
+    expect(link.getAttribute('href')).toBe(`${PR_URL}#discussion_A1`)
+    expect(link.querySelector('svg')).toBeTruthy()
+    const row = document.querySelector<HTMLElement>('[data-thread="1"] [data-slot="review-thread-comment"]')!
+    expect(row.querySelector('img')).toBeNull()
+    expect(row.querySelector('[data-slot="gh-avatar-fallback"]')!.textContent).toBe('a')
   })
 
   it('shows a comment as untrusted text, and says when there is nothing to show', async () => {
@@ -176,6 +233,7 @@ describe('review threads card view', () => {
   it('takes a choice back when its thread changes on the screen, and keeps the note and the other choices', async () => {
     draw()
     await ready()
+    addNote(1)
     fireEvent.change(box(1).getByLabelText('Your note for thread 1'), { target: { value: 'Good.' } })
     pull.threads = [replied('A'), thread('B')]
     fireEvent.click(screen.getByRole('button', { name: 'Read again' }))

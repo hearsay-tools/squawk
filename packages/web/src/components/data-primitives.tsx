@@ -181,3 +181,35 @@ export function Path({
     </span>
   )
 }
+
+/**
+ * The shared way to draw a comment author: a 20 px avatar. It falls back to a letter block when no
+ * URL is given or the image fails to load (private-repo attachments, deleted avatars), never a
+ * broken-image glyph. Give no URL where no image may load.
+ */
+export function Avatar({ url, login }: { url?: string | undefined; login: string }) {
+  const [failed, setFailed] = React.useState(false)
+  if (url && !failed) {
+    return (
+      <img
+        src={url}
+        alt=""
+        width={20}
+        height={20}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        data-slot="gh-avatar"
+        className="size-5 shrink-0 rounded-full"
+      />
+    )
+  }
+  return (
+    <span
+      data-slot="gh-avatar-fallback"
+      aria-hidden="true"
+      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground uppercase"
+    >
+      {login.slice(0, 1) || '?'}
+    </span>
+  )
+}
