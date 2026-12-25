@@ -20,8 +20,20 @@ async function reporter(options = {}) {
   return instance;
 }
 
-function moduleResult(duration, state = 'passed', file = 'hooks.test.ts') {
-  return { project: { name: 'server' }, moduleId: `/repo/${file}`, state: () => state, diagnostic: () => ({ duration }) };
+function moduleResult(duration, state = 'passed', file = 'hooks.test.ts', tests = []) {
+  const children = { allTests: wanted => tests.filter(item => item.state === wanted) };
+  return { project: { name: 'server' }, moduleId: `/repo/${file}`, state: () => state, diagnostic: () => ({ duration }), children };
+}
+
+function testCase(duration, { name = 'suite > case', timeout = 30_000, state = 'passed', retryCount = 0, repeatCount = 0 } = {}) {
+  return {
+    fullName: name, state, options: { timeout }, project: { config: { testTimeout: 30_000 } },
+    diagnostic: () => ({ duration, retryCount, repeatCount }),
+  };
+}
+
+async function testRun(...tests) {
+  return finish(end(await reporter(), moduleResult(1, 'passed', 'hooks.test.ts', tests)));
 }
 
 function end(instance, ...modules) {
@@ -379,4 +391,65 @@ test('only the CI shard step enables the cap and the root config appends it', ()
   const config = readFileSync(join(root, 'vitest.config.ts'), 'utf8');
   assert.match(config, /process\.env\.VITEST_FILE_DURATION_CAP === '1' \? \[new FileDurationReporter\(\)\] : \[\]/);
   assert.equal((config.match(/'github-actions'/g) ?? []).length, 1);
+});
+
+test('a passing test at 60% of its timeout is silent and one above it warns without failing', async () => {
+  assert.deepEqual(await testRun(testCase(18_000)), { exitCode: 0, output: '', warnings: '', annotations: [] });
+  const result = await testRun(testCase(18_001));
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.output, '');
+  const line = 'hooks.test.ts > suite > case: 18001 ms (18001 ms at shard slowdown x1.00); test timeout 30000 ms; warning threshold 18000 ms (TEST_TIMEOUT_WARNING_RATIO in .github/scripts/vitest-file-duration.mjs); warning only';
+  assert.equal(result.warnings, `Vitest test timeout warnings:\n${line}`);
+  assert.deepEqual(result.annotations, [`::warning file=hooks.test.ts,title=Vitest test near its timeout::${line}`]);
+});
+
+test('the per-test warning uses the shard-scaled duration', async () => {
+  const durations = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`f${index}.test.ts`, 1000]));
+  const shard = () => Array.from({ length: 10 }, (_, index) => moduleResult(2000, 'passed', `f${index}.test.ts`));
+  const run = async duration => finish(end(await reporter({ durations }), ...shard(), moduleResult(1, 'passed', 'hooks.test.ts', [testCase(duration)])));
+  assert.equal((await run(36_000)).warnings, '');
+  assert.match((await run(36_002)).warnings, /hooks\.test\.ts > suite > case: 36002 ms \(18001 ms at shard slowdown x2\.00\); test timeout 30000 ms/);
+});
+
+test('a test is judged against its own timeout', async () => {
+  assert.equal((await testRun(testCase(27_000, { timeout: 45_000 }))).warnings, '');
+  assert.match((await testRun(testCase(27_001, { timeout: 45_000 }))).warnings, /27001 ms .*test timeout 45000 ms; warning threshold 27000 ms/);
+  assert.match((await testRun(testCase(601, { timeout: 1000 }))).warnings, /test timeout 1000 ms/);
+  assert.match((await testRun(testCase(18_001, { timeout: undefined }))).warnings, /test timeout 30000 ms/);
+  for (const timeout of [0, Infinity]) assert.equal((await testRun(testCase(90_000, { timeout }))).warnings, '');
+});
+
+test('retries and repeats are judged per attempt, and only passing tests are inspected', async () => {
+  assert.equal((await testRun(testCase(36_000, { retryCount: 1 }))).warnings, '');
+  assert.equal((await testRun(testCase(54_000, { repeatCount: 2 }))).warnings, '');
+  assert.match((await testRun(testCase(36_002, { repeatCount: 1 }))).warnings, /18001 ms per attempt over 2 attempts/);
+  assert.equal((await testRun(testCase(29_000, { state: 'failed' }))).warnings, '');
+});
+
+test('a real Vitest run warns per test against the timeout Vitest resolved', () => {
+  const root = resolve(__dirname, '../..');
+  mkdirSync(join(root, '.ai/qa'), { recursive: true });
+  const probe = mkdtempSync(join(root, '.ai/qa/vitest-test-timeout-'));
+  try {
+    writeFileSync(join(probe, 'one.test.ts'), `import { describe, test } from 'vitest'
+test('default', () => {})
+test('custom', () => {}, 45_000)
+describe('suite', { timeout: 90_000 }, () => { test('inherited', () => {}) })
+`);
+    writeFileSync(join(probe, 'vitest.config.mjs'), `import { defineConfig } from 'vitest/config'
+import Reporter from ${JSON.stringify(reporterUrl)}
+// Set the completed test clock without making this regression take half a minute.
+const clock = { onTestModuleEnd(module) {
+  for (const item of module.children.allTests()) item.task.result.duration = 24_000
+} }
+export default defineConfig({ test: { include: ['*.test.ts'], testTimeout: 30_000, reporters: ['default', clock, new Reporter()] } })
+`);
+    const result = spawnSync(join(root, 'node_modules/.bin/vitest'), ['run', '--config', join(probe, 'vitest.config.mjs')], { cwd: probe, encoding: 'utf8' });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, 0, output);
+    assert.match(output, /one\.test\.ts > default: 24000 ms .*test timeout 30000 ms/);
+    assert.doesNotMatch(output, /> custom:|> inherited:/);
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
 });
