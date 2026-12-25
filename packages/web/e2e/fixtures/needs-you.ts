@@ -101,7 +101,7 @@ function tasks(decide?: string[]) {
       },
     }),
     task(ids.reply, 'Update the support playbook', 8, {
-      waits: [makeHumanWait({ registeredAt: ago(6), askSeq: 4, turnId: 'turn-1' })],
+      waits: [makeHumanWait({ registeredAt: ago(4), askSeq: 4, turnId: 'turn-1' })],
     }),
     task(ids.review, 'Review retry limits', 16, { status: RUN_STATUS.review, finishedAt: ago(4) }),
   ]
