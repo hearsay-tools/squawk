@@ -12,7 +12,7 @@ import {
   type ProviderId,
   type RunProviderCommand,
 } from '../core/provider-auth.ts';
-import { registeredRunners } from '../core/runner-registry.ts';
+import { registeredRunners, runnerDefinition } from '../core/runner-registry.ts';
 import { runnerGolden } from '../core/runner-golden.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { defaultWorkspaceConfig, type WorkspaceConfig } from '../workspace/config.ts';
@@ -36,6 +36,14 @@ const providerForExecutable = (executable: string): ProviderId => {
   const provider = PROVIDER_IDS.find(id => GOLDENS[id]!.command.executable === executable);
   if (provider === undefined) throw new Error(`unexpected executable: ${executable}`);
   return provider;
+};
+
+/** The row of a connected runner: the hint and the account rule come from the runner's own login part. */
+const connectedRow = async (provider: ProviderId) => {
+  const login = await runnerDefinition(provider).loadLogin();
+  const hint = login.hint?.(process.env, 'connected');
+  const requiresAccountHome = login.requiresAccountHome?.(process.env);
+  return { provider, status: 'connected', enabled: true, ...(hint ? { hint } : {}), ...(requiresAccountHome === undefined ? {} : { requiresAccountHome }) };
 };
 
 const memoryWorkspaceConfig = (disabledProviders: ProviderId[] = []) => {
@@ -151,8 +159,6 @@ describe('workspace provider API', () => {
 
     expect(response.status).toBe(200);
     const rows: Record<string, unknown> = {
-      antigravity: { provider: 'antigravity', status: 'connected', enabled: true, requiresAccountHome: false,
-        hint: 'Uses GEMINI_API_KEY from the Squawk host environment; no account folder is required.' },
       codex: { provider: 'codex', status: 'disconnected', enabled: false },
       opencode: {
         provider: 'opencode',
@@ -161,9 +167,10 @@ describe('workspace provider API', () => {
         enabled: true,
       },
     };
-    expect(await response.json()).toEqual({
-      providers: PROVIDER_IDS.map(provider => rows[provider] ?? { provider, status: 'connected', enabled: true }),
-    });
+    const expected = await Promise.all(PROVIDER_IDS.map(async provider => rows[provider] ?? await connectedRow(provider)));
+    // At least one connected runner sends both optional fields, so the route is shown to pass them on.
+    expect(expected).toContainEqual(expect.objectContaining({ status: 'connected', hint: expect.any(String), requiresAccountHome: expect.any(Boolean) }));
+    expect(await response.json()).toEqual({ providers: expected });
   });
 
   it('GET /api/v1/providers/status skips probes and provider preferences under the explicit model lock', async () => {

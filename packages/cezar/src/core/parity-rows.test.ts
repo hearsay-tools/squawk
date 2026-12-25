@@ -115,7 +115,8 @@ describe('the parity row index (scripts/parity-rows.ts)', () => {
 
   it('leaves exempt runners out, joins the families of one row and adds the fixture seam rows', () => {
     expect(rowOf('U30').runners).toEqual(runnersWhere(facts => facts.nativeSubagents === 'reported'));
-    expect(rowOf('R44').runners).toEqual(['opencode']);
+    expect(rowOf('R44').runners).toEqual(runnersWhere(facts => facts.transport === 'http'));
+    expect(rowOf('R44').runners).toContain('opencode');
     // R85 is shared in the CI rerun family and every-runner in resume diagnostics.
     expect(rowOf('R85').runners).toEqual(PARITY_ROSTER);
     expect(rowOf('S1').runners).toEqual(PARITY_ROSTER);

@@ -288,6 +288,11 @@ export const WORKTREE_SETUP_CRITERIA = [
   { id: 'R58', scenario: 'baseline', name: 'delivers the worktree setup note in the opening message' },
 ] as const;
 
+/** The native skill list rows of `runner-skills-parity.test.ts` that a runner may exempt by name. */
+export const SKILL_LIST_CRITERIA = [
+  { id: 'SL1', scenario: 'baseline', name: 'lists a skill that a native plugin or extension provides' },
+] as const;
+
 /** hearsay-tools/cezarion#935: conversation-answer-delivery.testkit.ts, a Continue executing a human answer. */
 export const ANSWER_DELIVERY_CRITERIA = [
   { id: 'I3', scenario: 'steer-tool', name: 'steers a conversation message into a running human answer and reports it read before that turn ends' },

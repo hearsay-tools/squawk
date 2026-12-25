@@ -13,7 +13,10 @@ it('replaces the recorded skill lists in each native reply shape', () => {
   expect(replies.pi).toMatchObject({ data: { commands: [{ name: 'skill:only-check', sourceInfo: { path: '/p/SKILL.md' } }] } });
   expect(replies.omp).toMatchObject({ skills: [{ name: 'only-check', filePath: '/p/SKILL.md', baseDir: '/p' }] });
   expect(replies.antigravity).toMatchObject({ command: { data: { skills: [{ name: 'only-check', path: '/p/SKILL.md' }] } } });
-  expect(JSON.stringify(replies)).not.toContain('probe-project');
+  // A runner without its own entry keeps the recorded capture, which lists `probe-project`.
+  for (const runner of skillMockRunners()) {
+    expect(JSON.stringify(replies[runner]), `skillListFixtures in scripts/mock-skill-fixtures.mjs sets no reply for ${runner}`).not.toContain('probe-project');
+  }
 });
 
 describe('native mock skill paths', () => {

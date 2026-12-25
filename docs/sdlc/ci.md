@@ -259,10 +259,16 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   `npm run lint` and takes its verdict.
 - The complexity check is CI's `complexity-gate.mjs` against the base. When the branch's
   open PR has the `baseline-growth` label, the command passes `--allow-growth`, as CI does.
-- With no Squeal daemon for the worktree, the command says so and runs
-  `npm run test:changed` (unless its selection is the full suite, which is left to CI), the
-  node:test files that `squeal.config.json` `inputs` select for the changed paths, and
-  `npm run lint`. Run `squeal start` and run the gate again instead.
+- With no Squeal daemon for the worktree, the command says so and runs `npm run lint`, the
+  node:test files that `squeal.config.json` `inputs` select for the changed paths, and a part of
+  the Vitest tests that `npm run test:changed` selects (`scripts/focused-tests.mjs`). It runs first
+  the guard tests of a changed runner folder (`scripts/runner-guard-tests.mjs`) and the direct
+  readers of the changed files, then the near consumers, then the rest of a selection that is not
+  the full suite. No optional file starts after 6 minutes, and all of them stop at 10 minutes. A failing
+  file, or a guard or direct reader without a result, fails the gate. When selected files did not run,
+  the verdict is `PASS, but K of N selected Vitest test files did not run`, and a `NOT RUN` line gives
+  the command that runs them. In delivery, run `squeal start` and run the gate again instead:
+  `--tests-only` needs the daemon.
 - Local parity, browser and coverage runs are not duties before a PR. CI runs them. To
   debug one, use `squeal run tests|browser <paths> --wait 60000`. With a daemon,
   `npm run test:parity` waits for the parity files' verdicts.

@@ -224,6 +224,13 @@
       "packages/cezar/src/**/*.ts",
       "packages/cezar/scripts/**"
     ],
+    "scripts/product-env-workflows.test.mjs": [
+      ".env.example",
+      "docs/configuration.md",
+      ".github/workflows/nightly.yml",
+      ".github/workflows/release.yml",
+      ".ai/scripts/build-e2e.sh"
+    ],
     "scripts/simulate-sixth-runner.test.mjs": [
       "packages/cezar/src/runners/fixture/**",
       "packages/cezar/scripts/mock-fixture-runner.mjs",

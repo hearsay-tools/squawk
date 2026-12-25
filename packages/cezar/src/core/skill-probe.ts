@@ -23,10 +23,9 @@ export interface SkillProbeExtra {
 }
 
 export function skillExecutable(runner: string, bin?: string): string {
-  return bin ?? { claude: productEnv('CLAUDE_BIN'), codex: productEnv('CODEX_BIN'),
-    opencode: productEnv('OPENCODE_BIN'), pi: productEnv('PI_BIN'), omp: productEnv('OMP_BIN'),
-    antigravity: productEnv('ANTIGRAVITY_BIN') }[runner] ?? (productEnv('DRY_RUN') === '1'
-    ? nativeMockPath(runnerDefinition(runner).mock) : runner);
+  if (bin !== undefined) return bin;
+  const { detection, mock } = runnerDefinition(runner);
+  return detection.binOverride() ?? (productEnv('DRY_RUN') === '1' ? nativeMockPath(mock) : detection.binary);
 }
 
 /** A no-turn probe owns a process group. Kill it and observe exit before releasing its caller. */

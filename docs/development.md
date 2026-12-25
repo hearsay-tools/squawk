@@ -5,12 +5,14 @@ repo on your machine — no npm publish required.
 
 ## Contributing to Squawk
 
-- Before you start, read the [delivery process](../SDLC.md) and [review rules](../CODE_REVIEW.md).
-- For stacked branches, overlapping edits or a review from a worker, follow
+- New to the project, or working from a fork? Follow [CONTRIBUTING.md](../CONTRIBUTING.md): setup, the
+  checks to run with and without Squeal, and the pull request. The next two items are for maintainers
+  and their agents.
+- Read the [delivery process](../SDLC.md) and [review rules](../CODE_REVIEW.md). For stacked branches,
+  overlapping edits or a review from a worker, follow
   [Deliver changes with workers](sdlc/worker-delivery.md).
-- Before opening a PR and before each later push, commit your changes and run
-  `npm run prepr`. The [CI guide](sdlc/ci.md#before-the-pr) explains the checks
-  and the evidence to include in the PR.
+- Before you open a pull request and before each later push, commit your changes and run the local gate.
+  The [CI guide](sdlc/ci.md#before-the-pr) explains its checks and the evidence to record.
 - For release work, see [Publishing](publishing.md), [Failure reporting](failure-reporting.md)
   and [Main CI repair](sdlc/main-ci-repair.md).
 
@@ -103,7 +105,7 @@ npm run build        # tsc → packages/cezar/dist/, vite build → packages/cez
 npm run typecheck    # check all four workspaces without building
 npm run typecheck:web # check web sources without building
 npm test             # vitest — server + cockpit unit suites
-npm run test:changed # used by prepr when Squeal is unavailable
+npm run test:changed # the Vitest tests that your changes select
 npm run test:unit    # node:test — fast core-module tests
 npm run test:package # pack/install and exercise the built CLI
 npm run test:e2e     # real-browser cockpit suite (agent-browser)
@@ -142,9 +144,9 @@ and never fails a check. After the merge, each function over CRAP 30 gets a line
 the open `crap-follow-up` issue. See
 [CRAP report for changed functions](sdlc/ci.md#crap-report-for-changed-functions).
 
-For iteration, read Squeal's verdicts. Agents never run the test commands above by hand;
-[AGENTS.md § Validation](../AGENTS.md#validation) names the Squeal commands and the few
-exceptions. The [CI guide](sdlc/ci.md) holds the final-gate/evidence-reuse policy.
+For iteration, read Squeal's verdicts. Maintainers' agents never run the test commands above by
+hand; [AGENTS.md § Validation](../AGENTS.md#validation) names the Squeal commands and the few
+exceptions. Without Squeal, use [the checks in CONTRIBUTING.md](../CONTRIBUTING.md#check-your-change). The [CI guide](sdlc/ci.md) holds the final-gate/evidence-reuse policy.
 
 `npm run typecheck` checks all four workspaces from source without writing build
 output. `npm run typecheck:web` checks the cockpit and reads the server route types

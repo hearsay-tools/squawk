@@ -28,14 +28,8 @@ const PARTS: Readonly<Record<string, readonly string[]>> = {
   'idle-close-fresh': BUILT_IN_RUNNER_IDS.map(runner => `${runner} A13`),
   'idle-close-continuation': BUILT_IN_RUNNER_IDS.map(runner => `${runner} A14`),
   'ack-bound': BUILT_IN_RUNNER_IDS.map(runner => `${runner} A15`),
-  'native-questions': [
-    'claude A9',
-    'codex A9 fresh',
-    'omp A9',
-    'opencode A9 fresh',
-    'pi A9',
-    'antigravity A9 fresh',
-  ],
+  // A runner registers one of the two: its exemption, or the live cell.
+  'native-questions': BUILT_IN_RUNNER_IDS.flatMap(runner => [`${runner} A9`, `${runner} A9 fresh`]),
 };
 
 type AutonomousRow = (typeof AUTONOMOUS_CRITERIA)[number];
