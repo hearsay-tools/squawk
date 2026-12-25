@@ -25,6 +25,7 @@ import { unused } from '../workflows/unused.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { buildTaskResult, readPublicTaskResult, revalidateRetainedTaskResult } from './task-result-builder.ts';
+import { unsupervisedSettlement } from '../workflows/run/question-settlement.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -229,7 +230,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         { toQueuedMessage: (_runId: string, content: unknown[]) => ({ id: randomUUID(), text: String((content[0] as { text?: string })?.text ?? ''), createdAt: '2026-12-01T10:00:00.000Z' }) } as never,
         { clearAutoResume: () => undefined } as never,
         unused('autosave'),
-        { pendingWorkerFallback: () => undefined, supersedeWorkerFallback: () => undefined, retireQuestionNotice: () => {} } as never,
+        { pendingWorkerFallback: () => undefined, supersedeWorkerFallback: () => undefined } as never,
+        unsupervisedSettlement(store, new Map()),
       );
     };
 

@@ -20,6 +20,7 @@ import { RunFinish } from './run-finish.ts';
 import { TaskCleanup } from './task-cleanup.ts';
 import { InputDelivery } from './input-delivery.ts';
 import { TurnNudges } from './turn-nudges.ts';
+import { QuestionSettlement } from './question-settlement.ts';
 import { WorkerQuestions } from './worker-questions.ts';
 import { FamilyReconciler } from './family-reconciler.ts';
 import { WaitRegistry } from './wait-registry.ts';
@@ -310,6 +311,16 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, MAX_AUTO_CONTINUES, memory);
   workerQuestionsRef.set(workerQuestions);
 
+  const questionSettlement = new QuestionSettlement(context.store, {
+    waitEngine,
+    retireQuestionNotice: (id, askSeq, options) => workerQuestions.retireQuestionNotice(id, askSeq, options),
+    retireInput: (id, input) => workerQuestions.retireUnreadParentQuestion(id, input),
+    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
+    refreshPendingQuestion: (id, kind, pending) => {
+      const state = host.active.get(id);
+      if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
+    },
+  });
   const questionCards = new QuestionCards(context, {
     waitEngine,
     ...questionCallbacks,
@@ -367,7 +378,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerStep: (id, step) => launchContext.workerStep(context, id, step),
     isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
     isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions);
+  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions, questionSettlement);
 
   const runControl = new RunControl(context, host, {
     line,
@@ -417,6 +428,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     attachments,
     humanWaits,
     workerQuestions,
+    questionSettlement,
     waitEngine,
     questionCards,
     recoveryGate,
@@ -512,6 +524,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     humanWaits,
     queuedInput,
     workerQuestions,
+    questionSettlement,
     workerExecutions,
     waitEngine,
     inputDelivery,

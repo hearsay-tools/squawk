@@ -17,7 +17,7 @@ import { questionAnswerInputId, recordQuestionAnswerBinding, undeliveredQuestion
 import { QuestionCards, type QuestionCardsHost } from './question-card-actions.ts';
 import { questionCardIdForAsk, questionCardKeyForAsk } from './question-card-bridge.ts';
 import { buildQuestionCard, questionCardOfAsk } from './question-cards.ts';
-import { QuestionSettlement } from './question-settlement.ts';
+import { QuestionSettlement, type QuestionSettlementHost } from './question-settlement.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { RunModuleContext } from './types.ts';
 import { WaitEngine } from './wait-engine.ts';
@@ -51,13 +51,21 @@ export function settlementOver(store: RunStore, dir: string): SettlementFixture 
     retireQuestionNotice: (id, askSeq, options) => notices.retireQuestionNotice(id, askSeq, options),
     retireInput: (id, input) => notices.retireUnreadParentQuestion(id, input),
     withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
-    refreshPendingQuestion: (id, kind, pending) => {
-      const state = active.get(id);
-      if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
-    },
+    refreshPendingQuestion: refreshOver(active),
   });
   const questionCards = new QuestionCards(context, unused<QuestionCardsHost>('cards', { waitEngine, routeWorkerQuestion: () => {} }));
   return { settlement, humanWaits, questionCards, active, dir };
+}
+
+const refreshOver = (active: ReadonlyMap<string, ActiveRun>): QuestionSettlementHost['refreshPendingQuestion'] => (id, kind, pending) => {
+  const state = active.get(id);
+  if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
+};
+
+/** The module for a test of one of its callers: the task has no supervisor, no shown wait and no
+ *  wait engine, so the ask, its card and the live turn are its only records. */
+export function unsupervisedSettlement(store: RunStore, active: ReadonlyMap<string, ActiveRun>): QuestionSettlement {
+  return new QuestionSettlement(store, { retireQuestionNotice: () => {}, retireInput: () => {}, withdrawQuestionWaits: () => {}, refreshPendingQuestion: refreshOver(active) });
 }
 
 const QUESTIONS = [{ header: 'Pick', question: 'Which parser?' }];

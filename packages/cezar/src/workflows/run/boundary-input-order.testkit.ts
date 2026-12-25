@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
-import { closeAsk } from './pending-question-answer.ts';
+import { unsupervisedSettlement } from './question-settlement.testkit.ts';
 
 export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & {
   delivery: InputDelivery;
@@ -31,9 +31,8 @@ export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> 
       supersedeWorkerFallback: call('supersede', false),
       pendingAnswer: () => undefined,
       isWorkerFallbackAsk: () => false,
-      retireQuestionNotice: () => {},
-      closeAsk: (id, close) => closeAsk(f.store, () => undefined, id, close),
     }),
+    questionSettlement: unsupervisedSettlement(f.store, f.active),
     attachments: unused<InputDeliveryPeers['attachments']>('attachments', { persistPastedAttachments: () => [] }),
     runSkills: unused<InputDeliveryPeers['runSkills']>('skills', { enabledSkills: () => [] }),
     humanWaits: unused<InputDeliveryPeers['humanWaits']>('human waits', { holdsAgentWaits: () => true }),

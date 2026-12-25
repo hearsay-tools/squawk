@@ -118,6 +118,26 @@ describe('a crash inside `answered`', { timeout: 60_000 }, () => {
     });
 });
 
+describe('the opening turn of an accepted Continue ends', { timeout: 60_000 }, () => {
+  /** The known exception to one settlement: the handled opening input and its answer are one commit,
+   *  and no saved fact tells a later recovery that this commit closed the question. */
+  it('a crash right after its commit leaves the question open, and it is asked again', async () => {
+    const opening: Scenario = {
+      name: '', kind: 'gate',
+      before: (store, q) => { store.commitAgentInputs(q.runId, []); },
+      settle: (store, f, q) => {
+        store.commitOutcome(q.runId, { kind: 'answered', askSeq: q.askSeq }, { patch: { continuationMessage: undefined } });
+        f.settlement.answered(q.runId, q.askSeq, { closingInputId: 'continue-1' });
+      },
+    };
+    const { store, q } = await recovered(opening, 1);
+    expect(questionRecords(store, q)).toMatchObject({ ask: 'open', notice: 'unread' });
+    expect(store.getRun(q.runId)!.status).toBe(RUN_STATUS.waiting);
+    const next = await recovered(opening, 2);
+    expect(questionRecords(next.store, next.q)).toEqual(ANSWERED);
+  });
+});
+
 describe('a crash inside `accepted`', { timeout: 60_000 }, () => {
   it.each((['saved', 'gate'] as const).map(kind => ({ kind })))('a Continue answers a $kind question', async ({ kind }) => {
     const { store, q, landed } = await recovered({

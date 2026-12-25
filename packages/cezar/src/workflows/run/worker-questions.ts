@@ -45,7 +45,7 @@ import {
   type AskCloseEvent,
 } from './pending-question-answer.ts';
 export { questionAnswerInputId };
-import { settleQuestionCardOnAcceptedAnswer, settleQuestionCardOnAskClose } from './question-card-bridge.ts';
+import { settleQuestionCardOnAskClose } from './question-card-bridge.ts';
 import type { RunMemory } from './run-memory.ts';
 import { closeQuestionCard, isAgentQuestionCard, isNativeQuestionCard, openQuestionCards, questionCardAskSeq, questionCardOfAsk } from './question-cards.ts';
 import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
@@ -754,12 +754,6 @@ export class WorkerQuestions {
     closeAsk(this.context.store, (id, input) => this.retireUnreadParentQuestion(id, input), taskId, close);
     settleQuestionCardOnAskClose(this.context.store, this.host.waitEngine, taskId, close, answerText);
     this.retireClosedAskNotices(taskId, close.askSeq);
-  }
-
-  /** Settle the `question` card of the ask an accepted Continue answers. The ask itself closes
-   *  at the end of the opening turn (`closeAsk`). */
-  settleAnsweredQuestionCard(taskId: string, close: Extract<AskCloseEvent, { type: 'human-input-delivered' }>): void {
-    settleQuestionCardOnAcceptedAnswer(this.context.store, this.host.waitEngine, taskId, close, this.resolveClosedAskAnswerText(taskId, close));
   }
 
   private resolveClosedAskAnswerText(taskId: string, close: AskCloseEvent): string | undefined {

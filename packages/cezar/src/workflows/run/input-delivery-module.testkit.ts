@@ -18,7 +18,7 @@ import type { RunLine } from './run-line.ts';
 import { markTurnBoundary } from './session-events.ts';
 import type { RunModuleContext, SessionTurn } from './types.ts';
 import { pendingConversationWakes } from './wake-ledger.ts';
-import { closeAsk } from './pending-question-answer.ts';
+import { unsupervisedSettlement } from './question-settlement.testkit.ts';
 import { RecoveryGate } from './run-recovery.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
@@ -62,9 +62,8 @@ function deliveryParts(context: RunModuleContext, active: Map<string, ActiveRun>
     waitEngine: unused<InputDeliveryPeers['waitEngine']>('wait engine', { resolvePeerWaits: () => undefined }),
     workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('worker questions', {
       supersedeWorkerFallback: () => false,
-      retireQuestionNotice: () => {},
-      closeAsk: (id, close) => closeAsk(context.store, () => undefined, id, close),
     }),
+    questionSettlement: unsupervisedSettlement(context.store, active),
     humanWaits: unused<InputDeliveryPeers['humanWaits']>('human waits', { holdsAgentWaits: () => true }),
     subagentWaits: unused<InputDeliveryPeers['subagentWaits']>('subagent waits', { endParkHold: () => undefined }),
     turnNudges: unused<InputDeliveryPeers['turnNudges']>('turn nudges', {

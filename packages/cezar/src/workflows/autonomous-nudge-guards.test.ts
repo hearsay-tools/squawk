@@ -38,6 +38,7 @@ import { createFixtureManager } from './fixture-manager.testkit.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { AUTONOMOUS_NUDGE, COMPLETION_NO_REPLY_NOTE, NO_WAIT_NO_REPLY_NOTE, NO_WAIT_NUDGE_NOTE, IDLE_TIMEOUT_MS } from './run.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
+import { unsupervisedSettlement } from './run/question-settlement.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -91,7 +92,8 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       }),
       line: unused<InputDeliveryPeers['line']>('inputLine', { isParked: () => false, isAdmitted: () => false }),
       humanWaits: unused<InputDeliveryPeers['humanWaits']>('inputHumanWaits', { holdsAgentWaits: () => false }),
-      workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
+      workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false }),
+      questionSettlement: unsupervisedSettlement(store, active),
     });
     const delivery = new InputDelivery(context, facade, peers, 40);
     vi.spyOn(delivery, 'submitAgentInput').mockImplementation(readySubmit);
