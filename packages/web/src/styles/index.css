@@ -698,6 +698,17 @@
   padding-inline-start: 0.9em;
   color: var(--muted-foreground);
 }
+/* A GitHub alert (`> [!NOTE]`, routes/task-thread/markdown-alerts.ts) is a quiet callout, not a quote. */
+.thread-markdown blockquote[data-alert] {
+  border-inline-start: 0;
+  padding-inline-start: 0;
+  font-size: 12px;
+  font-style: normal;
+}
+.thread-markdown blockquote [data-alert-type] {
+  margin-block-end: 0;
+  font-weight: 600;
+}
 .thread-markdown [data-streamdown='inline-code'] {
   border-radius: 5px;
   background: var(--muted);

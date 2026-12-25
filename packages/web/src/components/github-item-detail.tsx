@@ -14,7 +14,7 @@ import type {
   GithubTimelineEvent,
   GithubTimelineEventKind,
 } from '@open-mercato/cezar-api-client'
-import { RelativeTime, Sha } from '@/components/data-primitives'
+import { Avatar, RelativeTime, Sha } from '@/components/data-primitives'
 import { Diff, type DiffFileChange } from '@/components/diff'
 import { ChangeCounts } from '@/components/diff/change-counts'
 import { GithubItemBackLink, useBackRow } from '@/components/github-item-back-link'
@@ -814,35 +814,6 @@ function ThreadEntry({ comment }: { comment: GithubComment }) {
         {comment.body ? <Markdown>{comment.body}</Markdown> : <p className="text-muted-foreground">(no body)</p>}
       </div>
     </li>
-  )
-}
-
-/** A 20 px comment avatar. Falls back to a letter block when no URL is known or the image fails to
- *  load (private-repo attachments, deleted avatars) — never a broken-image glyph. */
-export function Avatar({ url, login }: { url?: string | undefined; login: string }) {
-  const [failed, setFailed] = useState(false)
-  if (url && !failed) {
-    return (
-      <img
-        src={url}
-        alt=""
-        width={20}
-        height={20}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        data-slot="gh-avatar"
-        className="size-5 shrink-0 rounded-full"
-      />
-    )
-  }
-  return (
-    <span
-      data-slot="gh-avatar-fallback"
-      aria-hidden="true"
-      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground uppercase"
-    >
-      {login.slice(0, 1) || '?'}
-    </span>
   )
 }
 

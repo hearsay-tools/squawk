@@ -17,6 +17,7 @@ import { LinkSafetyDialog } from './link-safety-dialog'
 import { TaskFileContext, taskFileHref, taskImageArtifact } from './file-links'
 import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
 import { TaskLink } from './task-link'
+import { markAlerts } from './markdown-alerts'
 
 const UNIFIED_HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/
 
@@ -102,11 +103,12 @@ const shikiPlugin: CodeHighlighterPlugin = {
 const STREAMDOWN_PLUGINS = { code: shikiPlugin }
 const SHIKI_THEME: [typeof SYN_THEME, typeof SYN_THEME] = [SYN_THEME, SYN_THEME]
 const STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false } as const
-const TASK_REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), markTaskLinks]
+const REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), markAlerts]
+const TASK_REHYPE_PLUGINS = [...REHYPE_PLUGINS, markTaskLinks]
 
 /** Without `raw`, Streamdown shows an HTML tag as the text it is. */
 const { raw: _raw, ...literalHtmlPlugins } = defaultRehypePlugins
-const LITERAL_HTML_REHYPE_PLUGINS = [...Object.values(literalHtmlPlugins), markTaskLinks]
+const LITERAL_HTML_REHYPE_PLUGINS = [...Object.values(literalHtmlPlugins), markAlerts, markTaskLinks]
 
 const MESSAGE_REHYPE_PLUGINS = [...TASK_REHYPE_PLUGINS, markTaskMentions]
 
@@ -248,11 +250,10 @@ function markTaskLinks() {
   }
 }
 
-/** Undefined keeps Streamdown's own plugins. */
 function rehypePlugins({ literalHtml, message, inTask, linkHost }: { literalHtml: boolean; message: boolean; inTask: boolean; linkHost: string | undefined }) {
-  const plugins = literalHtml ? LITERAL_HTML_REHYPE_PLUGINS : message ? MESSAGE_REHYPE_PLUGINS : inTask ? TASK_REHYPE_PLUGINS : undefined
+  const plugins = literalHtml ? LITERAL_HTML_REHYPE_PLUGINS : message ? MESSAGE_REHYPE_PLUGINS : inTask ? TASK_REHYPE_PLUGINS : REHYPE_PLUGINS
   if (!linkHost) return plugins
-  return [...(plugins ?? Object.values(defaultRehypePlugins)), [linkForgeReferences, linkHost] satisfies [typeof linkForgeReferences, string]]
+  return [...plugins, [linkForgeReferences, linkHost] satisfies [typeof linkForgeReferences, string]]
 }
 
 // Image resolvers capture document-specific state, so they still need distinct keys.

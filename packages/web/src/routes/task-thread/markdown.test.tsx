@@ -1,3 +1,4 @@
+// real-clock: a fixed ISO `sentAt` only; no clock-dependent assertions.
 import { createElement, type ComponentProps } from 'react'
 import { MemoryRouter } from 'react-router'
 import { TaskFileScope } from './task-file-scope'
@@ -301,6 +302,37 @@ describe('Markdown', () => {
   })
 
   // `breaks` — hard line breaks for chat text: user (#524) and assistant (#730) messages.
+  describe('GitHub alerts', () => {
+    const quote = (container: HTMLElement) => container.querySelector('blockquote')!
+    const variants = [['plain', {}], ['literal HTML and breaks', { document: true, literalHtml: true, breaks: true }], ['a chat message', { breaks: true, sentAt: '2026-12-25T00:00:00.000Z' }]] as const
+
+    it.each(variants)('draws one line without the marker or a type word (%s)', (_name, props) => {
+      const { container } = render(<Markdown {...props}>{'> [!NOTE]\n> Sent for **ada**.'}</Markdown>)
+      expect(quote(container).getAttribute('data-alert')).toBe('note')
+      expect(quote(container).textContent!.trim()).toBe('Sent for ada.')
+      expect(quote(container).querySelector('[data-alert-type]')).toBeNull()
+    })
+
+    it.each(variants)('says the type of a longer quote (%s)', (_name, props) => {
+      const { container } = render(<Markdown {...props}>{'> [!WARNING]\n> First line.\n> Second line.'}</Markdown>)
+      expect(quote(container).querySelector('[data-alert-type]')!.textContent).toBe('Warning')
+      expect(quote(container).textContent).not.toContain('[!WARNING]')
+    })
+
+    it.each(['TIP', 'IMPORTANT', 'CAUTION'])('takes a %s marker that stands in its own paragraph', (type) => {
+      const { container } = render(<Markdown>{`> [!${type}]\n>\n> Body.`}</Markdown>)
+      expect(quote(container).getAttribute('data-alert')).toBe(type.toLowerCase())
+      expect(quote(container).textContent!.trim()).toBe('Body.')
+      expect(quote(container).querySelectorAll('p')).toHaveLength(1)
+    })
+
+    it.each(['> [!NOTE] on the same line', '> [!NOTE] **bold** on the same line', '> [!NOTE]', '> [!OTHER]\n> Body.', '> Read this.\n> [!NOTE]'])('leaves an ordinary quote as written: %j', (text) => {
+      const { container } = render(<Markdown>{text}</Markdown>)
+      expect(quote(container).hasAttribute('data-alert')).toBe(false)
+      expect(quote(container).textContent).toContain('[!')
+    })
+  })
+
   describe('breaks', () => {
     it('off by default (documents, previews): a single newline is CommonMark paragraph glue', () => {
       const { container } = render(<Markdown>{'line one\nline two'}</Markdown>)
