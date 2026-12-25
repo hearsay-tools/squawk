@@ -129,6 +129,19 @@ describe('quota pool holds', () => {
     expect(accountHeldFor(run, held('gemini-4-neon'), 'antigravity')).toBe(true);
   });
 
+  // A retry or a Continue can run a step before the cursor again, so the cursor frees no pool.
+  it('a start cursor does not free the pool of an earlier step', () => {
+    const run = { ...queued('gemini-4-neon'), workflowDef: chain('claude-opus-5-5', 'gemini-4-neon'), workflowCursor: { stepId: 's1', mode: 'start' as const } };
+    expect(accountHeldFor(run, held('claude-opus-5-5'), 'antigravity')).toBe(true);
+    expect(accountHeldFor(run, held('gemini-4-neon'), 'antigravity')).toBe(true);
+  });
+
+  it('a workflow with no agent step takes the pool of the run-level model', () => {
+    const run = { ...queued('gemini-4-neon'), workflowDef: { name: 'chain', source: 'file' as const, steps: [{ id: 'check', command: 'true', model: 'claude-opus-5-5' }] } };
+    expect(accountHeldFor(run, held('claude-opus-5-5'), 'antigravity')).toBe(false);
+    expect(accountHeldFor(run, held('gemini-4-neon'), 'antigravity')).toBe(true);
+  });
+
   // A record saved without its workflow revives a catalog workflow at launch, whose steps may name
   // any model.
   it('a queued run saved without its workflow has an unknown pool', () => {

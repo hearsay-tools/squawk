@@ -3,7 +3,8 @@ import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold'
 import type { RunRecord } from '../runs/store.ts';
 import type { AccountHolds } from '../workspace/semaphore.ts';
 import type { StartRunInput } from './run/types.ts';
-import { stepKind, type WorkflowDef } from './types.ts';
+import { queuedTurnModels } from './turn-models.ts';
+import type { WorkflowDef } from './types.ts';
 import { resolveRunnerId, runnerQuotaPool } from '../core/runner-registry.ts';
 
 type HoldRun = Pick<RunRecord, 'runner' | 'agentProfile' | 'model' | 'workflowDef' | 'delegation'>;
@@ -21,7 +22,7 @@ export function accountHeldFor(
 ): boolean {
   const account = runAccountKey(run, fallbackRunner);
   let pool: { value: string | undefined } | undefined;
-  const ownPool = () => (pool ??= { value: modelsLocked() ? undefined : queuedQuotaPool(run, fallbackRunner) }).value;
+  const ownPool = () => (pool ??= { value: queuedQuotaPool(run, fallbackRunner, modelsLocked()) }).value;
   if (heldIn(holds.deadline, account, ownPool)) return true;
   return heldIn(holds.inFlight, account, ownPool) && !resumeInFlight(run);
 }
@@ -53,26 +54,14 @@ export function runHoldKey(run: Pick<RunRecord, 'runner' | 'agentProfile' | 'mod
 }
 
 /**
- * The pool every turn a queued run can take draws on (hearsay-tools/squawk#4343): each agent step
- * runs its authored model, else the run-level pin, which an accepted Continue also sets. A worker's
- * bound workflow holds each step's resolved model, and a step without one runs the runner's default
- * (`boundSpawnWorkflow`; a resume override rewrites it). Steps on two pools, a step on the
- * runner's default model, or a record without its workflow read as unknown, which every pool hold
- * on the account blocks.
+ * The pool every turn a queued run can take draws on (hearsay-tools/squawk#4343), from the models
+ * launch selects (`queuedTurnModels`). Turns on two pools, or a turn whose model or pool is
+ * unknown, read as unknown, which every pool hold on the account blocks.
  */
-function queuedQuotaPool(run: HoldRun, fallbackRunner: string): string | undefined {
+function queuedQuotaPool(run: HoldRun, fallbackRunner: string, modelsLocked: boolean): string | undefined {
   const runner = run.runner ?? fallbackRunner;
-  const [first, ...rest] = turnModels(run).map(model => runnerQuotaPool(runner, model));
+  const [first, ...rest] = queuedTurnModels(run, modelsLocked).map(model => runnerQuotaPool(runner, model));
   return first !== undefined && rest.every(pool => pool === first) ? first : undefined;
-}
-
-function turnModels(run: HoldRun): (string | undefined)[] {
-  // A record saved without its workflow revives a catalog workflow at launch, whose steps may name
-  // any model.
-  if (!run.workflowDef) return [undefined];
-  const agentSteps = run.workflowDef.steps.filter(step => stepKind(step) === 'agent');
-  if (!agentSteps.length) return [run.model];
-  return run.delegation?.role === 'worker' ? agentSteps.map(step => step.model) : agentSteps.map(step => step.model ?? run.model);
 }
 
 /** An account-wide hold blocks every pool. A pool hold blocks its pool, and a run whose pool is
