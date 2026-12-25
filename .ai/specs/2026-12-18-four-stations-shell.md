@@ -348,7 +348,8 @@ Behaviour of §10 at shipped defaults. Slice 4 implements these; nothing in slic
 | The task's `diffStat` becomes `repointed` after a report | None, newer | A value, older | No stage |
 | The agent reports a stage after the `diffStat` became `repointed` | None, older | A value, newer | The declared stage |
 | A multi-step workflow, the current step has a `stage` | That stage; a step change that gives another stage is recorded | Any | The newer of the two |
-| A multi-step workflow moves to a step with no `stage` | None; the step change is recorded | None, or a value from an earlier step | No stage |
+| A multi-step workflow moves from a step with a `stage` to a step with no `stage` | None; the step change is recorded | None, or a value from an earlier step | No stage |
+| A multi-step workflow moves between two steps with no `stage` | None, unchanged: nothing is recorded | None, or a value from an earlier report | The declared stage, else no stage |
 | The agent reports a stage in a step with no `stage` | None, older | A value, newer | The declared stage |
 | A task created two pull requests; one has passed checks, one has failed checks | Verify | Any | The newer of the two |
 | A task created two pull requests; one is merged, one has passed checks | Deliver | Any | The newer of the two |
