@@ -59,6 +59,21 @@ function originUrls(repoRoot: string, env: Record<string, string | undefined>, p
     .split(/\r?\n/).map(url => url.trim()).filter(Boolean);
 }
 
+/**
+ * Whether Git sends an `Authorization` header of its own to the address. Git reads only the entries
+ * with the longest matching URL, so the login's reset for the host does not reach a header that is
+ * saved for one repository or owner.
+ */
+function sendsSavedHeader(repoRoot: string, env: Record<string, string | undefined>, address: string): boolean {
+  try {
+    return gitSync(['config', '--get-urlmatch', 'http.extraheader', address], { cwd: repoRoot, env, timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim() !== '';
+  } catch (error) {
+    // Git exits 1 when no entry matches.
+    if ((error as { status?: unknown }).status === 1) return false;
+    throw new GithubAgentsLoginError('git cannot read the http.extraheader setting for the remote origin', { cause: error });
+  }
+}
+
 /** Whether `~/.netrc` has a login for the host. Curl gives Git that login before Git asks a credential
  *  helper. A `default` entry is a login for every host. */
 function netrcNames(host: string): boolean {
@@ -96,6 +111,9 @@ export function projectForgeLogin(repoRoot: string, configDir: string): ForgeLog
     throw new GithubAgentsLoginError(
       `The project cannot use a GitHub login: git uses ${redactRemote(address)} for the remote origin, which chooses its own login. `
       + 'Use a plain github.com address with no user name, password or SSH host alias, and no insteadOf rule that changes it');
+  }
+  if ([...new Set(effective)].some(address => sendsSavedHeader(repoRoot, env!, address))) {
+    throw new GithubAgentsLoginError('The project cannot use a GitHub login: the git config has an http.extraheader for the address of the remote origin, and git sends that header in place of the login. Remove that entry');
   }
   const host = matched!.remote.host;
   if (netrcNames(host)) throw new GithubAgentsLoginError(`The project cannot use a GitHub login: ~/.netrc has a login for ${host}, and git uses that one first`);

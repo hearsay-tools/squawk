@@ -201,7 +201,7 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=~/.config/gh-agent gh auth login --insecur
 `--insecure-storage` puts the token in the folder. Without it, `gh` uses the keyring of the system, which all folders share. Squawk saves the folder and the account name in `<config>/github-logins.json`, not the token.
 
 - **Check.** Before a launch, Squawk asks GitHub which account the token belongs to, at most once an hour for one token. When a proxy puts its own token in place of the folder's, Squawk goes around the proxy for `github.com`. When the account is another one, or the token is missing or refused, the session does not start and the error says why. Squawk never uses the host login in its place.
-- **Remotes.** `origin` must be a plain `github.com` address. Squawk refuses an address with a user name or password, an SSH host alias, an `insteadOf` rule that changes the address, and a `~/.netrc` login for `github.com` or a `default` one, because `git` would use that login first.
+- **Remotes.** `origin` must be a plain `github.com` address. Squawk refuses an address with a user name or password, an SSH host alias, an `insteadOf` rule that changes the address, a `~/.netrc` login for `github.com` or a `default` one, and an `http.extraheader` that is saved for the repository or its owner, because `git` would use that login first.
 - **Limits.** GitHub enforces the permissions of the login. The login does not lock an agent in: agents run as the same system user as Squawk and can find the host login, and they can use the cockpit.
 
 A change needs settings access to the host and applies at the next launch, Continue or worker. A task shows the login of its last launch when it was not the host login.

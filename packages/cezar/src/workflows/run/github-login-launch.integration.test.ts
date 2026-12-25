@@ -49,10 +49,13 @@ describe('a launch with an Agents login', () => {
     expect(resolveLaunchParts).not.toHaveBeenCalled();
   });
 
-  const preamble = async () => {
+  const preamble = async (during: (state: ReturnType<typeof createActiveRun>) => void = () => undefined) => {
     const state = createActiveRun({ cwd: f.repo, pendingHumanAsk: false, autonomous: false });
+    const deps = { launchSettings: {}, facade: { active: new Map([['root', state]]) }, workerExecutions: { isStopped: () => false } } as never;
     const context = { repoRoot: f.repo, dataDir: f.dataDir, home: f.home, store: { getRun: () => ({ id: 'root' }), queries: { listWorkersOf: () => [] } } } as never;
-    return { state, launched: await launchPreamble(context, { launchSettings: {} } as never, 'root', state, {}, 'codex') };
+    const launching = launchPreamble(context, deps, 'root', state, {}, 'codex');
+    during(state);
+    return { state, launched: await launching };
   };
 
   it.each([
@@ -76,6 +79,13 @@ describe('a launch with an Agents login', () => {
     // GitHub's answer in the message is not a model provider error, so nothing retries the launch.
     expect(classifyProviderError(`step "task" failed: ${launched.refusal}`)).toBeNull();
     expect(parseUsageLimit(`${launched.refusal}: usage limit reached, resets at 2099-01-01T00:00:00Z`)).toBeNull();
+  });
+
+  it('is stale, not failed, when the task is stopped during a check that fails', async () => {
+    f.select();
+    f.answers('proxied', HOST_USER);
+    const { launched } = await preamble(state => state.liveSession.cancel());
+    expect(launched.stale).toBe(true);
   });
 
   it('changes nothing without a login', async () => {

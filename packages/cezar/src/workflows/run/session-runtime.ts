@@ -352,6 +352,7 @@ export class SessionRuntime {
     }
     // The step fails before anything spawns, like a refused model (hearsay-tools/cezarion#2397).
     if (launch.refusal !== undefined) return launch.refusal;
+    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     this.prepareDeliveryState(state, runner);
     const launchOpening = sessionEvents.launchOpening(this.context, runId, state, step.id, { body: opening.userPrompt, ciTools, brief: launch.brief });
     const session = this.startStepSession(runId, state, runner, atStepOpen.sessionPayload(step, {
@@ -359,11 +360,11 @@ export class SessionRuntime {
       toolGrant, profile: stepProfile, model, launchParts, ciTools, scope,
     }), onEvent, turn, sink);
     if (typeof session === 'string') return session;
-    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     return this.awaitStepSession(runId, state, session, atStepOpen.sessionWaitPayload(step.id, nextStep, { sink, turn, startTokens, launchParts, ciTools }));
   }
 
-  /** The login of the last launch that started a session. Later settings do not change it. */
+  /** The login of the last launch that passed its checks. Later settings do not change it. It is saved
+   *  before the session starts, because a failed write after that would leave the session without an owner. */
   private recordAgentsLogin(runId: string, agentsLogin: { login: string; id: number } | undefined): void {
     const recorded = this.context.store.getRun(runId)?.agentsLogin;
     if (recorded?.id === agentsLogin?.id && recorded?.login === agentsLogin?.login) return;
@@ -971,11 +972,11 @@ export class SessionRuntime {
       await this.releaseContinuationSession(runId, state, undefined, undefined, {});
       return;
     }
+    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     this.prepareDeliveryState(state, runner);
     const session = this.startContinuationSession(runId, state, runner, {
       stepId, sessionId, prompt: resolvedPrompt, setupNote, opening, skills, settings, launchParts, ciTools, scope, brief: launch.brief,
     }, onEvent, turn, sink);
-    this.recordAgentsLogin(runId, launchParts.agentsLogin);
     return this.awaitContinuationSession(runId, state, session, { stepId, sink, turn, launchParts, ciTools });
   }
 

@@ -11,7 +11,8 @@ import { toast } from '@/components/ui/toaster'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
 
-const HOST = 'host'
+/** Not a valid login id, so no saved login can have this value. */
+const HOST = '@host'
 /** The folder in the shown command until the user types one. */
 const EXAMPLE_FOLDER = '~/.config/gh-agent'
 

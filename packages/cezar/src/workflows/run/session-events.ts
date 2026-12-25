@@ -132,7 +132,8 @@ export async function launchPreamble(
     if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
     if (!(error instanceof GithubAgentsLoginError)) throw error;
     const none: ResolvedLaunchParts = { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll, revokeSession: () => undefined };
-    return { launchParts: none, ciTools: undefined, stale: false, refusal: error.message };
+    // The check waits for GitHub, so a Stop or Finish can come before its refusal.
+    return { launchParts: none, ciTools: undefined, stale: launchStale(context, deps, runId, state, none, undefined), refusal: error.message };
   }
   if (launchStale(context, deps, runId, state, launchParts, undefined)) {
     return { launchParts, ciTools: undefined, stale: true };

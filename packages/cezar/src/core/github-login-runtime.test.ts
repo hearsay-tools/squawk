@@ -178,6 +178,24 @@ describe('a remote that chooses its own login', () => {
     await expect(resolve()).rejects.toThrow(/\.netrc has a login for github\.com/);
   });
 
+  it.each([
+    ['the repository', 'https://github.com/acme/demo.git'],
+    ['the owner', 'https://github.com/acme/'],
+  ])('refuses an authorization header that is saved for %s', async (_label, url) => {
+    f.git(['config', `http.${url}.extraheader`, 'Authorization: basic SECRET']);
+    const refused = await resolve().catch((error: unknown) => String(error));
+    expect(refused).toMatch(/http\.extraheader for the address of the remote origin/);
+    expect(refused).not.toContain('SECRET');
+  });
+
+  it.each([
+    ['the host, which the login resets', 'https://github.com/'],
+    ['another repository', 'https://github.com/acme/other.git'],
+  ])('accepts an authorization header that is saved for %s', async (_label, url) => {
+    f.git(['config', `http.${url}.extraheader`, 'Authorization: basic SECRET']);
+    await expect(resolve()).resolves.toBeDefined();
+  });
+
   it('refuses a project without origin', async () => {
     f.git(['remote', 'remove', 'origin']);
     await expect(resolve()).rejects.toThrow(/remote named origin/);

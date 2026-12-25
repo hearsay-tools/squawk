@@ -81,6 +81,16 @@ describe('GitHub login settings', () => {
     expect((await put({ loginId: 'gone' })).body.error).toMatch(/no saved GitHub login 'gone'/);
   });
 
+  it('gives a folder that now holds another account a new login, so another project does not change account', async () => {
+    f.answers('proxied', BOT);
+    await put({ configDir: f.configDir });
+    f.token('ghs_1_other', HOST_USER.login);
+    f.answers('proxied', HOST_USER);
+    const { body } = await put({ configDir: f.configDir });
+    expect(body.agents).toMatchObject({ id: 'host-user', account: HOST_USER });
+    expect(body.logins).toMatchObject([{ id: 'acme-bot-bot', account: BOT }, { id: 'host-user', account: HOST_USER }]);
+  });
+
   it('needs settingsAdmin to change, and hides the folder without it', async () => {
     f.select();
     expect((await put({ clear: true }, false)).status).toBe(403);
