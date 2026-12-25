@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { COCKPIT_LIBRARIES } from '../src/plugin/cockpit-modules.ts';
 import * as screens from '../src/plugin/screen-build.ts';
 import { bundleReports } from './bundle-reports.mjs';
 
@@ -25,6 +26,9 @@ export async function compileScreen(entry) {
 
 /** The theme of this checkout. The package ships it as `dist/plugin/cockpit-theme.css` for `hsq plugins build`. */
 export const cockpitTheme = () => screens.cockpitTheme(read(requireWeb.resolve('tailwindcss/theme.css')), read(join(web, 'src/styles/index.css')));
+
+/** The version of each library in this checkout's cockpit. The package ships it as `dist/plugin/cockpit-libraries.json` for `hsq plugins check`. */
+export const cockpitLibraries = () => Object.fromEntries(COCKPIT_LIBRARIES.map(name => [name, requireWeb(`${name}/package.json`).version]));
 
 export const compileScreenStyle = (entry, stylePath) =>
   screens.compileScreenStyle({ esbuild, tailwind: requireWeb('tailwindcss') }, cockpitTheme(), entry, stylePath);
@@ -51,5 +55,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   for (const { id, entry } of discoverScreens()) await buildScreen(entry, join(dist, 'features', id));
   mkdirSync(join(dist, 'plugin'), { recursive: true });
   writeFileSync(join(dist, 'plugin/cockpit-theme.css'), cockpitTheme());
+  writeFileSync(join(dist, 'plugin/cockpit-libraries.json'), `${JSON.stringify(cockpitLibraries(), null, 2)}\n`);
   await bundleReports(dist);
 }

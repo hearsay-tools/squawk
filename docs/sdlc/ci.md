@@ -643,6 +643,21 @@ serves the commits of a fork by SHA. A plugin needs the scripts `build`, `test:b
 
 The next change of the pin takes the merged commit.
 
+### Plugin docs check
+
+[`plugin-docs.test.ts`](../../packages/cezar/test/unit/plugin-docs.test.ts) compares the tables of
+[`docs/plugins.md`](../plugins.md) and [`docs/plugin-entries.md`](../plugin-entries.md) with the code. It fails when a table
+does not name a part of the plugin API, an entry, a value that a stable entry exports, a command, a check rule or an error
+code, and when a table names something that does not exist. It runs in **Unit tests (package)**, also for a pull request that
+changes only docs. Types are not compared, because the declarations list them.
+
+| Change | Found by |
+| --- | --- |
+| A change that breaks the [plugin template](https://github.com/hearsay-tools/squawk-plugin-template), or a new major version of a cockpit library | The plugin check, in the pull request |
+| A new or removed part, entry, exported value, command, check rule or error code | The plugin docs check, in the pull request |
+| A plugin that uses another version of a cockpit library | `hsq plugins check`, in the repository of the plugin |
+| Wrong text, a step of the [guide](../plugin-guide.md) that no longer works, or a new part that the template should show | The weekly automation **Plugin docs, weekly check** |
+
 ### CI verification
 
 The path-filtered `Windows test environment lease` workflow also runs the worker test-app

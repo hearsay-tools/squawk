@@ -13,8 +13,9 @@ build    writes dist/ of the plugin in <folder> (default: this folder): its serv
          of this Squawk.
 check    packs that plugin as npm publishes it, and prints each file that breaks a rule of the
          package: what an install refuses or does not have, private and unstable Squawk entries
-         (--allow-unstable accepts the unstable ones) and server code or a second React in a
-         screen. Exits with 1 when there is a problem. Run it after build.
+         (--allow-unstable accepts the unstable ones), server code or a second React in a screen,
+         and a React, router or query client that does not fit the one of the cockpit. Exits with
+         1 when there is a problem. Run it after build.
 compat   runs the scripts build and test:built of that plugin with another Squawk, a version or tag
          on npm such as nightly, or a .tgz file. --plugin tests that package of the plugin instead
          of a new build: HSQ_PLUGIN_DIR names its folder for the tests. It replaces Squawk in
