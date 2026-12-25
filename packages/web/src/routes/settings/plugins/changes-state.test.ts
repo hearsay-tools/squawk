@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { PluginOperation, PluginOperationRequest, PluginReview } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { changeRequest, finishedReview, loadChanges, reduceChanges, reviewRequest, saveChanges, type ChangesEvent, type ChangesState } from './changes-state'
+import { subjectOf } from './operation-text'
 import { digestOf, NOTES_REVIEW } from './installed.testkit'
 
 const AT = '2026-12-25T10:00:00.000Z'
@@ -13,6 +14,9 @@ const reviewed = (id: string, request: PluginOperationRequest, review: Partial<P
   ({ state: 'succeeded', id, request, startedAt: AT, endedAt: AT, result: { kind: 'review', review: { ...NOTES_REVIEW, ...review } } })
 const removed = (id: string, plugin = 'notes'): PluginOperation =>
   ({ state: 'succeeded', id, request: { action: 'remove', id: plugin }, startedAt: AT, endedAt: AT, result: { kind: 'removed', id: plugin } })
+
+const failed = (id: string, request: PluginOperationRequest): PluginOperation =>
+  ({ state: 'failed', id, request, startedAt: AT, endedAt: AT, error: { code: 'failed', text: 'no' } })
 
 const after = (state: ChangesState, ...events: ChangesEvent[]) => events.reduce(reduceChanges, state)
 const answered = (operation: PluginOperation | null): ChangesEvent => ({ type: 'answered', operation })
@@ -92,11 +96,80 @@ describe('an operation that the page followed', () => {
   })
 })
 
+const REFUSED = { type: 'refused', text: 'busy' } as const
+const removal = (id: string): ChangesEvent => ({ type: 'requested', request: { action: 'remove', id } })
+
 describe('a refused start', () => {
-  it('shows in the open review, and closes nothing else', () => {
-    const refused = { type: 'refused', text: 'busy' } as const
-    expect(after(EMPTY, { type: 'requested', request: A }, refused).flow?.refusal).toBe('busy')
-    expect(after(EMPTY, { type: 'requested', request: { action: 'remove', id: 'notes' } }, refused).flow).toBeNull()
+  it('shows in the open review, and opens none for a removal', () => {
+    expect(after(EMPTY, { type: 'requested', request: A }, REFUSED).flow?.refusal).toBe('busy')
+    expect(after(EMPTY, removal('notes'), REFUSED).flow).toBeNull()
+  })
+})
+
+const UPDATE_NOTES = { action: 'review-update', id: 'notes' } as const
+
+describe('a finished review', () => {
+  const REMOVE_OTHER = { action: 'remove', id: 'other' } as const
+  const REMOVE_NOTES = { action: 'remove', id: 'notes' } as const
+  const closed = after(EMPTY, ...start('1', UPDATE_NOTES), { type: 'closed' }, answered(reviewed('1', UPDATE_NOTES)))
+  const open = after(closed, { type: 'opened' })
+  /** The operation whose end the flow shows, and why the last start was refused. */
+  const shown = ({ flow }: ChangesState) => flow && { id: flow.operation?.id, open: flow.open, action: flow.subject.action, refusal: flow.refusal }
+  const kept = { id: '1', open: false, action: 'review-update', refusal: null }
+
+  it.each<[string, ChangesEvent[]]>([
+    ['this tab asks for a removal', [removal('other')]],
+    ['the server refuses a removal', [removal('other'), REFUSED]],
+    ['a removal runs', start('2', REMOVE_OTHER)],
+    ['a removal ends', [...start('2', REMOVE_OTHER), answered(removed('2', 'other'))]],
+    ['a removal fails', [...start('2', REMOVE_OTHER), answered(failed('2', REMOVE_OTHER))]],
+    ['the server refuses the removal of its own plugin', [removal('notes'), REFUSED]],
+    ['the removal of its own plugin fails', [...start('2', REMOVE_NOTES), answered(failed('2', REMOVE_NOTES))]],
+    ['another tab starts an operation', [answered(running('2', A))]],
+    ['the operation of another tab ends', [answered(running('2', A)), answered(reviewed('2', A))]],
+    ['the server restarts', [answered(null)]],
+  ])('waits closed while %s', (_event, events) => {
+    expect(shown(after(closed, ...events))).toEqual(kept)
+  })
+
+  it.each<[string, ChangesEvent[]]>([
+    ['another tab starts an operation', [answered(running('2', A))]],
+    ['another tab removes its plugin', [answered(removed('2'))]],
+    ['the server restarts', [answered(null)]],
+  ])('stays open while %s', (_event, events) => {
+    expect(shown(after(open, ...events))).toEqual({ ...kept, open: true })
+  })
+
+  it.each([['install', A], ['update', UPDATE_NOTES]] as const)('comes back with the reason after a refused %s, and a reload finds it', (_action, request) => {
+    const review = reviewed('1', request)
+    const ready = after(EMPTY, ...start('1', request), answered(review))
+    const refused = after(ready, { type: 'requested', request: changeRequest(finishedReview(review)!) }, REFUSED)
+    expect(shown(refused)).toEqual({ id: '1', open: true, action: request.action, refusal: 'busy' })
+    expect(changeRequest(finishedReview(refused.flow!.operation)!)).toEqual(changeRequest(finishedReview(review)!))
+    saveChanges(refused)
+    const loaded = loadChanges()
+    expect(loaded.flow).toMatchObject({ id: '1', subject: subjectOf(request), open: true })
+    expect(shown(after(loaded, answered(review)))).toEqual({ id: '1', open: true, action: request.action, refusal: null })
+  })
+
+  it('comes back closed when its window closed before the refusal', () => {
+    const change = { action: 'update', id: 'notes', expectDigest: digestOf('a') } as const
+    expect(shown(after(open, { type: 'requested', request: change }, { type: 'closed' }, REFUSED))).toEqual({ ...kept, refusal: 'busy' })
+  })
+
+  it.each<[string, ChangesEvent[]]>([
+    ['the person closes it', [{ type: 'opened' }, { type: 'closed' }]],
+    ['the removal of its own plugin succeeds', [...start('2', REMOVE_NOTES), answered(removed('2'))]],
+    ['another tab removes its plugin', [answered(removed('2'))]],
+  ])('goes when %s', (_event, events) => {
+    expect(after(closed, ...events).flow).toBeNull()
+  })
+
+  it.each<[string, ChangesEvent[], string]>([
+    ['another review', start('2', A), 'review-install'],
+    ['an accepted update', start('2', { action: 'update', id: 'notes', expectDigest: digestOf('a') }), 'update'],
+  ])('gives its place to %s', (_event, events, action) => {
+    expect(shown(after(open, ...events))).toEqual({ id: '2', open: true, action, refusal: null })
   })
 })
 

@@ -5,7 +5,7 @@ import { usePluginOperation, useRefreshPluginsInstalled, useStartPluginOperation
 import { toast } from '@/components/ui/toaster'
 import { useSettingsAdminRefresh } from '../remote-settings-notice'
 import { loadChanges, reduceChanges, saveChanges, type ChangesEvent, type ChangesState } from './changes-state'
-import { isReview, resultText, subjectOf } from './operation-text'
+import { isReview, progressText, resultText, subjectOf } from './operation-text'
 import { useLoadFailure } from './use-load-failure'
 
 /** The plugin changes of the page. `allowed`: this cockpit has `settingsAdmin`. */
@@ -20,7 +20,7 @@ export function usePluginChanges(allowed: boolean) {
     latest.current = next
     setState(next)
     saveChanges(next)
-    if (endedNow(before, next)) refreshInstalled()
+    if (operationChanged(before, next)) refreshInstalled()
     tellResult(before, next)
   }
 
@@ -42,13 +42,15 @@ export function usePluginChanges(allowed: boolean) {
   useEffect(() => { if (current.error) refused(current.error) }, [current.error])
 
   const failure = useLoadFailure(current)
-  const running = state.operation?.state === 'running'
+  const running = state.operation?.state === 'running' ? progressText(subjectOf(state.operation.request)) : null
   return {
     state,
     /** Why the page does not know yet what the server runs. */
-    failure: allowed ? failure : null,
+    failure,
     /** Whether the server would refuse a new operation, or the page does not know yet. */
-    busy: start.isPending || running || state.operation === undefined,
+    busy: start.isPending || running !== null || state.operation === undefined,
+    /** What the server runs, without an end mark. */
+    running,
     request: (request: PluginOperationRequest) => {
       if (start.isPending) return
       apply({ type: 'requested', request })
@@ -61,10 +63,9 @@ export function usePluginChanges(allowed: boolean) {
 
 export type PluginChanges = ReturnType<typeof usePluginChanges>
 
-/** Whether the server's operation is another one, or in another state, and none runs now: the installed list can differ. */
-function endedNow({ operation: before }: ChangesState, { operation }: ChangesState): boolean {
-  if (operation === undefined || operation?.state === 'running') return false
-  return before?.id !== operation?.id || before?.state !== operation?.state
+/** Whether the server's operation is another one, or in another state: one that changed the installed list can have ended. */
+function operationChanged({ operation: before }: ChangesState, { operation }: ChangesState): boolean {
+  return operation !== undefined && (before?.id !== operation?.id || before?.state !== operation?.state)
 }
 
 /** The notice after a change of this tab. The status line has the same text. */

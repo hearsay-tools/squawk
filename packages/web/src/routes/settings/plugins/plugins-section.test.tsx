@@ -217,6 +217,83 @@ describe('a removal', () => {
     await press('Remove plugin')
     expect(screen.getByText('another operation runs')).toBeTruthy()
   })
+
+  const openConfirmation = async () => {
+    server.listen()
+    await openPlugins()
+    await press('Remove notes')
+    expect(isOff('Remove plugin')).toBe(false)
+    expect(describedBy(button('Remove plugin'))).toBe('')
+  }
+  const expectOff = async (reason: string) => {
+    expect(isOff('Remove plugin')).toBe(true)
+    expect(describedBy(button('Remove plugin'))).toBe(reason)
+    await press('Remove plugin')
+    expect(server.started).toEqual([])
+    expect(screen.getByRole('alertdialog', { name: 'Remove notes?' })).toBeTruthy()
+  }
+
+  it('waits in its open confirmation while another tab changes a plugin', async () => {
+    await openConfirmation()
+    server.run({ action: 'review-install', source: 'other' })
+    await settle(5_100)
+    await expectOff('Remove plugin is off until this ends: Reviewing other.')
+    server.fail('timeout', 'too long')
+    await nextRead()
+    await press('Remove plugin')
+    expect(server.started).toEqual([{ action: 'remove', id: 'notes' }])
+  })
+
+  it('is off in its open confirmation when plugins.json becomes damaged', async () => {
+    await openConfirmation()
+    server.installed = { plugins: [NOTES], manifestError: '`plugins.json` on the host is damaged.' }
+    await settle(30_100)
+    await expectOff('plugins.json on the host is damaged.')
+  })
+
+  it('closes its confirmation when this cockpit loses the right to change plugins, and does not ask again by itself', async () => {
+    await openConfirmation()
+    server.allow({ settingsAdmin: false })
+    await settle()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    server.allow({ settingsAdmin: true })
+    await settle()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(button('Remove notes')).toBeTruthy()
+  })
+})
+
+describe('the installed list after an operation', () => {
+  const PENDING: InstalledPlugin = { ...NOTES, id: 'other', state: 'pending-install', loadedVersion: null }
+  const install = { action: 'install', source: 'other', expectDigest: NOTES_REVIEW.digest } as const
+
+  it('is not the answer to a read from before its end', async () => {
+    server.run(install)
+    server.listen()
+    let answer = () => {}
+    server.heldList = new Promise(resolve => { answer = resolve })
+    await openPlugins()
+    server.heldList = null
+    server.installed = { plugins: [NOTES, PENDING] }
+    server.succeed({ kind: 'installed', id: 'other', version: '1.0.0', digest: NOTES_REVIEW.digest })
+    await nextRead()
+    expect(plugin('other')).not.toBeNull()
+    answer()
+    await settle()
+    expect(plugin('other')).not.toBeNull()
+  })
+
+  it('is read again when the next operation runs already', async () => {
+    server.run(install)
+    server.listen()
+    await openPlugins()
+    expect(plugin('other')).toBeNull()
+    server.installed = { plugins: [NOTES, PENDING] }
+    server.run({ action: 'review-install', source: 'third' })
+    await nextRead()
+    expect(status()).toContain('Reviewing third…')
+    expect(plugin('other')).not.toBeNull()
+  })
 })
 
 describe('an operation of another tab', () => {

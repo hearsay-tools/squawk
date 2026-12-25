@@ -64,7 +64,6 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
-  browser?.unroute(LIST_ROUTE)
   browser?.close()
   await stopFixtureServer(server)
   await registry?.stop()
@@ -93,7 +92,7 @@ async function runOperation(selector: string) {
   lastOperation = await pollFor(async signal => {
     operation = await (await fetch(`${url}/api/v1/plugins/operations/current`, { signal })).json() as typeof operation
     return operation && operation.id !== lastOperation && operation.state !== 'running' ? operation.id : undefined
-  }, () => `no operation ended after a click on ${selector}; the last one: ${JSON.stringify(operation)}`, { timeoutMs: 60_000 })
+  }, () => `no operation ended after a click on ${selector}; the last one: ${JSON.stringify(operation)}`, { tries: Infinity, timeoutMs: 60_000 })
 }
 
 /** Read the review, give the consent, and run the change. */

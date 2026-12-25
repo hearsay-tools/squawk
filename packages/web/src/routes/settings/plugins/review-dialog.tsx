@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useId, useRef, useState, type ComponentProps, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { pluginIdSchema, type InstalledPlugin, type PluginOperationRequest } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { renderPluginError } from '@/components/skipped-plugins-banner'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -7,23 +7,30 @@ import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { ChangeButton } from './change-button'
+import { ChangeButton, OFF_REASON_ID, OffReason } from './change-button'
 import { changeRequest, finishedReview, reviewRequest, type FinishedReview, type ReviewFlow } from './changes-state'
-import { failureText, installedAlready, isReview, lostText, progressText, subjectName, type PluginSubject } from './operation-text'
+import { failureText, installedAlready, isReview, lostText, offReason, progressText, subjectName, type Blocked, type PluginSubject } from './operation-text'
 import { ReviewDetails } from './review-details'
 
 interface StepProps {
   readonly flow: ReviewFlow
   readonly plugins: readonly InstalledPlugin[]
-  /** What runs on the server, or null. */
-  readonly running: string | null
+  readonly blocked: Blocked
+  /** Whether each change is off, also for the moment without a reason in `blocked`. */
   readonly busy: boolean
   readonly onRequest: (request: PluginOperationRequest) => void
 }
 
+interface Primary extends Pick<ComponentProps<typeof ChangeButton>, 'type' | 'form' | 'onClick'> {
+  readonly label: string
+  readonly off: boolean
+  readonly reason: string | null
+  readonly 'data-action'?: string
+}
+
 interface Step {
   readonly body: ReactNode
-  readonly primary: ReactNode
+  readonly primary: Primary | null
   readonly closeLabel?: string
 }
 
@@ -48,18 +55,28 @@ export function ReviewDialog({ onClose, returnFocus, ...props }: StepProps & {
   return (
     <ReviewFrame open={flow.open} onClose={leave} onOpened={() => { left.current = false }} onClosed={() => returnFocus(!left.current)}
       title={`${update ? 'Review the update of' : 'Review'} ${subjectName(flow.subject)}`}
-      footer={<><Button type="button" variant="outline" onClick={leave}>{closeLabel}</Button>{primary}</>}>
+      footer={<><Button type="button" variant="outline" onClick={leave}>{closeLabel}</Button>{primary ? <PrimaryButton {...primary} /> : null}</>}>
       {body}
+      <OffReason text={primary?.reason ?? null} />
     </ReviewFrame>
   )
 }
 
-function useStep({ flow, plugins, running, busy, onRequest, trusted, onTrust }: StepProps & {
+function PrimaryButton({ label, reason, ...props }: Primary) {
+  return <ChangeButton {...props} {...(reason === null ? {} : { reasonId: OFF_REASON_ID })}>{label}</ChangeButton>
+}
+
+function useStep({ flow, plugins, blocked, busy, onRequest, trusted, onTrust }: StepProps & {
   trusted: string | null
   onTrust: (operation: string | null) => void
 }): Step {
   const formId = useId()
-  const again = <ChangeButton off={busy} data-action="plugin-review-again" onClick={() => onRequest(reviewRequest(flow.subject))}>Review again</ChangeButton>
+  const button = (label: string) => ({ label, off: busy, reason: offReason(label, blocked) })
+  const again: Primary = { ...button('Review again'), 'data-action': 'plugin-review-again', onClick: () => onRequest(reviewRequest(flow.subject)) }
+  const review = finishedReview(flow.operation)
+  if (review) {
+    return readyStep({ review, refusal: flow.refusal, blocked, busy, trusted: trusted === review.id, onTrust: on => onTrust(on ? review.id : null), onRequest })
+  }
   if (flow.refusal !== null) return { body: <Problem text={flow.refusal} />, primary: again }
   if (flow.gone !== null) {
     return isReview(flow.subject)
@@ -76,19 +93,17 @@ function useStep({ flow, plugins, running, busy, onRequest, trusted, onTrust }: 
           {installedAlready(flow.operation, plugins) ? <p>To install it a second time, choose another ID.</p> : null}
           <OtherId id={formId} label={code === 'id-taken' ? 'Another plugin ID' : 'Plugin ID'} subject={flow.subject} busy={busy} onRequest={onRequest} />
         </>,
-        primary: <ChangeButton off={busy} type="submit" form={formId}>Review with this ID</ChangeButton>,
+        primary: { ...button('Review with this ID'), type: 'submit', form: formId },
       }
     }
     return { body: problem, primary: REVIEW_AGAIN.has(code) ? again : null }
   }
-  const review = finishedReview(flow.operation)
-  if (review) return readyStep({ review, running, busy, trusted: trusted === review.id, onTrust: on => onTrust(on ? review.id : null), onRequest })
   return runningStep(flow)
 }
 
 function runningStep({ subject, review }: ReviewFlow): Step {
   const label = 'id' in subject ? 'Update' : 'Install'
-  const primary = <ChangeButton off>{label}</ChangeButton>
+  const primary: Primary = { label, off: true, reason: null }
   if (isReview(subject)) {
     return {
       primary,
@@ -107,9 +122,10 @@ function runningStep({ subject, review }: ReviewFlow): Step {
   }
 }
 
-function readyStep({ review: operation, running, busy, trusted, onTrust, onRequest }: {
+function readyStep({ review: operation, refusal, blocked, busy, trusted, onTrust, onRequest }: {
   review: FinishedReview
-  running: string | null
+  refusal: string | null
+  blocked: Blocked
   busy: boolean
   trusted: boolean
   onTrust: (trusted: boolean) => void
@@ -118,12 +134,13 @@ function readyStep({ review: operation, running, busy, trusted, onTrust, onReque
   const { review } = operation.result
   if (review.unchanged) return { body: <p>{review.id} {review.version} is up to date. There is nothing to update.</p>, primary: null }
   const label = review.previous === null ? 'Install' : 'Update'
-  const reason = running !== null ? `${label} is off until this ends: ${running}.`
-    : review.tier === 'third-party' && !trusted ? `${label} is off until you select “I trust the author of this plugin”.` : null
+  const reason = offReason(label, blocked)
+    ?? (review.tier === 'third-party' && !trusted ? `${label} is off until you select “I trust the author of this plugin”.` : null)
   return {
     closeLabel: 'Cancel',
-    primary: <ChangeButton off={reason !== null || busy} data-action="plugin-change" reasonId={REASON_ID} onClick={() => onRequest(changeRequest(operation))}>{label}</ChangeButton>,
+    primary: { label, off: reason !== null || busy, reason, 'data-action': 'plugin-change', onClick: () => onRequest(changeRequest(operation)) },
     body: <>
+      {refusal === null ? null : <div ref={showOnMount}><Problem text={refusal} /></div>}
       <ReviewDetails review={review} />
       {review.tier === 'official' ? null : (
         <label className="flex min-h-tap cursor-pointer items-center gap-3 text-[13px] font-medium">
@@ -132,12 +149,12 @@ function readyStep({ review: operation, running, busy, trusted, onTrust, onReque
           I trust the author of this plugin
         </label>
       )}
-      <p id={REASON_ID} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{reason}</p>
     </>,
   }
 }
 
-const REASON_ID = 'plugin-change-off'
+/** The person pressed the button below a long review, so the reason above it can be out of sight. */
+const showOnMount = (node: HTMLElement | null) => { node?.scrollIntoView?.({ block: 'nearest' }) }
 
 function Problem({ text, message }: { text: string; message?: string | undefined }) {
   return (

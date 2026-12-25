@@ -272,7 +272,105 @@ describe('a refused change', () => {
   })
 })
 
+const DAMAGED = '`plugins.json` on the host is damaged.'
+const RUNNING = { action: 'remove', id: 'other' } as const
+
+describe('a review that is ready behind its button', () => {
+  beforeEach(async () => {
+    server.installed = { plugins: [NOTES, WEBHOOKS_INSTALLED] }
+    await openPlugins()
+    await press('Update notes')
+    await press('Close')
+    await finish({ version: '1.1.0' })
+  })
+  const remove = async (id: string) => { await press(`Remove ${id}`); await press('Remove plugin') }
+  const openReview = async () => { await press('Open the review'); expect(value('Version')).toBe('1.1.0') }
+
+  it('waits there while the person removes another plugin', async () => {
+    await remove('webhooks')
+    expect(status()).toBe('Removing webhooks…')
+    expect(button('Open the review')).toBeTruthy()
+    server.succeed({ kind: 'removed', id: 'webhooks' })
+    await nextRead()
+    expect(status()).toContain('Removed webhooks.')
+    await openReview()
+  })
+
+  it.each(['webhooks', 'notes'])('waits there when the server refuses to remove %s', async id => {
+    server.refusal = jsonResponse({ error: `${id} waits` }, 409)
+    await remove(id)
+    expect(screen.getByText(`${id} waits`)).toBeTruthy()
+    await openReview()
+  })
+
+  it('goes when the person removes its plugin', async () => {
+    await remove('notes')
+    server.succeed({ kind: 'removed', id: 'notes' })
+    await nextRead()
+    expect(status()).toContain('Removed notes.')
+    expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull()
+  })
+
+  it('goes from the page without the right to change plugins, and comes back with it', async () => {
+    server.allow({ settingsAdmin: false })
+    expect(document.querySelector('[data-slot="plugin-operation"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open the review' })).toBeNull()
+    server.allow({ settingsAdmin: true })
+    await openReview()
+  })
+})
+
 describe('an open review', () => {
+  it('comes back with the reason and the consent when the server refuses its install', async () => {
+    await openMarketplace()
+    await reviewSource('@ann/notes')
+    await finish()
+    fireEvent.click(trust())
+    const reveal = Element.prototype.scrollIntoView = vi.fn()
+    server.refusal = jsonResponse({ error: 'another operation runs' }, 409)
+    await press('Install')
+    expect(reveal.mock.contexts).toEqual([inDialog().getByText('another operation runs').closest('div')!.parentElement])
+    expect(value('Version')).toBe('1.0.0')
+    expect(trust().checked).toBe(true)
+    await press('Install')
+    const install = { action: 'install', source: '@ann/notes', expectDigest: digestOf('a') }
+    expect(server.started.slice(1)).toEqual([install, install])
+    expect(dialog().textContent).not.toContain('another operation runs')
+  })
+
+  it.each([
+    ['Install', () => finish(OFFICIAL_REVIEW)],
+    ['Review again', () => fail('timeout', 'too long')],
+    ['Review with this ID', () => fail('id-taken', TAKEN)],
+  ] as const)('turns "%s" off while another operation runs, and for a damaged plugins.json', async (name, end) => {
+    await openMarketplace()
+    await reviewSource(WEBHOOKS.name)
+    await end()
+    expect(isOff(name)).toBe(false)
+    expect(describedBy(button(name))).toBe('')
+    server.run(RUNNING)
+    await settle(5_100)
+    expect(isOff(name)).toBe(true)
+    expect(describedBy(button(name))).toBe(`${name} is off until this ends: Removing other.`)
+    server.installed = { plugins: [], manifestError: DAMAGED }
+    server.succeed({ kind: 'removed', id: 'other' })
+    await nextRead()
+    expect(isOff(name)).toBe(true)
+    expect(describedBy(button(name))).toBe('plugins.json on the host is damaged.')
+    await press(name)
+    expect(server.started).toHaveLength(1)
+  })
+
+  it('closes when this cockpit loses the right to change plugins', async () => {
+    await openMarketplace()
+    await reviewSource('@ann/notes')
+    expect(status()).toBe('Reviewing @ann/notes…')
+    server.allow({ settingsAdmin: false })
+    await settle()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelector('[data-slot="plugin-operation"]')).toBeNull()
+  })
+
   it('stays when another tab changes a plugin, and its install waits', async () => {
     await openMarketplace()
     await reviewSource('@ann/notes')
