@@ -85,7 +85,7 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
   const body = (
     <RowBody
       mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
-      details={[showHost ? row.hostLabel : null, current ? 'you are here' : null, project.branch ? <span className="font-mono">{project.branch}</span> : null]}
+      details={[showHost ? row.hostLabel : null, project.branch ? <span data-slot="switch-branch" className="font-mono">{project.branch}</span> : null, current ? 'you are here' : null]}
     />
   )
   return (

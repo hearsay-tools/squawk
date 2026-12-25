@@ -154,6 +154,13 @@ describe('the phone shell at 390×844', () => {
       openSwitchSheet(browser)
       const row = `${SWITCH_SHEET} [data-slot="switch-project"][data-project-id="${projectId}"]`
       expect(browser.waitForValue(`[document.querySelector('${row} [data-slot="elsewhere-counts"]')?.textContent, document.querySelector('${row} [data-slot="switch-age"]')?.textContent]`)).toEqual(['2', '42m'])
+      // The branch is whole: it ends before the place where the line would draw its ellipsis.
+      expect(browser.waitForValue(`(() => {
+        const branch = document.querySelector('${row} [data-slot="switch-branch"]')
+        if (!branch) return null
+        const line = branch.closest('.truncate').getBoundingClientRect(), box = branch.getBoundingClientRect()
+        return { text: branch.textContent, whole: box.width > 0 && box.left >= line.left && box.right + 16 <= line.right }
+      })()`)).toEqual({ text: 'main', whole: true })
       picture('switch')
       closeSheet(browser, SWITCH_SHEET)
 
