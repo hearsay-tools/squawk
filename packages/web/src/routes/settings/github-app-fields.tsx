@@ -215,9 +215,9 @@ export function GithubAppsField({ data }: { data: GithubLoginResponse }) {
       <ul className="divide-y divide-border rounded-md border border-border">
         {apps.map(({ appId, name, state }) => (
           <li key={appId} data-app={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
-            <span className="min-w-0 flex-1 text-[13px] break-words text-foreground">{name} · App {appId}</span>
+            <span className="min-w-0 flex-[1_1_11rem] text-[13px] break-words text-foreground">{name} · App {appId}</span>
             {state ? <Badge variant="outline">{state}</Badge> : null}
-            <div className="flex gap-2">
+            <div className="ml-auto flex gap-2">
               {state === 'Not finished' ? <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => { remove.reset(); finish.mutate(appId) }}>Finish</Button> : null}
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setDeleting({ appId, name })}>Delete</Button>
             </div>

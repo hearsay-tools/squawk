@@ -170,6 +170,7 @@ describe('runner setup at 360 px', () => {
           browser.waitForFunction(`document.documentElement.classList.contains('light') === ${theme === 'light'} && document.querySelector('[data-slot="github-app-level-text"]')?.textContent?.includes('a workflow can use the secrets of the repository')`)
           expect(browser.evaluate(`document.querySelector('[data-slot="github-app-level-text"]').textContent`)).toContain('Add a branch rule on GitHub')
           expect(browser.evaluate(`document.querySelector('[data-slot="github-apps"]').textContent`)).toContain('Not finished')
+          expect(browser.evaluate(`document.querySelector('[data-app="654321"] > span').offsetHeight`)).toBeLessThan(30)
           fitsPhone(`github-app-level-${theme}-${name}`, '[data-slot="github-app-level"]')
           browser.click('[data-slot="github-app-level"] [role="combobox"]')
           browser.click('[role="option"][data-value="custom"]')
