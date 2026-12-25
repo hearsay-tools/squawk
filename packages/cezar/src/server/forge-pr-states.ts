@@ -6,6 +6,7 @@
 import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import type { ForgePullRequest, ForgeRefStatuses } from '../core/forge-registry.ts';
+import { githubCallLogin, HOST_LOGIN } from '../core/github-request-gate.ts';
 import { readQueue } from './bounded-read-cache.ts';
 import type { ProjectForge } from './project-forge.ts';
 
@@ -24,7 +25,7 @@ const cache = new Map<string, { at: number; state: ForgePullRequest['state'] }>(
 const reads = readQueue(4);
 
 function cacheKey({ forge, remote, login }: ProjectForge, number: number): string {
-  return `${login?.key() ?? ''}\0${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
+  return `${githubCallLogin(login ?? HOST_LOGIN).key ?? ''}\0${forge.id}\0${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() + `#${number}`;
 }
 
 function cached(projectForge: ProjectForge, number: number, now: number): ForgePullRequest['state'] | undefined {

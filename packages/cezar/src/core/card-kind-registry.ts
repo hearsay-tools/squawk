@@ -41,8 +41,8 @@ export interface CardProjectForge {
   readonly forge: ForgeDefinition;
   readonly remote: ForgeRemote;
   readonly client: ForgeProjectClient;
-  /** The project's Cockpit login on this forge; absent for the host login. */
-  readonly login?: ForgeProjectLogin | undefined;
+  /** The project's Cockpit login on this forge; undefined for the host login. */
+  readonly login: ForgeProjectLogin | undefined;
 }
 
 export interface CardForgeServices {

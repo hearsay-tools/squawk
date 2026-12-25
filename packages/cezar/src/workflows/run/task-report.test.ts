@@ -25,7 +25,7 @@ function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardF
     Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { statusAt: Date.parse(cachedAt) }]));
   // An async function resolves to this object, so only its parts can refuse an unexpected read.
   const project: CardProjectForge = {
-    forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' },
+    forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' }, login: undefined,
     client: unused<CardProjectForge['client']>('live forge client', {}),
   };
   const services = unused<CardForgeServices>('forge', {

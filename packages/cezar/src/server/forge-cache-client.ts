@@ -723,8 +723,7 @@ export function wrapCachedProjectForge(
   options?: { swr?: boolean | undefined; now?: (() => number) | undefined; pausedUntil?: (() => number | undefined) | undefined },
 ): ProjectForge {
   return {
-    forge: projectForge.forge,
-    remote: projectForge.remote,
+    ...projectForge,
     client: new CachedForgeClient({
       projectForge,
       repoRoot,
@@ -912,7 +911,7 @@ export function wrapWriteThroughLiveProjectForge(
     };
   }
 
-  return { forge: projectForge.forge, remote: projectForge.remote, client: wrapped };
+  return { ...projectForge, client: wrapped };
 }
 
 /** Build a live, safety-critical `ProjectForgeResolver` with write-through and invalidation hooks. */

@@ -153,7 +153,7 @@ describe('automation task templates', () => {
         filters: { ...definition.filters, includeExisting: true, changedLabels: ['bug'] },
       }) as GithubAutomationDefinition;
       const timestamp = new Date(Date.now() - 60_000).toISOString();
-      const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => args.some((arg) => arg.includes('/timeline'))
+      const poller = new GithubPoller({ login: undefined, run: async (args) => args.some((arg) => arg.includes('/timeline'))
         ? JSON.stringify([{ id: 1, event: 'labeled', created_at: timestamp, label: { name: 'bug' } }])
         : JSON.stringify({ items: [{ node_id: candidate.nodeId, number: 7, title: 'Issue', html_url: candidate.url,
           created_at: timestamp, updated_at: timestamp, user: { login: 'alice' }, labels: [{ name: 'bug' }],
@@ -408,7 +408,7 @@ it('obsolete handling events cannot claim the issue before its current handler',
     } }) as GithubAutomationDefinition;
     const design = automations.create({ ...auto, filters: { ...auto.filters, allLabels: ['friction', 'friction-design'], changedLabels: ['friction-design'], excludeLabels: ['friction-auto'] } }) as GithubAutomationDefinition;
     const timestamp = new Date(Date.now() - 60_000).toISOString();
-    const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => args.some(arg => arg.includes('/timeline'))
+    const poller = new GithubPoller({ login: undefined, run: async (args) => args.some(arg => arg.includes('/timeline'))
       ? JSON.stringify([
         { id: 1, event: 'labeled', created_at: timestamp, label: { name: 'friction-auto' } },
         { id: 2, event: 'unlabeled', created_at: new Date(Date.parse(timestamp) + 1000).toISOString(), label: { name: 'friction-auto' } },

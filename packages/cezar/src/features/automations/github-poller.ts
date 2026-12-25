@@ -1,6 +1,6 @@
 import { z, type ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { GITHUB_COMMAND_TIMEOUT_MS, HISTORY_REQUEST_CAP, TIMELINE_PAGE_CAP } from '../../core/github-request-limits.ts';
-import { githubCallLogin, HOST_LOGIN, runGh, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
+import { githubCallLogin, GithubLoginChangedError, HOST_LOGIN, runGh, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import type { AutomationEvent, AutomationRuntimeState, GithubAutomationDefinition } from './types.ts';
 
 const HARD_CANDIDATE_CAP = 100;
@@ -61,7 +61,8 @@ export interface GithubPollResult {
 export interface GithubPollerOptions {
   /** The project's Cockpit login; undefined for the host login. */
   login: ForgeProjectLogin | undefined;
-  run?: (executable: string, args: readonly string[]) => Promise<string>;
+  /** What runs in place of `gh`, for a test. */
+  run?: (args: readonly string[]) => Promise<string>;
   /** Every request goes through this gate; the default is the one of the login. */
   gate?: GithubRequestGate;
 }
@@ -83,17 +84,21 @@ export class GithubPoller {
 
   constructor({ login = HOST_LOGIN, run, gate }: GithubPollerOptions) {
     // During a rate-limit pause a check refuses at once; the scheduler moves it to the pause's end.
-    this.run = (executable, args) => {
+    const request = (args: readonly string[]) => {
       const own = githubCallLogin(login);
       return runGithubRequest(gate ? { ...own, gate } : own, (checked) => (run
-        ? run(executable, args)
+        ? run(args)
         : runGh(checked, args, { cwd: process.cwd(), maxBuffer: 4 * 1024 * 1024, timeout: GITHUB_COMMAND_TIMEOUT_MS })), { whenPaused: 'throw' });
     };
+    this.run = (args) => request(args).catch((error: unknown) => {
+      if (error instanceof GithubLoginChangedError) return request(args);
+      throw error;
+    });
   }
 
   /** Opt-in launch eligibility: require an open item and fresh labels, preserving historical events. */
   async matchesCurrentLabels(candidate: GithubCandidate, definition: GithubAutomationDefinition): Promise<boolean> {
-    const raw = await this.run('gh', ['api', `repos/${candidate.repo}/issues/${candidate.number}`]);
+    const raw = await this.run(['api', `repos/${candidate.repo}/issues/${candidate.number}`]);
     const issue = z.object({ state: z.enum(['open', 'closed']), labels: z.array(z.object({ name: z.string() })) }).parse(JSON.parse(raw));
     return issue.state === 'open' && matchesFilters({ ...candidate, labels: issue.labels.map(label => label.name) }, definition);
   }
@@ -161,7 +166,7 @@ export class GithubPoller {
         sourceSince,
         source.labels ? undefined : scan.until,
       );
-      const raw = await this.run('gh', [
+      const raw = await this.run([
         'api', '--method', 'GET', '/search/issues', '-f', `q=${query}`,
         '-f', 'per_page=100', '-f', `page=${scan.page}`,
         // Label/assignee changes also move updated-time order. Creation order stays fixed.
@@ -213,7 +218,7 @@ export class GithubPoller {
   private async timeline(owner: string, repo: string, number: number, maxPages: number) {
     const events: z.infer<typeof timelineEventSchema>[] = [];
     for (let page = 1; page <= maxPages; page++) {
-      const raw = await this.run('gh', [
+      const raw = await this.run([
         'api', '--method', 'GET', `repos/${owner}/${repo}/issues/${number}/timeline`,
         '-H', 'Accept: application/vnd.github+json',
         '-f', `per_page=${TIMELINE_PAGE_SIZE}`, '-f', `page=${page}`,

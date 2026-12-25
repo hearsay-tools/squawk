@@ -51,7 +51,7 @@ function fixture(
     ...(capabilities.enableAutoMerge ? { enableAutoMerge } : {}),
   } as unknown as ForgeProjectClient;
   const url = new URL(repository), [owner = '', repo = ''] = url.pathname.split('/').filter(Boolean);
-  const projectForge: ProjectForge = { forge: { id: 'github' } as ForgeDefinition, remote: { host: url.host, owner, repo }, client };
+  const projectForge: ProjectForge = { forge: { id: 'github' } as ForgeDefinition, remote: { host: url.host, owner, repo }, login: undefined, client };
   const forge = vi.fn(async (): Promise<ProjectForge | null> => projectForge);
   const head = vi.fn(async () => sha as string | undefined);
   const deps: CompletionActionDeps = { projects: async () => [{ id: 'p', root }], forge, head,

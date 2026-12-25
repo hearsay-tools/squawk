@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkGithubExecutionSites } from './check-github-execution-sites.mjs';
 
-test('every file that starts gh is a listed host login or a known gap', () => {
+test('every file that starts gh is the helper or a listed host login', () => {
   assert.deepEqual(checkGithubExecutionSites(fileURLToPath(new URL('..', import.meta.url))), { unlisted: [], stale: [] });
 });
 

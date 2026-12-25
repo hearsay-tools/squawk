@@ -24,7 +24,7 @@ import {
   type ParsedLevel1Pr,
   type ParsedLevel2Response,
 } from './feedback.ts';
-import { ghCommand, githubCallLogin, GITHUB_REQUEST_LIMIT, GithubLoginUnusableError, HOST_LOGIN, isGithubRateLimit, runGithubRequest, type GithubAdmission, type GithubCallLogin, type GithubRequestGate } from '../../../core/github-request-gate.ts';
+import { ghCommand, githubCallLogin, GITHUB_REQUEST_LIMIT, GithubLoginChangedError, GithubLoginUnusableError, HOST_LOGIN, isGithubRateLimit, runGithubRequest, type GithubAdmission, type GithubCallLogin, type GithubRequestGate } from '../../../core/github-request-gate.ts';
 import type { ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { ciPrIdentitySchema, ciWaitRequestSchema, type CiPrIdentity, type CiWaitErrorCode } from '@hearsay-tools/squawk/plugin/contract/ci-wait';
 import {
@@ -174,9 +174,10 @@ function commandError(result: CiCommandResult): CiGithubError {
   if (/404|not found|could not resolve|no pull requests/i.test(result.stderr)) return new CiGithubError('inaccessible_pr', 'PR is inaccessible; verify its URL and repository access.');
   return new CiGithubError('command_failed', 'GitHub query failed; check connectivity and GitHub availability, then retry.', true);
 }
-/** A login that cannot be used ends the wait, as a refused host login does. A failure to reach GitHub
- *  for its check stays a transient error. */
+/** A login that cannot be used ends the wait, as a refused host login does. A login that changed, and
+ *  a failure to reach GitHub for the check, are transient. */
 function loginError(error: GithubLoginUnusableError): CiGithubError {
+  if (error instanceof GithubLoginChangedError) return new CiGithubError('command_failed', error.message, true);
   for (let cause: unknown = error.cause; cause instanceof Error; cause = cause.cause) {
     const { stderr, signal } = cause as { stderr?: unknown; signal?: unknown };
     const unreachable = typeof signal === 'string' || (typeof stderr === 'string' && commandError({ code: 1, stdout: '', stderr }).transient);
@@ -184,6 +185,8 @@ function loginError(error: GithubLoginUnusableError): CiGithubError {
   }
   return new CiGithubError('authentication', error.message);
 }
+/** A reply, and the key of the login that got it. */
+type LoginReply = CiCommandResult & { loginKey: string | undefined };
 /** One bounded workflow query shared by CI waits and strict completion merging. */
 export function activeWorkflowRunsArgs(pr: Pick<CiPrIdentity, 'repository' | 'headSha'>): string[] {
   return ['api', '--hostname', 'github.com',
@@ -338,12 +341,13 @@ export class GithubCiClient implements PrWaitPort {
    * One bounded gh query through the GitHub request gate, holding one of its permits. A rate-limit
    * pause is waited out before the ten-second bound starts.
    */
-  private async query(args: string[], signal: AbortSignal): Promise<CiCommandResult> {
+  private async query(args: string[], signal: AbortSignal): Promise<LoginReply> {
     const login = this.callLogin();
     (await login.gate.admit({ signal, permit: false }))();
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(CI_QUERY_TIMEOUT_MS)]);
     try {
-      return await this.request(login, checked => this.runCommand(args, bounded, checked), { signal: bounded, permit: true }); }
+      const reply = await this.request(login, checked => this.runCommand(args, bounded, checked), { signal: bounded, permit: true });
+      return { ...reply, loginKey: login.key }; }
     catch (error) { if (!signal.aborted && bounded.aborted) throw new CiGithubError('query_timeout', 'GitHub query exceeded ten seconds; check connectivity and retry.', true); throw error; }
   }
   /** Run one gh command under a held query permit. */
@@ -355,7 +359,7 @@ export class GithubCiClient implements PrWaitPort {
     const command = this.command ?? { file, args: [] };
     return runCiCommand({ file: command.file, args: [...command.args, ...args] }, signal, discardOutput, env, this.cwd);
   }
-  private async readMetadata(prUrl: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & { raw: unknown }> {
+  private async readMetadata(prUrl: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & Pick<LoginReply, 'loginKey'> & { raw: unknown }> {
     if (!ciWaitRequestSchema.safeParse({pr: prUrl}).success) throw new CiGithubError('invalid_request', 'Provide an HTTPS GitHub pull request URL.');
     const supplied = new URL(prUrl);
     if (supplied.hostname !== 'github.com') throw new CiGithubError('unsupported_host', 'This GitHub Enterprise host is not recognized by the forge configuration; use github.com or configure supported forge authentication.');
@@ -370,7 +374,7 @@ export class GithubCiClient implements PrWaitPort {
     const suppliedParts = supplied.pathname.split('/');
     if (!matchesGithubPullRequest({ owner: suppliedParts[1]!, repo: suppliedParts[2]!, number: Number(suppliedParts[4]) }, metadata)) throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR identity.');
     return { ...ciPrIdentitySchema.parse({ prUrl: metadata.url, repository: `${parts[1]}/${parts[2]}`, prNumber: metadata.number, headSha: metadata.headRefOid }),
-      mergeable: metadata.mergeable, mergeStateStatus: metadata.mergeStateStatus, raw };
+      mergeable: metadata.mergeable, mergeStateStatus: metadata.mergeStateStatus, loginKey: response.loginKey, raw };
   }
   async resolve(pr: string, signal: AbortSignal): Promise<CiPrIdentity> {
     const { prUrl, repository, prNumber, headSha } = await this.readMetadata(pr, signal);
@@ -378,12 +382,12 @@ export class GithubCiClient implements PrWaitPort {
   }
   /** The PR's state for a merge wait, in one bounded query with its head and mergeability. */
   async mergeState(pr: CiPrIdentity, signal: AbortSignal): Promise<GithubPrMergeState> {
-    const { headSha, mergeable, mergeStateStatus, repository, prNumber, raw } = await this.readMetadata(pr.prUrl, signal, true);
+    const { headSha, mergeable, mergeStateStatus, repository, prNumber, loginKey, raw } = await this.readMetadata(pr.prUrl, signal, true);
     const parsed = mergeStateSchema.safeParse(raw);
     if (!parsed.success) throw new CiGithubError('malformed_data', 'GitHub returned malformed structured data; update gh and retry.');
     const { state, mergedAt, mergeCommit } = parsed.data;
     const [owner, repo] = repository.split('/');
-    if (productEnv('DRY_RUN', this.env) !== '1') mergedPullRequestObservations.observe(this.callLogin().key, { owner: owner!, repo: repo!, number: prNumber }, raw);
+    if (productEnv('DRY_RUN', this.env) !== '1') mergedPullRequestObservations.observe(loginKey, { owner: owner!, repo: repo!, number: prNumber }, raw);
     return { headSha, mergeable, mergeStateStatus, state, ...(mergedAt ? { mergedAt } : {}), ...(mergeCommit ? { mergeCommitSha: mergeCommit.oid.toLowerCase() } : {}) };
   }
   /** Opt-in merge supervision: current pending state and its last lifecycle event, one bounded read. */
@@ -401,7 +405,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!metadata.success || !merge.success || !matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent merge progress; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe(this.callLogin().key, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     return { headSha: metadata.data.headRefOid, mergeable: metadata.data.mergeable, mergeStateStatus: metadata.data.mergeStateStatus,
       state: merge.data.state, ...(merge.data.mergedAt ? { mergedAt: merge.data.mergedAt } : {}),
       ...(merge.data.mergeCommit ? { mergeCommitSha: merge.data.mergeCommit.oid.toLowerCase() } : {}), mergeRequest: mergeRequestObservation(raw) };
@@ -493,7 +497,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR lifecycle state; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe(this.callLogin().key, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     return lifecycleFromPr(raw);
   }
   /** Two-level PR feedback read: cheap Level 1 fingerprint tick, plus Level 2 ID/author delta only on fingerprint change. */
@@ -526,7 +530,7 @@ export class GithubCiClient implements PrWaitPort {
     if (!matchesGithubPullRequest({ owner: owner!, repo: repo!, number: pr.prNumber }, raw)) {
       throw new CiGithubError('malformed_data', 'GitHub returned inconsistent PR feedback state; inspect the PR and retry.');
     }
-    mergedPullRequestObservations.observe(this.callLogin().key, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
+    mergedPullRequestObservations.observe(response.loginKey, { owner: owner!, repo: repo!, number: pr.prNumber }, raw);
     const lifecycle = lifecycleFromPr(raw);
     const threads = await this.paginateReviewThreads(pr, raw.reviewThreads, signal);
     const fingerprint = buildFeedbackFingerprint(raw, threads);

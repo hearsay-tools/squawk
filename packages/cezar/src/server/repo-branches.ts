@@ -724,17 +724,18 @@ const scanTail = new Map<string, Promise<unknown>>();
 const scansInFlight = new Map<string, Promise<RepoBranchesResponse>>();
 
 /** What the answer depends on, hashed: every local and remote-tracking ref, the registered
- *  worktrees, the configured base, and the run fields the classes read. */
+ *  worktrees, the configured base, the run fields the classes read, and the login that reads the PRs. */
 async function stateKey(input: ClassifyInput): Promise<string> {
-  const [refs, worktrees] = await Promise.all([
+  const [refs, worktrees, loginKey] = await Promise.all([
     git(input.root, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes']),
     git(input.root, ['worktree', 'list', '--porcelain']),
+    input.forge.loginKey?.(input.root),
   ]);
   const runs = input.runs.map((r) => [
     r.id, r.status, r.archived, r.branch, r.baseBranch, r.pullRequestUrl, r.title, r.endedWorker, r.parentRunId, r.untrustedDelegation, input.isActive(r.id),
   ]);
   return createHash('sha256')
-    .update(JSON.stringify([refs.stdout, worktrees.stdout, input.configuredBase, input.currentBranch, input.hasRemote, runs]))
+    .update(JSON.stringify([refs.stdout, worktrees.stdout, input.configuredBase, input.currentBranch, input.hasRemote, runs, loginKey]))
     .digest('hex');
 }
 

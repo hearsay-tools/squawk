@@ -201,6 +201,9 @@ export function githubRequestGateFor(loginKey: string | undefined): GithubReques
 /** The login of the project cannot be used. The message is the reason to show. */
 export class GithubLoginUnusableError extends Error {}
 
+/** The setting or the token changed while a request was on its way. The next request uses the new login. */
+export class GithubLoginChangedError extends GithubLoginUnusableError {}
+
 function unusable(error: unknown): Error {
   // A caller reads the end of the pause from this error.
   if (error instanceof ForgeRateLimitedError) return error;
@@ -241,7 +244,7 @@ export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
         const environment = await login.environment();
         if (environment !== undefined && login.key() === key) return environment;
       } catch (error) { throw unusable(error); }
-      throw new GithubLoginUnusableError('The Cockpit login of this project changed during the request. Try again.');
+      throw new GithubLoginChangedError('The Cockpit login of this project changed during the request. Try again.');
     },
   };
 }

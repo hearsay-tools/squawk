@@ -103,7 +103,7 @@ function makeForge(clientOverrides: ForgeClientOverrides = {}, id = 'github'): C
     ...(enableAutoMerge ? { enableAutoMerge } : {}),
   };
   const forge = { id, label: id } as unknown as ForgeDefinition;
-  return { forge, remote: REMOTE, client };
+  return { forge, remote: REMOTE, login: undefined, client };
 }
 
 describe('merge_pr operator card kind', () => {

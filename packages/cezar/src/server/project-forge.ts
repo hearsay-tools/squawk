@@ -16,8 +16,8 @@ export interface ProjectForge {
   readonly forge: ForgeDefinition;
   readonly remote: ForgeRemote;
   readonly client: ForgeProjectClient;
-  /** The project's Cockpit login on this forge, for the reads of the definition; absent for the host login. */
-  readonly login?: ForgeProjectLogin | undefined;
+  /** The project's Cockpit login on this forge, for the reads of the definition; undefined for the host login. */
+  readonly login: ForgeProjectLogin | undefined;
 }
 
 /** The forge of a project root, or null when no forge serves its remote. */

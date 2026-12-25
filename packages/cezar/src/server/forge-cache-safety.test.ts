@@ -308,7 +308,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     }, definition);
 
     expect(matches).toBe(false);
-    expect(run).toHaveBeenCalledWith('gh', ['api', 'repos/o/r/issues/42']);
+    expect(run).toHaveBeenCalledWith(['api', 'repos/o/r/issues/42']);
   });
 
   it('task-session card submission via createSessionRunsRouter invalidates shared cockpit ForgeCacheStore', async () => {

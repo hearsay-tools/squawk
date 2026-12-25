@@ -36,7 +36,7 @@ async function setup(includeExisting: boolean, maxRecords: number) {
 }
 function provider(items: ReturnType<typeof issue>[], label: (number: number) => string = () => 'bug') {
   const calls: string[][] = [];
-  const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
+  const poller = new GithubPoller({ login: undefined, run: async (args) => {
     calls.push([...args]);
     const path = args.find(arg => arg.includes('/timeline'));
     if (path) {
@@ -118,7 +118,7 @@ it('recovers a scan past 100 timeline events without losing the activation basel
     id: index + 1, event: 'labeled', created_at: at(60 + index / 10),
     label: { name: index === 110 ? 'bug' : 'other' },
   }));
-  const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
+  const poller = new GithubPoller({ login: undefined, run: async (args) => {
     const path = args.find(arg => arg.includes('/timeline'));
     if (!path) return JSON.stringify({ items: [issue(1), issue(2)] });
     if (path.includes('/issues/2/')) {
@@ -155,7 +155,7 @@ it.each([
   const items = [1, 2, 3].map(number => ({ ...issue(number), created_at: at(number * 10),
     updated_at: at(number * 10), assignees: [{ login: 'alice' }],
   }));
-  const poller = new GithubPoller({ login: undefined, run: async (_exe, args) => {
+  const poller = new GithubPoller({ login: undefined, run: async (args) => {
     const path = args.find(arg => arg.includes('/timeline'));
     if (path) {
       const number = Number(path.split('/').at(-2));

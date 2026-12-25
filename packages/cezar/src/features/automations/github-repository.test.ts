@@ -100,7 +100,7 @@ describe('a GitHub poll after a repository rename', () => {
     store.setState(definition.id, (current) => ({ ...current, baselineAt: '2026-01-01T00:00:00.000Z', cursor: { timestamp: '2026-01-01T00:00:00.000Z' } }));
     const searches: string[] = [];
     // GitHub answers a search by the old name with HTTP 422; reads under the new name succeed.
-    const poller = new GithubPoller({ login: undefined, run: async (_gh, args) => {
+    const poller = new GithubPoller({ login: undefined, run: async (args) => {
       if (args.includes('/search/issues')) {
         const query = args.find((arg) => arg.startsWith('q='))!;
         searches.push(query.split(' ')[0]!);
