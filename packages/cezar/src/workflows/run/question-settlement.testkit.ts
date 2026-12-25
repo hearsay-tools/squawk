@@ -17,8 +17,8 @@ import { questionAnswerInputId, recordQuestionAnswerBinding, undeliveredQuestion
 import { QuestionCards, type QuestionCardsHost } from './question-card-actions.ts';
 import { questionCardIdForAsk, questionCardKeyForAsk } from './question-card-bridge.ts';
 import { buildQuestionCard, questionCardOfAsk } from './question-cards.ts';
-import { QuestionSettlement, type QuestionSettlementHost } from './question-settlement.ts';
-import { transitionTurnBoundary } from './turn-boundary.ts';
+import { QuestionSettlement } from './question-settlement.ts';
+import { refreshOver } from './unsupervised-settlement.testkit.ts';
 import type { RunModuleContext } from './types.ts';
 import { WaitEngine } from './wait-engine.ts';
 import { formatSupervisorQuestionNotice, questionNoticeId, questionNoticeProjectionId, WORKER_FALLBACK_HEADER, WORKER_FALLBACK_QUESTION, WorkerQuestions } from './worker-questions.ts';
@@ -38,34 +38,23 @@ export interface AskedQuestion { readonly runId: string; readonly parentId: stri
 
 /** The settlement module over a real store, with the real human waits, cards and notices. `dir` is
  *  the store's directory, `<root>/.ai/squawk`. */
-export interface SettlementFixture { readonly settlement: QuestionSettlement; readonly humanWaits: HumanWaits; readonly questionCards: QuestionCards; readonly active: Map<string, ActiveRun>; readonly dir: string }
+export interface SettlementFixture { readonly settlement: QuestionSettlement; readonly humanWaits: HumanWaits; readonly questionCards: QuestionCards; readonly workerQuestions: WorkerQuestions; readonly active: Map<string, ActiveRun>; readonly dir: string }
 
 export function settlementOver(store: RunStore, dir: string): SettlementFixture {
   const active = new Map<string, ActiveRun>();
   const context = unused<RunModuleContext>('context', { store, dataDir: dir, disposed: () => false });
-  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', { queueWaitWake: () => {} }), 40);
+  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', { active: id => active.get(id), queueWaitWake: () => {} }), 40);
   const humanWaits = new HumanWaits(context, { waitEngine, routeWorkerQuestion: () => {} }, 40);
-  const notices = new WorkerQuestions(context, unused<ConstructorParameters<typeof WorkerQuestions>[1]>('questions', { active: id => active.get(id), deleteUnreadInput: () => {} }), 40);
   const settlement = new QuestionSettlement(store, {
     waitEngine,
-    retireQuestionNotice: (id, askSeq, options) => notices.retireQuestionNotice(id, askSeq, options),
-    retireInput: (id, input) => notices.retireUnreadParentQuestion(id, input),
+    retireQuestionNotice: (id, askSeq, options) => workerQuestions.retireQuestionNotice(id, askSeq, options),
+    retireInput: (id, input) => workerQuestions.retireUnreadParentQuestion(id, input),
     withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
     refreshPendingQuestion: refreshOver(active),
   });
-  const questionCards = new QuestionCards(context, unused<QuestionCardsHost>('cards', { waitEngine, routeWorkerQuestion: () => {} }));
-  return { settlement, humanWaits, questionCards, active, dir };
-}
-
-const refreshOver = (active: ReadonlyMap<string, ActiveRun>): QuestionSettlementHost['refreshPendingQuestion'] => (id, kind, pending) => {
-  const state = active.get(id);
-  if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
-};
-
-/** The module for a test of one of its callers: the task has no supervisor, no shown wait and no
- *  wait engine, so the ask, its card and the live turn are its only records. */
-export function unsupervisedSettlement(store: RunStore, active: ReadonlyMap<string, ActiveRun>): QuestionSettlement {
-  return new QuestionSettlement(store, { retireQuestionNotice: () => {}, retireInput: () => {}, withdrawQuestionWaits: () => {}, refreshPendingQuestion: refreshOver(active) });
+  const workerQuestions = new WorkerQuestions(context, unused<ConstructorParameters<typeof WorkerQuestions>[1]>('questions', { active: id => active.get(id), deleteUnreadInput: () => {}, questionSettlement: settlement }), 40);
+  const questionCards = new QuestionCards(context, unused<QuestionCardsHost>('cards', { waitEngine, questionSettlement: settlement, routeWorkerQuestion: () => {}, answerNativeQuestion: () => ({ status: 'no_live_session' }) }));
+  return { settlement, humanWaits, questionCards, workerQuestions, active, dir };
 }
 
 const QUESTIONS = [{ header: 'Pick', question: 'Which parser?' }];

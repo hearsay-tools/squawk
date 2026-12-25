@@ -10,7 +10,7 @@ import { TrackedWork } from './run/tracked-work.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { isSyntheticContinuation } from './run/workflow-position.ts';
 import { unused } from './unused.testkit.ts';
-import { unsupervisedSettlement } from './run/question-settlement.testkit.ts';
+import { unsupervisedSettlement } from './run/unsupervised-settlement.testkit.ts';
 
 type Args = ConstructorParameters<typeof ContinuationAcceptance>;
 

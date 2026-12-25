@@ -27,6 +27,7 @@ import { CardController } from '../workflows/run/card-controller.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
 import { CardAutoClearCoordinator } from './card-auto-clear.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 /** The `review_threads` card (`.ai/specs/2026-12-22-decision-cards.md` §3, Both ends, Crash consistency, Resume cases). */
 
@@ -68,7 +69,7 @@ describe('the review_threads card', () => {
   function openController(): void {
     store = RunStore.open(dir, { keepLive: true });
     controller = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
-      active: live as never, forge, deliverConversationInput: vi.fn(), continueRun: continueRun as never,
+      active: live as never, forge, questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: continueRun as never,
     });
   }
   function restart(): void {

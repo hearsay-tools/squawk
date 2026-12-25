@@ -19,6 +19,7 @@ import { cardAutoClearNoticeId } from '../workflows/run/card-helpers.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import { WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
 import { applyBlockedClearToRun, CardAutoClearCoordinator } from './card-auto-clear.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -455,7 +456,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     const controller = new CardController(
       { store, disposed: () => false } as never,
       new RunMemory(),
-      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
+      { active: new Map(), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
     );
     store.updateRun(fullRun.id, { agentInputs: fullInputs.slice(1) });
     await controller.reconcileAll();
@@ -472,7 +473,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     const reopenedController = new CardController(
       { store, disposed: () => false } as never,
       new RunMemory(),
-      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
+      { active: new Map(), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: continueSpy as never },
     );
     await reopenedController.reconcileAll();
     expect(store.getRun(fullRun.id)?.cards?.[0]?.deliveryPending).toBeUndefined();

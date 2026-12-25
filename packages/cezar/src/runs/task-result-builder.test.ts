@@ -25,7 +25,7 @@ import { unused } from '../workflows/unused.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
 import { buildTaskResult, readPublicTaskResult, revalidateRetainedTaskResult } from './task-result-builder.ts';
-import { unsupervisedSettlement } from '../workflows/run/question-settlement.testkit.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 

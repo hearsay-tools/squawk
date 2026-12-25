@@ -23,9 +23,9 @@ import {
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
 } from './card-barrier.ts';
+import { applyCardExit } from './card-exit-apply.ts';
 import { reopenedCard } from './card-helpers.ts';
 import {
-  NATIVE_ASK_SUPERSEDED_NOTE,
   askCardKey,
   buildQuestionCard,
   closeQuestionCard,
@@ -33,6 +33,7 @@ import {
   openQuestionCards,
   type QuestionCardClose,
 } from './question-cards.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import { claimRunFamily } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
@@ -88,7 +89,7 @@ export interface QuestionCardsHost {
   readonly waitEngine?: WaitEngine | undefined;
   /** A worker's question card notifies its parent with `--ask N` (`worker-questions.ts`). */
   routeWorkerQuestion(runId: string): void;
-  retireQuestionNotice(runId: string, askSeq: number): void;
+  readonly questionSettlement: Pick<QuestionSettlement, 'accepted' | 'closed'>;
   /** A human answer restarts the automatic-wake budget (`WakeAdmission.resetBudgetForHumanAnswer`). */
   resetBudgetForHumanAnswer(runId: string): void;
   /** Deliver a native question card's answer directly to its live runner tool call (spec R5). */
@@ -117,9 +118,18 @@ export class QuestionCards {
     return claimRunFamily(this.context.store, run);
   }
 
-  private retireNotice(runId: string, card: SupervisorCard): void {
+  /** The card was answered: the rest of its question settles too. */
+  private acceptAnswer(runId: string, card: SupervisorCard): void {
     const askSeq = questionCardAskSeq(card);
-    if (askSeq !== undefined) this.host.retireQuestionNotice(runId, askSeq);
+    if (askSeq !== undefined) this.host.questionSettlement.accepted(runId, askSeq);
+  }
+
+  /** Close a question unanswered. A `question` card the agent opened with `squawk_action` has no
+   *  ask, so its card is its only record. */
+  private closeUnanswered(runId: string, card: SupervisorCard, reason: 'finish' | 'step-timeout' | 'withdrawn', resolvedBy: 'operator' | 'auto-clear' | 'agent'): boolean {
+    const askSeq = questionCardAskSeq(card);
+    if (askSeq !== undefined) return this.host.questionSettlement.closed(runId, askSeq, reason);
+    return applyCardExit(this.context.store, this.host.waitEngine, runId, { cardId: card.id, exit: 'question-close', resolvedBy }) !== undefined;
   }
 
   /**
@@ -204,16 +214,8 @@ export class QuestionCards {
   private supersedeOlderNativeCards(runId: string, run: RunRecord, incomingRequestId: string, stepId: string | undefined): void {
     for (const card of openQuestionCards(run)) {
       if (!isNativeQuestionCard(card) || card.payload.askRequestId === incomingRequestId) continue;
-      const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, {
-        phase: 'cleared',
-        resolvedBy: 'agent',
-        outcomeSummary: NATIVE_ASK_SUPERSEDED_NOTE,
-        barrier: 'detach',
-        askClosed: 'superseded',
-        ...(card.phase === 'submitting' ? { from: 'submitting' as const } : {}),
-      });
-      if (!closed) continue;
-      this.retireNotice(runId, card);
+      const askSeq = questionCardAskSeq(card);
+      if (askSeq === undefined || !this.host.questionSettlement.closed(runId, askSeq, 'replaced')) continue;
       this.context.store.eventLog.appendEvent(runId, {
         type: 'note',
         ...(stepId ? { stepId } : {}),
@@ -282,7 +284,7 @@ export class QuestionCards {
     if (barrierRefusal) return barrierRefusal;
     const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, cardId, answerCloseOptions(actor, text, delivered));
     if (!closed && !delivered) return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
-    this.retireNotice(runId, card);
+    this.acceptAnswer(runId, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(runId);
     return { ok: true, askSeq: questionCardAskSeq(card), state: delivered?.state ?? (closed?.barrierResolved ? 'delivered' : 'queued') };
   }
@@ -322,7 +324,7 @@ export class QuestionCards {
       recordUserMessage: true,
       ...(images?.length ? { images } : {}),
     });
-    this.retireNotice(run.id, card);
+    this.acceptAnswer(run.id, card);
     if (actor === 'user') this.host.resetBudgetForHumanAnswer(run.id);
     this.host.afterNativeQuestionAnswered?.(run.id);
     return { ok: true, askSeq: questionCardAskSeq(card), state: 'delivered' };
@@ -361,10 +363,7 @@ export class QuestionCards {
       ?? (barrier?.id === id && barrier.cardIds.length === 1 ? questions.find((card) => card.id === barrier.cardIds[0]) : undefined);
     if (!target) return barrier?.id === id ? { cleared: false, code: 'blocking_card' } : undefined;
     if (!run || !this.claimFamily(run)) return { cleared: false, code: 'blocking_card' };
-    const closed = closeQuestionCard(this.context.store, this.host.waitEngine, runId, target.id, { phase: 'cleared', resolvedBy: 'agent', barrier: 'detach' });
-    if (!closed) return { cleared: false, code: 'blocking_card' };
-    this.retireNotice(runId, target);
-    return { cleared: true };
+    return this.closeUnanswered(runId, target, 'withdrawn', 'agent') ? { cleared: true } : { cleared: false, code: 'blocking_card' };
   }
 
   /** Operator Finish (spec R7): open cards of a `closeOnFinish` kind close unanswered. */
@@ -382,8 +381,7 @@ export class QuestionCards {
     if (!run?.cards?.length || this.context.store.claims.writeRefusal(runId)) return;
     for (const card of run.cards) {
       if (card.phase !== 'open' || !closes(card)) continue;
-      closeQuestionCard(this.context.store, this.host.waitEngine, runId, card.id, { phase: 'cleared', resolvedBy, barrier: 'detach', askClosed: reason });
-      this.retireNotice(runId, card);
+      this.closeUnanswered(runId, card, reason, resolvedBy);
     }
   }
 }

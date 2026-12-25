@@ -282,9 +282,19 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, host.subagentWaitMs().graceMs, host.subagentWaitMs().deadlineMs, liveness);
   subagentWaitsRef.set(subagentWaits);
 
+  const questionSettlement = new QuestionSettlement(context.store, {
+    waitEngine,
+    retireQuestionNotice: (id, askSeq, options) => workerQuestionsRef.get().retireQuestionNotice(id, askSeq, options),
+    retireInput: (id, input) => workerQuestionsRef.get().retireUnreadParentQuestion(id, input),
+    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
+    refreshPendingQuestion: (id, kind, pending) => {
+      const state = host.active.get(id);
+      if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
+    },
+  });
   const questionCallbacks = {
+    questionSettlement,
     routeWorkerQuestion: (id: string) => workerQuestionsRef.get().routeWorkerQuestion(id),
-    retireQuestionNotice: (id: string, askSeq: number) => workerQuestionsRef.get().retireQuestionNotice(id, askSeq),
     resetBudgetForHumanAnswer: (id: string) => wakeAdmissionRef.get().resetBudgetForHumanAnswer(id),
     answerNativeQuestion: (runId: string, requestId: string, answer: string) => inputDeliveryRef.get().answerNativeQuestion(runId, requestId, answer),
     afterNativeQuestionAnswered: (runId: string) => inputDeliveryRef.get().afterNativeQuestionAnswered(runId),
@@ -302,25 +312,13 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     openHumanAlias: (id, state, via, card) => humanWaits.openHumanAlias(id, state, via, card),
     prepareHumanAsk: state => humanWaits.prepareHumanAsk(state),
     markHumanWaitSurfaced: (id, wait, card) => humanWaits.markHumanWaitSurfaced(id, wait, card),
-    withdrawSquawkHumanWaits: id => humanWaits.withdrawSquawkHumanWaits(id),
-    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
     deleteUnreadInput: (id, input) => { host.active.get(id)?.inputState.forgetUnreadInput(input); },
-    updatePendingHumanAsk: (id, value) => { const state = host.active.get(id); if (state) transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: value }); },
+    questionSettlement,
     answerNativeQuestion: questionCallbacks.answerNativeQuestion,
     afterNativeQuestionAnswered: questionCallbacks.afterNativeQuestionAnswered,
   }, MAX_AUTO_CONTINUES, memory);
   workerQuestionsRef.set(workerQuestions);
 
-  const questionSettlement = new QuestionSettlement(context.store, {
-    waitEngine,
-    retireQuestionNotice: (id, askSeq, options) => workerQuestions.retireQuestionNotice(id, askSeq, options),
-    retireInput: (id, input) => workerQuestions.retireUnreadParentQuestion(id, input),
-    withdrawQuestionWaits: (id, askSeq) => humanWaits.withdrawQuestionWaits(id, askSeq),
-    refreshPendingQuestion: (id, kind, pending) => {
-      const state = host.active.get(id);
-      if (state) transitionTurnBoundary(state, { kind, phase: 'refresh-question', session: state.liveSession.session, pending });
-    },
-  });
   const questionCards = new QuestionCards(context, {
     waitEngine,
     ...questionCallbacks,
@@ -444,6 +442,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     waitEngine,
     humanWaits,
     workerQuestions,
+    questionSettlement,
     worktreeAutosave,
     line,
     autoResumeScheduler,
@@ -480,6 +479,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     recoveryGate,
     familyReconciler,
     workerQuestions,
+    questionSettlement,
     autoResumeScheduler,
     waitEngine,
     workerScratchCleanup,

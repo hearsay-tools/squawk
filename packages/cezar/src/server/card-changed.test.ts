@@ -15,6 +15,7 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { CardController } from '../workflows/run/card-controller.ts';
 import { formatWorkerCardNotice } from '../workflows/run/card-helpers.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 const SHA = 'a'.repeat(40);
 const PR_URL = (n: number) => `https://github.com/hearsay-tools/squawk/pull/${n}`;
@@ -85,7 +86,7 @@ describe('a submit names the card that was read', () => {
     const active = { liveSession: { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen' } };
     controller = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
       active: { get: () => active, has: () => true } as never,
-      forge, createTask, deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never,
+      forge, createTask, questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never,
     });
   }
 

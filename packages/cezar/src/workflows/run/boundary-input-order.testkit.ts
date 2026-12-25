@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
-import { unsupervisedSettlement } from './question-settlement.testkit.ts';
+import { unsupervisedSettlement } from './unsupervised-settlement.testkit.ts';
 
 export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & {
   delivery: InputDelivery;

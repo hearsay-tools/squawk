@@ -23,6 +23,7 @@ import { normalizeMergeState } from '../features/github/github-merge-state.ts';
 import { mergePrCardInputSchema, mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
 import { createTaskActorCardRoutes } from './task-actor-routes.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -133,6 +134,7 @@ describe('merge_pr operator card kind', () => {
       {
         active,
         forge: forgeServices,
+        questionSettlement: unsupervisedSettlement(store, new Map()),
         deliverConversationInput: vi.fn(),
         continueRun: continueMock as never,
       },

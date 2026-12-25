@@ -20,6 +20,7 @@ import { familyRecordIdOf, isFamilyRecord, supervisedByFamilyRecord, supervisorI
 import type { FacadeHost, RunModuleContext } from './types.ts';
 import { familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
+import type { QuestionSettlement } from './question-settlement.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
 import type { TaskExecutions } from './task-executions.ts';
@@ -95,7 +96,8 @@ export type RunRecoveryFacade = Pick<
 export interface RunRecoveryPeers {
   readonly recoveryGate: RecoveryGate;
   readonly familyReconciler: Pick<FamilyReconciler, 'setRecoveryFactsPending' | 'reconcileRecoveryWorkerFamilies' | 'reapDeferredScratch' | 'liveFamilyMembers' | 'familyMembers'>;
-  readonly workerQuestions: Pick<WorkerQuestions, 'recoverWorkerMessages' | 'closeRoutedQuestions' | 'closeQuestion' | 'supersedeWorkerFallback' | 'retireUnreadParentQuestion'>;
+  readonly workerQuestions: Pick<WorkerQuestions, 'recoverWorkerMessages' | 'closeRoutedQuestions' | 'supersedeWorkerFallback' | 'retireUnreadParentQuestion'>;
+  readonly questionSettlement: Pick<QuestionSettlement, 'closed'>;
   readonly autoResumeScheduler: Pick<AutoResumeScheduler, 'reconcileAutoResumes'>;
   readonly waitEngine: WaitEngine;
   readonly workerScratchCleanup: Pick<TaskScratchCleanup, 'recover' | 'schedule'>;
@@ -344,7 +346,7 @@ export class RunRecovery {
         if (supervisor) this.peers.workerQuestions.closeRoutedQuestions(supervisor.id);
         else {
           const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
-          if (ask) this.peers.workerQuestions.closeQuestion(run.id, ask.seq, 'parent-stopped');
+          if (ask) this.peers.questionSettlement.closed(run.id, ask.seq, 'parent-stopped');
         }
         this.facade.cancel(run.id);
         return true;

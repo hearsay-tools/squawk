@@ -18,7 +18,7 @@ import type { RunLine } from './run-line.ts';
 import { markTurnBoundary } from './session-events.ts';
 import type { RunModuleContext, SessionTurn } from './types.ts';
 import { pendingConversationWakes } from './wake-ledger.ts';
-import { unsupervisedSettlement } from './question-settlement.testkit.ts';
+import { unsupervisedSettlement } from './unsupervised-settlement.testkit.ts';
 import { RecoveryGate } from './run-recovery.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 

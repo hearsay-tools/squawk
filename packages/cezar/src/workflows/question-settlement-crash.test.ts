@@ -37,7 +37,7 @@ interface Scenario {
 }
 
 /** Settle, die after `writes` writes, open the project again and recover. */
-async function recovered(scenario: Scenario, writes: number): Promise<{ landed: number; store: RunStore; q: AskedQuestion; prompts: () => string[] }> {
+async function recovered(scenario: Scenario, writes: number): Promise<{ landed: number; store: RunStore; dir: string; q: AskedQuestion; prompts: () => string[] }> {
   const root = mkdtempSync(join(tmpdir(), 'cez-settlement-crash-'));
   roots.push(root);
   const headSha = copyGitTemplate(root);
@@ -63,7 +63,7 @@ async function recovered(scenario: Scenario, writes: number): Promise<{ landed: 
     expect(store.getRun(q.runId)!.status).not.toBe(RUN_STATUS.running);
   }, { timeout: 15_000 });
   const prompts = () => existsSync(stdin) ? readFileSync(stdin, 'utf8').trim().split('\n').map(line => (JSON.parse(line) as { userText: string }).userText) : [];
-  return { landed: landed(), store, q, prompts };
+  return { landed: landed(), store, dir, q, prompts };
 }
 
 /** The records after recovery from a death at every write, the last one included. */
@@ -166,4 +166,25 @@ describe('a crash inside `closed`', { timeout: 60_000 }, () => {
   it('a fallback question is superseded', () => expectAfterEveryWrite({
     name: '', kind: 'fallback', settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'superseded'); },
   }, CLOSED));
+});
+
+describe('a crash inside an operator Finish', { timeout: 60_000 }, () => {
+  /** The crash loses the Finish itself, so the question may still stand: a second Finish closes it. */
+  it.each((['gate', 'card', 'native'] as const).map(kind => ({ kind })))('the next Finish settles a $kind question', async ({ kind }) => {
+    const scenario: Scenario = { name: '', kind, settle: (_store, f, q) => { f.settlement.closed(q.runId, q.askSeq, 'finish'); },
+      before: (store, q) => { store.commitAgentInputs(q.runId, []); } };
+    const { landed } = await recovered(scenario, Number.POSITIVE_INFINITY);
+    for (let write = 1; write <= landed; write += 1) {
+      const { store, dir, q } = await recovered(scenario, write);
+      settlementOver(store, dir).settlement.closed(q.runId, q.askSeq, 'finish');
+      expect({ afterWrite: write, ...questionRecords(store, q) }).toEqual({ afterWrite: write, ...(onCardOnly(kind) ? CARD_CLOSED : CLOSED) });
+    }
+  });
+});
+
+describe('a crash while an answer is given on the card', { timeout: 60_000 }, () => {
+  it.each((['card', 'native'] as const).map((kind): Scenario => ({
+    name: `a ${kind} question`, kind,
+    settle: (store, f, q) => { f.questionCards.answerQuestionCard(q.runId, store.getRun(q.runId)!.cards![0]!.id, 'mock:agent-echo use zod', 'parent'); },
+  })))('$name', scenario => expectAfterEveryWrite(scenario, { ...CARD_CLOSED, card: 'submitted' }));
 });

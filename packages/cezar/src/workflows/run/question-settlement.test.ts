@@ -1,7 +1,10 @@
+import '../../core-registries.testkit.ts';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { supervisorCardSchema } from '@open-mercato/cezar-contract/cards';
 import { WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { askClosedEvent } from './pending-question-answer.ts';
@@ -129,5 +132,34 @@ describe('recovery of a wait whose question was answered', () => {
     expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(false);
     store.commitOutcome(q.runId, { kind: 'delivered', inputIds: [q.answerId, q.otherAnswerId], at: new Date().toISOString() });
     expect(f.humanWaits.settleAnsweredQuestionWaits(q.runId)).toBe(true);
+  });
+});
+
+describe('the callers that close a question', () => {
+  const closedRecords = { ask: 'closed', wait: WAIT_PHASE.cancelled, notice: 'gone', answers: [] };
+
+  it('Finish settles a saved ask with its card, and a card that has no ask', () => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    const plain = supervisorCardSchema.parse({ ...store.getRun(q.runId)!.cards![0]!, id: randomUUID(), key: 'plain', payload: { questions: [{ header: 'Go', question: 'Go on?' }] } });
+    store.updateRun(q.runId, { cards: [...store.getRun(q.runId)!.cards!, plain] });
+    f.questionCards.closeCardsOnFinish(q.runId);
+    expect(questionRecords(store, q)).toEqual({ ...closedRecords, card: 'cleared' });
+    expect(store.getRun(q.runId)!.cards!.map(card => card.phase)).toEqual(['cleared', 'cleared']);
+  });
+
+  it('a stopped supervisor settles a saved ask whose card was answered already', () => {
+    const q = askQuestion(store, f, 'saved-with-card');
+    store.updateRun(q.runId, { cards: store.getRun(q.runId)!.cards!.map(card => ({ ...card, phase: 'submitted' as const })) });
+    f.workerQuestions.closeRoutedQuestions(q.parentId);
+    expect(questionRecords(store, q)).toEqual({ ...closedRecords, card: 'submitted' });
+  });
+
+  it('only the fallback question is superseded', () => {
+    const fallback = askQuestion(store, f, 'fallback');
+    const saved = askQuestion(store, f, 'saved');
+    expect(f.workerQuestions.supersedeWorkerFallback(fallback.runId)).toBe(true);
+    expect(f.workerQuestions.supersedeWorkerFallback(saved.runId)).toBe(false);
+    expect(questionRecords(store, fallback)).toEqual({ ...closedRecords, card: undefined });
+    expect(questionRecords(store, saved)).toEqual(asked('saved'));
   });
 });

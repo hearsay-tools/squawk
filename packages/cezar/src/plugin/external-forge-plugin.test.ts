@@ -19,6 +19,7 @@ import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { loadPluginFolder } from './loader.ts';
 import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
+import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 // real-clock: the PR merges at the real time, because archive-on-merge refuses a merge time after
 // its own clock; the comment time is a stored fact that nothing compares.
@@ -123,7 +124,7 @@ async function submitMergeCard() {
   const session = { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen' };
   const cards = new CardController({ store, disposed: () => false } as never, new RunMemory(), {
     active: new Map([[run.id, { liveSession: session } as never]]),
-    forge: createCoreCardForgeServices(repo), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
+    forge: createCoreCardForgeServices(repo), questionSettlement: unsupervisedSettlement(store, new Map()), deliverConversationInput: vi.fn(), continueRun: vi.fn(),
   });
   const created = await cards.handleAction(run.id, {
     action: 'set', kind: 'merge_pr', title: 'Merge', payload: { prNumber: PR.number, branch: BRANCH, expectedHeadSha: forge.pullRequests()[0]!.headSha, brief: { summary: 'Fix', verified: [{ how: 'Tests' }] } },

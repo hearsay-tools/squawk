@@ -17,7 +17,7 @@ import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { RunModuleContext } from './types.ts';
-import { unsupervisedSettlement } from './question-settlement.testkit.ts';
+import { unsupervisedSettlement } from './unsupervised-settlement.testkit.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

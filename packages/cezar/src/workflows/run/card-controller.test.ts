@@ -33,6 +33,7 @@ import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { WaitEngine } from './wait-engine.ts';
 import { submitAsShown } from './submit-card.testkit.ts';
+import { unsupervisedSettlement } from './unsupervised-settlement.testkit.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -117,6 +118,7 @@ describe('CardController, registry, and durability', () => {
         active,
         waitEngine,
         createTask: createTaskMock,
+        questionSettlement: unsupervisedSettlement(store, active, waitEngine),
         deliverConversationInput: deliverMock,
         continueRun: continueMock,
       },
