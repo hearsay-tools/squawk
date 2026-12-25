@@ -33,9 +33,9 @@ Read on `main` at `6ece94b4a`.
 - **One choice sends at once:** a question with one part says "Choose an option to send." (`AskFooterHint`, `packages/web/src/routes/task-thread/ask-card-parts.tsx`). No arrow keys move between options.
 - **A permission needs its request:** the answer names a request id and an option id. The task summary has neither; the open row reads them from the history (`PermissionDecisionRow`, `packages/web/src/routes/needs-you/session.tsx`).
 - **The radar** has 16 running and 12 holding slots, and no stage (`packages/web/src/routes/needs-you/clear-skies-radar.tsx`).
-- **Known times of a hold:** a timer has an end (`waitingOn.at`). A wait for checks has only a deadline, which is not an estimate.
+- **Known times of a hold:** a timer has an end (`waitingOn.at`). A summary carries one wait, and a timer is last in the order (`computeWaitingOn`, `packages/contract/src/waiting-on.ts`), so a timer beside another wait is not in it. A wait for checks has only a deadline, which is not an estimate.
 - **Facts of today:** a task summary has `finishedAt` and `costUsd`. It has no merge time of a pull request.
-- **Last page:** `cez-project-locations` holds the last page of each project, of any kind (`packages/web/src/lib/last-location.ts`). No store holds the last task.
+- **Last page:** `cez-project-locations` holds one page for each project: the last one, which can be a task (`packages/web/src/lib/last-location.ts`). A visit to Tower replaces it, so on Tower no store names the task opened before.
 - **Keys:** `j` and `k` are in the one table as next and previous item (`packages/web/src/lib/bare-keys.ts`).
 
 ## Design
@@ -51,7 +51,18 @@ Each station page starts with the station name as an eyebrow, a heading that sta
 | Hangar | "1 failed result to read"; with none failed, "3 unread results" | "No unread results" |
 | Intake | "Issues and pull requests" | The same |
 
-The sentence on Tower is "The oldest waits 14m." The parts of the other pages below the heading do not change.
+The sentence on Tower depends on what waits:
+
+| State | Sentence |
+| --- | --- |
+| One decision waits, start known | "It waits 14m." |
+| Several wait, at least one start known | "The oldest waits 14m.", from the known starts, as in the bar |
+| Decisions wait, no start known | No sentence |
+| None waits, tasks in flight | "9 tasks are in flight. You get a notification when one needs you." |
+| None waits, none in flight | "You get a notification when a task needs you." |
+| A project could not be read | The warning takes the place of the sentence |
+
+The heading "Nothing needs you" also needs a complete read: while a project could not be read and no known decision waits, the heading is "Tower is not complete". The parts of the other pages below the heading do not change.
 
 ### 2. The column
 
@@ -83,7 +94,7 @@ The Needs you tab of a thread uses the same frame. The card dock of a thread doe
 From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits.
 
 - **The scope** is today's radar: running tasks inside, holding tasks on the outer ring, a dot is a link. It has no stage names before slice 4.
-- **Next** names the task whose timer ends first, with the time left: "Retry stuck pickups, in 12m". With no timer, the line is absent.
+- **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
 - **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one.
 
 ### 6. Calm
@@ -112,7 +123,7 @@ The filter row and its `?kind=` parameter, the task heading over a group, the wo
 | "3 tasks need you" | "3 decisions need you" | The bar counts decisions. One task can have two. |
 | The first choice is marked on arrival | No choice is marked | An Enter meant for something else would send an answer. |
 | **Allow once** on a closed row | **Review** | The row can cut the command. The server needs the id of the exact request. |
-| "Likely next … in ~4m (CI 7/9)" | **Next**, for timers only | No data says when checks end, or that they lead to a decision. |
+| "Likely next … in ~4m (CI 7/9)" | **Next**, only for a task whose shown wait is a timer | No data says when checks end, or that they lead to a decision. |
 | "4 PRs merged" | Not shown | The task summary has no merge time. |
 | "Issues ready for a task" on calm Tower | Not in this slice | Intake holds them. Slice 3 changes how a task starts from an issue. |
 | `Esc` goes back to the last task | No key | Escape leaves a Ground page; one key has one meaning. |
