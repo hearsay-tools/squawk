@@ -286,7 +286,7 @@ It has three pull requests:
   `hosts.yml` with a rename. Two processes can do this at the same time: a new token does not end an earlier one.
 - **The timer of a session.** The process that runs a session looks at its token each minute until the session ends.
   Sessions with one token folder share the timer. A run reads one file. It asks GitHub for a new token when the saved one
-  has less than 10 minutes left, and it makes the check of the account every 10 minutes, because Squawk does not see the calls
+  has less than 10 minutes left, and it makes the check of the account when the last one is 9 minutes old, because Squawk does not see the calls
   of an agent. HTTP 401 gives a new token; a check without an answer changes nothing. The timer keeps the App, the
   permissions and the repository of the launch. It never starts `git` and never uses a later setting. A folder login and
   a project with no setting have no timer. A process that outlives its session (`hsq job start`) has none either, so its

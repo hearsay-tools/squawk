@@ -14,8 +14,8 @@ import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
 import { productEnv } from './product-env.ts';
 
 const CHECK_TTL_MS = 60 * 60 * 1000;
-/** How often the timer of a session asks GitHub about the token: Squawk does not see the calls of an agent. */
-const SESSION_CHECK_TTL_MS = 10 * 60 * 1000;
+/** The age at which the timer of a session repeats the check: Squawk does not see the calls of an agent. A run can come a minute later, so a refused token stays for at most ten minutes. */
+const SESSION_CHECK_TTL_MS = 9 * 60 * 1000;
 type Route = 'host' | 'direct';
 type CachedCheck = { fingerprint: string; at: number; route: Route; identity: ForgeLoginIdentity };
 /** By login folder: a GitHub App has one for each repository and level. */

@@ -56,11 +56,11 @@ ${token}    git_protocol: ssh
 const LOST = [['no', ''], ['an empty', '    oauth_token:\n']] as const;
 
 describe('the token of a session', () => {
-  it('is checked at the launch and then needs no request for ten minutes', async () => {
+  it('is checked at the launch and then needs no request for nine minutes', async () => {
     const { refresh, folder } = await session();
     expect(folder.startsWith(join(f.home.githubAppTokens, LOGIN_ID))).toBe(true);
     expect([minted(), f.calls().length]).toEqual([1, 1]);
-    later(9);
+    later(8.9);
     expect(await refresh()).toBe('valid');
     expect([minted(), f.calls().length]).toEqual([1, 1]);
     later(1);
@@ -93,10 +93,11 @@ describe('the token of a session', () => {
     expect([minted(), f.calls().length]).toEqual([1, 2]);
   });
 
-  it('is replaced when GitHub refuses it, at the first check after ten minutes', async () => {
+  it('is replaced when GitHub refuses it, in a run that comes at most ten minutes later', async () => {
     const { refresh, saved } = await session();
     app.revoke(app.tokens[0]!);
-    later(9);
+    // The runs are a minute apart, and the last one can be just too early for the check.
+    later(8.99);
     expect([await refresh(), minted()]).toEqual(['valid', 1]);
     later(1);
     expect([await refresh(), minted()]).toEqual(['valid', 2]);
