@@ -71,7 +71,7 @@ export function createGithubAppRegistrations(home: Home, saveLogin: (root: strin
     try { login = await saveLogin(root, appId); } catch (error) {
       throw new Error(`The key of the new App ${appId} is saved, but its login is not: ${messageOf(error)}. Use Finish in the list of GitHub Apps`, { cause: error });
     }
-    return { login, ...(owner === undefined ? {} : { owner }), repository: nameOf(repository) };
+    return { appId, login, ...(owner === undefined ? {} : { owner }), repository: nameOf(repository) };
   }
 
   return {

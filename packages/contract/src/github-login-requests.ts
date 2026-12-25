@@ -108,6 +108,7 @@ export const finishGithubAppRegistrationSchema = z.object({
 export type FinishGithubAppRegistrationInput = z.infer<typeof finishGithubAppRegistrationSchema>;
 
 export const finishGithubAppRegistrationResponseSchema = z.object({
+  appId: githubAppIdSchema,
   /** The account of the App, such as `acme[bot]`. */
   login: z.string(),
   /** The account that owns the App. Omitted when GitHub did not say. */

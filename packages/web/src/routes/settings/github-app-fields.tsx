@@ -216,14 +216,14 @@ export function GithubAppsField({ data }: { data: GithubLoginResponse }) {
   if (!apps.length) return null
   const error = finish.error ?? remove.error
   return (
-    <SettingsField wide title="GitHub Apps" hint="The Apps whose key is on this host. Install opens GitHub, where you choose the repositories of an App." slot="github-apps">
+    <SettingsField wide title="GitHub Apps" hint="The Apps whose key is on this host. Choose repositories opens GitHub, where you install an App or change its repositories." slot="github-apps">
       <ul className="divide-y divide-border rounded-md border border-border">
         {apps.map(({ appId, name, state }) => (
           <li key={appId} data-app={appId} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
             <span className="min-w-0 flex-[1_1_11rem] text-[13px] break-words text-foreground">{name} · App {appId}</span>
             {state ? <Badge variant="outline">{state}</Badge> : null}
             <div className="ml-auto flex gap-2">
-              {state === 'Not finished' ? null : <Button asChild variant="outline" size="sm"><a href={githubAppInstallUrl(name)} target="_blank" rel="noopener noreferrer">Install</a></Button>}
+              {state === 'Not finished' ? null : <Button asChild variant="outline" size="sm"><a href={githubAppInstallUrl(name)} target="_blank" rel="noopener noreferrer">Choose repositories</a></Button>}
               {state === 'Not finished' ? <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => { remove.reset(); finish.mutate(appId) }}>Finish</Button> : null}
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setDeleting({ appId, name })}>Delete</Button>
             </div>

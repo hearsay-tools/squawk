@@ -200,7 +200,7 @@ describe('runner setup at 360 px', () => {
     // A page of our own in place of GitHub, so no request leaves the browser.
     browser.routeJson('https://github.com/*', { github: true })
     browser.routeJson('*/github/login/app-registrations', { owner: 'acme', repository: 'acme/demo', ownerType: 'organization' })
-    browser.routeJson('*/github/login/app-registrations/finish', { login: app.account.login, owner: 'someone', repository: 'acme/demo' })
+    browser.routeJson('*/github/login/app-registrations/finish', { appId: app.appId, login: app.account.login, owner: 'someone', repository: 'acme/demo' })
     try {
       for (const theme of ['light', 'dark'] as const) {
         for (const { name, width, height } of [{ name: 'phone', ...PHONE }, { name: 'desktop', width: 1280, height: 800 }]) {
@@ -223,6 +223,7 @@ describe('runner setup at 360 px', () => {
           fitsPhone(`github-app-return-${theme}-${name}`, '[data-slot="github-app-return"] a')
           browser.evaluate(`document.querySelector('[data-slot="github-apps"]').scrollIntoView()`)
           fitsPhone(`github-app-installable-${theme}-${name}`, '[data-slot="github-apps"] a')
+          expect(browser.evaluate(`document.querySelector('[data-slot="github-apps"] a').textContent`)).toBe('Choose repositories')
         }
       }
 

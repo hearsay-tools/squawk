@@ -248,6 +248,10 @@ It has three pull requests:
   - **Secrets.** The code gives the key, so no error repeats it or the text of GitHub's answer. Squawk drops
     `client_secret` and `webhook_secret` when it reads the answer.
   - **Order.** The key gets its file before the next request. The account of the App and the login come after it, as in Finish.
+  - **Installation.** The page links to GitHub, where the user installs the App in another tab. After a click on the link,
+    the page reads the permissions of the installation each time the user comes back, until GitHub has one. It asks
+    nothing before the click, and nothing for an App of another owner. The list of Apps makes no such request, so its
+    link has a label that is true before and after the installation.
   - **Remote host.** The routes run on the host of the project, so the state and the key are there. The page accepts only an
     address on `github.com` for the form.
 - **Add an App again** to replace its key. `GET /app` must return the App ID that the user typed before Squawk writes

@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { GITHUB_APP_NAME_MAX, type FinishGithubAppRegistrationResponse, type GithubAppOwnerResponse, type GithubAppRegistrationLevel, type StartGithubAppResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
 import { ApiError } from '@/api/client'
-import { useFinishGithubAppRegistration, useGithubAppOwner, useGithubLoginSaving, useStartGithubApp } from '@/api/queries'
+import { useFinishGithubAppRegistration, useGithubAppOwner, useGithubAppPermissions, useGithubLoginSaving, useStartGithubApp } from '@/api/queries'
 import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -180,14 +180,31 @@ export function GithubAppReturnField() {
   )
 }
 
-function CreatedApp({ app: { login, owner, repository } }: { app: FinishGithubAppRegistrationResponse }) {
+function CreatedApp({ app: { appId, login, owner, repository } }: { app: FinishGithubAppRegistrationResponse }) {
   const repositoryOwner = repository.split('/', 1)[0]!
   const elsewhere = owner !== undefined && owner.toLowerCase() !== repositoryOwner.toLowerCase()
+  const [opened, setOpened] = useState(false)
+  const { isSuccess: installed, refetch } = useGithubAppPermissions(appId, false)
+  // The user installs the App in another tab, so the answer can change each time the user comes back.
+  useEffect(() => {
+    if (!opened || installed) return
+    const ask = () => { if (document.visibilityState === 'visible') void refetch({ cancelRefetch: false }) }
+    window.addEventListener('focus', ask)
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      window.removeEventListener('focus', ask)
+      document.removeEventListener('visibilitychange', ask)
+    }
+  }, [opened, installed, refetch])
   return (
     <div className="flex flex-col items-start gap-2">
-      <p role="status" className="text-[13px] break-words text-foreground">Squawk added {login}. Now install it on {repository}, then choose it below.</p>
+      <p role="status" className="text-[13px] break-words text-foreground">
+        {installed
+          ? `${login} is installed on ${repository}. Choose it below as the Cockpit login or the Agents login.`
+          : `Squawk added ${login}. Now install it on ${repository}, then choose it below.`}
+      </p>
       {elsewhere ? <p role="alert" className="text-[13px] break-words text-danger">The App belongs to {owner}, but {repository} belongs to {repositoryOwner}. GitHub does not let you install a private App there. Create another App that belongs to {repositoryOwner}.</p> : null}
-      <Button asChild size="sm" variant={elsewhere ? 'outline' : 'primary'}><a href={githubAppInstallUrl(login)} target="_blank" rel="noopener noreferrer">Install on GitHub</a></Button>
+      {installed ? null : <Button asChild size="sm" variant={elsewhere ? 'outline' : 'primary'}><a href={githubAppInstallUrl(login)} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(!elsewhere)}>Install on GitHub</a></Button>}
     </div>
   )
 }

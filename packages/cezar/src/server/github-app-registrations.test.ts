@@ -93,7 +93,7 @@ describe('the return from GitHub', () => {
   it('saves the key and the login, answers only what the page shows, and keeps each secret out of answers, logs and other files', async () => {
     const state = await begin();
     const { status, body } = await finish(state);
-    expect([status, body]).toEqual([200, { login: 'acme[bot]', owner: 'acme', repository: 'acme/demo' }]);
+    expect([status, body]).toEqual([200, { appId: APP_ID, login: 'acme[bot]', owner: 'acme', repository: 'acme/demo' }]);
     expect(app.sent()).toEqual([CONVERSION, APP, BOT_USER]);
     expect((await logins()).logins).toEqual([ENTRY]);
 
@@ -110,7 +110,7 @@ describe('the return from GitHub', () => {
 
   it('says which account owns the App, also when it is not the owner of the repository', async () => {
     app.github.owner = 'someone';
-    expect((await finish(await begin())).body).toEqual({ login: 'acme[bot]', owner: 'someone', repository: 'acme/demo' });
+    expect((await finish(await begin())).body).toEqual({ appId: APP_ID, login: 'acme[bot]', owner: 'someone', repository: 'acme/demo' });
   });
 
   it('is finished once when it comes twice, at the same time or later', async () => {

@@ -213,7 +213,7 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=~/.config/gh-agent gh auth login --insecur
 A login can also be a GitHub App, for the cockpit, for the agents or for both. Squawk gets a token for one hour from GitHub, for the repository of `origin` only, and gets the next one before an action needs it. While a session runs, Squawk also replaces its token ten minutes before the end.
 
 1. In **Settings → GitHub login → Create a GitHub App**, choose a name, the owner and the most that the App may do. **Continue on GitHub** opens GitHub with the prepared App. Click **Create** there. GitHub sends you back to the settings, and Squawk gets the App ID and the key.
-2. Click **Install on GitHub** and choose the repository. The same link stays in the list of Apps.
+2. Click **Install on GitHub** and choose the repository. When you come back to the page, it says whether the App is installed. **Choose repositories** in the list of Apps opens the same page of GitHub later.
 3. Choose the App as the Cockpit login or the Agents login, then choose its level. Each of the two settings has a level of its own, so agents can have fewer rights than the cockpit.
 
 | Level | What the cockpit or an agent can do |

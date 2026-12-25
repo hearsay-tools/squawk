@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GithubAppOwnerResponse, GithubLoginResponse } from '@open-mercato/cezar-api-client/contract/github-login-requests'
-import { ApiError, finishGithubAppRegistration, getGithubAppOwner, getGithubLogin, startGithubApp } from '@/api/client'
+import { ApiError, finishGithubAppRegistration, getGithubAppOwner, getGithubAppPermissions, getGithubLogin, startGithubApp } from '@/api/client'
 import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { captureGithubAppReturn, forgetGithubAppReturn } from '@/lib/github-app-return'
@@ -12,7 +12,7 @@ import { GithubLoginSection } from './github-login-section'
 
 vi.mock('@/api/queries', async importOriginal => ({ ...await importOriginal<object>(), useHealth: vi.fn() }))
 vi.mock('@/api/client', async importOriginal => ({
-  ...await importOriginal<object>(), getGithubLogin: vi.fn(), getGithubAppOwner: vi.fn(), startGithubApp: vi.fn(), finishGithubAppRegistration: vi.fn(),
+  ...await importOriginal<object>(), getGithubLogin: vi.fn(), getGithubAppOwner: vi.fn(), getGithubAppPermissions: vi.fn(), startGithubApp: vi.fn(), finishGithubAppRegistration: vi.fn(),
 }))
 const PAGE = '/p/demo/settings/github-login'
 afterEach(() => { cleanup(); forgetGithubAppReturn(); vi.restoreAllMocks(); vi.resetAllMocks(); window.history.replaceState(null, '', '/') })
@@ -113,7 +113,7 @@ describe('the return from GitHub', () => {
 
   it('gets the key once, then shows how to install the App', async () => {
     vi.mocked(getGithubLogin).mockResolvedValueOnce(NONE).mockResolvedValue(ADDED)
-    vi.mocked(finishGithubAppRegistration).mockResolvedValue({ login: 'acme[bot]', owner: 'Acme', repository: 'acme/demo' })
+    vi.mocked(finishGithubAppRegistration).mockResolvedValue({ appId: 123, login: 'acme[bot]', owner: 'Acme', repository: 'acme/demo' })
     const client = show(RETURN, { Mode: StrictMode })
     expect(await screen.findByText('Squawk added acme[bot]. Now install it on acme/demo, then choose it below.')).toBeTruthy()
     expect((screen.getByRole('link', { name: 'Install on GitHub' }) as HTMLAnchorElement).href).toBe('https://github.com/apps/acme/installations/new')
@@ -121,7 +121,7 @@ describe('the return from GitHub', () => {
     expect(vi.mocked(finishGithubAppRegistration).mock.calls).toEqual([[{ code: 'c0de-secret', state: 'st4te' }]])
     // The list has the App, with the same link for a later visit.
     expect(screen.getByText('acme[bot] · App 123')).toBeTruthy()
-    expect((screen.getByRole('link', { name: 'Install' }) as HTMLAnchorElement).href).toBe('https://github.com/apps/acme/installations/new')
+    expect((screen.getByRole('link', { name: 'Choose repositories' }) as HTMLAnchorElement).href).toBe('https://github.com/apps/acme/installations/new')
     await waitFor(() => expect(JSON.stringify(client.getMutationCache().getAll().map(mutation => mutation.state))).not.toContain('c0de-secret'))
     expect(document.body.innerHTML + JSON.stringify({ ...localStorage })).not.toContain('c0de-secret')
 
@@ -132,9 +132,48 @@ describe('the return from GitHub', () => {
   })
 
   it('warns when the App belongs to another account than the repository', async () => {
-    vi.mocked(finishGithubAppRegistration).mockResolvedValue({ login: 'acme[bot]', owner: 'someone', repository: 'acme/demo' })
+    vi.mocked(finishGithubAppRegistration).mockResolvedValue({ appId: 123, login: 'acme[bot]', owner: 'someone', repository: 'acme/demo' })
     show(RETURN)
     expect((await screen.findByRole('alert')).textContent).toBe('The App belongs to someone, but acme/demo belongs to acme. GitHub does not let you install a private App there. Create another App that belongs to acme.')
+  })
+
+  describe('and the installation in another tab', () => {
+    const install = () => screen.getByRole('link', { name: 'Install on GitHub' })
+    const comeBack = () => { fireEvent.focus(window); fireEvent(document, new Event('visibilitychange')) }
+
+    it('is asked for only after the click, each time the user comes back, until the App is installed', async () => {
+      vi.mocked(finishGithubAppRegistration).mockResolvedValue({ appId: 123, login: 'acme[bot]', owner: 'acme', repository: 'acme/demo' })
+      vi.mocked(getGithubAppPermissions).mockRejectedValueOnce(new ApiError(400, 'not installed')).mockResolvedValue({ permissions: { contents: 'write' } })
+      show(RETURN)
+      await screen.findByText(/^Squawk added acme\[bot\]/)
+      comeBack()
+      expect(getGithubAppPermissions).not.toHaveBeenCalled()
+
+      fireEvent.click(install())
+      expect(getGithubAppPermissions).not.toHaveBeenCalled()
+      comeBack()
+      await waitFor(() => expect(getGithubAppPermissions).toHaveBeenCalledTimes(1))
+      await vi.mocked(getGithubAppPermissions).mock.results[0]!.value.catch(() => undefined)
+      expect(install()).toBeTruthy()
+      expect(screen.queryByRole('alert')).toBeNull()
+
+      await waitFor(() => { comeBack(); expect(screen.getByText('acme[bot] is installed on acme/demo. Choose it below as the Cockpit login or the Agents login.')).toBeTruthy() })
+      expect(screen.queryByRole('link', { name: 'Install on GitHub' })).toBeNull()
+      const asked = vi.mocked(getGithubAppPermissions).mock.calls.length
+      comeBack()
+      expect(getGithubAppPermissions).toHaveBeenCalledTimes(asked)
+      expect(vi.mocked(getGithubAppPermissions).mock.calls[0]![0]).toBe(123)
+    })
+
+    it('is not asked for when the App belongs to another account', async () => {
+      vi.mocked(finishGithubAppRegistration).mockResolvedValue({ appId: 123, login: 'acme[bot]', owner: 'someone', repository: 'acme/demo' })
+      show(RETURN)
+      await screen.findByText(/^Squawk added acme\[bot\]/)
+      fireEvent.click(install())
+      comeBack()
+      expect(getGithubAppPermissions).not.toHaveBeenCalled()
+      expect(install()).toBeTruthy()
+    })
   })
 
   it.each([
@@ -142,7 +181,7 @@ describe('the return from GitHub', () => {
     ['the request did not reach the server', new ApiError(0, 'no answer')],
     ['the host of the project is not ready', new ApiError(409, 'no answer')],
   ])('can be tried again with the same code when %s', async (_case, error) => {
-    vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(error).mockResolvedValue({ login: 'acme[bot]', repository: 'acme/demo' })
+    vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(error).mockResolvedValue({ appId: 123, login: 'acme[bot]', repository: 'acme/demo' })
     show(RETURN)
     expect((await screen.findByRole('alert')).textContent).toBe('no answer')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -152,7 +191,7 @@ describe('the return from GitHub', () => {
 
   it('stays when the list of logins does not load', async () => {
     vi.mocked(getGithubLogin).mockRejectedValue(new ApiError(400, 'no list'))
-    vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(new ApiError(503, 'no answer')).mockResolvedValue({ login: 'acme[bot]', repository: 'acme/demo' })
+    vi.mocked(finishGithubAppRegistration).mockRejectedValueOnce(new ApiError(503, 'no answer')).mockResolvedValue({ appId: 123, login: 'acme[bot]', repository: 'acme/demo' })
     show(RETURN)
     expect(await screen.findByText('GitHub login did not load')).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
@@ -176,7 +215,7 @@ describe('the return from GitHub', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
     expect((screen.getByRole('link', { name: 'Open your Apps on GitHub' }) as HTMLAnchorElement).href).toBe('https://github.com/settings/apps')
     expect(screen.getByRole('button', { name: 'Finish' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Install' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Choose repositories' })).toBeNull()
   })
 
   it('sends nothing without settings access', async () => {

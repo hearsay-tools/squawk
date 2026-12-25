@@ -189,9 +189,11 @@ function useGithubAppChange(change: (appId: number) => Promise<GithubLoginRespon
 export function useFinishGithubApp() { return useGithubAppChange(finishGithubApp) }
 export function useDeleteGithubApp() { return useGithubAppChange(deleteGithubApp) }
 
-/** The permissions of an App in the selected project. It asks GitHub when the list opens, and saves no answer. */
-export function useGithubAppPermissions(appId: number) {
+/** The permissions of an App in the selected project, an error when it is not installed there. It asks GitHub when
+ *  the list opens, or only on `refetch` when it is not `enabled`, and saves no answer. */
+export function useGithubAppPermissions(appId: number, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.githubAppPermissions(appId),
     queryFn: ({ signal }) => getGithubAppPermissions(appId, { signal }),
     gcTime: 0,
