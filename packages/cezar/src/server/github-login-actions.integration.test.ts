@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { BOT, githubLoginFixture, HOST_USER, type Account } from '../core/github-login.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
@@ -222,9 +222,7 @@ describe('the author of the last save of a Draft PR', () => {
 
   it('is the host when the last launch used the host login, also after a change of the setting', async () => {
     f.select(BOT, 'agents');
-    run = store.createRun({ title: 'work', task: 'work', workflow: 'quick-task', steps: [{ id: 'one', name: 'One', kind: STEP_KIND.agent }] }).id;
-    setRunStatus(store, run, RUN_STATUS.review, { worktreePath: worktree, branch: BRANCH });
-    store.updateStep(run, 'one', { sessionId: 'session' });
+    store.updateRun(run, { agentsLogin: null });
     expect(await save()).toBe(by('cezar autosave (pre-PR)', HOST_AUTHOR));
   });
 

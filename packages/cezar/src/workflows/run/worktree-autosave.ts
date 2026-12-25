@@ -3,7 +3,6 @@ import { githubAuthorEnv, githubLoginAuthor } from '../../core/github-login-runt
 import { autosaveCleanupBlocker, autosaveCleanupIds, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
 import { autosaveCommit, NEUTRAL_AUTHOR, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunRecord } from '../../runs/store.ts';
 import { autosaveAuthor, NEUTRAL_AUTHOR_WARNING } from './autosave-author.ts';
 import type { RunModuleContext } from './types.ts';
 
@@ -91,9 +90,9 @@ export class WorktreeAutosave {
   private autosaveAuthor(runId: string, state: ActiveRun): { name: string; email: string } | undefined {
     const launched = state.liveSession.agentsLogin;
     if (launched !== undefined) return launched ? githubLoginAuthor(launched) : undefined;
-    let run: RunRecord | undefined;
-    try { run = this.context.store.getRun(runId); } catch { /* A closed store: the setting decides. */ }
-    return autosaveAuthor(run, this.context.repoRoot, this.context.home);
+    let account: { login: string; id: number } | null | undefined;
+    try { account = this.context.store.getRun(runId)?.agentsLogin; } catch { /* A closed store: the setting decides. */ }
+    return autosaveAuthor(account, this.context.repoRoot, this.context.home);
   }
 
   private async saveWorktreeWork(runId: string, state: ActiveRun, reason: AutosaveReason): Promise<void> {

@@ -115,6 +115,8 @@ it.each([true, false])('keeps task saves and native config with Preview and Acti
       await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', 30_000);
       const run = store.getRun(runId)!;
       const dir = run.worktreePath!, branch = run.branch!;
+      // The launch used the host login, so a later Agents login is not the author of its work.
+      expect(run.agentsLogin).toBeNull();
       await checkSeed(repoRoot, dir);
       writeFileSync(join(dir, 'a.txt'), 'initial');
       expect(manager.finish(runId)).toBe(true);

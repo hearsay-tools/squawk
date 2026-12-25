@@ -124,7 +124,7 @@ async function saveFinalWork({ run, project, note }: DraftPrInput, worktree: str
   // failed commit has to stop the publish instead of silently opening a PR from
   // a branch that is missing the run's final state. `taskBranch` commits only onto
   // the branch the push publishes, and skips while HEAD is elsewhere.
-  const author = autosaveAuthor(run, project.root, project.home);
+  const author = autosaveAuthor(run.agentsLogin, project.root, project.home);
   const saved = await autosaveCommit(worktree, 'pre-PR', { taskBranch: branch, ...(author ? { env: githubAuthorEnv(author) } : {}) });
   if (saved === 'committed' && author === NEUTRAL_AUTHOR) note(NEUTRAL_AUTHOR_WARNING);
   if (saved === 'refused') return 'worktree has unresolved merge conflicts — resolve them, then publish again';
