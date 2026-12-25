@@ -1,7 +1,8 @@
 import { productEnv } from '../../core/product-env.ts';
-import { githubAuthorEnv, selectedGithubAccount } from '../../core/github-login-runtime.ts';
+import { githubAuthorEnv, githubLoginAuthor } from '../../core/github-login-runtime.ts';
+import { githubAgentsLogin } from '../../core/github-logins.ts';
 import { autosaveCleanupBlocker, autosaveCleanupIds, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
-import { autosaveCommit, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
+import { autosaveCommit, NEUTRAL_AUTHOR, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
 
@@ -85,13 +86,16 @@ export class WorktreeAutosave {
   }
 
   /** Whose work a save holds: the account of this session's launch, or the host (undefined). When
-   *  this launch stopped on its login, the tree holds the work of the launch before it. */
-  private autosaveAuthor(runId: string, state: ActiveRun): { login: string; id: number } | undefined {
+   *  this launch stopped on its login, the tree holds the work of the launch before it. When nothing
+   *  tells which login that was, the save has a neutral author and never credits the host. */
+  private autosaveAuthor(runId: string, state: ActiveRun): { name: string; email: string } | undefined {
     const launched = state.liveSession.agentsLogin;
-    if (launched !== undefined) return launched ?? undefined;
-    try {
-      return this.context.store.getRun(runId)?.agentsLogin ?? selectedGithubAccount(this.context.home, this.context.repoRoot);
-    } catch { return undefined; }
+    if (launched !== undefined) return launched ? githubLoginAuthor(launched) : undefined;
+    let account: { login: string; id: number } | undefined;
+    try { account = this.context.store.getRun(runId)?.agentsLogin; } catch { /* A closed store: the setting decides. */ }
+    try { account ??= githubAgentsLogin(this.context.home, this.context.repoRoot)?.account; }
+    catch { return NEUTRAL_AUTHOR; }
+    return account && githubLoginAuthor(account);
   }
 
   private async saveWorktreeWork(runId: string, state: ActiveRun, reason: AutosaveReason): Promise<void> {
@@ -116,6 +120,12 @@ export class WorktreeAutosave {
     let taskBranch: string | undefined;
     try { taskBranch = this.context.store.getRun(runId)?.branch; } catch { /* A closed store keeps the old rule. */ }
     const author = this.autosaveAuthor(runId, state);
+    const report = (saved: AutosaveOutcome) => {
+      note(autosaveReportLine(reason, saved, taskBranch));
+      if (saved.result === 'committed' && author === NEUTRAL_AUTHOR) {
+        note(`warning: Squawk cannot read the project's Agents login, so this autosave has the author ${author.name} <${author.email}>. Check Settings → GitHub login`);
+      }
+    };
     let outcome: AutosaveOutcome | undefined;
     const task = autosaveCommit(state.liveSession.cwd, reason, {
       ...(taskBranch ? { taskBranch } : {}),
@@ -144,9 +154,9 @@ export class WorktreeAutosave {
         // flush reports one with the final count.
         if (outcome.result === 'committed' && !this.periodicNoted.has(runId)) {
           this.periodicNoted.add(runId);
-          note(autosaveReportLine(reason, outcome, taskBranch));
+          report(outcome);
         }
-      } else if (outcome) note(autosaveReportLine(reason, outcome, taskBranch));
+      } else if (outcome) report(outcome);
     }, error => note(`${reason} autosave failed: ${String(error)}; working files remain in ${state.liveSession.cwd}`)).finally(() => {
       if (this.autosaveTasks.get(runId) === entry) this.autosaveTasks.delete(runId);
       if (retained && cleanupConfirmed) {

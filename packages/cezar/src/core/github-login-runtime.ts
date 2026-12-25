@@ -206,14 +206,8 @@ export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string
   }
 }
 
-/** The account that this project's setting names, without a check. Undefined when none is set or the store cannot be read. */
-export function selectedGithubAccount(home: Home, repoRoot: string): ForgeLoginIdentity | undefined {
-  try { return githubAgentsLogin(home, repoRoot)?.account; } catch { return undefined; }
-}
-
 /** The environment of an autosave: the author only. It needs no token, so a failed login never blocks a save. */
-export function githubAuthorEnv(identity: ForgeLoginIdentity): Record<string, string | undefined> {
-  const { name, email } = githubLoginAuthor(identity);
+export function githubAuthorEnv({ name, email }: { name: string; email: string }): Record<string, string | undefined> {
   return layer({
     env: Object.fromEntries(AUTHOR_VARS.map(variable => [variable, undefined])),
     gitConfig: [['user.name', name], ['user.email', email], ['commit.gpgsign', 'false']],

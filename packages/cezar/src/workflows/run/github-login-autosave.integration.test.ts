@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../features/github/built-in-forges.testkit.ts';
@@ -9,17 +9,19 @@ import { WorktreeAutosave } from './worktree-autosave.ts';
 let f: ReturnType<typeof githubLoginFixture>;
 let worktree: string;
 beforeEach(() => {
+  notes.mockReset();
   f = githubLoginFixture();
   worktree = join(f.root, 'wt');
   f.git(['worktree', 'add', '-q', '-b', 'cez/test', worktree]);
 });
 afterEach(() => f.dispose());
 
+const notes = vi.fn();
 /** The author of the commit that an autosave makes. `launched` is what this session's launch resolved. */
 async function savedBy(launched: Account | undefined | 'no launch', recorded?: Account): Promise<string> {
   const context = {
     repoRoot: f.repo, dataDir: f.dataDir, home: f.home,
-    store: { getRun: () => ({ branch: 'cez/test', ...(recorded ? { agentsLogin: recorded } : {}) }), eventLog: { appendEvent: vi.fn() } },
+    store: { getRun: () => ({ branch: 'cez/test', ...(recorded ? { agentsLogin: recorded } : {}) }), eventLog: { appendEvent: (_run: string, event: { message: string }) => notes(event.message) } },
     work: { track: (_name: string, task: Promise<void>) => task },
   } as never;
   const autosave = new WorktreeAutosave(context, { holdForMaintenance: () => () => undefined, reapTerminalScratch: () => undefined, releaseSlot: () => undefined, trackTurn: () => undefined });
@@ -52,5 +54,28 @@ describe('the author of an autosave', () => {
   it('is the selected login when no launch succeeded', async () => {
     f.select();
     await expect(savedBy('no launch')).resolves.toBe(BOT_AUTHOR);
+    expect(notes).not.toHaveBeenCalledWith(expect.stringMatching(/warning/));
+  });
+
+  it.each([
+    ['is corrupt', '{'],
+    ['names a login that is gone', JSON.stringify({ version: 1, logins: [], projects: {} })],
+  ])('is neutral, with a warning, when no launch succeeded and the login store %s', async (_label, store) => {
+    f.select();
+    const { projects } = JSON.parse(readFileSync(f.home.githubLogins, 'utf8'));
+    writeFileSync(f.home.githubLogins, store === '{' ? store : JSON.stringify({ ...JSON.parse(store), projects }));
+    await expect(savedBy('no launch')).resolves.toBe('squawk|squawk@local|squawk');
+    expect(notes).toHaveBeenCalledWith(expect.stringMatching(/^warning: .*author squawk <squawk@local>/));
+  });
+
+  it('stays the login of the last launch when the login store is corrupt', async () => {
+    f.select();
+    writeFileSync(f.home.githubLogins, '{');
+    await expect(savedBy('no launch', BOT)).resolves.toBe(BOT_AUTHOR);
+  });
+
+  it('stays the host when the project has no login', async () => {
+    await expect(savedBy('no launch')).resolves.toBe('Host User|host@example.com|Host User');
+    expect(notes).not.toHaveBeenCalledWith(expect.stringMatching(/warning/));
   });
 });

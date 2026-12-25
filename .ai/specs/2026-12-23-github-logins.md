@@ -177,7 +177,8 @@ its next launch, which then fails.
 
 **Callers.** `launchParts` resolves the login before `resolveLaunchParts` and adds its variables last.
 Autosave gets the author only, so a token failure never blocks a save. When a launch stops on its login, the save has the
-author of the task's last launch, or else the account that the setting names.
+author of the task's last launch, or else the account that the setting names. When Squawk cannot read either, the author
+is `squawk <squawk@local>` and the task shows a warning, so the save never credits the host.
 
 **Settings.** The project's GitHub settings show the login of each setting. "Add a login" takes a folder path
 and shows the name that GitHub returns. When that name is not the user in the folder's `hosts.yml`, a proxy can have
