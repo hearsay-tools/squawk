@@ -1,342 +1,298 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PluginMarketplaceResponse, PluginMarketplaceSource } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
-import { createQueryClient } from '@/api/query-client'
-import { useHealth } from '@/api/queries'
-import { Toaster } from '@/components/ui/toaster'
-import { checkTimeText } from '@/lib/format'
-import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
-import { installApiRoutes, jsonResponse, pendingResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
-import { DEPRECATED, marketplace, NO_RANGE, OK_SOURCE, REPORTS, SOURCE_ONLY, TOO_NEW, UNCHECKED, WEBHOOKS } from './marketplace.testkit'
-import { PluginsSection } from './plugins-section'
+import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
+import { jsonResponse } from '@/test/fetch-routes'
+import { initHostContext } from '@/lib/host-context'
+import { PLUGINS_SETTINGS_PATH } from '../registry'
+import { BUNDLED, MANUAL, NOTES, NOTES_REVIEW } from './installed.testkit'
+import { WEBHOOKS } from './marketplace.testkit'
+import {
+  address, button, describedBy, isOff, nextRead, openPlugins, plugin, PluginServer, press, settle, status,
+} from './plugins-page.testkit'
+import { PLUGINS_MARKETPLACE_PATH } from './plugins-tab'
 
 vi.mock('@/api/queries', async importOriginal => ({ ...await importOriginal<object>(), useHealth: vi.fn() }))
 
-type Answer = PluginMarketplaceResponse | Response | Promise<Response>
-/** The searches that reached the server: `q`, then ` refresh` when the page asked for a new read. */
-let searches: string[]
-let answer: (q: string) => Answer
-let routes: InstalledApiRoutes
+let server: PluginServer
+beforeEach(() => { server = new PluginServer() })
+afterEach(() => server.close())
 
-const NOW = new Date('2026-12-25T10:00:00.000Z')
-const never = () => new Promise<Response>(() => {})
+const AFTER = 'New hsq commands use this change now. This cockpit uses it after you restart hsq serve.'
+const tab = (name: string) => screen.getByRole('tab', { name })
+/** Radix changes the tab on the press of the button. */
+const show = async (name: string) => { fireEvent.mouseDown(tab(name)); await settle() }
+const changeButtons = () => screen.queryAllByRole('button', { name: /^(Update|Remove|Review|Install from)/ })
 
-beforeEach(() => {
-  vi.useFakeTimers({ now: NOW })
-  searches = []
-  answer = () => marketplace([WEBHOOKS, REPORTS])
-  vi.mocked(useHealth).mockReturnValue({ data: { version: '0.19.0' } } as ReturnType<typeof useHealth>)
-  routes = installApiRoutes([{
-    method: 'GET',
-    path: /\/plugins\/marketplace(?:\?(.*))?$/,
-    respond: async (_request, match) => {
-      const params = new URLSearchParams(match?.[1])
-      const q = params.get('q') ?? ''
-      searches.push(params.get('refresh') === '1' ? `${q} refresh` : q)
-      const body = await answer(q)
-      return body instanceof Response ? body : jsonResponse(body)
-    },
-  }], { unmatched: pendingResponse })
-})
-
-afterEach(() => {
-  cleanup()
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-  vi.resetAllMocks()
-  routes.restore()
-  resetHostContextForTests()
-})
-
-const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
-
-async function open() {
-  const client = createQueryClient()
-  client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
-  render(<QueryClientProvider client={client}><PluginsSection /><Toaster /></QueryClientProvider>)
-  await settle()
-  return client
-}
-
-const entry = (name: string) => screen.getByRole('heading', { name }).closest<HTMLElement>('li')!
-const names = () => screen.queryAllByRole('heading', { level: 3 }).map(heading => heading.textContent)
-const type = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search plugins' }), { target: { value } })
-const down = (source: Partial<PluginMarketplaceSource> = {}): PluginMarketplaceSource =>
-  ({ ...OK_SOURCE, state: 'offline', syncedAt: null, retryAt: '2026-12-25T10:01:00.000Z', ...source })
-const time = (iso: string) => checkTimeText(new Date(iso), NOW)
-const notice = (source: 'npm' | 'github') => document.querySelector(`[data-slot="plugin-source-notice"][data-source="${source}"]`)?.textContent
-
-describe('an entry', () => {
-  it('names the plugin, its tier, its compatibility, its version, its stars and its own pages', async () => {
-    await open()
-    const webhooks = within(entry(WEBHOOKS.name))
-    for (const text of ['Official', 'Compatible', 'Version 1.2.0', `${(1234).toLocaleString()} stars`, WEBHOOKS.description!]) expect(webhooks.getByText(text)).toBeTruthy()
-    const links = webhooks.getAllByRole('link')
-    expect(links.map(link => link.getAttribute('href'))).toEqual([WEBHOOKS.npm!.url, WEBHOOKS.github!.url])
-    expect(links.map(link => link.textContent)).toEqual([
-      `npm page of ${WEBHOOKS.name} (opens in a new tab)`, `GitHub page of ${WEBHOOKS.name} (opens in a new tab)`,
-    ])
-    const reports = within(entry(REPORTS.name))
-    expect(reports.getByText('Third-party')).toBeTruthy()
-    expect(reports.getByText('1 star')).toBeTruthy()
-    expect(reports.getAllByRole('link')).toHaveLength(1)
+describe('the tabs', () => {
+  it('open on Installed, and the address keeps the Marketplace and its search', async () => {
+    server.listen()
+    await openPlugins(PLUGINS_SETTINGS_PATH)
+    expect(tab('Installed').getAttribute('aria-selected')).toBe('true')
+    expect(plugin('notes')).not.toBeNull()
+    await show('Marketplace')
+    expect(address()).toBe(PLUGINS_MARKETPLACE_PATH)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search plugins' }), { target: { value: 'web' } })
+    await show('Installed')
+    expect(address()).toMatch(/^\/settings\/global\/plugins\??$/)
+    await show('Marketplace')
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search plugins' }).value).toBe('web')
   })
 
-  it('copies the exact install command and says when it cannot', async () => {
-    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('blocked'))
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
-    await open()
-    expect(within(entry(REPORTS.name)).getByText(REPORTS.installCommand!).tagName).toBe('CODE')
-    const button = screen.getByRole('button', { name: `Copy the install command of ${REPORTS.name}` })
-    fireEvent.click(button)
-    await settle()
-    expect(writeText).toHaveBeenCalledWith(REPORTS.installCommand)
-    expect(screen.getByText('Command copied')).toBeTruthy()
-    fireEvent.click(button)
-    await settle()
-    expect(screen.getByText('Could not copy the command')).toBeTruthy()
-  })
-
-  it.each([
-    ['names the range and the running version', TOO_NEW, 'Not compatible', 'Needs Squawk >=9.0.0. This cockpit runs 0.19.0.'],
-    ['says that the plugin names no range', NO_RANGE, 'Not compatible', 'The plugin names no valid range of Squawk versions (engines.squawk). This cockpit runs 0.19.0.'],
-    ['says that the versions are unknown', UNCHECKED, 'Not checked', 'Squawk could not read the details of this plugin, so its supported Squawk versions are unknown.'],
-    ['says that there are no built files', SOURCE_ONLY, 'Compatible', 'This repository has no built files.'],
-    ['shows the deprecation text', DEPRECATED, 'Compatible', 'Deprecated: Use squawk-plugin-new.'],
-  ])('%s', async (_name, plugin, badge, note) => {
-    answer = () => marketplace([plugin])
-    await open()
-    expect(within(entry(plugin.name)).getByText(badge)).toBeTruthy()
-    expect(within(entry(plugin.name)).getByText(note)).toBeTruthy()
-    expect(within(entry(plugin.name)).queryByRole('button', { name: /^Copy/ }) !== null).toBe(plugin.installCommand !== null)
-  })
-
-  it('shows the text of an author as plain text', async () => {
-    const text = '<b>Free</b> <a href="https://example.test">https://example.test</a>'
-    answer = () => marketplace([{ ...REPORTS, description: text, deprecated: text }])
-    await open()
-    expect(screen.getByText(text).childElementCount).toBe(0)
-    expect(screen.getByText(`Deprecated: ${text}`).childElementCount).toBe(0)
-    expect(within(entry(REPORTS.name)).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([REPORTS.github!.url])
-  })
-
-  it('leaves the running version out while it is unknown', async () => {
-    vi.mocked(useHealth).mockReturnValue({ data: undefined } as ReturnType<typeof useHealth>)
-    answer = () => marketplace([TOO_NEW])
-    await open()
-    expect(screen.getByText('Needs Squawk >=9.0.0.')).toBeTruthy()
+  it('open the Marketplace from its address', async () => {
+    server.listen()
+    await openPlugins(PLUGINS_MARKETPLACE_PATH)
+    expect(tab('Marketplace').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { name: WEBHOOKS.name })).toBeTruthy()
   })
 })
 
-describe('search and filters', () => {
-  it('asks the server 300 ms after the last key and keeps the list until the answer', async () => {
-    await open()
-    type('rep')
-    await settle(299)
-    type(' reports ')
-    await settle(299)
-    expect(searches).toEqual([''])
-    let reply!: (response: Response) => void
-    answer = () => new Promise(resolve => { reply = resolve })
-    await settle(1)
-    expect(searches).toEqual(['', 'reports'])
-    expect(screen.getByText('Searching…')).toBeTruthy()
-    expect(names()).toEqual([WEBHOOKS.name, REPORTS.name])
-    reply(jsonResponse(marketplace([REPORTS])))
-    await settle()
-    expect(names()).toEqual([REPORTS.name])
-    expect(screen.getByText('1 plugin')).toBeTruthy()
+describe('the Installed tab', () => {
+  const row = (changes: Partial<InstalledPlugin>): InstalledPlugin => ({ ...NOTES, ...changes })
+  const state = (id: string) => [...plugin(id).querySelectorAll('[data-slot="plugin-state"], [data-slot="installed-state"]')].map(element => element.textContent)
+
+  it('shows every origin with its tier, version, source and state', async () => {
+    server.installed = { plugins: [NOTES, row({ id: 'webhooks', tier: 'official', source: { kind: 'git', url: 'https://github.com/hearsay-tools/webhooks', ref: 'v1', commit: 'c' } }), MANUAL, BUNDLED] }
+    server.listen()
+    await openPlugins()
+    const notes = within(plugin('notes'))
+    for (const text of ['Third-party', '@ann/notes', 'Version 1.0.0.', 'From npm: @ann/notes', 'Active']) expect(notes.getByText(text)).toBeTruthy()
+    expect(within(plugin('webhooks')).getByText('Official name')).toBeTruthy()
+    expect(within(plugin('webhooks')).getByText('From GitHub: https://github.com/hearsay-tools/webhooks#v1')).toBeTruthy()
+    expect(screen.getByText(/^Official name: the package has a name of Hearsay Tools\./)).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: 'Plugins in the host folder' })).getByText('Local')).toBeTruthy()
+    expect(within(plugin('my-tool')).getByText('From a folder on the host')).toBeTruthy()
+    expect(plugin('automations')).toBeNull()
+    await press('Bundled with Squawk (1)')
+    expect(within(plugin('automations')).getByText('Bundled')).toBeTruthy()
+    expect(plugin('automations').querySelector('[data-slot="installed-version"]')).toBeNull()
   })
 
-  it('takes at most 100 characters', async () => {
-    await open()
-    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search plugins' }).maxLength).toBe(100)
+  it.each<[string, Partial<InstalledPlugin>, string[], string]>([
+    ['active', {}, ['Active'], 'Version 1.0.0.'],
+    ['pending-install', { state: 'pending-install', loadedVersion: null }, ['Restart needed', 'Loads in this cockpit after a restart.'], 'Version 1.0.0.'],
+    ['pending-update', { state: 'pending-update', version: '1.1.0' }, ['Restart needed', 'This cockpit uses the new version after a restart.'], 'Version 1.1.0. This cockpit runs 1.0.0.'],
+    ['pending-remove', { state: 'pending-remove', actions: [] }, ['Restart needed', 'Removed. This cockpit still runs it until a restart.'], 'Version 1.0.0.'],
+    ['skipped', { state: 'skipped', loadedVersion: null, skipReason: 'incompatible; run `hsq plugins`' }, ['Skipped', 'Not loaded: incompatible; run hsq plugins'], 'Version 1.0.0.'],
+    ['a version that nobody knows', { version: null, loadedVersion: null }, ['Active'], 'Version unknown.'],
+  ])('tells the state %s', async (_name, changes, texts, version) => {
+    server.installed = { plugins: [row(changes)] }
+    server.listen()
+    await openPlugins()
+    expect(state('notes')).toEqual(texts)
+    expect(plugin('notes').querySelector('[data-slot="installed-version"]')?.textContent).toBe(version)
   })
 
-  it('filters by tier and by compatibility without a request', async () => {
-    answer = () => marketplace([WEBHOOKS, REPORTS, TOO_NEW, UNCHECKED])
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Official' }))
-    expect(names()).toEqual([WEBHOOKS.name])
-    fireEvent.click(screen.getByRole('button', { name: 'Third-party' }))
-    expect(names()).toEqual([REPORTS.name, TOO_NEW.name, UNCHECKED.name])
-    fireEvent.click(screen.getByRole('switch', { name: 'Compatible only' }))
-    expect(names()).toEqual([REPORTS.name])
-    fireEvent.click(screen.getByRole('button', { name: 'All' }))
-    expect(names()).toEqual([WEBHOOKS.name, REPORTS.name])
-    expect(searches).toEqual([''])
+  it('shows only the changes that the server allows', async () => {
+    server.installed = { plugins: [NOTES, row({ id: 'local', tier: 'local', source: { kind: 'folder' }, actions: ['remove'] }), row({ id: 'gone', state: 'pending-remove', actions: [] }), MANUAL] }
+    server.listen()
+    await openPlugins()
+    expect(changeButtons().map(element => element.getAttribute('aria-label'))).toEqual(['Update notes', 'Remove notes', 'Remove local'])
+    expect(within(plugin('local')).getByText('hsq plugins update local').tagName).toBe('CODE')
   })
 
-  it('clears the search and the filters from the empty state', async () => {
-    answer = q => marketplace(q === '' ? [WEBHOOKS] : [])
-    await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Third-party' }))
-    fireEvent.click(screen.getByRole('switch', { name: 'Compatible only' }))
-    type('nothing')
-    await settle(300)
-    await settle()
-    expect(screen.getByRole('heading', { name: 'No plugins match' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }))
-    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Marketplace results' }))
-    await settle(300)
-    await settle()
-    expect(names()).toEqual([WEBHOOKS.name])
-    expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('')
-    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  it('opens the bundled plugins when one was skipped', async () => {
+    server.installed = { plugins: [{ ...BUNDLED, state: 'skipped', skipReason: 'broken' }] }
+    server.listen()
+    await openPlugins()
+    expect(within(plugin('automations')).getByText('Not loaded: broken')).toBeTruthy()
   })
 
-  it('offers nothing to clear when the marketplace itself is empty', async () => {
-    answer = () => marketplace([])
-    await open()
-    expect(screen.getByRole('heading', { name: 'No plugins found' })).toBeTruthy()
-    expect(screen.getByText('0 plugins').className).toContain('sr-only')
-    expect(screen.queryByRole('button', { name: 'Clear search and filters' })).toBeNull()
+  it('leads to the Marketplace when nothing is installed', async () => {
+    server.installed = { plugins: [BUNDLED] }
+    server.listen()
+    await openPlugins()
+    expect(screen.getByRole('heading', { name: 'No plugins installed' })).toBeTruthy()
+    await press('Find plugins')
+    expect(tab('Marketplace').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('shows a damaged plugins.json above the list, with the way to repair it and no change', async () => {
+    server.installed = { plugins: [NOTES], manifestError: '`plugins.json` on the host is damaged.' }
+    server.listen()
+    await openPlugins()
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('plugins.json on the host is damaged.')
+    expect(within(alert).getByText('hsq backup restore plugins.json').tagName).toBe('CODE')
+    expect(alert.compareDocumentPosition(plugin('notes')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(changeButtons()).toEqual([])
+    await show('Marketplace')
+    expect(changeButtons()).toEqual([])
+  })
+
+  it('retries a list that did not load, and keeps one that did', async () => {
+    server.installed = jsonResponse({ error: 'no list' }, 500)
+    server.listen()
+    await openPlugins()
+    expect(screen.getByRole('heading', { name: 'The installed plugins did not load' })).toBeTruthy()
+    server.installed = { plugins: [NOTES] }
+    await press('Retry')
+    expect(plugin('notes')).not.toBeNull()
+    server.installed = jsonResponse({ error: 'no list' }, 500)
+    await settle(30_100)
+    expect(plugin('notes')).not.toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('The list did not refresh: no list')
   })
 })
 
-describe('sources', () => {
-  const skeleton = () => document.querySelector('[data-slot="plugins-skeleton"]')
+describe('a removal', () => {
+  it('needs a confirmation that names the plugin, then tells its start and its end', async () => {
+    server.listen()
+    await openPlugins()
+    button('Remove notes').focus()
+    await press('Remove notes')
+    const confirm = screen.getByRole('alertdialog', { name: 'Remove notes?' })
+    expect(confirm.textContent).toContain('Squawk deletes the files of @ann/notes 1.0.0 from the host.')
+    expect(confirm.textContent).toContain('This cockpit runs the plugin until you restart hsq serve.')
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep it' }))
+    await settle()
+    expect(server.started).toEqual([])
+    expect(document.activeElement).toBe(button('Remove notes'))
 
-  it('shows skeleton rows until a source gives its first answer', async () => {
-    answer = never
-    await open()
-    expect(skeleton()).not.toBeNull()
-    cleanup()
-    const reading: PluginMarketplaceSource = { state: 'stale', syncedAt: null, refreshing: true, retryAt: null }
-    answer = () => marketplace([], { npm: reading, github: reading })
-    await open()
-    expect(skeleton()).not.toBeNull()
-    expect(screen.getByText('Loading plugins…')).toBeTruthy()
-    expect(notice('github')).toBeUndefined()
-    answer = () => marketplace([WEBHOOKS], { github: reading })
-    await settle(2_000)
-    expect(names()).toEqual([WEBHOOKS.name])
-    expect(notice('github')).toBe('GitHub has not answered yet.')
+    await press('Remove notes')
+    await press('Remove plugin')
+    expect(server.started).toEqual([{ action: 'remove', id: 'notes' }])
+    expect(status()).toBe('Removing notes…')
+    expect(isOff('Update notes')).toBe(true)
+    expect(describedBy(button('Update notes'))).toBe('Removing notes…')
+    await press('Update notes')
+    expect(server.started).toHaveLength(1)
+
+    server.installed = { plugins: [{ ...NOTES, state: 'pending-remove', actions: [] }] }
+    server.succeed({ kind: 'removed', id: 'notes' })
+    await nextRead()
+    expect(status()).toBe(`Removed notes. ${AFTER}`)
+    expect(within(plugin('notes')).getByText('Removed. This cockpit still runs it until a restart.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /restart/i })).toBeNull()
   })
 
-  it.each([
-    ['offline', down(), `GitHub did not answer. Next try: ${time('2026-12-25T10:01:00.000Z')}.`],
-    ['limited', down({ state: 'rate-limited', syncedAt: '2026-12-25T08:00:00.000Z' }),
-      `GitHub accepts no more requests at the moment. Its results are from ${time('2026-12-25T08:00:00.000Z')}. Next try: ${time('2026-12-25T10:01:00.000Z')}.`],
-  ])('keeps the results of npm and names the next try while GitHub is %s', async (_state, github, text) => {
-    answer = () => marketplace([WEBHOOKS], { github })
-    await open()
-    expect(names()).toEqual([WEBHOOKS.name])
-    expect(notice('npm')).toBeUndefined()
-    expect(notice('github')).toBe(text)
-    answer = () => marketplace([WEBHOOKS, REPORTS])
-    await settle(60_000)
-    expect(notice('github')).toBeUndefined()
-    expect(names()).toEqual([WEBHOOKS.name, REPORTS.name])
+  it('tells why it failed, with the message of the command', async () => {
+    server.listen()
+    await openPlugins()
+    await press('Remove notes')
+    await press('Remove plugin')
+    server.fail('release-in-use', 'A running Squawk uses the files.', 'pid 42 uses 1.0.0')
+    await nextRead()
+    expect(status()).toBe('Removing notes failed. A running Squawk uses the files.')
+    expect(screen.getByText('pid 42 uses 1.0.0')).toBeTruthy()
+    expect(isOff('Remove notes')).toBe(false)
   })
 
-  it('shows saved results with their time while both sources are offline', async () => {
-    const saved = down({ syncedAt: '2026-12-24T08:00:00.000Z' })
-    answer = () => marketplace([WEBHOOKS], { npm: saved, github: saved })
-    await open()
-    expect(names()).toEqual([WEBHOOKS.name])
-    for (const source of ['npm', 'github'] as const) expect(notice(source)).toContain(`Its results are from ${time('2026-12-24T08:00:00.000Z')}.`)
+  it('tells why the server did not start it', async () => {
+    server.listen()
+    await openPlugins()
+    await press('Remove notes')
+    server.refusal = jsonResponse({ error: 'another operation runs' }, 409)
+    await press('Remove plugin')
+    expect(screen.getByText('another operation runs')).toBeTruthy()
+  })
+})
+
+describe('an operation of another tab', () => {
+  it('turns the changes off, is named, and its end shows until a restart', async () => {
+    server.run({ action: 'update', id: 'other', expectDigest: NOTES_REVIEW.digest })
+    server.listen()
+    await openPlugins()
+    expect(status()).toBe('Updating other… Another tab or person started this. You can change plugins when it ends.')
+    expect(isOff('Remove notes')).toBe(true)
+    server.succeed({ kind: 'updated', id: 'other', previousVersion: '1.0.0', version: '1.1.0', digest: NOTES_REVIEW.digest })
+    await nextRead()
+    expect(status()).toBe(`Updated other from 1.0.0 to 1.1.0. ${AFTER}`)
+    expect(isOff('Remove notes')).toBe(false)
+    server.operation = null
+    await settle(5_100)
+    expect(status()).toBe('')
   })
 
-  it('explains itself and retries when both sources are offline with nothing saved', async () => {
-    answer = () => marketplace([], { npm: down(), github: down() })
-    await open()
-    expect(screen.getByRole('heading', { name: 'The plugin list is not available' })).toBeTruthy()
-    answer = () => jsonResponse({ error: 'the server is busy' }, 503)
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await settle()
-    expect(screen.getByRole('alert').textContent).toContain('the server is busy')
-    let reply!: (response: Response) => void
-    answer = () => new Promise(resolve => { reply = resolve })
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await settle()
-    fireEvent.click(screen.getByRole('button', { name: 'Retrying…' }))
-    await settle()
-    reply(jsonResponse(marketplace([WEBHOOKS])))
-    await settle()
-    expect(searches).toEqual(['', ' refresh', ' refresh'])
-    expect(names()).toEqual([WEBHOOKS.name])
+  it('does not show when it ended before the page opened', async () => {
+    server.run({ action: 'remove', id: 'other' })
+    server.succeed({ kind: 'removed', id: 'other' })
+    server.listen()
+    await openPlugins()
+    expect(status()).toBe('')
+    expect(isOff('Remove notes')).toBe(false)
   })
 
-  it('shows the loading rows, not the failure of the search before, until a new search has its answer', async () => {
-    answer = () => marketplace([], { npm: down(), github: down() })
-    await open()
-    let reply!: (response: Response) => void
-    answer = () => new Promise(resolve => { reply = resolve })
-    type('reports')
-    await settle(300)
-    expect(searches).toEqual(['', 'reports'])
-    expect(screen.queryByRole('heading', { name: 'The plugin list is not available' })).toBeNull()
-    expect(notice('npm')).toBeUndefined()
-    expect(skeleton()).not.toBeNull()
-    reply(jsonResponse(marketplace([], { npm: down(), github: down() })))
-    await settle()
-    expect(screen.getByRole('heading', { name: 'The plugin list is not available' })).toBeTruthy()
-    expect(notice('npm')).toContain('npm did not answer.')
+  it('shows the age of its result outside the live region', async () => {
+    server.listen()
+    await openPlugins()
+    server.run({ action: 'remove', id: 'other' })
+    await settle(5_100)
+    server.succeed({ kind: 'removed', id: 'other' })
+    await settle(120_000)
+    const age = document.querySelector('[data-slot="plugin-operation"] time')!
+    expect(age.textContent).toMatch(/ago$/)
+    expect(age.closest('[aria-live]')).toBeNull()
+  })
+})
+
+describe('a lost operation', () => {
+  it('names a restart in the middle', async () => {
+    server.listen()
+    await openPlugins()
+    await press('Remove notes')
+    await press('Remove plugin')
+    server.operation = null
+    await nextRead()
+    expect(status()).toBe('Squawk restarted during this operation: Removing notes. The Installed tab shows what is installed now.')
+    expect(isOff('Remove notes')).toBe(false)
   })
 
-  it('drops the failure to load when the next search starts', async () => {
-    answer = () => jsonResponse({ error: 'no list' }, 500)
-    await open()
-    type('reports')
-    await settle()
-    expect(screen.queryByRole('heading', { name: 'The plugin list did not load' })).toBeNull()
-    expect(skeleton()).not.toBeNull()
+  it('names an end that the page slept through', async () => {
+    server.listen()
+    await openPlugins()
+    await press('Remove notes')
+    await press('Remove plugin')
+    server.run({ action: 'review-update', id: 'other' })
+    server.fail('timeout', 'too long')
+    await nextRead()
+    expect(status()).toBe('This page missed the end of this operation: Removing notes. The Installed tab shows what is installed now.')
+  })
+})
+
+describe('a cockpit without the right to change plugins', () => {
+  it('gives the commands of the host and how to allow changes', async () => {
+    server.listen({ settingsAdmin: false })
+    await openPlugins()
+    expect(changeButtons()).toEqual([])
+    for (const command of ['hsq plugins update <id>', 'hsq plugins remove <id>']) expect(screen.getByText(command).tagName).toBe('CODE')
+    expect(document.querySelector('[data-slot="plugins-no-grant"]')!.textContent).toContain('hsq remote-settings enable')
+    expect(button('Copy the command that allows plugin changes')).toBeTruthy()
+    await show('Marketplace')
+    expect(changeButtons()).toEqual([])
+    expect(screen.getByText(/^To install a plugin, run its command in a terminal/)).toBeTruthy()
+    expect(button(`Copy the install command of ${WEBHOOKS.name}`)).toBeTruthy()
+    expect(server.requests.filter(request => request.includes('operations'))).toEqual([])
   })
 
-  it('keeps the answer of a new search when the Retry of the search before ends later', async () => {
-    answer = () => marketplace([], { npm: down(), github: down() })
-    await open()
-    let reply!: (response: Response) => void
-    answer = () => new Promise(resolve => { reply = resolve })
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await settle()
-    let find!: (response: Response) => void
-    answer = () => new Promise(resolve => { find = resolve })
-    type('reports')
-    await settle(300)
-    find(jsonResponse(marketplace([REPORTS])))
-    await settle()
-    reply(jsonResponse(marketplace([WEBHOOKS])))
-    await settle()
-    expect(searches).toEqual(['', ' refresh', 'reports'])
-    expect(names()).toEqual([REPORTS.name])
-  })
-
-  it('offers Retry when the cockpit server gives no list', async () => {
-    answer = () => jsonResponse({ error: 'no list' }, 500)
-    await open()
-    expect(screen.getByRole('heading', { name: 'The plugin list did not load' })).toBeTruthy()
-    answer = () => marketplace([WEBHOOKS])
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await settle()
-    expect(names()).toEqual([WEBHOOKS.name])
-    // The button went away with the failure.
-    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Marketplace results' }))
-  })
-
-  it('keeps the list when a later read fails', async () => {
-    const client = await open()
-    answer = () => jsonResponse({ error: 'no list' }, 500)
-    await act(() => client.invalidateQueries({ queryKey: ['workspace', 'plugins'] }))
-    await settle()
-    expect(names()).toEqual([WEBHOOKS.name, REPORTS.name])
-    expect(screen.getByRole('alert').textContent).toContain('The list did not refresh')
+  it('warns about plugin changes when the host operator allowed them', async () => {
+    server.listen({ settingsAdmin: true, remoteSettingsAdmin: true })
+    await openPlugins(PLUGINS_MARKETPLACE_PATH)
+    const notice = document.querySelector('[data-slot="remote-settings-notice"]')!
+    expect(notice.textContent).toContain('Plugins run inside Squawk with all of its file access and agent logins, and anyone who can open this cockpit can change them.')
+    expect(screen.queryByText(/^To install a plugin, run its command in a terminal/)).toBeNull()
+    expect(button(`Review and install ${WEBHOOKS.name}`)).toBeTruthy()
   })
 })
 
 describe('a remote host', () => {
   it('is named, gets the command, and causes no plugin request', async () => {
     initHostContext({ pathname: '/h/builder/settings/global/plugins' })
-    const client = createQueryClient()
-    render(<QueryClientProvider client={client}><PluginsSection /></QueryClientProvider>)
-    await settle(1_000)
+    server.listen()
+    await openPlugins()
+    await settle(60_000)
     expect(document.querySelector('[data-slot="plugins-section"]')!.textContent).toContain('builder manages its own plugins.')
     expect(screen.getByText('hsq plugins install <source>').tagName).toBe('CODE')
-    expect(screen.queryByRole('searchbox')).toBeNull()
-    expect(searches).toEqual([])
-    expect(routes.requests.filter(({ url }) => url.includes('/plugins'))).toEqual([])
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(server.requests).toEqual([])
   })
+})
+
+it('reads the operation again when the page gets the focus after a sleep', async () => {
+  server.listen()
+  await openPlugins()
+  server.run({ action: 'remove', id: 'other' })
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })
+  await settle()
+  expect(status()).toContain('Removing other…')
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

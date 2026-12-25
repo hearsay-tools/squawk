@@ -2,9 +2,10 @@ import { ExternalLinkIcon } from 'lucide-react'
 import type { PluginMarketplaceEntry } from '@open-mercato/cezar-api-client/contract/plugin-marketplace'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ChangeButton } from './change-button'
 import { InstallCommand } from './install-command'
-
-const TIER_LABEL = { official: 'Official', 'third-party': 'Third-party' } as const satisfies Record<PluginMarketplaceEntry['tier'], string>
+import type { EntryChanges } from './marketplace'
+import { TierBadge } from './tier-badge'
 
 function compatibilityLabel({ compatible, format }: PluginMarketplaceEntry): string {
   if (compatible) return 'Compatible'
@@ -22,14 +23,21 @@ function compatibilityNote({ compatible, format, squawkEngine }: PluginMarketpla
 }
 
 /** One listed plugin. Author text shows as plain text, and every link is one that Squawk built. */
-export function MarketplaceEntry({ entry, squawkVersion }: { entry: PluginMarketplaceEntry; squawkVersion: string | undefined }) {
+export function MarketplaceEntry({ entry, squawkVersion, changes, installed }: {
+  entry: PluginMarketplaceEntry
+  squawkVersion: string | undefined
+  changes: EntryChanges | undefined
+  installed: boolean
+}) {
+  const { installSource } = entry
   const note = compatibilityNote(entry, squawkVersion)
   return (
     <li data-slot="plugin-entry" data-plugin={entry.id} className="flex flex-col gap-2 rounded-md border border-border bg-card px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h3 className="min-w-0 text-sm text-foreground [overflow-wrap:anywhere]">{entry.name}</h3>
-        <Badge variant={entry.tier === 'official' ? 'default' : 'outline'} data-slot="plugin-tier">{TIER_LABEL[entry.tier]}</Badge>
+        <TierBadge tier={entry.tier} />
         <Badge variant="outline" data-slot="plugin-compatibility">{compatibilityLabel(entry)}</Badge>
+        {installed ? <Badge variant="outline" data-slot="plugin-installed">Installed</Badge> : null}
       </div>
       {entry.description === null ? null : <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{entry.description}</p>}
       {entry.deprecated === null ? null : <p data-slot="plugin-deprecated" className="text-[13px] text-foreground [overflow-wrap:anywhere]">Deprecated: {entry.deprecated}</p>}
@@ -43,6 +51,9 @@ export function MarketplaceEntry({ entry, squawkVersion }: { entry: PluginMarket
           {entry.github === null ? null : <SourceLink href={entry.github.url} site="GitHub" plugin={entry.name} />}
         </div>
       </div>
+      {changes && installSource !== null && !installed ? (
+        <ChangeButton off={changes.busy} variant="outline" size="sm" className="self-start" aria-label={`Review and install ${entry.name}`} onClick={() => changes.onReview(installSource)}>Review and install</ChangeButton>
+      ) : null}
       {entry.installCommand === null ? null : <InstallCommand command={entry.installCommand} copyLabel={`Copy the install command of ${entry.name}`} />}
     </li>
   )

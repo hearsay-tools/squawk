@@ -138,7 +138,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   {
     id: 'plugins',
     title: 'Plugins',
-    description: 'Find plugins for Squawk on npm and GitHub.',
+    description: 'Install, update and remove plugins, and find new ones on npm and GitHub.',
     icon: PuzzleIcon,
     component: PluginsSection,
     scope: 'global',

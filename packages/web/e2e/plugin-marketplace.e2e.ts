@@ -54,7 +54,7 @@ describe('the plugin marketplace', () => {
 
   it('fits a 360 px phone with 44 px touch targets', () => {
     browser.setViewport(360, 780)
-    browser.goto(`${baseUrl}/settings/global/plugins`)
+    browser.goto(`${baseUrl}/settings/global/plugins?tab=marketplace`)
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
     settleVisual(browser, '[data-slot="plugins-section"]', { idle: true })
     const [scrollWidth, innerWidth, small] = waitForSettledSample<[number, number, string[]]>(

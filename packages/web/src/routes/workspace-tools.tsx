@@ -16,7 +16,7 @@ import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
 import { TOOL_SETTINGS_PATH, toolHint, toolRecovery, type ToolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
-import { PLUGINS_SETTINGS_PATH } from '@/routes/settings/registry'
+import { PLUGINS_MARKETPLACE_PATH } from '@/routes/settings/plugins/plugins-tab'
 
 type HealthQuery = ReturnType<typeof useHealth>
 type ProjectAction = 'new' | 'local' | 'clone'
@@ -89,7 +89,7 @@ function PluginsSection() {
         <p className="mt-0.5 text-[13px] leading-[1.5] text-muted-foreground">Find plugins for Squawk on npm and GitHub.</p>
       </div>
       <Button asChild variant="outline" size="sm" className={TOOL_ACTION_CLASS}>
-        <RouterLink to={PLUGINS_SETTINGS_PATH} data-slot="tools-plugins">Browse plugins<ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></RouterLink>
+        <RouterLink to={PLUGINS_MARKETPLACE_PATH} data-slot="tools-plugins">Browse plugins<ChevronRight className="size-3.5 shrink-0" aria-hidden="true" /></RouterLink>
       </Button>
     </section>
   )

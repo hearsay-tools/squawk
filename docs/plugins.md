@@ -121,6 +121,24 @@ bare `my-plugin-1.2.0.tgz` and shows the path form. As in npm, `@scope/my-plugin
 - **Recovery.** Squawk records installed plugins in `<config>/plugins.json`. When that file is damaged,
   no installed plugin loads. Restore it with `hsq backup restore plugins.json`.
 
+### Change plugins in the cockpit
+
+**Settings → Plugins** does the same in the browser.
+
+- **Installed** lists the bundled, installed and host-folder plugins with their version, source and state. A
+  state of **Restart needed** shows what changes when you restart `hsq serve`.
+- **Marketplace** finds plugins on npm and GitHub. **Install from a name or URL** takes a package that the
+  list does not show.
+
+Each install and update starts with a review: who made the package, its version, its source, its digest and
+the supported Squawk versions. For a third-party package you must also select **I trust the author of this
+plugin**. Squawk then installs only the reviewed files. If the package changed after the review, it stops and
+asks for a new review.
+
+The cockpit installs from npm and `https://github.com` only. For another source, use the commands. One plugin
+change runs at a time on a server, and every open cockpit tab shows it. On a hosted cockpit without
+`hsq remote-settings enable`, the page shows the commands and changes nothing.
+
 ### Review a package before you install it
 
 `hsq plugins inspect <source>` fetches a package and runs the checks of `install`. It shows the package,
