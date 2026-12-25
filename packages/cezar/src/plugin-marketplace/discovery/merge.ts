@@ -1,4 +1,5 @@
 import type { PluginMarketplaceEntry, PluginMarketplaceFormat } from '@open-mercato/cezar-contract/plugin-marketplace';
+import { productIdentity } from '../../home/identity.ts';
 import { satisfiesRange } from '../../plugin/semver.ts';
 import type { GithubDetail, GithubItem } from './github-source.ts';
 import type { NpmDetail, NpmItem } from './npm-source.ts';
@@ -76,5 +77,5 @@ function githubLink(item: GithubItem) {
 }
 
 function install(source: string) {
-  return { installSource: source, installCommand: `hsq plugins install ${source}` };
+  return { installSource: source, installCommand: `${productIdentity().command} plugins install ${source}` };
 }

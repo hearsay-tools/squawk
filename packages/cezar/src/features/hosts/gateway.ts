@@ -958,7 +958,7 @@ export async function handleHostGatewayRequest(
   }
   if (isPluginRoutePath(target.normalizedPath)) {
     return gatewayErrorResponse(404, {
-      error: 'Plugin routes are not served through the host gateway. Manage the plugins of this host with `hsq plugins` on the host.',
+      error: 'Plugin routes are not served through the host gateway. Manage the plugins of this host on the host itself.',
     });
   }
   if (isGatewayUpgradeRequest(request)) {
