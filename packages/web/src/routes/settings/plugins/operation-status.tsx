@@ -1,3 +1,4 @@
+import type { InstalledPlugin } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { renderPluginError } from '@/components/skipped-plugins-banner'
 import { RelativeTime } from '@/components/data-primitives'
 import { Button } from '@/components/ui/button'
@@ -5,7 +6,7 @@ import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
 import { STATUS_LINE_ID } from './change-button'
 import { hasEnded, type ChangesState } from './changes-state'
-import { isReview, lostText, operationText, subjectOf } from './operation-text'
+import { failureText, isReview, lostText, operationText, subjectOf } from './operation-text'
 
 interface Line {
   readonly text: string
@@ -15,10 +16,10 @@ interface Line {
   readonly endedAt?: string
 }
 
-function statusLine({ operation, watched, lost, flow }: ChangesState): Line | null {
+function statusLine({ operation, watched, lost, flow }: ChangesState, plugins: readonly InstalledPlugin[]): Line | null {
   if (lost) return { text: lostText(lost) }
   if (!operation || operation.id !== watched?.id) return null
-  const text = operationText(operation)
+  const text = operationText(operation, plugins)
   if (operation.state === 'running') {
     return { text: watched.mine ? text : `${text} Another tab or person started this. You can change plugins when it ends.` }
   }
@@ -26,7 +27,7 @@ function statusLine({ operation, watched, lost, flow }: ChangesState): Line | nu
   return {
     text, endedAt: operation.endedAt,
     quiet: operation.state === 'succeeded' && isReview(subjectOf(operation.request)) && !waiting,
-    detail: operation.state === 'failed' ? operation.error.message : undefined,
+    detail: operation.state === 'failed' ? failureText(operation, plugins).message : undefined,
   }
 }
 
@@ -34,9 +35,9 @@ function statusLine({ operation, watched, lost, flow }: ChangesState): Line | nu
  * The operation of the server that this tab started or saw run. The text is the page's one live
  * region, always mounted. The age stays outside it, so it is not read out each time it changes.
  */
-export function OperationStatus({ state, onOpen }: { state: ChangesState; onOpen: () => void }) {
+export function OperationStatus({ state, plugins, onOpen }: { state: ChangesState; plugins: readonly InstalledPlugin[]; onOpen: () => void }) {
   const now = useNow(30_000)
-  const line = statusLine(state)
+  const line = statusLine(state, plugins)
   const { flow } = state
   const visible = line !== null && !line.quiet
   return (

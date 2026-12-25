@@ -9,8 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ChangeButton } from './change-button'
 import { changeRequest, finishedReview, reviewRequest, type FinishedReview, type ReviewFlow } from './changes-state'
-import { isReview, lostText, progressText, subjectName, type PluginSubject } from './operation-text'
-import { installedFromSource } from './plugin-source'
+import { failureText, installedAlready, isReview, lostText, progressText, subjectName, type PluginSubject } from './operation-text'
 import { ReviewDetails } from './review-details'
 
 interface StepProps {
@@ -66,14 +65,19 @@ function useStep({ flow, plugins, running, busy, onRequest, trusted, onTrust }: 
       : { body: <Problem text={lostText({ cause: flow.gone, subject: flow.subject })} />, primary: null }
   }
   if (flow.operation?.state === 'failed') {
-    const { code, text, message } = flow.operation.error
+    const { code } = flow.operation.error
+    const problem = <Problem {...failureText(flow.operation, plugins)} />
     if (NEEDS_ID.has(code) && 'source' in flow.subject) {
       return {
-        body: <><Problem text={text} message={message} /><OtherId id={formId} label={code === 'id-taken' ? 'Another plugin ID' : 'Plugin ID'} subject={flow.subject} busy={busy} installed={code === 'id-taken' ? installedFromSource(flow.subject.source, plugins) : undefined} onRequest={onRequest} /></>,
+        body: <>
+          {problem}
+          {installedAlready(flow.operation, plugins) ? <p>To install it a second time, choose another ID.</p> : null}
+          <OtherId id={formId} label={code === 'id-taken' ? 'Another plugin ID' : 'Plugin ID'} subject={flow.subject} busy={busy} onRequest={onRequest} />
+        </>,
         primary: <ChangeButton off={busy} type="submit" form={formId}>Review with this ID</ChangeButton>,
       }
     }
-    return { body: <Problem text={text} message={message} />, primary: REVIEW_AGAIN.has(code) ? again : null }
+    return { body: problem, primary: REVIEW_AGAIN.has(code) ? again : null }
   }
   const review = finishedReview(flow.operation)
   if (review) return readyStep({ review, running, busy, trusted: trusted === review.id, onTrust: on => onTrust(on ? review.id : null), onRequest })
@@ -148,12 +152,10 @@ function Problem({ text, message }: { text: string; message?: string | undefined
 }
 
 /** Another ID for the same package. The new review and its install both use it. */
-function OtherId({ id, label, subject, installed, busy, onRequest }: {
+function OtherId({ id, label, subject, busy, onRequest }: {
   id: string
   label: string
   subject: PluginSubject
-  /** The plugin that this source installed already. */
-  installed: InstalledPlugin | undefined
   busy: boolean
   onRequest: (request: PluginOperationRequest) => void
 }) {
@@ -167,7 +169,6 @@ function OtherId({ id, label, subject, installed, busy, onRequest }: {
   }
   return (
     <form id={id} onSubmit={submit} noValidate className="flex flex-col gap-2">
-      {installed ? <p data-slot="plugin-installed-already" className="[overflow-wrap:anywhere]">This plugin is installed already as {installed.id}. To update it, use the Installed tab.</p> : null}
       <label htmlFor={`${id}-field`} className="text-[13px] font-medium">{label}</label>
       <Input id={`${id}-field`} data-slot="plugin-other-id" value={value} autoComplete="off" autoCapitalize="none" spellCheck={false}
         aria-invalid={invalid} aria-describedby={`${id}-hint`} onChange={event => { setValue(event.target.value); setInvalid(false) }} />
@@ -223,5 +224,5 @@ function Title({ as: Heading, heading, className, children }: {
   className: string
   children: string
 }) {
-  return <Heading ref={heading} tabIndex={-1} className={`line-clamp-3 text-start outline-hidden [overflow-wrap:anywhere] ${className}`}>{children}</Heading>
+  return <Heading ref={heading} tabIndex={-1} className={`line-clamp-3 text-start outline-hidden! [overflow-wrap:anywhere] ${className}`}>{children}</Heading>
 }

@@ -111,6 +111,8 @@ describe('plugin changes', () => {
     browser.fill('[data-slot="plugin-direct-field"]', NAME)
     await runOperation('[data-slot="plugin-direct-source"] button[type="submit"]')
     waitForText(DIALOG, 'Version1.0.0')
+    // The title takes the focus, but it is no control, so it has no frame.
+    expect(browser.evaluate(`[document.activeElement.textContent, getComputedStyle(document.activeElement).outlineStyle]`)).toEqual([`Review ${NAME}`, 'none'])
     publish('1.1.0')
     await acceptReview('1.0.0')
     waitForText(DIALOG, 'The package changed after your review.')

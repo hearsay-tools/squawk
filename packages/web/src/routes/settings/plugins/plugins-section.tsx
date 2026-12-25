@@ -79,9 +79,9 @@ function HostPlugins() {
       <RemoteSettingsNotice risk="Plugins run inside Squawk with all of its file access and agent logins" />
       {readOnly ? <NoGrant /> : null}
       {manifestError === undefined ? null : <ManifestError text={manifestError} />}
-      <OperationStatus state={state} onOpen={() => { remember(); open() }} />
+      <OperationStatus state={state} plugins={plugins} onOpen={() => { remember(); open() }} />
       <Tabs value={tab} onValueChange={value => showTab(value as PluginsTab)} className="gap-5">
-        <TabsList aria-label="Plugins" className="touch:group-data-[orientation=horizontal]/tabs:h-auto">
+        <TabsList aria-label="Plugins">
           <TabsTrigger value="installed">Installed</TabsTrigger>
           <TabsTrigger value="marketplace">Marketplace</TabsTrigger>
         </TabsList>

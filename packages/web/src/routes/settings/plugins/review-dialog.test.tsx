@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PluginOperationRequest, PluginReview } from '@open-mercato/cezar-api-client/contract/plugin-management'
 import { jsonResponse } from '@/test/fetch-routes'
 import { digestOf, NOTES, NOTES_REVIEW, OFFICIAL_REVIEW } from './installed.testkit'
-import { UNCHECKED, WEBHOOKS } from './marketplace.testkit'
+import { SOURCE_ONLY, TOO_NEW, UNCHECKED, WEBHOOKS } from './marketplace.testkit'
 import {
   button, describedBy, dialog, inDialog, isOff, nextRead, openPlugins, PluginServer, press, reviewSource, settle, status,
 } from './plugins-page.testkit'
@@ -108,12 +108,11 @@ describe('a review for an install', () => {
     expect(isOff('Install')).toBe(true)
   })
 
-  it('offers a review for an entry that Squawk could not check, and none for an installed one', async () => {
-    server.marketplace = { ...server.marketplace, entries: [UNCHECKED, WEBHOOKS] }
+  it('offers a review for an entry that Squawk could not check, and none for one that is installed, not compatible or not built', async () => {
+    server.marketplace = { ...server.marketplace, entries: [UNCHECKED, WEBHOOKS, TOO_NEW, SOURCE_ONLY] }
     server.installed = { plugins: [{ ...NOTES, id: 'webhooks', source: OFFICIAL_REVIEW.source }] }
     await openMarketplace()
-    expect(button(`Review and install ${UNCHECKED.name}`)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: `Review and install ${WEBHOOKS.name}` })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Review and install/ })).toEqual([button(`Review and install ${UNCHECKED.name}`)])
     expect(within(screen.getByRole('heading', { name: WEBHOOKS.name }).closest('li')!).getByText('Installed')).toBeTruthy()
   })
 
@@ -162,6 +161,8 @@ describe('a review for an update', () => {
   })
 })
 
+const TAKEN = 'Another plugin has this ID. Choose another ID.'
+
 describe('a refused change', () => {
   it('asks for a new review when the package changed', async () => {
     await openMarketplace()
@@ -178,14 +179,14 @@ describe('a refused change', () => {
   })
 
   it.each([
-    ['id-taken', 'Another plugin has this ID. Choose another ID.', 'Another plugin ID'],
+    ['id-taken', TAKEN, 'Another plugin ID'],
     ['id-required', 'The package name gives no valid plugin ID. Choose an ID.', 'Plugin ID'],
   ] as const)('takes an ID after %s, and the install sends it', async (code, text, label) => {
     await openMarketplace()
-    await reviewSource('@ann/notes')
+    await reviewSource('@bob/notes')
     await fail(code, text)
     expect(dialog().textContent).toContain(text)
-    expect(document.querySelector('[data-slot="plugin-installed-already"]') !== null).toBe(code === 'id-taken')
+    expect(dialog().textContent).not.toContain('installed already')
     const field = inDialog().getByRole<HTMLInputElement>('textbox', { name: label })
     fireEvent.change(field, { target: { value: 'Not valid' } })
     await press('Review with this ID')
@@ -197,16 +198,33 @@ describe('a refused change', () => {
     fireEvent.click(trust())
     await press('Install')
     expect(server.started.slice(1)).toEqual<PluginOperationRequest[]>([
-      { action: 'review-install', source: '@ann/notes', name: 'my-notes' },
-      { action: 'install', source: '@ann/notes', name: 'my-notes', expectDigest: digestOf('a') },
+      { action: 'review-install', source: '@bob/notes', name: 'my-notes' },
+      { action: 'install', source: '@bob/notes', name: 'my-notes', expectDigest: digestOf('a') },
     ])
   })
 
-  it('names the installed plugin first when the ID is taken by the same package', async () => {
+  it('says that the same package is installed already, not that another plugin has the ID', async () => {
     await openMarketplace()
     await reviewSource('@ann/notes@2')
-    await fail('id-taken', 'Another plugin has this ID. Choose another ID.')
-    expect(dialog().textContent).toContain('This plugin is installed already as notes. To update it, use the Installed tab.')
+    await fail('id-taken', TAKEN, 'notes exists already.')
+    const installed = 'This plugin is installed already as notes. To update it, use the Installed tab.'
+    expect(inDialog().getByText(installed)).toBeTruthy()
+    expect(inDialog().getByText('To install it a second time, choose another ID.')).toBeTruthy()
+    expect(status()).toBe(`Reviewing @ann/notes@2 failed. ${installed}`)
+    expect(document.body.textContent).not.toContain('Another plugin has')
+    expect(document.body.textContent).not.toContain('exists already')
+  })
+
+  it('says that another plugin has the ID that was chosen for a second copy', async () => {
+    server.installed = { plugins: [NOTES, { ...NOTES, id: 'charts', packageName: '@ann/charts', source: { kind: 'npm', spec: '@ann/charts', packageName: '@ann/charts', integrity: 'sha512-charts' } }] }
+    await openMarketplace()
+    await reviewSource('@ann/notes')
+    await fail('id-taken', TAKEN)
+    fireEvent.change(inDialog().getByRole('textbox', { name: 'Another plugin ID' }), { target: { value: 'charts' } })
+    await press('Review with this ID')
+    await fail('id-taken', TAKEN)
+    expect(inDialog().getByText(TAKEN)).toBeTruthy()
+    expect(dialog().textContent).not.toContain('installed already')
   })
 
   it.each([

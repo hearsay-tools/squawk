@@ -5,7 +5,7 @@ import { usePluginOperation, useRefreshPluginsInstalled, useStartPluginOperation
 import { toast } from '@/components/ui/toaster'
 import { useSettingsAdminRefresh } from '../remote-settings-notice'
 import { loadChanges, reduceChanges, saveChanges, type ChangesEvent, type ChangesState } from './changes-state'
-import { isReview, operationText, subjectOf } from './operation-text'
+import { isReview, resultText, subjectOf } from './operation-text'
 
 /** The plugin changes of the page. `allowed`: this cockpit has `settingsAdmin`. */
 export function usePluginChanges(allowed: boolean) {
@@ -66,5 +66,6 @@ function endedNow({ operation: before }: ChangesState, { operation }: ChangesSta
 /** The notice after a change of this tab. The status line has the same text. */
 function tellResult({ watched: before }: ChangesState, { operation, watched }: ChangesState): void {
   if (!operation || !watched?.mine || !watched.ended || operation.id !== watched.id || (before?.id === watched.id && before.ended)) return
-  if (operation.state === 'succeeded' && !isReview(subjectOf(operation.request))) toast(operationText(operation).replaceAll('`', ''))
+  const subject = subjectOf(operation.request)
+  if (operation.state === 'succeeded' && !isReview(subject)) toast(resultText(operation.result, subject).replaceAll('`', ''))
 }

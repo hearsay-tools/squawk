@@ -65,7 +65,7 @@ export function Marketplace({ state: { search, setSearch, filters, setFilters },
       ) : null}
       <MarketplaceFilters search={search} onSearch={setSearch} filters={filters} onFilters={setFilters} />
       {changes ? <DirectSource {...changes} /> : null}
-      <section ref={results} tabIndex={-1} aria-label="Marketplace results" aria-busy={searching || marketplace.isPending} className="flex flex-col gap-3 outline-none">
+      <section ref={results} tabIndex={-1} aria-label="Marketplace results" aria-busy={searching || marketplace.isPending} className="flex flex-col gap-3 outline-hidden!">
         <div className="flex flex-col gap-1">
           {/* The heading of an empty list says the same to the eye. */}
           <p role="status" className={cn('text-xs text-muted-foreground', empty && 'sr-only')}>{statusText(answer, searching, shown.length)}</p>
