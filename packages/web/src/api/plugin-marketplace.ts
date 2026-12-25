@@ -40,10 +40,10 @@ export function usePluginMarketplace(query: string) {
 }
 
 /** Read both sources again now. A source with a rate limit stays paused. */
-export function useRetryPluginMarketplace(query: string) {
+export function useRetryPluginMarketplace() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => getPluginMarketplace(query, true),
-    onSuccess: answer => { client.setQueryData(marketplaceKey(query), answer) },
+    mutationFn: (query: string) => getPluginMarketplace(query, true),
+    onSuccess: (answer, query) => { client.setQueryData(marketplaceKey(query), answer) },
   })
 }

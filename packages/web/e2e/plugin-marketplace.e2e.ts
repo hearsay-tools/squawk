@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { marketplace, REPORTS, SOURCE_ONLY, TOO_NEW, WEBHOOKS } from '../src/routes/settings/plugins/marketplace.testkit'
 import { AgentBrowser, readTestEnv } from './agent-browser'
-import { waitForSettledSample } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 
 /**
  * Global Settings → Plugins with the marketplace answer served through Chrome's network layer, so
@@ -56,6 +56,7 @@ describe('the plugin marketplace', () => {
     browser.setViewport(360, 780)
     browser.goto(`${baseUrl}/settings/global/plugins`)
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
+    settleVisual(browser, '[data-slot="plugins-section"]', { idle: true })
     const [scrollWidth, innerWidth, small] = waitForSettledSample<[number, number, string[]]>(
       browser,
       `(() => {

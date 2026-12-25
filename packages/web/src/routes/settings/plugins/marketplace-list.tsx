@@ -29,9 +29,9 @@ function sourceText(label: string, { state, syncedAt, retryAt }: PluginMarketpla
 }
 
 /** One line for each source whose results are missing or old. The list itself loads without a line. */
-export function SourceNotices({ answer }: { answer: PluginMarketplaceResponse }) {
-  const loading = awaitsFirstAnswer(answer)
-  const lines = (['npm', 'github'] as const).flatMap(id => {
+export function SourceNotices({ answer }: { answer: PluginMarketplaceResponse | undefined }) {
+  const loading = !answer || awaitsFirstAnswer(answer)
+  const lines = !answer ? [] : (['npm', 'github'] as const).flatMap(id => {
     const label = SOURCE_LABEL[id]
     const source = answer.sources[id]
     const text = sourceText(label, source) ?? (!loading && source.refreshing && source.syncedAt === null ? `${label} has not answered yet.` : null)

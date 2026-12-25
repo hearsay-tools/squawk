@@ -19,10 +19,11 @@ let searches: string[]
 let answer: (q: string) => Answer
 let routes: InstalledApiRoutes
 
+const NOW = new Date('2026-12-25T10:00:00.000Z')
 const never = () => new Promise<Response>(() => {})
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.parse('2026-12-25T10:00:00.000Z') })
+  vi.useFakeTimers({ now: NOW })
   searches = []
   answer = () => marketplace([WEBHOOKS, REPORTS])
   vi.mocked(useHealth).mockReturnValue({ data: { version: '0.19.0' } } as ReturnType<typeof useHealth>)
@@ -63,7 +64,7 @@ const names = () => screen.queryAllByRole('heading', { level: 3 }).map(heading =
 const type = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: 'Search plugins' }), { target: { value } })
 const down = (source: Partial<PluginMarketplaceSource> = {}): PluginMarketplaceSource =>
   ({ ...OK_SOURCE, state: 'offline', syncedAt: null, retryAt: '2026-12-25T10:01:00.000Z', ...source })
-const time = (iso: string) => checkTimeText(new Date(iso))
+const time = (iso: string) => checkTimeText(new Date(iso), NOW)
 const notice = (source: 'npm' | 'github') => document.querySelector(`[data-slot="plugin-source-notice"][data-source="${source}"]`)?.textContent
 
 describe('an entry', () => {
@@ -259,6 +260,51 @@ describe('sources', () => {
     expect(names()).toEqual([WEBHOOKS.name])
   })
 
+  it('shows the loading rows, not the failure of the search before, until a new search has its answer', async () => {
+    answer = () => marketplace([], { npm: down(), github: down() })
+    await open()
+    let reply!: (response: Response) => void
+    answer = () => new Promise(resolve => { reply = resolve })
+    type('reports')
+    await settle(300)
+    expect(searches).toEqual(['', 'reports'])
+    expect(screen.queryByRole('heading', { name: 'The plugin list is not available' })).toBeNull()
+    expect(notice('npm')).toBeUndefined()
+    expect(skeleton()).not.toBeNull()
+    reply(jsonResponse(marketplace([], { npm: down(), github: down() })))
+    await settle()
+    expect(screen.getByRole('heading', { name: 'The plugin list is not available' })).toBeTruthy()
+    expect(notice('npm')).toContain('npm did not answer.')
+  })
+
+  it('drops the failure to load when the next search starts', async () => {
+    answer = () => jsonResponse({ error: 'no list' }, 500)
+    await open()
+    type('reports')
+    await settle()
+    expect(screen.queryByRole('heading', { name: 'The plugin list did not load' })).toBeNull()
+    expect(skeleton()).not.toBeNull()
+  })
+
+  it('keeps the answer of a new search when the Retry of the search before ends later', async () => {
+    answer = () => marketplace([], { npm: down(), github: down() })
+    await open()
+    let reply!: (response: Response) => void
+    answer = () => new Promise(resolve => { reply = resolve })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    let find!: (response: Response) => void
+    answer = () => new Promise(resolve => { find = resolve })
+    type('reports')
+    await settle(300)
+    find(jsonResponse(marketplace([REPORTS])))
+    await settle()
+    reply(jsonResponse(marketplace([WEBHOOKS])))
+    await settle()
+    expect(searches).toEqual(['', ' refresh', 'reports'])
+    expect(names()).toEqual([REPORTS.name])
+  })
+
   it('offers Retry when the cockpit server gives no list', async () => {
     answer = () => jsonResponse({ error: 'no list' }, 500)
     await open()
@@ -267,6 +313,8 @@ describe('sources', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await settle()
     expect(names()).toEqual([WEBHOOKS.name])
+    // The button went away with the failure.
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Marketplace results' }))
   })
 
   it('keeps the list when a later read fails', async () => {
