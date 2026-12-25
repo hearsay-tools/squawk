@@ -81,6 +81,16 @@ describe('ProjectPanel', () => {
     expect(container.querySelector('[data-slot="activity-arcs"]')?.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('shows the worker in review of a finished parent on its pill', () => {
+    const parent = run({ runId: 'parent', status: RUN_STATUS.done, rung: 'done', workers: [worker({ runId: 'w', status: RUN_STATUS.review, rung: 'needs-review' })] })
+    const { container } = renderPanel(project({ tasks: [parent] }))
+    const pill = container.querySelector('[data-activity-pill="parent"]') as HTMLElement
+    expect(pill.querySelector('[data-slot="activity-pill-line"]')?.textContent).toBe('Done · 1 worker in review')
+    const workers = pill.querySelector('[data-slot="activity-pill-workers"]') as HTMLElement
+    expect(workers.textContent).toBe('1 worker')
+    expect(within(workers).getByRole('img', { name: 'Needs review' })).toBeTruthy()
+  })
+
   it('marks a pill that needs the user, like its card', () => {
     const asks = run({ runId: 'asks', status: RUN_STATUS.waiting, rung: 'needs-you', wait: { kind: ACTIVITY_WAIT_KIND.human, since: iso(-1_000), detail: { reason: 'turn-end' } } })
     const { container } = renderPanel(project({ tasks: [asks] }))

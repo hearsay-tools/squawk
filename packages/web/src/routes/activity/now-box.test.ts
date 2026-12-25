@@ -126,6 +126,13 @@ describe('rootNow: a root that is not active work but has live workers (D8)', ()
     const root = run({ status, rung, workers: [worker(), worker({ status: RUN_STATUS.done, rung: 'done' })] })
     expect(rootNow(root, ctx)).toMatchObject({ verb, main: '1 live worker' })
   })
+
+  it('names a worker in review, which the root still owes a decision', () => {
+    const inReview = worker({ status: RUN_STATUS.review, rung: 'needs-review' })
+    const root = (workers: ActivityRun['workers']) => run({ status: RUN_STATUS.done, rung: 'done', workers })
+    expect(rootNow(root([inReview]), ctx).main).toBe('1 worker in review')
+    expect(rootNow(root([worker(), inReview]), ctx).main).toBe('1 live worker · 1 in review')
+  })
 })
 
 describe('workerLine', () => {
