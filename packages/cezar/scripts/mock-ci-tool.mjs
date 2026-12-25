@@ -200,11 +200,9 @@ export async function ciPrompt(backend, wire, text) {
   return JSON.stringify(result.response);
 }
 
-const SQUAWK_TOOL_NAME = /cezar-tool\s+([a-z_]+)/;
-
 /** The native approval gate needs the first tool's name before executing the prompt. */
 export function squawkToolName(text) {
-  return new RegExp(`mock:${SQUAWK_TOOL_NAME.source}`).exec(text)?.[1];
+  return /mock:cezar-tool(?:-nested)?\s+([a-z_]+)/.exec(text)?.[1];
 }
 
 // `mock:cezar-tool <name> <base64-json-args>` calls any Squawk tool with those arguments

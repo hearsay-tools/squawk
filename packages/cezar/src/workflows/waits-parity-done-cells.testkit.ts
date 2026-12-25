@@ -1,5 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
-import { waitPartDescribers, github, nativeWire, turnEnds, pr, stepStatus, prompted, ASK_CONTEXT, questions, humanOpen, sessionOf, settled, gated, parentTurn, blockedDone, parkedOnQuestion, openQuestionCards, cardBarrier, answerQuestion, askSeqOf, answered, questionCards } from './waits-parity-fixture.testkit.ts';
+import { waitPartDescribers, github, nativeWire, turnEnds, pr, stepStatus, prompted, ASK_CONTEXT, questions, humanOpen, sessionOf, settled, gated, parentTurn, turnGate, blockedDone, parkedOnQuestion, openQuestionCards, cardBarrier, answerQuestion, askSeqOf, answered, questionCards } from './waits-parity-fixture.testkit.ts';
 import { NO_WAIT_NUDGE_NOTE, MAX_AUTO_CONTINUES, NO_WAIT_NOTE } from './run.ts';
 import { rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +11,6 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_VIA, WAIT_SOURCE } from '@open-mercato/ceza
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
-import { runnerDefinition } from '../core/runner-registry.ts';
 
 import { HARNESS_ADAPTERS, exemptionFor } from '../core/harness-parity-core.testkit.ts';
 import { root, parent, until, store, worker, manager, collect, terminal, timeline } from './worker-wait-core.testkit.ts';
@@ -67,18 +66,24 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
     });
 
     it(`${runner} U6n squawk_done from a native subagent is refused each time and changes nothing, and the session's own squawk_done is still accepted`, async () => {
-      const exemption = exemptionFor('U6n', runner);
-      if (exemption) {
-        expect(exemption.kind).toBe('capability-absent');
-        expect(runnerDefinition(runner).facts.childWork).toBe('none');
-        return;
-      }
+      const external = github();
       nativeWire(runner);
       const answers = join(root, 'subagent-answers');
       process.env.HSQ_MOCK_CI_RESULT = answers;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner });
       await until(() => store.getRun(run.id)?.status === 'waiting');
       const accept = vi.spyOn(manager, 'acceptDone');
+      const ended = () => until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id), () => timeline(run.id));
+      const exemption = exemptionFor('U6n', runner);
+      if (exemption) {
+        // capability-absent: this wire names no caller, so the call counts as the session's own.
+        expect(exemption.kind).toBe('capability-absent');
+        expect(manager.sendMessage(run.id, [{ type: 'text', text: subagentCall('squawk_done', {}) }])).toBe(true);
+        await ended();
+        expect(accept.mock.results.map(result => result.value)).toEqual([expect.objectContaining({ ok: true })]);
+        return;
+      }
+      const answer = () => JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
       const openTimer = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'timer' && wait.phase === WAIT_PHASE.open);
       await parentTurn(run.id, toolCall('squawk_wait', { kind: WAIT_KIND.timer, seconds: 600, note: 'u6n' }), () => openTimer() !== undefined);
       const timer = openTimer()!;
@@ -86,16 +91,43 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       for (const summary of ['first', 'again']) {
         rmSync(answers, { force: true });
         await parentTurn(run.id, subagentCall('squawk_done', { summary }), () => existsSync(answers));
-        expect(JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0])).toEqual(refused);
+        expect(answer()).toEqual(refused);
         expect(openTimer()).toEqual(timer);
         expect(store.getRun(run.id)?.doneAccepted).toBeUndefined();
         expect(manager.isActive(run.id)).toBe(true);
       }
       expect(accept).not.toHaveBeenCalled();
-      expect(manager.sendMessage(run.id, [{ type: 'text', text: `${subagentCall('squawk_done', {})} ${toolCall('squawk_done', {})}` }])).toBe(true);
-      await until(() => terminal.includes(store.getRun(run.id)?.status ?? '') && !manager.isActive(run.id), () => timeline(run.id));
-      expect(accept).toHaveBeenCalledOnce();
-      expect(accept.mock.results[0]?.value).toMatchObject({ ok: true, finishes: 'at_turn_end' });
+      // One turn: a refusal beside a wait result still to be delivered, the session's own done, then two refusals after it was accepted.
+      const [owed, own, first, again, end] = ['owed', 'own', 'first', 'again', 'end'].map(turnGate);
+      const nested = subagentCall('squawk_done', {});
+      const done = toolCall('squawk_done', {});
+      expect(manager.sendMessage(run.id, [{ type: 'text', text: [toolCall('squawk_wait', { kind: WAIT_KIND.pr, pr }), owed!.token, nested, own!.token, done, done, first!.token, nested, again!.token, nested, end!.token].join(' ') }])).toBe(true);
+      const prWait = () => store.getRun(run.id)?.waits?.find(wait => wait.kind === 'pr');
+      await until(() => answer().wait_id !== undefined && answer().wait_id === prWait()?.id);
+      external.settle();
+      await until(() => prWait()?.phase === WAIT_PHASE.resolved);
+      const refusedUnchanged = async (hold: ReturnType<typeof turnGate>) => {
+        const state = () => { const { waits, agentInputs, doneAccepted } = store.getRun(run.id)!; return structuredClone({ waits, agentInputs, doneAccepted }); };
+        const before = state();
+        rmSync(answers, { force: true });
+        hold.open();
+        await until(() => existsSync(answers));
+        expect(answer()).toEqual(refused);
+        expect(state()).toEqual(before);
+      };
+      await refusedUnchanged(owed!);
+      expect(accept).not.toHaveBeenCalled();
+      own!.open();
+      await until(() => existsSync(answers) && answer().ok === true);
+      expect(accept.mock.results.map(result => result.value)).toEqual([
+        expect.objectContaining({ ok: false, code: 'input_pending', delivered: [expect.objectContaining({ kind: 'wait_result', wait_kind: WAIT_KIND.pr })] }),
+        expect.objectContaining({ ok: true, finishes: 'at_turn_end' }),
+      ]);
+      expect(store.getRun(run.id)?.doneAccepted).toBeDefined();
+      for (const hold of [first!, again!]) await refusedUnchanged(hold);
+      end!.open();
+      await ended();
+      expect(accept).toHaveBeenCalledTimes(2);
       expect(store.getRun(run.id)?.lastWaits?.find(wait => wait.id === timer.id)).toMatchObject({ phase: WAIT_PHASE.cancelled });
     });
 

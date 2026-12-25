@@ -16,7 +16,6 @@ const observed = (...frames: ClaudeStreamMessage[]) => {
 it('names a call from a subagent, also from one that a forked command started and from a fork that the agent started with its Skill tool', () => {
   const calls = observed(frame('toolu_task', 'child'), frame('toolu_in_fork', 'grandchild'), frame('toolu_skill', 'skill-fork'));
   expect(calls.has(meta('child'))).toBe(true);
-  expect(calls.has(meta('child'))).toBe(true);
   expect(calls.has(meta('grandchild'))).toBe(true);
   expect(calls.has(meta('skill-fork'))).toBe(true);
 });
