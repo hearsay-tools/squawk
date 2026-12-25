@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations, ease-of-use variant · phone</title>
+<link rel="stylesheet" href="concept.css">
+<link rel="stylesheet" href="easy.css">
+</head>
+<body class="ph alert" data-page="phone">
+<div id="phonewrap">
+  <div class="phone">
+    <!-- E9: the top bar has the project switch with the elsewhere chip, search and New task -->
+    <div class="pbar easy">
+      <div class="psw">
+        <button class="proj"><span class="avatar">pp</span><b class="trunc">parcel-pilot</b><svg class="i"><use href="#i-down"/></svg></button>
+        <button class="else" aria-label="Other projects: 2 decisions wait, 1 failed result is unread"><span class="en"><i class="g need"></i>2</span><span class="ef"><i class="g fail"></i>1</span></button>
+      </div>
+      <span class="grow"></span>
+      <button class="iconbtn" style="width:40px;height:40px" aria-label="Find a task or page"><svg class="i"><use href="#i-search"/></svg></button>
+      <button class="iconbtn" style="width:40px;height:40px;background:var(--teal);color:var(--teal-ink)" aria-label="New task"><svg class="i"><use href="#i-plus"/></svg></button>
+    </div>
+    <div class="ptrack" id="ptrack">
+      <section class="pp" aria-label="Tower" style="gap:12px;padding-top:16px">
+        <header class="zh" style="margin-bottom:2px"><span class="cap">Tower</span><h1 style="font-size:20px">3 tasks need you</h1><p>The oldest waits 14m.</p></header>
+        <article class="dec">
+          <div class="row"><i class="g need"></i><span class="status t-amber">QUESTION</span><span class="dim">· 14m</span><span class="grow"></span><span class="dim" style="font-size:12px">1 of 3</span></div>
+          <h3>Migrate label printing to the queue worker</h3>
+          <p class="q">The queue worker has two retry policies in use. Which one should label printing follow?</p>
+          <div class="olist">
+            <button class="o"><i class="rb"></i>Exponential backoff, 5 tries (Recommended)</button>
+            <button class="o"><i class="rb"></i>Fixed 30 s, 3 tries</button>
+            <button class="o ph"><i class="rb"></i>Write another answer…</button>
+          </div>
+          <a class="linkbtn" style="align-self:flex-end;padding:4px 0">See the evidence ›</a>
+        </article>
+        <a class="drow"><i class="g need"></i><span class="trunc"><span class="ttl trunc">Add a carrier rate cache</span><span class="sub">Ready for review · 6m</span></span><span class="btn sm">Review</span></a>
+        <a class="drow"><i class="g need"></i><span class="trunc"><span class="ttl trunc">Fix the flaky address validator test</span><span class="sub">Permission · 2m</span></span><span class="btn sm">Allow</span></a>
+      </section>
+    </div>
+    <!-- E9: one count for each tab -->
+    <nav class="ptabs easy" aria-label="Stations">
+      <a class="pt on"><span class="top"><span class="pill need"><i class="g need"></i>3</span></span>Tower</a>
+      <a class="pt"><span class="top"><i class="sg run"></i><span class="num">9</span></span>In flight</a>
+      <a class="pt"><span class="top"><span class="pill fail"><i class="g fail"></i>1</span></span>Hangar</a>
+      <a class="pt"><span class="top"><svg class="i sgh"><use href="#i-gh"/></svg></span>Intake</a>
+    </nav>
+
+    <!-- phone thread (pushed over the stations): unchanged but for the words -->
+    <section id="pthread" aria-label="Task thread">
+      <div class="ptop">
+        <button class="row" style="height:44px;padding:0 6px 0 8px;gap:5px;font-size:20px" aria-label="Back to In flight. 3 tasks need you.">‹<span class="pill need"><i class="g need"></i>3</span></button>
+        <div class="grow"><div class="trunc" style="font-weight:650;font-size:14.5px">Rate shopping: add zone tables</div><div class="row" style="gap:6px;margin-top:2px"><span class="pill run"><i class="g run"></i>running</span><span class="mono dim" style="font-size:11px">claude · opus · @7640</span></div></div>
+        <button class="iconbtn" style="width:40px;height:44px" aria-label="Task actions"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <nav class="ptabs2"><a class="on">Thread</a><a>Changes <span class="mono dim">14</span></a><a>Commits <span class="mono dim">3</span></a><a>Activity</a></nav>
+      <button class="pglance" title="Opens the instruments sheet"><i class="g run"></i><span>Build 3/5</span><span class="dim">·</span><span>3 workers</span><span class="dim">·</span><span class="t-info">PR #414 draft</span><span class="dim">·</span><span>context 62%</span><span class="grow"></span><span>⌃</span></button>
+      <div class="pmsgs" style="position:relative">
+        <a class="pcue" style="width:4px"></a>
+        <div class="msg user"><div class="who">YOU<time>10:02</time></div>Add zone tables to rate shopping. Zones 1–8 per carrier, from the CSVs in <code>data/zones/</code>.</div>
+        <div class="msg"><div class="who">AGENT<time>10:03</time></div>Plan: a <code>zone_tables</code> loader, a lookup in <code>quote.ts</code>, and fixtures for zones 1–8. Two workers take the CSV import and the fixtures.</div>
+        <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code class="trunc">src/rates/zones.ts</code><span class="r"><span class="t-green">+42</span> <span class="t-red">−6</span></span></div>
+        <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code class="trunc">pnpm test rates/zones</code><span class="r t-green">18 passed</span></div>
+        <div class="msg inb"><div class="who">WORKER @7640.3<time>10:24</time></div>Fixtures for zones 1–8 are committed. Two carriers have no zone 8; the loader test covers it.</div>
+        <div class="msg"><div class="who">AGENT<time>10:26</time></div>The zone 8 surcharge has two sources that disagree by 0.40. I asked <code>@7640.2</code> to check the math before I pick one.</div>
+        <div class="working"><i class="spin"></i>Waiting on worker @7640.2…</div>
+      </div>
+      <div class="pcomp"><div class="cbox" style="padding:9px 10px"><div class="row"><span class="ph grow">Message this task…</span><button class="btn sm pri" style="height:36px;width:40px;padding:0" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button></div></div></div>
+    </section>
+  </div>
+</div>
+<script src="easy.js"></script>
+</body>
+</html>

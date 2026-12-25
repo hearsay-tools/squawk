@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations, ease-of-use variant · Ground pages</title>
+<link rel="stylesheet" href="concept.css">
+<link rel="stylesheet" href="easy.css">
+</head>
+<body class="desk alert" data-page="ground">
+<!-- The bar, the edge line, the arrival note and the icons come from easy.js, so every page shares one copy. -->
+<div id="desk">
+<header class="bar easy"></header>
+<div class="stage">
+  <!-- ============ SETTINGS (E6): a Ground page is the bar and the page. No tab row. ============ -->
+  <section class="over" id="v-settings" aria-label="Settings">
+    <div class="gpage easy">
+      <div class="set">
+        <nav class="setnav" aria-label="Settings sections">
+          <span class="cap">This project · parcel-pilot</span>
+          <a>General</a><a class="on">Agent defaults</a><a>Agent config</a><a>Session context</a><a>Worktrees</a><a>Prompt templates</a>
+          <span class="cap" style="margin-top:22px">Global · every project</span>
+          <a>Appearance</a><a>Preferences</a><a>Resources</a><a>Agents</a><a>Projects</a>
+        </nav>
+        <div>
+          <div class="row" style="align-items:flex-start">
+            <header class="zh grow"><span class="cap">Ground · Settings</span><h1>Agent defaults <span class="dim" style="font-weight:400;font-size:15px">· parcel-pilot</span></h1><p>Default runner, models and system prompt. These apply to this project; a task can override them.</p></header>
+            <span class="chip"><i class="dot" style="background:var(--text2)"></i>Unsaved changes</span>
+          </div>
+          <div class="fr" style="border-top:0"><div class="ft"><b>Default runner</b><span>Project defaults. A task can override these choices.</span></div><div class="fc"><span class="selx" style="max-width:260px">Claude · Default</span></div></div>
+          <div class="fr"><div class="ft"><b>Default model</b><span>The model preselected in the composer for each runner.</span></div>
+            <div class="fc">
+              <div class="mrow"><span>Claude</span><span class="selx">Runner default</span></div>
+              <div class="mrow"><span>Codex</span><span class="selx">Runner default</span></div>
+              <div class="mrow dim"><span>Not set up</span><span>2 runners · <span class="t-teal">Set up in Global → Agents</span></span></div>
+            </div></div>
+          <div class="fr"><div class="ft"><b>System prompt</b><span>Extra instructions for every run in this project.</span></div>
+            <div class="fc"><div class="inp" style="min-height:74px">Use pnpm. Write tests next to the code. Never change the carrier sandbox keys.<i class="caret" style="display:inline-block;vertical-align:-3px;margin-left:1px"></i></div><span class="dim" style="font-size:11.5px">Leave empty and save to clear. Applied to new runs only.</span></div></div>
+          <div class="fr"><div class="ft"><b>Live title updates</b><span>Refresh a task's short title as the run progresses.</span></div><div class="fc" style="align-items:flex-end"><span class="row"><span class="dim">On</span><i class="sw on"></i></span></div></div>
+          <div class="fr"><div class="ft"><b>Review changes before finishing</b><span>A task with changes pauses so you can Accept, Send back, or open a Draft PR.</span></div><div class="fc" style="align-items:flex-end"><span class="row"><span class="dim">On</span><i class="sw on"></i></span></div></div>
+          <div class="fr"><div class="ft"><b>Base branch</b><span>New task worktrees branch from this and draft PRs target it.</span></div><div class="fc"><span class="selx" style="max-width:320px">follow checked-out branch (default)</span></div></div>
+          <div class="fr"><div class="ft"><b>Provider connections</b></div><div class="fc"><span class="more" style="align-self:flex-start">show 2 connections</span></div></div>
+        </div>
+        <div class="savebar"><i class="dot" style="background:var(--text2)"></i>Unsaved changes<span class="dim">in System prompt. Pickers and switches save at once.</span><span class="grow"></span><button class="btn sm ghost">Discard</button><button class="btn sm pri">Save</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ GROUND MENU: the one way to move between Ground pages ============ -->
+  <section class="gmenu" aria-label="Ground menu">
+    <div class="gl cap">parcel-pilot</div>
+    <a class="mi"><svg class="i"><use href="#i-branch"/></svg>Git<span class="mono dim">3 changed</span></a>
+    <a class="mi"><svg class="i"><use href="#i-spark"/></svg>Skills<span></span></a>
+    <a class="mi"><svg class="i"><use href="#i-flow"/></svg>Workflows<span></span></a>
+    <a class="mi"><svg class="i"><use href="#i-puzzle"/></svg>Deploy log<span class="dim" style="font-size:11px">plugin</span></a>
+    <a class="mi cur" aria-current="page"><svg class="i"><use href="#i-gear"/></svg>Settings<span class="dim" style="font-size:11px;font-weight:500">you are here</span></a>
+    <div class="gl cap t">Workspace</div>
+    <a class="mi"><svg class="i"><use href="#i-wrench"/></svg>Tools<span></span></a>
+    <a class="mi"><svg class="i"><use href="#i-gear"/></svg>Global settings<span></span></a>
+    <div class="gl cap t">Squawk</div>
+    <a class="mi"><svg class="i"><use href="#i-sun"/></svg>Theme: dark<span class="mono dim">v0.31.0</span></a>
+  </section>
+</div>
+</div>
+<script src="easy.js"></script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations, ease-of-use variant · thread</title>
+<link rel="stylesheet" href="concept.css">
+<link rel="stylesheet" href="easy.css">
+</head>
+<body class="desk alert" data-page="thread">
+<!-- The bar, the edge line, the arrival note and the icons come from easy.js, so every page shares one copy. -->
+<div id="desk">
+<header class="bar easy"></header>
+<div class="stage">
+  <!-- ============ THREAD (E3): a task list with titles. Screens: thread, thread-closed, tower-arrival ============ -->
+  <section class="over" id="v-thread" aria-label="Task thread">
+    <div class="tb2">
+      <nav class="tlist" aria-label="Tasks in this project" id="tlist"></nav>
+      <div class="thread">
+        <div class="thd easy">
+          <button class="iconbtn only-list" data-list title="Hide the task list ([)" aria-pressed="true" style="background:var(--card2)"><svg class="i"><use href="#i-list"/></svg></button>
+          <button class="iconbtn only-nolist" data-list title="Show the task list ([)" aria-pressed="false"><svg class="i"><use href="#i-list"/></svg></button>
+          <a class="btn sm ghost" data-go="flight" href="#flight" title="Back to In flight (Esc)">‹ In flight</a>
+          <h1 class="trunc">Rate shopping: add zone tables</h1>
+          <span class="cd2">@7640</span>
+          <span class="pill run"><i class="g run"></i>running</span>
+          <nav class="tabs"><a class="on">Thread</a><a>Changes <span class="mono dim">14</span></a><a>Commits <span class="mono dim">3</span></a><a>Files</a><a>Activity</a></nav>
+          <span class="grow"></span>
+          <span class="mono dim">claude · opus</span>
+          <button class="iconbtn" title="Hide the instruments (])"><svg class="i"><use href="#i-panel"/></svg></button>
+          <button class="iconbtn" title="Task actions"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="tb3">
+          <div class="tmain">
+            <div class="tscroll"><div class="col">
+              <div class="tool"><svg class="i"><use href="#i-search"/></svg><b>Explored</b><code>6 files · 2 searches</code><span class="r">10:02</span></div>
+              <div class="msg user"><div class="who">YOU<time>10:02</time></div>Add zone tables to rate shopping. Zones 1–8 per carrier, loaded from the CSVs in <code>data/zones/</code>. Keep the current flat rates as the fallback.</div>
+              <div class="msg"><div class="who">AGENT<time>10:03</time></div>Plan: a <code>zone_tables</code> loader, a lookup in <code>src/rates/quote.ts</code>, and fixtures for zones 1–8. I will split the CSV import and the fixtures to two workers and keep the lookup here.</div>
+              <div class="tool"><svg class="i"><use href="#i-send"/></svg><b>Started 3 workers</b><code>@7640.1 import · @7640.2 review · @7640.3 fixtures</code><span class="r">10:05</span></div>
+              <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code>src/rates/zones.ts</code><span class="r"><span class="t-green">+42</span> <span class="t-red">−6</span></span></div>
+              <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code>pnpm test rates/zones</code><span class="r t-green">18 passed · 4.1s</span></div>
+              <div class="msg inb"><div class="who">WORKER @7640.3 · FIXTURES<time>10:24</time></div>Fixtures for zones 1–8 are committed (<code>a41c9e2</code>). Two carriers have no zone 8. I left those cells empty and the loader test covers it.</div>
+              <div class="msg"><div class="who">AGENT<time>10:26</time></div>The zone 8 surcharge has two sources that disagree by 0.40. I asked worker <code>@7640.2</code> to check the math before I pick one. The lookup and the fallback are done.</div>
+              <div class="tool"><svg class="i"><use href="#i-send"/></svg><b>Sent</b><code>@7640.2 review the surcharge math</code><span class="r">waiting 3m</span></div>
+              <div class="working"><i class="spin"></i>Waiting on worker @7640.2…</div>
+            </div></div>
+            <div class="composer"><div class="cbox">
+              <div class="ph">Message this task. It reads the message at its next step…</div>
+              <div class="row"><span class="chip">claude · opus</span><span class="chip">effort high</span><span class="grow"></span><span class="mono dim" style="font-size:11px">↵ send · ⇧↵ new line</span><button class="btn sm pri"><svg class="i"><use href="#i-send"/></svg>Send</button></div>
+            </div></div>
+          </div>
+          <aside class="inst" aria-label="Instruments">
+            <div class="row"><span class="cap">Build · step 3 of 5</span><span class="grow"></span><span class="mono dim" style="font-size:11px">27m</span></div>
+            <div class="ladder"><div class="done"><b>Plan ✓</b>6m</div><div class="now"><b>Build ●</b>21m</div><div><b>Verify</b>–</div><div><b>Deliver</b>–</div></div>
+            <div class="disc"><span class="k">Workers</span><span>3: 1 running, 1 in review, 1 done</span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Waits</span><span>reply from <span class="mono">@7640.2</span>, 3m of 10m</span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Branch</span><span><span class="t-info mono">PR #414 draft</span> · 14 files</span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Context</span><span><span class="row"><span class="gauge grow"><i style="width:62%"></i></span><span class="mono">62%</span></span></span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Host</span><span class="mono">harbor-01 · $2.14</span><span class="c">›</span></div>
+            <span class="grow" style="flex:1"></span>
+            <p class="dim" style="font-size:12px">Each line opens in place. Hold and Stop are under <b>⋯</b>.</p>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+<script src="easy.js"></script>
+</body>
+</html>

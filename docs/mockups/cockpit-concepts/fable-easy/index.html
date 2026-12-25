@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations, ease-of-use variant · stations</title>
+<link rel="stylesheet" href="concept.css">
+<link rel="stylesheet" href="easy.css">
+</head>
+<body class="desk alert" data-page="index">
+<!-- The bar, the edge line, the arrival note and the icons come from easy.js, so every page shares one copy. -->
+<div id="desk">
+<header class="bar easy"></header>
+<div class="stage">
+  <div class="track" id="track">
+    <!-- ============ 1 TOWER (E4): one focus column ============ -->
+    <section class="station" id="st-tower" aria-label="Tower">
+      <div class="tw2">
+        <div class="focus only-alert" aria-label="Tasks that need you">
+          <header class="zh"><span class="cap">Tower</span><h1>3 tasks need you</h1><p>The oldest waits 14m. Answer here, or open a task to see its evidence.</p></header>
+          <article class="dec">
+            <div class="row"><i class="g need"></i><span class="status t-amber">QUESTION</span><span class="dim">· waiting 14m</span><span class="grow"></span><span class="dim" style="font-size:12px">1 of 3</span></div>
+            <h3>Migrate label printing to the queue worker</h3>
+            <p class="q">The queue worker has two retry policies in use. Which one should label printing follow?</p>
+            <div class="olist" role="listbox" aria-label="Answers">
+              <button class="o on" role="option" aria-selected="true"><i class="rb"></i>Exponential backoff, 5 tries (Recommended)<span class="ent">answer <kbd>Enter</kbd></span></button>
+              <button class="o" role="option"><i class="rb"></i>Fixed 30 s, 3 tries (as the pickup jobs)</button>
+              <button class="o ph" role="option"><i class="rb"></i>Write another answer…</button>
+            </div>
+            <div class="row"><span class="keys grow"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> answer</span></span><a class="linkbtn" data-go="thread" href="#thread">See the evidence ›</a></div>
+          </article>
+          <a class="drow"><i class="g need"></i><span class="trunc"><span class="ttl">Add a carrier rate cache</span><span class="sub">Ready for review · 7 files changed, tests pass · waiting 6m</span></span><span></span><span class="btn sm">Review changes</span></a>
+          <a class="drow"><i class="g need"></i><span class="trunc"><span class="ttl">Fix the flaky address validator test</span><span class="sub">Permission · wants to run <span class="mono">pnpm db:reset --env test</span> · waiting 2m</span></span><span></span><span class="btn sm">Allow once</span></a>
+          <div class="keys"><span><kbd>J</kbd> <kbd>K</kbd> next or previous task</span><span>After an answer, the next task opens.</span></div>
+        </div>
+
+        <div class="focus only-calm" aria-label="Nothing needs you">
+          <header class="zh"><span class="cap">Tower</span><h1><i class="g ok" style="font-size:19px"></i>Nothing needs you</h1><p>You answered 3 decisions. 9 tasks work in parcel-pilot.</p></header>
+          <a class="retlink" data-go="thread" href="#thread">
+            <svg class="i"><use href="#i-back"/></svg>
+            <span><b>Back to Rate shopping: add zone tables</b><span class="sub"><i class="g run"></i>running · last output 3m ago · the task you came from</span></span>
+            <kbd>Esc</kbd>
+          </a>
+          <div class="sech">Likely next decisions</div>
+          <div>
+            <div class="r3"><i class="g hold"></i><span class="trunc">Address autocomplete fallback<span class="sub">holding: CI 7/9 · PR #412</span></span><span class="meta">in ~4m</span></div>
+            <div class="r3"><i class="g hold"></i><span class="trunc">Retry stuck pickups<span class="sub">holding: timer</span></span><span class="meta">in 12m</span></div>
+            <div class="r3"><i class="g hold"></i><span class="trunc">Customs form generator<span class="sub">holding: review · PR #409</span></span><span class="meta">no estimate</span></div>
+          </div>
+          <div class="sech">Issues ready for a task</div>
+          <div>
+            <div class="r3"><i class="g idle"></i><span class="trunc">Label reprint loses customs data<span class="sub">#431 · bug · area-labels</span></span><span class="linkbtn">Start task ›</span></div>
+            <div class="r3"><i class="g idle"></i><span class="trunc">Show a carrier outage banner<span class="sub">#429 · feature · area-tracking</span></span><span class="linkbtn">Start task ›</span></div>
+            <div class="r3"><i class="g idle"></i><span class="trunc">Rate table import rejects a UTF-8 BOM<span class="sub">#426 · bug · area-rates</span></span><span class="linkbtn">Start task ›</span></div>
+          </div>
+        </div>
+
+        <aside class="tside">
+          <div class="only-alert tw-scope"><div><div id="scope-tower"></div><p class="cap2">9 tasks work while these wait. Point at a dot for its title.</p></div></div>
+          <div class="only-calm tw-scope" style="padding-top:20px"><div><div id="scope-calm"></div><p class="cap2">5 running, 4 holding. Point at a dot for its title. <a class="linkbtn" data-go="flight" href="#flight">Open In flight ›</a></p></div></div>
+          <div class="lines only-alert">
+            <div class="ln"><span class="k">Likely next</span><span class="v"><b>Address autocomplete fallback</b>, in ~4m (CI 7/9)</span><span class="go"></span></div>
+            <div class="ln"><span class="k">Today</span><span class="v">11 tasks finished · 4 PRs merged · $18.40</span><span class="go"></span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ 2 IN FLIGHT (E5): the list and the scope together ============ -->
+    <section class="station" id="st-flight" aria-label="In flight">
+      <div class="fl2">
+        <div class="fmain">
+          <header class="zh"><span class="cap">In flight</span>
+            <h1 class="only-9">9 tasks are working</h1><h1 class="only-30">30 tasks are working</h1>
+            <p class="only-9">5 running, 4 holding. The quietest task is first. Select a row to mark it on the scope.</p>
+            <p class="only-30">18 running, 12 holding. The quietest task is first. Above 12 tasks a row is one line.</p></header>
+          <div class="fscroll"><div class="flist" id="flist"></div><i class="thumb2"></i></div>
+          <div class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> select</span><span><kbd>Enter</kbd> open the thread</span><span class="only-30">12 more rows below</span></div>
+        </div>
+
+        <aside class="fside" aria-label="Scope and selected task">
+          <div id="scope-flight"></div>
+          <p class="cap2 only-9">Angle: the stage. Distance from the centre: time since the last output.</p>
+          <p class="cap2 only-30">Near dots join in a numbered group. Click a group to show only its tasks in the list.</p>
+          <section class="lockc easy" aria-label="Lock: the selected task">
+            <div class="hd"><svg class="i"><use href="#i-lock"/></svg><b style="color:var(--text)">Lock</b><span class="dim">the selected task</span><span class="grow"></span><span class="pill run"><i class="g run"></i>running</span></div>
+            <div>
+              <h3>Rate shopping: add zone tables</h3>
+              <p class="dim" style="margin-top:3px;font-size:12px">Build, step 3 of 5 · started 27m ago · <span class="cd2">@7640</span></p>
+            </div>
+            <div class="tail">
+              <div><span class="t-teal">ran</span>&nbsp; pnpm test rates/zones · 18 passed</div>
+              <div><span class="t-violet">sent</span> @7640.2 review the surcharge math</div>
+              <div class="dim">waits for worker @7640.2 · last output 3m ago</div>
+            </div>
+            <div>
+              <div class="disc" style="border-top:0"><span class="k">Workers</span><span>3: 1 running, 1 in review, 1 done</span><span class="c">›</span></div>
+              <div class="disc"><span class="k">Branch</span><span class="mono trunc">sq/7640-zone-tables → <span class="t-info">PR #414 draft</span></span><span class="c">›</span></div>
+            </div>
+            <div class="steer"><svg class="i"><use href="#i-send"/></svg>Steer this task…</div>
+            <div class="acts"><a class="btn pri" data-go="thread" href="#thread">Open thread</a><button class="btn ghost">Hold</button><button class="btn ghost">Stop</button></div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ 3 HANGAR (E7): plain words ============ -->
+    <section class="station" id="st-hangar" aria-label="Hangar">
+      <div class="hg">
+        <div>
+          <header class="zh"><span class="cap">Hangar</span><h1>4 unread results</h1><p>1 failed, 3 finished. The failed result is first.</p></header>
+          <article class="insp">
+            <div class="row"><i class="g fail"></i><span class="status t-red">FAILED AT VERIFY</span><span class="new">NEW</span><span class="grow"></span><span class="mono dim">38m ago · ran 1h 12m</span></div>
+            <h3>Upgrade the PDF engine to v9</h3>
+            <p class="quote" style="font-size:13.5px;line-height:1.5">Three visual diffs stay red: <span class="mono">label-4x6</span>, <span class="mono">customs-cn22</span> and <span class="mono">manifest</span>. v9 changed the default font hinting. I can pin the old hinting flag or accept new baselines. That is a product decision, so I stopped.</p>
+            <div class="ladder"><div class="done"><b>Plan ✓</b>8m</div><div class="done"><b>Build ✓</b>31m</div><div class="bad"><b>Verify ✕</b>33m · 3 fix rounds</div><div><b>Deliver</b>–</div></div>
+            <div class="disc" style="border-top:0;padding:0"><span class="k">Details</span><span>3 diff images · branch kept · 23 files +412 −96 · no PR · codex on build-kite · $3.72 · <span class="cd2">@7598</span></span><span class="c">›</span></div>
+            <div class="row"><div class="steer grow"><svg class="i"><use href="#i-send"/></svg>Continue with a message, for example "pin the old hinting"…</div><button class="btn">Retry from Verify</button><a class="btn pri" data-go="thread" href="#thread">Open thread</a></div>
+          </article>
+          <div>
+            <div class="r3 unread"><i class="g ok"></i><span class="trunc"><span class="ttl">Bulk void labels endpoint</span><span class="sub">PR #410 · checks 9/9 ✓ · approved · ready to merge · <span class="cd2">@7603</span></span></span><span class="meta">12m ago</span></div>
+            <div class="r3 unread"><i class="g ok"></i><span class="trunc"><span class="ttl">Carrier logo sprites</span><span class="sub">PR #411 merged into main · <span class="cd2">@7611</span></span></span><span class="meta">25m ago</span></div>
+            <div class="r3 unread"><i class="g ok"></i><span class="trunc"><span class="ttl">Explain the rate mismatch on order 88213</span><span class="sub">report attached · no code change · <span class="cd2">@7590</span></span></span><span class="meta">1h ago</span></div>
+          </div>
+          <div class="keys"><span><kbd>J</kbd> <kbd>K</kbd> next or previous result</span><span><kbd>Enter</kbd> open</span><span><kbd>E</kbd> archive</span></div>
+        </div>
+        <div>
+          <header class="zh" style="margin-top:21px"><h2>Read results</h2><p>7 results you have read. Point at a row for lines, runner and cost.</p></header>
+          <div id="hangar-rows"></div>
+          <div class="row" style="margin-top:4px"><span class="more">Archive the read results</span><span class="grow"></span><span class="more">Archive · 214 ›</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 4 INTAKE (E7): plain words ============ -->
+    <section class="station" id="st-intake" aria-label="Intake">
+      <div class="itk easy">
+        <div>
+          <header class="zh"><span class="cap">Intake</span><h1>12 issues are ready for a task</h1><p>GitHub · northwind-freight/parcel-pilot · synced 40s ago.</p></header>
+          <div class="filters2"><span class="chip on">Ready 12</span><span class="chip">A task runs 4</span><span class="chip">Task finished 6</span><span class="chip">All 31</span><span class="grow"></span><span class="more">label: any</span>&nbsp;&nbsp;<span class="more">assignee: me</span></div>
+          <div id="issue-rows"></div>
+        </div>
+        <div>
+          <header class="zh" style="margin-top:21px"><h2>Pull requests</h2><p>6 open. 1 is ready to merge.</p></header>
+          <div id="pr-rows"></div>
+          <div class="lines" style="margin-top:10px">
+            <div class="ln" style="border-top:1px solid var(--border);grid-template-columns:104px minmax(0,1fr) auto"><span class="k">Automations</span><span class="v"><b>2</b> on, 1 paused. Last start: #430 → Rate shopping: add zone tables</span><span class="go"><span class="more">open</span></span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ PROJECT SWITCH (E8): what needs the user is first ============ -->
+  <div class="scrim" data-go="tower-calm"></div>
+  <section class="pop easy" id="pop-switch" aria-label="Switch project">
+    <div class="pfilter"><svg class="i"><use href="#i-search"/></svg><i class="caret"></i><span class="ph">Find a project or host</span><span class="grow"></span><kbd>esc</kbd></div>
+    <div class="grouprow"><i class="g need"></i>Need you<span class="m">most urgent first</span></div>
+    <a class="prow hi"><span class="avatar">la</span><span><span class="nm">ledger-api</span><span class="sub">2 decisions · harbor-01</span></span><span class="pfact need"><i class="g need"></i>2 · 22m</span></a>
+    <a class="prow"><span class="avatar">tm</span><span><span class="nm">tide-mobile</span><span class="sub">1 failed result, unread · build-kite</span></span><span class="pfact fail"><i class="g fail"></i>1</span></a>
+    <div class="hostrow"><i class="dot"></i>harbor-01 <span class="dim" style="font-weight:500">· this host</span><span class="m">online</span></div>
+    <a class="prow cur"><span class="avatar">pp</span><span><span class="nm">parcel-pilot</span><span class="sub">you are here</span></span><span class="pfact">9 working</span></a>
+    <a class="prow"><span class="avatar">ds</span><span><span class="nm">docs-site</span></span><span class="pfact">quiet</span></a>
+    <div class="hostrow"><i class="dot"></i>build-kite <span class="dim" style="font-weight:500">· remote</span><span class="m">online · 38 ms</span></div>
+    <a class="prow"><span class="avatar">ic</span><span><span class="nm">infra-charts</span></span><span class="pfact">2 unread results</span></a>
+    <div class="hostrow"><i class="dot off"></i>night-owl <span class="dim" style="font-weight:500">· remote</span><span class="m t-amber">offline · last seen 2h ago</span></div>
+    <a class="prow off"><span class="avatar">ar</span><span><span class="nm">archive-tools</span><span class="sub">counts unknown</span></span><span></span></a>
+    <div class="hostrow" style="padding-bottom:0"></div>
+    <a class="prow"><span class="avatar"><svg class="i" style="width:13px"><use href="#i-grid"/></svg></span><span><span class="nm">All projects</span><span class="sub">the same four stations, every project</span></span><span></span></a>
+    <div class="pfoot"><span class="more">Add project</span>&nbsp;&nbsp;&nbsp;<span class="more">Manage hosts</span><span class="grow"></span><span class="keys" style="font-size:11.5px"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span></span></div>
+  </section>
+  <div class="swnotes">
+    <p><b>Need you</b> is the first group: the other projects with a decision or an unread failed result, most urgent first. It is the list behind the chip "◆ 2 ✕ 1 elsewhere" in the bar.</p>
+    <p><b>One fact for each row.</b> A project that needs you shows that count. Any other project shows one muted fact.</p>
+    <p><b>The search field has focus.</b> Type a name, or use the arrow keys. Digits do not choose a row: digits switch stations.</p>
+  </div>
+
+  <!-- ============ NEW TASK: unchanged panel under the refined bar ============ -->
+  <section class="pop" id="pop-new" aria-label="New task">
+    <div class="row" style="align-items:flex-start"><header class="zh grow" style="margin:0"><h1>What should the agent work on?</h1><p>Describe the outcome, then configure the run.</p></header><a class="btn sm ghost" data-go="flight" href="#flight">Close <kbd>Esc</kbd></a></div>
+    <div class="editor">
+      <div class="ta ph">Describe a task — / for skills, @ for tasks and files…</div>
+      <div class="tb">
+        <span class="iconbtn" title="Attach files"><svg class="i"><use href="#i-clip"/></svg></span><span class="iconbtn" title="Start dictation"><svg class="i"><use href="#i-mic"/></svg></span>
+        <span class="pillb"><b>parcel-pilot</b></span><span class="pillb">Template</span><span class="pillb">Skill or workflow</span>
+      </div>
+    </div>
+    <div class="row" style="flex-wrap:wrap">
+      <span class="pillb"><svg class="i" style="width:12px"><use href="#i-server"/></svg>This server</span><span class="pillb"><b>Claude</b></span><span class="pillb">Runner default</span><span class="pillb">Effort: runner default</span>
+      <span class="grow"></span>
+      <span class="seg"><span class="on">Run now</span><span>Plan first</span></span>
+      <button class="btn pri">Start task ↑ <kbd style="background:none;border-color:currentColor;color:inherit">⌘↵</kbd></button>
+    </div>
+    <div>
+      <div class="row" style="padding:6px 0 4px"><b>Execution settings</b><span class="dim" style="font-size:12px">Control this run and what happens after Done.</span><span class="grow"></span><span class="dim">⌃</span></div>
+      <div class="xs"><span>Worktree<small>Changes stay in a separate working copy.</small></span><i class="sw on"></i></div>
+      <div class="xs"><span>Base branch</span><span class="selx">follow checked-out branch (default)</span></div>
+      <div class="xs"><span>Autonomous<small>Let the agent proceed without prompts</small></span><i class="sw"></i></div>
+      <div class="xs"><span>Archive when Done</span><i class="sw"></i></div>
+      <div class="xs"><span>Auto-merge PR</span><i class="sw"></i></div>
+      <div class="xs"><span>Allow Squawk workers</span><i class="sw on"></i></div>
+      <div class="xs"><span>Allow task messaging</span><i class="sw on"></i></div>
+    </div>
+    <span class="grow" style="flex:1"></span>
+    <p class="dim" style="font-size:12px">The draft is kept per project. Esc closes the panel and keeps the draft. After Start, the panel closes and the new task is the first row of In flight.</p>
+  </section>
+
+  <!-- ============ COMMAND PALETTE: unchanged, opened from the search field ============ -->
+  <section class="pop pal" id="pop-pal" aria-label="Command palette">
+    <div class="in"><svg class="i"><use href="#i-search"/></svg><span>zone</span><i class="caret"></i><span class="grow"></span><kbd>esc</kbd></div>
+    <div class="gl cap" style="padding:12px 16px 4px">Tasks · this project</div>
+    <div class="strip sel"><i class="g run"></i><span class="ttl trunc" style="grid-column:2/4">Rate shopping: add <b>zone</b> tables <span class="cd2">@7640</span></span><span class="meta">In flight · ↵ open</span></div>
+    <div class="strip"><i class="g ok"></i><span class="ttl trunc" style="grid-column:2/4">Explain the rate mismatch… stale <b>zone</b> <span class="cd2">@7590</span></span><span class="meta">Hangar</span></div>
+    <div class="gl cap" style="padding:12px 16px 4px">Tasks · other projects</div>
+    <div class="strip"><i class="g need"></i><span class="ttl trunc" style="grid-column:2/4">Time <b>zone</b> of the ledger export <span class="dim">· ledger-api</span></span><span class="meta">Tower</span></div>
+    <div class="gl cap" style="padding:12px 16px 4px">Actions</div>
+    <div class="strip"><svg class="i" style="width:13px"><use href="#i-plus"/></svg><span class="ttl trunc" style="grid-column:2/4">New task: "zone"</span><span class="meta">N</span></div>
+    <div class="gl cap" style="padding:12px 16px 4px">Pages</div>
+    <div class="strip"><svg class="i" style="width:13px"><use href="#i-pr"/></svg><span class="ttl trunc" style="grid-column:2/4"><b>Zone</b> tables for rate shopping <span class="cd2">#430</span></span><span class="meta">Intake</span></div>
+    <div class="strip"><svg class="i" style="width:13px"><use href="#i-branch"/></svg><span class="ttl trunc" style="grid-column:2/4">Git · branch sq/7640-<b>zone</b>-tables</span><span class="meta">Ground</span></div>
+    <div class="strip"><svg class="i" style="width:13px"><use href="#i-gear"/></svg><span class="ttl trunc" style="grid-column:2/4">Settings · Agent defaults</span><span class="meta">Ground</span></div>
+    <div style="padding:10px 16px;border-top:1px solid var(--border);font-size:12px" class="dim row"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span><span class="grow"></span><span>With an empty field: the tasks that need you first, then tasks by last output.</span></div>
+  </section>
+</div>
+</div>
+<script src="easy.js"></script>
+</body>
+</html>

@@ -3,25 +3,28 @@ Status: draft
 
 ## Goal
 
-Give the cockpit one shell that shows what happens in a project at a glance and gives every page the full window width.
+Give the cockpit one shell that shows what happens in a project at a glance, gives every page the full window width, and asks a new user to learn as little as possible before the first click.
 
 Today the desktop shell has three fixed parts before the page starts: the project rail, the sidebar and the breadcrumb header. At 1440 px they leave 1116 px for the page. The four pages that hold tasks (Needs you, Working, Finished, GitHub) are rows in a list of eight navigation items, with the same weight as Skills and Settings.
 
 This spec replaces the rail, the sidebar and the breadcrumb header with one 48 px bar:
 
-- **A project switch** shows the current project. Pills beside it sum what the other projects hold.
-- **Four stations** in a fixed left-to-right order hold every task: **Tower** (needs you), **In flight** (working and holding), **Hangar** (finished and failed) and **Intake** (GitHub issues and pull requests).
-- **An edge cue** on the screen edge points at the station that holds something for the user.
+- **A project switch** shows the current project. One chip inside it says what other projects need from the user.
+- **Four stations** in a fixed left-to-right order hold every task: **Tower** (needs you), **In flight** (working and holding), **Hangar** (finished and failed) and **Intake** (GitHub issues and pull requests). Each station shows one count at most.
+- **An edge line** on the left of the screen shows that tasks need the user. It glows once when a new decision arrives.
 - **One Ground menu** holds every other page.
 
-The owner chose this direction on 2026-12-18 from two independent concept rounds. The mockups in [`docs/mockups/cockpit-concepts/fable/`](../../docs/mockups/cockpit-concepts/fable/) are the visual target; its `NOTES.md` lists every screen.
+The owner chose this direction on 2026-12-18 from two independent concept rounds, and on 2026-12-25 adopted a second drawing that puts ease of use first (D11). Two mockup sets are the visual target:
+
+- [`docs/mockups/cockpit-concepts/fable-easy/`](../../docs/mockups/cockpit-concepts/fable-easy/) for every screen it draws: the bar, Tower, In flight, the thread, Settings, the Ground menu, the project switch, Hangar, Intake and two phone screens. Its `NOTES.md` lists the twelve refinements (E1 to E12) with the cost of each.
+- [`docs/mockups/cockpit-concepts/fable/`](../../docs/mockups/cockpit-concepts/fable/) for the screens the second set does not redraw: the cards, the new-task panel, the empty project and the other phone screens. Where the two differ, `fable-easy` and this spec win.
 
 The spec fixes the shell, the names and the order of work. It specifies slice 1 in full. Slices 2 to 6 are named here and each gets its own spec or plan before it starts.
 
 ## Out of scope
 
 - **Machine names and routes.** `/needs-you`, `/working`, `/finished` and `/github` keep their paths. The `needs-you` webhook state, `hsq task wait --for attention`, the attention rungs, `ProjectSignal` field names and CLI words do not change. Only labels in the cockpit change.
-- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout and code, with one exception: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5).
+- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout and code, with one exception: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5). The page changes of the second mockup set (the Tower focus column, the In flight list beside the scope, the title-first rows on station pages) belong to slices 2 to 4.
 - **The radar with stages (slice 4).** `RunSummary` carries no stage and no time of last output (see Evidence). The radar's two axes need new contract data and a measurement first.
 - **Swipe between stations on the phone (slice 6).** A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes.
 - **A fighter-cockpit look.** No head-up overlay, gauges or bezels. Both concept rounds rejected them: they cost space and contrast and compete with the thread text.
@@ -31,9 +34,9 @@ The spec fixes the shell, the names and the order of work. It specifies slice 1 
 
 For slice 1:
 
-- **Outcome:** At 768 px and wider, the cockpit shows one 48 px bar and no project rail, sidebar or breadcrumb header. The bar holds the project switch, the pills for other projects, the four stations with their counts, the lock chip, search, **New task**, the **Ground** menu and the host state. The page is as wide as the window; a thread is as wide as the window minus a 56 px strip rack. An amber tab on the left edge shows the count and the age of the oldest decision when tasks need the user and the user is not on Tower.
-- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: a project with three decisions and one unread failure; a project with none; the project switch open with two hosts, one offline; the Ground menu open with one plugin item of each scope. One E2E measures `main.clientWidth === window.innerWidth` on a station page at 1440 px. Unit tests for the bar model, the edge-cue rule and the project-switch model.
-- **Failure:** A station whose feature is absent is not in the bar: without a forge the bar has three stations and no gap. A project on an offline host stays in the project switch with unknown counts and is not counted in the pills.
+- **Outcome:** At 768 px and wider, the cockpit shows one 48 px bar and no project rail, sidebar or breadcrumb header. The bar holds the project switch with the elsewhere chip, the four stations with one count each at most, the search field, **New task** and the **Ground** menu. A station page is as wide as the window. A thread has a 248 px task list with titles that the user can close; closed, the thread is as wide as the window. A 4 px amber line on the left edge shows while tasks need the user and the user is not on Tower.
+- **Proof:** Browser E2E with screenshots at 1440 × 900 and 390 × 844, light and dark: a project with three decisions and one unread failure; a project with none; the project switch open with two hosts, one offline; the Ground menu open with one plugin item of each scope. One E2E measures `main.clientWidth === window.innerWidth` on a station page at 1440 px. One E2E checks at 900 px, in the fullest state, that the bar has no horizontal overflow and shows every station and count. Unit tests for the bar model, the edge-line rule and the project-switch model.
+- **Failure:** A station whose feature is absent is not in the bar: without a forge the bar has three stations and no gap. A project on an offline host stays in the project switch with unknown counts and is not counted in the elsewhere chip.
 
 ## Evidence
 
@@ -56,7 +59,12 @@ Verified against `main` at `61b1ea528`.
 - **No stage, no time of last output:** `RunSummary` has `workflow`, `currentStepId`, `statePreview`, `startedAt`, `humanWaitSince` and `waitingOn` (`packages/contract/src/runs.ts:534-662`). Step kinds and `workflowCursor` are on `RunRecord` only (`:87-127`, `:254`, `:464`). No field holds the time of the last output. The Activity contract has the latest tool call and a tool-call rate (`packages/contract/src/activity.ts:42-48`, `:165-167`).
 - **Tests that name the rail or the sidebar:** about 30 unit files and about 43 browser E2E files, among them `project-rail`, `project-sidebar`, `quick-list`, `settings-sidebar`, `git-sidebar`, `github-sidebar`, `mobile-projects` and `phone-shell-gestures`. `styles/token-contrast.test.ts:107-115` checks the sidebar row tokens.
 - **The earlier naming rule:** [the Needs you spec](2026-12-15-needs-you-page.md) allowed aviation words "only where they cannot be misread" and rejected an aviation label for the page (§1, D1, D9). §3 below replaces that rule.
-- **Concept measurements:** the mockup bar is 48 px; a station page is 1440 px wide at 1440 px and a thread is 1384 px beside a 56 px strip rack (`docs/mockups/cockpit-concepts/fable/NOTES.md`). The phone gains no width.
+- **Concept measurements:** the mockup bar is 48 px and a station page is 1440 px wide at 1440 px (`docs/mockups/cockpit-concepts/fable/NOTES.md`). The phone gains no width.
+- **Measurements of the second mockup set** (`docs/mockups/cockpit-concepts/fable-easy/NOTES.md`, its `bar` screen):
+  - The first bar design, with the lock chip, the host and three pill groups, needs 1,231 px in its fullest state after its own drop order. It clips at 900 px.
+  - The bar of §1 needs 1,397 px with every part at full size and fits at 900 px with the drop order of §1.
+  - In a thread at 1440 px, the 248 px task list, the 820 px reading column and the 288 px instruments fit. At 1280 px the list and the instruments leave about 696 px for the reading column.
+- **A key conflict in the first design:** its Tower screen answers a question with `1` and `2`, and its bar switches stations with `1` to `4`. §9 removes the conflict.
 
 ## Design
 
@@ -66,49 +74,57 @@ One row, 48 px, at 768 px and wider. From the left:
 
 | Part | Shows | Source |
 | --- | --- | --- |
-| Project switch | Initials mark, project name, branch. Opens the panel of §4. | `SidebarProjectHeader` data |
-| Elsewhere pills | `+N` projects, then the amber, violet and red counts of every other project and connected host. Hidden when all are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')` |
-| Stations | Tower, In flight, Hangar, Intake, each with its count pills and a key hint `1`–`4`. | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
-| Lock chip | The squawk code and state of the task the user opened last in this project. A click returns to its thread. Absent until a task was opened. | A new per-project record of the last opened task, stored per host beside `cez-project-locations` |
-| Search | Opens the command palette (⌘K). | `openCommandPalette()` |
+| Project switch | Initials mark and project name. Opens the panel of §4. | `SidebarProjectHeader` data |
+| Elsewhere chip | Part of the project switch. The diamond and the count of decisions in every other project and connected host, the cross and the count of their unread failed results, then the word "elsewhere". A count of zero is not drawn. The chip is absent when both are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')` |
+| Stations | Tower, In flight, Hangar, Intake. Each has its state glyph, its name and one count at most (table below). | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
+| Host chip | The state and name of a host that is offline or degraded. Absent while every host is healthy. Opens the panel of §4 at the hosts. | `rail-hosts` data |
+| Search | A field, 280 px: "Find a task or page" and the ⌘K hint. A click or ⌘K opens the command palette. | `openCommandPalette()` |
 | New task | Link to `/new` (⌘N, `c`). | as today |
 | Ground | Opens the menu of §5. | `visibleNavItems`, `workspaceNavItems` |
-| Host | State dot and name of the current host. Opens the panel of §4 at the hosts. | `rail-hosts` data |
 
+Station counts:
+
+| Station | Glyph | Count |
+| --- | --- | --- |
+| Tower | Diamond | An amber pill with the diamond, the number of decisions and the age of the oldest ("3 · 14m"). Absent at zero. |
+| In flight | Filled dot | A plain muted number of running and holding tasks, with no pill. It is a fact, not an alert. Absent at zero. |
+| Hangar | Check | While a failed result is unread: the number of unread failed results, red, with the cross. Else the number of unread finished results, green, with the check. Absent at zero. |
+| Intake | The forge mark | None. |
+
+- The glyph before a station name is the glyph task rows use for that state, drawn muted. The only colour in the bar is a count that asks for something.
+- The Hangar count and its glyph state one fact. A red cross beside the sum of failed and finished results would read as that many failures, so `withCount`'s sum is not used here.
 - The station order is fixed and is the order of work: decide, watch, review, take new work. A station is a link; the current station has an underline and `aria-current="page"`.
 - A station whose item is absent (no forge: Intake) is not drawn. The others keep their order.
 - The stations are these four core items and no others. A plugin item is never a station on the desktop, whatever its `mobile` value: it is in the Ground menu (§5). Its `mobile` value keeps its meaning on the phone (§7).
-- The bar names every count for assistive technology with the words `withCount` builds today.
-- In the workspace scope the project switch reads **All projects** and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
-- Below the width at which the parts fit, the bar drops in this order: key hints, the host name (the dot stays), the branch, the station labels' count text (the pills stay). It never wraps.
+- The bar names every count for assistive technology in words: "3 tasks need you, the oldest for 14 minutes", "1 failed result unread", "2 decisions in other projects".
+- Each station's tooltip gives its plain name and its key (§9). The bar draws no key hints.
+- The bar does not show the branch, a healthy host or the last opened task. The branch is in the project switch panel and in the thread header.
+- In the workspace scope the project switch reads **All projects**, the elsewhere chip is absent, and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
+- The bar never wraps and never scrolls. Below the width at which the parts fit, it gives up width in this order: the search field shrinks to 150 px; the search field becomes an icon button; the word "elsewhere" and the age in the Tower pill go; **Ground** loses its label; **New task** loses its label. Every station name and every count stays at 768 px.
 
-### 2. The edge cue
+### 2. The edge line
 
-The screen edge points at a station that holds something for the user.
+The left edge of the screen shows that tasks need the user. Tower is the leftmost station, so the line is on the side the user goes to.
 
-| Cue | Shows when | Side | Content | Click |
-| --- | --- | --- | --- | --- |
-| Needs you | `needsYou > 0` and the current station is not Tower | Left | Diamond icon, count, "need you", age of the oldest decision | Goes to Tower |
-| Failed | `failedUnread > 0` and the current station is not Hangar | The side where Hangar is, seen from the current station | Cross icon, count, "failed, unread" | Goes to Hangar |
-
-- A thread belongs to the station of its task's state. A Ground page has no station: both cues may show, Needs you on the left and Failed on the right.
-- The cue is a button on the edge, 24 px wide, vertically centred. It has an icon, a number and words, so colour is not the only signal. The edge behind it has a 4 px line in the cue's colour.
-- On Tower itself the left edge keeps the 4 px amber line and has no tab: the page already lists the decisions.
-- When both cues fall on the same side, they stack, Needs you above.
-- The cue fades in. With `prefers-reduced-motion` it appears without motion. It never pulses in a loop.
-- The cue reads the current scope: the project's counts on a project route, the workspace counts on a workspace route.
+- **The line.** A 4 px amber line on the full height of the left edge while `needsYou > 0`, on every page except Tower. It is not a control and carries no text. The words, the count and the click target are the Tower station in the bar.
+- **The glow.** When the count of decisions rises, the left edge shows a wide amber gradient once, for about 2 s, then settles to the line. With `prefers-reduced-motion` the line appears with no glow. Nothing pulses in a loop.
+- **The arrival note.** With the glow, a note hangs from the Tower station for about 6 s: the title of the task, the kind of decision and a link "Open in Tower". It never takes focus, and assistive technology reads it as a polite live region. It carries no answer control: an answer needs its evidence beside it. On Tower itself no note shows.
+- A failed result has no edge signal. It shows on the Hangar station.
+- The line reads the current scope: the project's count on a project route, the workspace count on a workspace route.
+- The phone has no edge line (§7).
 
 ### 3. Names
 
-The cockpit uses aviation words for the places and things a user works with. This replaces the rule of [the Needs you spec](2026-12-15-needs-you-page.md) §1 that allowed such words only in an empty state.
+The cockpit uses aviation words for its places. This replaces the rule of [the Needs you spec](2026-12-15-needs-you-page.md) §1 that allowed such words only in an empty state.
 
 Rules:
 
-1. **One word names one product concept.** A word that names nothing the product records is not used.
-2. **The plain word stays reachable.** Each station shows its plain subtitle on its page heading and in its tooltip. The command palette finds a place by both words ("Hangar" and "Finished").
-3. **Machine names do not change:** routes, API fields, CLI words, webhook states and `ProjectSignal` fields.
-4. **State labels stay plain:** running, holding, needs you, finished, failed. "Holding" is already the product's word for a task that waits for something other than the user.
-5. **A new word needs a row** in the table below, added by the spec that introduces it.
+1. **An aviation word names a place or one of three things:** the squawk code, the scope and the lock. States, actions and every other thing have plain words: task, decision, running, holding, finished, failed, unread results, issues, pull requests, automations.
+2. **One word names one product concept.** A word that names nothing the product records is not used.
+3. **The plain word stays in view.** Each station page starts with the station name as an eyebrow and a plain heading under it that states the count ("TOWER", then "3 tasks need you"). Each station's tooltip gives the plain name. The command palette finds a place by both words ("Hangar" and "Finished").
+4. **Machine names do not change:** routes, API fields, CLI words, webhook states and `ProjectSignal` fields.
+5. **The title leads.** A row that stands for a task starts with the state glyph and the title. The squawk code is secondary text. Issue and pull request numbers stay in front of their titles.
+6. **A new word needs a row** in the table below, added by the spec that introduces it, and a reason why the plain word does not serve.
 
 Words in use after slice 1:
 
@@ -119,90 +135,112 @@ Words in use after slice 1:
 | Hangar | Finished tasks | The Finished page and the archive |
 | Intake | Where tasks come from | The GitHub page: issues and pull requests |
 | Ground | Everything that is not a task | Git, Skills, Workflows, Tools, Settings, plugin pages |
-| Strip | One row for one task | The task row in the thread's strip rack |
-| Lock | The one task you keep at hand | The task opened last, shown as the lock chip in the bar. Slice 4 extends it to the task selected on the radar. |
 | Squawk code | The short id of a task | The existing code, such as `@7616` |
 
-Words reserved for later slices, with the concept each would name: **Apron** (unread results at the top of Hangar), **Departures** and **Arrivals** (issues and pull requests in Intake), **Autopilot** (automations), **Scope** (the radar). The mockup's `vocabulary` screen lists further candidates with a verdict each, among them flight plan, clearance, checklist, crew and logbook. None of them is adopted by this spec.
+Words for later slices: **Scope** (the radar) and **Lock** (the task selected on In flight, slice 4). No other word is reserved. The first mockup set's `vocabulary` screen lists candidates, among them flight plan, clearance, checklist, crew and logbook; a later spec may adopt one under rule 6.
 
 ### 4. The project switch
 
 A panel under the project switch, 600 px wide, opened by a click or `P`. It takes over what the rail does.
 
-- A search field filters projects and hosts.
-- **All projects** is the first row. It is the workspace scope and shows the summed counts.
-- Projects are grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
-- A project row shows the initials mark, the name, the branch, at most two state words (`ProjectStateWords maxParts={2}`) and the count pills. The current project is marked.
+- A search field filters projects and hosts. It has focus when the panel opens.
+- The first group is **Need you**: the other projects with a decision or an unread failed result, the oldest decision first. A row in this group names its host in its second line.
+- The other projects follow, grouped by host. "This server" is first, then saved hosts in their order. A host header shows its state.
+- **All projects** is the last row. It is the workspace scope and shows the summed counts.
+- A project row shows the initials mark, the name, the branch, one state fact and the counts of §1's elsewhere chip for that project. The current project is marked.
 - A project on an offline host stays in the list with unknown counts.
 - Choosing a project goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
-- Reorder by drag stays, with the same store and the same keyboard support.
+- Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** group has its own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices.
 - The panel closes on Escape, on a choice and on a click outside. Focus returns to the switch.
 
 ### 5. The Ground menu and Ground pages
 
-- The menu lists, in two groups, every navigation item that is not a station: the project group (Git, Skills, Workflows, Settings and project-scope plugin items) and the workspace group (Tools, Global settings and workspace-scope plugin items). Each group keeps the `order` sort.
+- The menu lists, in two groups, every navigation item that is not a station: the project group (Git, Skills, Workflows, Settings and project-scope plugin items) and the workspace group (Tools, Global settings and workspace-scope plugin items). Each group keeps the `order` sort. The current page is marked.
 - A third group holds the theme toggle and the version chip from the sidebar footer.
-- On a Ground page the **Ground** button in the bar is marked as current and no station is underlined. A 44 px row under the bar shows a link back to the station the user came from (Escape does the same), then the Ground pages of both groups as tabs. The row is the only shell part a Ground page adds.
+- A Ground page is the bar and the page, with no shell row between them. The **Ground** button is marked as current and no station is underlined. The Ground menu moves between Ground pages. A station click leaves; Escape goes to the station the user came from.
 - `/settings`, `/git` and `/github` lose the sidebar section list. Each page draws its own section list as its first column, with the same items and links. This is the one page change slice 1 makes.
 - The command palette gains rows for Tools and Global settings, so it reaches every Ground page.
 
 ### 6. Threads
 
-- A thread keeps its header and tabs. The breadcrumb's facts move: the task title is in the thread header already; the branch moves to the project switch.
-- **The strip rack** is a 56 px column on the left of every thread. It lists the project's tasks as marks with their squawk code, in the groups and order of today's sidebar list (Needs you, Working, Finished; no Archived). A click opens that task. `[` widens it to a list with titles, as wide as the sidebar was; the choice is stored.
-- The rack is the answer to the largest cost of this change: outside a thread no task list is always in view. See D3. The mockup's `slice-1-thread` screen draws slice 1 without the rack and leaves it to a later slice; this spec moves it into slice 1 for that reason.
+- A thread keeps its header and tabs. The breadcrumb's facts move: the task title is in the thread header already; the branch is in the thread header and in the project switch panel.
+- **The task list** is a 248 px column on the left of every thread. It lists the project's tasks in the groups and order of today's sidebar list (Needs you, Working, Finished with unread results first; no Archived). A row has the state glyph, the title on one line, one muted fact (the wait word, or the time since the task started or finished) and the squawk code as secondary text. A click opens that task. The row of the open task is marked.
+- A button in the thread header and `[` open and close the list. Closed, it takes no width. The choice is stored for the browser, not for each project.
+- With no stored choice, the list is open when the window is at least 1,404 px wide and closed below. That is the width at which the list, the 820 px reading column and the 288 px side column of the thread fit with their gutters (248 + 24 + 820 + 24 + 288).
+- `J` and `K` open the next and the previous task of the list (§9).
+- The list is the answer to the largest cost of this change: outside a thread no task list is always in view. See D3.
 
 ### 7. The phone
 
 Below 768 px in slice 1:
 
-- The top bar holds the project switch, the elsewhere pills, search and **New task**. The project switch opens the panel of §4 as a sheet.
-- The tab bar keeps its items and order, with the labels of §3: at most five `mobile: 'tab'` items, as `phoneItems` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
+- The top bar holds the project switch with the elsewhere chip (without the word), search and **New task**. The project switch opens the panel of §4 as a sheet.
+- The tab bar keeps its items and order, with the labels of §3 and the counts of §1: one count at most for each tab. At most five `mobile: 'tab'` items, as `phoneItems` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
 - The drawer and its left-edge swipe are removed. On a pushed screen the left-edge swipe still goes back.
-- The edge cue is not drawn on the phone. On a list screen the tab bar shows the same counts.
+- The edge line, the glow and the arrival note are not drawn on the phone. On a list screen the tab bar shows the counts.
 - On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon and the count when other tasks of the project need the user; a tap goes to Tower. The chip does not count the task on the screen.
-- While the keyboard is open, no cue shows, as today: the user is writing.
+- While the keyboard is open, no chip shows, as today: the user is writing.
 - Row swipes do not change.
 
 ### 8. What slice 1 removes
 
-`project-rail*.tsx`, the desktop sidebar and its task list as a shell part, the breadcrumb header, the mobile drawer, the sidebar width and rail expansion stores (`cez-sidebar-width`, `cez-project-rail-expanded`) and the per-project sidebar group folds (`cez-sidebar-collapsed`, `cez-sidebar-sections-collapsed`). The browser keys are left in place unread; nothing migrates them.
+`project-rail*.tsx`, the desktop sidebar as a shell part, the breadcrumb header, the mobile drawer, the sidebar width and rail expansion stores (`cez-sidebar-width`, `cez-project-rail-expanded`) and the per-project sidebar group folds (`cez-sidebar-collapsed`, `cez-sidebar-sections-collapsed`). The browser keys are left in place unread; nothing migrates them. The sidebar's task list rows are reused by the thread's task list (§6).
+
+### 9. Keys
+
+One key has one meaning on every page.
+
+| Key | Does |
+| --- | --- |
+| `1` to `4` | Go to the station at that place in the bar. No page uses a digit for anything else. |
+| `J`, `K` | The next and the previous item of the list at hand: the task list in a thread, the rows of a station page. |
+| `↑`, `↓`, `Enter` | Move in a list of choices and choose: the answers of a decision, the rows of a menu or a panel. |
+| `[` | Open or close the task list in a thread. |
+| `P` | Open the project switch. |
+| ⌘K | Open the command palette. |
+| ⌘N, `c` | New task. |
+| Escape | Close the open panel; on a Ground page, go to the station the user came from. |
+
+No key is active while the user types in a field, except Escape and the ⌘ keys.
 
 ## Plan
 
 | Slice | Content | Needs first |
 | --- | --- | --- |
-| 1 | The shell: bar, edge cue, project switch, Ground menu, strip rack, phone top bar and sheets. Pages unchanged, except the section lists of §5. | This spec |
-| 2 | Tower: the decisions lead, with a small radar and one line each for the other stations; the calm state. One row and one frame for every card kind (`cards`). | Slice 1 in use |
-| 3 | Hangar (unread results first, read results as a list) and Intake (issues, pull requests, automations as sources). New task as a panel over the station (`new-task`), so an issue stays in view while the user writes. | Slice 1 |
-| 4 | In flight: the radar with a lock panel. | The measurement below, and a contract change for stage and time of last output |
+| 1 | The shell: bar, edge line with glow and arrival note, project switch, Ground menu, the task list in threads, phone top bar and sheets. Pages unchanged, except the section lists of §5. | This spec |
+| 2 | Tower: one focus column with the first decision open and the others one row each; answers as a list (§9); a small scope and two plain lines beside it; the calm state with a link back to the task the user opened last. One row and one frame for every card kind (`cards`). The page skeleton of §3 rule 3 on every station. | Slice 1 in use |
+| 3 | Hangar (unread results first, read results as a list) and Intake (issues, pull requests, automations as sources), with title-first rows. New task as a panel over the station (`new-task`), so an issue stays in view while the user writes. | Slice 1 |
+| 4 | In flight: the task list and the scope together with no mode switch, linked by hover and selection; the lock panel for the selected task under the scope. | The measurement below, and a contract change for the stage, the time of the last output and the last output line |
 | 5 | Thread: an instrument column, and a decision card beside the evidence it refers to. | Slice 1 |
 | 6 | Phone: swipe between stations. | One rule for row swipes and station swipes |
 
-**The measurement before slice 4.** Render the radar rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many labels collide, and whether a person finds a named task faster than in the list. The mockup's limits (labels for all up to about 12 tasks; clusters up to about 40) are estimates. Slice 4 starts only with these numbers and with a stage mapping for every bundled workflow.
+**The measurement before slice 4.** Render the scope rules of the mockup (`flight-30`) with the task lists of real projects at 5, 15, 30 and 60 tasks. Record how many dots collide and from what count the scope must cluster. The list beside the scope finds a named task, so the scope's job is the picture: what is quiet, what is stuck, how the work is spread. Slice 4 starts only with these numbers and with a stage mapping for every bundled workflow. The list half of the page needs the same new contract data and no measurement.
 
 **Order inside slice 1.** One PR cannot carry it: about 73 test files name the parts that go. The work splits by file set so that parts can run in parallel:
 
 1. The bar model and the bar, behind the current shell (drawn above the breadcrumb in a dev build only), with its unit tests.
 2. The project switch panel and the Ground menu, with their unit tests.
 3. Section lists inside `/settings`, `/git` and `/github`.
-4. The switch: the shell draws the bar, the strip rack and the edge cue; the rail, sidebar, breadcrumb and drawer go; E2E files move to the new selectors. `main` is usable at shipped defaults after each of 1 to 3, and after 4 as a whole.
+4. The switch: the shell draws the bar, the thread's task list and the edge line; the rail, sidebar, breadcrumb and drawer go; E2E files move to the new selectors. `main` is usable at shipped defaults after each of 1 to 3, and after 4 as a whole.
 
 ## Decisions
 
 | # | Decision | Choice |
 | --- | --- | --- |
 | D1 | Direction | One bar with four ordered stations replaces the rail and the sidebar. The owner chose it on 2026-12-18. |
-| D2 | Names | Aviation words for places and things; plain words for states and for machines (§3). The owner chose the names on 2026-12-18 and sees them as a base for later vocabulary. |
-| D3 | The task list | The always-visible list is given up outside threads. Inside a thread the strip rack keeps one-click switching. This is the author's proposal and the first thing to test in use. It replaces D8 of the Needs you spec. |
+| D2 | Names | Aviation words for places; plain words for states, actions, things and machines (§3). The owner chose the place names on 2026-12-18 and sees them as a base for later vocabulary; D11 narrowed the rule to places on 2026-12-25. |
+| D3 | The task list | The always-visible list is given up outside threads. Inside a thread a list with titles keeps one-click switching. A 56 px rack of marks and codes was drawn first and rejected: people know a task by its title, not by its code. It replaces D8 of the Needs you spec. |
 | D4 | Routes | Labels change, routes do not. A renamed route would break saved links for no gain. The author's proposal. |
-| D5 | The edge cue points | The cue is on the side of its station and carries a count and words. A fixed glow on one side was rejected: it says that something is wrong, not where. |
+| D5 | The edge | One amber line on the left, a glow and a note when a decision arrives. Two edge tabs with rotated text were drawn first and rejected: one sat on a side that moved with the current station, both repeated a number the bar shows, and a wide band that stays for hours teaches the user to ignore it. A fixed glow on one side was rejected earlier: it says that something is wrong, not where. |
 | D6 | Order of work | The shell first with pages unchanged except the section lists of §5, then Tower. The radar waits for a measurement and for data. |
 | D7 | The fighter-cockpit look | Not built (see Out of scope). |
 | D8 | Density | One primary zone for each screen; secondary facts are plain lines or sit behind a row, a hover or the lock. The owner asked for lower density without losing facts on 2026-12-18. |
 | D9 | Phone | Slice 1 keeps the tab bar and replaces the drawer with two sheets. Swipe between stations waits for slice 6. The author's proposal. |
-| D10 | The mockups and the code | Where a mockup shows a control the code does not have, the code wins: the mockup's `NOTES.md` lists these under "Where the brief and the code differ". A slice that wants such a control specifies it. |
+| D10 | The mockups and the code | Where a mockup shows a control the code does not have, the code wins: the first mockup set's `NOTES.md` lists these under "Where the brief and the code differ". A slice that wants such a control specifies it. |
+| D11 | Ease of use first | The owner adopted the twelve refinements of the second mockup set on 2026-12-25, with two corrections: the Hangar count states one fact (§1), and the task list opens by default only where the reading column keeps 820 px (§6). The test for every screen: a person who has never seen the cockpit can say within five seconds what needs them and where to click. |
+| D12 | One count for each station | The bar gives up the working count of other projects, the issue count, the last opened task, the branch and the healthy host. Each is one click away: the project switch, Intake, the palette, the thread header. |
+| D13 | Open points of the second mockup set | Station glyphs are muted. The elsewhere chip counts decisions, not projects. The task list's open state is one stored choice. `J` and `K` are one rule (§9). The arrival note stays 6 s and offers no answer. The return link of slice 2 shows on calm Tower only. In flight lists the quietest task first. The author's proposals. |
 
 ## Case tables
 
@@ -213,26 +251,30 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | Path or trigger | Restored value | Displayed value |
 | --- | --- | --- |
 | Open the cockpit at `/` with no saved location | None | The boot project's Tower (`/needs-you`) |
-| Choose a project in the panel that has a remembered page | That page, from `cez-project-locations` | That page; its station is underlined, or **Ground** is marked and the Ground row shows the page |
+| Choose a project in the panel that has a remembered page | That page, from `cez-project-locations` | That page; its station is underlined, or **Ground** is marked |
 | Choose a second project, then the first again | Each project's own remembered page | Each project's page; the bar's counts are those of the chosen project |
 | The remembered page is a task that no longer exists | The page is verified (`verify`) and dropped | The project's Tower |
 | The remembered page belongs to a feature that is absent (no forge: Intake) | Dropped, as today | The project's Tower; the bar has no Intake |
 | Choose a project on another host | That host's own saved location | A full page load into that host's cockpit |
-| Open a thread, then go to a station | The opened task becomes the project's last opened task | The lock chip shows that task's code and state |
-| Open the cockpit with a last opened task saved for the project | That task | The lock chip shows it on every page of the project; on that task's own thread the chip is marked as current |
-| Choose a second project, then the first again | Each project's own last opened task | The chip of the chosen project; a project with none has no chip |
-| The last opened task was archived or deleted | The record is dropped on the first read that finds the task missing or archived | No chip |
-| The runs index has not loaded yet | The record is kept and not judged | No chip until the index loads; then the chip or the drop above |
-| The workspace scope (**All projects**) | None: the record is per project | No chip |
-| A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width except the widened strip rack |
+| Open a thread with no stored task list choice, window 1,404 px or wider | None | The task list is open |
+| Open a thread with no stored task list choice, window narrower than 1,404 px | None | The task list is closed; the header button opens it |
+| Close the task list, then open another thread, another project or reload | The stored choice: closed | The task list is closed at every width |
+| Open the task list in a narrow window, then reload | The stored choice: open | The task list is open at every width of the desktop shell |
+| A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width |
 
-The station underline and the **Ground** mark derive from the route, and on a thread route from the state of its task (§2): when the task changes state, the underline moves with it. The lock chip reads the project's last opened task and is absent when that task no longer exists or is archived. No store holds the current station.
+The station underline and the **Ground** mark derive from the route, and on a thread route from the state of its task: when the task changes state, the underline moves with it. No store holds the current station.
 
 ### Removed rule text
 
 | Paragraph | Disposition |
 | --- | --- |
-| [Needs you spec](2026-12-15-needs-you-page.md) §1: "Aviation words appear only where they cannot be misread: the page's empty state (§4)." | Dropped because the owner chose aviation names for places on 2026-12-18. §3 of this spec is the rule now. "State labels stay plain" is kept there and here (§3 rule 4). |
+| [Needs you spec](2026-12-15-needs-you-page.md) §1: "Aviation words appear only where they cannot be misread: the page's empty state (§4)." | Dropped because the owner chose aviation names for places on 2026-12-18. §3 of this spec is the rule now. "State labels stay plain" is kept there and here (§3 rule 1). |
 | Needs you spec D1: an aviation label for the page was not chosen. | Dropped because of D2. The route name stays (D4). |
-| Needs you spec D8: the preferred rule for which rows the sidebar shows. | Dropped because the sidebar is removed (D3). The strip rack takes its groups and order from today's list. |
+| Needs you spec D8: the preferred rule for which rows the sidebar shows. | Dropped because the sidebar is removed (D3). The thread's task list takes its groups and order from today's list. |
 | Needs you spec D9: aviation words in copy that cannot be misread. | Moved to §3 of this spec. |
+| This spec before 2026-12-25, §1: the elsewhere pills (`+N` projects and three counts), the key hints, the branch and the host in the bar. | Dropped because of D11 and D12. The elsewhere chip and the host chip of §1 replace them. |
+| This spec before 2026-12-25, §1: the lock chip and its per-project record of the last opened task. | Dropped from slice 1 because of D11. The record returns in slice 2 for the return link on calm Tower; that slice specifies it and its restore cases. |
+| This spec before 2026-12-25, §2: the edge cue as two buttons, Needs you on the left and Failed on the side of Hangar. | Dropped because of D5. §2 is the rule now. |
+| This spec before 2026-12-25, §3: the words Strip and Lock in use after slice 1, and the reserved words Apron, Departures, Arrivals and Autopilot. | Dropped because of D2 and D11. Lock stays as a word for slice 4. |
+| This spec before 2026-12-25, §5: the 44 px Ground row with a link back and the Ground pages as tabs. | Dropped because of D11: it was a third navigation level and repeated the stations. |
+| This spec before 2026-12-25, §6: the 56 px strip rack and its widened state. | Dropped because of D3. The task list of §6 replaces it. |
