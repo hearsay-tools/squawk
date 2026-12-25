@@ -103,6 +103,16 @@ describe('hsq plugins inspect <source>', () => {
 
   it('refuses a damaged plugins.json and a legacy home before it fetches', async () => {
     const damaged = await usedHome();
+  it.skipIf(process.platform === 'win32')('refuses a folder that holds the plugin store also when a link leads to the home', async () => {
+    const root = storeRoot();
+    const home = Home.sandbox(root);
+    await installPlugin(writePlugin(join(work, 'other'), { name: 'other' }), { yes: true }, context(home));
+    symlinkSync(root, join(work, 'linked'));
+    const linked = Home.sandbox(join(work, 'linked'));
+    await expect(withoutTrace(home, () => inspectSource(home.data, {}, context(linked))))
+      .rejects.toMatchObject({ code: 'fetch-failed', message: expect.stringMatching(/contains the Squawk plugin store/) });
+  });
+
     Home.seedBytes(damaged, damaged.pluginsManifest, Buffer.from('{'));
     const ctx = context(damaged, { run: noFetch });
     await expect(withoutTrace(damaged, () => inspectSource('@fixture/greeter', {}, ctx))).rejects.toMatchObject({ code: 'manifest-invalid' });

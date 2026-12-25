@@ -145,7 +145,7 @@ export function requestForSource(source: InstalledPluginSource): PluginSourceReq
 export interface StageOptions {
   readonly run: CommandRunner;
   readonly env: NodeJS.ProcessEnv;
-  /** The installed plugins, when `stage` is outside them. A folder source must not contain them. */
+  /** The real path of the installed plugins, when `stage` is outside them. A folder source must not contain them. */
   readonly store?: string;
 }
 

@@ -365,7 +365,7 @@ function assertExpectedDigest(digest: string, expected: string | undefined): voi
  */
 export async function buildCandidate(context: PluginCommandContext, request: PluginSourceRequest, stage: string, expectDigest?: string): Promise<Candidate> {
   try {
-    const options = { run: context.run ?? runCommand, env: context.env, store: context.home.installedPlugins };
+    const options = { run: context.run ?? runCommand, env: context.env, store: assertHomePath(context.home.data, context.home.installedPlugins) };
     const { root, source } = await stagePluginSource(request, stage, options);
     assertStagedTree(root);
     const digest = pluginTreeDigest(root);
