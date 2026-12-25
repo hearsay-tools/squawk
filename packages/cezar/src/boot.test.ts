@@ -96,7 +96,7 @@ it('seals all registries and runs beforeSeal only on the first full boot', async
   ]);
   expect(forges.registeredForges().map(forge => forge.id)).toEqual(['github']);
   expect(completionObligations.registeredCompletionObligations().map(obligation => obligation.id)).toEqual([
-    'core:blocking-cards', 'core:pr-watch-active', 'conversations:open-requests', 'github:unwatched-pr',
+    'core:blocking-cards', 'core:process-wait-active', 'core:pr-watch-active', 'conversations:open-requests', 'github:unwatched-pr',
   ]);
   expect(taskSpawnGates.registeredTaskSpawnGates().map(gate => gate.id)).toEqual(['workers:spawn']);
   expect(taskFileKinds.registeredTaskFileKinds().map(kind => kind.id)).toEqual(['artifact']);
