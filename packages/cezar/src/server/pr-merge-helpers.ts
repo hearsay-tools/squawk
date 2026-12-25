@@ -1,17 +1,21 @@
 import type { ArchivePullRequestIdentity } from '@open-mercato/cezar-contract';
-import type {
-  ForgeMergeMethod,
-  ForgePrMergeState,
-  ForgePrMergeStateResult,
-  ForgeProjectClient,
+import {
+  ForgeRateLimitedError,
+  type ForgeEnableAutoMergeResult,
+  type ForgeEnqueueResult,
+  type ForgeMergeMethod,
+  type ForgeMergeResult,
+  type ForgePrMergeState,
+  type ForgePrMergeStateResult,
+  type ForgeProjectClient,
 } from '../core/forge-registry.ts';
 import type { CardProjectForge } from '../core/card-kind-registry.ts';
 import { archivePullRequests, parsePullRequestUrl, pullRequestKey, sameRepository } from '../runs/pull-requests.ts';
 import { NO_FORGE_REASON, projectForgeWebRoot } from './project-forge.ts';
 
 /**
- * Shared PR merge safety helpers reused by both `CompletionActionCoordinator` (`completion-actions.ts`)
- * and the operator card.
+ * The one sequence that merges a pull request (`mergeExpectedPullRequest`), and the checks it shares
+ * with its callers: `CompletionActionCoordinator` (`completion-actions.ts`) and the operator card.
  */
 
 export type MergeDriver = ForgeProjectClient & {
@@ -245,4 +249,177 @@ export async function promoteDraftPullRequest(
   if (input.canProceed && !input.canProceed()) return undefined;
   if (!result.available) return result.reason;
   return result;
+}
+
+export interface PullRequestMergeTarget {
+  /** The repository and the number. */
+  readonly pr: ArchivePullRequestIdentity;
+  /** Without one, the branch of the live state is not compared; the forge still pins it. */
+  readonly expectedHeadRef?: string | undefined;
+  /** Without one, the head of the live state is not compared; the forge still pins it. */
+  readonly expectedHeadSha?: string | undefined;
+}
+
+/** `live-state`: a state passed the target check, before a promotion and before the strategy. `before-merge`: last. */
+export type MergeCheckPoint = 'live-state' | 'before-merge';
+
+export interface PullRequestMergeOptions {
+  readonly requirePassingChecks: boolean;
+  readonly preferredMethod?: ForgeMergeMethod | undefined;
+  readonly promoteDraft: boolean;
+  /** False once the caller's intent is gone. The forge checks it again before it mutates. */
+  readonly canProceed?: (() => boolean) | undefined;
+  /** The caller's own rule: a reason refuses the merge. It runs before each mutation. */
+  readonly callerCheck?: ((point: MergeCheckPoint, state: ForgePrMergeState) => string | undefined | Promise<string | undefined>) | undefined;
+}
+
+export type MergeCancelPoint = 'before-read' | 'during-read' | 'before-ready' | 'during-ready' | 'before-merge';
+
+export type MergeRefusal =
+  | {
+      readonly kind: 'refused';
+      readonly code: 'rate_limited' | 'unavailable' | 'ready_failed' | 'caller_check' | 'unsupported_forge' | 'blocked';
+      readonly reason: string;
+    }
+  /** The caller words these: the code is the whole reason. */
+  | { readonly kind: 'refused'; readonly code: 'target_mismatch' | 'closed' | 'draft' | 'target_changed' };
+
+export type PullRequestMergeOutcome =
+  | { readonly kind: 'merged'; readonly result: Extract<ForgeMergeResult, { merged: true }> }
+  | { readonly kind: 'queued'; readonly result: Extract<ForgeEnqueueResult, { queued: true }> }
+  | { readonly kind: 'armed'; readonly result: Extract<ForgeEnableAutoMergeResult, { enabled: true }> }
+  | { readonly kind: 'already-merged' | 'already-in-flight'; readonly state: ForgePrMergeState }
+  | MergeRefusal
+  | { readonly kind: 'cancelled'; readonly at: MergeCancelPoint }
+  /** The merge mutation was sent and the forge answered no. The merge may still have landed. */
+  | { readonly kind: 'failed'; readonly error: string };
+
+type LiveStateStep = { readonly state: ForgePrMergeState } | { readonly stop: PullRequestMergeOutcome };
+
+function cancelledAt(options: PullRequestMergeOptions, at: MergeCancelPoint): PullRequestMergeOutcome | undefined {
+  return options.canProceed && !options.canProceed() ? { kind: 'cancelled', at } : undefined;
+}
+
+async function refusedByCaller(
+  options: PullRequestMergeOptions, point: MergeCheckPoint, state: ForgePrMergeState,
+): Promise<PullRequestMergeOutcome | undefined> {
+  const reason = await options.callerCheck?.(point, state);
+  return reason ? { kind: 'refused', code: 'caller_check', reason } : undefined;
+}
+
+/** Read the live state, never a cached one (ADR 0086). */
+async function readLiveState(
+  { driver }: ResolvedMergeDriver, target: PullRequestMergeTarget, options: PullRequestMergeOptions,
+): Promise<LiveStateStep> {
+  const early = cancelledAt(options, 'before-read');
+  if (early) return { stop: early };
+  let read: ForgePrMergeStateResult;
+  try {
+    read = await driver.prMergeState(target.pr.number, { refresh: true });
+  } catch (error) {
+    if (error instanceof ForgeRateLimitedError) return { stop: { kind: 'refused', code: 'rate_limited', reason: error.message } };
+    throw error;
+  }
+  const cancelled = cancelledAt(options, 'during-read');
+  if (cancelled) return { stop: cancelled };
+  if (!read.available) return { stop: { kind: 'refused', code: 'unavailable', reason: read.reason } };
+  return { state: read.mergeState };
+}
+
+/** The stop for a pull request that is not the target, or that needs no merge any more. */
+function settledOutcome(
+  { repository }: ResolvedMergeDriver, target: PullRequestMergeTarget, state: ForgePrMergeState,
+): PullRequestMergeOutcome | undefined {
+  if (!prMatchesExpectedTarget(state, target.pr, repository, target)) return { kind: 'refused', code: 'target_mismatch' };
+  if (state.state === 'merged') return { kind: 'already-merged', state };
+  if (state.state !== 'open') return { kind: 'refused', code: 'closed' };
+  if (isMergeInFlight(state)) return { kind: 'already-in-flight', state };
+  return undefined;
+}
+
+async function promoteDraftTarget(
+  { driver, forgeId, repository }: ResolvedMergeDriver,
+  target: PullRequestMergeTarget,
+  draft: ForgePrMergeState,
+  options: PullRequestMergeOptions,
+): Promise<LiveStateStep> {
+  const early = cancelledAt(options, 'before-ready');
+  if (early) return { stop: early };
+  if (!options.promoteDraft) return { stop: { kind: 'refused', code: 'draft' } };
+  if (!driver.readyPR) return { stop: { kind: 'refused', code: 'ready_failed', reason: cannotMergeReason(forgeId) } };
+  const ready = await driver.readyPR(target.pr.number, headGuards(target, draft, options));
+  const cancelled = cancelledAt(options, 'during-ready');
+  if (cancelled) return { stop: cancelled };
+  if (!ready.available) return { stop: { kind: 'refused', code: 'ready_failed', reason: ready.reason } };
+  if (!prMatchesExpectedTarget(ready.mergeState, target.pr, repository, target)) {
+    return { stop: { kind: 'refused', code: 'target_changed' } };
+  }
+  const refused = await refusedByCaller(options, 'live-state', ready.mergeState);
+  return refused ? { stop: refused } : { state: ready.mergeState };
+}
+
+/** What the forge compares with its own fresh read before it mutates. */
+function headGuards(target: PullRequestMergeTarget, state: ForgePrMergeState, { canProceed }: PullRequestMergeOptions) {
+  return {
+    expectedHeadSha: target.expectedHeadSha ?? state.headSha,
+    expectedHeadRef: target.expectedHeadRef ?? state.headRef,
+    ...(canProceed ? { canProceed } : {}),
+  };
+}
+
+async function sendMerge(
+  { driver }: ResolvedMergeDriver,
+  target: PullRequestMergeTarget,
+  state: ForgePrMergeState,
+  strategy: MergeStrategy,
+  options: PullRequestMergeOptions,
+): Promise<PullRequestMergeOutcome> {
+  const number = target.pr.number;
+  const input = { ...headGuards(target, state, options), requirePassingChecks: options.requirePassingChecks };
+  if (strategy === 'enqueue') {
+    const result = await driver.enqueuePR!(number, input);
+    return result.queued ? { kind: 'queued', result } : { kind: 'failed', error: result.error };
+  }
+  const method = resolveMergeMethod(state, options.preferredMethod);
+  if (strategy === 'auto-merge') {
+    const result = await driver.enableAutoMerge!(number, { ...(method ? { method } : {}), ...input });
+    return result.enabled ? { kind: 'armed', result } : { kind: 'failed', error: result.error };
+  }
+  if (!method) return { kind: 'refused', code: 'blocked', reason: 'The repository has no permitted merge method.' };
+  const result = await driver.mergePR!(number, { method, ...input });
+  return result.merged ? { kind: 'merged', result } : { kind: 'failed', error: result.error };
+}
+
+/** The strategy for `state`, or why it cannot merge now. Reads and changes nothing. */
+export function mergeStrategyOrBlocker(
+  driver: MergeDriver,
+  state: ForgePrMergeState,
+  opts: Pick<PullRequestMergeOptions, 'requirePassingChecks' | 'preferredMethod'>,
+): { readonly ok: true; readonly strategy: MergeStrategy } | { readonly ok: false; readonly code: 'unsupported_forge' | 'blocked'; readonly reason: string } {
+  const selection = selectMergeStrategy(driver, state, opts);
+  if (!selection.ok) return selection;
+  const reason = mergeBlocker(state, { ...opts, strategy: selection.strategy });
+  return reason ? { ok: false, code: 'blocked', reason } : selection;
+}
+
+/**
+ * Merge, enqueue or arm one pull request, only while it is the expected target. Every refusal is an
+ * outcome. An error that the forge or `callerCheck` throws passes through: whether the merge landed
+ * is then unknown.
+ */
+export async function mergeExpectedPullRequest(
+  resolved: ResolvedMergeDriver,
+  target: PullRequestMergeTarget,
+  options: PullRequestMergeOptions,
+): Promise<PullRequestMergeOutcome> {
+  const live = await readLiveState(resolved, target, options);
+  if ('stop' in live) return live.stop;
+  const settled = settledOutcome(resolved, target, live.state) ?? await refusedByCaller(options, 'live-state', live.state);
+  if (settled) return settled;
+  const ready = live.state.isDraft ? await promoteDraftTarget(resolved, target, live.state, options) : live;
+  if ('stop' in ready) return ready.stop;
+  const selection = mergeStrategyOrBlocker(resolved.driver, ready.state, options);
+  if (!selection.ok) return { kind: 'refused', code: selection.code, reason: selection.reason };
+  const refused = await refusedByCaller(options, 'before-merge', ready.state);
+  return cancelledAt(options, 'before-merge') ?? refused ?? await sendMerge(resolved, target, ready.state, selection.strategy, options);
 }
