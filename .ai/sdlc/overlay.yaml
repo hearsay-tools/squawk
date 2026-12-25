@@ -69,6 +69,7 @@ protected:
   - path: "scripts/test-package.mjs"
   - path: "scripts/ci-test-selection.mjs"
   - path: "scripts/check-workspace-resolution.mjs"
+  - path: "scripts/plugin-checks.mjs"
   - path: ".ai/scripts/**"
   - path: "**/tsconfig*.json"
   - path: "packages/cezar/src/test-outbound-guard.testkit.ts"
@@ -131,6 +132,8 @@ auto_merge:
     - path: "**/.gitmodules"
     - path: "CHANGELOG.md"
     - path: "**/LICENSE*"
+    # plugins that a required check tests
+    - path: ".github/plugin-checks.json"
     # build or release source
     - path: "packages/cezar/scripts/build-plugin-screens.mjs"
     - path: "packages/cezar/scripts/build-cockpit-kit-types.mjs"

@@ -63,7 +63,7 @@ function cloneTag(tag, folder) {
     { stdio: 'inherit', timeout: 2 * MINUTE_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 }
 
-function ending(error) {
+export function ending(error) {
   if (error.timedOut) return `did not finish within ${error.timedOut / MINUTE_MS} min`;
   return Number.isInteger(error.status) ? `ended with code ${error.status}` : `did not complete (${error.code ?? error.signal ?? error.message})`;
 }
@@ -136,7 +136,7 @@ export async function run({ name, version }, { install = registryInstall, npm = 
   return result;
 }
 
-function report(line) {
+export function report(line) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 

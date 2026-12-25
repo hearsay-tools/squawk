@@ -84,7 +84,7 @@ function evaluate(expression, ctx) {
 function shell(command, env = {}) {
   return spawnSync('bash', ['-eu', '-c', command], { encoding: 'utf8', env: { PATH: process.env.PATH,
     CANCELLED: 'false', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'success', EVENT_NAME: 'merge_group', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'skipped', SURFACE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success', CLONE_GATE_RESULT: 'success',
-    TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', BUILD_AND_PACKAGE_RESULT: 'success', VITEST_RESULT: 'success',
+    TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', BUILD_AND_PACKAGE_RESULT: 'success', PLUGIN_CHECK_RESULT: 'success', VITEST_RESULT: 'success',
     COCKPIT_BROWSER_RESULT: 'success', CHANGE_SURFACE: 'full-matrix', BUMP_PR: 'false',
     VERIFIED_SHA: 'a'.repeat(40), PROOF_RESULT: 'success', PROOF_VERIFIED: 'false', PROOF_SOURCE: '', GITHUB_STEP_SUMMARY: '/dev/null', ...env } });
 }
@@ -138,7 +138,7 @@ test('failed probe or absent proof runs full main fallback then permits successf
       ctx.needs[id] = { result: reuse ? 'skipped' : 'success' };
     }
     const gate = shell(ci.jobs.verify.steps[0].run, { EVENT_NAME: 'push', PROOF_RESULT: result, PROOF_VERIFIED: verified,
-      ...Object.fromEntries(['TYPECHECK_RESULT', 'UNIT_TESTS_RESULT', 'BUILD_AND_PACKAGE_RESULT', 'VITEST_RESULT', 'COCKPIT_BROWSER_RESULT'].map(k => [k, reuse ? 'skipped' : 'success'])) });
+      ...Object.fromEntries(['TYPECHECK_RESULT', 'UNIT_TESTS_RESULT', 'BUILD_AND_PACKAGE_RESULT', 'PLUGIN_CHECK_RESULT', 'VITEST_RESULT', 'COCKPIT_BROWSER_RESULT'].map(k => [k, reuse ? 'skipped' : 'success'])) });
     assert.equal(gate.status, 0, gate.stderr);
     assert.equal(evaluate(ci.jobs['publish-snapshot'].if, ctx), true, `${result} ${verified}`);
     assert.equal(evaluate(ci.jobs['publish-snapshot'].steps[0].with.ref, ctx), ctx.github.sha);

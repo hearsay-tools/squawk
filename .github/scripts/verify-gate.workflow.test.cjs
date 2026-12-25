@@ -25,7 +25,7 @@ function shell(job, overrides = {}) {
     PR_NUMBER: '', PREFLIGHT_RESULT: 'success', QUEUE_ADMISSION_RESULT: 'skipped', CLASSIFY_RESULT: 'success', LABEL_GATES_RESULT: 'success',
     SURFACE_RESULT: 'success', COMPLEXITY_RESULT: 'success', CLONE_RESULT: 'success', COMPLEXITY_GATE_RESULT: 'success',
     CLONE_GATE_RESULT: 'success', TYPECHECK_RESULT: 'success', UNIT_TESTS_RESULT: 'success', BUILD_AND_PACKAGE_RESULT: 'success',
-    VITEST_RESULT: 'success', COCKPIT_BROWSER_RESULT: 'success', CHANGE_SURFACE: 'full-matrix', BUMP_PR: 'false',
+    PLUGIN_CHECK_RESULT: 'success', VITEST_RESULT: 'success', COCKPIT_BROWSER_RESULT: 'success', CHANGE_SURFACE: 'full-matrix', BUMP_PR: 'false',
     PROOF_RESULT: 'success', PROOF_VERIFIED: 'false', ...overrides };
   return spawnSync('bash', ['--noprofile', '--norc', '-eu', '-c', ci.jobs[job].steps[0].run], { env, encoding: 'utf8' });
 }
@@ -48,7 +48,7 @@ test('heavy jobs start without waiting for typecheck or preflight', () => {
 });
 test('passing cheap gates never excuse missing, blocked or failed tests', () => {
   for (const id of heavy) assert.equal(evaluate(ci.jobs[id].if, context()), true, id);
-  for (const key of ['UNIT_TESTS_RESULT', 'BUILD_AND_PACKAGE_RESULT', 'VITEST_RESULT', 'COCKPIT_BROWSER_RESULT']) {
+  for (const key of ['UNIT_TESTS_RESULT', 'BUILD_AND_PACKAGE_RESULT', 'PLUGIN_CHECK_RESULT', 'VITEST_RESULT', 'COCKPIT_BROWSER_RESULT']) {
     for (const result of ['failure', 'skipped', 'cancelled', '']) assert.notEqual(shell('verify', { [key]: result }).status, 0);
   }
   assert.equal(shell('verify').status, 0);
@@ -88,6 +88,26 @@ test('only existing trusted docs/infra/bump exemptions skip shards, never build/
   }
   const ctx = context(); ctx.needs['classify-pr'].outputs.bump_pr = 'true';
   for (const id of heavy.slice(1)) assert.equal(evaluate(ci.jobs[id].if, ctx), false);
+});
+test('the plugin check may be skipped only where the Vitest shards may be, and never fails unseen', () => {
+  assert.ok(ci.jobs.verify.needs.includes('plugin-check'));
+  assert.equal(ci.jobs.verify.steps[0].env.PLUGIN_CHECK_RESULT, "${{ needs['plugin-check'].result }}");
+  const suites = result => ({ VITEST_RESULT: result, COCKPIT_BROWSER_RESULT: result });
+  for (const skippable of [{ CHANGE_SURFACE: 'docs-only' }, { CHANGE_SURFACE: 'infra-only' }, { BUMP_PR: 'true' }]) {
+    assert.equal(shell('verify', { ...skippable, ...suites('skipped'), PLUGIN_CHECK_RESULT: 'skipped' }).status, 0);
+    assert.equal(shell('verify', { ...skippable, ...suites('skipped') }).status, 0, 'a bump pull request runs the check');
+    for (const result of ['failure', 'cancelled', 'abandoned', '']) {
+      assert.notEqual(shell('verify', { ...skippable, ...suites('skipped'), PLUGIN_CHECK_RESULT: result }).status, 0, `${JSON.stringify(skippable)} ${result}`);
+    }
+  }
+  const abandoned = shell('verify', { PLUGIN_CHECK_RESULT: 'abandoned', GITHUB_RUN_ID: '1' });
+  assert.notEqual(abandoned.status, 0);
+  assert.match(abandoned.stdout, /Plugins with this Squawk was never created \(abandoned\)/);
+  // A main push that reuses the queue run starts no job.
+  const reuse = { EVENT_NAME: 'push', PROOF_VERIFIED: 'true', GITHUB_STEP_SUMMARY: '/dev/null', VERIFIED_SHA: 'a'.repeat(40), PROOF_SOURCE: '',
+    TYPECHECK_RESULT: 'skipped', UNIT_TESTS_RESULT: 'skipped', BUILD_AND_PACKAGE_RESULT: 'skipped', ...suites('skipped') };
+  assert.equal(shell('verify', { ...reuse, PLUGIN_CHECK_RESULT: 'skipped' }).status, 0);
+  for (const result of ['success', 'failure', '']) assert.notEqual(shell('verify', { ...reuse, PLUGIN_CHECK_RESULT: result }).status, 0, result);
 });
 test('cancellation cannot release work or green required gates', () => {
   const ctx = context(); ctx.cancelled = () => true;

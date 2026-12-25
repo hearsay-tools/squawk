@@ -1022,12 +1022,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
 
     steps:
       - *resolve-dispatch
       # PR-aware dispatch verifies the same merge result as the PR event.
       # Bare dispatch keeps the immutable SHA receiving the check.
       - name: Check out repository
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (github.event.pull_request.number || steps['resolve-dispatch'].outputs.valid == 'true') && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr_number) || github.sha }}
@@ -1131,6 +1134,66 @@ jobs:
       - name: Verify release packages
         run: |
           node .github/scripts/release-packages.cjs pack-check
+
+      - name: Pack Squawk for the plugin check
+        run: node scripts/plugin-checks.mjs --pack "$RUNNER_TEMP/plugin-check"
+
+      # One name for all attempts: a rerun of plugin-check alone uses the package of the first attempt.
+      - name: Upload Squawk for the plugin check
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plugin-check-squawk
+          path: ${{ runner.temp }}/plugin-check
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  # Plugins of other repositories, at the commits that .github/plugin-checks.json pins, with the Squawk
+  # that build-and-package packed. The script, the list and Squawk come from the commit which that job used.
+  # The code of a plugin gets no secret (docs/sdlc/ci.md § Plugin check).
+  plugin-check:
+    name: Plugins with this Squawk
+    needs: [change-surface, build-and-package]
+    if: ${{ !cancelled() && needs.build-and-package.result == 'success' && needs.change-surface.outputs.surface == 'full-matrix' }}
+    runs-on: ubuntu-24.04
+    # The limits in scripts/plugin-checks.mjs end first and say what to do: 23 min for one plugin.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build-and-package.outputs.commit }}
+          persist-credentials: false
+
+      - name: Install Node.js from nodejs.org
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        uses: ./.github/actions/node-dist
+        with:
+          node-version: '24.21.0'
+
+      - name: Set up Node.js
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
+          token: ''
+
+      - name: Set up Node.js without node-dist
+        if: hashFiles('.github/actions/node-dist/action.yml') == ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
+
+      - name: Download the packed Squawk
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: plugin-check-squawk
+          path: ${{ runner.temp }}/plugin-check
+
+      - name: Test each plugin
+        run: node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check"
 
   vitest:
     name: Vitest shard ${{ matrix.shard }}/8
@@ -2231,7 +2294,7 @@ jobs:
   # results publish beside the merge, and main can move before its ref exists.
   verify:
     name: Unit, build, E2E, and package
-    needs: [queue-proof, change-surface, classify-pr, pr-label-gates, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, vitest, cockpit-browser, queue-admission]
+    needs: [queue-proof, change-surface, classify-pr, pr-label-gates, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, plugin-check, vitest, cockpit-browser, queue-admission]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -2256,6 +2319,7 @@ jobs:
           TYPECHECK_RESULT: ${{ needs.typecheck.result }}
           UNIT_TESTS_RESULT: ${{ needs['unit-tests'].result }}
           BUILD_AND_PACKAGE_RESULT: ${{ needs['build-and-package'].result }}
+          PLUGIN_CHECK_RESULT: ${{ needs['plugin-check'].result }}
           VITEST_RESULT: ${{ needs.vitest.result }}
           COCKPIT_BROWSER_RESULT: ${{ needs['cockpit-browser'].result }}
           CHANGE_SURFACE: ${{ needs.change-surface.outputs.surface }}
@@ -2277,6 +2341,7 @@ jobs:
             "Typecheck=$TYPECHECK_RESULT" \
             "Unit tests=$UNIT_TESTS_RESULT" \
             "Build and package=$BUILD_AND_PACKAGE_RESULT" \
+            "Plugins with this Squawk=$PLUGIN_CHECK_RESULT" \
             "Vitest=$VITEST_RESULT" \
             "Cockpit browser E2E=$COCKPIT_BROWSER_RESULT"; do
             if [ "${need#*=}" = abandoned ]; then
@@ -2309,6 +2374,7 @@ jobs:
             test "$TYPECHECK_RESULT" = skipped
             test "$UNIT_TESTS_RESULT" = skipped
             test "$BUILD_AND_PACKAGE_RESULT" = skipped
+            test "$PLUGIN_CHECK_RESULT" = skipped
             test "$VITEST_RESULT" = skipped
             test "$COCKPIT_BROWSER_RESULT" = skipped
             printf 'Reused queue verification for %s: %s\n' "$VERIFIED_SHA" "$PROOF_SOURCE" >> "$GITHUB_STEP_SUMMARY"
@@ -2320,9 +2386,11 @@ jobs:
           # A merge group classifies its own diff, so it takes the docs/infra-only skip;
           # the bump-PR skip stays PR and dispatch only.
           if [ "$CHANGE_SURFACE" = docs-only ] || [ "$CHANGE_SURFACE" = infra-only ] || { [ "$EVENT_NAME" != merge_group ] && [ "$BUMP_PR" = true ]; }; then
+            test "$PLUGIN_CHECK_RESULT" = success -o "$PLUGIN_CHECK_RESULT" = skipped
             test "$VITEST_RESULT" = success -o "$VITEST_RESULT" = skipped
             test "$COCKPIT_BROWSER_RESULT" = success -o "$COCKPIT_BROWSER_RESULT" = skipped
           else
+            test "$PLUGIN_CHECK_RESULT" = success
             test "$VITEST_RESULT" = success
             test "$COCKPIT_BROWSER_RESULT" = success
           fi
@@ -2334,7 +2402,7 @@ jobs:
   # after every verification job, and verify requires it for a queue entry.
   queue-admission:
     name: Validate reviewed queue entry
-    needs: [queue-proof, change-surface, classify-pr, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, vitest, cockpit-browser]
+    needs: [queue-proof, change-surface, classify-pr, complexity-gate, clone-gate, typecheck, preflight, unit-tests, build-and-package, plugin-check, vitest, cockpit-browser]
     if: ${{ !cancelled() && !failure() && github.event_name == 'merge_group' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
