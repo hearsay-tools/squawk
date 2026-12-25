@@ -7,6 +7,8 @@ import { bundleScreen, compileScreenStyle, screenAssetNames, screenEntries } fro
 const SERVER_CONFIG = 'tsconfig.build.json';
 /** The new files until the build is done. It is beside dist/, so that the paths in source maps are the same there. */
 const BUILD_FOLDER = '.hsq-build';
+/** The old dist/ while the new one takes its place. */
+const OLD_FOLDER = `${BUILD_FOLDER}-old`;
 const BUILD_INFO = join(BUILD_FOLDER, 'tsconfig.tsbuildinfo');
 /**
  * What the plugin's config cannot change: tsc writes every module. An incremental build with the state
@@ -19,9 +21,13 @@ const EMIT_ALL = ['--noEmit', 'false', '--emitDeclarationOnly', 'false', '--incr
  * files. `tsc` writes one module for each server file. The new files replace the old `dist/` only
  * when every step is done.
  */
-export async function buildPlugin(folder: string, theme: () => string = runningCockpitTheme): Promise<string[]> {
+export async function buildPlugin(folder: string, theme: () => string = runningCockpitTheme, warn: (line: string) => void = console.warn): Promise<string[]> {
   const project = readPluginProject(folder);
   const { root } = project;
+  const dist = join(root, 'dist');
+  const old = join(root, OLD_FOLDER);
+  // A build that was killed while it replaced dist/ leaves only the old one.
+  if (existsSync(old) && !existsSync(dist)) renameSync(old, dist);
   if (!existsSync(join(root, SERVER_CONFIG))) {
     throw new PluginProjectError(`${join(root, SERVER_CONFIG)} is missing. It names the server files of the plugin, without ${SCREEN_FOLDER}/`);
   }
@@ -43,14 +49,21 @@ export async function buildPlugin(folder: string, theme: () => string = runningC
     rmSync(ignore);
     rmSync(join(root, BUILD_INFO));
     // A removal can fail halfway, so the old dist/ makes room as a whole.
-    const dist = join(root, 'dist');
-    const old = `${output}-old`;
     rmSync(old, { recursive: true, force: true });
     if (existsSync(dist)) renameSync(dist, old);
-    renameSync(output, dist);
-    rmSync(old, { recursive: true, force: true });
+    try {
+      renameSync(output, dist);
+    } catch (error) {
+      if (existsSync(old)) renameSync(old, dist);
+      throw error;
+    }
   } finally {
     rmSync(output, { recursive: true, force: true });
+  }
+  try {
+    rmSync(old, { recursive: true, force: true });
+  } catch (error) {
+    warn(`dist/ is new, but the old one could not be removed. Remove ${old} before the next build: ${String(error)}`);
   }
   return [...screens.keys()];
 }

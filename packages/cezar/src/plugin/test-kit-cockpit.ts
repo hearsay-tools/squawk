@@ -100,15 +100,20 @@ function address(server: ChildProcess): Promise<{ origin: string; printed: () =>
  */
 async function stop(server: ChildProcess): Promise<string[]> {
   if (server.pid === undefined) return [];
-  const started = new SessionDescendants(server);
   // The pid of a server that ended can name another process.
-  if (server.exitCode === null && server.signalCode === null) started.capture();
+  const started = server.exitCode === null && server.signalCode === null ? new SessionDescendants(server) : undefined;
+  started?.capture();
   const ended = await stopGroup({ pid: server.pid, child: server }, { graceMs: STOP_LIMIT_MS });
   const limit = performance.now() + KILL_LIMIT_MS;
-  let pids = started.signal('SIGKILL');
+  const kill = () => {
+    // A process that still runs can start another one.
+    started?.capture();
+    return started?.signal('SIGKILL') ?? [];
+  };
+  let pids = kill();
   while (pids.length > 0 && performance.now() < limit) {
     await delay(20);
-    pids = started.signal('SIGKILL');
+    pids = kill();
   }
   return [...(ended ? [] : [`group ${server.pid}`]), ...pids.map(String)];
 }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readPluginManifest } from './manifest.ts';
 import type { ScreenTools } from './screen-build.ts';
@@ -63,13 +63,25 @@ export function installedPackage(folder: string, name: string): string | undefin
   return dirname(folder) === folder ? undefined : installedPackage(dirname(folder), name);
 }
 
+/** Node also looks in NODE_PATH. pnpm sets it, to a folder with packages that the plugin does not install. */
+function resolvedFile(root: string, specifier: string): string | undefined {
+  try {
+    return createRequire(join(root, 'package.json')).resolve(specifier);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The file that `specifier` names in the plugin's own dependencies. Squawk does not install these
  * tools, because only a plugin author needs them.
  */
 function resolveTool({ root, manifest }: PluginProject, tool: PluginTool, specifier: string): string {
-  // Node also looks in NODE_PATH. pnpm sets it, to a folder with packages that the plugin does not install.
-  if (installedPackage(root, tool)) return createRequire(join(root, 'package.json')).resolve(specifier);
+  const folder = installedPackage(root, tool);
+  if (folder) {
+    const file = resolvedFile(root, specifier);
+    if (file && realpathSync(file).startsWith(realpathSync(folder) + sep)) return file;
+  }
   throw new PluginProjectError(`hsq plugins needs ${tool}, which ${String(manifest.name ?? root)} does not install. Run: npm install --save-dev ${tool}`);
 }
 

@@ -42,7 +42,7 @@ const COMMANDS: Record<PluginAuthorCommand, (args: string[]) => Run | Promise<Ru
   build(args) {
     const folder = folderArgument(parseArgs({ args, allowPositionals: true, strict: true, options: {} }).positionals);
     return async out => {
-      const screens = await (await import('./build.ts')).buildPlugin(folder);
+      const screens = await (await import('./build.ts')).buildPlugin(folder, undefined, line => { out.error(line); });
       out.log(`Built dist/: the server files${screens.map(name => `, ${name}`).join('')}.`);
       return 0;
     };

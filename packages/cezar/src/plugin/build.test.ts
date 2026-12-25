@@ -1,14 +1,25 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cockpitTheme, compileScreenStyle } from '../../scripts/build-plugin-screens.mjs';
 import { buildPlugin } from './build.ts';
 import { cleanPluginProjects, pluginProject, PLUGIN_SOURCES, SCREEN_SOURCES } from './plugin-project.testkit.ts';
 import { runningCockpitTheme } from './plugin-project.ts';
 
-afterEach(cleanPluginProjects);
+const disk = vi.hoisted(() => ({ refusedRename: '' }));
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, renameSync: (from: string, to: string) => {
+    if (disk.refusedRename && from.endsWith(disk.refusedRename)) throw new Error('EPERM: the disk refuses it');
+    fs.renameSync(from, to);
+  } };
+});
+afterEach(() => {
+  disk.refusedRename = '';
+  cleanPluginProjects();
+});
 
 const ALL_TOOLS = ['typescript', 'esbuild', 'tailwindcss'] as const;
 const dist = (root: string) => (readdirSync(join(root, 'dist'), { recursive: true }) as string[]).sort();
@@ -54,17 +65,33 @@ describe('hsq plugins build', () => {
     }
   });
 
-  it.skipIf(process.getuid?.() === 0)('puts the whole new build in dist/ when it cannot remove the old one', async () => {
+  it.skipIf(process.getuid?.() === 0)('puts the whole new build in dist/ and warns when it cannot remove the old one, and keeps dist/ while the old one is there', async () => {
     const root = withOldDist(pluginProject(PLUGIN_SOURCES, ['typescript']));
     mkdirSync(join(root, 'dist/locked'));
     writeFileSync(join(root, 'dist/locked/old.js'), '');
     chmodSync(join(root, 'dist/locked'), 0o555);
     try {
-      await expect(buildPlugin(root)).rejects.toThrow(/EACCES/);
+      const warnings: string[] = [];
+      await buildPlugin(root, undefined, line => { warnings.push(line); });
+      expect(warnings).toEqual([expect.stringMatching(/^dist\/ is new, but .* Remove \S+\/\.hsq-build-old before the next build: .*EACCES/)]);
+      expect(dist(root)).toEqual(['index.js', 'store', 'store/notes.js']);
+      await expect(buildPlugin(root)).rejects.toThrow(/EACCES.*\.hsq-build-old/);
       expect(dist(root)).toEqual(['index.js', 'store', 'store/notes.js']);
     } finally {
       for (const folder of ['dist', '.hsq-build-old']) if (existsSync(join(root, folder, 'locked'))) chmodSync(join(root, folder, 'locked'), 0o755);
     }
+  });
+
+  it('puts the old dist/ back when the new one cannot take its place, also after a build that was killed there', async () => {
+    const root = withOldDist(pluginProject(PLUGIN_SOURCES, ['typescript']));
+    disk.refusedRename = '.hsq-build';
+    await expect(buildPlugin(root)).rejects.toThrow(/the disk refuses it/);
+    expect(dist(root)).toEqual(['old.js']);
+
+    renameSync(join(root, 'dist'), join(root, '.hsq-build-old'));
+    await expect(buildPlugin(root)).rejects.toThrow(/the disk refuses it/);
+    expect(dist(root)).toEqual(['old.js']);
+    expect(readdirSync(root).filter(name => name.startsWith('.'))).toEqual([]);
   });
 
   it('builds a server-only plugin without esbuild, tailwindcss or a theme', async () => {
@@ -80,10 +107,12 @@ describe('hsq plugins build', () => {
     expect(dist(root)).toEqual(['old.js']);
   });
 
-  it('does not take a tool from NODE_PATH, which pnpm sets for each command', () => {
+  it.each(['no folder', 'an empty folder'])('does not take a tool from NODE_PATH, which pnpm sets for each command, when the plugin has %s of it', installed => {
+    const root = pluginProject(PLUGIN_SOURCES);
+    if (installed === 'an empty folder') mkdirSync(join(root, 'node_modules/esbuild'), { recursive: true });
     const { href } = new URL('./plugin-project.ts', import.meta.url);
     const script = `const { pluginEsbuild, readPluginProject } = await import(${JSON.stringify(href)});
-      console.log(await pluginEsbuild(readPluginProject(${JSON.stringify(pluginProject(PLUGIN_SOURCES))})).then(() => 'found', error => error.message));`;
+      console.log(await pluginEsbuild(readPluginProject(${JSON.stringify(root)})).then(() => 'found', error => error.message));`;
     const { stdout, stderr } = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
       cwd: import.meta.dirname, env: { ...process.env, NODE_PATH: join(pluginProject({}, ['esbuild']), 'node_modules') }, encoding: 'utf8',
     });

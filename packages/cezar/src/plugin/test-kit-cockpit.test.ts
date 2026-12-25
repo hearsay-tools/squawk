@@ -32,8 +32,8 @@ function lateCli(): string {
   const bin = tempFolder('bin');
   const file = join(bin, 'pids');
   writeFileSync(join(bin, 'opencode'), `#!/bin/sh
-if [ "$1" = --version ]; then (${WRITE_LATE}) >/dev/null 2>&1 & echo $! >> ${file}; echo 1.18.4
-else echo $$ >> ${file}; ${WRITE_LATE}; fi
+if [ "$1" = --version ]; then (${WRITE_LATE}) >/dev/null 2>&1 & echo $! >> "\${0%/*}/pids"; echo 1.18.4
+else echo $$ >> "\${0%/*}/pids"; ${WRITE_LATE}; fi
 `, { mode: 0o755 });
   vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH}`);
   return file;
@@ -51,9 +51,11 @@ const alive = (file: string) => pids(file).filter(pidExists);
 const cockpitFolders = (temp: string) => readdirSync(temp).filter(name => name.startsWith('hsq-plugin-cockpit-'));
 
 describe('startPluginTestCockpit', () => {
-  it('installs the plugin of HSQ_PLUGIN_DIR in an empty home, and nothing of the calling session reaches it', async () => {
+  it('installs the plugin of HSQ_PLUGIN_DIR in an empty home, nothing of the calling session reaches it, and close() ends the CLI checks and a detached child that still run', async () => {
     const realHome = tempFolder('real-home');
-    const plugin = pluginProject(WITNESS);
+    const checks = lateCli();
+    const child = join(tempFolder('child'), 'pid');
+    const plugin = pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}${WITNESS['index.js']}` });
     // npm leaves out a link, which an install of the folder refuses.
     symlinkSync('index.js', join(plugin, 'CLAUDE.md'));
     const temp = tempFolder('cockpit-temp');
@@ -77,46 +79,30 @@ describe('startPluginTestCockpit', () => {
     expect(await cockpit.get(`/p/${cockpit.project}/runs`)).toBeTruthy();
     await expect(cockpit.get('/no-such-route')).rejects.toThrow(/^GET \/no-such-route answered 404/);
 
-    await cockpits.pop()!.close();
-    expect(cockpitFolders(temp)).toEqual([]);
-    await expect(fetch(cockpit.origin)).rejects.toThrow();
-  }, 90_000);
-
-  it('removes its files when the plugin cannot be installed or loaded, or its package has no part of it, and shows why', async () => {
-    const temp = tempFolder('cockpit-temp');
-    vi.stubEnv('TMPDIR', temp);
-    await expect(startPluginTestCockpit({ plugin: pluginProject({ 'package.json': '{}' }) })).rejects.toThrow('name missing is not a valid npm package name');
-    const broken = pluginProject({ ...WITNESS, 'index.js': "throw new Error('no setup');\n" });
-    await expect(startPluginTestCockpit({ plugin: broken })).rejects.toThrow(/did not load the plugin:[\s\S]*no setup/);
-    const partial = pluginProject({
-      'package.json': JSON.stringify({ ...JSON.parse(WITNESS['package.json']) as object, files: ['index.js'] }),
-      'index.js': "import './part.js';\nexport default () => {};\n", 'part.js': '',
-    });
-    await expect(startPluginTestCockpit({ plugin: partial })).rejects.toThrow(/did not load the plugin:[\s\S]*part\.js/);
-    expect(cockpitFolders(temp)).toEqual([]);
-  }, 90_000);
-
-  it('ends the CLI checks and a detached child that still run, so nothing writes to the removed home', async () => {
-    const temp = tempFolder('cockpit-temp');
-    vi.stubEnv('TMPDIR', temp);
-    const checks = lateCli();
-    const child = join(temp, 'child');
-    const cockpit = await startPluginTestCockpit({ plugin: pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}export default () => {};\n` }) });
-    cockpits.push(cockpit);
     expect([alive(checks).length > 0, alive(child).length]).toEqual([true, 1]);
     await cockpits.pop()!.close();
     expect({ checks: alive(checks), child: alive(child) }).toEqual({ checks: [], child: [] });
     expect(cockpitFolders(temp)).toEqual([]);
     await cockpit.close();
+    await expect(fetch(cockpit.origin)).rejects.toThrow();
   }, 90_000);
 
-  it('ends the same processes when the start fails', async () => {
+  it('ends the same processes, removes its files and shows why when the plugin cannot be installed or loaded, or its package has no part of it', async () => {
     const temp = tempFolder('cockpit-temp');
     vi.stubEnv('TMPDIR', temp);
     const checks = lateCli();
-    const child = join(temp, 'child');
-    const plugin = pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}throw new Error('no setup');\n` });
-    await expect(startPluginTestCockpit({ plugin })).rejects.toThrow(/did not load the plugin:[\s\S]*no setup/);
+    const child = join(tempFolder('child'), 'pid');
+    const nameless = pluginProject({ 'package.json': '{}' });
+    const broken = pluginProject({ ...WITNESS, 'index.js': `${detachedChild(child)}throw new Error('no setup');\n` });
+    const partial = pluginProject({
+      'package.json': JSON.stringify({ ...JSON.parse(WITNESS['package.json']) as object, files: ['index.js'] }),
+      'index.js': "import './part.js';\nexport default () => {};\n", 'part.js': '',
+    });
+    await Promise.all([
+      expect(startPluginTestCockpit({ plugin: nameless })).rejects.toThrow('name missing is not a valid npm package name'),
+      expect(startPluginTestCockpit({ plugin: broken })).rejects.toThrow(/did not load the plugin:[\s\S]*no setup/),
+      expect(startPluginTestCockpit({ plugin: partial })).rejects.toThrow(/did not load the plugin:[\s\S]*part\.js/),
+    ]);
     expect([pids(checks).length > 0, pids(child).length]).toEqual([true, 1]);
     expect({ checks: alive(checks), child: alive(child) }).toEqual({ checks: [], child: [] });
     expect(cockpitFolders(temp)).toEqual([]);
