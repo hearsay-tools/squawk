@@ -14,6 +14,8 @@ describe('readableCommentText', () => {
     ['a line break tag', 'one<br/>two', 'one\ntwo'],
     ['Windows line ends', 'one\r\n\r\n\r\ntwo', 'one\n\ntwo'],
     ['words in angle brackets', 'Return a Map<string, number> or <T>.', 'Return a Map<string, number> or <T>.'],
+    ['text after a longer closing row of backticks', '```\n<b>\n`````\n<b>x</b>', '```\n<b>\n`````\nx'],
+    ['text after a longer closing row of tildes', '~~~\n<b>\n~~~~~\n<b>x</b>', '~~~\n<b>\n~~~~~\nx'],
     ['a link', 'See [the rule](https://example.com/a).', 'See [the rule](https://example.com/a).'],
   ])('reads %s', (_, body, expected) => {
     expect(text(body)).toBe(expected);
@@ -39,10 +41,12 @@ describe('readableCommentText', () => {
   });
 
   it('reads a long hostile comment in linear time', () => {
-    for (const part of ['<!--', '![', '`', '```\n', '<img ', '<a']) {
+    // Linear reading takes a few milliseconds at this size; quadratic reading takes several seconds.
+    const size = 100_000;
+    for (const part of ['<!--', '![', '`', '~', '```\n', '<img ', '<a']) {
       const start = performance.now();
-      readableCommentText(part.repeat(60_000 / part.length));
-      expect(performance.now() - start).toBeLessThan(1_000);
+      readableCommentText(part.repeat(size / part.length), size);
+      expect(performance.now() - start, part).toBeLessThan(1_000);
     }
   });
 });

@@ -7,7 +7,7 @@ const IMAGE_TAGS = 'img|picture|source|video';
 
 /** The leftmost match wins, so nothing inside code is touched. */
 const TOKENS = new RegExp([
-  '(?<fence>^[ \\t]{0,3}(?<mark>`{3,}|~{3,})[^\\n]*\\n(?:[\\s\\S]*?^[ \\t]{0,3}\\k<mark>[`~]*[ \\t]*$|[\\s\\S]*))',
+  '(?<fence>^[ \\t]{0,3}(?<mark>`{3,}(?!`)|~{3,}(?!~))[^\\n]*\\n(?:[\\s\\S]*?^[ \\t]{0,3}\\k<mark>[`~]*[ \\t]*$|[\\s\\S]*))',
   '(?<span>(?<ticks>(?<!`)`+(?!`))[\\s\\S]*?(?<!`)\\k<ticks>(?!`))',
   '(?<comment><!--[\\s\\S]*?(?:-->|(?![\\s\\S])))',
   '!\\[(?<alt>[^\\[\\]]*)\\]\\([^()\\n]*\\)',
