@@ -19,7 +19,7 @@ import {
 } from './runs-index-sync'
 import { toGlobalTasks } from '@/lib/global-tasks'
 import { globalTaskToTaskModel } from '@/lib/task-model'
-import { groupIndexedTasks } from '@/lib/task-origin'
+import { groupTaskRows } from '@/lib/task-origin'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
 import { resumeAfterIdleTeardown, useAskAnswer } from '@/routes/task-thread/ask-answer'
 import {
@@ -410,9 +410,9 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
     const afterModel = globalTaskToTaskModel({ task: afterTasks[0]!, queuePosition: null, runners: undefined, now: 0, showTokens: true, showCost: true })
     expect(afterModel.title).toBe('New title')
     expect(ownRepoReferences(afterTasks[0]!.run, project.repoUrl)[0]?.number).toBe(9)
-    const grouped = groupIndexedTasks(afterTasks, 'active')
+    const grouped = groupTaskRows(afterTasks, 'active')
     expect(grouped[0]?.rows.map((r) => r.run.id)).toEqual(['r-pin', 'r-new', 'r-mid', 'q1', 'q2'])
-    const unsorted = groupIndexedTasks([afterTasks[4]!, afterTasks[0]!, afterTasks[1]!, afterTasks[2]!, afterTasks[3]!], 'active')
+    const unsorted = groupTaskRows([afterTasks[4]!, afterTasks[0]!, afterTasks[1]!, afterTasks[2]!, afterTasks[3]!], 'active')
     expect(unsorted[0]?.rows.map((r) => r.run.id)).toEqual(['r-pin', 'r-new', 'r-mid', 'q1', 'q2'])
 
     const archivedRuns = [
@@ -420,8 +420,8 @@ describe('per-host cache isolation, read routing, error prefixing, and WeakMap/b
       makeHostRunEntry('h1', 'p1', 'a-done', { archived: true, status: RUN_STATUS.done, createdAt: '2026-11-30T12:04:00Z', finishedAt: '2026-11-30T12:06:00Z' }),
     ]
     const archivedTasks = toGlobalTasks([], [], { runs: archivedRuns, hosts: base.hosts, projectsByHost })
-    const archivedPreSorted = groupIndexedTasks(archivedTasks, 'archived')[0]?.rows.map((r) => r.run.id)
-    const archivedUnsorted = groupIndexedTasks([archivedTasks[1]!, archivedTasks[0]!], 'archived')[0]?.rows.map((r) => r.run.id)
+    const archivedPreSorted = groupTaskRows(archivedTasks, 'archived')[0]?.rows.map((r) => r.run.id)
+    const archivedUnsorted = groupTaskRows([archivedTasks[1]!, archivedTasks[0]!], 'archived')[0]?.rows.map((r) => r.run.id)
     expect(archivedPreSorted).toEqual(archivedUnsorted)
   })
 })

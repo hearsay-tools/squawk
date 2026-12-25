@@ -12,10 +12,9 @@ import {
 } from './global-tasks-states'
 import { FilterBar, FiltersToggleButton } from './global-tasks-filter-bar'
 import { useGlobalBulkActions } from './global-tasks-hosts'
+import { useTaskRowActions } from './task-row-actions'
 import { buildGlobalReferenceRequests, useWorkspaceTasksBootstrap } from './workspace-tasks-bootstrap'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
-import { runAddress } from '@/api/run-address'
-import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import './task-lists.css'
 import {
   TaskBulkActions,
@@ -32,14 +31,11 @@ import {
   TablePage,
   pageShellDensity,
 } from '@/components/page-shell'
-import { useMutation } from '@tanstack/react-query'
 import { PlusIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { Link } from 'react-router'
-import { archiveRun, formatApiError, pinRun, setRunRead } from '@/api/client'
 import type {
   CockpitTaskFilterItem,
-  RunIndexEntry,
   RunnersResponse,
 } from '@open-mercato/cezar-api-client'
 import { Count } from '@/components/data-primitives'
@@ -48,7 +44,6 @@ import { ReferenceStatusProvider } from '@/components/reference-status'
 import { StatusGroupSection } from '@/components/task-status-groups'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
-import { toast } from '@/components/ui/toaster'
 import { taskReferences } from '@/lib/tasks-table'
 import {
   NO_FILTERS,
@@ -70,7 +65,7 @@ import type { NormalizedExpandedColumns } from '@/lib/task-columns'
 import { BUCKET_ORDER, isFinishedOrArchived, type BucketLabel, type ListView } from '@/lib/task-groups'
 import { globalTaskToTaskModel, type TaskRowModel } from '@/lib/task-model'
 import {
-  groupIndexedTasks,
+  groupTaskRows,
   originCounts,
   type TaskOrigin,
   type TaskStatusGroup,
@@ -78,66 +73,6 @@ import {
 import { useTaskListFolds } from '@/lib/use-task-list-folds'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
-
-type IndexedRunTarget = { hostId?: string | undefined; projectId: string; runId: string }
-
-/** Archive (or restore) one indexed run in its own host and project. */
-function useArchiveIndexedRun() {
-  return useIndexedRunMutation({
-    request: ({ hostId, projectId, runId, archived }: IndexedRunTarget & { archived: boolean }) =>
-      archiveRun(runAddress(runId, { projectId, hostId }), archived),
-    patch: ({ archived }) => (run) => ({ ...run, archived }),
-  })
-}
-
-/** Mark one indexed run read or unread in its own host and project. */
-function useReadIndexedRun() {
-  return useIndexedRunMutation({
-    request: ({ hostId, projectId, runId, read }: IndexedRunTarget & { read: boolean }) =>
-      setRunRead(runAddress(runId, { projectId, hostId }), read),
-    patch:
-      ({ read }) =>
-      (run) => {
-        if (read) return { ...run, seenAt: new Date().toISOString() }
-        const { seenAt: _dropped, ...rest } = run
-        return rest
-      },
-  })
-}
-
-/** Pin or unpin one indexed run in its own host and project. */
-function usePinIndexedRun() {
-  return useIndexedRunMutation({
-    request: ({ hostId, projectId, runId, pinned }: IndexedRunTarget & { pinned: boolean }) =>
-      pinRun(runAddress(runId, { projectId, hostId }), pinned),
-    patch: ({ pinned }) => (run) => ({ ...run, pinned }),
-  })
-}
-
-function useIndexedRunMutation<V extends IndexedRunTarget>({
-  request,
-  patch,
-}: {
-  request: (variables: V) => Promise<unknown>
-  patch: (variables: V) => (run: RunIndexEntry) => RunIndexEntry
-}) {
-  const writer = useRunCacheWriter()
-  return useMutation({
-    mutationFn: request,
-    onMutate: (variables: V) =>
-      writer.patchIndex(runAddress(variables.runId, { projectId: variables.projectId, hostId: variables.hostId }), () =>
-        patch(variables),
-      ),
-    onError: (error: Error, _variables, context) => {
-      context?.rollback()
-      toast(formatApiError(error), { tone: 'danger' })
-    },
-    onSettled: (_data, _error, { hostId, projectId, runId }, context) => {
-      if (context) context.settle()
-      else writer.invalidateAfter('indexed', runAddress(runId, { projectId, hostId }))
-    },
-  })
-}
 
 /** The header's scope suffix: how many projects (and hosts) the list spans, as one phrase,
  *  so the header's `·` separator stays the only dot in the title. */
@@ -224,50 +159,6 @@ function globalTasksSparseFooter(
       }
     />
   )
-}
-
-function useGlobalRowActions() {
-  const { mutate: mutateArchive, mutateAsync: archiveAsync, isPending: archivePending } = useArchiveIndexedRun()
-  const { mutate: mutateRead, isPending: readPending } = useReadIndexedRun()
-  const { mutate: mutatePin, isPending: pinPending } = usePinIndexedRun()
-
-  const onArchive = React.useCallback(
-    (item: TaskRowModel, archived: boolean) => {
-      if (item.projectId) mutateArchive({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, archived })
-    },
-    [mutateArchive],
-  )
-  // The phone card's swipe: the same archive, resolving `false` on a failure so the card snaps
-  // back (the mutation's own error toast still says why).
-  const onSwipeArchive = React.useCallback(
-    (item: TaskRowModel) =>
-      item.projectId
-        ? archiveAsync({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, archived: true }).then(
-            () => true,
-            () => false,
-          )
-        : Promise.resolve(false),
-    [archiveAsync],
-  )
-  const onSetRead = React.useCallback(
-    (item: TaskRowModel, read: boolean) => {
-      if (item.projectId) mutateRead({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, read })
-    },
-    [mutateRead],
-  )
-  const onTogglePin = React.useCallback(
-    (item: TaskRowModel, pinned: boolean) => {
-      if (item.projectId) mutatePin({ hostId: item.hostId, projectId: item.projectId, runId: item.runId, pinned })
-    },
-    [mutatePin],
-  )
-  return {
-    onArchive,
-    onSwipeArchive,
-    onSetRead,
-    onTogglePin,
-    busy: archivePending || readPending || pinPending,
-  }
 }
 
 /**
@@ -365,7 +256,7 @@ export function WorkspaceFinishedRoute() {
   const setOrigin = (next: TaskOrigin) => setFilters((current) => withOrigin(current, next))
 
   const bulk = useGlobalBulkActions({ tasks, origin, filters })
-  const rowActions = useGlobalRowActions()
+  const rowActions = useTaskRowActions()
 
   const referenceRequests = React.useMemo(() => buildGlobalReferenceRequests(visible), [visible])
   const extraSearchHits = React.useMemo(
@@ -557,11 +448,11 @@ export function WorkspaceFinishedRoute() {
                     runners: runners.data,
                     showTokens: metrics.tokens,
                     showCost: metrics.cost,
-                    onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
-                    onQuickArchive: rowActions.onSwipeArchive,
-                    onArchive: rowActions.onArchive,
-                    onSwipeArchive: rowActions.onSwipeArchive,
-                    onSetRead: rowActions.onSetRead,
+                    onTogglePin: view === 'archived' ? undefined : rowActions.togglePin,
+                    onQuickArchive: rowActions.archive,
+                    onArchive: rowActions.setArchived,
+                    onSwipeArchive: rowActions.archive,
+                    onSetRead: rowActions.setRead,
                     busy: rowActions.busy,
                   }}
                 />
@@ -776,7 +667,7 @@ function useStatusGroups({
     [tasks, visible, filters, view, taskFilters],
   )
   const statusGroups = React.useMemo(
-    () => (groupBy === 'none' ? groupIndexedTasks(visible, view) : []),
+    () => (groupBy === 'none' ? groupTaskRows(visible, view) : []),
     [groupBy, visible, view],
   )
   const revealed = React.useMemo(

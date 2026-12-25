@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { RunIndexEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { groupRuns, sortRuns } from '@/lib/task-groups'
-import { groupIndexedTasks } from '@/lib/task-origin'
+import { groupTaskRows } from '@/lib/task-origin'
 
 /** A fixed instant, `minute` minutes after the fixtures' first. Only the order matters. */
 const at = (minute: number) => new Date(Date.UTC(2026, 6, 14, 10, minute)).toISOString()
@@ -79,7 +79,7 @@ describe('unread tasks sort first inside Finished', () => {
       read('read-old', 2),
     ]
     const tasks = arrange(runs).map((summary) => ({ run: { ...summary, projectId: 'p1' } as RunIndexEntry }))
-    const groups = groupIndexedTasks(tasks, 'active')
+    const groups = groupTaskRows(tasks, 'active')
     expect(groups.map((group) => group.rows.map((row) => row.run.id))).toEqual([ids(sortRuns(runs, 'active'))])
   })
 })

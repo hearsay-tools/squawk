@@ -1,5 +1,5 @@
 import { cockpitTaskFilterIdSchema } from '@open-mercato/cezar-api-client/contract/cockpit-items'
-import type { CockpitTaskFilterItem, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
 import { deriveAttention, type AttentionTone } from './attention'
 import {
@@ -7,7 +7,6 @@ import {
   BUCKET_ORDER,
   bucketOf,
   compareRuns,
-  groupRuns,
   isOwnedWorker,
   listCounts,
   needsYouTier,
@@ -25,10 +24,9 @@ import {
  * `run.cockpitFilters` / `run.cockpitFilterUnknown`. Built-in origins are `'all'` and `'direct'`;
  * plugin-registered filter IDs extend the strip in `(order, id)` order.
  *
- * Grouping is the sidebar's own `groupRuns`, called directly so the two surfaces cannot disagree
- * about which task needs you. What this module adds is the part the sidebar never needed: the
- * cross-project index has run ids that are only unique per project, so its rows are namespaced
- * before grouping and mapped back after.
+ * Grouping uses the sidebar's own `compareRuns` and `bucketOf`, so the two surfaces cannot disagree
+ * about which task needs you. Rows are grouped as objects, never by run id: ids are only unique
+ * per project.
  */
 
 export type TaskOrigin = 'all' | 'direct' | (string & {})
@@ -163,7 +161,7 @@ export function archivedTabCount(
   return full && plainHasMore !== false ? `${loaded}+` : loaded
 }
 
-/** One status group in display order, over any row type: a project's `RunSummary` or a global task. */
+/** One status group in display order, over any row type. */
 export interface TaskStatusGroup<R> {
   label: BucketLabel
   rows: R[]
@@ -188,12 +186,7 @@ export function groupTone(label: BucketLabel, members: readonly RunSummary[]): A
   }
 }
 
-/** The project tasks' groups, in the sidebar's own order. */
-export function groupProjectRuns(visible: readonly RunSummary[], view: ListView): TaskStatusGroup<RunSummary>[] {
-  return groupRuns(visible, view).map(({ label, rows }) => ({ label, rows: rows.map((row) => row.run) }))
-}
-
-function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readonly T[]): T[] {
+function orderPreSortedActive<T extends { run: RunSummary }>(filtered: readonly T[]): T[] {
   // 5 needs-you tiers (0..4) + 10 non-needs-you status weights (5..14) = 15 ranks × 2 pin partitions.
   const RANKS = 15
   const buckets: T[][] = Array.from({ length: RANKS * 2 }, () => [])
@@ -217,7 +210,7 @@ function orderPreSortedActive<T extends { run: RunIndexEntry }>(filtered: readon
   return out
 }
 
-function orderIndexedTasks<T extends { run: RunIndexEntry }>(tasks: readonly T[], view: ListView): T[] {
+function orderTaskRows<T extends { run: RunSummary }>(tasks: readonly T[], view: ListView): T[] {
   const wantArchived = view === 'archived'
   const filtered: T[] = []
   let prevCreatedAt: string | undefined
@@ -233,15 +226,16 @@ function orderIndexedTasks<T extends { run: RunIndexEntry }>(tasks: readonly T[]
 }
 
 /**
- * The global tasks' groups. Shares `compareRuns` and `bucketOf` with the sidebar's `groupRuns`
- * without allocating namespaced clones per row.
+ * A Finished page's status groups, over any row that holds a run: one project's or the
+ * workspace's. Shares `compareRuns` and `bucketOf` with the sidebar's `groupRuns` and hands back
+ * the caller's own rows.
  */
-export function groupIndexedTasks<T extends { run: RunIndexEntry }>(
+export function groupTaskRows<T extends { run: RunSummary }>(
   tasks: readonly T[],
   view: ListView,
 ): TaskStatusGroup<T>[] {
   const byBucket = new Map<BucketLabel, T[]>()
-  for (const task of orderIndexedTasks(tasks, view)) {
+  for (const task of orderTaskRows(tasks, view)) {
     const label = bucketOf(task.run, view)
     const rows = byBucket.get(label)
     if (rows) rows.push(task)

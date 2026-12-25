@@ -73,7 +73,7 @@ import { ARCHIVED_WINDOW, BUCKET_ORDER, isFinishedOrArchived, listCounts, runTit
 import { projectRunToTaskModel } from '@/lib/task-model'
 import {
   archivedTabCount,
-  groupProjectRuns,
+  groupTaskRows,
   matchesOrigin,
   originCounts,
   originFilterParam,
@@ -341,7 +341,8 @@ function deriveProjectTaskGroups({
     '',
   )
   const inOrigin = (run: RunSummary) => matchesOrigin(run, origin)
-  const groups = groupProjectRuns([...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin), view)
+  const rows = [...listed, ...serverMatched, ...filterRuns(paged, '')].filter(inOrigin).map((run) => ({ run }))
+  const groups = groupTaskRows(rows, view).map((group) => ({ label: group.label, rows: group.rows.map(({ run }) => run) }))
   const withPages = withArchivedPages(all, archivedPages?.query === '' ? archivedPages.runs : [])
   const archivedFull = listCounts(all).archived >= ARCHIVED_WINDOW
   const scoped = all.filter(inOrigin)
