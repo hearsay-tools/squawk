@@ -12,7 +12,7 @@ import type {
   ForgeListOptions,
   ForgePrMergeState,
 } from '../core/forge-registry.ts';
-import { isGithubRateLimit } from '../core/github-request-gate.ts';
+import { githubCallLogin, isGithubRateLimit } from '../core/github-request-gate.ts';
 import type { ForgeCacheEntry, ForgeCacheKey, ForgeCacheStore } from './forge-cache-store.ts';
 import type { ProjectForge } from './project-forge.ts';
 
@@ -96,28 +96,33 @@ export function notifyActiveForgeSyncObserver(sync: ForgeSyncState): void {
 /**
  * Resolve the current cache context key live on every operation (never cached across calls).
  * Non-GitHub forges without `cacheContextKey()` default to `[forge.id, repoRoot, host, owner, repo]`.
+ * The key of the project's login comes after that for every forge, so a forge that leaves the login
+ * out of its own key still never shows the data of another login.
  */
 export function resolveForgeCacheContext(
-  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client'>,
+  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client' | 'login'>,
   repoRoot: string,
 ): ForgeCacheContextKey {
+  const login = projectForge.login && githubCallLogin(projectForge.login);
+  const usable = login?.usable ?? true;
   const base = [
     projectForge.forge.id,
     repoRoot,
     projectForge.remote.host.toLowerCase(),
     projectForge.remote.owner.toLowerCase(),
     projectForge.remote.repo.toLowerCase(),
+    ...(login?.key === undefined ? [] : [`login:${login.key}`]),
   ];
   if (projectForge.client.cacheContextKey) {
     const scoped = projectForge.client.cacheContextKey();
     return {
       key: JSON.stringify([...base, scoped.key]),
-      persistOnDisk: scoped.persistOnDisk,
+      persistOnDisk: usable && scoped.persistOnDisk,
     };
   }
   return {
     key: JSON.stringify(base),
-    persistOnDisk: true,
+    persistOnDisk: usable,
   };
 }
 
@@ -674,7 +679,7 @@ export function persistRefStatusData(
 /** Write a fresh live observation through to `ForgeCacheStore` without reading from the cache. */
 export function writeThroughForgeObservation(
   coordinator: ForgeCacheCoordinator,
-  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client'>,
+  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client' | 'login'>,
   repoRoot: string,
   observation: ForgeCacheObservation,
   now: () => number = Date.now,
@@ -748,7 +753,7 @@ function invalidateContextForMutation(
 /** Invalidate cached entries affected by a live forge mutation (cancelling matching in-flight reads). */
 export function invalidateForgeCacheForMutation(
   coordinator: ForgeCacheCoordinator,
-  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client'>,
+  projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client' | 'login'>,
   repoRoot: string,
   mutation: ForgeCacheMutation,
   capturedContext?: ForgeCacheContextKey,

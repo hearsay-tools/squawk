@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubData, GithubRefStatusData, GithubSearchData } from '@open-mercato/cezar-contract/github';
-import { ForgePrNotFoundError, ForgeRateLimitedError, type ForgeCacheContextKey, type ForgePrMergeStateResult, type ForgeProjectClient } from '../core/forge-registry.ts';
+import { ForgePrNotFoundError, ForgeRateLimitedError, type ForgeCacheContextKey, type ForgePrMergeStateResult, type ForgeProjectClient, type ForgeProjectLogin } from '../core/forge-registry.ts';
 import { githubForge } from '../features/github/github-forge.ts';
 import { Home } from '../home/home.ts';
 import { RunStore } from '../runs/store.ts';
@@ -197,6 +197,38 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
         key: JSON.stringify(['fake', repoRoot, 'git.example.com', 'o', 'r']),
         persistOnDisk: true,
       });
+    });
+
+    it.each([
+      ['has no cache key of its own', undefined],
+      ['leaves the login out of its cache key', (): ForgeCacheContextKey => ({ key: 'plugin', persistOnDisk: true })],
+    ])('keeps the data of each login apart for a forge that %s', async (_name, cacheContextKey) => {
+      let loginKey: string | undefined = 'alice:1';
+      let failure: Error | undefined;
+      const login: ForgeProjectLogin = {
+        key: () => { if (failure) throw failure; return loginKey; },
+        environment: async () => undefined,
+      };
+      const list = vi.fn<NonNullable<ForgeProjectClient['list']>>(async () => makeListData(`Read as ${loginKey ?? 'host'}`));
+      const pf = openedForge(fakeForge({ client: { list, ...(cacheContextKey ? { cacheContextKey } : {}) } }), repoRoot, FAKE_FORGE_REMOTE, login);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store: trackStore(new ForgeCacheStore({ home })), swr: false });
+      const title = async () => (await cached.list!()).issues[0]?.title;
+
+      expect(await title()).toBe('Read as alice:1');
+      loginKey = 'bob:1';
+      expect(await title()).toBe('Read as bob:1');
+      loginKey = undefined;
+      expect(await title()).toBe('Read as host');
+      loginKey = 'alice:1';
+      expect(await title()).toBe('Read as alice:1');
+      expect(list).toHaveBeenCalledTimes(3);
+
+      const readable = resolveForgeCacheContext(pf, repoRoot);
+      failure = new Error('login folder is missing');
+      const unreadable = resolveForgeCacheContext(pf, repoRoot);
+      expect(readable.persistOnDisk).toBe(true);
+      expect(unreadable.persistOnDisk).toBe(false);
+      expect(unreadable.key).not.toBe(readable.key);
     });
 
     it('evicts persisted context on auth/repo-404 and detaches late in-flight reads; drops single-item 404s only', async () => {

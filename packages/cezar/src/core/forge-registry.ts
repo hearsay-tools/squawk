@@ -279,7 +279,8 @@ export interface ForgeCacheContextKey {
  * `{ available: false, reason }` in its own response shape.
  */
 export interface ForgeProjectClientOptional {
-  /** Current cache context key and disk-persistence eligibility; resolved live on each read. */
+  /** Current cache context key and disk-persistence eligibility; resolved live on each read. The
+   *  cache adds the project's login to it. */
   cacheContextKey?(): ForgeCacheContextKey;
   /** Cached availability for the health route: never starts a process; null while warming. */
   detectCached?(): ForgeAvailability | null;
