@@ -1,6 +1,6 @@
 import type { WireExact } from './contract-parity-wire.testkit.ts';
 import type { InferRequestType, InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -23,8 +23,8 @@ import type { createActivityRoutes } from '../features/activity/routes.ts';
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
 describe('src/contract activity schema matches ActivityAppType and the real handler', () => {
-  const client = hc<AppType | ActivityAppType>('http://127.0.0.1');
-  const handler = hc<ReturnType<typeof createActivityRoutes>>('http://127.0.0.1');
+  const client = createSquawkClient<AppType | ActivityAppType>({ baseUrl: 'http://127.0.0.1' });
+  const handler = createSquawkClient<ReturnType<typeof createActivityRoutes>>({ baseUrl: 'http://127.0.0.1' });
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';

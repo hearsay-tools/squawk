@@ -151,7 +151,7 @@
     "test:watch": "vitest",
     "test:unit": "node --import ../../scripts/test-home-env.mjs --import tsx --test test/unit/*.test.ts",
     "test:package": "node ../../scripts/test-package.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.screens.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit --checkers 2 -p tsconfig.test.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.screens.json",
     "typecheck:package": "tsc --noEmit -p tsconfig.package.json",
     "typecheck:package:source": "tsc --noEmit -p tsconfig.package-source.json",
     "postbuild": "node scripts/build-cockpit-kit-types.mjs && node scripts/inline-contract.mjs && node scripts/copy-runner-assets.mjs && node scripts/build-plugin-screens.mjs && node scripts/build-cockpit-kit-runtime.mjs",

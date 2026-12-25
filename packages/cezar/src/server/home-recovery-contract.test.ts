@@ -1,10 +1,11 @@
-import { hc, type InferResponseType } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
+import type { InferResponseType } from 'hono/client';
 import type { ExtractSchema } from 'hono/types';
 import { expect, it } from 'vitest';
 import type { HomeRecovery, HomeRecoveryAction } from '@open-mercato/cezar-contract/home-recovery';
 import type { AppType } from './app-type.ts';
 
-const client = hc<AppType>('http://127.0.0.1');
+const client = createSquawkClient<AppType>({ baseUrl: 'http://127.0.0.1' });
 type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 type Schema = ExtractSchema<AppType>;

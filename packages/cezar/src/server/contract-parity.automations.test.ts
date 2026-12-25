@@ -1,6 +1,6 @@
 import type { WireExact } from './contract-parity-wire.testkit.ts';
 import type { InferRequestType, InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import type { ExtractSchema } from 'hono/types';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
@@ -33,10 +33,10 @@ import type { createAutomationsRouteBundles } from '../features/automations/auto
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
 describe('src/contract automation schemas match AutomationsAppType and the real handlers', () => {
-  const client = hc<AppType | AutomationsAppType>('http://127.0.0.1');
+  const client = createSquawkClient<AppType | AutomationsAppType>({ baseUrl: 'http://127.0.0.1' });
   type Bundles = ReturnType<typeof createAutomationsRouteBundles>;
-  const projectHandler = hc<Bundles['automationsRoutes']>('http://127.0.0.1');
-  const workspaceHandler = hc<Bundles['automationChecksRoutes']>('http://127.0.0.1');
+  const projectHandler = createSquawkClient<Bundles['automationsRoutes']>({ baseUrl: 'http://127.0.0.1' });
+  const workspaceHandler = createSquawkClient<Bundles['automationChecksRoutes']>({ baseUrl: 'http://127.0.0.1' });
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';

@@ -1,6 +1,6 @@
 import type { JSONParsed } from 'hono/utils/types';
 import type { InferRequestType, InferResponseType } from 'hono/client';
-import { hc } from 'hono/client';
+import { createSquawkClient } from '@open-mercato/cezar-api-client/client';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import type {
@@ -28,7 +28,7 @@ import { workflowStepSchema } from '../workflows/types.ts';
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
 describe('src/contract workflows/skills/agent-config schemas match the routes exactly', () => {
-  const client = hc<AppType>('http://127.0.0.1');
+  const client = createSquawkClient<AppType>({ baseUrl: 'http://127.0.0.1' });
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
