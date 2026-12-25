@@ -10,6 +10,7 @@ let now: number;
 beforeEach(() => { cache = mkdtempSync(join(tmpdir(), 'hsq-marketplace-cache-')); now = 1_000; });
 afterEach(() => {
   vi.restoreAllMocks();
+  chmodSync(cache, 0o700);
   rmSync(cache, { recursive: true, force: true });
 });
 
@@ -148,7 +149,6 @@ describe('MarketplaceCache after a failure', () => {
     store.write('b', 'x', null);
     expect([...store.read(['a', 'b']).keys()]).toEqual(['a', 'b']);
     store.close();
-    chmodSync(cache, 0o700);
     expect(onDisk(['a', 'b'])).toEqual(['a']);
   });
 
