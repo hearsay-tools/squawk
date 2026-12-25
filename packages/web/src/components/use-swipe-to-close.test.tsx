@@ -171,6 +171,22 @@ describe('useSwipeToClose', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it.each([{ last: 'a move', moves: [{ dy: 200 }] }, { last: 'the release', moves: [] }])('gives way to a row whose drag starts after the lock, seen at $last', ({ moves }) => {
+    const onClose = vi.fn()
+    render(<Panel onClose={onClose} />)
+    const row = screen.getByTestId('link')
+    drag(row, [{ dy: 150 }], { release: false })
+    expect(state().phase).toBe(CLOSE_PHASE.dragging)
+    row.setAttribute('data-dragging', '')
+    for (const { dy } of moves) {
+      fireEvent.pointerMove(row, { pointerId: 1, clientX: 100, clientY: 200 + dy })
+      expect(state().offset).toBe(0)
+    }
+    fireEvent.pointerUp(row, { pointerId: 1, clientX: 100, clientY: 400 })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(state().offset).toBe(0)
+  })
+
   it('ignores a gesture that starts in a horizontal scroller', () => {
     const onClose = vi.fn()
     render(<Panel onClose={onClose} />)

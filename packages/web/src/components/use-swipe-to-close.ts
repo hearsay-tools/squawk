@@ -160,12 +160,22 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     }
   }
 
+  /** A row is dragged inside the sheet. A mouse can lock the axis before the row's drag starts, so
+   *  every move and the release ask again. */
+  const rowDragged = () => Boolean(node?.querySelector('[data-dragging]'))
+
   const onPointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const g = gesture.current
     if (g?.pointerId !== event.pointerId || g.axis === 'other') return
+    if (rowDragged()) {
+      if (g.axis === 'down') snapBack()
+      g.axis = 'other'
+      swallowUntil.current = 0
+      return
+    }
     const dy = event.clientY - g.y0
     if (g.axis === null) {
-      g.axis = node?.querySelector('[data-dragging]') ? 'other' : lockAxis(event.clientX - g.x0, dy)
+      g.axis = lockAxis(event.clientX - g.x0, dy)
       if (g.axis !== 'down') return
       holdPointer(event)
       swallowUntil.current = Infinity
@@ -183,7 +193,7 @@ export function useSwipeToClose({ enabled, open, onClose }: {
     if (g.axis !== 'down') return
     swallowUntil.current = Date.now() + SUPPRESS_CLICK_MS
     const offset = Math.max(0, event.clientY - g.y0)
-    if (released && shouldClose(g, offset, event.clientY, event.timeStamp)) {
+    if (released && !rowDragged() && shouldClose(g, offset, event.clientY, event.timeStamp)) {
       setState({ offset, phase: 'closing' })
       onCloseRef.current()
     } else {
