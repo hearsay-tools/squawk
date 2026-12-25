@@ -28,7 +28,7 @@ import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './gith
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
 import { canonicalRepoRef, forgetRepoHandle } from './github-repo-handle.ts';
-import { githubCallLogin, GithubLoginUnusableError, isGithubRateLimit, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
+import { checkedCallLogin, githubCallLogin, GithubLoginUnusableError, isGithubRateLimit, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
 import {
   assertInteractiveGithubGateReady,
   firstLine,
@@ -202,9 +202,20 @@ function mergePullRequestPreflight(current: ForgePrMergeState, input: ForgeMerge
   return null;
 }
 
-/** One `gh` call of a mutation, outside the request gate. */
-function ghOfProject(project: GithubProject, args: string[]): Promise<string> {
-  return gh(project.repoRoot, args, 15_000, undefined, githubContext(project));
+/** The caller took its permission back before the write. */
+class MutationCancelledError extends Error {
+  constructor() { super('The action was cancelled.'); }
+}
+
+/**
+ * One `gh` call of a mutation, outside the request gate. The check of the login can take time, so
+ * `canProceed` of a write is asked after it, directly before `gh` starts.
+ */
+async function ghOfProject(project: GithubProject, args: string[], canProceed?: () => boolean): Promise<string> {
+  const context = githubContext(project);
+  const login = await checkedCallLogin(context.login);
+  if (canProceed?.() === false) throw new MutationCancelledError();
+  return gh(project.repoRoot, args, 15_000, undefined, { ...context, login });
 }
 
 async function mergeActiveCiConflict(
@@ -235,11 +246,10 @@ async function executeGithubMerge(
     return { merged: true, number, url: current.url, method: input.method, mergeCommitSha: 'abcdef0123456789abcdef0123456789abcdef01' };
   }
   if (!repoRef) return { merged: false, status: 404, error: 'GitHub repository not found.' };
-  if (input.canProceed?.() === false) return mergeCancelledResult();
   const out = await ghOfProject(project, [
     'api', '--method', 'PUT', `repos/${repoRef.owner}/${repoRef.repo}/pulls/${number}/merge`,
     '-f', `merge_method=${input.method}`, '-f', `sha=${input.expectedHeadSha}`,
-  ]);
+  ], input.canProceed);
   const result = ghMergeResultSchema.parse(JSON.parse(out));
   if (!result.merged) return mergeConflictResult(result.message ?? 'GitHub refused the merge.', 'github-blocked', current);
   evictGithubProjectCaches(project);
@@ -247,6 +257,7 @@ async function executeGithubMerge(
 }
 
 function mergePullRequestFailure(error: unknown): ForgeMergeResult {
+  if (error instanceof MutationCancelledError) return mergeCancelledResult();
   if (error instanceof GithubLoginUnusableError) return { merged: false, status: 403, error: error.message };
   const message = firstLine(error instanceof Error ? error.message : String(error));
   const status = /403|permission|forbidden/i.test(message) ? 403 : /404|not found/i.test(message) ? 404 : 502;
@@ -342,8 +353,6 @@ function parseGraphqlErrorFromStdout(stdout: unknown): string | undefined {
   }
 }
 
-class MutationCancelledError extends Error {}
-
 function classifyQueueMutationError(error: unknown, gate: GithubRequestGate, fallbackMessage: string, current?: ForgePrMergeState): QueueMutationFailure {
   if (error instanceof MutationCancelledError) {
     return { status: 409, code: 'cancelled', error: 'Automatic merging was cancelled.' };
@@ -376,11 +385,11 @@ async function runGatedGraphql(
   variables: Record<string, string | number>,
   canProceed?: () => boolean,
 ): Promise<string> {
-  if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
+  if (canProceed?.() === false) throw new MutationCancelledError();
   const context = githubContext(project);
   const args = ghGraphqlArgs(query, variables);
   return runGithubRequest(context.login, login => {
-    if (canProceed?.() === false) throw new MutationCancelledError('Automatic merging was cancelled.');
+    if (canProceed?.() === false) throw new MutationCancelledError();
     return gh(project.repoRoot, args, 15_000, undefined, { ...context, login });
   }, { whenPaused: 'throw' });
 }
@@ -629,8 +638,7 @@ async function markDraftPullRequestReady(
   number: number,
   input: ReadyPullRequestInput,
 ): Promise<ForgePrMergeStateResult | null> {
-  if (input.canProceed?.() === false) return readyCancelledResult();
-  await ghOfProject(project, ['pr', 'ready', String(number), '--repo', ghRepository(repoRef)]);
+  await ghOfProject(project, ['pr', 'ready', String(number), '--repo', ghRepository(repoRef)], input.canProceed);
   evictGithubProjectCaches(project);
   if (input.canProceed?.() === false) return readyCancelledResult();
   return null;
@@ -689,6 +697,7 @@ export async function readyPullRequest(
     }
     return await refreshReadyPullRequestState(project, ref, number, input);
   } catch (error) {
+    if (error instanceof MutationCancelledError) return readyCancelledResult();
     return { available: false, reason: error instanceof GithubLoginUnusableError ? error.message : 'GitHub could not mark the pull request ready for review.' };
   } finally {
     mergeInflight.delete(key);

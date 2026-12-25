@@ -268,6 +268,19 @@ async function environmentFor(login: GithubCallLogin, signal: AbortSignal = neve
   });
 }
 
+/** The login after its check. `gh` then starts without a wait; the start compares the token again. */
+export async function checkedCallLogin(login: GithubCallLogin, signal?: AbortSignal): Promise<GithubCallLogin> {
+  if (login.key === undefined) return login;
+  const environment = await environmentFor(login, signal);
+  return {
+    ...login,
+    async environment() {
+      login.assertCurrent();
+      return environment;
+    },
+  };
+}
+
 /**
  * Run `request` under the gate of the login. The check of the login takes a permit of its own, so it
  * comes before the permit of the request. `gh` reads the token from the folder when it starts, and the
@@ -279,14 +292,8 @@ export async function runGithubRequest<T>(
   options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {},
 ): Promise<T> {
   if (login.key === undefined) return login.gate.run(() => request(login), options);
-  const environment = await environmentFor(login, options.signal);
-  return login.gate.run(() => request({
-    ...login,
-    async environment() {
-      login.assertCurrent();
-      return environment;
-    },
-  }), options);
+  const checked = await checkedCallLogin(login, options.signal);
+  return login.gate.run(() => request(checked), options);
 }
 
 /** `overrides` over `base`; an undefined value removes the variable. */
