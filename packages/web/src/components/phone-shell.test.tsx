@@ -310,6 +310,9 @@ const plugin = (id: string, over: Partial<CockpitNavigationItem>): CockpitNaviga
 const PLUGINS = (['project', 'workspace'] as const).flatMap((scope) => ([undefined, 'tab', 'more', 'secondary'] as const).flatMap((mobile) => [
   plugin(`${scope}-${mobile}-page`, { scope, mobile }),
   plugin(`${scope}-${mobile}-link`, { scope, mobile, target: { kind: 'route', path: `/api/v1/${scope}-${mobile}` } }),
+  // Before every station in the order: they must take no tab from one.
+  plugin(`${scope}-${mobile}-first`, { scope, mobile, order: 1 }),
+  plugin(`${scope}-${mobile}-second`, { scope, mobile, order: 2 }),
 ]))
 
 /** The addresses that the phone opens: its tabs and the rows of its Ground sheet. */

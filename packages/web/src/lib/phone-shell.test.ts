@@ -36,6 +36,12 @@ describe('the tabs of the phone', () => {
     expect(ground.project).toEqual(['Git', 'Skills', 'Workflows', 'late', 'Settings'])
   })
 
+  it('keep every station, however many plugin pages come first in the order', () => {
+    const { tabs, ground } = phone([plugin('first', 1, { mobile: 'tab' }), plugin('second', 2, { mobile: 'tab' })])
+    expect(tabs).toEqual(['first', ...STATIONS])
+    expect(ground.project).toContain('second')
+  })
+
   it('give a second slot when the forge has none', () => {
     const { tabs, ground } = phone([plugin('early', 5, { mobile: 'tab' }), plugin('late', 90, { mobile: 'tab' })], { forge: false })
     expect(tabs).toEqual(['early', ...STATIONS.slice(0, 3), 'late'])
