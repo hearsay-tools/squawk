@@ -1,4 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
+import { checkVerdict } from './github-check-verdict.ts';
 
 /**
  * One superseded-cancel rule for every reader of a head's checks (hearsay-tools/squawk#5425).
@@ -31,6 +32,26 @@ export function supersedingRun(run: CheckRun, runs: readonly CheckRun[]): CheckR
 /** True when a later, not cancelled run of the same check and workflow replaced the cancelled `run`. */
 export function isSupersededRun(run: CheckRun, runs: readonly CheckRun[]): boolean {
   return supersedingRun(run, runs) !== undefined;
+}
+
+/**
+ * A reader's rows with each replaced cancelled row gone, judged over the rows and `extra` runs: dropped
+ * when the replacement is a row already, else shown as the replacement, so a required check stays present.
+ */
+export function replaceSupersededRuns<Row>(
+  rows: readonly Row[],
+  extra: readonly CheckRun[],
+  toRun: (row: Row) => CheckRun,
+  toRow: (replacement: CheckRun, replaced: Row) => Row,
+): Row[] {
+  const rowRuns = rows.map(toRun);
+  const fromRows = new Set(rowRuns);
+  const runs = [...rowRuns, ...extra];
+  return rows.flatMap((row, index) => {
+    const replacement = supersedingRun(rowRuns[index]!, runs);
+    if (!replacement) return [row];
+    return fromRows.has(replacement) ? [] : [toRow(replacement, row)];
+  });
 }
 
 const SUPERSEDED_RESPONSE_JQ = '[.data.repository.object.checkSuites.nodes[]? | (.workflowRun.workflow.name // "") as $w | del(.workflowRun) | .[] | .nodes[]? | '
@@ -66,6 +87,6 @@ export function parseSupersededRuns(text: string): CheckRun[] | undefined {
   try {
     const tuples = supersededRunsSchema.parse(JSON.parse(text.trim()));
     return tuples.map(([name, workflow, status, conclusion, startedAt, link]) =>
-      ({ name, workflow, startedAt, status, conclusion, link, cancelled: (conclusion || status).toUpperCase() === 'CANCELLED' }));
+      ({ name, workflow, startedAt, status, conclusion, link, cancelled: checkVerdict((conclusion || status).toUpperCase()) === 'cancelled' }));
   } catch { return undefined; }
 }
