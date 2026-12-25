@@ -1,0 +1,107 @@
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  assertInstallableId,
+  assertSamePackage,
+  assertSplitHome,
+  buildCandidate,
+  compareRelease,
+  installedEntry,
+  notInstalled,
+  parseInstallRequest,
+  pluginIdFor,
+  readManifestForMutation,
+  reviewedPackage,
+  reviewLines,
+  squawkVersion,
+  type Candidate,
+  type PluginCommandContext,
+  type ReviewedPackage,
+} from './installer.ts';
+import { requestForSource, type PluginSourceRequest } from './sources.ts';
+import type { InstalledPluginEntry } from './trust-store.ts';
+
+/**
+ * `hsq plugins inspect` (spec 2026-12-25-plugin-marketplace § CLI, ADR 0092 § 3): fetch a package
+ * and run the checks of `install` or `update` on it, with no change to the Squawk home and no
+ * plugin code run. It takes no plugin lock and stages outside the home, so it neither waits for
+ * another command nor loses its stage to one.
+ */
+export interface PluginInspection extends ReviewedPackage {
+  /** The installed version, only for an update. `digest` is absent when it has no trust record. */
+  readonly previous?: { readonly version: string; readonly digest?: string };
+  /** Only for an update: whether `hsq plugins update` would change nothing. */
+  readonly unchanged?: boolean;
+}
+
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/** Fetch and check `request` in a private temporary folder, which goes away also when a signal stops the process. */
+async function withCandidate<T>(context: PluginCommandContext, request: PluginSourceRequest, use: (candidate: Candidate) => T): Promise<T> {
+  // A folder source is compared with this path by its real one.
+  const stage = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-inspect-')));
+  const removeStage = () => {
+    for (const signal of STOP_SIGNALS) process.removeListener(signal, stop);
+    rmSync(stage, { recursive: true, force: true });
+  };
+  const stop = (signal: NodeJS.Signals) => {
+    try {
+      removeStage();
+    } finally {
+      process.kill(process.pid, signal);
+    }
+  };
+  for (const signal of STOP_SIGNALS) process.once(signal, stop);
+  try {
+    const candidate = await buildCandidate(context, request, stage);
+    await context.onStep?.('staged');
+    return use(candidate);
+  } finally {
+    removeStage();
+  }
+}
+
+/** `hsq plugins inspect <source>`: what `install` would review. */
+export async function inspectSource(sourceText: string, options: { readonly name?: string }, context: PluginCommandContext): Promise<PluginInspection> {
+  assertSplitHome(context.home);
+  const request = parseInstallRequest(sourceText, options.name, context.cwd);
+  readManifestForMutation(context.home);
+  return withCandidate(context, request, candidate => {
+    const id = pluginIdFor(candidate, options.name);
+    assertInstallableId(context, readManifestForMutation(context.home), id);
+    return reviewedPackage(id, candidate);
+  });
+}
+
+/** `hsq plugins inspect --update <id>`: what `update <id>` would review. */
+export async function inspectUpdate(id: string, context: PluginCommandContext): Promise<PluginInspection> {
+  assertSplitHome(context.home);
+  const installed = (): InstalledPluginEntry => {
+    const entry = installedEntry(readManifestForMutation(context.home), id);
+    if (!entry) throw notInstalled(context, id, 'update');
+    return entry;
+  };
+  return withCandidate(context, requestForSource(installed().source), candidate => {
+    // Another command can change the plugin during the fetch: compare with what is installed now.
+    const previous = installed();
+    assertSamePackage(previous, candidate);
+    return {
+      ...reviewedPackage(id, candidate),
+      previous: { version: previous.version, ...(previous.digest === undefined ? {} : { digest: previous.digest }) },
+      unchanged: compareRelease(context.home, previous, candidate.digest).unchanged,
+    };
+  });
+}
+
+/** The inspection as text for a terminal. */
+export function inspectionLines(inspection: PluginInspection, context: PluginCommandContext): string[] {
+  const { previous, unchanged, digest, id } = inspection;
+  const next = previous === undefined ? 'hsq plugins install <source>' : `hsq plugins update ${id}`;
+  return [
+    ...reviewLines(inspection, squawkVersion(context)),
+    ...(previous ? [`  installed:      ${previous.version} ${previous.digest ?? '(no trust record)'}`] : []),
+    '',
+    unchanged ? `Plugin "${id}" is up to date.` : `Nothing changed. To accept only these files, run \`${next} --expect-digest ${digest}\`.`,
+  ];
+}

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
 import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
 import { PLUGIN_AUTHOR_COMMANDS } from './author-cli.ts';
+import { homeSnapshot } from './installer.testkit.ts';
 import type { PluginLoadReport } from './loader.ts';
 
 const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitSettingsFields: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], executionProviders: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
@@ -208,17 +209,17 @@ describe('hsq plugins: installed plugins', () => {
     expect(JSON.parse(console.log.mock.calls[1]![0] as string).loaded[2]).not.toHaveProperty('installed');
   });
 
-  it('install, update and remove run cold and only they prepare the home for writing; the listing and help do not', async () => {
+  it('inspect, install, update and remove run cold, and only the last three prepare the home for writing', async () => {
     const { cliNeedsRuntime } = await import('../cli-dispatch.ts');
     const { builtInCliCommand } = await import('../built-in-cli-commands.ts');
-    for (const argv of [['plugins', 'install', './x'], ['plugins', 'update'], ['plugins', 'remove', 'x'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', '--help'], ['plugins', 'install', '--help']]) {
+    for (const argv of [['plugins', 'inspect', './x'], ['plugins', 'install', './x'], ['plugins', 'update'], ['plugins', 'remove', 'x'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', '--help'], ['plugins', 'install', '--help']]) {
       expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(false);
     }
     for (const argv of [['plugins'], ['plugins', '--json']]) expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(true);
     const plugins = builtInCliCommand('plugins')!;
     expect(plugins.homeEntry?.(['plugins', 'install', './x'])).toBe('plugins');
     expect(plugins.homeEntry?.(['plugins', 'remove', 'x'])).toBe('plugins');
-    for (const argv of [['plugins'], ['plugins', '--json'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', 'install', '--help'], ['plugins', 'help']]) expect(plugins.homeEntry?.(argv)).toBe('plugins-read');
+    for (const argv of [['plugins'], ['plugins', '--json'], ['plugins', 'inspect', './x'], ...PLUGIN_AUTHOR_COMMANDS.map(verb => ['plugins', verb]), ['plugins', 'install', '--help'], ['plugins', 'help']]) expect(plugins.homeEntry?.(argv)).toBe('plugins-read');
   });
 });
 
@@ -258,7 +259,12 @@ describe('hsq plugins install, update and remove on the command line', () => {
       const restored = await run(['update', 'greeter', '--yes']);
       expect(restored.exit).toBe(0);
       expect(restored.lines.out).toEqual([expect.stringMatching(/^Restored plugin "greeter" \(1\.0\.0, sha256:[a-f0-9]{64}\)\. Restart `hsq serve` to load it\.$/)]);
-      for (const argv of [['remove'], ['install'], ['remove', 'a', 'b'], ['install', folder, '--bogus'], ['remove', 'greeter', '--yes'], ['update', '--name', 'x']]) {
+      for (const argv of [['remove'], ['install'], ['remove', 'a', 'b'], ['install', folder, '--bogus'], ['remove', 'greeter', '--yes'], ['update', '--name', 'x'],
+        ['inspect'], ['inspect', folder, '--yes'], ['inspect', folder, '--update', 'greeter'], ['inspect', '--update', 'greeter', '--name', 'x'], ['inspect', folder, '--expect-digest', DIGEST],
+        ['install', folder, '--update', 'greeter'], ['remove', 'greeter', '--expect-digest', DIGEST], ['update', '--yes', '--expect-digest', DIGEST],
+        ...['', 'abc', 'ab'.repeat(32), `sha256:${'ab'.repeat(31)}`, `sha256:${'AB'.repeat(32)}`, `sha512:${'ab'.repeat(32)}`, `${DIGEST}0`].flatMap(bad => [
+          ['install', folder, '--yes', `--expect-digest=${bad}`], ['update', 'greeter', '--yes', `--expect-digest=${bad}`],
+        ])]) {
         const bad = await run(argv);
         expect(bad.exit, argv.join(' ')).toBe(1);
         expect(bad.console.error.mock.calls[0]![0], argv.join(' ')).toMatch(/\n\nusage: hsq plugins/);
@@ -272,6 +278,43 @@ describe('hsq plugins install, update and remove on the command line', () => {
       expect(refused.exit).toBe(2);
     } finally {
       rmSync(join(folder, '..'), { recursive: true, force: true });
+    }
+  });
+
+  it('inspects a package through the real command line, also inside a Squawk task, and writes nothing to the home', async () => {
+    vi.resetModules();
+    const home = Home.sandbox(storeRoot());
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+    const folder = pluginFolder(`^${version}`);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
+      const dispatch = async (argv: string[]) => {
+        log.mockClear();
+        const processStub = { argv: ['/bin/node', '/bin/hsq', 'plugins', ...argv], env: { HSQ_TASK_ID: 'task-123' }, cwd: () => '/work', exitCode: undefined as number | undefined };
+        // The real preparation of the home runs here: for a command that writes, it writes.
+        await main({ ...defaultCliDeps, process: processStub, console: { log: vi.fn(), error: vi.fn() }, resolveCliHome: () => home } as unknown as Parameters<typeof main>[0]);
+        return { exit: processStub.exitCode, out: log.mock.calls.flat().join('\n') };
+      };
+      const before = homeSnapshot(home);
+      const json = await dispatch(['inspect', folder, '--json']);
+      expect(json.exit).toBe(0);
+      const inspection = JSON.parse(json.out) as { digest: string };
+      expect(inspection).toEqual({
+        id: 'greeter', packageName: '@fixture/greeter', version: '1.0.0', squawkEngine: `^${version}`, entry: 'index.mjs',
+        source: { kind: 'folder', spec: folder }, digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+      });
+      const text = await dispatch(['inspect', folder]);
+      expect(text.exit).toBe(0);
+      expect(text.out.split('\n')).toEqual([
+        'Plugin "greeter"', '  package:        @fixture/greeter@1.0.0', `  source:         folder ${folder}`,
+        `  engines.squawk: ^${version} (this host runs Squawk ${version})`, '  entry:          index.mjs', `  digest:         ${inspection.digest}`, '',
+        `Nothing changed. To accept only these files, run \`hsq plugins install <source> --expect-digest ${inspection.digest}\`.`,
+      ]);
+      expect(homeSnapshot(home)).toEqual(before);
+    } finally {
+      rmSync(join(folder, '..'), { recursive: true, force: true });
+      vi.restoreAllMocks();
     }
   });
 
@@ -318,7 +361,7 @@ describe('hsq plugins install, update and remove on the command line', () => {
         const exit = await runPluginsCommand(argv, taskEnv, console, { home: homeFactory, context: { io, squawkVersion: '0.19.0', bundledIds: () => [] } });
         expect(exit, argv.join(' ')).toBe(1);
         expect(console.error.mock.calls.flat().join('\n'), argv.join(' ')).toMatch(/HSQ_TASK_ID/);
-        expect(lines.out, argv.join(' ')).toEqual([]);
+        expect(lines.out.map(line => JSON.parse(line)), argv.join(' ')).toEqual(argv.includes('--json') ? [{ error: { code: 'task-context', message: expect.stringMatching(/HSQ_TASK_ID/) } }] : []);
       }
       expect(homeFactory).not.toHaveBeenCalled();
       expect(existsSync(home.pluginsManifest)).toBe(false);

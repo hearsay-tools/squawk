@@ -12,6 +12,7 @@ import { HomeStore } from '../home/store.ts';
 import { withHomeLock } from '../home/write-lock.ts';
 import { bundledFeatureFolders } from './bundled-features.ts';
 import { bundledRunnerIds } from './bundled-runners.ts';
+import { PluginCommandError, pluginFailure, type PluginErrorCode } from './command-error.ts';
 import { runningSquawkVersion } from './loader.ts';
 import { defaultPluginId, PLUGIN_ID_PATTERN, PluginManifestError, readPluginManifest, type PluginManifest } from './manifest.ts';
 import { satisfiesRange } from './semver.ts';
@@ -51,14 +52,6 @@ import {
  * Lock order: `.lock` -> the HomeStore `<config>` write lock (plugins.json commit) ->
  * `withHomeLock(home.data)` (lease-checked pruning and repair replacement). Never the reverse.
  */
-
-/** A refusal or failure with the exit status the CLI returns (2: trust needs a terminal or --yes). */
-export class PluginCommandError extends Error {
-  constructor(message: string, readonly exitCode: 1 | 2 = 1) {
-    super(message);
-    this.name = 'PluginCommandError';
-  }
-}
 
 /** The operator side of a command: output lines and the trust question. */
 export interface PluginCommandIo {
@@ -145,7 +138,7 @@ function tryTakeLock(home: Home, path: string): LockOwner | undefined {
     const current = readLock(path);
     if (current.kind === 'unreadable') {
       throw new PluginCommandError(`The plugin command lock ${path} is unreadable, so another \`hsq plugins\` command may still run. `
-        + `If none runs, delete ${path} and try again.`);
+        + `If none runs, delete ${path} and try again.`, 'locked');
     }
     if (current.kind === 'owner' && recordedProcessLive(current.owner)) return current.owner;
     replacePrivate(path, JSON.stringify(ownOwner()));
@@ -172,7 +165,7 @@ export async function withPluginsLock<T>(context: PluginCommandContext, operatio
     const owner = tryTakeLock(home, path);
     if (owner === undefined) break;
     if (Date.now() >= deadline) {
-      throw new PluginCommandError(`Another \`hsq plugins\` command (pid ${owner.pid}) holds ${path}. Wait for it to finish, then try again.`);
+      throw new PluginCommandError(`Another \`hsq plugins\` command (pid ${owner.pid}) holds ${path}. Wait for it to finish, then try again.`, 'locked');
     }
     await sleep(50);
   }
@@ -191,7 +184,7 @@ export function readManifestForMutation(home: Home): PluginsManifest {
   if (read.kind === 'absent') return EMPTY_PLUGINS_MANIFEST;
   if (read.kind === 'ok') return read.manifest;
   throw new PluginCommandError(`${home.pluginsManifest} is invalid: ${read.error}. Squawk changes no installed plugin until it is valid; `
-    + 'restore it with `hsq backup restore plugins.json`.');
+    + 'restore it with `hsq backup restore plugins.json`.', 'manifest-invalid');
 }
 
 /** Re-read plugins.json, apply `change`, and write it through HomeStore (the `<config>` lock). */
@@ -249,7 +242,7 @@ export interface PruneResult {
 
 function referencedReleases(home: Home): Set<string> {
   const read = readPluginsManifest(home);
-  if (read.kind === 'corrupt') throw new PluginCommandError(`${home.pluginsManifest} changed and is invalid; no release was pruned`);
+  if (read.kind === 'corrupt') throw new PluginCommandError(`${home.pluginsManifest} changed and is invalid; no release was pruned`, 'manifest-invalid');
   const plugins = read.kind === 'ok' ? Object.values(read.manifest.plugins) : [];
   return new Set(plugins.map(entry => `${entry.id}/${entry.releaseDir}`));
 }
@@ -320,7 +313,7 @@ function cleanBeforeCommand(context: PluginCommandContext, warn: (line: string) 
 
 // ---- Staging and validation --------------------------------------------------------------
 
-interface Candidate {
+export interface Candidate {
   readonly stage: string;
   readonly root: string;
   readonly manifest: PluginManifest;
@@ -328,7 +321,7 @@ interface Candidate {
   readonly digest: string;
 }
 
-function squawkVersion(context: PluginCommandContext): string {
+export function squawkVersion(context: PluginCommandContext): string {
   return context.squawkVersion ?? runningSquawkVersion();
 }
 
@@ -340,7 +333,7 @@ function readStagedManifest(root: string): { manifest: PluginManifest; packageJs
 /** The `engines.squawk` refusal of install and update. */
 export function assertEngineMatches(manifest: PluginManifest, current: string): void {
   if (!satisfiesRange(current, manifest.squawkEngine)) {
-    throw new PluginCommandError(`Plugin "${manifest.name}" requires Squawk ${manifest.squawkEngine}, but this host runs Squawk ${current}.`);
+    throw new PluginCommandError(`Plugin "${manifest.name}" requires Squawk ${manifest.squawkEngine}, but this host runs Squawk ${current}.`, 'engine-mismatch');
   }
 }
 
@@ -350,41 +343,61 @@ export function assertEngineMatches(manifest: PluginManifest, current: string): 
  */
 export function assertAcceptedPackage(root: string, current: string): PluginManifest {
   assertStagedTree(root);
+  return assertAcceptedManifest(root, current);
+}
+
+function assertAcceptedManifest(root: string, current: string): PluginManifest {
   const { manifest, packageJson } = readStagedManifest(root);
   assertEngineMatches(manifest, current);
   assertBundledDependencies(root, packageJson);
   return manifest;
 }
 
-async function buildCandidate(context: PluginCommandContext, request: PluginSourceRequest, stage: string): Promise<Candidate> {
-  const options = { run: context.run ?? runCommand, env: context.env };
-  const { root, source } = await stagePluginSource(request, stage, options);
-  const manifest = assertAcceptedPackage(root, squawkVersion(context));
-  const digest = pluginTreeDigest(root);
-  return { stage, root, manifest, source, digest };
+/** Compare the staged files with the reviewed ones. Without a reviewed digest, every tree passes. */
+function assertExpectedDigest(digest: string, expected: string | undefined): void {
+  if (expected === undefined || digest === expected) return;
+  throw new PluginCommandError(`The package changed after the review: --expect-digest names ${expected}, but the source now gives ${digest}. Nothing changed. Review it again with \`hsq plugins inspect\`.`, 'digest-mismatch');
+}
+
+/**
+ * Fetch `request` into the empty folder `stage` and validate it. The digest comes before the
+ * manifest: a package that changed after the review is a mismatch, whatever its new manifest says.
+ */
+export async function buildCandidate(context: PluginCommandContext, request: PluginSourceRequest, stage: string, expectDigest?: string): Promise<Candidate> {
+  try {
+    const options = { run: context.run ?? runCommand, env: context.env, store: context.home.installedPlugins };
+    const { root, source } = await stagePluginSource(request, stage, options);
+    assertStagedTree(root);
+    const digest = pluginTreeDigest(root);
+    assertExpectedDigest(digest, expectDigest);
+    const manifest = assertAcceptedManifest(root, squawkVersion(context));
+    return { stage, root, manifest, source, digest };
+  } catch (error) {
+    throw refusal(error);
+  }
 }
 
 /**
  * Stage a source into a new `.stage-<uuid>` and validate it. A refusal or failure removes the
  * stage before it throws. The caller removes the stage after the transaction.
  */
-async function stageCandidate(context: PluginCommandContext, request: PluginSourceRequest): Promise<Candidate> {
+async function stageCandidate(context: PluginCommandContext, request: PluginSourceRequest, expectDigest: string | undefined): Promise<Candidate> {
   const stage = assertHomePath(context.home.data, join(context.home.installedPlugins, `.stage-${randomUUID()}`));
   mkdirSync(stage, { mode: 0o700 });
   try {
-    const candidate = await buildCandidate(context, request, stage);
+    const candidate = await buildCandidate(context, request, stage, expectDigest);
     await context.onStep?.('staged');
     return candidate;
   } catch (error) {
     removeTree(context.home, stage);
-    throw refusal(error);
+    throw error;
   }
 }
 
 /** Map a manifest or source failure to the command's error. */
 function refusal(error: unknown): unknown {
-  if (error instanceof PluginManifestError) return new PluginCommandError(`The plugin package was refused: ${error.message}.`);
-  if (error instanceof PluginSourceError) return new PluginCommandError(error.message);
+  if (error instanceof PluginManifestError) return new PluginCommandError(`The plugin package was refused: ${error.message}.`, 'package-refused');
+  if (error instanceof PluginSourceError) return new PluginCommandError(error.message, 'fetch-failed');
   return error;
 }
 
@@ -397,18 +410,18 @@ function bundledIds(context: PluginCommandContext): readonly string[] {
 }
 
 /** Why an id is not an installed plugin this command can change. */
-function notInstalled(context: PluginCommandContext, id: string, verb: 'update' | 'remove'): PluginCommandError {
-  if (bundledIds(context).includes(id)) return new PluginCommandError(`"${id}" is a bundled plugin. It ships with Squawk; \`hsq plugins ${verb}\` cannot change it.`);
+export function notInstalled(context: PluginCommandContext, id: string, verb: 'update' | 'remove'): PluginCommandError {
+  if (bundledIds(context).includes(id)) return new PluginCommandError(`"${id}" is a bundled plugin. It ships with Squawk; \`hsq plugins ${verb}\` cannot change it.`, 'not-installed');
   const manual = join(context.home.plugins, id);
-  if (existsSync(manual)) return new PluginCommandError(`"${id}" is a manual plugin folder at ${manual}. \`hsq plugins ${verb}\` changes installed plugins only; change that folder by hand.`);
-  return new PluginCommandError(`No installed plugin is named "${id}". Run \`hsq plugins\` to list the plugins.`);
+  if (existsSync(manual)) return new PluginCommandError(`"${id}" is a manual plugin folder at ${manual}. \`hsq plugins ${verb}\` changes installed plugins only; change that folder by hand.`, 'not-installed');
+  return new PluginCommandError(`No installed plugin is named "${id}". Run \`hsq plugins\` to list the plugins.`, 'not-installed');
 }
 
-function assertInstallableId(context: PluginCommandContext, manifest: PluginsManifest, id: string): void {
-  if (bundledIds(context).includes(id)) throw new PluginCommandError(`"${id}" is the id of a bundled plugin. Choose another id with --name <id>.`);
-  if (installedEntry(manifest, id)) throw new PluginCommandError(`Plugin "${id}" is already installed. Run \`hsq plugins update ${id}\` to update it.`);
+export function assertInstallableId(context: PluginCommandContext, manifest: PluginsManifest, id: string): void {
+  if (bundledIds(context).includes(id)) throw new PluginCommandError(`"${id}" is the id of a bundled plugin. Choose another id with --name <id>.`, 'id-taken');
+  if (installedEntry(manifest, id)) throw new PluginCommandError(`Plugin "${id}" is already installed. Run \`hsq plugins update ${id}\` to update it.`, 'id-taken');
   const manual = join(context.home.plugins, id);
-  if (existsSync(manual)) throw new PluginCommandError(`"${id}" is a manual plugin folder at ${manual}. Choose another id with --name <id>.`);
+  if (existsSync(manual)) throw new PluginCommandError(`"${id}" is a manual plugin folder at ${manual}. Choose another id with --name <id>.`, 'id-taken');
 }
 
 // ---- Trust decision ----------------------------------------------------------------------
@@ -425,6 +438,33 @@ export function describeSource(source: InstalledPluginSource): string {
 
 type RepairReason = 'missing' | 'changed';
 
+/** What the operator reviews: the package, its source and the digest of its files. */
+export interface ReviewedPackage {
+  readonly id: string;
+  readonly packageName: string;
+  readonly version: string;
+  /** The declared `engines.squawk` range. */
+  readonly squawkEngine: string;
+  readonly entry: string;
+  readonly source: InstalledPluginSource;
+  readonly digest: string;
+}
+
+export function reviewedPackage(id: string, { manifest, source, digest }: Candidate): ReviewedPackage {
+  return { id, packageName: manifest.name, version: manifest.version, squawkEngine: manifest.squawkEngine, entry: manifest.entry, source, digest };
+}
+
+export function reviewLines(reviewed: ReviewedPackage, current: string): string[] {
+  return [
+    `Plugin "${reviewed.id}"`,
+    `  package:        ${reviewed.packageName}@${reviewed.version}`,
+    `  source:         ${describeSource(reviewed.source)}`,
+    `  engines.squawk: ${reviewed.squawkEngine} (this host runs Squawk ${current})`,
+    `  entry:          ${reviewed.entry}`,
+    `  digest:         ${reviewed.digest}`,
+  ];
+}
+
 function candidateLines(
   context: PluginCommandContext,
   id: string,
@@ -432,14 +472,8 @@ function candidateLines(
   previous?: InstalledPluginEntry,
   repair?: RepairReason,
 ): string[] {
-  const { manifest } = candidate;
   return [
-    `Plugin "${id}"`,
-    `  package:        ${manifest.name}@${manifest.version}`,
-    `  source:         ${describeSource(candidate.source)}`,
-    `  engines.squawk: ${manifest.squawkEngine} (this host runs Squawk ${squawkVersion(context)})`,
-    `  entry:          ${manifest.entry}`,
-    `  digest:         ${candidate.digest}`,
+    ...reviewLines(reviewedPackage(id, candidate), squawkVersion(context)),
     ...(previous ? [`  replaces:       ${previous.version} ${describeSource(previous.source)} ${previous.digest ?? '(no trust record)'}`] : []),
     ...(repair === 'missing' ? ['  repair:         installed release files are missing on disk; restoring from source'] : []),
     ...(repair === 'changed' ? ['  repair:         installed release files changed on disk; replacing from source'] : []),
@@ -461,10 +495,10 @@ async function decideTrust(
   if (yes) return;
   const [verb, done] = previous ? ['update', 'updated'] : ['install', 'installed'];
   if (!context.io.isTTY) {
-    throw new PluginCommandError(`Plugin "${id}" was not ${done}: trusting it needs a terminal answer. Run the command again with --yes to trust it.`, 2);
+    throw new PluginCommandError(`Plugin "${id}" was not ${done}: trusting it needs a terminal answer. Run the command again with --yes to trust it.`, 'trust-required');
   }
   if (!(await context.io.confirm(`Trust and ${verb} plugin "${id}"? [y/N] `))) {
-    throw new PluginCommandError(`Plugin "${id}" was not ${done}: you did not trust it.`);
+    throw new PluginCommandError(`Plugin "${id}" was not ${done}: you did not trust it.`, 'declined');
   }
 }
 
@@ -507,10 +541,10 @@ function assertReleaseNotLeasedLocked(home: Home, id: string, releaseDir: string
   pruneStalePluginLeases(home);
   const leases = livePluginReleases(home);
   if (leases.unreadable) {
-    throw new PluginCommandError(`A plugin lease under ${join(home.installedPlugins, '.leases')} is unreadable, so ${path} cannot be replaced safely. Remove the unreadable lease file once no Squawk process runs, then try again.`);
+    throw new PluginCommandError(`A plugin lease under ${join(home.installedPlugins, '.leases')} is unreadable, so ${path} cannot be replaced safely. Remove the unreadable lease file once no Squawk process runs, then try again.`, 'release-in-use');
   }
   if (leases.releases.has(`${id}/${releaseDir}`)) {
-    throw new PluginCommandError(`${path} is still used by a running Squawk process. Stop that process before repairing plugin "${id}".`);
+    throw new PluginCommandError(`${path} is still used by a running Squawk process. Stop that process before repairing plugin "${id}".`, 'release-in-use');
   }
 }
 
@@ -545,7 +579,7 @@ function activateRelease(context: PluginCommandContext, id: string, candidate: C
   if (pathExists(path) && existingDigest(path) === candidate.digest) return { releaseDir, path, created: false };
   if (replaceReleaseDir === releaseDir) return replaceDamagedRelease(context.home, id, releaseDir, path, candidate);
   if (pathExists(path)) {
-    throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`);
+    throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`, 'release-in-use');
   }
   privateDirectory(dirname(path));
   renameSync(candidate.root, path);
@@ -607,16 +641,16 @@ async function activateAndCommit(
   }
 }
 
-function assertSplitHome(home: Home): void {
+export function assertSplitHome(home: Home): void {
   if (home.layout === 'legacy') {
     throw new PluginCommandError(`This Squawk home (${home.root}) uses the legacy layout, where installed and manual plugins share one folder. `
-      + 'Installed plugins need the split home layout.');
+      + 'Installed plugins need the split home layout.', 'legacy-home');
   }
 }
 
 function assertNotInTaskContext(env: NodeJS.ProcessEnv, verb: 'install' | 'update' | 'remove'): void {
   if (inTaskContext(env)) {
-    throw new PluginCommandError(`hsq plugins ${verb} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
+    throw new PluginCommandError(`hsq plugins ${verb} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`, 'task-context');
   }
 }
 
@@ -626,6 +660,8 @@ export interface InstallOptions {
   readonly yes?: boolean;
   /** The plugin id. Default: the unscoped package name. */
   readonly name?: string;
+  /** The tree digest of the reviewed package. Any other package is refused. */
+  readonly expectDigest?: string;
 }
 
 export interface InstalledResult {
@@ -641,10 +677,10 @@ function resultFor(entry: InstalledPluginEntry): InstalledResult {
   return { id: entry.id, packageName: entry.packageName, version: entry.version, source: entry.source, digest: entry.digest!, releaseDir: entry.releaseDir };
 }
 
-function pluginIdFor(candidate: Candidate, name: string | undefined): string {
+export function pluginIdFor(candidate: Candidate, name: string | undefined): string {
   if (name !== undefined) return name;
   const id = defaultPluginId(candidate.manifest.name);
-  if (id === undefined) throw new PluginCommandError(`The package name ${candidate.manifest.name} gives no valid plugin id. Choose one with --name <id>.`);
+  if (id === undefined) throw new PluginCommandError(`The package name ${candidate.manifest.name} gives no valid plugin id. Choose one with --name <id>.`, 'package-refused');
   return id;
 }
 
@@ -654,10 +690,23 @@ async function installCandidate(context: PluginCommandContext, candidate: Candid
   assertInstallableId(context, readManifestForMutation(context.home), id);
   await decideTrust(context, options.yes === true, id, candidate);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
-    if (installedEntry(current, id)) throw new PluginCommandError(`Plugin "${id}" was installed while this command ran; nothing changed.`);
+    if (installedEntry(current, id)) throw new PluginCommandError(`Plugin "${id}" was installed while this command ran; nothing changed.`, 'id-taken');
     return withEntry(current, next);
   });
   return resultFor(entry);
+}
+
+/** Check `--name` and read the source text, before any fetch. */
+export function parseInstallRequest(sourceText: string, name: string | undefined, cwd: string): PluginSourceRequest {
+  if (name !== undefined && !PLUGIN_ID_PATTERN.test(name)) {
+    throw new PluginCommandError(`--name ${JSON.stringify(name)} is not a plugin id: use a lowercase letter, then up to 79 of a-z, 0-9, ".", "_" and "-".`, 'usage');
+  }
+  try {
+    return parsePluginSource(sourceText, cwd);
+  } catch (error) {
+    if (error instanceof PluginSourceError) throw new PluginCommandError(error.message, 'source-invalid');
+    throw error;
+  }
 }
 
 /**
@@ -668,20 +717,12 @@ async function installCandidate(context: PluginCommandContext, candidate: Candid
 export async function installPlugin(sourceText: string, options: InstallOptions, context: PluginCommandContext): Promise<InstalledResult> {
   assertNotInTaskContext(context.env, 'install');
   assertSplitHome(context.home);
-  if (options.name !== undefined && !PLUGIN_ID_PATTERN.test(options.name)) {
-    throw new PluginCommandError(`--name ${JSON.stringify(options.name)} is not a plugin id: use a lowercase letter, then up to 79 of a-z, 0-9, ".", "_" and "-".`);
-  }
-  let request: PluginSourceRequest;
-  try {
-    request = parsePluginSource(sourceText, context.cwd);
-  } catch (error) {
-    throw refusal(error);
-  }
+  const request = parseInstallRequest(sourceText, options.name, context.cwd);
   return withPluginsLock(context, async () => {
     readManifestForMutation(context.home);
     const warn = warnOnce(context);
     cleanBeforeCommand(context, warn);
-    const candidate = await stageCandidate(context, request);
+    const candidate = await stageCandidate(context, request, options.expectDigest);
     try {
       const result = await installCandidate(context, candidate, options);
       prunePluginReleases(context.home, warn);
@@ -692,26 +733,40 @@ export async function installPlugin(sourceText: string, options: InstallOptions,
   });
 }
 
+export interface UpdateOptions {
+  readonly yes?: boolean;
+  /** The tree digest of the reviewed package. The CLI takes it only with one id. */
+  readonly expectDigest?: string;
+}
+
 export type UpdateResult =
   | { readonly id: string; readonly outcome: 'unchanged'; readonly version: string; readonly digest: string }
   | { readonly id: string; readonly outcome: 'updated'; readonly from: { readonly version: string; readonly digest: string | undefined }; readonly to: InstalledResult; readonly repaired?: RepairReason }
-  | { readonly id: string; readonly outcome: 'failed'; readonly error: string; readonly exitCode: 1 | 2 };
+  | { readonly id: string; readonly outcome: 'failed'; readonly error: string; readonly code: PluginErrorCode; readonly exitCode: 1 | 2 };
+
+/** Refuse an update whose source now holds another package. */
+export function assertSamePackage(previous: InstalledPluginEntry, { manifest }: Candidate): void {
+  if (manifest.name === previous.packageName) return;
+  throw new PluginCommandError(`The source of plugin "${previous.id}" now holds package ${manifest.name}, not ${previous.packageName}; nothing changed.`, 'package-refused');
+}
+
+/** The installed release on disk, and whether an update to `digest` changes nothing. */
+export function compareRelease(home: Home, previous: InstalledPluginEntry, digest: string): { readonly state: InstalledReleaseState; readonly unchanged: boolean } {
+  const state = inspectInstalledRelease(home, previous);
+  return { state, unchanged: digest === previous.digest && hasTrustRecord(previous) && state === 'intact' };
+}
 
 async function updateCandidate(context: PluginCommandContext, previous: InstalledPluginEntry, candidate: Candidate, yes: boolean): Promise<UpdateResult> {
   const { id } = previous;
-  if (candidate.manifest.name !== previous.packageName) {
-    throw new PluginCommandError(`The source of plugin "${id}" now holds package ${candidate.manifest.name}, not ${previous.packageName}; nothing changed.`);
-  }
-  const releaseState = inspectInstalledRelease(context.home, previous);
-  if (candidate.digest === previous.digest && hasTrustRecord(previous) && releaseState === 'intact') {
-    return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
-  }
+  assertSamePackage(previous, candidate);
+  const { state: releaseState, unchanged } = compareRelease(context.home, previous, candidate.digest);
+  if (unchanged) return { id, outcome: 'unchanged', version: previous.version, digest: candidate.digest };
   const repaired = releaseState === 'intact' ? undefined : releaseState;
   await decideTrust(context, yes, id, candidate, previous, repaired);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
     const now = installedEntry(current, id);
     if (!now || now.releaseDir !== previous.releaseDir || now.digest !== previous.digest) {
-      throw new PluginCommandError(`Plugin "${id}" changed while this command ran; nothing changed.`);
+      throw new PluginCommandError(`Plugin "${id}" changed while this command ran; nothing changed.`, 'failed');
     }
     return withEntry(current, { ...next, installedAt: previous.installedAt });
   }, repaired === 'changed' ? previous.releaseDir : undefined);
@@ -724,17 +779,17 @@ async function updateCandidate(context: PluginCommandContext, previous: Installe
   };
 }
 
-async function updateOne(context: PluginCommandContext, previous: InstalledPluginEntry, yes: boolean): Promise<UpdateResult> {
+async function updateOne(context: PluginCommandContext, previous: InstalledPluginEntry, { yes = false, expectDigest }: UpdateOptions): Promise<UpdateResult> {
   try {
-    const candidate = await stageCandidate(context, requestForSource(previous.source));
+    const candidate = await stageCandidate(context, requestForSource(previous.source), expectDigest);
     try {
       return await updateCandidate(context, previous, candidate, yes);
     } finally {
       removeTree(context.home, candidate.stage);
     }
   } catch (error) {
-    if (error instanceof PluginCommandError) return { id: previous.id, outcome: 'failed', error: error.message, exitCode: error.exitCode };
-    return { id: previous.id, outcome: 'failed', error: error instanceof Error ? error.message : String(error), exitCode: 1 };
+    const { message, code, exitCode } = pluginFailure(error);
+    return { id: previous.id, outcome: 'failed', error: message, code, exitCode };
   }
 }
 
@@ -744,7 +799,7 @@ async function updateOne(context: PluginCommandContext, previous: InstalledPlugi
  * release active. After the commits, the old releases become Superseded and are pruned unless
  * a live lease holds them.
  */
-export async function updatePlugins(id: string | undefined, options: { readonly yes?: boolean }, context: PluginCommandContext): Promise<UpdateResult[]> {
+export async function updatePlugins(id: string | undefined, options: UpdateOptions, context: PluginCommandContext): Promise<UpdateResult[]> {
   assertNotInTaskContext(context.env, 'update');
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
@@ -754,7 +809,7 @@ export async function updatePlugins(id: string | undefined, options: { readonly 
     cleanBeforeCommand(context, warn);
     const entries = id !== undefined ? [installedEntry(manifest, id)!] : Object.values(manifest.plugins).sort((a, b) => (a.id < b.id ? -1 : 1));
     const results: UpdateResult[] = [];
-    for (const entry of entries) results.push(await updateOne(context, entry, options.yes === true));
+    for (const entry of entries) results.push(await updateOne(context, entry, options));
     if (results.some(result => result.outcome === 'updated')) prunePluginReleases(context.home, warn);
     return results;
   });
