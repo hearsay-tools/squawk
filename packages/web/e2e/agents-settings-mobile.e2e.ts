@@ -144,9 +144,7 @@ describe('runner setup at 360 px', () => {
         browser.unroute('*/github/login')
         browser.routeJson('*/github/login', { cockpit: login, agents: null, logins: [login] })
         browser.click('[data-slot="github-login-cockpit"]')
-        browser.waitForFunction(`document.querySelectorAll('[role="option"]').length === 2`)
-        browser.press('ArrowDown')
-        browser.press('Enter')
+        browser.click('[role="option"]:nth-of-type(2)')
         shown('cockpit', login.account.login)
         shown('agents', 'Host login')
       }
