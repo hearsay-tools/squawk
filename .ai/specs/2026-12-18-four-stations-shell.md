@@ -1,5 +1,5 @@
 # Four stations: one bar in place of the project rail and the sidebar
-Status: draft
+Status: active
 
 ## Goal
 
