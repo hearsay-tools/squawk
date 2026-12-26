@@ -49,8 +49,9 @@ project with no settings works as before.
 - **Outcome:** with two logins set, GitHub shows the Agents login on the commits, pushes, pull requests and
   comments that an agent makes, and the Cockpit login on each action that the user clicks: Commit, Push,
   Draft PR and Merge.
-- **Proof:** a live task in a test repository, with one App token replaced during the session. Integration
-  tests with a fake `gh` show which login the actions in the [table of actions](#who-uses-which-login) use.
+- **Proof:** a live task in a test repository, with one App token replaced during the session. The plan
+  named an e2e test for the login of each action in the [table of actions](#who-uses-which-login). Integration tests
+  with a fake `gh` show it instead.
 - **Failure:** when GitHub answers with another login than the one set, the action does not run and the
   error names both. Squawk never uses the host login in its place.
 
