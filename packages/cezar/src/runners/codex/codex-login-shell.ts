@@ -53,11 +53,11 @@ function codexShell(): string {
 // Options for Node from a start file must not stop this one.
 const nodeCommand = (code: string): string => `NODE_OPTIONS= ${shellQuote(process.execPath)} -e ${shellQuote(code)}`;
 
-/** The path in `ENV` as Codex reads it: a variable or `~/` at the start, and no command. */
+/** The path in `ENV` as Codex reads it: an exported variable or `~/` at the start, and no command. The shell gives its own `ENV`, which needs no export. */
 const ENV_FILE = String.raw`const e = process.env, read = path => path.replace(/^~(?=\/)/, () => e.HOME ?? '')
   .replace(/^\$\{PATH%%:\*\}(?=\/|$)/, () => (e.PATH ?? '').split(':')[0])
   .replace(/^\$(?:\{([A-Za-z_]\w*)(?::-([^}]*))?\}|([A-Za-z_]\w*))(?=\/|$)/, (all, name, other, plain) => e[name ?? plain] || (other === undefined ? e[name ?? plain] ?? all : read(other)));
-const file = read(e.ENV); process.stdout.write(file.startsWith('/') ? file : './' + file)`;
+const file = read(process.argv[1]); process.stdout.write(file.startsWith('/') ? file : './' + file)`;
 
 /** The file that the snapshot of Codex reads after the login files, and the way Codex reads it. */
 const SNAPSHOT_FILES: Readonly<Record<string, { name: string; read: string }>> = {
@@ -65,7 +65,7 @@ const SNAPSHOT_FILES: Readonly<Record<string, { name: string; read: string }>> =
   zsh: { name: '~/.zshrc', read: 'if [[ -r "${ZDOTDIR:-${HOME-}}/.zshrc" ]]; then . "${ZDOTDIR:-${HOME-}}/.zshrc"; fi' },
   sh: {
     name: 'the file that ENV names',
-    read: `if [ -n "\${ENV-}" ]; then hsq_env=$(${nodeCommand(ENV_FILE)}); if [ -r "$hsq_env" ] && [ ! -d "$hsq_env" ]; then . "$hsq_env"; fi; fi`,
+    read: `if [ -n "\${ENV-}" ]; then hsq_env=$(${nodeCommand(ENV_FILE)} -- "$ENV"); if [ -r "$hsq_env" ] && [ ! -d "$hsq_env" ]; then . "$hsq_env"; fi; fi`,
   },
 };
 

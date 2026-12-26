@@ -183,6 +183,10 @@ describe('other shells', () => {
     expect(await check({ '.profile': profile, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBe(changed('HTTPS_PROXY', '/bin/sh', 'the file that ENV names'));
     expect(await check({ '.profile': profile, 'env file': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
   });
+  it('checks the file also when sh does not export ENV', async () => {
+    const files = { '.profile': 'ENV=$HOME/rc', rc: 'export HTTPS_PROXY=http://private' };
+    expect(await check(files, { shell: '/bin/sh' })).toBe(changed('HTTPS_PROXY', '/bin/sh', 'the file that ENV names'));
+  });
   it('reads no file where Codex keeps the text of ENV as it is', async () => {
     for (const name of ['$HIDDEN/env file', '$HOME/$PLACE/env file', '${HOME}x/env file']) {
       expect(await check({ '.profile': `HIDDEN=$HOME\nexport PLACE=. ENV='${name}'`, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBeUndefined();
