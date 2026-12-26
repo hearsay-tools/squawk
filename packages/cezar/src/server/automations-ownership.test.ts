@@ -173,6 +173,37 @@ it.each(['daily', 'once'])('leaves the %s reservation recoverable when a launch 
   } finally { scheduler.stop(); }
 });
 
+it('preserves an idle GitHub cursor for normal catch-up after takeover', async () => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner, release } = fixture();
+  const store = AutomationStore.open(dataDir);
+  for (const id of ['daily', 'once']) store.delete(id);
+  const cursor = '2026-08-01T04:00:00.000Z';
+  store.setState('poll', () => ({ nextCheckAt: at, baselineAt: cursor, cursor: { timestamp: cursor, tieBreaker: 'old' }, lastSuccessAt: cursor }));
+  owner(process.ppid);
+  let pollOptions: unknown;
+  const poll = vi.fn(async (_owner: string, _repo: string, _definition: unknown, options: unknown) => {
+    pollOptions = options;
+    return { candidates: [], pages: 1, truncated: false, cursor: { timestamp: at, tieBreaker: 'new' } };
+  });
+  vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
+  const runtime = getAutomationsServerRuntime({
+    capabilities: () => ({ automations: true }), workspaceEvents: new WorkspaceEventBus(), projectLogins: () => undefined,
+    projects: { list: async () => [project], peek: () => undefined, resolve: async () => ({ ...project, dataDir, store: {} }) },
+    ensureProjectsReady: async () => [project],
+  } as unknown as ServerPluginContext);
+  try {
+    runtime.onServerStart({ projectsReady: Promise.resolve([project]), isListening: () => true, stopped: () => false } as unknown as ServerStartContext);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(poll).not.toHaveBeenCalled();
+    release();
+    await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
+    expect(poll).toHaveBeenCalledOnce();
+    expect(pollOptions).toMatchObject({ since: new Date(Date.parse(cursor) - 120_000).toISOString() });
+    expect(AutomationStore.open(dataDir).logs({ result: 'baseline' })).toEqual([]);
+  } finally { runtime.onServerStop(); }
+});
+
 it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before polling a cold project: %s run store', async scenario => {
   vi.useFakeTimers({ now: Date.parse(at) });
   const { project, dataDir, owner, release } = fixture();

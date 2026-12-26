@@ -20,7 +20,6 @@ import { AutomationStore } from './store.ts';
 import {
   launchAutomationRun,
   launchScheduledRun,
-  rebaselineIdleAutomations,
   reconcileAutomationReceipts,
 } from './task-template.ts';
 import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService } from './tool-adapter.ts';
@@ -121,7 +120,6 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       if (!await recoverReservations(id, root, store)) return;
       assertBackgroundCurrent();
       if (projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
-      if (github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
       automationProjects.set(store, { root, github });
     });
   }
