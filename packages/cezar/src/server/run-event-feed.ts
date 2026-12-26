@@ -123,18 +123,29 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
     ...(snapshot ? { snapshot } : {}),
   };
   const lowSeqSnapshots = collectLowSnapshots(scan, byteLimit);
-  let pending: Buffer = Buffer.alloc(0);
+  const fragments: Buffer[] = [];
+  let pendingBytes = 0;
   outer: for await (const chunk of streamHistoryAfter(dataDir, demand.runId, scan.offset, signal)) {
     if (scan.hasMore) break;
-    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    let offset = 0;
     let boundary: number;
-    while ((boundary = pending.indexOf(10)) !== -1) {
+    while ((boundary = chunk.indexOf(10, offset)) !== -1) {
       signal.throwIfAborted();
-      const line = pending.subarray(0, boundary);
+      let line = chunk.subarray(offset, boundary);
+      if (pendingBytes) {
+        fragments.push(line);
+        line = Buffer.concat(fragments, pendingBytes + line.length);
+        fragments.length = 0;
+        pendingBytes = 0;
+      }
       if (await consumePersistedLine(scan, line, byteLimit) === 'stop') break outer;
-      pending = pending.subarray(boundary + 1);
+      offset = boundary + 1;
     }
-    if (pending.length > Math.max(LIVE_BYTE_LIMIT, byteLimit)) throw new LiveFeedReset('event exceeds live batch limit — reload history');
+    if (offset < chunk.length) {
+      fragments.push(chunk.subarray(offset));
+      pendingBytes += chunk.length - offset;
+    }
+    if (pendingBytes > Math.max(LIVE_BYTE_LIMIT, byteLimit)) throw new LiveFeedReset('event exceeds live batch limit — reload history');
   }
   signal.throwIfAborted();
   if (!scan.hasMore) acceptSnapshotsBefore(scan, Infinity, byteLimit);
