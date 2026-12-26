@@ -1,5 +1,8 @@
 import { LoaderCircleIcon } from 'lucide-react'
 
+import type { ComponentProps } from 'react'
+import { useParams } from 'react-router'
+
 import { CenteredState } from '@/components/centered-state'
 import { TablePage, useStationPageHeading } from '@/components/page-shell'
 
@@ -10,15 +13,27 @@ import { TablePage, useStationPageHeading } from '@/components/page-shell'
  * the split that keeps the markdown stack off the main bundle quietly disappears.
  */
 export function GithubLoading() {
-  const header = useStationPageHeading({ station: 'github', titleScope: 'Loading' })
   return (
-    <TablePage route="github" density="sparse" flushPadding header={header}>
-      <CenteredState
-        icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
-        tone="neutral"
-        title="Loading GitHub…"
-        subtitle="Fetching open issues and pull requests."
-      />
+    <GithubPageState
+      titleScope="Loading"
+      density="sparse"
+      icon={<LoaderCircleIcon className="motion-safe:animate-spin" />}
+      tone="neutral"
+      title="Loading GitHub…"
+      subtitle="Fetching open issues and pull requests."
+    />
+  )
+}
+
+export function GithubPageState({ titleScope, density = 'empty', ...state }: ComponentProps<typeof CenteredState> & {
+  titleScope: string
+  density?: 'sparse' | 'empty'
+}) {
+  const { n } = useParams()
+  const header = useStationPageHeading({ station: 'github', titleScope })
+  return (
+    <TablePage route="github" density={density} headerSpacing="compact" header={n === undefined ? header : undefined}>
+      <CenteredState {...state} heading={n === undefined ? 'h2' : 'h1'} />
     </TablePage>
   )
 }

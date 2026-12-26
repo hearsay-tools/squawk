@@ -349,6 +349,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     open(path + at)
     expect(await screen.findByRole('heading', { level: 2, name: title })).toBeTruthy()
     expect(emptyKind()).toBe(kind)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
   })
 
   it('shows a loading card and no empty state while the list is on its way', async () => {
@@ -358,6 +359,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     open()
     expect(await screen.findByText('Loading tasks…')).toBeTruthy()
     expect(emptyKind()).toBeUndefined()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     await act(async () => { answer(jsonResponse({ error: LOAD_ERROR }, 500)) })
   })
 
@@ -367,6 +369,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     api!.prepend({ path: listPath, respond: () => (broken ? jsonResponse({ error: LOAD_ERROR }, 500) : undefined) })
     open()
     expect(await screen.findByText(LOAD_ERROR)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(rowIds()).toEqual([])
     broken = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))

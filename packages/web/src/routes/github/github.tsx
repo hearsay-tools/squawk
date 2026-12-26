@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils'
 import { IssueLinkedTasks } from './issue-linked-tasks'
 import { allLabels, labelDotStyle } from './github-filter'
 import { GithubFilterPills } from './github-filter-list'
-import { GithubLoading } from './github-loading'
+import { GithubLoading, GithubPageState } from './github-loading'
 import { githubHeaderProps, GithubNothingSelected, GithubPageActions } from './github-masthead'
 import { GithubRow, type GithubDetailLinkState } from './github-row'
 import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
@@ -41,7 +41,7 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
-  githubFilterPath, GITHUB_PAGE_SIZE, rowIdOf, type GithubFilter,
+  ACTIVE_FILTER_LABEL, githubFilterPath, GITHUB_PAGE_SIZE, rowIdOf, type GithubFilter,
 } from './github-sidebar-model'
 import { useGithubFilterModel } from './use-github-filter-model'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -154,14 +154,13 @@ export function GithubRoute({
   if (!gh) {
     if (list.isError) {
       return (
-        <TablePage route="github" density="empty">
-          <CenteredState
-            icon={<TriangleAlertIcon size={16} />}
-            tone="danger"
-            title="Could not load GitHub"
-            subtitle={list.error.message}
-          />
-        </TablePage>
+        <GithubPageState
+          titleScope={ACTIVE_FILTER_LABEL[activeFilter]}
+          icon={<TriangleAlertIcon size={16} />}
+          tone="danger"
+          title="Could not load GitHub"
+          subtitle={list.error.message}
+        />
       )
     }
     return <GithubLoading />
@@ -170,7 +169,7 @@ export function GithubRoute({
   const onRefresh = () => refresh.mutate(exact.exactTargetRef.current)
 
   if (!gh.available) {
-    return <GithubUnavailable reason={gh.reason} refreshing={refresh.isPending} onRetry={onRefresh} />
+    return <GithubUnavailable titleScope={ACTIVE_FILTER_LABEL[activeFilter]} reason={gh.reason} refreshing={refresh.isPending} onRetry={onRefresh} />
   }
 
   const { labelColors, labelOptions } = githubLabels(gh, search.searchPayload, sidebar.openItems, sidebar.fullList)
@@ -409,36 +408,36 @@ function githubListVerdict(
 
 /** The forge cannot be reached from here: the honest explainer with the server's own reason,
  *  never an error. */
-function GithubUnavailable({ reason, refreshing, onRetry }: {
+function GithubUnavailable({ titleScope, reason, refreshing, onRetry }: {
+  titleScope: string
   reason: string | undefined
   refreshing: boolean
   onRetry: () => void
 }) {
   return (
-    <TablePage route="github" density="empty">
-      <CenteredState
-        icon={<GithubIcon />}
-        tone="neutral"
-        title="GitHub is unavailable here"
-        subtitle={reason ?? 'unknown reason'}
-        actions={
-          <Button
-            variant="outline"
-            data-action="gh-retry"
-            disabled={refreshing}
-            onClick={onRetry}
-          >
-            Try again
-          </Button>
-        }
-      >
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          The tab needs the <span className="font-mono">gh</span> CLI, logged in (
-          <span className="font-mono">gh auth login</span>), and a repo with a GitHub remote.
-          Everything else in Squawk works without it.
-        </p>
-      </CenteredState>
-    </TablePage>
+    <GithubPageState
+      titleScope={titleScope}
+      icon={<GithubIcon />}
+      tone="neutral"
+      title="GitHub is unavailable here"
+      subtitle={reason ?? 'unknown reason'}
+      actions={
+        <Button
+          variant="outline"
+          data-action="gh-retry"
+          disabled={refreshing}
+          onClick={onRetry}
+        >
+          Try again
+        </Button>
+      }
+    >
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        The tab needs the <span className="font-mono">gh</span> CLI, logged in (
+        <span className="font-mono">gh auth login</span>), and a repo with a GitHub remote.
+        Everything else in Squawk works without it.
+      </p>
+    </GithubPageState>
   )
 }
 

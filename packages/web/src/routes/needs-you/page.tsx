@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
+import { StationTableLoading } from '../station-table-loading'
 import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
@@ -33,14 +34,10 @@ export function ProjectNeedsYouRoute() {
   const config = useWorkspaceConfig()
   const refresh = () => { void runs.refetch(); void registry.refetch(); void config.refetch() }
   if (runs.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
-  if (!projectId || !runs.data || !registry.data || !config.data) return <Loading />
+  if (!projectId || !runs.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const project = registry.data.projects.find(item => item.id === projectId)
   const dotLimit = effectiveDotLimit(config.data.resources.maxParallel, project?.maxParallel)
   return <NeedsYouPage key={projectId} projects={[{ id: projectId, name: project?.name ?? '', runs: runs.data }]} dotLimit={dotLimit} refresh={refresh} />
-}
-
-function Loading() {
-  return <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you' })}><p role="status" className="text-sm text-muted-foreground">Loading decisions…</p></TablePage>
 }
 
 function ReadErrorNotice({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
@@ -172,7 +169,7 @@ export function WorkspaceNeedsYouRoute() {
   const config = useWorkspaceConfig()
   const refresh = () => { void index.refetch(); void registry.refetch(); void config.refetch() }
   if (index.isError || registry.isError || config.isError) return <ReadError refresh={refresh} />
-  if (!index.data || !registry.data || !config.data) return <Loading />
+  if (!index.data || !registry.data || !config.data) return <StationTableLoading route="needs-you" />
   const names = new Map(registry.data.projects.map(project => [project.id, project.name]))
   const byProject = new Map<string, RunSummary[]>()
   for (const run of index.data.runs) {

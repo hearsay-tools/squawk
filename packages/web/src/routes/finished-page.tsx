@@ -360,6 +360,7 @@ function FailedPage({
       header={stationPageHeading(context, { station: 'finished', scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
     >
       <CenteredState
+        heading="h2"
         icon={<LayersIcon />}
         tone="danger"
         title={load.title}
