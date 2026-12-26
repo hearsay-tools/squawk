@@ -50,6 +50,7 @@ const brotliParams = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: HISTORY_B
 const warnedUndecodable = new Set<string>();
 const warnedOrphaned = new Set<string>();
 
+const ARCHIVE_SIZE_MAX_ENTRIES = 64;
 const DECODED_CACHE_MAX_ENTRIES = 8;
 const DECODED_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 const DECODED_CACHE_MAX_ITEM_BYTES = 16 * 1024 * 1024;
@@ -59,26 +60,36 @@ interface DecodedCacheEntry {
   buffer: Buffer;
 }
 
+// Keep EOF checks cheap even when the decoded bytes are too large to retain or were evicted.
+const archiveSizes = new Map<string, { stamp: string; size: number }>();
 const decodedArchiveCache = new Map<string, DecodedCacheEntry>();
 const decodedArchiveInFlight = new Map<string, { stamp: string; promise: Promise<Buffer | undefined> }>();
 let decodedArchiveCacheBytes = 0;
 
 function deleteDecodedArchive(path: string): void {
+  archiveSizes.delete(path);
   const existing = decodedArchiveCache.get(path);
   if (!existing) return;
   decodedArchiveCache.delete(path);
   decodedArchiveCacheBytes -= existing.buffer.length;
 }
 
+function rememberArchiveSize(path: string, stamp: string, size: number): void {
+  archiveSizes.set(path, { stamp, size });
+  if (archiveSizes.size > ARCHIVE_SIZE_MAX_ENTRIES) archiveSizes.delete(archiveSizes.keys().next().value!);
+}
+
 function storeDecodedArchive(path: string, stamp: string, buffer: Buffer): void {
   deleteDecodedArchive(path);
-  if (buffer.length > DECODED_CACHE_MAX_ITEM_BYTES) return;
+  if (buffer.length > DECODED_CACHE_MAX_ITEM_BYTES) return rememberArchiveSize(path, stamp, buffer.length);
   decodedArchiveCache.set(path, { stamp, buffer });
   decodedArchiveCacheBytes += buffer.length;
   while (decodedArchiveCache.size > DECODED_CACHE_MAX_ENTRIES || decodedArchiveCacheBytes > DECODED_CACHE_MAX_BYTES) {
     const oldestKey = decodedArchiveCache.keys().next().value;
     if (oldestKey === undefined) break;
+    const oldest = decodedArchiveCache.get(oldestKey)!;
     deleteDecodedArchive(oldestKey);
+    rememberArchiveSize(oldestKey, oldest.stamp, oldest.buffer.length);
   }
 }
 
@@ -101,7 +112,13 @@ function stampFromStat(st: BigIntStats): string {
 
 /** A live cursor from the newest page can already be at EOF. Never decode on a miss. */
 export function cachedArchiveSize(path: string, st: BigIntStats): number | undefined {
-  return st.isFile() ? readCachedDecodedArchive(path, stampFromStat(st))?.length : undefined;
+  if (!st.isFile()) return undefined;
+  const stamp = stampFromStat(st);
+  const entry = archiveSizes.get(path);
+  if (!entry) return readCachedDecodedArchive(path, stamp)?.length;
+  if (entry.stamp === stamp) return entry.size;
+  archiveSizes.delete(path);
+  return undefined;
 }
 
 async function readArchiveStamp(path: string): Promise<string | undefined> {
@@ -148,6 +165,7 @@ async function decodeCompressedArchive(path: string, stamp: string): Promise<Buf
 
 /** Test seam: clear the decoded `.ndjson.br` buffer cache between isolated tests. */
 export function clearDecodedHistoryCache(): void {
+  archiveSizes.clear();
   decodedArchiveCache.clear();
   decodedArchiveInFlight.clear();
   decodedArchiveCacheBytes = 0;
