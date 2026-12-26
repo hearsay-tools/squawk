@@ -1,4 +1,3 @@
-import { projectPaths } from '../../project-paths.ts';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import {
@@ -257,13 +256,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
 
       void start.projectsReady.then(async (all) => {
         if (active !== start || !context.capabilities().automations || !start.isListening() || start.stopped()) return;
-        // Warm the initial set, including an unregistered boot root, before arming.
-        // Refresh prepares later additions and handles that become eligible again.
-        await Promise.allSettled(all.map(async ({ id, root, status }) => {
-          if (status === 'missing' || ownedByAnotherCockpit(projectPaths(root).write)) return;
-          const store = coordinator.store(id, root);
-          if (store) await prepareProject(id, root, store);
-        }));
+        await coordinator.prepareInitial(all);
         if (active === start && start.isListening() && !start.stopped()) await scheduler.start();
       }).catch(() => undefined);
     },
