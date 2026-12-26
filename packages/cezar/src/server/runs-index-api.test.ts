@@ -121,11 +121,18 @@ describe('workspace runs index API', () => {
 
   it('revalidates private snapshots across encodings and detects writes outside the feed', async () => {
     await registerProject(repoRoot, undefined, testHome());
+    for (let i = 0; i < 10; i++) {
+      store.createRun({ title: `Compressible task ${i}`, workflow: 'build', task: 't', steps: [] });
+    }
     const app = makeApp();
     const path = '/api/v1/workspace/runs-index';
     const first = await apiRequest(app, path);
     const tag = first.headers.get('etag') ?? '';
     expect(tag).toMatch(/^W\/"[a-f0-9]{64}"$/);
+    expect(first.headers.has('content-encoding')).toBe(false);
+    const compressed = await apiRequest(app, path, { headers: { 'accept-encoding': 'br' } });
+    expect(compressed.headers.get('content-encoding')).toBe('br');
+    expect(compressed.headers.get('etag')).toBe(tag);
     const headers = { 'if-none-match': `"other", ${tag.slice(2)}`, 'accept-encoding': 'br' };
     const same = await apiRequest(app, path, { headers });
     expect(same.status).toBe(304);
@@ -140,7 +147,7 @@ describe('workspace runs index API', () => {
     const changed = await apiRequest(app, path, { headers: { 'if-none-match': tag } });
     expect(changed.status).toBe(200);
     expect(changed.headers.get('etag')).not.toBe(tag);
-    expect(await changed.json()).toMatchObject({ eventSeq: 0, runs: [{ title: 'Added offline' }] });
+    expect(await changed.json()).toMatchObject({ eventSeq: 0, runs: expect.arrayContaining([expect.objectContaining({ title: 'Added offline' })]) });
   });
 
   it('resolves exact Squawk addresses and rejects duplicate wait targets after resolution', async () => {
