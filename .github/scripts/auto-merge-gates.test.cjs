@@ -154,7 +154,7 @@ function scanWorkflow(name, command) {
 }
 
 function gateFiles(cwd) {
-  return new Set(execFileSync('git', ['ls-files'], { cwd, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean));
+  return new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean));
 }
 
 function scan() {
