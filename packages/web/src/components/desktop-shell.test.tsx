@@ -124,6 +124,15 @@ describe('the shell from 768 px', () => {
     expect(bar().getByRole('button', { name })).toBeTruthy()
   })
 
+  it('counts the tasks of another host on All projects in the chip, and the workspace alone in the line, with no Intake', () => {
+    const nav = switchNav({ projects: OPEN, hosts: [makeHostProjectsEntry('h1', 'connected', [makeProject('far')], 'Lab')], remote: { h1: { far: waits(3, 2) } } })
+    const update = show('/working', { mobileProjects: nav, stationData: data([]) })
+    expect(bar().getByRole('button', { name: '2 tasks on other hosts need you' }).textContent).toContain('2')
+    expect([stations(), slot('tower-edge')]).toEqual([['needs-you', 'working', 'finished'], null])
+    update({ stationData: data(['a']) })
+    expect(slot('tower-edge')).not.toBeNull()
+  })
+
   it('has no elsewhere chip and no host chip while nothing elsewhere needs a look', () => {
     show('/p/x/working', { mobileProjects: CALM })
     expect([slot('elsewhere-chip'), slot('host-chip')]).toEqual([null, null])
@@ -178,9 +187,23 @@ describe('the counts and the edge line', () => {
     expect(slot('tower-edge')).not.toBeNull()
   })
 
-  it('draws no line on Tower', () => {
-    show('/p/x/needs-you', { stationData: data(['a']) })
-    expect(slot('tower-edge')).toBeNull()
+  it.each([
+    { where: 'its thread', entry: '/p/x/tasks/t1' },
+    { where: 'its Changes page', entry: '/p/x/tasks/t1/changes' },
+    { where: 'its Needs you page', entry: '/p/x/tasks/t1/needs-you' },
+  ])('underlines Tower for a task that needs the user, and signals an arrival on $where, which is not Tower', ({ entry }) => {
+    const update = show(entry, { taskStation: 'needs-you', stationData: data(['a']) })
+    expect([underlined(), slot('tower-edge') !== null, slot('arrival-note')]).toEqual(['needs-you', true, null])
+    update({ stationData: data(['a', 'b']) })
+    expect([slot('tower-edge') !== null, slot('tower-glow') !== null]).toEqual([true, true])
+    expect(slot('arrival-note')?.textContent).toContain('b')
+  })
+
+  it.each(['/p/x/needs-you', '/needs-you'])('has no line, glow or note on Tower itself, also when a decision arrives: %s', (entry) => {
+    const update = show(entry, { stationData: data(['a']) })
+    update({ stationData: data(['a', 'b']) })
+    expect(station('needs-you').textContent).toContain('2 decisions wait')
+    expect([underlined(), slot('tower-edge'), slot('tower-glow'), slot('arrival-note')]).toEqual(['needs-you', null, null, null])
   })
 
   it('announces a decision that arrives while the user is elsewhere, and not the first load', () => {

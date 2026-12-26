@@ -10,8 +10,8 @@ import { resetHostContextForTests } from '@/lib/host-context'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import type { ProjectSignal } from '@/lib/project-signal'
 import {
-  arrivedDecision, barPlace, DROP_ORDER, dropsThatFit, edgeLineShows, elsewhereSignal, elsewhereWords, isStation, newestDecision,
-  oldestDecisionSince, STATION_IDS, stationOfTask, stationsOf, towerDecisions, type BarDrop, type StationInput, type TowerDecision,
+  arrivedDecision, barPlace, DROP_ORDER, dropsThatFit, edgeLineShows, elsewhereSignal, elsewhereWords, isStation, isTowerPage, newestDecision,
+  oldestDecisionSince, stationOfTask, stationsOf, towerDecisions, type BarDrop, type StationInput, type TowerDecision,
 } from '@/lib/station-model'
 import { makeHostProjectsEntry, makeHostRunSummary, makeProject } from '@/test/multi-host.testkit'
 
@@ -213,9 +213,14 @@ describe('the elsewhere chip', () => {
 
 describe('the edge line', () => {
   it('shows on every page except Tower while a decision waits', () => {
-    const places = [...STATION_IDS, 'ground', null] as const
-    expect(places.filter((place) => edgeLineShows(place, [decision('a', 1)]))).toEqual(['working', 'finished', 'github', 'ground', null])
-    expect(places.filter((place) => edgeLineShows(place, []) || edgeLineShows(place, undefined))).toEqual([])
+    const shows = (decisions: Parameters<typeof edgeLineShows>[1]) => [false, true].map((onTower) => edgeLineShows(onTower, decisions))
+    expect([shows([decision('a', 1)]), shows([]), shows(undefined)]).toEqual([[true, false], [false, false], [false, false]])
+  })
+
+  it('takes the Needs you page alone for Tower, not a thread or its Needs you page', () => {
+    const items = visibleNavItems({ forge: true })
+    const paths = ['/p/x/needs-you', '/needs-you', '/p/x/tasks/t', '/p/x/tasks/t/needs-you', '/p/x/working', '/tools']
+    expect(paths.filter((path) => isTowerPage(path, items))).toEqual(['/p/x/needs-you', '/needs-you'])
   })
 })
 

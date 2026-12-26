@@ -24,8 +24,10 @@ export interface StationBarProps {
   project: { id: string; name: string } | null | undefined
   /** The navigation of that scope: `visibleNavItems(…)`, or `workspaceNavItems(…)` for null. */
   items: readonly NavItem[]
-  /** Where the user is: `barPlace(…)`. */
+  /** The part of the bar that is marked: `barPlace(…)`. */
   place: BarPlace
+  /** `isTowerPage(…)`: no line and no arrival there. A thread that `place` puts on Tower has both. */
+  onTower: boolean
   /** Counts of the scope. Undefined until they load. */
   counts: NavCounts | undefined
   /** `towerDecisions(…)` of the scope. Undefined until the tasks load. */
@@ -65,13 +67,13 @@ export interface StationBarProps {
  * It handles the bare keys `1` to `4` and `P`. It draws nothing below 768 px.
  */
 export function StationBar({
-  project, items, place, counts, decisions, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
+  project, items, place, onTower, counts, decisions, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
   openPanel, onOpenPanel, wrapSwitch, wrapGround,
 }: StationBarProps) {
   const now = useNow(30_000)
   const row = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
-  const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower: place === 'needs-you' })
+  const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower })
   const stations = stationsOf({ items, counts, decisions, unread, now })
   const toggle = (panel: BarPanel) => (event: MouseEvent<HTMLButtonElement>) => onOpenPanel(openPanel === panel ? null : panel, event.currentTarget)
   const goTo = (index: number) => () => {
@@ -105,7 +107,7 @@ export function StationBar({
           {wrapGround ? wrapGround(ground) : ground}
         </div>
       </header>
-      <TowerEdge line={edgeLineShows(place, decisions)} glowing={glowing} />
+      <TowerEdge line={edgeLineShows(onTower, decisions)} glowing={glowing} />
     </TooltipProvider>
   )
 }

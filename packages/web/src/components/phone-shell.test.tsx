@@ -53,11 +53,13 @@ function show(entry = '/p/x/working', props: Partial<AppShellProps> = {}) {
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, { bootProject: 'x', repo: { name: 'x', root: '/work/x', branch: 'main' }, capabilities: { localHandoff: true } })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'x', projects: OPEN })
-  render(
+  const page = (over: Partial<AppShellProps> = {}) => (
     <QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[entry]}>
-      <AppShell navigation={bundledNavigation()} mobileProjects={NAV} {...props}><Path /></AppShell>
-    </MemoryRouter></ThemeProvider></QueryClientProvider>,
+      <AppShell navigation={bundledNavigation()} mobileProjects={NAV} {...props} {...over}><Path /></AppShell>
+    </MemoryRouter></ThemeProvider></QueryClientProvider>
   )
+  const { rerender } = render(page())
+  return (over: Partial<AppShellProps>) => rerender(page(over))
 }
 
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
@@ -118,8 +120,14 @@ describe('the top bar of a list screen', () => {
     expect(slot('elsewhere-chip')).toBeNull()
   })
 
-  it('has no edge line, glow or note, whatever waits', () => {
-    show('/p/x/working', { stationData: TWO_WAIT })
+  it.each([
+    { screen: 'a list screen', entry: '/p/x/working', open: false },
+    { screen: 'a pushed screen', entry: '/p/x/tasks/open', open: false },
+    { screen: 'a pushed screen with the keyboard open', entry: '/p/x/tasks/open', open: true },
+  ])('has no edge line, glow or note on $screen, whatever waits and arrives', ({ entry, open }) => {
+    keyboard.open = open
+    const update = show(entry, { stationData: ONE_WAITS })
+    update({ stationData: TWO_WAIT })
     for (const name of ['tower-edge', 'tower-glow', 'arrival-note']) expect(slot(name)).toBeNull()
   })
 })
@@ -127,6 +135,8 @@ describe('the top bar of a list screen', () => {
 const ask = (key: string) => ({ key, title: key, kind: 'Permission', since: new Date(SWITCH_NOW - 14 * 60_000).toISOString(), askedAt: new Date(SWITCH_NOW).toISOString() })
 /** The open task and one other wait. The other one asks for two decisions. */
 const TWO_WAIT = { counts: signalOf({ needsYou: 3 }), signal: signalOf({ needsYou: 2 }), decisions: [ask('a'), ask('b'), ask('c')], waitingTaskIds: ['open', 'other'] }
+
+const ONE_WAITS = { ...TWO_WAIT, decisions: [ask('a')], waitingTaskIds: ['open'] }
 
 describe('the chip of a pushed screen', () => {
   const chip = () => slot('others-waiting')

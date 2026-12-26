@@ -24,7 +24,7 @@ import { mainRegionProps } from '@/components/app-shell-main-region'
 import { groundWithoutTabs, phoneTabs } from '@/lib/phone-shell'
 import { scopedSignal, needsYouTabScope } from '@/lib/signal-scope'
 import { otherWaitingTasks, type StationData } from '@/lib/station-data'
-import { barPlace, elsewhereSignal, type StationId } from '@/lib/station-model'
+import { barPlace, elsewhereSignal, isTowerPage, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
 // The one home of the add-project menu is its own file; it stays importable from here.
 export { AddProjectMenu } from '@/components/add-project-menu'
@@ -224,7 +224,7 @@ export function AppShell(props: AppShellProps) {
     >
       {desktop ? (
         <DesktopBar
-          project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)}
+          project={nav.project} items={nav.barItems} place={barPlace(pathname, nav.items, taskStation)} onTower={isTowerPage(pathname, nav.items)}
           counts={stationData?.counts} decisions={stationData?.decisions} unread={countsUnread} elsewhere={nav.elsewhere}
           canCreateTask={hasProjects} creatingTask={newTask}
           panels={panels} switchPanel={switchPanel} ground={{ groups: nav.ground, ...nav.about }}

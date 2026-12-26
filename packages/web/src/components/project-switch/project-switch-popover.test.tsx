@@ -38,7 +38,7 @@ function Bar({ nav = NAV, project = true, onReorder, onSwitchProject = () => {},
   const panels = useBarPanels()
   return (
     <StationBar
-      project={project ? { id: 'x', name: 'parcel-pilot' } : null} items={project ? visibleNavItems() : workspaceNavItems(undefined)} place="working"
+      project={project ? { id: 'x', name: 'parcel-pilot' } : null} items={project ? visibleNavItems() : workspaceNavItems(undefined)} place="working" onTower={false}
       counts={NONE} decisions={[]} elsewhere={null} host={barHost(nav?.hostsData?.hosts ?? [])} {...panels}
       wrapSwitch={(anchor) => (
         <ProjectSwitchPopover

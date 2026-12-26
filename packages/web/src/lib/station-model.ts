@@ -58,6 +58,14 @@ export function barPlace(pathname: string, items: readonly NavItem[], taskStatio
   return isStation(current) ? current.id : 'ground'
 }
 
+/**
+ * Is this the Needs you page itself, of a project or of All projects? `barPlace` does not answer
+ * that: it also puts the thread of a task that needs the user on Tower.
+ */
+export function isTowerPage(pathname: string, items: readonly NavItem[]): boolean {
+  return barPlace(pathname, items, null) === 'needs-you'
+}
+
 /** One decision that waits for the user: one row of the Needs you page. */
 export interface TowerDecision {
   /** Stable while the decision is open, also across projects. */
@@ -208,9 +216,9 @@ export function elsewhereWords({ needsYou, failedUnread }: ElsewhereSignal, wher
   return parts.join(', ')
 }
 
-/** Does the edge line show? Everywhere but on Tower, while a decision waits. */
-export function edgeLineShows(place: BarPlace, decisions: readonly TowerDecision[] | undefined): boolean {
-  return place !== 'needs-you' && (decisions?.length ?? 0) > 0
+/** Does the edge line show? Everywhere but on Tower (`isTowerPage`), while a decision waits. */
+export function edgeLineShows(onTower: boolean, decisions: readonly TowerDecision[] | undefined): boolean {
+  return !onTower && (decisions?.length ?? 0) > 0
 }
 
 /** The decisions of one scope at one moment. `scope` is the project id, or null for All projects. */
