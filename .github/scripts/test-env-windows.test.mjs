@@ -123,28 +123,36 @@ function gone(pid) {
 for (const live of [true, false]) {
   test(`another process stops children of a ${live ? 'live' : 'departed'} leader after starter exit`, native, async () => {
     const root = mkdtempSync(join(tmpdir(), 'squawk-process-'));
+    const starterRoot = join(root, 'checkout');
+    mkdirSync(starterRoot);
     const receipt = join(root, 'pids.json');
+    // unref alone leaves the child in libuv's kill-on-parent-exit job. Detach only
+    // the survivor; Windows still assigns it to the enclosing Squawk job.
     const target = `
-      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], {stdio:'ignore'});
+      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], {stdio:'ignore', detached: ${!live}});
       require('node:fs').writeFileSync('pids.json', JSON.stringify([process.pid, child.pid]));
       child.unref();
       ${live ? 'setTimeout(() => {}, 120000);' : 'process.exitCode = 17;'}
     `;
     const starter = `
       import { startOwnedGroup } from '${new URL('../../packages/cezar/src/detached-process.ts', import.meta.url).href}';
-      const { child, leader } = await startOwnedGroup(process.execPath, ['-e', ${JSON.stringify(target)}], {stdio:'ignore'});
+      const { child, leader } = await startOwnedGroup(process.execPath, ['-e', ${JSON.stringify(target)}], {stdio:'ignore', cwd: ${JSON.stringify(root)}});
       child.unref();
       console.log(JSON.stringify({leader, keeper: leader.jobKeeper.pid}));
     `;
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', starter], { cwd: root, encoding: 'utf8', timeout: 45_000 });
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', starter], { cwd: starterRoot, encoding: 'utf8', timeout: 45_000 });
     assert.equal(result.status, 0, result.stderr);
     const { leader, keeper } = JSON.parse(result.stdout);
     try {
       assert.ok(leader.job);
       await until(() => existsSync(receipt) && readFileSync(receipt, 'utf8').endsWith(']'));
       const [parent, member] = JSON.parse(readFileSync(receipt, 'utf8'));
+      assert.ok(Number.isSafeInteger(member) && member > 0);
       if (!live) await until(() => gone(leader.pid), 'wrapper exit');
       assert.equal(gone(parent), !live);
+      assert.equal(gone(keeper), false);
+      rmSync(starterRoot, { recursive: true });
+      assert.equal(existsSync(starterRoot), false, 'keeper must not lock the starter checkout');
       assert.equal(gone(member), false);
       assert.equal(gone(keeper), false);
       assert.equal(await stopGroup(leader), true);

@@ -30,7 +30,8 @@ export const realJobHelper: JobHelper = {
     const detached = mode === 'keep-process';
     const keeper = spawn(detached ? processHelper() : POWERSHELL,
       [...(detached ? [] : powershellArgs()), mode, job, ...(handoff ? [handoff] : [])],
-      { env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached });
+      // A detached watcher can outlive its checkout. Its keeper must not lock the starter's cwd.
+      { cwd: detached ? tmpdir() : undefined, env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached });
     keeper.on('error', () => undefined);
     keeper.unref();
     // The pipe must not hold the controller's event loop open; its end is the job's end.
