@@ -108,20 +108,18 @@ const singleAsk: ThreadAsk = {
 it('hides Other for native option-only questions and still delivers an offered answer', async () => {
   const native: ThreadAsk = { ...singleAsk, questions: singleAsk.questions.map(question => ({ ...question, allowFreeText: false })) }
   renderAsk(native)
-  expect(screen.queryByRole('button', { name: 'Other' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Write another answer…' })).toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
   await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
   expect(JSON.stringify(mutateAsync.mock.calls)).toContain('Library: date-fns')
 })
 
-it('spans Other across both columns only when it would sit alone in its row', () => {
-  const { unmount } = renderAsk(singleAsk)
-  // Two options fill the first row, so Other takes the whole second row.
-  expect(screen.getByRole('button', { name: 'Other' }).className).toContain('sm:col-span-2')
-  unmount()
-  renderAsk({ ...singleAsk, questions: singleAsk.questions.map(question => ({ ...question, options: [...(question.options ?? []), { label: 'Temporal' }] })) })
-  expect(screen.getByRole('button', { name: 'Other' }).className).not.toContain('sm:col-span-2')
+it('renders each answer, including the custom answer, as one list row', () => {
+  renderAsk(singleAsk)
+  const list = screen.getByRole('list', { name: /3 choices/ })
+  expect(within(list).getAllByRole('button')).toHaveLength(3)
+  expect(within(list).getByRole('button', { name: 'Write another answer…' })).toBeTruthy()
 })
 
 const multiAsk: ThreadAsk = {
@@ -206,7 +204,7 @@ describe('AskCard', () => {
     const styleQuestion = screen.getByRole('group', { name: 'Which style?' })
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
 
-    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Other' }))
+    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Write another answer…' }))
     const answer = within(styleQuestion).getByRole('textbox', { name: 'Your answer' })
     expect(send.disabled).toBe(true)
 
@@ -228,7 +226,7 @@ describe('AskCard', () => {
   it('a single single-select question sends Other text with an explicit Send', () => {
     renderAsk(singleAsk)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
     fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {
@@ -243,7 +241,7 @@ describe('AskCard', () => {
   it('a multi-select question accepts Other text without a chip selection', () => {
     renderAsk(multiAsk)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {
       target: { value: 'Only the account summary' },
@@ -261,7 +259,7 @@ describe('AskCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     const styleQuestion = screen.getByRole('group', { name: 'Which style?' })
-    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Other' }))
+    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Write another answer…' }))
     const answer = within(styleQuestion).getByRole('textbox', { name: 'Your answer' })
     fireEvent.change(answer, { target: { value: 'A short custom style' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
@@ -279,6 +277,48 @@ describe('AskCard', () => {
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Sections: Profile, Billing' })
+  })
+
+  it('uses one listbox tab stop: arrows mark a row and Enter sends the marked single choice once', async () => {
+    renderAsk(singleAsk)
+    const list = screen.getByRole('list', { name: /3 choices/ })
+    expect(list.hasAttribute('aria-activedescendant')).toBe(false)
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    const first = within(list).getByRole('button', { name: /date-fns/ })
+    expect(first.getAttribute('data-marked')).toBe('true')
+    expect(first.getAttribute('aria-selected')).toBe('false')
+    fireEvent.keyDown(list, { key: 'Enter' })
+    fireEvent.keyDown(list, { key: 'Enter' })
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
+  })
+
+  it('marks a choice without sending when the question has several parts or choices', () => {
+    renderAsk(twoQuestionAsk)
+    const list = screen.getByRole('list', { name: /3 choices/ })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'Enter' })
+    expect(within(list).getByRole('button', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
+    expect(mutateAsync).not.toHaveBeenCalled()
+
+    cleanup()
+    renderAsk(multiAsk)
+    const multiList = screen.getByRole('list', { name: /4 choices/ })
+    fireEvent.keyDown(multiList, { key: 'ArrowDown' })
+    fireEvent.keyDown(multiList, { key: 'Enter' })
+    expect(within(multiList).getByRole('button', { name: /Profile/ }).getAttribute('aria-selected')).toBe('true')
+    expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('opens the custom answer row from Enter without sending', () => {
+    renderAsk(singleAsk)
+    const list = screen.getByRole('list', { name: /3 choices/ })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'Enter' })
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toBeTruthy()
+    expect(mutateAsync).not.toHaveBeenCalled()
   })
 
   it('a resolved ask keeps the question and options with no answer controls', () => {
@@ -391,9 +431,10 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
     fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
     expect(mutateAsync).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), {
-      target: { value: 'Prefer v4.' },
-    })
+    const comment = screen.getByRole('textbox', { name: 'Additional comments (optional)' })
+    fireEvent.change(comment, { target: { value: 'Prefer v4.' } })
+    fireEvent.keyDown(comment, { key: 'Enter' })
+    expect(mutateAsync).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
     expect(mutateAsync).toHaveBeenCalledWith({
       text: 'Library: date-fns\n\nAdditional comments:\nPrefer v4.',
@@ -744,7 +785,7 @@ describe('answered question history', () => {
 
 it('clears a custom answer when its Other control closes and opens it empty on the next click', () => {
   renderAsk(singleAsk)
-  const other = screen.getByRole('button', { name: 'Other' })
+  const other = screen.getByRole('button', { name: 'Write another answer…' })
   fireEvent.click(other)
   const answer = screen.getByRole('textbox', { name: 'Your answer' })
   fireEvent.change(answer, { target: { value: 'Custom library' } })
@@ -764,7 +805,7 @@ it('clears a custom answer when its Other control closes and opens it empty on t
 it('replaces Other with a chip without keeping the old custom answer', () => {
   renderAsk(twoQuestionAsk)
   const library = screen.getByRole('group', { name: 'Which library?' })
-  fireEvent.click(within(library).getByRole('button', { name: 'Other' }))
+  fireEvent.click(within(library).getByRole('button', { name: 'Write another answer…' }))
   fireEvent.change(within(library).getByRole('textbox'), { target: { value: 'Discard this' } })
   fireEvent.click(within(library).getByRole('button', { name: 'Luxon' }))
   expect(within(library).queryByRole('textbox')).toBeNull()
@@ -790,7 +831,7 @@ it('deselects one multi-select option while retaining the other answer', () => {
 
 it('trims an open answer and keeps Send disabled for whitespace', () => {
   renderAsk({ ...singleAsk, questions: [{ header: 'Notes', question: 'Any notes?' }] })
-  expect(screen.queryByRole('button', { name: 'Other' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Write another answer…' })).toBeNull()
   const send = screen.getByRole('button', { name: 'Send answer' })
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
   expect(send).toHaveProperty('disabled', true)
@@ -819,7 +860,7 @@ it('replays structured answers with additional comments without demoting the cho
 describe('AskCard — Other focus, placeholders, and selected option contrast (hearsay-tools/squawk#4386)', () => {
   it('auto-focuses the Other textarea when selected, shows a helpful placeholder, and does not steal focus on unrelated re-renders', () => {
     const { rerender } = renderAsk(singleAsk)
-    const other = screen.getByRole('button', { name: 'Other' })
+    const other = screen.getByRole('button', { name: 'Write another answer…' })
     fireEvent.click(other)
 
     const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' })
@@ -842,7 +883,7 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
 
   it('does not steal focus when stepping back to a question whose Other input is already open', () => {
     renderAsk(twoQuestionAsk)
-    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
     const answer = screen.getByRole('textbox', { name: 'Your answer' })
     expect(document.activeElement).toBe(answer)
     fireEvent.change(answer, { target: { value: 'Day.js' } })
@@ -865,7 +906,7 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
     renderAsk(multiAsk)
     const profile = screen.getByRole('button', { name: 'Profile' })
     const billing = screen.getByRole('button', { name: 'Billing' })
-    const other = screen.getByRole('button', { name: 'Other' })
+    const other = screen.getByRole('button', { name: 'Write another answer…' })
 
     fireEvent.click(profile)
     expect(profile.className).toContain('border-accent-strong')

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { ApiRun, AttachmentInput, UiAskQuestion } from '@open-mercato/cezar-api-client'
@@ -263,6 +263,7 @@ function usePendingAskState(
     pasteEpochRef.current += 1
     clear()
   }
+  const sendingRef = useRef(false)
   const patch = (next: Partial<AnswerDraft>) => update((previous) => ({ ...previous, ...next }))
   // A card that offers no `Write a reply` shows the options, whatever mode another card chose.
   const mode: AskMode = showModeSwitch ? draft.mode : 'options'
@@ -354,15 +355,21 @@ function usePendingAskState(
     return error
   }
   const sendOptions = async (answers: AskOptionsAnswers) => {
-    if (optionsDelivery !== undefined) {
-      const error = await optionsDelivery(answers)
-      if (error === undefined) {
-        clearDraft()
-        onAnswered?.()
+    if (sendingRef.current) return undefined
+    sendingRef.current = true
+    try {
+      if (optionsDelivery !== undefined) {
+        const error = await optionsDelivery(answers)
+        if (error === undefined) {
+          clearDraft()
+          onAnswered?.()
+        }
+        return error
       }
-      return error
+      return await deliver(formatAskPayload(questions, answers.selections, answers.otherAnswers, answers.additionalComment))
+    } finally {
+      sendingRef.current = false
     }
-    return deliver(formatAskPayload(questions, answers.selections, answers.otherAnswers, answers.additionalComment))
   }
   const sendAll = () =>
     void sendOptions({ selections, otherAnswers, additionalComment })
@@ -771,6 +778,102 @@ function PendingAskFooter({
   )
 }
 
+function askOptionClassName(selected: boolean, marked: boolean): string {
+  return cn(
+    'flex min-h-tap w-full flex-col items-start justify-start content-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+    selected
+      ? 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15'
+      : 'border-border bg-card pointer-hover:border-accent-strong/50 pointer-hover:bg-accent-strong/[0.08]',
+    marked && 'ring-2 ring-accent-strong/70',
+  )
+}
+
+function AskOptionLabel({ row, multiSelect, isOtherRow, selected }: {
+  row: { label: string; description?: string }
+  multiSelect: boolean
+  isOtherRow: boolean
+  selected: boolean
+}) {
+  return (
+    <>
+      <span className="flex min-w-0 items-start gap-2 text-[13px] font-semibold text-foreground">
+        {multiSelect && !isOtherRow ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex size-4 shrink-0 items-center justify-center rounded border text-[12px]',
+              selected
+                ? 'border-accent-strong bg-accent-strong text-accent-strong-foreground'
+                : 'border-soft-foreground',
+            )}
+          >
+            {selected ? '✓' : ''}
+          </span>
+        ) : null}
+        <span className="min-w-0 break-words">{row.label}</span>
+      </span>
+      {!isOtherRow && row.description ? (
+        <span className="min-w-0 break-words text-xs text-muted-foreground">
+          {row.description}
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+function AskOptionRow({
+  row,
+  index,
+  optionCount,
+  multiSelect,
+  selected,
+  isOther,
+  marked,
+  disabled,
+  listId,
+  answerId,
+  onPick,
+  onOtherToggle,
+}: {
+  row: { label: string; description?: string }
+  index: number
+  optionCount: number
+  multiSelect: boolean
+  selected: string[]
+  isOther: boolean
+  marked: boolean
+  disabled: boolean
+  listId: string
+  answerId: string
+  onPick: (label: string) => void
+  onOtherToggle: () => void
+}) {
+  const isOtherRow = index === optionCount
+  const isSelected = !isOtherRow && selected.includes(row.label)
+  const selectedState = isSelected || (isOtherRow && isOther)
+  return (
+    <button
+      id={`${listId}-row-${index}`}
+      type="button"
+      tabIndex={-1}
+      disabled={disabled}
+      aria-roledescription="choice"
+      aria-selected={selectedState}
+      aria-pressed={selectedState}
+      aria-expanded={isOtherRow ? isOther : undefined}
+      aria-current={marked ? 'true' : undefined}
+      aria-controls={isOtherRow && isOther ? answerId : undefined}
+      aria-posinset={index + 1}
+      aria-setsize={optionCount + (isOtherRow ? 0 : 1)}
+      data-marked={marked ? 'true' : 'false'}
+      onClick={() => (isOtherRow ? onOtherToggle() : onPick(row.label))}
+      className={askOptionClassName(selectedState, marked)}
+    >
+      <AskOptionLabel row={row} multiSelect={multiSelect} isOtherRow={isOtherRow} selected={isSelected} />
+    </button>
+  )
+}
+
 function AskQuestionBlock({
   question,
   disabled,
@@ -791,11 +894,17 @@ function AskQuestionBlock({
   onOtherChange: (answer: string) => void
 }) {
   const answerId = useId()
+  const listId = useId()
   const otherTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const wasOtherRef = useRef(isOther)
+  const [markedIndex, setMarkedIndex] = useState<number | null>(null)
   const options = question.options
   const hasOptions = options !== undefined
   const multiSelect = hasOptions && question.multiSelect === true
+  const rows = hasOptions
+    ? [...options, ...(question.allowFreeText !== false ? [{ label: 'Write another answer…' }] : [])]
+    : []
 
   useEffect(() => {
     const becameOther = isOther && !wasOtherRef.current
@@ -804,6 +913,10 @@ function AskQuestionBlock({
       otherTextareaRef.current?.focus()
     }
   }, [isOther, hasOptions])
+
+  useEffect(() => {
+    setMarkedIndex(null)
+  }, [question.id, question.question])
 
   const pick = (label: string) => {
     if (!multiSelect) {
@@ -815,8 +928,48 @@ function AskQuestionBlock({
     )
   }
 
+  const activateRow = (index: number) => {
+    const row = rows[index]
+    if (!row) return
+    if (index === options?.length) {
+      onOtherToggle()
+      return
+    }
+    pick(row.label)
+  }
+
+  // The listbox owns the arrow keys. The surrounding question group is also a focus handoff
+  // target for the Tower decision frame, so a frame can focus it and use the same keys.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (disabled || rows.length === 0 || event.isComposing || event.repeat) return
+    if (event.currentTarget !== event.target && event.currentTarget !== listRef.current) return
+    if (event.currentTarget === listRef.current && event.target !== event.currentTarget) return
+    if (event.currentTarget === listRef.current) event.stopPropagation()
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (event.currentTarget !== listRef.current) listRef.current?.focus()
+      setMarkedIndex((current) => {
+        if (current === null) return event.key === 'ArrowDown' ? 0 : rows.length - 1
+        const delta = event.key === 'ArrowDown' ? 1 : -1
+        return (current + delta + rows.length) % rows.length
+      })
+      return
+    }
+    if (event.key === 'Enter' && markedIndex !== null) {
+      event.preventDefault()
+      activateRow(markedIndex)
+    }
+  }
+
+  const listLabel = `${question.question}, ${rows.length} choices`
   return (
-    <div data-slot="ask-question" role="group" aria-label={question.question}>
+    <div
+      data-slot="ask-question"
+      role="group"
+      aria-label={question.question}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+    >
       {/* Below 768px the tag sits above the heading, so the heading keeps the full width. */}
       <div data-slot="ask-step-start" className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 max-md:flex-col max-md:items-start">
         <span className="shrink-0 rounded-md bg-accent-strong px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-accent-strong-foreground">
@@ -829,66 +982,35 @@ function AskQuestionBlock({
       </div>
       {options ? (
         <>
-          <div data-slot="ask-options" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-2">
-            {options.map((option) => {
-              const isSelected = selected.includes(option.label)
-              return (
-                <button
-                  key={option.label}
-                  type="button"
-                  disabled={disabled}
-                  aria-pressed={isSelected}
-                  onClick={() => pick(option.label)}
-                  className={cn(
-                    'flex min-h-tap w-full flex-col items-start justify-start content-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
-                    isSelected
-                      ? 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15'
-                      : 'border-border bg-card pointer-hover:border-accent-strong/50 pointer-hover:bg-accent-strong/[0.08]',
-                  )}
-                >
-                  <span className="flex min-w-0 items-start gap-2 text-[13px] font-semibold text-foreground">
-                    {multiSelect ? (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'flex size-4 shrink-0 items-center justify-center rounded border text-[12px]',
-                          isSelected
-                            ? 'border-accent-strong bg-accent-strong text-accent-strong-foreground'
-                            : 'border-soft-foreground',
-                        )}
-                      >
-                        {isSelected ? '✓' : ''}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 break-words">{option.label}</span>
-                  </span>
-                  {option.description ? (
-                    <span className="min-w-0 break-words text-xs text-muted-foreground">
-                      {option.description}
-                    </span>
-                  ) : null}
-                </button>
-              )
-            })}
-            {question.allowFreeText !== false ? (
-              <Button
-                type="button"
-                variant="outline"
-                aria-pressed={isOther}
-                aria-expanded={isOther}
-                aria-controls={isOther ? answerId : undefined}
+          <div
+            ref={listRef}
+            id={listId}
+            data-slot="ask-options"
+            role="list"
+            aria-roledescription={multiSelect ? "multiple-choice list" : "choice list"}
+            aria-label={listLabel}
+            aria-setsize={rows.length}
+            tabIndex={disabled ? -1 : 0}
+            onKeyDown={onKeyDown}
+            className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {rows.map((row, index) => (
+              <AskOptionRow
+                key={index === options.length ? 'other' : row.label}
+                row={row}
+                index={index}
+                optionCount={options.length}
+                multiSelect={multiSelect}
+                selected={selected}
+                isOther={isOther}
+                marked={markedIndex === index}
                 disabled={disabled}
-                onClick={onOtherToggle}
-                size="block"
-                className={cn(
-                  'px-2.5',
-                  options.length % 2 === 0 && 'sm:col-span-2',
-                  isOther && 'border-accent-strong bg-accent-strong/15 ring-1 ring-accent-strong/30 pointer-hover:border-accent-strong pointer-hover:bg-accent-strong/15',
-                )}
-              >
-                Other
-              </Button>
-            ) : null}
+                listId={listId}
+                answerId={answerId}
+                onPick={pick}
+                onOtherToggle={onOtherToggle}
+              />
+            ))}
           </div>
           {question.allowFreeText !== false && isOther ? (
             <div className="mt-2">

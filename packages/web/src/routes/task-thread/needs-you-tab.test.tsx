@@ -168,7 +168,7 @@ describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(within(sidePane()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
     // The Needs you tab moves focus to the first option in the side pane.
     fireEvent.click(questionTab)
-    expect(document.activeElement).toBe(within(sidePane()).getByRole('button', { name: /Keep the newest/ }))
+    expect(document.activeElement).toBe(within(sidePane()).getByRole('list', { name: /3 choices/ }))
   })
 
   it('Send, or an option that sends, beside Session: Session\'s delivery sends it once, and the page goes to /tasks/:id', async () => {

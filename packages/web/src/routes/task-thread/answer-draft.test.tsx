@@ -93,7 +93,7 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
 
     fireEvent.click(within(second).getByRole('button', { name: 'Next' }))
     expect(first.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
-    fireEvent.click(within(first).getByRole('button', { name: 'Other' }))
+    fireEvent.click(within(first).getByRole('button', { name: 'Write another answer…' }))
     fireEvent.change(within(first).getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Calendar dates' } })
     expect(within(second).getByRole('textbox', { name: 'Your answer' })).toHaveProperty('value', 'Calendar dates')
 
@@ -188,7 +188,7 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     expect(holds.active).toBe(1)
 
     // Unselecting the only option leaves nothing a reload would lose.
-    fireEvent.click(within(second).getByRole('button', { name: 'Other' }))
+    fireEvent.click(within(second).getByRole('button', { name: 'Write another answer…' }))
     expect(holds.active).toBe(0)
   })
 

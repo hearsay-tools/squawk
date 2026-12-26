@@ -62,7 +62,7 @@ const MAIN = `document.querySelector('[data-slot="thread-transcript"]')`
 const PILL = '[data-slot="jump-to-latest"]'
 const PINNED = '[data-slot="ask-card"][data-pinned="true"]'
 const ACTION_VIEW = '[data-route="task-needs-you"] [data-slot="action-view"]'
-const FIRST_CHIP = `${PINNED} [data-slot="ask-question"] button`
+const FIRST_CHIP = `${PINNED} [data-slot="ask-options"]`
 const cursorRequests = `performance.getEntriesByType('resource').filter((entry) => {
   const url = new URL(entry.name)
   return url.pathname.endsWith('/runs/${RUN_ID}/history') && url.searchParams.has('cursor')
@@ -346,7 +346,7 @@ describe('reopening and reduced motion', () => {
     browser.evaluate(`document.documentElement.style.setProperty('--kb', '280px')`)
     try {
       browser.waitForFunction(`document.querySelector('[data-route="task-thread"]')?.dataset.compactViewport === 'true'`)
-      const otherBtn = `[...document.querySelectorAll('${PINNED} [data-slot="ask-question"] button')].find((el) => el.textContent?.trim() === 'Other')`
+      const otherBtn = `[...document.querySelectorAll('${PINNED} [data-slot="ask-question"] button')].find((el) => el.textContent?.trim() === 'Write another answer…')`
       browser.evaluate(`(() => { const btn = ${otherBtn}; btn.scrollIntoView({ block: 'center', behavior: 'instant' }); btn.click(); })()`)
       browser.waitForFunction(`document.querySelector('${PINNED} textarea') !== null`)
       browser.evaluate(`document.querySelector('${PINNED} textarea')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })`)

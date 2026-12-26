@@ -75,7 +75,7 @@ describe('jumpLabel (#1495)', () => {
 describe('firstAnswerControl (#1495)', () => {
   it('picks the first chip', () => {
     renderCard(ask(), () => {})
-    expect(firstAnswerControl(card())).toBe(screen.getByRole('button', { name: 'First' }))
+    expect(firstAnswerControl(card())).toBe(screen.getByRole('list', { name: /3 choices/ }))
   })
 
   it('picks the textarea of an open question', () => {
@@ -85,7 +85,7 @@ describe('firstAnswerControl (#1495)', () => {
 
   it('picks the first chip on a supervised card and falls back to the card when readOnly', () => {
     renderCard(ask({ routedToParent: true }))
-    expect(firstAnswerControl(card())).toBe(screen.getByRole('button', { name: 'First' }))
+    expect(firstAnswerControl(card())).toBe(screen.getByRole('list', { name: /3 choices/ }))
     cleanup()
     render(withRunners(
       <MemoryRouter>
@@ -103,7 +103,7 @@ describe('firstAnswerControl (#1495)', () => {
     expect(pinnedAnswerControl(document.body)).toBeNull()
     cleanup()
     renderCard(ask())
-    expect(pinnedAnswerControl(document.body)).toBe(screen.getByRole('button', { name: 'First' }))
+    expect(pinnedAnswerControl(document.body)).toBe(screen.getByRole('list', { name: /3 choices/ }))
   })
 })
 
@@ -119,7 +119,7 @@ describe('pinnedAskFocus (#1495)', () => {
   it('focuses only the pinned card of the ask it was made for', () => {
     renderPinned('q2')
     expect(pinnedAskFocus('q1', () => true)(document.body)).toBeNull()
-    expect(pinnedAskFocus('q2', () => true)(document.body)).toBe(screen.getByRole('button', { name: 'First' }))
+    expect(pinnedAskFocus('q2', () => true)(document.body)).toBe(screen.getByRole('list', { name: /3 choices/ }))
   })
 
   it('cancels once its ask is no longer pending', () => {

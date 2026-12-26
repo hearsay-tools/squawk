@@ -313,7 +313,7 @@ describe('the phone pending question', () => {
     browser.evaluate(`document.querySelector('[data-slot="ask-go-to-question"]').scrollIntoView({ block: 'center', behavior: 'instant' })`)
     await touchTap('[data-slot="ask-go-to-question"]')
     sample((value) => value.folded === 'false')
-    browser.waitForValue(`document.activeElement === document.querySelector('${PINNED} [data-slot="ask-question"] button')`,
+    browser.waitForValue(`document.activeElement === document.querySelector('${PINNED} [data-slot="ask-options"]')`,
       (value): value is true => value === true, { failure: 'Go to the question did not focus the first option' })
   })
 
@@ -341,7 +341,7 @@ describe('the phone pending question', () => {
     shootBothThemes('jump-390')
     await touchTap('[data-slot="jump-to-latest"]')
     sample((value) => value.folded === 'false')
-    browser.waitForValue(`document.activeElement === document.querySelector('${PINNED} [data-slot="ask-question"] button')`,
+    browser.waitForValue(`document.activeElement === document.querySelector('${PINNED} [data-slot="ask-options"]')`,
       (value): value is true => value === true, { failure: 'the jump did not focus the first option' })
   })
 
@@ -376,7 +376,7 @@ describe('the phone pending question', () => {
     sample((value) => value.folded === 'false')
     clickFooter('Back')
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-question"]')?.getAttribute('aria-label') === 'Which branch is the base?'`)
-    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-question"] button[aria-pressed="true"]')?.textContent ?? null`)).toBe('main')
+    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] button[aria-pressed="true"]')?.textContent ?? null`)).toBe('main')
   })
 
   it('measures the stepped footer at 390 and 320 px: the step controls keep the first row', async () => {

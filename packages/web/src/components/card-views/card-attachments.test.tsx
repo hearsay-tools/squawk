@@ -243,6 +243,10 @@ describe('card attachments', () => {
     artifactStatus = 503
     const { container } = draw(subject, ui, 'needs-you')
     await screen.findByRole('button', { name: 'Retry: Full report' })
-    expect(firstActionControl(container.querySelector('[data-slot="supervisor-card-stack"]')!)).toBe(screen.getByRole('button', { name: answer }))
+    expect(firstActionControl(container.querySelector('[data-slot="supervisor-card-stack"]')!)).toBe(
+      answer instanceof RegExp && answer.test('Staging')
+        ? screen.getByRole('list', { name: /3 choices/ })
+        : screen.getByRole('button', { name: answer }),
+    )
   })
 })
