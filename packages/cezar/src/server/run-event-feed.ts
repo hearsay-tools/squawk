@@ -167,14 +167,8 @@ export async function readFiniteRunFeed(
 }
 
 /** Snapshot delivery restores open items without acknowledging any event sequence. */
-async function replaySnapshots(
-  snapshot: ReturnType<ProjectContext['store']['liveReadSnapshot']>,
-  write: ((event: RunEvent) => Promise<void>) | undefined, stopped: Promise<void>, signal: AbortSignal,
-): Promise<void> {
-  for (const event of snapshot.events) {
-    await Promise.race([write?.(event), stopped]);
-    signal.throwIfAborted();
-  }
+async function replaySnapshots(events: RunEvent[], write: (event: RunEvent) => Promise<void>): Promise<void> {
+  for (const event of events) await write(event);
 }
 
 async function writeVisible(event: RunEvent, visible: RunEvent | null, byteLimit: number, write: (event: RunEvent) => Promise<void>) {
@@ -195,9 +189,20 @@ export async function subscribeRunFeed(
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal.addEventListener('abort', stop, { once: true });
-  const stopped = new Promise<void>(resolve => { controller.signal.addEventListener('abort', () => resolve(), { once: true }); });
-  const write = async (event: RunEvent) => {
-    await Promise.race([handlers.event(event), stopped]);
+  // Writes are serial. Keep only the active resolver: racing a shared stop
+  // promise retains one reaction per completed write until disconnect.
+  let cancelWrite: (() => void) | undefined;
+  const write = async (event: RunEvent, kind: 'event' | 'snapshot' = 'event') => {
+    controller.signal.throwIfAborted();
+    const handler = handlers[kind];
+    if (!handler) return;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        cancelWrite = resolve;
+        // Observe a late rejection even if the handler aborts synchronously.
+        handler.call(handlers, event).then(resolve, reject);
+      });
+    } finally { cancelWrite = undefined; }
     controller.signal.throwIfAborted();
   };
   const projection = context.store.eventLog.transcript;
@@ -227,6 +232,7 @@ export async function subscribeRunFeed(
   const detached = () => {
     unsubscribe();
     pending = [];
+    cancelWrite?.();
     wake?.();
   };
   controller.signal.addEventListener('abort', detached, { once: true });
@@ -245,7 +251,7 @@ export async function subscribeRunFeed(
       cursor = batch.cursor;
       if (!sizeLimited) break;
     } while (!controller.signal.aborted);
-    await replaySnapshots({ ...liveSnapshot, events: await projection.events(demand.runId, liveSnapshot.events, false) }, handlers.snapshot, stopped, controller.signal);
+    await replaySnapshots(await projection.events(demand.runId, liveSnapshot.events, false), event => write(event, 'snapshot'));
     while (!controller.signal.aborted) {
       // RunStore assigns one monotonic clock per run; ignore duplicate/reordered replays.
       const next = pending[head];
