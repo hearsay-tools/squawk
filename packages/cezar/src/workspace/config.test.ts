@@ -21,6 +21,7 @@ import {
   workspaceConfigBackupPath,
   type WorkspaceConfig,
 } from './config.ts';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -280,7 +281,7 @@ describe('workspace config', () => {
       schemaVersion: 'two',
       browseRoot: 42,
       projectsDir: 42,
-      resources: { maxParallel: 99, maxMonitoringSessions: 99, monitoringWakeIntervalMinutes: 0, memoryLimitMb: 'lots', worktreeRetentionDefault: -1 },
+      resources: { maxParallel: MAX_PARALLEL_MAX + 1, maxMonitoringSessions: 99, monitoringWakeIntervalMinutes: 0, memoryLimitMb: 'lots', worktreeRetentionDefault: -1 },
       projects: [project('good')],
     });
     const config = await loadWorkspaceConfig(testHome().workspaceConfig);
@@ -359,11 +360,18 @@ describe('workspace config', () => {
     });
   });
 
+  it('accepts the shared maxParallel upper bound for workspace and project values', async () => {
+    write({ resources: { maxParallel: MAX_PARALLEL_MAX }, projects: [{ ...project('capped'), maxParallel: MAX_PARALLEL_MAX }] });
+    const config = await loadWorkspaceConfig(testHome().workspaceConfig);
+    expect(config.resources.maxParallel).toBe(MAX_PARALLEL_MAX);
+    expect(config.projects[0]?.maxParallel).toBe(MAX_PARALLEL_MAX);
+  });
+
   it('per-project maxParallel: keeps a valid value, degrades a bad one to inherit, absent stays absent', async () => {
     write({
       projects: [
         { ...project('capped'), maxParallel: 1 }, // valid override
-        { ...project('too-big'), maxParallel: 999 }, // out of range → inherit (undefined)
+        { ...project('too-big'), maxParallel: MAX_PARALLEL_MAX + 1 }, // out of range → inherit (undefined)
         project('inherits'), // no key → inherit (undefined)
       ],
     });

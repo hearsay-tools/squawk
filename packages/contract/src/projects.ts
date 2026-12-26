@@ -5,6 +5,7 @@ import {
   PROJECT_TAG_MAX_LENGTH,
   PROJECT_TAGS_MAX,
 } from './project-limits.ts';
+import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from './resource-limits.ts';
 
 /**
  * The project-registry family: `GET/POST/PATCH/DELETE /api/v1/projects`, the folder picker
@@ -56,7 +57,7 @@ export const projectListEntrySchema = z.object({
   repoIdentity: z.string().optional(),
   /** Per-project cap on concurrently running tasks (spec 2026-07-22). Omitted = inherit the
    *  workspace `resources.maxParallel`; a number pins this project. */
-  maxParallel: z.number().optional(),
+  maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).optional(),
   /**
    * Free-form labels grouping CONNECTED repositories — a `storefront` tag on the API, the web
    * app and the design system says those three are one piece of work spread over three repos.
@@ -130,7 +131,7 @@ export type UpdateProjectResponse = z.infer<typeof updateProjectResponseSchema>;
  * happened (and cost a full config rewrite to do nothing).
  *
  * - `maxParallel` (spec 2026-07-22-per-project-concurrency): `null` clears the override back to
- *   "inherit the workspace cap"; an integer `1..16` pins it. The bounds mirror
+ *   "inherit the workspace cap"; an integer `1..1024` pins it. The bounds mirror
  *   `workspaceProjectSchema` exactly, so a value this schema accepts can never be degraded away
  *   by the next load's `.catch`.
  * - `tags`: the whole list, replaced wholesale — there is no add-one/remove-one spelling,
@@ -144,7 +145,7 @@ export const updateProjectInputSchema = z
   .object({
     // Display name only. The id and checkout path remain stable.
     name: z.string().trim().min(1).max(200).optional(),
-    maxParallel: z.number().int().min(1).max(16).nullable().optional(),
+    maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).nullable().optional(),
     tags: z
       .array(z.string().trim().min(1).max(PROJECT_TAG_MAX_LENGTH))
       .max(PROJECT_TAGS_MAX)

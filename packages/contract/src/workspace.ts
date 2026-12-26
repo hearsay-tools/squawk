@@ -4,6 +4,7 @@ import { perRunnerOptionalStrings } from './per-runner-optional-strings.ts';
 import { runnerModelOptionSchema } from './model-choices.ts';
 import { type Runner, runnerSchema } from './runner.ts';
 import { wakeLimitSchema } from './task-options.ts';
+import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from './resource-limits.ts';
 
 /**
  * The workspace + settings families: `~/.cezar/config.json`'s settings slice, both GUI-pref bags
@@ -47,7 +48,7 @@ export const workspaceConfigResponseSchema = z.object({
     inheritedWorktree: z.boolean(),
   }),
   resources: z.object({
-    maxParallel: z.number(),
+    maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX),
     maxMonitoringSessions: z.number(),
     monitoringWakeIntervalMinutes: z.number().nullable(),
     /** Resume a run a provider usage limit stopped, once the limit resets. Default `true`. */
@@ -98,7 +99,7 @@ export const setWorkspaceConfigInputSchema = z.object({
     .optional(),
   resources: z
     .object({
-      maxParallel: z.number().int().min(1).max(16).optional(),
+      maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).optional(),
       maxMonitoringSessions: z.number().int().min(0).max(16).optional(),
       monitoringWakeIntervalMinutes: z.number().int().min(1).max(60).nullable().optional(),
       autoResumeOnUsageLimit: z.boolean().optional(),
@@ -353,8 +354,8 @@ export const configResponseSchema = z.object({
   defaultModels: runnerModelsSchema,
   /** True when native coding-agent settings are authoritative and model picks are read-only. */
   modelsLocked: z.boolean(),
-  /** How many tasks run at once (1–16). */
-  maxParallel: z.number(),
+  /** How many tasks run at once (1–1024). */
+  maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX),
   /** Per-task memory ceiling in MiB (whole process tree); null = no limit. */
   memoryLimitMb: z.number().nullable(),
   /** Keep the last N finished worktrees on disk (#483); 0 = unlimited. Older ones are reclaimed
@@ -411,7 +412,7 @@ export const setConfigInputSchema = z.object({
   systemPrompt: z.string().trim().max(20_000).nullable().optional(),
   /** Keyed by runner id; the server keeps only the keys of registered runners. */
   defaultModels: z.record(z.string(), z.string().trim().max(200).nullable().optional()).optional(),
-  maxParallel: z.number().int().min(1).max(16).optional(),
+  maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).optional(),
   /** null or 0 clears the ceiling back to "no limit". */
   memoryLimitMb: z.number().int().min(0).max(1_048_576).nullable().optional(),
   /** Keep last N finished worktrees (#483); 0 = unlimited, null clears back to the default (10). */

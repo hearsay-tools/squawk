@@ -17,6 +17,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -415,9 +416,9 @@ describe('the config API', () => {
   });
 
   it('PUT still merges into a file only the schema refuses', async () => {
-    writeFileSync(configPath(), JSON.stringify({ maxParallel: 99, mine: 1 }));
+    writeFileSync(configPath(), JSON.stringify({ maxParallel: MAX_PARALLEL_MAX + 1, mine: 1 }));
     expect((await put({ reviewGate: true })).status).toBe(200);
-    expect(rawFile()).toEqual({ maxParallel: 99, mine: 1, reviewGate: true });
+    expect(rawFile()).toEqual({ maxParallel: MAX_PARALLEL_MAX + 1, mine: 1, reviewGate: true });
   });
 
   it('a hosted cockpit cannot write worktreeSetup or worktreeTeardown', async () => {

@@ -12,6 +12,7 @@ import { loadConfig, readRawConfig, resolveWorktreeRetention, updateConfigFile }
 import { claudeRunner } from './runners/claude/definition.ts';
 import { codexRunner } from './runners/codex/definition.ts';
 import { opencodeRunner } from './runners/opencode/definition.ts';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -41,6 +42,14 @@ describe('loadConfig systemPrompt', () => {
   it('is undefined when no config file exists (zero-config default)', async () => {
     const config = await loadConfig(repoRoot, testHome());
     expect(config.systemPrompt).toBeUndefined();
+  });
+
+  it('accepts the shared maxParallel upper bound and keeps the default at 2', async () => {
+    write({ maxParallel: MAX_PARALLEL_MAX });
+    expect((await loadConfig(repoRoot, testHome())).maxParallel).toBe(MAX_PARALLEL_MAX);
+
+    write({});
+    expect((await loadConfig(repoRoot, testHome())).maxParallel).toBe(2);
   });
 
   it('old config files without the key still load unchanged (additive proof)', async () => {

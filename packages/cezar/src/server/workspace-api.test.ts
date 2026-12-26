@@ -15,6 +15,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp, type WorkspaceConfigResponse } from './server.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 
 // Starting a run and checking a request's runner id read the registered runners.
 await registerBundledRunners();
@@ -185,6 +186,14 @@ describe('the workspace settings API (step 2.7)', () => {
     expect(semaphore.memoryLimitMb()).toBe(2048);
   });
 
+  it('PUT accepts the shared maxParallel upper bound through the API and semaphore', async () => {
+    const res = await putConfig({ resources: { maxParallel: MAX_PARALLEL_MAX } });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as WorkspaceConfigResponse).resources.maxParallel).toBe(MAX_PARALLEL_MAX);
+    expect(semaphore.maxParallel()).toBe(MAX_PARALLEL_MAX);
+    expect((rawConfig().resources as Record<string, unknown>).maxParallel).toBe(MAX_PARALLEL_MAX);
+  });
+
   it('PUT monitoring capacity and interval survive a cold app boot from the same home', async () => {
     const res = await putConfig({
       resources: { maxMonitoringSessions: 3, monitoringWakeIntervalMinutes: 7 },
@@ -264,7 +273,7 @@ describe('the workspace settings API (step 2.7)', () => {
   });
 
   it('rejects out-of-bounds resources with 400 and writes nothing', async () => {
-    for (const resources of [{ maxParallel: 0 }, { maxParallel: 17 }, { memoryLimitMb: -1 }]) {
+    for (const resources of [{ maxParallel: 0 }, { maxParallel: MAX_PARALLEL_MAX + 1 }, { memoryLimitMb: -1 }]) {
       const res = await putConfig({ resources });
       expect(res.status, JSON.stringify(resources)).toBe(400);
       expect((await res.json()) as { error: string }).toHaveProperty('error');

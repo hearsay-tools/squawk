@@ -28,6 +28,7 @@ export * from './github.ts';
 export * from './reference-status.ts';
 export * from './projects.ts';
 export * from './project-limits.ts';
+export * from './resource-limits.ts';
 export * from './project-signal.ts';
 export * from './saved-webhooks-notice.ts';
 export * from './workspace.ts';

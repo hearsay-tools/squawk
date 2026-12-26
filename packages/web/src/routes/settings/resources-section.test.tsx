@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-api-client/contract/resource-limits'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { chooseOption, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
@@ -184,8 +185,8 @@ describe('Global settings → Resources', () => {
     renderResources()
     await waitFor(() => expect(monitoringSelect()).not.toBeNull())
 
-    expect(await optionValues(parallelSelect()!))
-      .toEqual(Array.from({ length: 16 }, (_, i) => String(i + 1)))
+    expect(await optionValues(parallelSelect()!)).toContain('17')
+    expect(await optionValues(parallelSelect()!)).toContain(String(MAX_PARALLEL_MAX))
     expect(await optionValues(monitoringSelect()!))
       .toEqual(Array.from({ length: 17 }, (_, i) => String(i)))
     expect(selectedValue(monitoringSelect()!)).toBe('0')

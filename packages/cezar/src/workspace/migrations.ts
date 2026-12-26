@@ -6,6 +6,7 @@ import { workspaceUiStateSchema } from '@open-mercato/cezar-contract/workspace';
 import { readUiState } from '../ui-state.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './config.ts';
 import { mergeWriteWorkspaceUiState } from './ui-state.ts';
+import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from '@open-mercato/cezar-contract/resource-limits';
 
 // Step 1.4 exported the global ui-state merge-write from here; step 2.7 moved
 // it to its cleaner home (src/workspace/ui-state.ts, next to the read path the
@@ -54,7 +55,12 @@ async function readRepoResourceKeys(
   const raw = await readRawObject(readProjectPath(repoRoot, 'config.json'));
   const out: { maxParallel?: number; memoryLimitMb?: number } = {};
   const maxParallel = raw?.maxParallel;
-  if (typeof maxParallel === 'number' && Number.isInteger(maxParallel) && maxParallel >= 1 && maxParallel <= 16) {
+  if (
+    typeof maxParallel === 'number' &&
+    Number.isInteger(maxParallel) &&
+    maxParallel >= MAX_PARALLEL_MIN &&
+    maxParallel <= MAX_PARALLEL_MAX
+  ) {
     out.maxParallel = maxParallel;
   }
   const memoryLimitMb = raw?.memoryLimitMb;

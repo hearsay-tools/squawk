@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
@@ -254,7 +255,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
     // 400: invalid bodies never mutate, so parity can hit them repeatedly.
     await expectParity('/runs', json('POST', {}));
     await expectParity('/ui-state', json('PUT', 'nonsense'));
-    await expectParity('/config', json('PUT', { maxParallel: 99 }));
+    await expectParity('/config', json('PUT', { maxParallel: MAX_PARALLEL_MAX + 1 }));
     await expectParity('/agent-config/no-such-file', json('PUT', { content: '{}', version: null }));
     await expectParity('/session-context', json('PUT', { content: 7, version: null }));
     await expectParity('/session-context/preview', json('POST', { content: '', role: 'nobody' }));

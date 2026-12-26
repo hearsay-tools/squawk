@@ -10,6 +10,7 @@ import { loadWorkspaceConfig, type WorkspaceConfig } from './workspace/config.ts
 import { knownRunnerIds } from './core/runner-registry.ts';
 import { storedRunnerIdSchema } from './core/runner-id-schema.ts';
 import { DEFAULT_RUNNER_ID } from './core/runner-ids.ts';
+import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from '@open-mercato/cezar-contract/resource-limits';
 
 /**
  * Optional advanced config at `.ai/squawk/config.json`. Zero-config rule:
@@ -27,7 +28,7 @@ const worktreeRetentionSchema = z.number().int().min(0).max(1000);
 
 const configSchema = z.object({
   /** How many tasks may run at once (spec 006). Non-git dirs always run 1. */
-  maxParallel: z.number().int().min(1).max(16).default(2),
+  maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).default(2),
   /**
    * Count-based worktree retention (#483): keep the last N *finished*
    * worktrees materialized on disk; reclaim older ones (directory only — the

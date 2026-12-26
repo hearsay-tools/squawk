@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
+import { MAX_PARALLEL_MAX } from '@open-mercato/cezar-contract/resource-limits';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from '../workflows/run.ts';
 import { allocateProjectSlug, clearProjectProbeCache, listProjects, probeProjectStatus, registerProject } from '../workspace/projects.ts';
@@ -674,6 +675,14 @@ exec '${git}' "$@"
       expect(refreshes()).toBe(1);
     });
 
+    it('accepts the shared maxParallel upper bound and persists the project override', async () => {
+      const other = await registerProject(otherRoot, undefined, testHome());
+      const { status, body } = await patch(other.id, { maxParallel: MAX_PARALLEL_MAX });
+      expect(status).toBe(200);
+      expect(body.project.maxParallel).toBe(MAX_PARALLEL_MAX);
+      expect((await getProjects()).projects.find((p) => p.id === other.id)?.maxParallel).toBe(MAX_PARALLEL_MAX);
+    });
+
     it('clears the override when maxParallel is null (back to inherit)', async () => {
       await registerProject(otherRoot, undefined, testHome());
       await mergeWriteWorkspaceConfig((config) => {
@@ -692,7 +701,7 @@ exec '${git}' "$@"
 
     it('rejects an out-of-range value with a 400 and persists nothing', async () => {
       const other = await registerProject(otherRoot, undefined, testHome());
-      for (const bad of [{ maxParallel: 0 }, { maxParallel: 99 }, { maxParallel: 1.5 }, {}]) {
+      for (const bad of [{ maxParallel: 0 }, { maxParallel: MAX_PARALLEL_MAX + 1 }, { maxParallel: 1.5 }, {}]) {
         const { status } = await patch(other.id, bad);
         expect(status, JSON.stringify(bad)).toBe(400);
       }

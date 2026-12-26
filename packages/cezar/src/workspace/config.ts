@@ -14,6 +14,7 @@ import {
 import type { ProviderId } from '../core/provider-auth.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { storedRunnerIdSchema } from '../core/runner-id-schema.ts';
+import { MAX_PARALLEL_MAX, MAX_PARALLEL_MIN } from '@open-mercato/cezar-contract/resource-limits';
 
 /**
  * `~/.cezar/config.json` — the per-user workspace config + project registry
@@ -56,7 +57,7 @@ const workspaceProjectSchema = z
      *  workspace `resources.maxParallel`. Bounded like the workspace cap; a bad
      *  value degrades to "inherit" (`.catch(undefined)`) rather than a hard
      *  default, and `.passthrough()` preserves the key across Squawk round-trips. */
-    maxParallel: z.number().int().min(1).max(16).optional().catch(undefined),
+    maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).optional().catch(undefined),
     /** Free-form labels grouping connected repositories (`storefront`, `infra`), used by the
      *  global Tasks page to filter and group across projects. Absent = untagged; the writers
      *  (`PATCH /api/projects/:id`, `hsq projects tag`) delete the key rather than storing `[]`,
@@ -86,7 +87,7 @@ export const DEFAULT_MONITORING_WAKE_MINUTES = 5;
 const resourcesSchema = z
   .object({
     /** Workspace-wide parallel-task cap (moved from per-repo config.json). */
-    maxParallel: z.number().int().min(1).max(16).default(2).catch(2),
+    maxParallel: z.number().int().min(MAX_PARALLEL_MIN).max(MAX_PARALLEL_MAX).default(2).catch(2),
     /** Extra durable monitoring sessions exempt from the active-task cap. */
     maxMonitoringSessions: z.number().int().min(0).max(16).default(2).catch(2),
     /**

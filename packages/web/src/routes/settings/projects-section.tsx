@@ -5,6 +5,7 @@ import { FoldersIcon, PlusIcon, XIcon } from '@/components/design-icons'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { AddProjectDialog } from '@/components/add-project-dialog'
+import { maxParallelOptions } from './resource-options'
 
 import { putWorkspaceConfig } from '@/api/client'
 import {
@@ -66,9 +67,7 @@ import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 /** Which project the confirm dialog is about — `null` while it is closed. */
 type Confirming = ProjectListEntry | null
 
-/** Per-project concurrency bounds — mirror the workspace cap (resources-section.tsx). */
-const MAX_PARALLEL_MIN = 1
-const MAX_PARALLEL_MAX = 16
+/** Per-project concurrency bounds come from the shared contract constants. */
 
 /** Human wording for a registry status probe. `not-git` is fully usable (single-queue
  *  degraded mode), so it reads as a note rather than a fault; only `missing` is a problem.
@@ -664,7 +663,7 @@ export function ProjectTagsEditor({
 
 /**
  * Per-project "Max parallel tasks" selector (spec 2026-07-22). `Inherit
- * workspace (N)` is the unset default; `1..16` pins a per-project ceiling.
+ * workspace (N)` is the unset default; `1..1024` pins a per-project ceiling.
  * Bound directly to the server value (`project.maxParallel`) and saved on
  * change, mirroring the workspace `Max parallel` control (resources-section.tsx)
  * — a failed save reverts because the value never leaves the server's, and the
@@ -703,10 +702,7 @@ export function MaxParallelSelect({
       className="settings-select w-full max-w-full bg-card"
       options={[
         { value: '', label: `Inherit workspace (${workspaceMax})` },
-        ...Array.from(
-          { length: MAX_PARALLEL_MAX - MAX_PARALLEL_MIN + 1 },
-          (_, i) => i + MAX_PARALLEL_MIN,
-        ).map((n) => ({ value: String(n), label: String(n) })),
+        ...maxParallelOptions(project.maxParallel),
       ]}
     />
   )

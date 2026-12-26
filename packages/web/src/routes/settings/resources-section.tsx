@@ -4,6 +4,7 @@ import { GaugeIcon } from '@/components/design-icons'
 import { Link } from 'react-router'
 
 import { useWorkspaceConfig } from '@/api/queries'
+import { maxParallelOptions } from './resource-options'
 import type { SetWorkspaceConfigInput, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Switch } from '@/components/ui/switch'
@@ -30,8 +31,6 @@ import { useWorkspaceConfigSave } from './use-workspace-config-save'
  * one repo's own worktree pool, which is a property of the repo.
  */
 
-const MAX_PARALLEL_MIN = 1
-const MAX_PARALLEL_MAX = 16
 const MAX_MONITORING_MAX = 16
 const WAKE_INTERVAL_MIN = 1
 const WAKE_INTERVAL_MAX = 60
@@ -220,7 +219,7 @@ function MaxParallelField({
         disabled={disabled}
         onValueChange={(next) => onSelect(Number(next))}
         className="settings-select w-28 max-w-full bg-card"
-        options={countOptions(MAX_PARALLEL_MIN, MAX_PARALLEL_MAX)}
+        options={maxParallelOptions(maxParallel)}
       />
       <p className="text-xs text-muted-foreground">
         Need a different limit for one project?{' '}
