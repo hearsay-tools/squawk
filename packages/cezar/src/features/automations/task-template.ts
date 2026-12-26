@@ -230,7 +230,7 @@ export function reconcileAutomationReceipts(automationStore: AutomationStore, ru
   const byReceipt = runStore.queries.findRunIdsByAutomationReceipt(leftovers.map((receipt) => receipt.receiptId));
   for (const receipt of leftovers) {
     const runId = byReceipt.get(receipt.receiptId);
-    const error = `Squawk restarted before run creation completed; explicit retry is available.`;
+    const error = `No task was found for this interrupted launch; explicit retry is available.`;
     // A one-time schedule whose launch was lost is Failed, which has no automatic exit
     // (hearsay-tools/cezarion#1465). The stop lands before the receipt, as in the launcher: a crash
     // between them leaves `reserved`, which the next reconciliation settles again.
