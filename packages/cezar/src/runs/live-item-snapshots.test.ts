@@ -74,3 +74,32 @@ describe('bounded active item snapshots', () => {
     expect(cache.read('a')).toHaveLength(3);
   });
 });
+
+describe('incremental snapshot sizes', () => {
+  it.each([-1, 0, 1])('matches the serialized limit plus %i bytes across a split pair and clock changes', offset => {
+    const cache = new LiveItemSnapshots();
+    const prefix = '界\n"\\\u0001\ud83d';
+    cache.observe('a', started('item', prefix), false);
+    cache.observe('a', delta('item', ''), true);
+    const clock = { seq: 10000, ts: 'now"界' };
+    const expected = { ...started('item', prefix + '\ude00'), ...clock, type: 'item.updated' };
+    const count = LIVE_BYTE_LIMIT + offset - Buffer.byteLength(JSON.stringify(expected)) - 1;
+    cache.observe('a', { ...delta('item', '\ude00' + 'x'.repeat(count)), ...clock }, true);
+    expect(cache.read('a')).toHaveLength(offset > 0 ? 0 : 1);
+  });
+
+  it('creates missing output, isolates reads and counts the new field for eviction', () => {
+    const cache = new LiveItemSnapshots();
+    const item = { id: 'item', kind: 'tool', input: { value: 1 } };
+    cache.observe('a', { ...started(), item }, false);
+    const update = { ...delta(), field: 'output' };
+    cache.observe('a', update, true);
+    const [snapshot] = cache.read('a');
+    const size = Buffer.byteLength(JSON.stringify(snapshot)) + 1;
+    Object.assign(snapshot!.item as object, { output: 'changed' });
+    item.input.value = 2;
+    expect(cache.read('a')).toMatchObject([{ item: { input: { value: 1 }, output: 'next' } }]);
+    cache.observe('a', { ...update, delta: 'x'.repeat(LIVE_BYTE_LIMIT - size + 1) }, true);
+    expect(cache.read('a')).toEqual([]);
+  });
+});
