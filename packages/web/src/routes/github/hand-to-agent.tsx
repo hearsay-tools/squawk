@@ -131,12 +131,13 @@ export function HandToAgent({
   // state (#408) — restores whatever was typed for THIS item, so switching away and back (or a
   // page refresh) never loses it. No draft stored → the pre-fill.
   const [prompt, setPrompt] = useState(() => readFollowupPrompt(item.url) || base)
+  const [promptKept, setPromptKept] = useState(true)
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const caretRef = useRef<number | null>(null)
   useEffect(() => {
     // An untouched box stores NOTHING — persisting the pre-fill would leave a draft behind for
     // every GitHub item ever opened, which is exactly what the store's "no trace" rule avoids.
-    writeFollowupPrompt(item.url, prompt === base ? '' : prompt)
+    setPromptKept(writeFollowupPrompt(item.url, prompt === base ? '' : prompt))
   }, [item.url, prompt, base])
 
   // Follow-up prompt templates (#413): built-in unless the user has edited them in Settings →
@@ -255,7 +256,7 @@ export function HandToAgent({
       <Textarea
         ref={promptRef}
         data-slot="gh-custom-prompt"
-        data-persisted-draft=""
+        data-persisted-draft={promptKept || undefined}
         aria-label="Custom prompt"
         aria-keyshortcuts="Control+Enter Meta+Enter"
         value={prompt}

@@ -971,13 +971,18 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
   })
 })
 
-it('never holds the page for typed instructions: the item keeps them', async () => {
+it('holds the page for typed instructions only when the browser cannot keep them', async () => {
   const stop = trackTyping()
   stubFetch()
   await openDetail()
   fireEvent.input(screen.getByLabelText('Custom prompt'), { target: { value: 'only the parser' } })
   expect(readFollowupPrompt(ISSUE_142.url)).toBe('only the parser')
   expect(hasUnsavedPageInput()).toBe(false)
+
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+  fireEvent.input(screen.getByLabelText('Custom prompt'), { target: { value: 'only the parser and its tests' } })
+  expect(hasUnsavedPageInput()).toBe(true)
+  full.mockRestore()
   stop()
 })
 
