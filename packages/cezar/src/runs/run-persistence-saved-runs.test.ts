@@ -280,7 +280,7 @@ describe('saved runs with optional E4 workspace fields', () => {
   });
 
   it('decodes pre-E6 wait via values and waitRegistrations, round-trips new via values on disk as cezar_*, and replays cezar_* transcript items', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
     const PRE_E6_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const NEW_VIA_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const OP_PR = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';

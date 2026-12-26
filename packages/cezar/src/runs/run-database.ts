@@ -1,6 +1,6 @@
 import { SquawkCodes } from './squawk-codes.ts';
 import { ProjectRunConnection } from './project-run-connection.ts';
-import { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
+import { COMPLETION_CANDIDATE, RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 export { RUN_DATABASE_READABLE_FROM, RUN_DATABASE_SCHEMA_VERSION } from './run-database-version.ts';
 import { closeLeavingFiles, lazyStatements, migrateRunDatabase, readSchemaVersion, rollback } from './run-database-lifecycle.ts';
 import { validateChanges, toRunClaim, toRunRow, toRunBindings, writeMetadata, readOnlyTarget } from './run-database-row.ts';
@@ -676,8 +676,7 @@ export class RunDatabase {
 
   listCompletionCandidates(afterSeq: number, limit: number): Array<{ id: string; seq: number }> {
     return this.run(() => this.db.prepare(`SELECT id, seq FROM runs
-      WHERE archived = 0 AND status = 'done' AND seq > ?
-        AND ${guardedJsonSql("json_extract(data, '$.completionAction.phase') IN ('pending', 'blocked')", 0, ['data'])}
+      WHERE ${COMPLETION_CANDIDATE} AND seq > ?
       ORDER BY seq LIMIT ?`).all(afterSeq, Math.max(1, Math.min(64, limit))))
       .map(row => ({ id: row.id as string, seq: row.seq as number }));
   }
