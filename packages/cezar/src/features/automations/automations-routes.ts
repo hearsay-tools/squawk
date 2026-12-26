@@ -33,7 +33,8 @@ import type {
 } from '../../core/server-hook-registry.ts';
 import { RunStoreOpenError } from '../../runs/store-open-error.ts';
 import { retryAutomationLogReceipt } from './automation-log-retry.ts';
-import { withProjectAdmission } from '../../project-fence.ts';
+import { assertBackgroundCurrent, BackgroundWorkEnded, inBackground } from './background.ts';
+import { ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission } from '../../project-fence.ts';
 
 const AUTOMATIONS_OFF = 'Automations are disabled — unset HSQ_AUTOMATIONS or set it to 1 and restart to enable them';
 
@@ -76,6 +77,7 @@ export function getAutomationsServerRuntime(context: ServerPluginContext): Autom
 
 function createAutomationsServerRuntime(context: ServerPluginContext): AutomationsServerRuntime {
   const coordinator = new AutomationCoordinator({
+    prepare: prepareAutomationStore,
     listProjects: () => context.projects.list().then((projects) => context.ensureProjectsReady(projects)),
   });
 
@@ -104,11 +106,45 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
     },
   });
 
-  const automationProjects = new Map<string, { root: string; github?: Awaited<ReturnType<typeof projectGithub>> }>();
-  const rememberAutomationProject = async (id: string, root: string): Promise<void> => {
+  const automationProjects = new WeakMap<AutomationStore, { root: string; github: Awaited<ReturnType<typeof projectGithub>> }>();
+  let active: ServerStartContext | undefined;
+
+  // Discovery runs again after takeover. Key the remote by store, not project id: the
+  // same registration can now refer to another directory or a changed remote.
+  async function prepareAutomationStore(id: string, root: string, store: AutomationStore): Promise<void> {
+    const start = active;
+    if (!start || automationProjects.has(store)) return;
     const github = await projectGithub(root, context.projectLogins(root));
-    automationProjects.set(id, { root, ...(github ? { github } : {}) });
-  };
+    const current = () => active === start && !start.stopped() && start.isListening() && coordinator.isCurrent(id, store);
+    if (!current() || projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
+    await inBackground(current, async () => {
+      if (!await recoverReservations(id, root, store)) return;
+      assertBackgroundCurrent();
+      if (projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
+      if (github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
+      automationProjects.set(store, { root, github });
+    });
+  }
+
+  // A reserved item would be filtered as a duplicate before readiness ever opens
+  // the run store. Only load a cold project for recovery. A busy lease or an
+  // unavailable run store leaves the handle unprepared until the next wake.
+  async function recoverReservations(id: string, root: string, store: AutomationStore): Promise<boolean> {
+    const pending = [...store.latestReceipts().values()].some(row =>
+      row.status === 'reserved' && !store.isReservationInFlight(row.receiptId));
+    if (!pending) return true;
+    const lease = store.acquireLease();
+    if (!lease) return false;
+    try {
+      const boot = context.projects.boot;
+      const cached = boot?.root === root ? boot : context.projects.peek(id);
+      const target = cached?.root === root && !cached.store.unavailable ? cached : await context.projects.resolve(id);
+      assertBackgroundCurrent();
+      if (target.root !== root || target.store.unavailable || !lease.isCurrent() || projectAdmissionRefusal(store.dataDir)) return false;
+      reconcileAutomationReceipts(store, target.store);
+      return true;
+    } finally { lease.release(); }
+  }
 
   const emitWorkspaceAutomationChange = (projectId: string) => (automationId: string, revision: number, deleted = false) =>
     context.workspaceEvents.emit('automation-change', {
@@ -118,25 +154,33 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       ...(deleted ? { deleted: true } : {}),
     });
 
-  const brakeIdleAutomations = (id: string, automationStore: AutomationStore | undefined): void => {
-    if (!automationStore || !automationProjects.get(id)?.github) return;
-    rebaselineIdleAutomations(automationStore, emitWorkspaceAutomationChange(id));
-  };
-
   const scheduler = new WorkspaceAutomationScheduler({
     coordinator,
     handle: (projectId, store) => {
-      const project = automationProjects.get(projectId);
+      const project = automationProjects.get(store);
       if (!project) return undefined;
       const timeZone = localTimeZone();
-      const launchContext = () => context.projects.resolve(projectId);
+      const launchContext = async () => {
+        assertBackgroundCurrent();
+        const target = await context.projects.resolve(projectId);
+        assertBackgroundCurrent();
+        if (target.root !== project.root) {
+          coordinator.remove(projectId);
+          throw new BackgroundWorkEnded();
+        }
+        return target;
+      };
       return {
         projectId,
         store,
         timeZone,
         ...(project.github ? { github: project.github } : {}),
         onChange: emitWorkspaceAutomationChange(projectId),
-        reconcileReceipts: async () => { reconcileAutomationReceipts(store, (await launchContext()).store); },
+        reconcileReceipts: async () => {
+          const target = await launchContext();
+          assertBackgroundCurrent();
+          reconcileAutomationReceipts(store, target.store);
+        },
         ready: async () => {
           try {
             const { store: runs } = await launchContext();
@@ -148,6 +192,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
         },
         launchSchedule: async (definition, occurrence, receiptId) => {
           const target = await launchContext();
+          assertBackgroundCurrent();
           return launchScheduledRun({
             root: target.root,
             manager: target.manager,
@@ -161,6 +206,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
         },
         launch: async (definition, candidate, receiptId) => {
           const target = await launchContext();
+          assertBackgroundCurrent();
           return launchAutomationRun({
             root: target.root,
             manager: target.manager,
@@ -176,11 +222,10 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
     },
   });
 
-  let schedulerArmed = false;
   const reschedule = () => {
     const testHook = context.projects.boot?.state.get<() => void>(AUTOMATIONS_CHANGED_STATE_KEY);
     testHook?.();
-    if (!schedulerArmed || !context.capabilities().automations) return;
+    if (!active || !context.capabilities().automations) return;
     void scheduler.reschedule();
   };
 
@@ -198,7 +243,8 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
 
     onProjectContextBuilt(project: ServerProjectHandle): void {
       if (project !== context.projects.boot && project.store && !project.store.unavailable && project.store.queries) {
-        reconcileAutomationReceipts(storeFor(project), project.store);
+        const current = () => !ownedByAnotherCockpit(project.dataDir) && !projectAdmissionRefusal(project.dataDir);
+        if (current()) inBackground(current, () => reconcileAutomationReceipts(storeFor(project), project.store));
       }
       project.manager.setToolService?.(
         AUTOMATION_TOOL_SERVICE_KEY,
@@ -213,48 +259,29 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
     },
 
     onServerStart(start: ServerStartContext): void {
-      schedulerArmed = true;
+      active = start;
       unsubscribeWorkspaceEvents?.();
       unsubscribeWorkspaceEvents = context.workspaceEvents.on((event, data) => {
         if (event === 'project-added') {
-          const project = (data as { project?: { id?: unknown; root?: unknown; status?: unknown } }).project;
-          if (project && typeof project.id === 'string' && typeof project.root === 'string' && project.status !== 'missing') {
-            const { id, root } = project as { id: string; root: string };
-            void context.ensureProjectReady(root).then(() => rememberAutomationProject(id, root)).then(() => {
-              if (!context.capabilities().automations) return;
-              brakeIdleAutomations(id, coordinator.store(id, root));
-              return reschedule();
-            }).catch(() => undefined);
-          }
+          reschedule();
         } else if (event === 'project-removed') {
           const id = (data as { id?: unknown }).id;
           if (typeof id === 'string') {
             coordinator.remove(id);
-            automationProjects.delete(id);
             reschedule();
           }
         }
       });
 
       void start.projectsReady.then(async (all) => {
-        if (!context.capabilities().automations || !start.isListening() || start.stopped()) return;
-        await Promise.all(all.map(async (project) => {
-          await rememberAutomationProject(project.id, project.root);
-          if (!start.isListening() || start.stopped()) return;
-          const automationStore = coordinator.store(project.id, project.root);
-          const boot = context.projects.boot;
-          const runStore = boot && (project.id === context.bootProjectId || project.root === boot.root)
-            ? boot.store
-            : context.projects.peek(project.id)?.store;
-          if (automationStore && runStore && !runStore.unavailable) reconcileAutomationReceipts(automationStore, runStore);
-          brakeIdleAutomations(project.id, automationStore);
-        }));
-        if (start.isListening() && !start.stopped()) await scheduler.start();
+        if (active !== start || !context.capabilities().automations || !start.isListening() || start.stopped()) return;
+        await coordinator.prepareInitial(all);
+        if (active === start && start.isListening() && !start.stopped()) await scheduler.start();
       }).catch(() => undefined);
     },
 
     onServerStop(): void {
-      schedulerArmed = false;
+      active = undefined;
       unsubscribeWorkspaceEvents?.();
       unsubscribeWorkspaceEvents = undefined;
       scheduler.stop();

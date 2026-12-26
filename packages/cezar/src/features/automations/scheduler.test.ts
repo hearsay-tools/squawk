@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -499,7 +501,7 @@ describe('WorkspaceAutomationScheduler', () => {
     const scheduler = new WorkspaceAutomationScheduler({
       coordinator: {
         refresh: () => new Promise<void>(resolve => { refreshes.push(resolve); }),
-        enabledProjectIds: () => ['p'], store: () => store,
+        isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store,
       } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC',
         github: { owner: 'acme', repo: 'demo', poller: { poll } as never },
@@ -529,7 +531,7 @@ describe('WorkspaceAutomationScheduler', () => {
     const scheduler = new WorkspaceAutomationScheduler({
       coordinator: {
         refresh: async () => undefined,
-        enabledProjectIds: () => ['unavailable', 'healthy'],
+        isCurrent: () => true, enabledProjectIds: () => ['unavailable', 'healthy'],
         store: (id: string) => id === 'unavailable' && missing === 'store' ? undefined : store,
         hasProjects: () => true,
       } as never,
@@ -553,7 +555,7 @@ describe('WorkspaceAutomationScheduler', () => {
     store.update(definition.id, definition.revision, { ...definition, enabled: false });
     const coordinator = {
       refresh: vi.fn(async () => undefined),
-      enabledProjectIds: () => store.list().some((item) => item.enabled) ? ['p'] : [],
+      isCurrent: () => true, enabledProjectIds: () => store.list().some((item) => item.enabled) ? ['p'] : [],
       store: () => store,
       // No idle wake here: this case pins the reschedule path a local enable takes.
       hasProjects: () => false,
@@ -579,7 +581,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const releases: Array<() => void> = [];
       const coordinator = {
         refresh: () => new Promise<void>((resolve) => releases.push(resolve)),
-        enabledProjectIds: () => ['p'],
+        isCurrent: () => true, enabledProjectIds: () => ['p'],
         store: () => store,
       };
       const scheduler = new WorkspaceAutomationScheduler({
@@ -616,7 +618,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const healthy = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
       const stores = { a: a.store, b: b.store };
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['a', 'b'], store: (id: 'a' | 'b') => stores[id] } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['a', 'b'], store: (id: 'a' | 'b') => stores[id] } as never,
         handle: (id, store) => ({ projectId: id, store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll: id === 'a' ? failing : healthy } as never }, launch: async () => ({ runId: 'unused' }) }),
         now: () => Date.now(),
       });
@@ -642,7 +644,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const nightly = store.create({ name: 'Nightly', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Bump deps' } }, 'nightly') as ScheduleAutomationDefinition;
       const launchSchedule = vi.fn(async () => ({ runId: 'scheduled' }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
         // No `github`: this project has no GitHub remote. The past-due poll must not fire.
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule }),
         now: () => Date.now(),
@@ -670,7 +672,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const pollFn = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
       const launchSchedule = vi.fn(async () => ({ runId: 'scheduled' }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll: pollFn } as never }, launch: async () => ({ runId: 'unused' }), launchSchedule }),
         now: () => Date.now(),
       });
@@ -696,7 +698,7 @@ describe('WorkspaceAutomationScheduler', () => {
       store.setState('nightly', (current) => ({ ...current, nextRunAt: new Date(now).toISOString() }));
       const fire = vi.spyOn(scheduleRunner.ScheduleRunner.prototype, 'fire').mockRejectedValue(new scheduleRunner.ScheduleLeaseHeldError());
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule: async () => ({ runId: 'unused' }) }),
         now: () => Date.now(),
       });
@@ -728,7 +730,7 @@ describe('WorkspaceAutomationScheduler', () => {
       store.create({ name: 'Weekly', enabled: true, kind: 'schedule', schedule: { type: 'weekly', day: 4, hour: 9, minute: 0 }, task: { prompt: 'Report' } }, 'weekly');
       const launchSchedule = vi.fn(async () => ({ runId: 'scheduled' }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule }),
         now: () => Date.now(),
       });
@@ -754,7 +756,7 @@ describe('WorkspaceAutomationScheduler', () => {
       store.setState(definition.id, (current) => ({ ...current, nextCheckAt: new Date(now + 2 * 60 * 60_000).toISOString() }));
       const pollFn = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll: pollFn } as never }, launch: async () => ({ runId: 'unused' }) }),
         now: () => Date.now(),
       });
@@ -986,7 +988,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const reconcileReceipts = vi.fn(async () => undefined);
       const launchSchedule = vi.fn(async () => ({ runId: 'unused' }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule, reconcileReceipts }),
         now: () => Date.now(),
       });
@@ -1012,7 +1014,7 @@ describe('WorkspaceAutomationScheduler', () => {
       const ready = vi.fn(async () => { throw new scheduleRunner.AutomationProjectUnavailableError('runs.db is damaged'); });
       const launchSchedule = vi.fn(async () => ({ runId: 'unused' }));
       const scheduler = new WorkspaceAutomationScheduler({
-        coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
+        coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
         handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule, ready }),
         now: () => Date.now(),
       });
@@ -1038,7 +1040,7 @@ describe('WorkspaceAutomationScheduler', () => {
     const refresh = new Promise<void>(resolve => { finishRefresh = resolve; });
     const poll = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh: () => refresh, enabledProjectIds: () => ['p'], store: () => store } as never,
+      coordinator: { refresh: () => refresh, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never } }),
     });
     try {
@@ -1062,7 +1064,7 @@ describe('WorkspaceAutomationScheduler', () => {
     const refresh = vi.fn().mockImplementationOnce(() => first).mockResolvedValue(undefined);
     const poll = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh, enabledProjectIds: () => ['p'], store: () => store } as never,
+      coordinator: { refresh, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never } }),
     });
     try {
@@ -1409,7 +1411,7 @@ describe('workspace timer boundaries', () => {
     store.setState(definition.id, () => ({ nextCheckAt: new Date(Date.now() + 30_000).toISOString() }));
     const refresh = vi.fn(async () => undefined);
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh, enabledProjectIds: () => ['p'], store: () => store } as never,
+      coordinator: { refresh, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll: emptyPoll } as never } }),
     });
     try {
@@ -1429,7 +1431,7 @@ describe('workspace timer boundaries', () => {
     const dueAt = vi.spyOn(scheduleRunner.ScheduleRunner.prototype, 'dueAt').mockImplementation(() => { throw new Error('unwritable state'); });
     const poll = vi.fn(emptyPoll);
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+      coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never } }),
     });
     try {
@@ -1451,7 +1453,7 @@ describe('workspace timer boundaries', () => {
     const clock = vi.fn(() => now);
     const onChange = vi.fn();
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store } as never,
+      coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', now: clock, onChange, launchSchedule: async () => ({ runId: 'scheduled' }) }),
     });
     try {
@@ -1468,7 +1470,7 @@ describe('workspace timer boundaries', () => {
     const { store, definition } = await setup();
     const poll = vi.fn().mockRejectedValueOnce(new Error('provider refused')).mockImplementation(emptyPoll);
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
+      coordinator: { refresh: async () => undefined, isCurrent: () => true, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never }, launch: async () => ({ runId: 'unused' }) }),
     });
     try {
@@ -1547,4 +1549,79 @@ it('PR events are not collapsed onto issue receipts', async () => {
     expect.objectContaining({ status: 'launched', runId: 'pr-run', eventId: pullRequest.eventId, candidate: pullRequest }),
   ]);
   expect(store.logs({ automationId: definition.id }).filter(row => row.result === 'duplicate')).toEqual([]);
+});
+
+describe('workspace ownership', () => {
+  it.each(['armed', 'poll', 'error', 'ready', 'removed', 'stopped'])('drops stale work when ownership changes at %s', async moment => {
+    vi.useFakeTimers({ now: Date.parse(candidate.timestamp) });
+    const root = await mkdtemp(join(tmpdir(), 'hsq-owner-'));
+    dirs.push(root);
+    const store = AutomationStore.open(join(root, '.ai/squawk'));
+    store.create({ name: 'Issues', enabled: true, events: ['issue.opened'], intervalSeconds: 300, task: { prompt: 'Review' } }, 'one');
+    const projects = [{ id: 'p', root, status: 'ok' as const }];
+    const coordinator = new AutomationCoordinator({ listProjects: async () => projects });
+    const claim = () => writeFileSync(join(store.dataDir, 'cockpit.lock'), JSON.stringify({ pid: process.ppid, token: randomUUID() }));
+    const poll = vi.fn(async () => {
+      if (moment === 'poll' || moment === 'error') claim();
+      if (moment === 'error') throw new Error('offline');
+      if (moment === 'removed') { projects.pop(); coordinator.remove('p'); }
+      if (moment === 'stopped') scheduler.stop();
+      return { candidates: [candidate], pages: 1, truncated: false };
+    });
+    const launch = vi.fn(async () => ({ runId: 'run' }));
+    const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, current) => ({
+      projectId, store: current, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never },
+      launch, ready: async () => { if (moment === 'ready') claim(); },
+    }) });
+    try {
+      await scheduler.start();
+      if (moment === 'armed') claim();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(poll).toHaveBeenCalledTimes(moment === 'armed' ? 0 : 1);
+      expect(launch).not.toHaveBeenCalled();
+      const fresh = AutomationStore.open(store.dataDir);
+      expect(fresh.logs()).toEqual([]);
+      expect(fresh.latestReceipts().size).toBe(0);
+      expect(fresh.state('one')).toEqual(store.state('one'));
+    } finally { scheduler.stop(); vi.useRealTimers(); }
+  });
+});
+
+it.each(['launch', 'log'])('preserves the valid reservation if ownership changes during %s', async moment => {
+  vi.useFakeTimers({ now: Date.parse(candidate.timestamp) });
+  const root = await mkdtemp(join(tmpdir(), 'hsq-owner-'));
+  dirs.push(root);
+  const dir = join(root, '.ai/squawk');
+  const store = AutomationStore.open(dir);
+  store.create({ name: 'Issues', enabled: true, events: ['issue.opened'], intervalSeconds: 300, task: { prompt: 'Review' } }, 'one');
+  const coordinator = new AutomationCoordinator({ listProjects: async () => [{ id: 'p', root, status: 'ok' }] });
+  const claim = () => writeFileSync(join(dir, 'cockpit.lock'), JSON.stringify({ pid: process.ppid, token: randomUUID() }));
+  const poll = async () => ({ candidates: [candidate], pages: 1, truncated: false });
+  const launch = vi.fn(async () => {
+    if (moment === 'launch') claim();
+    else writeFileSync(join(dir, 'automation-log.lock'), JSON.stringify({ pid: process.pid }));
+    return { runId: 'run' };
+  });
+  const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, current) => ({
+    projectId, store: current, timeZone: 'UTC', github: { owner: 'acme', repo: 'demo', poller: { poll } as never }, launch,
+  }) });
+  try {
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(launch).toHaveBeenCalledOnce();
+    if (moment === 'log') {
+      claim();
+      await rm(join(dir, 'automation-log.lock'));
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    const receipt = store.receipts()[0]!;
+    expect(store.isReservationInFlight(receipt.receiptId)).toBe(false);
+    expect(store.receipts().map(row => row.status)).toEqual(moment === 'launch' ? ['reserved'] : ['reserved', 'launched']);
+    expect(store.logs()).toEqual([]);
+    await rm(join(dir, 'cockpit.lock'));
+    await scheduler.reschedule();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(launch).toHaveBeenCalledOnce();
+    expect(store.logs({ result: 'duplicate' })).toHaveLength(1);
+  } finally { scheduler.stop(); vi.useRealTimers(); }
 });

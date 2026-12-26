@@ -1,6 +1,6 @@
 import { projectPaths, readProjectPath } from '../../project-paths.ts';
 import { existsSync } from 'node:fs';
-import { projectAdmissionRefusal } from '../../project-fence.ts';
+import { ownedByAnotherCockpit, projectAdmissionRefusal } from '../../project-fence.ts';
 import { AutomationStore } from './store.ts';
 
 export interface AutomationProjectSource {
@@ -11,6 +11,7 @@ export interface AutomationProjectSource {
 
 export interface AutomationCoordinatorOptions {
   listProjects: () => Promise<readonly AutomationProjectSource[]>;
+  prepare?: (id: string, root: string, store: AutomationStore) => Promise<void>;
   warn?: (message: string) => void;
 }
 
@@ -32,6 +33,15 @@ export class AutomationCoordinator {
     this.options = options;
   }
 
+  /** Warm the initial set, including an unregistered boot root, before arming. */
+  async prepareInitial(projects: readonly AutomationProjectSource[]): Promise<void> {
+    await Promise.allSettled(projects.map(async ({ id, root, status }) => {
+      if (status === 'missing' || ownedByAnotherCockpit(projectPaths(root).write)) return;
+      const store = this.store(id, root);
+      if (store) await this.options.prepare?.(id, root, store);
+    }));
+  }
+
   async refresh(): Promise<void> {
     let projects: readonly AutomationProjectSource[];
     const seq = ++this.refreshSeq;
@@ -46,22 +56,36 @@ export class AutomationCoordinator {
     if (seq !== this.refreshSeq) return;
     const present = new Set(projects.map((project) => project.id));
     for (const id of this.stores.keys()) {
-      if (!present.has(id)) this.remove(id);
+      if (!present.has(id)) this.drop(id);
     }
+    const preparing: Promise<void>[] = [];
     for (const project of projects) {
       if (project.status === 'missing') {
-        this.remove(project.id);
+        this.drop(project.id);
         continue;
       }
       this.roots.set(project.id, project.root);
-      // A project under a migration fence is not read; the idle wake looks again after it ends.
-      if (!this.unfenced(project.id, projectPaths(project.root).write)) continue;
-      // A store this process already holds is re-read when another cockpit changed its files;
-      // a project whose definitions file appeared since the last refresh is opened here.
-      const existing = this.currentStore(project.id, projectPaths(project.root).write);
+      const dir = projectPaths(project.root).write;
+      const existing = this.currentStore(project.id, dir);
+      if (!this.unfenced(project.id, dir) || ownedByAnotherCockpit(dir)) {
+        this.stores.delete(project.id);
+        continue;
+      }
       if (existing) this.reloadQuietly(existing);
-      else if (existsSync(readProjectPath(project.root, 'automations.json'))) this.store(project.id, project.root);
+      else if (!existsSync(readProjectPath(project.root, 'automations.json'))) continue;
+      const store = existing ?? this.store(project.id, project.root);
+      if (store && this.options.prepare) preparing.push(this.options.prepare(project.id, project.root, store));
     }
+    // A failed remote lookup must not stop the shared wake for other projects.
+    await Promise.allSettled(preparing);
+  }
+
+  /** A removed, moved or foreign project invalidates work captured by an earlier timer. */
+  isCurrent(projectId: string, store: AutomationStore): boolean {
+    if (this.stores.get(projectId) !== store) return false;
+    if (!ownedByAnotherCockpit(store.dataDir)) return true;
+    this.stores.delete(projectId);
+    return false;
   }
 
   /**
@@ -113,7 +137,7 @@ export class AutomationCoordinator {
 
   enabledProjectIds(): string[] {
     return [...this.stores.entries()]
-      .filter(([id, store]) => this.unfenced(id, store.dataDir) && store.list().some((definition) => definition.enabled))
+      .filter(([id, store]) => this.unfenced(id, store.dataDir) && this.isCurrent(id, store) && store.list().some((definition) => definition.enabled))
       .map(([id]) => id);
   }
 
@@ -136,6 +160,11 @@ export class AutomationCoordinator {
   }
 
   remove(projectId: string): void {
+    this.refreshSeq++;
+    this.drop(projectId);
+  }
+
+  private drop(projectId: string): void {
     this.stores.delete(projectId);
     this.roots.delete(projectId);
   }

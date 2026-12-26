@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent } from './background.ts';
 import { nextOccurrence, occurrencesBetween, onceCutoff, onceInstant } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import {
@@ -146,6 +147,7 @@ export class ScheduleRunner {
       if (due > now) return { result: 'skipped', occurrenceAt: new Date(due).toISOString() } as const;
       if (now - due <= SCHEDULE_GRACE_MS) {
         await this.handle.ready?.();
+        assertBackgroundCurrent();
         return this.launch(definition, { at: new Date(due).toISOString(), trigger: 'schedule' }, now, advance);
       }
       // Late. Every occurrence from the due one up to now was missed; the newest may catch up.
@@ -153,6 +155,7 @@ export class ScheduleRunner {
       const latest = missed.latest;
       if (now - latest <= SCHEDULE_CATCH_UP_MS) {
         await this.handle.ready?.();
+        assertBackgroundCurrent();
         if (missed.count > 1) await this.logSkipped(definition, missed.count - 1, missed.atLeast, true);
         return this.launch(definition, { at: new Date(latest).toISOString(), trigger: 'catch-up' }, now, advance);
       }
@@ -160,6 +163,7 @@ export class ScheduleRunner {
       this.advance(definition, now, now, advance);
       return { result: 'skipped', occurrenceAt: new Date(latest).toISOString() } as const;
     });
+    assertBackgroundCurrent();
     if (outcome) return outcome;
     await this.handle.store.appendLog({ automationId: definition.id, revision: definition.revision, result: 'skipped', reason: SCHEDULE_LEASE_HELD_REASON });
     this.handle.onChange?.(definition.id, definition.revision);
@@ -237,6 +241,7 @@ export class ScheduleRunner {
     if (due > now) return { result: 'skipped', occurrenceAt };
     if (await this.settleOnce(definition)) return { result: 'duplicate', occurrenceAt };
     // Settling may have found a crash-lost launch and left the schedule Failed: no automatic exit.
+    assertBackgroundCurrent();
     if (this.handle.store.get(definition.id)?.enabled === false) return { result: 'skipped', occurrenceAt };
     const cutoff = onceCutoff(definition.schedule);
     if (cutoff !== null && now > cutoff) {
@@ -251,6 +256,7 @@ export class ScheduleRunner {
       return { result: 'skipped', occurrenceAt };
     }
     await this.handle.ready?.();
+    assertBackgroundCurrent();
     return this.runOnce(definition, now - due <= SCHEDULE_GRACE_MS ? 'schedule' : 'late');
   }
 
@@ -291,7 +297,9 @@ export class ScheduleRunner {
   private async tryLaunch(launch: ScheduleLauncher, definition: ScheduleAutomationDefinition, occurrence: ScheduleOccurrence,
     receipt: AutomationReceipt): Promise<{ runId: string } | { error: string }> {
     try { return { runId: (await launch(definition, occurrence, receipt.receiptId)).runId }; }
-    catch (error) { return { error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   /** Settle `receipt` as launched, with its run. */
@@ -317,8 +325,14 @@ export class ScheduleRunner {
     if ('error' in launched) {
       // The stop before the receipt: a launch-error receipt then always means a stopped schedule,
       // and a crash between the two leaves `reserved`, which reconciliation settles as Failed.
-      this.stopOnce(definition.id, 'failed');
-      this.launchError(receipt, launched.error);
+      try {
+        assertBackgroundCurrent();
+        this.stopOnce(definition.id, 'failed');
+        this.launchError(receipt, launched.error);
+      } finally {
+        // Losing ownership before the stop leaves the durable reservation for reconciliation.
+        store.endReservation(receipt.receiptId);
+      }
       await this.logOnce(failedLaunchEntry(definition, receipt, launched.error, started));
       return { result: 'failed', occurrenceAt: occurrence.at };
     }
@@ -398,6 +412,7 @@ export class ScheduleRunner {
     advance: Advance | null,
   ): Promise<ScheduleFireOutcome> {
     const { store } = this.handle;
+    assertBackgroundCurrent();
     const eventId = occurrence.trigger === 'manual' ? `manual:${occurrence.at}` : `schedule:${occurrence.at}`;
     const receipt = store.reserveReceipt({ automationId: definition.id, revision: definition.revision, eventId, occurrenceAt: occurrence.at });
     if (!receipt) {

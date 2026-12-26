@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent, outsideBackground } from './background.ts';
 import { zonedParts } from '@hearsay-tools/squawk/plugin/contract/zoned-time';
 import { loadWorkflows } from '../../workflows/load.ts';
 import { stepsIssue, type WorkflowDef } from '../../workflows/types.ts';
@@ -132,8 +133,9 @@ function startRun(manager: Pick<RunManager, 'startRun'>, workflow: WorkflowDef, 
  * receipt so Retry cannot duplicate it.
  */
 function startClaimedRun(store: RunStore, receiptId: string, start: () => { id: string }): { runId: string } {
+  assertBackgroundCurrent();
   try {
-    return { runId: start().id };
+    return { runId: outsideBackground(start).id };
   } catch (error) {
     const runId = store.queries.findRunIdsByAutomationReceipt([receiptId]).get(receiptId);
     if (runId) return { runId };
@@ -228,7 +230,7 @@ export function reconcileAutomationReceipts(automationStore: AutomationStore, ru
   const byReceipt = runStore.queries.findRunIdsByAutomationReceipt(leftovers.map((receipt) => receipt.receiptId));
   for (const receipt of leftovers) {
     const runId = byReceipt.get(receipt.receiptId);
-    const error = `Squawk restarted before run creation completed; explicit retry is available.`;
+    const error = `No task was found for this interrupted launch; explicit retry is available.`;
     // A one-time schedule whose launch was lost is Failed, which has no automatic exit
     // (hearsay-tools/cezarion#1465). The stop lands before the receipt, as in the launcher: a crash
     // between them leaves `reserved`, which the next reconciliation settles again.

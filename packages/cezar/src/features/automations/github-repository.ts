@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent } from './background.ts';
 import { forgeForRemote, type ForgeProjectLogin, type ProjectLogins } from '../../core/forge-registry.ts';
 
 export interface GithubRepositoryName { owner: string; repo: string }
@@ -77,6 +78,7 @@ export async function readUnderCanonicalName<T>(
 }
 
 async function nameOf(repository: GithubRepository): Promise<GithubRepositoryName> {
+  assertBackgroundCurrent();
   return repository.canonical ? await repository.canonical() : { owner: repository.owner, repo: repository.repo };
 }
 

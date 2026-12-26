@@ -7,12 +7,21 @@
  * `ghCommand` is also here: every `gh` call for a project starts through it, with a login value
  * (hearsay-tools/squawk#5887).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ForgeRateLimitedError, type ForgeLoginEnvironment, type ForgeProjectLogin, type ForgeUsedToken } from './forge-registry.ts';
 
 const exec = promisify(execFile);
+
+// A caller can lose permission to dispatch while waiting for admission or
+// resolving a login. Keep that check local to its own request chain.
+const beforeDispatch = new AsyncLocalStorage<() => void>();
+
+export function withGithubDispatchCheck<T>(check: () => void, operation: () => T): T {
+  return beforeDispatch.run(check, operation);
+}
 
 /** How many GitHub requests run at once, process-wide. */
 export const GITHUB_REQUEST_LIMIT = 4;
@@ -171,6 +180,7 @@ export class GithubRequestGate {
   async run<T>(request: () => Promise<T>, options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {}): Promise<T> {
     const release = await this.admit(options);
     try {
+      beforeDispatch.getStore()?.();
       let reply: T;
       try { reply = await request(); } catch (error) {
         if (!isGithubRateLimit(failureText(error))) { this.record(false); throw error; }
@@ -270,11 +280,15 @@ export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
 /** The environment of the login for one caller. An abort ends only the wait of this caller: other callers can need the same check. */
 async function environmentFor(login: GithubCallLogin, signal: AbortSignal = never): Promise<ForgeLoginEnvironment | undefined> {
   signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  // Identity checks can be shared and cached. Only this caller may be cancelled.
+  beforeDispatch.getStore()?.();
+  const environment = await new Promise<ForgeLoginEnvironment | undefined>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    void login.environment().then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    void beforeDispatch.exit(() => login.environment()).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
+  beforeDispatch.getStore()?.();
+  return environment;
 }
 
 /** The login after its check. `gh` then starts without a wait; the start compares the token again. */
@@ -307,8 +321,12 @@ export async function repeatRefused<T>(login: GithubCallLogin, run: (checked: Gi
     },
   }));
   if (!used || !isGithubUnauthorized('error' in first ? first.error : first.reply)) return answerOf(first);
+  // Other callers can also be waiting for this replacement.
+  const token = used;
+  beforeDispatch.getStore()?.();
   let replaced: boolean;
-  try { replaced = await used.replaceRefused(); } catch (error) { throw unusable(error); }
+  try { replaced = await beforeDispatch.exit(() => token.replaceRefused()); } catch (error) { throw unusable(error); }
+  beforeDispatch.getStore()?.();
   if (!replaced) return answerOf(first);
   // The check of the new token reads the setting again.
   return run(await checkedCallLogin(login, signal));
@@ -353,6 +371,7 @@ export interface GhOptions { cwd: string; timeout: number; maxBuffer?: number | 
 /** Run `gh` and answer its stdout. A failure is the error of `execFile`, with `stdout` and `stderr`. */
 export async function runGh(login: GithubCallLogin, args: readonly string[], options: GhOptions): Promise<string> {
   const { file, env } = await ghCommand(login, options.env, options.signal);
+  beforeDispatch.getStore()?.();
   const { stdout } = await exec(file, [...args], {
     cwd: options.cwd,
     env,
