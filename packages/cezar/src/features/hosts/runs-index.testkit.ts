@@ -111,7 +111,7 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
   setState(
     hostId: string,
     state: HostState,
-    options: { localPort?: number | undefined; reason?: string | undefined; silent?: boolean | undefined } = {},
+    options: { localPort?: number | undefined; previousState?: HostState | undefined; reason?: string | undefined; silent?: boolean | undefined } = {},
   ): void {
     if (!this.fingerprints.has(hostId) && this.home) {
       const entry = getHostById(this.home, hostId).host;
@@ -122,6 +122,7 @@ export class FakeReactiveSupervisor implements HostIndexSupervisor, HostRoutesSu
     const next: HostRuntimeSnapshot = {
       hostId,
       state,
+      ...(options.previousState !== undefined ? { previousState: options.previousState } : {}),
       ...(options.reason !== undefined ? { reason: options.reason } : {}),
       ...(state === 'connected' && options.localPort !== undefined ? { localPort: options.localPort } : {}),
       updatedAt,

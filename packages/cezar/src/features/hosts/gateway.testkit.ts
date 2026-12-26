@@ -47,6 +47,7 @@ export const SAMPLE_REMOTE_PROJECT = {
 
 export interface FakeSupervisorState {
   state: HostState;
+  previousState?: HostState | undefined;
   localPort?: number | undefined;
   reason?: string | undefined;
   onEnsure?: (() => Promise<HostRuntimeSnapshot | undefined>) | undefined;
@@ -88,6 +89,7 @@ export class FakeHostSupervisor implements HostGatewaySupervisor, HostRoutesSupe
     return {
       hostId,
       state: entry.state,
+      ...(entry.previousState !== undefined ? { previousState: entry.previousState } : {}),
       ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
       ...(entry.localPort !== undefined ? { localPort: entry.localPort } : {}),
       updatedAt: '2026-11-30T12:00:00.000Z',

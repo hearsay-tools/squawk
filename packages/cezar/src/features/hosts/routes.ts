@@ -199,7 +199,14 @@ async function readRemoteHostProjects(
   const admitted = resolveConnectedHostTunnel(entry, deps.supervisorManager);
   if (!admitted.ok || !deps.fetchApp) {
     const state = admitted.ok ? 'connected' : admitted.state;
-    return { id: entry.id, label: entry.label, state, projects: null };
+    const previousState = state === 'connecting' ? deps.supervisorManager?.getState(entry.id)?.previousState : undefined;
+    return {
+      id: entry.id,
+      label: entry.label,
+      state,
+      ...(previousState !== undefined ? { previousState } : {}),
+      projects: null,
+    };
   }
   const signal = AbortSignal.any([deps.requestSignal, deps.deadline(entry.id)]);
   const projects = await fetchRemoteProjectsList(entry.id, deps.fetchApp, signal);
@@ -207,8 +214,16 @@ async function readRemoteHostProjects(
     deps.save(projects);
     return { id: entry.id, label: entry.label, state: 'connected', projects };
   }
-  const latestState = deps.supervisorManager?.getState(entry.id)?.state ?? 'connected';
-  return { id: entry.id, label: entry.label, state: latestState, projects: null };
+  const latest = deps.supervisorManager?.getState(entry.id);
+  const latestState = latest?.state ?? 'connected';
+  const previousState = latestState === 'connecting' ? latest?.previousState : undefined;
+  return {
+    id: entry.id,
+    label: entry.label,
+    state: latestState,
+    ...(previousState !== undefined ? { previousState } : {}),
+    projects: null,
+  };
 }
 
 /**

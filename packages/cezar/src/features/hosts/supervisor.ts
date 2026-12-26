@@ -62,6 +62,8 @@ const OPERATOR_ACTION_STATES: ReadonlySet<HostState> = new Set([
 export interface HostRuntimeSnapshot {
   readonly hostId: string;
   readonly state: HostState;
+  /** The last stable state before a retry; present only while connecting after a failed try. */
+  readonly previousState?: HostState | undefined;
   readonly reason?: string | undefined;
   readonly localPort?: number | undefined;
   readonly remotePort?: number | undefined;
@@ -349,7 +351,16 @@ export class HostSupervisor {
     const prevState = this.snapshot.state;
     // Preserve `paused` while polling so a concurrent gateway request still answers `409 host-paused`.
     if (prevState !== 'paused') {
-      this.transition({ state: 'connecting', reason: undefined });
+      const previousState = prevState === 'connecting'
+        ? this.snapshot.previousState
+        : this.snapshot.reason === HOST_NOT_CONNECTED_REASON
+          ? undefined
+          : prevState;
+      this.transition({
+        state: 'connecting',
+        reason: undefined,
+        ...(previousState !== undefined ? { previousState } : {}),
+      });
     }
 
     const abort = this.beginOperationAbort();
@@ -624,7 +635,8 @@ export class HostSupervisor {
     const prev = this.snapshot;
     const changed = prev.state !== next.state
       || prev.reason !== next.reason
-      || prev.localPort !== next.localPort;
+      || prev.localPort !== next.localPort
+      || prev.previousState !== next.previousState;
     const updatedAt = new Date(this.opts.nowMs()).toISOString();
     this.snapshot = { hostId: this.hostId, ...next, updatedAt };
     if (changed) {
