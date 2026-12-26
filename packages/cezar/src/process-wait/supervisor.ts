@@ -1,3 +1,6 @@
+import { watch, type FSWatcher } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { jobNameFromExitFile } from './job-exit-file.ts';
 import type { ProcessWaitResult } from '@open-mercato/cezar-contract';
 import { recordedProcessLive } from '../core/process-stat.ts';
 import { readExitCode, type ExitFileRoots } from './exit-file.ts';
@@ -34,6 +37,20 @@ export function probeProcessWait(request: ProcessWatchRequest, now: number): Pro
   }
 }
 
+// Jobs rename a complete exit file into place. A directory event is only a hint: the normal
+// probe still checks confinement and the contents. A missed event never delays the next poll.
+function watchJobExit({ exitFile, pid }: ProcessWatchRequest, probe: () => void): FSWatcher | undefined {
+  if (!exitFile || !jobNameFromExitFile(exitFile, pid)) return undefined;
+  const file = basename(exitFile);
+  try {
+    const watcher = watch(dirname(exitFile), { persistent: false }, (event, name) => {
+      if (event === 'rename' && name === file) probe();
+    });
+    watcher.on('error', () => watcher.close());
+    return watcher;
+  } catch { return undefined; } // Unsupported filesystem or no watch slots: keep polling.
+}
+
 export class ProcessWaitSupervisor {
   private readonly pollMs: number;
   private readonly now: () => number;
@@ -46,21 +63,36 @@ export class ProcessWaitSupervisor {
 
   watch(request: ProcessWatchRequest, signal: AbortSignal): Promise<ProcessWaitResult> {
     return new Promise(resolve => {
+      if (signal.aborted) return;
       const local = new AbortController();
       this.watches.add(local);
       const stopped = AbortSignal.any([signal, local.signal]);
       let timer: NodeJS.Timeout | undefined;
-      const stop = () => { clearTimeout(timer); this.watches.delete(local); };
+      let watcher: FSWatcher | undefined;
+      const stop = () => {
+        clearTimeout(timer);
+        watcher?.close();
+        stopped.removeEventListener('abort', stop);
+        this.watches.delete(local);
+      };
       stopped.addEventListener('abort', stop, { once: true });
-      const tick = () => {
-        if (stopped.aborted) return;
-        const now = this.now();
+      const probe = (now: number) => {
+        if (!this.watches.has(local)) return true;
         const result = probeProcessWait(request, now);
-        if (result) { stop(); resolve(result); return; }
+        if (!result) return false;
+        stop();
+        resolve(result);
+        return true;
+      };
+      const tick = () => {
+        const now = this.now();
+        if (probe(now)) return;
         // The deadline is honoured on time, not up to one poll late.
         timer = setTimeout(tick, Math.max(0, Math.min(this.pollMs, Date.parse(request.deadline) - now)));
         timer.unref?.();
       };
+      // Subscribe before the first probe so a rename cannot fall between them.
+      watcher = watchJobExit(request, () => probe(this.now()));
       tick();
     });
   }
