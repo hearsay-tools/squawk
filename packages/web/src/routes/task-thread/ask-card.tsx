@@ -148,7 +148,7 @@ export function AskCard({
    *  where the operator can answer it (hearsay-tools/squawk#4779). */
   readOnly?: boolean | undefined
 }) {
-  const resolvedDraftKey = draftKey ?? ask.id
+  const resolvedDraftKey = draftKey ?? ask.id ?? `ask:${ask.askSeq ?? 'unknown'}`
   useDropAnswerDraft(run.id, resolvedDraftKey, ask.resolved && !readOnly)
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null
   if (ask.resolved) {
@@ -387,7 +387,7 @@ function usePendingAskState(
     delivery, blocked, questions, stepped, commentStepIndex,
     mode, setMode, stepIndex, setStepIndex, selections, otherAnswers, setOtherAnswers,
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
-    questionIdentity: draftKey ?? ask.id ?? ask.askSeq ?? 'ask',
+    questionIdentity: draftKey,
     answerEpoch,
     freeTextDraft, setFreeTextDraft, replyAttachments, pasteReplyFiles, removeReplyAttachment,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
@@ -894,6 +894,15 @@ function nextMarkedIndex(current: number | null, key: string, count: number): nu
   return (current + delta + count) % count
 }
 
+function isQuestionKeyTarget(event: KeyboardEvent<HTMLElement>, list: HTMLDivElement | null): boolean {
+  return event.target === event.currentTarget || event.target === list
+}
+
+function scrollMarkedRow(list: HTMLDivElement | null, index: number) {
+  if (!list) return
+  list.querySelector<HTMLElement>(`[id="${list.id}-row-${index}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
 function AskQuestionBlock({
   question,
   disabled,
@@ -937,10 +946,6 @@ function AskQuestionBlock({
   }, [isOther, hasOptions])
 
   useEffect(() => {
-    setMarkedIndex(null)
-  }, [question.id, question.question])
-
-  useEffect(() => {
     if (disabled) setMarkedIndex(null)
   }, [disabled])
 
@@ -973,17 +978,17 @@ function AskQuestionBlock({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (disabled || rows.length === 0 || event.nativeEvent.isComposing) return
     if (keyboardHasModifier(event)) return
+    if (!isQuestionKeyTarget(event, listRef.current)) return
     if (event.repeat && event.key === 'Enter') {
       event.preventDefault()
       return
     }
-    if (event.currentTarget !== event.target && event.currentTarget !== listRef.current) return
-    if (event.currentTarget === listRef.current && event.target !== event.currentTarget) return
-    if (event.currentTarget === listRef.current) event.stopPropagation()
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      if (event.currentTarget !== listRef.current) listRef.current?.focus()
-      setMarkedIndex((current) => nextMarkedIndex(current, event.key, rows.length))
+      listRef.current?.focus({ preventScroll: true })
+      const next = nextMarkedIndex(markedIndex, event.key, rows.length)
+      setMarkedIndex(next)
+      scrollMarkedRow(listRef.current, next)
       return
     }
     if (event.key === 'Enter' && markedIndex !== null) {
@@ -1021,8 +1026,7 @@ function AskQuestionBlock({
             aria-multiselectable={multiSelect ? true : undefined}
             aria-activedescendant={markedIndex === null ? undefined : `${listId}-row-${markedIndex}`}
             tabIndex={disabled ? -1 : 0}
-            onKeyDown={onKeyDown}
-            className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
           >
             {rows.map((row, index) => (
               <AskOptionRow
@@ -1040,7 +1044,7 @@ function AskQuestionBlock({
                 onPick={pick}
                 onOtherToggle={onOtherToggle}
                 onMark={() => {
-                  listRef.current?.focus()
+                  listRef.current?.focus({ preventScroll: true })
                   setMarkedIndex(index)
                 }}
               />

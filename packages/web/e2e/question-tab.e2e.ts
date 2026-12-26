@@ -323,8 +323,11 @@ function chooseInSession() {
   const option = `${PINNED} [data-slot="ask-options"] > [role="option"]:nth-of-type(2)`
   const label = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
   browser.click(option)
-  expect(pressedOptions(PINNED)).toEqual([label])
-  return label
+  browser.press('ArrowUp')
+  browser.press('Enter')
+  const markedLabel = browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] [role="option"][aria-selected="true"]')?.firstElementChild.textContent.trim()`) as string
+  expect(pressedOptions(PINNED)).toEqual([markedLabel])
+  return markedLabel
 }
 
 /** The labels of the pressed options in `scope`'s question, once one is pressed. */
