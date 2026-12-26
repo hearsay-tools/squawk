@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router'
 import { useProjects } from '@/api/queries'
 import { OptionSelect } from '@/components/option-select'
 import { StatusDot } from '@/components/status-dot'
-import type { PageShellHeaderProps } from '@/components/page-shell'
+import { useStationPageHeading, type PageShellHeaderProps } from '@/components/page-shell'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Link } from '@/lib/project-router'
@@ -153,7 +153,7 @@ function LiveClock({ now, updatedAt, stale }: { now: number; updatedAt: string |
 }
 
 export function activityHeaderProps({
-  title = 'Working',
+  title: _title = 'Working',
   name,
   now,
   updatedAt,
@@ -170,14 +170,13 @@ export function activityHeaderProps({
   scopeSwitch: ReactNode
   primaryAction?: ReactNode
 }): PageShellHeaderProps {
-  return {
-    title,
+  return useStationPageHeading({
+    station: 'working',
     scope: name,
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
     ...(primaryAction !== undefined ? { primaryAction } : {}),
-    fullWidthActionsOnMobile: true,
-  }
+  })
 }
 
 /** Shared next-step links for Working empty and sparse states. */

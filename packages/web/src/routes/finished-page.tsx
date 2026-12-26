@@ -8,7 +8,7 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Count } from '@/components/data-primitives'
 import { ArchiveIcon, LayersIcon, PlusIcon } from '@/components/design-icons'
-import { PageShellActionButton, PageShellSparseFooter, TablePage, pageShellDensity } from '@/components/page-shell'
+import { PageShellActionButton, PageShellSparseFooter, TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
 import { StatusGroupSection } from '@/components/task-status-groups'
@@ -28,7 +28,6 @@ import {
   TaskViewTabs,
   TasksLoading,
   areAllGroupsCollapsed,
-  taskListHeader,
   useTaskHeaderScope,
 } from './task-list-parts'
 
@@ -114,9 +113,9 @@ function referencesVisible({ folds, sections }: FinishedSource, groups: Finished
 function finishedHeader(source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>) {
   const { bulk, count, fixed, newTaskTo, setView, tabCounts, view } = source
   return {
-    ...taskListHeader({
-      title: 'Finished',
-      scope,
+    ...useStationPageHeading({
+      station: 'finished',
+      scope: scope.scope,
       status: (
         <TaskViewTabs
           view={view}
@@ -352,6 +351,7 @@ function FailedPage({
       rootProps={rootProps(source)}
       className="pb-[calc(90px+env(safe-area-inset-bottom))]"
       bodyClassName="gap-[22px]"
+      header={useStationPageHeading({ station: 'finished', scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
     >
       <CenteredState
         icon={<LayersIcon />}

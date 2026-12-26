@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
-import { TablePage, pageShellDensity } from '@/components/page-shell'
+import { TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { needsYouGroups } from '@/lib/needs-you-model'
@@ -40,15 +40,17 @@ export function ProjectNeedsYouRoute() {
 }
 
 function Loading() {
-  return <p role="status" className="p-6 text-sm text-muted-foreground">Loading decisions…</p>
+  return <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you' })}><p role="status" className="text-sm text-muted-foreground">Loading decisions…</p></TablePage>
 }
 
 function ReadError({ refresh, unread }: { refresh: () => void; unread?: string[] }) {
   return (
+    <TablePage route="needs-you" density="sparse" header={useStationPageHeading({ station: 'needs-you' })}>
     <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm">
       <span>{unread ? `Could not read ${unread.length} projects: ${unread.join(', ')}` : 'Could not load decisions.'}</span>
       <Button variant="outline" onClick={refresh}>Retry</Button>
     </div>
+    </TablePage>
   )
 }
 
@@ -77,19 +79,20 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
   const summary = items.length > 0
     ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
     : undefined
+  const header = useStationPageHeading({
+    station: 'needs-you',
+    scope: workspace ? 'All projects' : undefined,
+    status: summary ? (
+      <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+        {summary}
+      </span>
+    ) : undefined,
+  })
   return (
     <TablePage
       route="needs-you"
       density={pageShellDensity(items.length)}
-      header={{
-        title: 'Needs you',
-        scope: workspace ? 'Workspace' : undefined,
-        status: summary ? (
-          <span data-slot="needs-you-summary" className="pt-1.5 text-xs font-medium text-muted-foreground tabular-nums">
-            {summary}
-          </span>
-        ) : undefined,
-      }}
+      header={header}
     >
       <div data-slot="needs-you-page" className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4">
         {!complete ? <ReadError refresh={refresh} unread={unread} /> : null}

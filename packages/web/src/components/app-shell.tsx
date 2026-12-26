@@ -2,7 +2,7 @@ import * as React from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-import { SessionLayoutOwnerContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
+import { SessionLayoutOwnerContext, StationPageContext, WorkspaceNavCountsContext } from '@/components/shell-contexts'
 import type { RepoChip } from '@/lib/repo-chip'
 import type { MobileProjectNav } from '@/components/mobile-projects'
 import { DesktopBar } from '@/components/desktop-bar'
@@ -248,7 +248,11 @@ export function AppShell(props: AppShellProps) {
             <SessionLayoutOwnerContext.Provider value={setSessionLayoutOwned}>
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
                 {/* Global settings lists the workspace pages with their counts. */}
-                <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>{children}</WorkspaceNavCountsContext.Provider>
+                <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
+                  <StationPageContext.Provider value={{ data: stationData, unread: countsUnread, scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null }}>
+                    {children}
+                  </StationPageContext.Provider>
+                </WorkspaceNavCountsContext.Provider>
               </MobileRunBarSlotContext.Provider>
             </SessionLayoutOwnerContext.Provider>
           </main>
