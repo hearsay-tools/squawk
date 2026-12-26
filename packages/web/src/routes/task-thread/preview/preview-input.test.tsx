@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type { PreviewClientMessage } from '@open-mercato/cezar-api-client'
 
-import { useKeyShortcut } from '@/lib/use-command-shortcut'
+import { useBareKeys } from '@/lib/bare-keys'
 
 import { PreviewInput } from './preview-input'
 
@@ -104,7 +104,7 @@ describe('PreviewInput', () => {
     // The two window-global listeners that fire on a bare key: `c` opens a new task, and the
     // composer sends a canned approval on Alt+A / Alt+C (matched by `event.code`).
     function CockpitShortcuts() {
-      useKeyShortcut('c', newTask)
+      useBareKeys({ 'new-task': newTask })
       return null
     }
     const onWindowKeyDown = (event: KeyboardEvent) => {

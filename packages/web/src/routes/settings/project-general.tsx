@@ -150,7 +150,7 @@ function RemoveProject({
   return (
     <SettingsField
       title="Remove from workspace"
-      hint="Unregisters this project so it leaves the sidebar and the project list. Nothing on disk is deleted — the folder, its git history and its task history all stay, and opening it again re-registers it."
+      hint="Unregisters this project so it leaves the project switch and the project list. Nothing on disk is deleted — the folder, its git history and its task history all stay, and opening it again re-registers it."
     >
       <div className="flex items-center gap-3">
         <Button

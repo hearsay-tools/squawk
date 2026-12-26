@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
 /** `agents` is the text for the Agents login: the buttons of the cockpit use the other one. */
@@ -121,6 +122,7 @@ function PermissionList({ appId, selected, saving, onSave, onCancel }: {
   const app = useGithubAppPermissions(appId)
   const [changes, setChanges] = useState<Record<string, Access>>({})
   const id = useId()
+  useUnsentDraft(Object.keys(changes).length > 0)
   if (app.isPending) return <p role="status" className="text-xs text-muted-foreground">Reading the permissions of the App from GitHub…</p>
   if (app.isError) {
     return (
