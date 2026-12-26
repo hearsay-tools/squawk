@@ -100,6 +100,13 @@ describe('the host login, when the project has no Cockpit login', () => {
     expect(f.calls()).toEqual([]);
   });
 
+  it('commits as author.* and committer.* of the Git config', async () => {
+    f.configureAuthor('--global');
+    writeFileSync(join(worktree, 'work'), 'done');
+    expect((await ACTIONS.Commit()).status).toBe(200);
+    expect(last()).toBe('by hand: Host author <author@example.com>|Host committer <committer@example.com>');
+  });
+
   it('commits in a project with no remote', async () => {
     f.git(['remote', 'remove', 'origin']);
     writeFileSync(join(worktree, 'work'), 'done');
@@ -113,6 +120,13 @@ describe('the Cockpit login', () => {
 
   it('is the author and committer of a Commit, over an author that the host sets', async () => {
     for (const name of ['GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME']) vi.stubEnv(name, 'Host Variable');
+    writeFileSync(join(worktree, 'work'), 'done');
+    expect((await ACTIONS.Commit()).status).toBe(200);
+    expect(last()).toBe(by('by hand', authorOf(BOT)));
+  });
+
+  it.each(['--global', '--local'] as const)('is the author and committer of a Commit over author.* and committer.* in the %s Git config', async scope => {
+    f.configureAuthor(scope);
     writeFileSync(join(worktree, 'work'), 'done');
     expect((await ACTIONS.Commit()).status).toBe(200);
     expect(last()).toBe(by('by hand', authorOf(BOT)));

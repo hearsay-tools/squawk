@@ -41,6 +41,14 @@ describe('the author of an autosave', () => {
     expect(f.calls()).toEqual([]);
   });
 
+  it.each(['--global', '--local'] as const)('is the login over author.* and committer.* in the %s Git config, and the host keeps them without a login', async scope => {
+    f.configureAuthor(scope);
+    await expect(savedBy(BOT)).resolves.toBe(BOT_AUTHOR);
+    expect(f.git(['log', '-1', '--format=%ce'], worktree)).toBe(`${BOT.id}+${BOT.login}@users.noreply.github.com`);
+    f.git(['reset', '-q', '--hard', 'HEAD~1'], worktree);
+    await expect(savedBy(undefined)).resolves.toBe('Host author|author@example.com|Host committer');
+  });
+
   it('stays the host when the session launched with the host login and the setting changed later', async () => {
     f.select();
     await expect(savedBy(undefined)).resolves.toBe('Host User|host@example.com|Host User');
