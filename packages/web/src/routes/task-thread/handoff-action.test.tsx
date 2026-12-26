@@ -115,12 +115,12 @@ describe('Plugin task actions in the run actions menu', () => {
     expect(badge()).toBeNull()
   })
 
-  it('leaves the title row with the title, the status, the badge and the menu buttons only', async () => {
+  it('leaves the title row with the task list button, the title, the status, the badge and the menu buttons only', async () => {
     serve('active')
     renderHeader(run())
     await waitFor(() => expect(badge()).not.toBeNull())
     const row = titleRow()
-    expect([...row.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Rename task', 'Run actions'])
+    expect([...row.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Task list', 'Rename task', 'Run actions'])
   })
 
   it('opens the plugin dialog with payload, submits trimmed input, closes, and toasts', async () => {
