@@ -6,10 +6,10 @@ import { join, resolve } from 'node:path';
 import type { PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
-import { spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
-import { scopedCommand, type ScopedCommand, type SpawnScope } from '../../core/spawn-scope.ts';
+import { policyCommand, scopedCommand, type ScopedCommand, type SpawnScope } from '../../core/spawn-scope.ts';
 
 /**
  * Supervisor for one cezar-owned dev server (#781, spec 2026-10-02-live-preview-v1): spawn the
@@ -156,9 +156,20 @@ export class DevServer extends EventEmitter {
     // A worker's server starts in its scope on every platform (a Windows Job Object or a cgroup,
     // ADR 0032), and the scope refuses a start once destroy has begun.
     let launch: ScopedCommand;
-    try { launch = scopedCommand(this.scope, ...shellCommand(this.server.command), { cwd, env, purpose: 'preview' }); }
+    let parentJobs: string[] | undefined;
+    try {
+      const [file, args] = shellCommand(this.server.command);
+      const context = { cwd, env, purpose: 'preview' as const };
+      const workerJob = process.platform === 'win32' ? this.scope?.jobName?.() : undefined;
+      if (workerJob) {
+        const policy = policyCommand(this.scope, file, args, context);
+        launch = policy;
+        parentJobs = [workerJob];
+      } else launch = scopedCommand(this.scope, file, args, context);
+    } catch (error) { refuse(error); return; }
+    let started: { child: ChildProcess; leader: GroupLeader };
+    try { started = this.spawnServer(launch, cwd, logFd, parentJobs); }
     catch (error) { refuse(error); return; }
-    const started = this.spawnServer(launch, cwd, logFd);
     const child = started.child;
     this.leader = started.leader;
     const pid = started.leader.pid;
@@ -199,20 +210,22 @@ export class DevServer extends EventEmitter {
     }
   }
 
-  private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number): { child: ChildProcess; leader: GroupLeader } {
+  private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number, parentJobs?: readonly string[]): { child: ChildProcess; leader: GroupLeader } {
     const stdio: ['ignore', number, number] = ['ignore', logFd, logFd];
     if (process.platform !== 'win32') {
       const child = spawnDetached(file, argv, { cwd, env, stdio });
-      return { child, leader: { pid: child.pid!, child, start: processStartToken(child.pid!) } };
+      if (!Number.isSafeInteger(child.pid)) throw new Error('preview process did not provide a pid');
+      const pid = child.pid as number;
+      return { child, leader: { pid, child, start: processStartToken(pid) } };
     }
     // A task scope already places the command in its worker Job Object. An unscoped preview gets
     // its own named Job Object, so a later stop does not depend on the shell PID still existing.
-    if (!this.scope?.wrap) {
+    if (!this.scope?.wrap || parentJobs?.length) {
       const started = spawnOwnedGroup(file, argv, {
-        cwd, env, stdio,
+        cwd, env, stdio, ...(parentJobs ? { parentJobs } : {}),
         onWarning: message => { try { appendFileSync(this.logPath, `${message}\n`); } catch { /* best effort */ } },
       });
-      return { child: started.child, leader: { ...started.leader, child: started.child } };
+      return { child: started.child, leader: leaderWithChild(started.leader, started.child) };
     }
     const child = spawn(file, argv, { cwd, env, windowsHide: true, stdio });
     return { child, leader: { pid: child.pid!, child, start: processStartToken(child.pid!) } };
@@ -347,10 +360,9 @@ function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> |
   // the new Windows record even after its wrapper leader exits.
   if (typeof pid !== 'number' || (what !== 'browser' && pgid !== pid) || (validJob ? false : typeof startToken !== 'string')) { rmSync(path, { force: true }); return undefined; }
   const live = typeof startToken === 'string' && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
-  const ours = validJob || live;
-  if (!ours || what === 'browser') rmSync(path, { force: true });
-  if (!ours) return undefined;
-  if (what === 'browser') return terminatePid(pid);
+  const ours = what === 'browser' ? live : validJob || live;
+  if (!ours) { rmSync(path, { force: true }); return undefined; }
+  if (what === 'browser') { rmSync(path, { force: true }); return terminatePid(pid); }
   return terminateGroup({ pid, ...(typeof startToken === 'string' ? { start: startToken } : {}), ...(validJob ? { job } : {}) }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
 }
 

@@ -9,6 +9,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.IO;
 
 public static class SquawkWorkerJob {
   const uint JobAssignProcess = 0x1, JobQuery = 0x4, JobTerminate = 0x8;
@@ -84,7 +85,20 @@ public static class SquawkWorkerJob {
   /** Starts `argv` inside one or more comma-separated named jobs with this process's standard
    * handles and returns its exit code. Each job is opened, never created: a keeper that is not
    * there yet is waited for, and a command whose job never appears does not run. */
-  public static int Run(string names, string[] argv, int waitMs) {
+  public static void KeepProcess(string name, string marker) {
+    IntPtr job = CreateJob(name, KillOnJobClose);
+    Console.Out.WriteLine("ready"); Console.Out.Flush();
+    int inputClosed = 0;
+    var input = new Thread(() => { try { Console.In.ReadToEnd(); } finally { Interlocked.Exchange(ref inputClosed, 1); } });
+    input.IsBackground = true; input.Start();
+    try {
+      while (File.Exists(marker) && Volatile.Read(ref inputClosed) == 0) Thread.Sleep(20);
+      if (File.Exists(marker)) return;
+      while (Active(job) > 0) Thread.Sleep(20);
+    } finally { CloseHandle(job); }
+  }
+
+  public static int Run(string names, string[] argv, int waitMs, string marker) {
     string[] parts = names.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
     var handles = new List<IntPtr>(parts.Length);
     var deadline = DateTime.UtcNow.AddMilliseconds(waitMs);
@@ -98,6 +112,7 @@ public static class SquawkWorkerJob {
         handles.Add(job);
       }
       ProcessInformation info = StartIn(handles.ToArray(), argv);
+      if (!String.IsNullOrEmpty(marker)) { try { File.Delete(marker); } catch { } }
       foreach (IntPtr job in handles) CloseHandle(job);
       handles.Clear();
       try {

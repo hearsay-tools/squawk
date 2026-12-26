@@ -2,7 +2,7 @@
  * containment (hearsay-tools/squawk#1345) and `hsq job start` breakaway. */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,19 +14,19 @@ const script = fileURLToPath(new URL('../../scripts/windows-worker-job.ps1', imp
 let compiled: string | undefined;
 const powershellArgs = () => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(compiled ? ['-Assembly', compiled] : [])];
 
-export type JobKeepMode = 'keep' | 'keep-session';
+export type JobKeepMode = 'keep' | 'keep-session' | 'keep-process';
 
 /** What the backend runs; tests replace it. */
 export type JobHelper = {
   /** Start the keeper that creates and holds `job`; it ends when its stdin closes. */
-  keep: (job: string, mode?: JobKeepMode) => ChildProcess;
+  keep: (job: string, mode?: JobKeepMode, handoff?: string) => ChildProcess;
   /** A synchronous helper operation's stdout. */
   call: (args: string[], timeoutMs: number) => string;
 };
 
 export const realJobHelper: JobHelper = {
-  keep: (job, mode = 'keep') => {
-    const keeper = spawn(POWERSHELL, [...powershellArgs(), mode, job], { env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+  keep: (job, mode = 'keep', handoff) => {
+    const keeper = spawn(POWERSHELL, [...powershellArgs(), mode, job, ...(handoff ? [handoff] : [])], { env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
     keeper.on('error', () => undefined);
     keeper.unref();
     // The pipe must not hold the controller's event loop open; its end is the job's end.
@@ -47,23 +47,46 @@ function writeArgvFile(prefix: string, file: string, args: readonly string[]): s
 /** The argv that runs `file args` inside one or more named jobs (`workerJob`, or `[workerJob, sessionJob]`).
  * The command's own argv travels in a private file the helper reads and deletes, so the wrapper's
  * command line stays short whatever the prompt. */
-export function jobCommand(jobs: string | readonly string[], file: string, args: readonly string[]): [string, string[]] {
+export function jobCommand(jobs: string | readonly string[], file: string, args: readonly string[], handoff?: string): [string, string[]] {
   const jobArg = typeof jobs === 'string' ? jobs : jobs.join(',');
   const argvFile = writeArgvFile('squawk-worker-argv', file, args);
-  return [POWERSHELL, [...powershellArgs(), 'run', jobArg, argvFile]];
+  return [POWERSHELL, [...powershellArgs(), 'run', jobArg, argvFile, ...(handoff ? [handoff] : [])]];
+}
+
+export interface SpawnJobProcess {
+  child: ChildProcess;
+  keeper: ChildProcess;
+  handoff: Promise<boolean>;
 }
 
 /** Starts a command wrapper with a keeper-owned named job. The wrapper waits for the job to
- * appear, then starts the original command inside it and forwards its exit code. */
-export function spawnJobProcess(job: string, file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}, onWarning?: (message: string) => void): { child: ChildProcess; keeper: ChildProcess } {
-  const keeper = realJobHelper.keep(job);
+ * appear, starts the original command inside it, and removes the marker only after admission. */
+export function spawnJobProcess(job: string | readonly string[], file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}): SpawnJobProcess {
+  const marker = join(tmpdir(), `squawk-worker-handoff-${randomUUID()}`);
+  writeFileSync(marker, '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  let keeper: ChildProcess | undefined;
   try {
-    const [helperFile, helperArgs] = jobCommand(job, file, args);
+    const keeperJob = typeof job === 'string' ? job : job[job.length - 1]!;
+    keeper = realJobHelper.keep(keeperJob, 'keep-process', marker);
+    if (!keeper) throw new Error('Windows Job Object keeper did not start');
+    const [helperFile, helperArgs] = jobCommand(job, file, args, marker);
     const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
-    return { child, keeper };
+    let settled = false;
+    let resolveHandoff!: (admitted: boolean) => void;
+    const handoff = new Promise<boolean>(resolve => { resolveHandoff = resolve; });
+    const settle = (admitted: boolean) => {
+      if (settled) return;
+      settled = true;
+      try { rmSync(marker, { force: true }); } catch { /* best effort */ }
+      resolveHandoff(admitted);
+    };
+    const timer = setInterval(() => { if (!existsSync(marker)) { clearInterval(timer); settle(true); } }, 20);
+    timer.unref();
+    child.once('exit', () => { if (existsSync(marker)) { clearInterval(timer); settle(false); } });
+    return { child, keeper, handoff };
   } catch (error) {
-    try { keeper.stdin?.end(); } catch { /* best effort */ }
-    onWarning?.(`Windows Job Object launch failed: ${(error as Error).message}`);
+    try { rmSync(marker, { force: true }); } catch { /* best effort */ }
+    try { keeper?.stdin?.end(); } catch { /* best effort */ }
     throw error;
   }
 }
