@@ -2,7 +2,7 @@ import { matchesGlob } from 'node:path';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode, type Report, type Visitors } from './ast-rule.ts';
 
 /** Shared syntax and file scopes for the owner rules (hearsay-tools/squawk#3774). */
-export interface OwnerPolicy { name: string; message: string; files: string[]; ignores: string[] }
+export interface OwnerPolicy { name: string; message: string; files: string[]; ignores: string[]; tsx?: boolean }
 const globResults = new Map<string, boolean>();
 let globFile: string | undefined;
 /** The owner rules share many globs; each is matched once per file. */
@@ -16,7 +16,9 @@ export function ownerRule(policy: OwnerPolicy, create: (report: (node: EsNode) =
   return {
     name: policy.name,
     description: policy.message,
-    applies: file => file.endsWith('.ts') && policy.files.some(pattern => matches(file, pattern)) && !policy.ignores.some(pattern => matches(file, pattern)),
+    // Legacy policies are TS-only even when a glob also matches TSX.
+    applies: file => (file.endsWith('.ts') || (policy.tsx === true && file.endsWith('.tsx')))
+      && policy.files.some(pattern => matches(file, pattern)) && !policy.ignores.some(pattern => matches(file, pattern)),
     create: (report: Report) => create(node => report(node, policy.message)),
   };
 }

@@ -258,6 +258,19 @@ describe('the cez rules under oxlint', () => {
     expect(problems.filter((p) => p.startsWith(`${file}:`))).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:\\d+:\\d+ cez\\(${rule}\\): .+(?:hearsay-tools/(?:cezarion|squawk)#|open-mercato/cezar#)`))]);
   });
 
+  it.each(fixtureCases([
+    ['packages/web/src/search.tsx', "const row = <Item keywords={[run.branch, run.workflow]} active={event.type === 'ask.requested'} />;"],
+  ]))('checks run search but not ask projection in %s', (file) => {
+    expect(findingsFor(file)).toEqual([expect.stringContaining('cez(run-search-field-list-outside-contract)')]);
+  });
+
+  it.each(fixtureCases([
+    ['packages/web/src/search.test.tsx', 'const fields = [run.branch, run.workflow];'],
+    ['packages/cezar/src/search.tsx', 'const fields = [run.branch, run.workflow];'],
+  ]))('keeps %s outside the search policy', (file) => {
+    expect(findingsFor(file)).toEqual([]);
+  });
+
   it('passes every approved exception', () => {
     expect(problems.filter((p) => Object.keys(APPROVED).some((file) => p.startsWith(`${file}:`)))).toEqual([]);
   });
