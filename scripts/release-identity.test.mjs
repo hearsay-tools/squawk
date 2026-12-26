@@ -22,7 +22,7 @@ function fixture() {
   put('package.json', '{"private":true,"type":"module"}\n');
   for (const module of ['home/identity.ts', 'release/manifests.ts', 'release/publication.ts',
     'release/stable.ts', 'release/snapshot.ts', 'core/product-env.ts', 'git-command.ts',
-    'detached-process.ts', 'core/process-stat.ts']) {
+    'detached-process.ts', 'core/process-stat.ts', 'core/os-win-job.ts']) {
     put(`packages/cezar/src/${module}`, readFileSync(join(root, 'packages/cezar/src', module)));
   }
   for (const script of ['release.mjs', 'release-snapshot.mjs']) {

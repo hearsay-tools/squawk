@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import type { Readable, Writable } from 'node:stream';
 import { z } from '@hearsay-tools/squawk/plugin';
 import { processStartToken } from '../../core/process-stat.ts';
-import { spawnDetached, stopGroup } from '../../detached-process.ts';
+import { leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { cdpOverPipe, type CdpConnection } from './cdp.ts';
 import { LAUNCH_HANG_GUARD_MS, watchChromiumLaunch, type chromiumProcessProgress } from './chromium-launch-progress.ts';
 
@@ -458,11 +458,13 @@ export async function launchChromium(
   }
 }
 
+const ownedBrowsers = new WeakMap<ChildProcess, GroupLeader>();
+
 /** Ends a launched Chromium and every helper it forked: SIGTERM to its process group, SIGKILL
  *  after `graceMs`. Resolves once no member runs. The helpers outlive the main process for a
  *  moment and still write the profile (hearsay-tools/squawk#2458). */
 export async function stopChromium(proc: ChildProcess, graceMs = 0): Promise<void> {
-  if (proc.pid !== undefined) await stopGroup({ pid: proc.pid, child: proc }, { graceMs });
+  if (proc.pid !== undefined) await stopGroup(ownedBrowsers.get(proc) ?? { pid: proc.pid, child: proc }, { graceMs });
 }
 
 /** SIGKILL for the whole group, then a wait until no member runs. The first signal goes while
@@ -470,9 +472,7 @@ export async function stopChromium(proc: ChildProcess, graceMs = 0): Promise<voi
  *  whose leader exited before the launch failed. */
 async function killChromium(proc: ChildProcess): Promise<void> {
   if (process.platform === 'win32') {
-    // `taskkill` finds the helpers through their leader, so the tree goes before the leader does.
     await stopChromium(proc);
-    proc.kill('SIGKILL');
     return;
   }
   const held = proc.pid !== undefined && proc.exitCode === null && proc.signalCode === null;
@@ -484,23 +484,33 @@ async function killChromium(proc: ChildProcess): Promise<void> {
   await stopChromium(proc);
 }
 
+function spawnBrowser(bin: string, args: string[], profileDir: string): ChildProcess {
+  const stdio: ('ignore' | 'pipe')[] = ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'];
+  const owned = process.platform === 'win32' ? spawnOwnedGroup(bin, args, { stdio }) : undefined;
+  const proc = owned?.child ?? spawnDetached(bin, args, { stdio });
+  const pid = proc.pid;
+  if (pid === undefined) return proc;
+  if (owned) ownedBrowsers.set(proc, leaderWithChild(owned.leader, proc));
+  const job = owned?.leader.job;
+  const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
+  writeFileSync(record, JSON.stringify({ pid, startToken: processStartToken(pid), job }), { mode: 0o600 });
+  proc.once('exit', async () => {
+    if (owned && !await stopGroup(ownedBrowsers.get(proc)!)) return;
+    try {
+      const saved = JSON.parse(readFileSync(record, 'utf8')) as { pid?: unknown; job?: unknown };
+      if (saved.pid === pid && saved.job === job) rmSync(record, { force: true });
+    } catch { /* absent or unreadable */ }
+  });
+  return proc;
+}
+
 /** One launch attempt. A timed-out attempt is killed and has exited (or had `KILLED_EXIT_WAIT_MS`
  *  to) before it rejects, so a retry does not share the profile with it. */
 async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, readProgress?: typeof chromiumProcessProgress, shutdown?: AbortSignal): Promise<{ proc: ChildProcess; browser: CdpConnection }> {
   // fd 3 carries commands into Chromium, fd 4 carries its replies and events out. Chromium leads
   // its own process group, so a stop reaches the helpers it forks (hearsay-tools/squawk#2458).
-  const proc = spawnDetached(bin, chromiumArgs(profileDir, env), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const proc = spawnBrowser(bin, chromiumArgs(profileDir, env), profileDir);
   const pid = proc.pid;
-  if (pid !== undefined) {
-    const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
-    writeFileSync(record, JSON.stringify({ pid, startToken: processStartToken(pid) }), { mode: 0o600 });
-    proc.once('exit', () => {
-      try {
-        if ((JSON.parse(readFileSync(record, 'utf8')) as { pid?: unknown }).pid !== pid) return;
-      } catch { /* gone or unreadable: nothing of ours to keep */ }
-      rmSync(record, { force: true });
-    });
-  }
   const watch = watchChromiumLaunch(pid, timeoutMs, readProgress);
   let tail = Buffer.alloc(0);
   const stderrProgress = (chunk: Buffer) => { if (chunk.length) watch.progress(); };

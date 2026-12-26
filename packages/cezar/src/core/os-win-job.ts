@@ -2,7 +2,7 @@
  * containment (hearsay-tools/squawk#1345) and `hsq job start` breakaway. */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,34 +59,78 @@ export interface SpawnJobProcess {
   handoff: Promise<boolean>;
 }
 
-/** Starts a command wrapper with a keeper-owned named job. The wrapper waits for the job to
- * appear, starts the original command inside it, and removes the marker only after admission. */
-export function spawnJobProcess(job: string | readonly string[], file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}): SpawnJobProcess {
-  const marker = join(tmpdir(), `squawk-worker-handoff-${randomUUID()}`);
-  writeFileSync(marker, '', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  let keeper: ChildProcess | undefined;
-  try {
-    const keeperJob = typeof job === 'string' ? job : job[job.length - 1]!;
-    keeper = realJobHelper.keep(keeperJob, 'keep-process', marker);
-    if (!keeper) throw new Error('Windows Job Object keeper did not start');
-    const [helperFile, helperArgs] = jobCommand(job, file, args, marker);
-    const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
+function markerState(marker: string): string | undefined {
+  try { return readFileSync(marker, 'utf8'); } catch { return undefined; }
+}
+
+function cleanupFiles(...files: string[]): void {
+  for (const file of files) {
+    try { rmSync(file, { force: true }); } catch { /* best effort; never an admission signal */ }
+  }
+}
+
+/** Do not expose a descriptor, or attempt a wrapper launch, before the job exists. */
+function waitForKeeper(keeper: ChildProcess, marker: string): void {
+  const deadline = performance.now() + 5_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (markerState(marker) !== 'ready') {
+    if (!keeper.pid || performance.now() >= deadline) throw new Error('Windows Job Object keeper did not confirm creation');
+    Atomics.wait(pause, 0, 0, 20);
+  }
+}
+
+function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string): Promise<boolean> {
+  return new Promise(resolve => {
+    let committed = false;
     let settled = false;
-    let resolveHandoff!: (admitted: boolean) => void;
-    const handoff = new Promise<boolean>(resolve => { resolveHandoff = resolve; });
-    const settle = (admitted: boolean) => {
+    const deadline = performance.now() + 30_000;
+    const finish = (owned: boolean) => {
       if (settled) return;
       settled = true;
-      try { rmSync(marker, { force: true }); } catch { /* best effort */ }
-      resolveHandoff(admitted);
+      clearInterval(timer);
+      if (!owned) {
+        keeper.stdin?.destroy();
+        if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
+      }
+      cleanupFiles(marker, argvFile);
+      resolve(owned);
     };
-    const timer = setInterval(() => { if (!existsSync(marker)) { clearInterval(timer); settle(true); } }, 20);
-    timer.unref();
-    child.once('exit', () => { if (existsSync(marker)) { clearInterval(timer); settle(false); } });
-    return { child, keeper, handoff };
+    const check = () => {
+      if (settled) return;
+      const state = markerState(marker);
+      if (state === 'owned') return finish(true);
+      if (performance.now() >= deadline || keeper.exitCode !== null || keeper.signalCode !== null) return finish(false);
+      if (committed) return;
+      if (state === 'admitted') {
+        committed = true;
+        keeper.stdin!.end('commit\n');
+      } else if (child.exitCode !== null || child.signalCode !== null) finish(false);
+    };
+    const timer = setInterval(check, 20);
+    child.once('error', () => finish(false));
+    child.once('exit', check);
+    keeper.once('exit', check);
+    keeper.stdin?.on('error', () => finish(false));
+  });
+}
+
+/** Only failures before spawn can reach the caller's fallback. Once the wrapper exists,
+ * admission failure closes the keeper instead of retrying an ambiguous start. */
+export function spawnJobProcess(job: string | readonly string[], file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}): SpawnJobProcess {
+  const marker = join(tmpdir(), `squawk-worker-handoff-${randomUUID()}`);
+  writeFileSync(marker, '', { mode: 0o600, flag: 'wx' });
+  let keeper: ChildProcess | undefined;
+  let argvFile: string | undefined;
+  try {
+    keeper = realJobHelper.keep(typeof job === 'string' ? job : job[job.length - 1]!, 'keep-process', marker);
+    waitForKeeper(keeper, marker);
+    const [helperFile, helperArgs] = jobCommand(job, file, args, marker);
+    argvFile = helperArgs.at(-2)!;
+    const child = spawn(helperFile, helperArgs, { ...options, detached: true, windowsHide: true });
+    return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile) };
   } catch (error) {
-    try { rmSync(marker, { force: true }); } catch { /* best effort */ }
-    try { keeper?.stdin?.end(); } catch { /* best effort */ }
+    keeper?.stdin?.destroy();
+    cleanupFiles(marker, ...(argvFile ? [argvFile] : []));
     throw error;
   }
 }

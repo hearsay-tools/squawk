@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { processStartToken, exitedStat, statFields } from './core/process-stat.ts';
 import { jobEmpty, probeJobs, spawnJobProcess, terminateJob } from './core/os-win-job.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 export { POWERSHELL, powershellEnv, processStartToken, exitedStat, parseProcStat, linuxBootId } from './core/process-stat.ts';
 
 /**
@@ -33,7 +33,7 @@ export interface GroupLeader {
    *  `start`: until Node reaps the leader, its pid names no other process, and once Node has, a
    *  process at that pid is another one. A leader that carries it is never written to a file. */
   readonly child?: ChildProcess | undefined;
-  /** Named Windows Job Object. It is the stop identity when the leader has exited. */
+  /** Private Windows Job Object capability. It is the stop identity when the leader has exited. */
   readonly job?: string | undefined;
   /** In-process keeper handle; another process can stop by `job` without this handle. */
   readonly jobKeeper?: ChildProcess | undefined;
@@ -73,15 +73,20 @@ export interface OwnedStartOptions extends Omit<SpawnOptions, 'detached'> {
   parentJobs?: readonly string[];
 }
 
-/** Starts `file` as the leader of a process group its caller owns, and records its start identity.
- *  The caller unrefs the child when the process must outlive it. */
-function windowsJobName(): string { return `Local\\squawk-process-${randomUUID()}`; }
+/** The private descriptor carries a random capability, not a caller-selected kernel object
+ * name. Knowing a worker, session or process job's public name cannot authorize its stop. */
+export function isProcessJob(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
+}
+function windowsJobName(key: string): string {
+  return `Local\\squawk-process-${createHash('sha256').update(key).digest('hex')}`;
+}
 let warnedWindowsJobFallback = false;
 
 function warnWindowsJobFallback(onWarning: ((message: string) => void) | undefined, reason: string): void {
-  if (!onWarning || warnedWindowsJobFallback) return;
+  if (warnedWindowsJobFallback) return;
   warnedWindowsJobFallback = true;
-  onWarning(`Windows Job Object containment unavailable; using PID-tree fallback: ${reason}`);
+  (onWarning ?? console.warn)(`Windows Job Object containment unavailable; using PID-tree fallback: ${reason}`);
 }
 
 function jobLeader(pid: number, start: string | undefined, job: string, keeper: ChildProcess, handoff: Promise<boolean>): GroupLeader {
@@ -115,32 +120,35 @@ function spawnFallback(file: string, args: readonly string[], options: Omit<Spaw
   return { child, leader: start === undefined ? { pid: safePid } : { pid: safePid, start } };
 }
 
-/** Starts a detached command. On Windows, the command wrapper and its target are placed in a
- * distinct named Job Object before the target starts. If the host cannot create jobs, the caller
+/** Starts a detached command. On Windows, the wrapper creates its target in a
+ * distinct named Job Object. If the host cannot create jobs, the caller
  * gets the old PID-tree fallback and one explicit warning. */
 export function spawnOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): { child: ChildProcess; leader: GroupLeader } {
-  const { readStart = processStartToken, onWarning, parentJobs = [], ...spawnOptions } = options;
+  const { readStart = processStartToken, onWarning, parentJobs = [], requireStart: _requireStart, ...spawnOptions } = options;
   if (process.platform !== 'win32') return spawnFallback(file, args, spawnOptions, readStart);
   const probe = probeJobs();
   if ('reason' in probe) {
+    if (parentJobs.length) throw new Error(`Windows nested Job Object containment unavailable: ${probe.reason}`);
     warnWindowsJobFallback(onWarning, probe.reason);
     return spawnFallback(file, args, spawnOptions, readStart);
   }
-  const job = windowsJobName();
+  const key = randomUUID();
+  const job = windowsJobName(key);
   let child: ChildProcess;
   let jobKeeper: ChildProcess;
   let handoff: Promise<boolean>;
   try {
     ({ child, keeper: jobKeeper, handoff } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, spawnOptions));
   } catch (error) {
+    if (parentJobs.length) throw new Error(`Windows nested Job Object creation failed: ${(error as Error).message}`);
     warnWindowsJobFallback(onWarning, `cannot create the named job (${(error as Error).message})`);
     return spawnFallback(file, args, spawnOptions, readStart);
   }
   const pid = child.pid;
-  if (!Number.isSafeInteger(pid)) { try { jobKeeper.stdin?.end(); } catch { /* best effort */ } throw new Error('Windows Job Object wrapper did not provide a pid'); }
+  if (!Number.isSafeInteger(pid)) return { child, leader: jobLeader(0, undefined, key, jobKeeper, handoff) };
   const safePid = pid as number;
   const start = readStart(safePid);
-  return { child, leader: jobLeader(safePid, start, job, jobKeeper, handoff) };
+  return { child, leader: jobLeader(safePid, start, key, jobKeeper, handoff) };
 }
 
 export async function startOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): Promise<{ child: ChildProcess; leader: GroupLeader }> {
@@ -159,7 +167,7 @@ export async function startOwnedGroup(file: string, args: readonly string[], opt
     throw new Error('Windows Job Object wrapper exited before process admission');
   }
   const pid = started.leader.pid;
-  const start = readStart(pid);
+  const start = started.leader.start;
   if (start === undefined && requireStart) {
     // The 'spawn' event and this continuation run before the event loop polls again, so Node has
     // not reaped the child and its pid still names its group. A Job Object also owns a keeper;
@@ -168,11 +176,12 @@ export async function startOwnedGroup(file: string, args: readonly string[], opt
     else killNow(pid);
     throw new Error(`cannot read the start identity of pid ${pid}`);
   }
-  return { child, leader: copyLeader(started.leader, start === undefined ? {} : { start }) };
+  return started;
 }
 
 /** SIGKILL for the group `pid` leads; on Windows, its process tree. */
 function killNow(pid: number): void {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return;
   if (process.platform === 'win32') { killTree(pid); return; }
   try { process.kill(-pid, 'SIGKILL'); } catch { /* the group already ended */ }
 }
@@ -232,8 +241,9 @@ function groupStatus(leader: GroupLeader, readStart: ReadStart): 'exists' | 'gon
   // Windows Job Objects are the ownership identity. A job remains ours after its wrapper leader
   // exits, and a named job can be stopped by another process that has only the descriptor.
   if (process.platform === 'win32') {
-    if (leader.job) {
-      try { return jobEmpty(leader.job) ? 'gone' : 'exists'; }
+    if (leader.job !== undefined) {
+      if (!isProcessJob(leader.job)) return 'unknown';
+      try { return jobEmpty(windowsJobName(leader.job)) ? 'gone' : 'exists'; }
       catch { return 'unknown'; }
     }
     const status = leaderStatus(leader, readStart);
@@ -306,21 +316,15 @@ export interface StopOptions {
   readStart?: ReadStart;
 }
 
-function releaseJobKeeper(leader: GroupLeader): void {
-  try { leader.jobKeeper?.stdin?.end(); } catch { /* already closed */ }
-}
-
 async function stopWindowsJob(leader: GroupLeader, killWaitMs: number): Promise<boolean> {
-  if (leader.handoff) {
-    const admitted = await Promise.race([leader.handoff, delay(30_000, undefined, { ref: false }).then(() => undefined)]);
-    if (admitted === undefined || !admitted) return false;
-  }
-  try {
-    if (jobEmpty(leader.job!)) { releaseJobKeeper(leader); return true; }
-    if (!terminateJob(leader.job!, killWaitMs) || !jobEmpty(leader.job!)) return false;
-  } catch { return false; }
-  releaseJobKeeper(leader);
-  return true;
+  if (!isProcessJob(leader.job)) return false;
+  const job = windowsJobName(leader.job);
+  // The handoff has its own deadline. A serialized descriptor has no promise: the native
+  // helper distinguishes zero assignments (pending) from zero survivors (complete).
+  await leader.handoff;
+  try { if (jobEmpty(job)) return true; } catch { /* still try to stop the known job */ }
+  try { terminateJob(job, killWaitMs); } catch { /* a concurrent exit can race termination */ }
+  try { return jobEmpty(job); } catch { return false; }
 }
 
 /** Stops the process group `leader` started: SIGTERM, then SIGKILL for whatever outlives the
@@ -332,7 +336,7 @@ async function stopWindowsJob(leader: GroupLeader, killWaitMs: number): Promise<
 export async function stopGroup(leader: GroupLeader, options: StopOptions = {}): Promise<boolean> {
   const { graceMs = 10_000, killWaitMs = 1_000, readStart = processStartToken } = options;
   if (process.platform === 'win32') {
-    if (leader.job) return stopWindowsJob(leader, killWaitMs);
+    if (leader.job !== undefined) return stopWindowsJob(leader, killWaitMs);
     // Only the recorded incarnation's tree: an unreadable identity could be a reused pid.
     const status = leaderStatus(leader, readStart);
     if (status !== 'running') return status === 'gone';

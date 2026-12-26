@@ -386,7 +386,7 @@ function recordedApp(root) {
     const descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
     const { pid, start, job } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
     if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-    return typeof start === 'string' && start ? { pid, start, ...(typeof job === 'string' ? { job } : {}) } : { pid };
+    return typeof start === 'string' && start ? { pid, start, ...(job !== undefined ? { job } : {}) } : { pid };
   } catch { return undefined; /* absent or corrupt: nothing safe to stop */ }
 }
 
@@ -529,12 +529,12 @@ async function requestCachedApp(args) {
       try {
         const receipt = JSON.parse(data);
         if (!Number.isSafeInteger(receipt.pid) || receipt.pid <= 0) throw new Error(receipt.error || 'invalid cached-app receipt');
-        done(typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start } : { pid: receipt.pid });
+        done(typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start, ...(receipt.job !== undefined ? { job: receipt.job } : {}) } : { pid: receipt.pid });
       } catch (error) { fail(error); }
     });
   });
 }
-const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> [<job>] | stop-app <grace-ms> [<pid> <start>]';
+const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> [<job>] | stop-app <grace-ms> [<pid> <start> [<job>]]';
 
 /** detach-app [--json] <log> <args...>: --json prints the app's start identity too, for the
  * descriptor; plain output is the bare pid. */
@@ -551,9 +551,9 @@ async function detachAppCommand(args, root) {
  * does not hold yet. */
 async function stopAppCommand(args, root) {
   const [graceMs, pid] = [Number(args[0]), Number(args[1])];
-  const named = args.length === 3 && Number.isSafeInteger(pid) && pid > 1;
+  const named = (args.length === 3 || args.length === 4) && Number.isSafeInteger(pid) && pid > 1;
   if (!Number.isSafeInteger(graceMs) || graceMs < 0 || (args.length !== 1 && !named)) throw new Error(USAGE);
-  await stopApp(named ? (args[2] ? { pid, start: args[2] } : { pid }) : recordedApp(root), graceMs);
+  await stopApp(named ? (args[2] ? { pid, start: args[2], ...(args.length === 4 ? { job: args[3] } : {}) } : { pid }) : recordedApp(root), graceMs);
 }
 
 async function watchAppCommand(args) {

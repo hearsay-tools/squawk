@@ -240,7 +240,7 @@ stop_unrecorded_app() {
   [ "$APP_UNRECORDED" = 1 ] || return 0
   APP_UNRECORDED=0
   log "stopping the app this boot started (pid $APP_PID): the boot ended before recording it"
-  node "$SCRIPT_DIR/test-env-lease.mjs" stop-app 1000 "$APP_PID" "$APP_START" >&2 || true
+  node "$SCRIPT_DIR/test-env-lease.mjs" stop-app 1000 "$APP_PID" "$APP_START" ${APP_JOB:+"$APP_JOB"} >&2 || true
 }
 on_exit() { stop_unrecorded_app; release_lock; }
 trap on_exit EXIT
@@ -666,6 +666,7 @@ start_app() {
     "$E2E_BUILD_ROOT/dist/index.js" --port 0 --no-open --repo "$SERVED_ROOT")
   APP_PID=$(printf '%s' "$APP" | json_get - pid)
   APP_START=$(printf '%s' "$APP" | json_get - start)
+  APP_JOB=$(printf '%s' "$APP" | json_get - job)
   APP_UNRECORDED=1
 
   health_started=$(date +%s)
@@ -725,7 +726,7 @@ write_descriptor() {
   SERVED_DATA_DIR=$(served_data_dir) || { log "cannot resolve the data directory of $SERVED_ROOT"; exit 1; }
   node -e '
     const fs = require("fs");
-    const [out, baseUrl, port, pid, start, cmd, bInstalled, bCmd, bVer, bNotes, desc, platform, launchPath, servedRoot, serverEnv, watch, inputsSha, servedDataDir] = process.argv.slice(1);
+    const [out, baseUrl, port, pid, start, cmd, bInstalled, bCmd, bVer, bNotes, desc, platform, launchPath, servedRoot, serverEnv, watch, inputsSha, servedDataDir, job] = process.argv.slice(1);
     let launch = {};
     try { launch = JSON.parse(fs.readFileSync(launchPath, "utf8")); } catch { /* resolver absent */ }
     const browser = {
@@ -750,7 +751,7 @@ write_descriptor() {
       startedByThisRepo: true,
       startScript: ".ai/scripts/test-env-up.sh",
       stopScript: ".ai/scripts/test-env-down.sh",
-      app: { startCommand: cmd, port: Number(port), healthPath: "/api/v1/health", pid: Number(pid), ...(start ? { start } : {}) },
+      app: { startCommand: cmd, port: Number(port), healthPath: "/api/v1/health", pid: Number(pid), ...(start ? { start } : {}), ...(job ? { job } : {}) },
       services: [],
       credentials: [],
       environment: { serverEnv, watch, serverHome: ".ai/qa/server-home", serverUserProfile: ".ai/qa/server-home" },
@@ -766,7 +767,7 @@ write_descriptor() {
     "${SERVER_ENV:+$SERVER_ENV }HSQ_DRY_RUN=1 HSQ_HOME=.ai/qa/cez-home HOME=.ai/qa/server-home USERPROFILE=.ai/qa/server-home node $E2E_BUILD_ROOT/dist/index.js --port 0 --no-open --repo $SERVED_ROOT" \
     "$BROWSER_INSTALLED" "$BROWSER_COMMAND" "$BROWSER_VERSION" "$BROWSER_NOTES" "$BROWSER_DESCRIPTOR" \
     "$(uname -s 2>/dev/null | grep -qi Linux && { grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null && echo wsl2 || echo linux; } || echo darwin)" \
-    "$BROWSER_LAUNCH_JSON" "$SERVED_ROOT" "$SERVER_ENV_KEY" "$WATCH_KEY" "$INPUTS_SHA" "$SERVED_DATA_DIR"
+    "$BROWSER_LAUNCH_JSON" "$SERVED_ROOT" "$SERVER_ENV_KEY" "$WATCH_KEY" "$INPUTS_SHA" "$SERVED_DATA_DIR" "$APP_JOB"
 }
 
 # ---- main -------------------------------------------------------------------

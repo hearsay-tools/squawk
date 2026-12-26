@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { spawnOwnedGroup, stopGroup } from '../../packages/cezar/src/detached-process.ts';
 import { acquireTestEnvLease } from '../../.ai/scripts/test-env-lease.mjs';
 
 async function until(check, label = 'native Windows operation') {
@@ -20,7 +21,13 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
   mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
   copyFileSync(resolve('packages/cezar/src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
   copyFileSync(resolve('packages/cezar/src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
+  copyFileSync(resolve('packages/cezar/src/core/os-win-job.ts'), join(root, 'packages/cezar/src/core/os-win-job.ts'));
   writeFileSync(join(root, 'packages/cezar/src/package.json'), '{"type":"module"}\n');
+  mkdirSync(join(root, 'packages/cezar/scripts'));
+  for (const ext of ['cs', 'ps1']) {
+    const path = `packages/cezar/scripts/windows-worker-job.${ext}`;
+    copyFileSync(resolve(path), join(root, path));
+  }
   const helper = join(scripts, 'test-env-lease.mjs');
   if (process.env.TEST_ENV_PROOF_BASE) {
     const old = spawnSync('git', ['show', `${process.env.TEST_ENV_PROOF_BASE}:.ai/scripts/test-env-lease.mjs`], { encoding: 'utf8' });
@@ -34,7 +41,7 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
   writeFileSync(join(root, 'mutator.cjs'), `require('node:fs').writeFileSync('mutator.pid', String(process.pid)); require('node:fs').writeFileSync('job.txt', process.env.TEST_ENV_LEASE_JOB); setInterval(() => {}, 1000)`);
   writeFileSync(join(root, 'cached.cjs'), `require('node:fs').writeFileSync('cached-env.json', JSON.stringify({ dryRun: process.env.CEZ_DRY_RUN, home: process.env.CEZ_HOME, preview: process.env.CEZ_PREVIEW, leaseKeys: Object.keys(process.env).filter(key => key.startsWith('TEST_ENV_LEASE_')) })); setInterval(() => {}, 1000)`);
   const script = join(root, 'mutation.sh');
-  writeFileSync(script, `node .ai/scripts/test-env-lease.mjs join "$$"\nexport CEZ_DRY_RUN=1 CEZ_HOME=isolated-bootstrap-home CEZ_PREVIEW=1\nnode .ai/scripts/test-env-lease.mjs detach-app cached.log cached.cjs > cached.pid\nprintf '%s\\n' "$@" > args.txt\nnode mutator.cjs\n`);
+  writeFileSync(script, `node .ai/scripts/test-env-lease.mjs join "$$"\nexport CEZ_DRY_RUN=1 CEZ_HOME=isolated-bootstrap-home CEZ_PREVIEW=1\nnode .ai/scripts/test-env-lease.mjs detach-app ${process.env.TEST_ENV_PROOF_BASE ? '' : '--json '}cached.log cached.cjs > cached.pid\nprintf '%s\\n' "$@" > args.txt\nnode mutator.cjs\n`);
   const outer = join(root, 'outer.sh');
   writeFileSync(outer, `node .ai/scripts/test-env-lease.mjs run sh mutation.sh "$@"\n`);
   const env = { ...process.env, PATH: `C:\\Program Files\\Git\\bin;${process.env.PATH}` };
@@ -47,6 +54,7 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
   const exited = new Promise(resolveExit => supervisor.once('exit', resolveExit));
   const closed = new Promise(resolveClose => supervisor.once('close', resolveClose));
   stage(`supervisor started pid=${supervisor.pid}`);
+  let cachedApp;
   let cached;
   let mutator;
   try {
@@ -55,7 +63,10 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
     const mutatorText = readFileSync(join(root, 'mutator.pid'), 'utf8').trim();
     assert.match(mutatorText, /^\d+$/);
     mutator = Number(mutatorText);
-    cached = Number(readFileSync(join(root, 'cached.pid'), 'utf8').trim());
+    const receipt = JSON.parse(readFileSync(join(root, 'cached.pid'), 'utf8').trim());
+    cachedApp = typeof receipt === 'object' ? receipt : undefined;
+    cached = cachedApp?.pid ?? receipt;
+    if (!process.env.TEST_ENV_PROOF_BASE) assert.ok(cachedApp.job && cachedApp.start);
     assert.ok(Number.isSafeInteger(cached) && cached > 0);
     assert.deepEqual(readFileSync(join(root, 'args.txt'), 'utf8').trimEnd().split('\n'), ['space value', '', 'trailing\\', 'quote"value']);
     const jobName = readFileSync(join(root, 'job.txt'), 'utf8');
@@ -80,7 +91,8 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
     console.log('PASS: native wrapper, shell identity, argv, exclusive lease, job cleanup, cached server survival');
   } finally {
     supervisor.kill('SIGKILL');
-    if (cached) { try { process.kill(cached, 'SIGKILL'); } catch {} }
+    if (cachedApp?.job) await stopGroup(cachedApp);
+    else if (cached) { try { process.kill(cached, 'SIGKILL'); } catch {} }
     // A descendant can retain the inherited pipes after the supervisor exits.
     // Bound cleanup so a failed assertion remains visible in the native log.
     await Promise.race([closed, delay(2000)]);
@@ -92,4 +104,86 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
     if (mutator) { try { process.kill(mutator, 'SIGKILL'); } catch {} }
     try { rmSync(root, { recursive: true, force: true }); } catch (error) { stage(`fixture cleanup: ${error.message}`); }
   }
+});
+
+const native = { skip: process.platform !== 'win32' || !!process.env.TEST_ENV_PROOF_BASE, timeout: 120_000 };
+function gone(pid) {
+  try { process.kill(pid, 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+}
+
+for (const live of [true, false]) {
+  test(`another process stops children of a ${live ? 'live' : 'departed'} leader after starter exit`, native, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'squawk-process-'));
+    const receipt = join(root, 'pids.json');
+    const target = `
+      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], {stdio:'ignore'});
+      require('node:fs').writeFileSync('pids.json', JSON.stringify([process.pid, child.pid]));
+      child.unref();
+      ${live ? 'setTimeout(() => {}, 120000);' : 'process.exitCode = 17;'}
+    `;
+    const starter = `
+      import { startOwnedGroup } from '${new URL('../../packages/cezar/src/detached-process.ts', import.meta.url).href}';
+      const { child, leader } = await startOwnedGroup(process.execPath, ['-e', ${JSON.stringify(target)}], {stdio:'ignore'});
+      child.unref();
+      console.log(JSON.stringify({leader, keeper: leader.jobKeeper.pid}));
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', starter], { cwd: root, encoding: 'utf8', timeout: 45_000 });
+    assert.equal(result.status, 0, result.stderr);
+    const { leader, keeper } = JSON.parse(result.stdout);
+    try {
+      assert.ok(leader.job);
+      await until(() => existsSync(receipt) && readFileSync(receipt, 'utf8').endsWith(']'));
+      const [parent, member] = JSON.parse(readFileSync(receipt, 'utf8'));
+      if (!live) await until(() => gone(leader.pid), 'wrapper exit');
+      assert.equal(gone(parent), !live);
+      assert.equal(gone(member), false);
+      assert.equal(gone(keeper), false);
+      assert.equal(await stopGroup(leader), true);
+      await until(() => [parent, member, keeper, leader.pid].every(gone), 'group and keeper cleanup');
+      assert.equal(await stopGroup(leader), true);
+    } finally {
+      await stopGroup(leader);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const interrupt of [true, false]) {
+  test(interrupt ? 'wrapper death before admission releases its keeper' : 'an early serialized stop cannot precede a late launch', native, async () => {
+    const { child, leader } = spawnOwnedGroup(process.execPath, ['-e', 'setTimeout(() => {}, 90000)'], { stdio: 'ignore' });
+    try {
+      assert.ok(leader.job);
+      if (interrupt) {
+        child.kill();
+        assert.equal(await leader.handoff, false);
+      } else {
+        assert.equal(await stopGroup(JSON.parse(JSON.stringify(leader)), { killWaitMs: 10_000 }), true);
+      }
+      await until(() => gone(leader.pid) && gone(leader.jobKeeper.pid), 'early cleanup');
+      assert.equal(await stopGroup(leader), true);
+    } finally { await stopGroup(leader); }
+  });
+}
+
+test('owned launches preserve Chromium pipes, arguments and exit status', native, async () => {
+  const target = `
+    const fs = require('node:fs');
+    const data = Buffer.alloc(4);
+    fs.readSync(3, data, 0, 4, null);
+    fs.writeSync(4, JSON.stringify([data.toString(), ...process.argv.slice(1)]));
+    process.exitCode = 17;
+  `;
+  const args = ['space value', '', 'trailing\\', 'quote"value'];
+  const { child, leader } = spawnOwnedGroup(process.execPath, ['-e', target, ...args], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
+  try {
+    assert.ok(leader.job);
+    const exited = new Promise(resolveExit => child.once('exit', resolveExit));
+    let output = '';
+    child.stdio[4].on('data', chunk => { output += chunk; });
+    child.stdio[3].end('ping');
+    assert.equal(await leader.handoff, true);
+    assert.equal(await exited, 17);
+    await until(() => output.endsWith(']'), 'pipe response');
+    assert.deepEqual(JSON.parse(output), ['ping', ...args]);
+  } finally { await stopGroup(leader); }
 });

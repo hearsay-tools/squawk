@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChildProcess } from 'node:child_process';
-import { startOwnedGroup, stopGroup, type GroupLeader, type ReadStart } from '../../detached-process.ts';
+import { leaderWithChild, startOwnedGroup, stopGroup, type GroupLeader, type ReadStart } from '../../detached-process.ts';
 import { squawkInvocation } from '../../home/squawk-command.ts';
 
 /**
@@ -47,9 +47,12 @@ export async function runPluginCommand(args: readonly string[], timeoutMs: numbe
     return { kind: 'not-started' };
   }
   const { child } = started;
-  const leader: GroupLeader = { ...started.leader, child };
+  const leader: GroupLeader = leaderWithChild(started.leader, child);
   const output = keepOutput(child);
-  const exited = new Promise<void>(resolve => { child.once('exit', () => { resolve(); }); });
+  const exited = new Promise<void>(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else child.once('exit', () => resolve());
+  });
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;

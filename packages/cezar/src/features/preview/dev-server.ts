@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, truncateSync, appendFileSync, writeFileSync, fstatSync } from 'node:fs';
 import { Socket } from 'node:net';
@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import type { PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
-import { leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { isProcessJob, leaderWithChild, spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
 import { policyCommand, scopedCommand, type ScopedCommand, type SpawnScope } from '../../core/spawn-scope.ts';
@@ -169,11 +169,11 @@ export class DevServer extends EventEmitter {
     } catch (error) { refuse(error); return; }
     let started: { child: ChildProcess; leader: GroupLeader };
     try { started = this.spawnServer(launch, cwd, logFd, parentJobs); }
-    catch (error) { refuse(error); return; }
+    catch (error) { closeSync(logFd); throw error; }
     const child = started.child;
-    this.leader = started.leader;
+    if (child.pid !== undefined) this.leader = started.leader;
     const pid = started.leader.pid;
-    if (process.platform !== 'win32' && this.scope && pid !== undefined) {
+    if (process.platform !== 'win32' && this.scope && pid > 1) {
       try { this.scope.started(pid); } catch (error) {
         child.on('error', () => undefined);
         try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }
@@ -202,7 +202,7 @@ export class DevServer extends EventEmitter {
         this.stopping = this.settleStop(pid, terminateGroup(this.leader ?? { pid, child }));
       });
     });
-    if (child.pid !== undefined) {
+    if (this.leader) {
       writeFileSync(this.pidPath, JSON.stringify({ pid: this.leader.pid, pgid: this.leader.pid, ...(this.leader.start ? { startToken: this.leader.start } : {}), ...(this.leader.job ? { job: this.leader.job } : {}) }), { mode: 0o600 });
       this.beginWaiting();
       this.logTimer = setInterval(() => trimLog(this.logPath), LOG_CHECK_MS);
@@ -214,21 +214,14 @@ export class DevServer extends EventEmitter {
     const stdio: ['ignore', number, number] = ['ignore', logFd, logFd];
     if (process.platform !== 'win32') {
       const child = spawnDetached(file, argv, { cwd, env, stdio });
-      if (!Number.isSafeInteger(child.pid)) throw new Error('preview process did not provide a pid');
-      const pid = child.pid as number;
-      return { child, leader: { pid, child, start: processStartToken(pid) } };
+      const pid = Number.isSafeInteger(child.pid) ? child.pid as number : 0;
+      return { child, leader: { pid, child, ...(pid > 0 ? { start: processStartToken(pid) } : {}) } };
     }
-    // A task scope already places the command in its worker Job Object. An unscoped preview gets
-    // its own named Job Object, so a later stop does not depend on the shell PID still existing.
-    if (!this.scope?.wrap || parentJobs?.length) {
-      const started = spawnOwnedGroup(file, argv, {
-        cwd, env, stdio, ...(parentJobs ? { parentJobs } : {}),
-        onWarning: message => { try { appendFileSync(this.logPath, `${message}\n`); } catch { /* best effort */ } },
-      });
-      return { child: started.child, leader: leaderWithChild(started.leader, started.child) };
-    }
-    const child = spawn(file, argv, { cwd, env, windowsHide: true, stdio });
-    return { child, leader: { pid: child.pid!, child, start: processStartToken(child.pid!) } };
+    const started = spawnOwnedGroup(file, argv, {
+      cwd, env, stdio, ...(parentJobs ? { parentJobs } : {}),
+      onWarning: message => { try { appendFileSync(this.logPath, `${message}\n`); } catch { /* best effort */ } },
+    });
+    return { child: started.child, leader: leaderWithChild(started.leader, started.child) };
   }
 
   /** The owner pressed "keep waiting" on a stalled server: probe again for another full window. */
@@ -355,14 +348,14 @@ function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> |
   let record: unknown;
   try { record = JSON.parse(readFileSync(path, 'utf8')); } catch { /* unreadable: nothing to kill */ }
   const { pid, pgid, startToken, job } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown; job?: unknown };
-  const validJob = process.platform === 'win32' && typeof job === 'string' && /^Local\\squawk-process-[0-9a-f-]{36}$/.test(job);
-  // A dev server leads its own group. The token verifies a legacy PID; the named Job Object proves
-  // the new Windows record even after its wrapper leader exits.
-  if (typeof pid !== 'number' || (what !== 'browser' && pgid !== pid) || (validJob ? false : typeof startToken !== 'string')) { rmSync(path, { force: true }); return undefined; }
-  const live = typeof startToken === 'string' && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
-  const ours = what === 'browser' ? live : validJob || live;
-  if (!ours) { rmSync(path, { force: true }); return undefined; }
-  if (what === 'browser') { rmSync(path, { force: true }); return terminatePid(pid); }
+  const validJob = process.platform === 'win32' && isProcessJob(job);
+  const legacy = job === undefined && typeof startToken === 'string';
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1 || (what !== 'browser' && pgid !== pid) ||
+      (!validJob && !(legacy && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken))) {
+    rmSync(path, { force: true });
+    return undefined;
+  }
+  if (what === 'browser' && !validJob) { rmSync(path, { force: true }); return terminatePid(pid); }
   return terminateGroup({ pid, ...(typeof startToken === 'string' ? { start: startToken } : {}), ...(validJob ? { job } : {}) }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
 }
 

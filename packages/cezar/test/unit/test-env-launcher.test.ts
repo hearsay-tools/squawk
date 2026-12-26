@@ -100,6 +100,7 @@ function makeFixture(withSetsid: boolean): { root: string; path: string } {
   mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
   copyFileSync(join(repoRoot, 'packages/cezar/src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
   copyFileSync(join(repoRoot, 'packages/cezar/src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
+  copyFileSync(join(repoRoot, 'packages/cezar/src/core/os-win-job.ts'), join(root, 'packages/cezar/src/core/os-win-job.ts'));
   // The descriptor's servedDataDir comes from projectPaths, imported from source.
   mkdirSync(join(root, 'packages/cezar/src/home'), { recursive: true });
   for (const file of ['project-paths.ts', 'legacy-runs.ts', 'home/identity.ts']) {

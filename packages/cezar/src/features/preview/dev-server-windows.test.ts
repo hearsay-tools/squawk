@@ -33,7 +33,7 @@ afterEach(() => {
 describe('DevServer on Windows', () => {
   it('uses the retained Job Object after the wrapper leader exits, not taskkill on its PID', async () => {
     const leader = fakeLeader(4242);
-    const job = 'Local\\squawk-process-12345678-1234-1234-1234-123456789abc';
+    const job = '12345678-1234-4234-8234-123456789abc';
     spawnOwnedGroupMock.mockReturnValue({ child: leader, leader: { pid: leader.pid, job, jobKeeper: fakeLeader(4243) } });
     const { DevServer } = await import('./dev-server.ts');
     const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview'), probeMs: 60_000 });
