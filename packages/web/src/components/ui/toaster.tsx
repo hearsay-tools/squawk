@@ -181,8 +181,12 @@ export function resetToasts(): void {
 
 export function Toaster() {
   const current = useSyncExternalStore(subscribe, () => items)
-  const style = useToastPlacement(current.length > 0)
   if (current.length === 0) return null
+  return <ToastStack current={current} />
+}
+
+function ToastStack({ current }: { current: readonly ToastItem[] }) {
+  const style = useToastPlacement()
   return (
     <div
       data-slot="toaster"

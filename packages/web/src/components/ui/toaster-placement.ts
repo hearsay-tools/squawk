@@ -28,11 +28,11 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): CSSPrope
 }
 
 /** While a toast is visible, follow both resizes and replacement of shell controls on navigation. */
-export function useToastPlacement(visible: boolean): CSSProperties | undefined {
+export function useToastPlacement(): CSSProperties | undefined {
   const desktop = useIsDesktop()
   const [style, setStyle] = useState<CSSProperties>()
   useLayoutEffect(() => {
-    if (!visible || desktop) return
+    if (desktop) return
     const measure = () => {
       const next = measurePhoneToastPlacement(document, window)
       setStyle((old) => old?.top === next.top && old?.bottom === next.bottom ? old : next)
@@ -63,6 +63,6 @@ export function useToastPlacement(visible: boolean): CSSProperties | undefined {
       mutation.disconnect()
       window.removeEventListener('resize', schedule)
     }
-  }, [desktop, visible])
+  }, [desktop])
   return desktop ? undefined : style
 }
