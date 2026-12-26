@@ -1,4 +1,4 @@
-import { assertBackgroundCurrent } from './background.ts';
+import { assertBackgroundCurrent, outsideBackground } from './background.ts';
 import { nextOccurrence, occurrencesBetween, onceCutoff, onceInstant } from '@hearsay-tools/squawk/plugin/contract/automation-schedule';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import {
@@ -304,7 +304,11 @@ export class ScheduleRunner {
 
   /** Settle `receipt` as launched, with its run. */
   private launchedReceipt(receipt: AutomationReceipt, runId: string): void {
-    this.handle.store.appendReceipt({ ...receipt, status: 'launched', runId, updatedAt: new Date(this.now()).toISOString() });
+    // The run was created outside the ownership scope. Preserve its receipt even if the
+    // cockpit changed during launch; the next owner must reconcile this exact occurrence.
+    outsideBackground(() => this.handle.store.appendReceipt({
+      ...receipt, status: 'launched', runId, updatedAt: new Date(this.now()).toISOString(),
+    }));
   }
 
   /** Settle `receipt` as a failed launch. */

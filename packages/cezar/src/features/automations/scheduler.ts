@@ -1,4 +1,4 @@
-import { assertBackgroundCurrent, BackgroundWorkEnded, inBackground } from './background.ts';
+import { assertBackgroundCurrent, BackgroundWorkEnded, inBackground, outsideBackground } from './background.ts';
 import { AUTOMATION_LAST_ERROR_MAX } from '@hearsay-tools/squawk/plugin/contract/automations';
 import { githubBaselineState } from './github-baseline.ts';
 import type { AutomationCoordinator } from './coordinator.ts';
@@ -248,7 +248,11 @@ export class ProjectAutomationScheduler {
     }
     try {
       const launched = await this.handle.launch!(definition, candidate, receipt.receiptId);
-      this.handle.store.appendReceipt({ ...receipt, status: 'launched', runId: launched.runId, updatedAt: new Date().toISOString() });
+      // The run was created outside the ownership scope. Preserve its receipt even if the
+      // cockpit changed during launch; the next owner must not launch this event again.
+      outsideBackground(() => this.handle.store.appendReceipt({
+        ...receipt, status: 'launched', runId: launched.runId, updatedAt: new Date().toISOString(),
+      }));
       await this.handle.store.appendLog({
         automationId: definition.id, revision: definition.revision, event: candidate.event,
         result: launched.existing ? 'skipped' : 'launched',

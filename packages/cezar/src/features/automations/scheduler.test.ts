@@ -1616,7 +1616,7 @@ it.each(['launch', 'log'])('preserves the valid reservation if ownership changes
     }
     const receipt = store.receipts()[0]!;
     expect(store.isReservationInFlight(receipt.receiptId)).toBe(false);
-    expect(store.receipts().map(row => row.status)).toEqual(moment === 'launch' ? ['reserved'] : ['reserved', 'launched']);
+    expect(store.receipts().map(row => row.status)).toEqual(['reserved', 'launched']);
     expect(store.logs()).toEqual([]);
     await rm(join(dir, 'cockpit.lock'));
     await scheduler.reschedule();
