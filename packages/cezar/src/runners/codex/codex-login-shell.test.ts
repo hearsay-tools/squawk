@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -64,8 +65,9 @@ describe('a start file that changes the login', () => {
     const line = `export ${assignment}`;
     expect(await check({ '.profile': line })).toBeDefined();
     expect(await check({ '.profile': `set -eu\n${GUARD} ${line}`, '.bashrc': `${GUARD} ${line}` })).toBeUndefined();
-    // The shells of the user keep the token.
-    expect(await check({ '.profile': `${GUARD} ${line}` }, { env: { HSQ_AGENTS_LOGIN: '' } })).toBeDefined();
+    // The shells of the user keep the value.
+    const own = execFileSync('/bin/bash', ['-lc', 'echo "$GH_TOKEN$HTTPS_PROXY"'], { env: { PATH: process.env.PATH, HOME: home, GH_TOKEN: '', HTTPS_PROXY: '' }, encoding: 'utf8' });
+    expect(own).toContain('private');
   });
 });
 

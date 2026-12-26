@@ -254,6 +254,7 @@ Useful environment variables:
 
 | Var | Effect |
 |---|---|
+| `HSQ_AGENTS_LOGIN` | `1` in a session that uses the project's Agents login. Squawk sets it; a shell start file can ask for it ([GitHub logins](#github-logins)). |
 | `HSQ_DELEGATION_URL`, `HSQ_DELEGATION_TOKEN` | Internal generated session values; do not configure or copy them. Tokens rotate on Continue/restart and are revoked when the session/controller closes. |
 | `HSQ_MOCK_ARGS_FILE`, `HSQ_MOCK_ENV_RECORD`, `HSQ_MOCK_ENV_RECORD_NAMES`, `HSQ_MOCK_PID_FILE`, `HSQ_MOCK_WIRE_FILE` | Record mock runner arguments, selected environment names, process IDs and wire events in test fixtures. |
 | `HSQ_MOCK_OMP_AUTO_RESUME`, `HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS`, `HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE`, `HSQ_MOCK_LIMIT_RESET_SECONDS`, `HSQ_MOCK_FAILURE_CONTROL`, `HSQ_MOCK_DELIVERY_CONTROL` | Simulate resume, startup failures, limits and message delivery in offline tests. |
