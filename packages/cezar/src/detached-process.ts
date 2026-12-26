@@ -106,24 +106,25 @@ export function leaderWithChild(leader: GroupLeader, child: ChildProcess): Group
   return copyLeader(leader, { child });
 }
 
+function spawnFallback(file: string, args: readonly string[], options: Omit<SpawnOptions, 'detached'>, readStart: ReadStart): { child: ChildProcess; leader: GroupLeader } {
+  const child = spawnDetached(file, args, options);
+  const pid = child.pid;
+  if (!Number.isSafeInteger(pid)) throw new Error('detached process did not provide a pid');
+  const safePid = pid as number;
+  const start = readStart(safePid);
+  return { child, leader: start === undefined ? { pid: safePid } : { pid: safePid, start } };
+}
+
 /** Starts a detached command. On Windows, the command wrapper and its target are placed in a
  * distinct named Job Object before the target starts. If the host cannot create jobs, the caller
  * gets the old PID-tree fallback and one explicit warning. */
 export function spawnOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): { child: ChildProcess; leader: GroupLeader } {
   const { readStart = processStartToken, onWarning, parentJobs = [], ...spawnOptions } = options;
-  if (process.platform !== 'win32') {
-    const child = spawnDetached(file, args, spawnOptions);
-    const pid = child.pid!;
-    const start = readStart(pid);
-    return { child, leader: start === undefined ? { pid } : { pid, start } };
-  }
+  if (process.platform !== 'win32') return spawnFallback(file, args, spawnOptions, readStart);
   const probe = probeJobs();
   if ('reason' in probe) {
     warnWindowsJobFallback(onWarning, probe.reason);
-    const child = spawnDetached(file, args, spawnOptions);
-    const pid = child.pid!;
-    const start = readStart(pid);
-    return { child, leader: start === undefined ? { pid } : { pid, start } };
+    return spawnFallback(file, args, spawnOptions, readStart);
   }
   const job = windowsJobName();
   let child: ChildProcess;
@@ -133,11 +134,7 @@ export function spawnOwnedGroup(file: string, args: readonly string[], options: 
     ({ child, keeper: jobKeeper, handoff } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, spawnOptions));
   } catch (error) {
     warnWindowsJobFallback(onWarning, `cannot create the named job (${(error as Error).message})`);
-    const fallback = spawnDetached(file, args, spawnOptions);
-    const fallbackPid = fallback.pid;
-    if (!Number.isSafeInteger(fallbackPid)) throw new Error('Windows fallback wrapper did not provide a pid');
-    const fallbackStart = readStart(fallbackPid as number);
-    return { child: fallback, leader: fallbackStart === undefined ? { pid: fallbackPid as number } : { pid: fallbackPid as number, start: fallbackStart } };
+    return spawnFallback(file, args, spawnOptions, readStart);
   }
   const pid = child.pid;
   if (!Number.isSafeInteger(pid)) { try { jobKeeper.stdin?.end(); } catch { /* best effort */ } throw new Error('Windows Job Object wrapper did not provide a pid'); }
