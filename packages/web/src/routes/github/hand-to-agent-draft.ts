@@ -78,15 +78,14 @@ export function readFollowupPrompt(itemUrl: string): string {
 
 /** Empty text REMOVES the entry rather than storing '' — an untouched or just-submitted item
  *  leaves no trace, so this store never grows unbounded with every item ever visited.
- *  False when the browser did not keep the text. */
+ *  Answers if the store now gives this text back: a full or blocked storage keeps the old one. */
 export function writeFollowupPrompt(itemUrl: string, prompt: string): boolean {
   try {
     const key = hostStorageKey(PROMPT_KEY_PREFIX + itemUrl)
     if (prompt === '') localStorage.removeItem(key)
     else localStorage.setItem(key, prompt)
-    return true
   } catch {
     // Storage disabled/full — the textarea still works this session, just won't be remembered.
-    return prompt === ''
   }
+  return readFollowupPrompt(itemUrl) === prompt
 }

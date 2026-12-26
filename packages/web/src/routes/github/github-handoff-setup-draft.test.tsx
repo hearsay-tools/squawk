@@ -10,7 +10,7 @@ import { githubTaskRef } from '@/lib/github-task'
 import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { readFollowupPrompt, readFollowupSelection, writeFollowupSelection } from './hand-to-agent-draft'
+import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from './hand-to-agent-draft'
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -971,19 +971,72 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
   })
 })
 
-it('holds the page for typed instructions only when the browser cannot keep them', async () => {
-  const stop = trackTyping()
-  stubFetch()
-  await openDetail()
-  fireEvent.input(screen.getByLabelText('Custom prompt'), { target: { value: 'only the parser' } })
-  expect(readFollowupPrompt(ISSUE_142.url)).toBe('only the parser')
-  expect(hasUnsavedPageInput()).toBe(false)
+describe('typed instructions hold the page only while the browser does not keep them', () => {
+  const refuse = (...methods: Array<'getItem' | 'setItem' | 'removeItem'>) => {
+    for (const method of methods) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new DOMException('refused', 'QuotaExceededError') })
+    }
+  }
+  const type = (value: string) => {
+    fireEvent.focusIn(promptField())
+    fireEvent.input(promptField(), { target: { value } })
+  }
+  let stop = () => {}
+  beforeEach(() => { stop = trackTyping() })
+  afterEach(() => { stop(); vi.restoreAllMocks() })
 
-  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
-  fireEvent.input(screen.getByLabelText('Custom prompt'), { target: { value: 'only the parser and its tests' } })
-  expect(hasUnsavedPageInput()).toBe(true)
-  full.mockRestore()
-  stop()
+  it('holds a text that a full storage refused, and lets go when a later one is kept', async () => {
+    stubFetch()
+    await openDetail()
+    type('only the parser')
+    expect(readFollowupPrompt(ISSUE_142.url)).toBe('only the parser')
+    expect(hasUnsavedPageInput()).toBe(false)
+    refuse('setItem')
+    type('only the parser and its tests')
+    expect(hasUnsavedPageInput()).toBe(true)
+    vi.restoreAllMocks()
+    type('only the parser and its docs')
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
+
+  it('holds the first text again when the storage keeps the one between', async () => {
+    writeFollowupPrompt(ISSUE_142.url, 'first')
+    stubFetch()
+    await openDetail()
+    type('second')
+    refuse('setItem')
+    type('first')
+    expect(readFollowupPrompt(ISSUE_142.url)).toBe('second')
+    expect(hasUnsavedPageInput()).toBe(true)
+  })
+
+  it.each([['an empty box', ''], ['the pre-fill', BASE]])('holds %s when the storage keeps the old text', async (_name, value) => {
+    writeFollowupPrompt(ISSUE_142.url, 'old')
+    stubFetch()
+    await openDetail()
+    refuse('removeItem')
+    type(value)
+    expect(hasUnsavedPageInput()).toBe(true)
+  })
+
+  it('holds nothing for a box that nobody wrote in, with the storage blocked', async () => {
+    refuse('getItem', 'setItem', 'removeItem')
+    stubFetch()
+    await openDetail()
+    expect(promptValue()).toBe(BASE)
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
+
+  it('holds nothing after a run took the text, also when the storage keeps it', async () => {
+    stubFetch()
+    await openDetail()
+    type('spend me')
+    refuse('removeItem')
+    fireEvent.click(screen.getByRole('button', { name: /Run agent on this issue/ }))
+    await waitFor(() => expect(promptValue()).toBe(BASE))
+    expect(readFollowupPrompt(ISSUE_142.url)).toBe('spend me')
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
 })
 
 describe('⌘/Ctrl+Enter submits the follow-up composer (open-mercato/cezar#408 item 5)', () => {
