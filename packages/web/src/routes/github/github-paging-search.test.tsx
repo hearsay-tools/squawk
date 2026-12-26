@@ -96,6 +96,37 @@ describe('scroll-driven paging (hearsay-tools/cezarion#1183, port of open-mercat
     expect(live()).toHaveLength(0)
   })
 
+  it('hydrates checks on all three PR pages without requesting earlier rows again', async () => {
+    const prs = Array.from({ length: 105 }, (_, i) => ({ ...PR_137, number: i + 1, checks: null }))
+    const page = (start: number, prsNextCursor: string | null) => jsonResponse({
+      ...GITHUB, prs: prs.slice(start, start + 50), prsNextCursor, issuesNextCursor: null,
+    })
+    stubFetch({
+      'GET /api/v1/github?limit=50': () => page(0, 'p2'),
+      'GET /api/v1/github?limit=50&prsCursor=p2&issuesDone=1': () => page(50, 'p3'),
+      'GET /api/v1/github?limit=50&prsCursor=p3&issuesDone=1': () => page(100, null),
+    })
+    const batches: number[][] = []
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname !== '/api/v1/github/checks') return base(input, init)
+      const numbers = url.searchParams.get('prs')!.split(',').map(Number)
+      batches.push(numbers)
+      return jsonResponse({ available: true, checks: Object.fromEntries(numbers.map(n => [n, 'passing'])) })
+    })
+    renderAt('/github/prs')
+    const glyphs = () => document.querySelectorAll('[data-slot="gh-row-checks"][data-checks="passing"]').length
+    await waitFor(() => expect(glyphs()).toBe(50))
+    act(() => live()[0]!.fire(true))
+    await waitFor(() => expect(glyphs()).toBe(100))
+    act(() => live()[0]!.fire(true))
+    await waitFor(() => expect(rows()).toHaveLength(105))
+    await waitFor(() => expect(glyphs()).toBe(105))
+    expect(batches.map(batch => batch.length)).toEqual([50, 50, 5])
+    expect(batches.flat()).toEqual(prs.map(pr => pr.number))
+  })
+
   it('does not fetch while the sentinel stays out of view', async () => {
     const sent = stubPaged()
     renderAt('/github?filter=all')
@@ -369,10 +400,18 @@ describe('cross-state search fallback (#730)', () => {
     expect(typedSearches(sent)).toHaveLength(requestCount)
   })
 
+  it('hydrates the selected PR even when no page contains it', async () => {
+    stubFetch({
+      'GET /api/v1/github/items/pr/4507': () => jsonResponse({ available: true, item: MERGED_PR }),
+      'GET /api/v1/github/checks?prs=4507': () => jsonResponse({ available: true, checks: { 4507: 'pending' } }),
+    })
+    renderAt('/github/prs/4507')
+    await waitFor(() => expect(detail()?.querySelector('[data-slot="gh-checks"]')?.getAttribute('data-checks')).toBe('pending'))
+  })
+
   it('hydrates searched PR checks within 100 numbers', async () => {
     const openPrs = Array.from({ length: 105 }, (_, i) => ({ ...MERGED_PR, number: i + 1, title: `Open work ${i}`, url: `https://github.com/acme/demo/pull/${i + 1}`, checks: null }))
-    const expectedNumbers = [MERGED_PR.number, ...openPrs.slice(0, 99).map(pr => pr.number)]
-    const checksPath = `/api/v1/github/checks?prs=${encodeURIComponent(expectedNumbers.join(','))}`
+    const checksPath = '/api/v1/github/checks?prs=4507'
     const sent = stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, prs: openPrs }),
       'GET /api/v1/github/search?kind=pr&q=4507': () => jsonResponse({ available: true, items: [MERGED_PR] }),

@@ -1,6 +1,6 @@
 import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useEffect, useMemo } from 'react'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
@@ -185,7 +185,11 @@ export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', quer
 
 /** Lazy PR checks glyphs (`/api/github/checks`, #664). */
 export function useGithubChecks(prNumbers: number[], enabled = true) {
-  return useQuery({
+  return useQuery(githubChecksOptions(prNumbers, enabled))
+}
+
+export function githubChecksOptions(prNumbers: number[], enabled = true) {
+  return queryOptions({
     queryKey: queryKeys.githubChecks(prNumbers),
     queryFn: ({ signal, client, queryKey }) => getGithubChecks(prNumbers, { signal, refresh: client.getQueryState(queryKey)?.isInvalidated === true }),
     enabled: enabled && prNumbers.length > 0,
