@@ -101,7 +101,7 @@ export class AcpAgentSession implements AgentSession {
     this.process = new AcpProcess(agent.launch, spec, error => { this.failure = error; this.acp.transport.close(error); });
     this.failure = this.process.startError;
     this.acp = this.createAcp();
-    this.gate = agent.inputGate?.(this);
+    try { this.gate = agent.inputGate?.(this); } catch (error) { this.failure ??= asError(error); }
     this.limit = spec.timeoutMs ?? timeoutMs ?? spec.timings?.runTimeoutMs ?? DEFAULT_RUNNER_TIMINGS.runTimeoutMs;
     if (this.limit > 0) this.deadline = setTimeout(() => { this.timedOut = true; this.emit({ type: 'error', message: this.timeoutText() }); this.interrupt(); }, this.limit);
     const boot = this.failure ? Promise.resolve().then(() => this.fail(this.failure)) : this.boot().catch(error => this.fail(error));

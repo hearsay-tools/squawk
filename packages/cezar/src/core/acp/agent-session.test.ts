@@ -70,6 +70,14 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     expect(events).toContainEqual({ type: 'note', message: 'Plain model (default) has no effort setting; ignoring requested effort high.' });
   });
 
+  it('stops the process and cleans up when the input gate cannot be made', async () => {
+    const { run, temp } = await plainAgent({ inputGate: () => { throw new Error('no gate'); } });
+    const session = run();
+    await expect(session.result).rejects.toThrow('no gate');
+    expect(() => process.kill(session.pid!, 0)).toThrow('ESRCH');
+    await expect(access(temp)).rejects.toThrow();
+  });
+
   it('cleans up and reports the error when the exit hook rejects', async () => {
     const { run, temp } = await plainAgent({ exited: async () => { throw new Error('transcript unreadable'); } });
     await expect(run().result).rejects.toThrow('transcript unreadable');
