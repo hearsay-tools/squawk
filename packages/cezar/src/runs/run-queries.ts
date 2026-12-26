@@ -18,7 +18,7 @@ import type { ColdReadCache, StoredRow } from './cold-reads.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import type { RunFamilyReads, RunQueries } from './ports.ts';
 import type { RunColdReadsTopic } from './run-cold-reads.ts';
-import { ARCHIVED_ROOT, type RunDatabase, type RunRow } from './run-database.ts';
+import type { RunDatabase, RunRow } from './run-database.ts';
 import type { RunPinHolder } from './run-pins.ts';
 import { ISSUE_URL_RE } from './run-references.ts';
 import { familyRootOf, isLiveRecord, materializedWorktreePath, newestFirst, type ListOrder } from './run-row.ts';
@@ -208,8 +208,8 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    * `total` counts those. `rowLabels` lets `q` match a task by its projected row labels (such as
    * its automation's name). A cursor this store did not write answers `{ error }`.
    *
-   * Ranking reads every archived root's key (id, created_at, seq: no record, no summary), so the
-   * page and `total` agree with the held overlay; only the page's own rows are read in full.
+   * Without search, one extra stored key suffices to detect another page: held rows can only
+   * push those keys later, since the query already excluded their stored versions.
    */
   listArchivedRuns(options: {
     before?: string;
@@ -223,35 +223,32 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (!after) return { error: 'before is not a cursor this server wrote' };
     }
     const q = options.q?.trim() ?? '';
-    const ranked = this.rankArchivedRows(q, options.rowLabels);
+    const ranked = new Map<string, ArchivedKey>();
+    if (q) this.searchArchivedRows(ranked, q, options.rowLabels);
     this.overlayHeldArchived(ranked, q, options.rowLabels);
-    const ordered = [...ranked.entries()].sort(([, a], [, b]) => newestFirst(a, b));
-    return this.archivedPage(ordered, after, options.limit);
+    if (q) {
+      return this.archivedPage(ranked, after, options.limit, ranked.size);
+    }
+    const excluded = new Set([...this.deleted, ...this.unreadable, ...this.held.keys()]);
+    const stored = this.db?.archivedKeys(excluded, after, options.limit + 1);
+    const total = ranked.size + (stored?.total ?? 0);
+    for (const key of stored?.keys ?? []) ranked.set(key.id, key);
+    return this.archivedPage(ranked, after, options.limit, total);
   }
 
-  /** The archived roots in `runs.db`, each by its key: every one without `q` (no record, no
-   *  summary read), and with `q` the searched rows `matchesRunSearch` keeps, which carry the summary
-   *  the search read. A deleted, held or unreadable run's row is left out; a held run joins in
-   *  `overlayHeldArchived`. */
-  private rankArchivedRows(
+  private searchArchivedRows(
+    ranked: Map<string, ArchivedKey>,
     q: string,
     rowLabels: ((run: RunSummary) => readonly string[]) | undefined,
-  ): Map<string, ArchivedKey> {
-    const skipped = (id: string) => this.deleted.has(id) || this.held.has(id) || this.unreadable.has(id);
-    const ranked = new Map<string, ArchivedKey>();
-    if (q === '') {
-      for (const key of this.db?.listKeysWhere(ARCHIVED_ROOT) ?? []) if (!skipped(key.id)) ranked.set(key.id, key);
-    } else {
-      const prefilter = sqlPrefilterTokens(q, rowLabels ? { dynamicRowLabels: true } : {});
-      for (const row of this.db?.searchRootSummaries(prefilter) ?? []) {
-        if (skipped(row.id)) continue;
-        const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
-        if (summary?.archived && matchesRunSearch(summary, q, rowLabels ? { rowLabels: rowLabels(summary) } : {})) {
-          ranked.set(row.id, { ...row, summary });
-        }
+  ): void {
+    const prefilter = sqlPrefilterTokens(q, rowLabels ? { dynamicRowLabels: true } : {});
+    for (const row of this.db?.searchRootSummaries(prefilter) ?? []) {
+      if (this.deleted.has(row.id) || this.held.has(row.id) || this.unreadable.has(row.id)) continue;
+      const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
+      if (summary?.archived && matchesRunSearch(summary, q, rowLabels ? { rowLabels: rowLabels(summary) } : {})) {
+        ranked.set(row.id, { ...row, summary });
       }
     }
-    return ranked;
   }
 
   /** Lay the held archived roots over `ranked`, each by its record: it replaces its stored row
@@ -270,9 +267,10 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     }
   }
 
-  /** The page of `ordered` after the cursor `after`: its summaries, the cursor of the next page,
-   *  and `total`, the count of all of `ordered`. */
-  private archivedPage(ordered: Array<[string, ArchivedKey]>, after: ListOrder | undefined, limit: number): ArchivedRunsResponse {
+  /** The page of `ranked` after the cursor `after`: its summaries, the cursor of the next page,
+   *  and `total`, the count before the cursor filter. */
+  private archivedPage(ranked: Map<string, ArchivedKey>, after: ListOrder | undefined, limit: number, total: number): ArchivedRunsResponse {
+    const ordered = [...ranked.entries()].sort(([, a], [, b]) => newestFirst(a, b));
     const rest = after ? ordered.filter(([, key]) => newestFirst(key, after) > 0) : ordered;
     const page = rest.slice(0, limit);
     const runs = this.hydrateArchivedPage(page);
@@ -280,7 +278,7 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     return {
       runs,
       nextCursor: last && rest.length > page.length ? encodeArchivedCursor(last) : null,
-      total: ordered.length,
+      total,
     };
   }
 

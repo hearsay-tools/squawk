@@ -327,7 +327,7 @@ const NEWEST_FIRST = 'ORDER BY created_at DESC, seq';
 /** The columns a list row reads, without the record. */
 const SUMMARY_SELECT = 'SELECT seq, id, created_at, revision, summary FROM runs';
 /** An archived run that is not an owned worker: what the run lists' archived window counts (#864). */
-export const ARCHIVED_ROOT = 'archived = 1 AND parent_run_id IS NULL';
+const ARCHIVED_ROOT = 'archived = 1 AND parent_run_id IS NULL';
 
 type SqlRow = Record<string, unknown>;
 
@@ -662,6 +662,26 @@ export class RunDatabase {
     const sql = `SELECT seq, id, created_at FROM runs WHERE ${where} ${NEWEST_FIRST}`;
     return this.run(() => this.db.prepare(sql).all(...params))
       .map((row) => ({ id: row.id as string, createdAt: row.created_at as string, seq: row.seq as number }));
+  }
+
+  /** Count and page in one snapshot, even past the last row. Count the whole index minus
+   *  excluded roots by id: testing every archived id would visit every table row. */
+  archivedKeys(excluded: ReadonlySet<string>, after: { createdAt: string; seq: number } | undefined, limit: number) {
+    const cursor = after ? 'AND created_at <= ? AND (created_at < ? OR seq > ?)' : '';
+    const sql = `SELECT totals.total, page.* FROM (
+      SELECT (SELECT count(*) FROM runs WHERE ${ARCHIVED_ROOT}) -
+        (SELECT count(*) FROM json_each(?) AS skipped CROSS JOIN runs WHERE runs.id = skipped.value AND ${ARCHIVED_ROOT}) AS total
+    ) AS totals LEFT JOIN (
+      SELECT seq, id, created_at FROM runs WHERE ${ARCHIVED_ROOT} ${cursor}
+        AND id NOT IN (SELECT value FROM json_each(?)) ${NEWEST_FIRST} LIMIT ?
+    ) AS page ON true`;
+    const ids = JSON.stringify([...excluded]);
+    const bounds = after ? [after.createdAt, after.createdAt, after.seq] : [];
+    const rows = this.run(() => this.db.prepare(sql).all(ids, ...bounds, ids, limit));
+    return {
+      total: rows[0]!.total as number,
+      keys: rows.filter(row => row.id !== null).map(row => ({ id: row.id as string, createdAt: row.created_at as string, seq: row.seq as number })),
+    };
   }
 
   /** Bounded keyset walk. Include worker-only PR roots without decoding history. */
