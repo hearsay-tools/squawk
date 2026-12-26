@@ -44,7 +44,7 @@ class FakeEventSource {
   private readonly listeners = new Map<string, Set<(event: Event) => void>>()
   readyState = 0
 
-  constructor(readonly url: string, private readonly handlers?: { reset?(reason: string, signal: AbortSignal): Promise<unknown> | unknown }) {
+  constructor(readonly url: string, private readonly handlers?: { frame?(frame: unknown): void; reset?(reason: string, signal: AbortSignal): Promise<unknown> | unknown }) {
     FakeEventSource.instances.push(this)
   }
 
