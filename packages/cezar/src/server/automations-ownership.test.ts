@@ -169,3 +169,45 @@ it.each(['daily', 'once'])('leaves the %s reservation recoverable when a launch 
     expect(after.state(id)?.consecutiveFailures).toBeUndefined();
   } finally { scheduler.stop(); }
 });
+
+it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before polling a cold project: %s run store', async scenario => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner, release } = fixture();
+  const store = AutomationStore.open(dataDir);
+  for (const id of ['daily', 'once']) store.delete(id);
+  store.setState('poll', () => ({ nextCheckAt: at, baselineAt: at, lastSuccessAt: at }));
+  const candidate = { eventId: 'issue-7', event: 'issue.opened' as const, timestamp: at, tieBreaker: 'I', repo: 'acme/app', nodeId: 'I', number: 7, title: 'Review', url: 'https://github.com/acme/app/issues/7', author: 'alice', assignees: [], labels: [] };
+  const receipt = store.reserveReceipt({ automationId: 'poll', revision: 1, eventId: candidate.eventId, candidate })!;
+  store.endReservation(receipt.receiptId);
+  owner(process.ppid);
+  const find = vi.fn(() => new Map(scenario === 'existing' ? [[receipt.receiptId, 'run']] : []));
+  let unavailable = scenario === 'unavailable';
+  const resolve = vi.fn(async () => ({ ...project, dataDir, store: unavailable ? { unavailable: new Error('offline') } : { queries: { findRunIdsByAutomationReceipt: find } } }));
+  const poll = vi.fn(async () => ({ candidates: [candidate], pages: 1, truncated: false }));
+  vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
+  const launch = vi.spyOn(tasks, 'launchAutomationRun').mockResolvedValue({ runId: 'duplicate' });
+  const runtime = getAutomationsServerRuntime({
+    capabilities: () => ({ automations: true }), workspaceEvents: new WorkspaceEventBus(), projectLogins: () => undefined,
+    projects: { list: async () => [project], peek: () => undefined, resolve }, ensureProjectsReady: async () => [project],
+  } as unknown as ServerPluginContext);
+  try {
+    runtime.onServerStart({ projectsReady: Promise.resolve([project]), isListening: () => true, stopped: () => false } as unknown as ServerStartContext);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resolve).not.toHaveBeenCalled();
+    release();
+    await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
+    if (unavailable) {
+      expect(poll).not.toHaveBeenCalled();
+      expect(store.receipts()).toEqual([receipt]);
+      expect(store.logs()).toEqual([]);
+      unavailable = false;
+      await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
+    }
+    expect(find).toHaveBeenCalledWith([receipt.receiptId]);
+    expect(poll).toHaveBeenCalledOnce();
+    expect(launch).not.toHaveBeenCalled();
+    expect(store.latestReceipts().get(receipt.receiptKey)).toMatchObject(scenario === 'existing'
+      ? { status: 'launched', runId: 'run' } : { status: 'launch-error' });
+    expect(store.logs({ result: 'failed' })).toHaveLength(scenario === 'existing' ? 0 : 1);
+  } finally { runtime.onServerStop(); }
+});

@@ -117,14 +117,33 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
     const github = await projectGithub(root, context.projectLogins(root));
     const current = () => active === start && !start.stopped() && start.isListening() && coordinator.isCurrent(id, store);
     if (!current() || projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
-    inBackground(current, () => {
-      const boot = context.projects.boot;
-      const project = boot?.root === root ? boot : context.projects.peek(id);
-      const runs = project?.root === root ? project.store : undefined;
-      if (runs && !runs.unavailable) reconcileAutomationReceipts(store, runs);
+    await inBackground(current, async () => {
+      if (!await recoverReservations(id, root, store)) return;
+      assertBackgroundCurrent();
+      if (projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
       if (github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
       automationProjects.set(store, { root, github });
     });
+  }
+
+  // A reserved item would be filtered as a duplicate before readiness ever opens
+  // the run store. Only load a cold project for recovery. A busy lease or an
+  // unavailable run store leaves the handle unprepared until the next wake.
+  async function recoverReservations(id: string, root: string, store: AutomationStore): Promise<boolean> {
+    const pending = [...store.latestReceipts().values()].some(row =>
+      row.status === 'reserved' && !store.isReservationInFlight(row.receiptId));
+    if (!pending) return true;
+    const lease = store.acquireLease();
+    if (!lease) return false;
+    try {
+      const boot = context.projects.boot;
+      const cached = boot?.root === root ? boot : context.projects.peek(id);
+      const target = cached?.root === root && !cached.store.unavailable ? cached : await context.projects.resolve(id);
+      assertBackgroundCurrent();
+      if (target.root !== root || target.store.unavailable || !lease.isCurrent() || projectAdmissionRefusal(store.dataDir)) return false;
+      reconcileAutomationReceipts(store, target.store);
+      return true;
+    } finally { lease.release(); }
   }
 
   const emitWorkspaceAutomationChange = (projectId: string) => (automationId: string, revision: number, deleted = false) =>
