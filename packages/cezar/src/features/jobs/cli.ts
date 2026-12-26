@@ -22,8 +22,9 @@ stop    End the job's whole process group: SIGTERM, then SIGKILL after 10 s for
         of the job may still run.
 
 On Linux, stopping or restarting the Squawk service ends the processes its
-sessions started, including hsq job commands and Squeal daemons. systemd stops
-the whole service control group (KillMode=control-group), even detached jobs.
+sessions started, including Squeal daemons and jobs started with hsq job start.
+With KillMode=control-group, systemd stops the whole service control group.
+Detached jobs stay in that group.
 While the task is live, Squawk keeps the files, not the running job. After a
 restart, repeat the original hsq job start command or run squeal start in the
 affected worktree.
