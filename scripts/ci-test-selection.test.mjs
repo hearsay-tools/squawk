@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { unitFiles } from './ci-test-selection.mjs';
+import { unitFiles, writeInventory } from './ci-test-selection.mjs';
 
 const changed = { mode: 'changed', base: 'abc', cwd: '/repo', sources: ['packages/web/src/a.ts'], tests: [] };
 
@@ -25,6 +25,13 @@ test('an empty, malformed or failed unit inventory names why the full suite runs
   assert.equal(reasons[0], 'Vitest selection matched no test file');
   for (const reason of reasons.slice(1, 4)) assert.match(reason, /^Vitest inventory failed: /);
   assert.equal(reasons[4], 'Vitest inventory listed a file outside packages/ and plugins/: ../outside/test.ts');
+  for (const output of ['[]', 'broken', '[{"file":"/repo/packages/web/src/missing.test.ts"}]']) {
+    assert.equal(writeInventory(changed, 'abc', () => output).inventory, 'full');
+  }
+  const oversized = [{ file: `/repo/packages/web/src/${'a'.repeat(512 * 1024)}.test.ts` }];
+  assert.deepEqual(writeInventory(changed, 'abc', () => JSON.stringify(oversized)), {
+    inventory: 'full', reason: 'Vitest inventory too large to share',
+  });
   const failed = Object.assign(new Error('Command failed'), { stderr: '\nError: no such project "web"\n    at x\n' });
   assert.deepEqual(unitFiles(changed, () => { throw failed; }), { reason: 'Vitest inventory failed: Error: no such project "web"' });
 });

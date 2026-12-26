@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -278,4 +278,54 @@ test('unknown flags cannot silently weaken selection', t => {
   const result = spawnSync(process.execPath, [script, '--shard=1/4'], { cwd, encoding: 'utf8' });
   assert.equal(result.status, 2);
   assert.equal(result.stderr.trim(), 'Unknown argument: --shard=1/4. Use --base=<ref>, --plan, or --help.');
+});
+
+test('all PR shards consume the original graph and readers, or reject a different checkout', t => {
+  const { cwd, git, put } = fixture(t);
+  const related = 'packages/web/src/a.test.ts', reader = 'packages/web/src/scanner.test.ts';
+  symlinkSync(fileURLToPath(new URL('../node_modules', import.meta.url)), join(cwd, 'node_modules'), 'dir');
+  put('.gitignore', 'node_modules/\n');
+  put('package.json', JSON.stringify({ type: 'module', scripts: { test: 'node report.mjs' } }));
+  put('report.mjs', `import { readFileSync } from 'node:fs';
+    console.log(JSON.stringify({ args: process.argv.slice(2), changed: readFileSync(process.env.VITEST_CHANGED_FILES, 'utf8') }));`);
+  put('vitest.config.mjs', 'export default {test: {name: "web", include: ["packages/web/src/*.test.ts"]}};');
+  put('squeal.config.json', JSON.stringify({ inputs: { [reader]: ['packages/web/src/a.ts'] } }));
+  put(related, 'import "./a";');
+  put(reader, '');
+  put('packages/web/src/unrelated.test.ts', '');
+  git('add', '.'); git('commit', '-m', 'test fixtures');
+  const base = git('rev-parse', 'HEAD');
+  const flags = ['--ci', `--base=${base}`];
+  const output = join(cwd, '.git', 'job-output');
+  const invoke = (args, inventory) => spawnSync(process.execPath, [script, ...flags, ...args], {
+    cwd, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output, VITEST_INVENTORY: inventory },
+    timeout: 30_000, // bound: Vitest lists only the tiny fixture project.
+  });
+  put('packages/web/src/a.ts', 'export const value = 2;');
+  git('commit', '-am', 'source');
+  const original = plan(cwd, ...flags);
+  assert.deepEqual(original.testFiles, [related, reader]);
+  const written = invoke(['--write-inventory']);
+  assert.equal(written.status, 0, written.stderr);
+  const inventory = readFileSync(output, 'utf8').trim().split('=')[1];
+  assert.match(inventory, /^[0-9a-f]{64}\.[\w-]+$/);
+  for (let shard = 1; shard <= 8; shard++) {
+    const forward = [`--shard=${shard}/8`, '--maxWorkers=4', '--coverage.enabled'];
+    const result = invoke(['--read-inventory', '--plan', '--', ...forward], inventory);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { ...original, args: ['test', '--', related, reader, ...forward, '--passWithNoTests=true'] });
+  }
+  for (const [value, expected] of [[inventory, [related, reader, '--shard=1/8', '--passWithNoTests=true']], ['full', ['--shard=1/8']]]) {
+    const result = invoke(['--read-inventory', '--', '--shard=1/8'], value);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout.trim().split('\n').at(-1)), { args: expected, changed: 'packages/web/src/a.ts\n' });
+  }
+  const read = value => invoke(['--read-inventory', '--plan'], value);
+  for (const broken of ['', inventory.slice(0, -1), 'a'.repeat(100_000)]) assert.notEqual(read(broken).status, 0);
+  const differentBase = invoke([`--base=${git('rev-parse', 'main')}`, '--read-inventory', '--plan'], inventory);
+  assert.match(differentBase.stderr, /does not match/);
+  put('packages/web/src/a.ts', 'export const value = 3;');
+  assert.match(read(inventory).stderr, /clean checkout/);
+  git('commit', '-am', 'same changed paths, different commit');
+  assert.match(read(inventory).stderr, /does not match/);
 });

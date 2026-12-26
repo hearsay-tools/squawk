@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Iteration feedback only: never substitutes for the final validation gate.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { unitFiles } from './ci-test-selection.mjs';
+import { readInventory, unitFiles, writeInventory } from './ci-test-selection.mjs';
 import { classify, existingTests } from './test-inputs.mjs';
 
 // CI's docs-only rule: skip exactly the paths that skip CI's Vitest shards.
@@ -68,6 +68,7 @@ runtime dependency. CI's gate is final.
   }
   else if (arg === '--plan') options.plan = true;
   else if (arg === '--ci') options.ci = true;
+  else if (options.ci && (arg === '--write-inventory' || arg === '--read-inventory')) options.inventory = arg;
   else if (arg.startsWith('--base=') && arg.length > 7) options.base = arg.slice(7);
   else {
     console.error(`Unknown argument: ${arg}. Use --base=<ref>, --plan, or --help.`);
@@ -119,9 +120,18 @@ function select() {
 }
 
 let selection = select();
+if (options.inventory === '--write-inventory') {
+  const { inventory, reason } = writeInventory(selection, options.base);
+  appendFileSync(process.env.GITHUB_OUTPUT, `inventory=${inventory}\n`);
+  console.log(`[test:changed] inventory: ${reason}`);
+  process.exit(0);
+}
+const shared = options.inventory === '--read-inventory'
+  ? readInventory(selection, options.base, process.env.VITEST_INVENTORY) : undefined;
+if (shared?.reason) selection = { ...selection, mode: 'full', reason: shared.reason };
 const forward = options.ci ? options.forward : [];
 if (selection.mode === 'changed' && (options.ci || !options.plan)) {
-  const resolved = unitFiles(selection);
+  const resolved = shared ?? unitFiles(selection);
   selection = resolved.files
     // CI shards may be empty after a nonempty global selection; a local run with no match is an error.
     ? { ...selection, testFiles: resolved.files, args: ['test', '--', ...resolved.files, ...forward, `--passWithNoTests=${options.ci}`] }
@@ -129,6 +139,7 @@ if (selection.mode === 'changed' && (options.ci || !options.plan)) {
 } else if (selection.mode === 'full' && options.ci) selection = { ...selection, args: ['test', '--', ...forward] };
 if (options.plan) console.log(JSON.stringify(selection, null, 2));
 else {
+  if (shared) console.log(`[test:changed] shared inventory: ${shared.files?.length ?? 'full'}`);
   console.log(`[test:changed] ${selection.mode}: ${selection.reason}`);
   console.log(options.ci ? '[test:changed] PR selection; the merge queue runs the full suite.' : '[test:changed] Iteration feedback only; the final validation gate is unchanged.');
   if (selection.mode !== 'skip') {
@@ -136,6 +147,7 @@ else {
     // and only warns for any other file (.github/scripts/vitest-file-duration.mjs).
     const changedDir = options.ci ? mkdtempSync(join(tmpdir(), 'test-changed-')) : undefined;
     const env = { ...process.env };
+    if (shared) delete env.VITEST_INVENTORY;
     if (changedDir) {
       env.VITEST_CHANGED_FILES = join(changedDir, 'changed-files.txt');
       writeFileSync(env.VITEST_CHANGED_FILES, (selection.files ?? []).map(file => `${file}\n`).join(''));
