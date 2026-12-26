@@ -77,7 +77,7 @@ export function getAutomationsServerRuntime(context: ServerPluginContext): Autom
 
 function createAutomationsServerRuntime(context: ServerPluginContext): AutomationsServerRuntime {
   const coordinator = new AutomationCoordinator({
-    prepare: prepareProject,
+    prepare: prepareAutomationStore,
     listProjects: () => context.projects.list().then((projects) => context.ensureProjectsReady(projects)),
   });
 
@@ -111,7 +111,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
 
   // Discovery runs again after takeover. Key the remote by store, not project id: the
   // same registration can now refer to another directory or a changed remote.
-  async function prepareProject(id: string, root: string, store: AutomationStore): Promise<void> {
+  async function prepareAutomationStore(id: string, root: string, store: AutomationStore): Promise<void> {
     const start = active;
     if (!start || automationProjects.has(store)) return;
     const github = await projectGithub(root, context.projectLogins(root));
