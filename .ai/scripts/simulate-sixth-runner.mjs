@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Adds a sixth built-in runner to a scratch clone, only in the places a new built-in runner may
-// touch (hearsay-tools/squawk#3900): its folder `packages/cezar/src/runners/<id>/`, whose plugin
+// Adds a sixth built-in runner to a scratch clone, only in the two places that hold a runner
+// (hearsay-tools/squawk#3900): its folder `packages/cezar/src/runners/<id>/`, whose plugin
 // entry `index.ts` registers it and declares its display order, and its mock script and that
 // script's data files in `packages/cezar/scripts/`. Boot finds the folder through the plugin loader
 // (hearsay-tools/squawk#4209), so no roster file changes. The result is never committed. Two modes:
@@ -11,7 +11,7 @@
 // The first mode (the two places) adds `sixth`: the test-only fixture runner (`runners/fixture/`)
 // under production names, with a plugin entry `index.ts` and the mock script
 // `mock-sixth-runner.mjs`; its `mock.testkit.ts`, when the fixture has one, becomes `mock.ts`. It
-// is an incomplete runner: the guard tests must name each missing piece inside the two places.
+// is an incomplete runner: the guard tests must fail for its missing pieces inside the two places.
 //
 // `--complete` adds `hexacode`: a complete runner, every file of `runners/opencode/`, its mock
 // scripts `mock-opencode-*`, its shipped scripts `opencode-*` (the task-scope plugin) and its
@@ -26,22 +26,23 @@
 // It refuses a path that shares this repository's git directory (the main checkout or one of its
 // worktrees) and a checkout with uncommitted changes. Make the clone with
 // `git clone <this repo> <dir> && git -C <dir> checkout <commit>`, then run this script on it.
-// It prints the roster-reading test files: every test file that imports
-// `core/built-in-runner-ids.testkit.ts`, `core/bundled-runners.testkit.ts` or
-// `core/register-all-runners.testkit.ts`, the closure guards and the new runner's own test files.
+// It prints the new runner's guard tests (`scripts/runner-guard-tests.mjs`).
 //
 // Exit check (the epic's criterion 7): in the clone, run `pnpm install --frozen-lockfile`, then
 // `npm run typecheck -w @wjarka/cezarion`, then the printed test files. The complete runner
-// passes them all; the two-places runner fails only by naming a missing piece. Run the files
+// passes them all but two, which need its entries in shared mock files (AGENT_PROTOCOL.md, § Adding a
+// new runner): `core/mock-skill-list.test.ts` and row U6n of its waits parity. The two-places runner
+// fails for the pieces it lacks, and most failures name the piece. Run the files
 // through Squeal in the clone: `squeal start`, `squeal run tests <files> --wait 60000`, then
 // `squeal status --wait 60000 <files>` until it gives a verdict. That is how hearsay-tools/squawk#3900's D2a ran it. Without
-// Squeal, CI's command runs the same files: `npm test -- <files>`.
+// Squeal, `node scripts/runner-guard-tests.mjs <id>` in the clone runs the same files.
 // The lint rule `mock-scenario-boundary` flags the copied fixture mock: a built-in runner's mock
 // script must import `mock-scenario.mjs`. The exit check leaves lint out.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runnerGuardTests } from '../../scripts/runner-guard-tests.mjs';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = 'packages/cezar/src';
@@ -54,8 +55,6 @@ export const COMPLETE_ID = 'hexacode';
 /** The places of the complete runner: its folder, its mock and shipped scripts and its skill data. */
 export const COMPLETE_PLACES = [`${SRC}/runners/${COMPLETE_ID}/`, `${SCRIPTS}/mock-${COMPLETE_ID}-`, `${SCRIPTS}/${COMPLETE_ID}-`,
   `${SCRIPTS}/mock-skill-data/${COMPLETE_ID}.mjs`];
-const ROSTER_MODULES = new Set(['plugin/bundled-runners', 'core/built-in-runner-ids.testkit', 'core/bundled-runners.testkit', 'core/register-all-runners.testkit']);
-const GUARD_TESTS = [`${SRC}/runner-class-rule.test.ts`, `${SRC}/core/harness-parity-closure.test.ts`, `${SRC}/vitest-setup-closure.test.ts`];
 
 function git(cwd, args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -249,21 +248,6 @@ export function outsideRunnerPlaces(target, places = RUNNER_PLACES) {
     .map(line => line.slice(3)).filter(path => !places.some(place => path === place || path.startsWith(place)));
 }
 
-/** Whether `source`, written in the `src`-relative `file`, imports one of the roster modules. */
-function importsRoster(file, source) {
-  const specifiers = [...source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](\.[^'"]+)['"]/g)].map(match => match[1]);
-  return specifiers.some(specifier => ROSTER_MODULES.has(posix.join(posix.dirname(file), specifier).replace(/\.(ts|js)$/, '')));
-}
-
-/** The roster-reading test files of `target` and the test files of runner `id`, repository-relative and sorted. */
-export function rosterTests(target, id = 'sixth') {
-  const src = join(target, SRC);
-  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.test.ts'))
-    .filter(file => importsRoster(file, readFileSync(join(src, file), 'utf8')) || file.startsWith(`runners/${id}/`))
-    .map(file => `${SRC}/${file}`);
-  return [...new Set([...files, ...GUARD_TESTS])].sort();
-}
-
 function main(argv) {
   const complete = argv[0] === '--complete';
   const args = complete ? argv.slice(1) : argv;
@@ -275,7 +259,7 @@ function main(argv) {
   const outside = outsideRunnerPlaces(target, complete ? COMPLETE_PLACES : RUNNER_PLACES);
   if (outside.length) throw new Error(`changed outside the runner's places: ${outside.join(', ')}`);
   for (const line of shared) process.stderr.write(`shared with ${COMPLETE_SOURCE}: ${line}\n`);
-  process.stdout.write(`${rosterTests(target, complete ? COMPLETE_ID : 'sixth').join('\n')}\n`);
+  process.stdout.write(`${runnerGuardTests(target, [complete ? COMPLETE_ID : 'sixth']).join('\n')}\n`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

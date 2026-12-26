@@ -2,7 +2,7 @@
 
 ### Issue and PR citations
 
-Always specify `hearsay-tools/squawk` in `gh` and API calls (upstream `open-mercato/cezar`). Cite `hearsay-tools/squawk#N`, never `#N`.
+Specify `hearsay-tools/squawk` in `gh` and API calls (upstream `open-mercato/cezar`). Cite `hearsay-tools/squawk#N`, never `#N`.
 
 ### Zero config
 
@@ -12,9 +12,11 @@ Change or remove commands, flags, routes, env vars, URLs or internal formats wit
 
 ### Validation
 
-Commit. [Record evidence](docs/sdlc/worker-delivery.md#record-delivery-evidence): `npm run prepr -- --static` (commit lowered baselines and repeat), then independent review and `npm run prepr -- --tests-only` in parallel. Both phases must pass on one SHA before push. Gate merge on review.
+Outside contributors: use [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Never run tests by hand, [even as Squeal's fallback](docs/sdlc/ci.md#squeal-wait-bound). No daemon: `squeal start`. Never loop timed-out waits. Mark bounded sleeps in wait-discipline tests `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
+Commit. [Record evidence](docs/sdlc/worker-delivery.md#record-delivery-evidence): `npm run prepr -- --static` (commit lowered baselines and repeat), then independent review and `npm run prepr -- --tests-only` in parallel. Both must pass on one SHA before push. Gate merge on review.
+
+Never run tests by hand, [even as a fallback](docs/sdlc/ci.md#squeal-wait-bound). No daemon: `squeal start`. Never loop timed-out waits. Mark bounded test sleeps `// bound: <reason>`. Renaming shared names or defaults: `node scripts/readers.mjs '<old>' '<new>'`.
 
 ### Architecture
 

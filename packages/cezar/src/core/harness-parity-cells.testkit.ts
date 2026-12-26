@@ -11,7 +11,7 @@ import { WAIT_CRITERIA } from '../workflows/waits-parity.testkit.ts';
 import { runnerDefinition } from './runner-registry.ts';
 import { runnerGolden } from './runner-golden.testkit.ts';
 import { exemptionReasonProblem } from './exemption-reason.testkit.ts';
-import { exemptionFor, promptFor, HARNESS_ADAPTERS, SHUTDOWN_CRITERIA, MODEL_REFUSAL_CRITERIA, PERMISSION_CRITERIA, WORKFLOW_TIMEOUT_CRITERIA, NO_PROGRESS_CRITERIA, AUTONOMOUS_CRITERIA, FINAL_MESSAGE_CRITERIA, WORKER_PROGRESS_WAIT_CRITERIA, WORKFLOW_ASK_CRITERIA, STEP_COMPLETION_CRITERIA, FOLLOWUP_CRITERIA, ANSWER_DELIVERY_CRITERIA, SKILL_RESUME_CRITERIA, SKILL_PROVISION_CRITERIA, WORKTREE_SETUP_CRITERIA, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { exemptionFor, promptFor, HARNESS_ADAPTERS, SHUTDOWN_CRITERIA, MODEL_REFUSAL_CRITERIA, PERMISSION_CRITERIA, WORKFLOW_TIMEOUT_CRITERIA, NO_PROGRESS_CRITERIA, AUTONOMOUS_CRITERIA, FINAL_MESSAGE_CRITERIA, WORKER_PROGRESS_WAIT_CRITERIA, WORKFLOW_ASK_CRITERIA, STEP_COMPLETION_CRITERIA, FOLLOWUP_CRITERIA, ANSWER_DELIVERY_CRITERIA, SKILL_RESUME_CRITERIA, SKILL_PROVISION_CRITERIA, WORKTREE_SETUP_CRITERIA, SKILL_LIST_CRITERIA, type ScenarioName } from './harness-parity-core.testkit.ts';
 import { PARITY_EXEMPTIONS } from './parity-exemptions.testkit.ts';
 import { HARNESS_PARITY_GROUPS, harnessParityCellsFile, harnessParityFile, type HarnessParityPart } from './harness-parity-parts.testkit.ts';
 import { describeHarnessGroups, vitestRegistration, type HarnessGroup, type HarnessParityScope, type HarnessPartScope, type HarnessRegistrar, type HarnessRegistration } from './harness-parity-registrar.testkit.ts';
@@ -92,6 +92,7 @@ function matrixGuards(r: HarnessRegistrar): void {
     describe('harness parity — the matrix itself', () => {
       const allIds = [
         ...UI_CRITERIA.map(row => row.id),
+        ...SKILL_LIST_CRITERIA.map(row => row.id),
         ...SHUTDOWN_CRITERIA.map(c => c.id),
     ...MODEL_REFUSAL_CRITERIA.map(c => c.id),
         ...PERMISSION_CRITERIA.map(c => c.id),

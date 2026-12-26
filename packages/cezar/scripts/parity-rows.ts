@@ -65,6 +65,7 @@ const LIST_FAMILIES: Readonly<Record<string, ParityFamilyName>> = {
   SKILL_RESUME_CRITERIA: 'skill-resume',
   SKILL_PROVISION_CRITERIA: 'skill-provision',
   WORKTREE_SETUP_CRITERIA: 'worktree-setup',
+  SKILL_LIST_CRITERIA: 'runner-skills',
   SHUTDOWN_CRITERIA: 'runner-shutdown',
   MODEL_REFUSAL_CRITERIA: 'model-refusal',
 };

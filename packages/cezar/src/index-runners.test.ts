@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
+import { BUILT_IN_RUNNER_IDS } from './core/built-in-runner-ids.testkit.ts';
 
 // Cold processes prove metadata and built-in HTTP/file commands never evaluate the service graph.
 it.each([
@@ -45,7 +46,7 @@ it('renders runner help after registration even when imported before it', async 
   const { loadBundledRunners } = await import('./plugin/loader.ts');
   await loadBundledRunners();
   (await import('./core/runner-registry.ts')).sealRunners();
-  expect(taskHelp('start')).toContain('claude | codex | opencode | pi | omp | antigravity');
+  expect(taskHelp('start')).toContain(BUILT_IN_RUNNER_IDS.join(' | '));
 });
 
 

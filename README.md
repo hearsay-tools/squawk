@@ -347,7 +347,7 @@ Read more: [Publishing and preview builds](docs/publishing.md)
 | Configure or extend | [Configuration and environment](docs/configuration.md) · [Session context](docs/context-injection.md) · [Write a plugin](docs/plugin-guide.md) · [Plugins](docs/plugins.md) |
 | Operate a server | [Remote access and MCP](docs/remote-access.md) · [Installation options](docs/server-install/README.md#available-providers) · [Remote hosts](docs/remote-access.md#remote-execution-hosts-hsq-host) |
 | Upgrade or recover | [Move from Cezarion](docs/migration.md) · [Recover run history](docs/run-history-recovery.md) |
-| Contribute to Squawk | [Local development and delivery](docs/development.md) |
+| Contribute to Squawk | [Contributing](CONTRIBUTING.md) · [Local development and delivery](docs/development.md) |
 
 ---
 

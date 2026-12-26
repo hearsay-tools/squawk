@@ -6,7 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-import { addCompleteRunner, addSixthRunner, COMPLETE_PLACES, nextDisplayOrder, outsideRunnerPlaces, refusal, rosterTests } from '../.ai/scripts/simulate-sixth-runner.mjs';
+import { addCompleteRunner, addSixthRunner, COMPLETE_PLACES, nextDisplayOrder, outsideRunnerPlaces, refusal } from '../.ai/scripts/simulate-sixth-runner.mjs';
+import { runnerGuardTests } from './runner-guard-tests.mjs';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const SRC = 'packages/cezar/src';
@@ -68,7 +69,7 @@ test('adds the sixth runner in its folder and its mock script only, and lists th
   assert.match(entry, /^  api\.registerRunner\(sixthRunner\);$/m);
   assert.match(entry, new RegExp(`^export const displayOrder = ${order};$`, 'm'));
   assert.ok(order > 60, `${order} lists after every bundled runner`);
-  const tests = rosterTests(root);
+  const tests = runnerGuardTests(root, ['sixth']);
   assert.ok(tests.includes(ROSTER_TEST));
   assert.ok(tests.includes(`${SRC}/runners/sixth/harness-sixth-startup-parity.test.ts`));
   assert.ok(!tests.includes(OTHER_TEST));
@@ -134,7 +135,7 @@ test('--complete copies the opencode runner as hexacode in its places only, with
     const rest = kept.reduce((text, word) => text.replaceAll(word, ''), readFileSync(join(runner, file), 'utf8'));
     assert.doesNotMatch(rest, /opencode/i, file);
   }
-  const tests = rosterTests(root, 'hexacode');
+  const tests = runnerGuardTests(root, ['hexacode']);
   assert.ok(tests.includes(ROSTER_TEST));
   assert.ok(tests.includes(`${SRC}/runners/hexacode/harness-hexacode-startup-parity.test.ts`));
   assert.ok(!tests.some(file => file.includes('/runners/opencode/')));

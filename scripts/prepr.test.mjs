@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { nearConsumers } from './direct-importers.mjs';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, fallbackLines, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, PENDING_CONSUMER_COMMAND_CAP, pendingConsumerLine, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -97,7 +97,7 @@ const ok = out => ({ code: 0, out, err: '' });
 const live = (testFiles, lint) => JSON.stringify({ available: true, daemon: { state: 'alive' }, selection: { testFiles }, lint });
 const doneLint = { failing: 0, pending: 0, stale: 0, unknown: 0 };
 
-function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, consumers = () => [], readFiles = {}, deleted = '', untracked = '' } = {}) {
+function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tscripts/x.mjs\0', nameStatus = 'M\0scripts/x.mjs\0', patch = 'diff --git a/scripts/x.mjs b/scripts/x.mjs\n+small\n', noBase = false, nodeTests = { argv: [], files: [] }, direct = files => files, consumers = () => [], readFiles = {}, deleted = '', untracked = '', runVitest = async files => ({ ...ok(''), ran: files, failed: [] }) } = {}) {
   const calls = [];
   const bounds = [];
   return {
@@ -105,6 +105,9 @@ function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tsc
     bounds,
     directImporters: direct,
     nearConsumers: consumers,
+    vitestFiles: () => ['src/a.test.ts', 'src/far.test.ts'],
+    changedRunnerGuards: () => [],
+    runVitest,
     load: () => ({ load: 31.5, cpus: 24 }),
     now: () => 0,
     run: async (cmd, args, options) => {
@@ -582,18 +585,6 @@ test('squealChecks passes a merge-base reader to nearConsumers when base is prov
   assert.equal(seenBaseText, 'export const removed = 1;\n');
 });
 
-test('the no-daemon focused tests stop at a 10-minute bound and fail as incomplete', async () => {
-  assert.equal(FALLBACK_TEST_MS, 600_000);
-  const io = fakeIo({ responses: { node: args => (args.includes('--plan') ? ok('{"mode":"changed"}') : { code: 137, out: '', err: '', timedOut: true }) } });
-  let bound;
-  const r0 = io.run;
-  io.run = async (cmd, args, o) => { if (!args.includes('--plan') && args[0] === 'scripts/test-changed.mjs') bound = o?.boundMs; return r0(cmd, args, o); };
-  const lines = await fallbackLines('b', ['src/a.ts'], io);
-  assert.equal(bound, FALLBACK_TEST_MS);
-  assert.equal(lines[1].ok, false);
-  assert.match(lines[1].text, /^- FAIL: focused tests \(`npm run test:changed`\): incomplete, CI runs these: stopped at the 10-minute bound \(load 31\.5 on 24 cores\)/);
-});
-
 test('a bounded run kills its whole process group at the bound', { skip: process.platform === 'win32' }, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepr-bound-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -626,16 +617,6 @@ test('killTree kills the whole tree: the process group on POSIX, taskkill /T on 
   const kills = [];
   killTree(4242, 'linux', () => assert.fail('no taskkill on POSIX'), (pid, signal) => kills.push([pid, signal]));
   assert.deepEqual(kills, [[-4242, 'SIGKILL']]);
-});
-
-test('focusedTests skips a full or unreadable selection and runs a narrow one', async () => {
-  const plan = out => fakeIo({ responses: { node: ok(out) } });
-  assert.match((await focusedTests('b', plan('{"mode":"full"}'))).skipped, /full suite/);
-  assert.equal((await focusedTests('b', plan('oops'))).code, 0);
-  assert.match((await focusedTests('b', plan('{"mode":"skip"}'))).skipped, /no tests/);
-  const io = plan('{"mode":"changed"}');
-  assert.equal((await focusedTests('b', io)).code, 0);
-  assert.deepEqual(io.calls.at(-1), ['node', 'scripts/test-changed.mjs', '--base=b']);
 });
 
 // hearsay-tools/squawk#4190: a known failure names its files and the load; a load timeout outside the change gets the retry command.
@@ -690,9 +671,10 @@ test('a passing lint run keeps the baselines it lowered in the report, so the co
 });
 
 test('fallbackLines runs focused tests, node:test readers and lint, and reports their failures', async () => {
-  const io = fakeIo({ responses: { node: ok('{"mode":"changed"}'), npm: { code: 1, out: 'bad', err: '' } } });
+  const io = fakeIo({ responses: { node: ok('{"mode":"changed","testFiles":["src/a.test.ts"]}'), npm: { code: 1, out: 'bad', err: '' } } });
   const lines = await fallbackLines('b', ['docs/x.md'], io);
   assert.match(lines[0].text, /No Squeal daemon/);
+  assert.match(lines[1].text, /pass: Vitest: 1 test files ran and passed/);
   assert.match(lines[2].text, /skipped: node:test readers/);
   assert.equal(lines[3].ok, false);
   assert.match(lines[3].text, /bad/);
@@ -722,8 +704,10 @@ test('prepr fails when a direct check fails, and with no daemon runs the fallbac
   const r = await prepr({ io: bad, waitMs: 1000 });
   assert.equal(r.failed, true);
   assert.match(r.report, /FAIL: clones\ndup/);
-  const none = await prepr({ io: fakeIo({ responses: { squeal: { code: 127, out: '', err: '' }, node: ok('{"mode":"full"}') } }), waitMs: 1000 });
+  const none = await prepr({ io: fakeIo({ responses: { squeal: { code: 127, out: '', err: '' }, node: ok('{"mode":"full"}') }, direct: files => files.filter(f => f !== 'src/far.test.ts') }), waitMs: 1000 });
   assert.match(none.report, /No Squeal daemon/);
+  assert.equal(none.failed, false);
+  assert.match(none.report, /^prepr: PASS, but 1 of 2 selected Vitest test files did not run\n/);
   const empty = await prepr({ io: fakeIo({ files: '' }), waitMs: 1000 });
   assert.match(empty.report, /0 changed file/);
 });

@@ -12,6 +12,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { readOpenPullRequest } from './branch-pr.mjs';
 import { directImporters, nearConsumers } from './direct-importers.mjs';
+import { changedRunnerGuards, focusedTests, runVitest, vitestFiles } from './focused-tests.mjs';
 import { shellWord } from './restack-after-squash.mjs';
 import { nodeTestReaders } from './test-inputs.mjs';
 
@@ -190,8 +191,7 @@ async function refreshOriginMain(io = realIo) {
   const detailText = tail((r.err ?? '').trim() || (r.out ?? '').trim(), 5);
   throw new Error(`Failed to refresh origin/main (\`${cmd}\` exited ${r.code})${detailText ? `:\n${detailText}` : '.'}`);
 }
-/** The bound on the no-daemon focused tests: past it, prepr stops them and CI runs them. */
-export const FALLBACK_TEST_MS = 600_000;
+
 const LINTED = /^(?:packages|plugins)\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const NO_SQUEAL = { daemon: true, state: 'pass', count: 0, failed: [], missing: [], lint: { failing: 0, unfinished: 0 } };
 
@@ -213,6 +213,9 @@ export const realIo = {
   nodeTests: paths => nodeTestReaders(paths, process.cwd()),
   directImporters: (testFiles, changed) => directImporters(process.cwd(), testFiles, changed),
   nearConsumers: (testFiles, changed, options) => nearConsumers(process.cwd(), testFiles, changed, options),
+  vitestFiles: () => vitestFiles(process.cwd()),
+  changedRunnerGuards: paths => changedRunnerGuards(process.cwd(), paths),
+  runVitest: (files, boundMs) => runVitest(process.cwd(), files, boundMs, run),
   readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
   now: () => Date.now(),
@@ -350,17 +353,6 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
 /** True when Squeal's lint result does not cover every changed file: prepr then runs `npm run lint`. */
 export const lintUnfinished = lint => Boolean(lint.unfinished || lint.unavailable);
 
-// Without a daemon: the focused tests only when the selection is not the full suite.
-export async function focusedTests(base, io = realIo) {
-  const baseArg = `--base=${base}`;
-  const plan = await io.run('node', ['scripts/test-changed.mjs', baseArg, '--plan']);
-  let mode;
-  try { mode = JSON.parse(plan.out).mode; } catch { mode = 'unknown'; }
-  if (mode === 'full') return { skipped: 'the selection is the full suite; CI runs it' };
-  if (mode === 'skip') return { skipped: 'no tests selected' };
-  return io.run('node', ['scripts/test-changed.mjs', baseArg], { boundMs: FALLBACK_TEST_MS });
-}
-
 const detail = r => (r.code ? `\n${r.whole ? (r.out + r.err).trim() : tail(r.out + r.err)}` : '');
 const entry = (ok, text) => ({ ok, text: `- ${ok ? 'pass' : 'FAIL'}: ${text}` });
 // A local lint run lowers a shrink-only baseline and prints a `lowered:` line; the report keeps it so the commit is not missed.
@@ -466,16 +458,14 @@ async function nodeReaderLine(files, io) {
 /** Report lines when no Squeal daemon runs: the focused tests, the node:test readers and lint. */
 export async function fallbackLines(base, files, io = realIo) {
   const [tests, nodeReaders, lint] = await Promise.all([
-    focusedTests(base, io),
+    focusedTests(base, files, io, { readBase: baseReaderFor(base, io) }),
     nodeReaderLine(files, io),
     io.run('npm', ['run', '--silent', 'lint']),
   ]);
-  const note = '- No Squeal daemon for this worktree: ran the focused checks (`npm run test:changed`, node:test readers, `npm run lint`).';
+  const note = '- No Squeal daemon for this worktree: ran the focused checks (Vitest tests near the change, node:test readers, `npm run lint`).';
   return [
     { ok: true, text: note },
-    tests.skipped ? { ok: true, text: `- skipped: focused tests: ${tests.skipped}` }
-      : tests.timedOut ? entry(false, `focused tests (\`npm run test:changed\`): incomplete, CI runs these: stopped at the ${FALLBACK_TEST_MS / 60_000}-minute bound (${loadText(io.load())})`)
-        : entry(tests.code === 0, `focused tests (\`npm run test:changed\`)${detail(tests)}`),
+    ...tests,
     nodeReaders,
     entry(lint.code === 0, `lint (\`npm run lint\`)${detail(lint)}${loweredNotes(lint.out)}`),
   ];
@@ -741,7 +731,9 @@ export async function prepr({ base = 'origin/main', waitMs = SQUEAL_WAIT_MS, mod
   const head = io.git('rev-parse', '--short', 'HEAD').trim();
   const dirty = io.git('status', '--porcelain').trim() !== '';
   const { label, command } = MODE_META[mode];
-  const report = [`${label}: ${failed ? 'FAIL' : 'PASS'}`, '', `### Local gate (\`${command}\`)`, '', `Head ${head}${dirty ? ' (uncommitted changes present)' : ''}, base ${base}, ${files.length} changed file(s).`, '', ...entries.map(e => e.text)].join('\n');
+  const notRun = entries.find(e => e.notRun)?.notRun;
+  const verdict = failed ? 'FAIL' : notRun ? `PASS, but ${notRun}` : 'PASS';
+  const report = [`${label}: ${verdict}`, '', `### Local gate (\`${command}\`)`, '', `Head ${head}${dirty ? ' (uncommitted changes present)' : ''}, base ${base}, ${files.length} changed file(s).`, '', ...entries.map(e => e.text)].join('\n');
   return { failed, report };
 }
 

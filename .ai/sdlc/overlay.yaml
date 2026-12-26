@@ -60,6 +60,8 @@ protected:
   - path: "scripts/prepr.mjs"
   - path: "scripts/branch-pr.mjs"
   - path: "scripts/direct-importers.mjs"
+  - path: "scripts/focused-tests.mjs"
+  - path: "scripts/runner-guard-tests.mjs"
   - path: "scripts/check-typecheck-coverage.mjs"
   - path: "scripts/test-home-env.mjs"
   - path: "scripts/test-browser-home-env.mjs"

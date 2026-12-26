@@ -98,6 +98,17 @@ describe.runIf(process.platform !== 'win32')('leader-first probe cleanup on ever
 });
 
 describe('skillExecutable', () => {
+  it.each(BUILT_IN_RUNNER_IDS)('takes the *_BIN override of %s before its mock, and a given path before both', runner => {
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv(runnerDefinition(runner).mock.binEnv, '/opt/agent-cli');
+    try {
+      expect(skillExecutable(runner)).toBe('/opt/agent-cli');
+      expect(skillExecutable(runner, '/opt/given')).toBe('/opt/given');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('resolves every built-in runner mock through nativeMockPath under HSQ_DRY_RUN=1', () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
     try {

@@ -24,7 +24,7 @@ Selection rules:
   branch commits and staged, unstaged, and untracked files. No fetch is made.
   --base=<ref> overrides the comparison ref; its merge-base with HEAD is used.
   --plan prints the selection as JSON without running tests; with --ci it
-  also resolves the test files.
+  also resolves the test files and lists them as testFiles.
   --ci resolves test files first and prints the specific reason when it runs
   full Vitest. With --ci, arguments after -- go to Vitest (including shard and
   coverage flags), and VITEST_CHANGED_FILES names a file listing the changed
@@ -124,7 +124,7 @@ if (selection.mode === 'changed' && (options.ci || !options.plan)) {
   const resolved = unitFiles(selection);
   selection = resolved.files
     // CI shards may be empty after a nonempty global selection; a local run with no match is an error.
-    ? { ...selection, args: ['test', '--', ...resolved.files, ...forward, `--passWithNoTests=${options.ci}`] }
+    ? { ...selection, testFiles: resolved.files, args: ['test', '--', ...resolved.files, ...forward, `--passWithNoTests=${options.ci}`] }
     : { ...selection, mode: 'full', reason: resolved.reason, args: ['test', '--', ...forward] };
 } else if (selection.mode === 'full' && options.ci) selection = { ...selection, args: ['test', '--', ...forward] };
 if (options.plan) console.log(JSON.stringify(selection, null, 2));

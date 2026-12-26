@@ -11,7 +11,7 @@ import { collectResumeDiagnosticsTitles } from '../workflows/resume-diagnostics-
 import {
   AUTONOMOUS_CRITERIA, FINAL_MESSAGE_CRITERIA, FOLLOWUP_CRITERIA, MODEL_REFUSAL_CRITERIA, NO_PROGRESS_CRITERIA, SHUTDOWN_CRITERIA,
   SKILL_PROVISION_CRITERIA, SKILL_RESUME_CRITERIA, STEP_COMPLETION_CRITERIA, WORKFLOW_ASK_CRITERIA, WORKFLOW_TIMEOUT_CRITERIA,
-  WORKTREE_SETUP_CRITERIA, HARNESS_ADAPTERS, type ScenarioName,
+  WORKTREE_SETUP_CRITERIA, SKILL_LIST_CRITERIA, HARNESS_ADAPTERS, type ScenarioName,
 } from './harness-parity-core.testkit.ts';
 import { WAIT_CRITERIA } from '../workflows/waits-parity.testkit.ts';
 import { MONITORING_ACK_CRITERIA, MONITORING_ORDER_CRITERIA, MONITORING_TURN_CRITERIA } from '../workflows/monitoring-turn.testkit.ts';
@@ -101,7 +101,9 @@ describe('the parity classification table (hearsay-tools/cezarion#2991)', () => 
   });
 
   it('runs a row any runner is exempt from, and a cell with no row id, on every runner', () => {
-    expect([...EXEMPT_ROWS].sort()).toEqual([...new Set(PARITY_EXEMPTIONS.map(exemption => exemption.criterion))].sort());
+    // The skill list family runs on every runner whatever this set holds, so a runner that exempts its row adds no entry.
+    const skillList = new Set<string>(SKILL_LIST_CRITERIA.map(({ id }) => id));
+    expect([...EXEMPT_ROWS].sort()).toEqual([...new Set(PARITY_EXEMPTIONS.map(exemption => exemption.criterion))].filter(id => !skillList.has(id)).sort());
     expect(parityRunners('waits', 'U27')).toEqual(BUILT_IN_RUNNER_IDS);
     expect(parityRunners('workflow-autonomous', 'A9')).toEqual(BUILT_IN_RUNNER_IDS);
     expect(parityRunners('waits', undefined)).toEqual(BUILT_IN_RUNNER_IDS);
