@@ -14,7 +14,7 @@ export async function checkContractDeclarations(declarations: readonly { file: s
   const scratch = await mkdtemp(join(tmpdir(), 'cezar-inline-contract-'));
   try {
     const imports = declarations
-      .map(({ file }, i) => `import type * as m${i} from '${file.replace(/\.d\.ts$/, '.js')}';`)
+      .map(({ file }, i) => `import type * as m${i} from '${file.replaceAll('\\', '/').replace(/\.d\.ts$/, '.js')}';`)
       .join('\n');
     const probe = join(scratch, 'probe.ts');
     await writeFile(probe, `${imports}\nexport type Probe = ${declarations.map((_, i) => `typeof m${i}`).join(' | ')};\n`);
@@ -25,21 +25,22 @@ export async function checkContractDeclarations(declarations: readonly { file: s
 
     const { stdout, stderr } = await execFile(
       process.execPath,
-      [tsc, '--noEmit', '--skipLibCheck', 'false', '--strict', '--module', 'nodenext', '--target', 'es2022', probe],
+      [tsc, '--pretty', 'false', '--noEmit', '--skipLibCheck', 'false', '--strict', '--module', 'nodenext', '--target', 'es2022', probe],
       { cwd: scratch },
     ).catch((err: { stdout?: string; stderr?: string }) => ({ stdout: err.stdout ?? '', stderr: err.stderr ?? '' }));
 
     const output = `${stdout}${stderr}`;
-    // TS7016 = no declaration file for the module; TS2307 = cannot find the module at all. Other
-    // diagnostics are not this suite's business — a strict-mode complaint inside an unrelated
-    // declaration should not fail the build gate.
-    const unresolved = output
-      .split('\n')
-      .filter((line) => line.includes('TS7016') || line.includes('TS2307'));
+    // Keep missing declarations/modules fatal everywhere. For missing exports (including
+    // spelling suggestions and locally declared names), check only the bundled contract.
+    const unresolved = output.split('\n').filter((line) => {
+      if (line.includes('TS7016') || line.includes('TS2307')) return true;
+      return /error TS(?:2305|2459|2460|2614|2694|2724):/.test(line)
+        && /\/contract\/index(?:\.js)?["']/.test(line);
+    });
     assert.deepEqual(
       unresolved,
       [],
-      `a repointed declaration names a module TypeScript cannot resolve:\n${unresolved.join('\n')}`,
+      `TypeScript cannot resolve a module or bundled contract export:\n${unresolved.join('\n')}`,
     );
   } finally {
     await rm(scratch, { recursive: true, force: true });
