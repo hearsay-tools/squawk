@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
@@ -156,6 +156,13 @@ function open(path: string, width = 1440, height = 900): void {
   browser.waitForFunction('window.__cezIdle === true')
 }
 
+/** Opens the thread with the stored choice of its task list. Storage needs a page of the cockpit first. */
+function openThread(list: 'open' | 'closed', width: number): void {
+  open(pagePath(BUSY, 'needs-you'), width)
+  storeTaskList(browser, list)
+  open(pagePath(BUSY, `tasks/${OPEN_TASK}`), width)
+}
+
 describe('the width of the desktop shell', () => {
   it.each(['needs-you', 'working', 'finished', 'github'])('gives the whole window to the page of %s at 1440 px', (page) => {
     open(pagePath(BUSY, page))
@@ -189,8 +196,7 @@ describe('the width of the desktop shell', () => {
 
   it.each([{ width: 1440, list: 'open' }, { width: 1024, list: 'closed' }, { width: 768, list: 'closed' }] as const)(
     'shows the whole branch name under a title of usual length at $width px, the list $list', ({ width, list }) => {
-      storeTaskList(browser, list)
-      open(pagePath(BUSY, `tasks/${OPEN_TASK}`), width)
+      openThread(list, width)
       browser.waitForFunction(`document.querySelector('[data-slot="run-branch"]') !== null`)
       const shown = waitForSettledSample(browser, `(() => {
         const name = document.querySelector('[data-slot="run-branch"] .truncate')
@@ -294,9 +300,16 @@ describe('the pictures of the shell', () => {
   const sizes = [{ id: 'desktop', width: 1440, height: 900 }, { id: 'phone', width: 390, height: 844 }] as const
   const variants = sizes.flatMap((size) => themes.map((theme) => ({ ...size, theme })))
 
-  const setTheme = (theme: string) => browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+  function storeTheme(theme: string): void {
+    open(pagePath(CALM, 'working'))
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+  }
+  afterEach(() => { browser.evaluate(`localStorage.removeItem('cez-theme')`) })
+
+  /** A panel that fades in and a fade of a colour both end first. A pulse that never ends does not count. */
   function shoot(name: string): void {
     waitForVisibleTransitions(browser)
+    browser.waitForFunction(`document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`)
     browser.screenshot(join(artifacts, `${name}.png`))
   }
 
@@ -307,10 +320,10 @@ describe('the pictures of the shell', () => {
     const chip = `[data-slot="${phone ? 'mobile-top-bar' : 'station-bar'}"] [data-slot="elsewhere-chip"]`
     const counted = (project: string, count: boolean) => {
       open(pagePath(project, 'working'), width, height)
-      browser.waitForFunction(`document.querySelector('${chip}') !== null && (document.querySelector('${tower} [data-slot="station-count"]') !== null) === ${count}`)
-      setTheme(theme)
+      browser.waitForFunction(`document.querySelector('${chip}') !== null && (document.querySelector('${tower} [data-slot="station-count"]') !== null) === ${count} && document.querySelector('[data-slot="main"] h1').textContent.includes('${project}')`)
     }
 
+    storeTheme(theme)
     counted(CALM, false)
     expect(browser.evaluate(`document.querySelector('[data-slot="tower-edge"]') === null`)).toBe(true)
     shoot(name('none'))
@@ -322,7 +335,7 @@ describe('the pictures of the shell', () => {
     const panel = phone ? SWITCH_SHEET : SWITCH_PANEL
     if (phone) openSwitchSheet(browser)
     else openSwitchPanel(browser)
-    browser.waitForFunction(`document.querySelector('${panel} [data-host-id="night-owl"] [data-project-id]') !== null`)
+    browser.waitForFunction(`document.querySelector('${panel} [data-host-id="night-owl"] [data-project-id]') !== null && document.querySelector('${panel} [data-host-id="night-owl"]').textContent.includes('Offline')`)
     shoot(name('switch'))
     if (phone) closeSheet(browser, SWITCH_SHEET)
     else {
@@ -340,14 +353,14 @@ describe('the pictures of the shell', () => {
   })
 
   it.each([1440, 1024, 900, 768].flatMap((width) => themes.map((theme) => ({ width, theme }))))('shows a station and a thread at $width px, $theme', ({ width, theme }) => {
+    storeTheme(theme)
     open(pagePath(BUSY, 'finished'), width)
     browser.waitForFunction(`Boolean(${FULL})`)
-    setTheme(theme)
+    expect(browser.evaluate(`document.querySelector('[data-slot="main"]').clientWidth === innerWidth`)).toBe(true)
     shoot(`station-${width}-${theme}`)
-    storeTaskList(browser, 'open')
-    open(pagePath(BUSY, `tasks/${OPEN_TASK}`), width)
+    openThread('open', width)
     browser.waitForFunction(`document.querySelector('${listRow(OPEN_TASK)}') !== null && document.querySelector('[data-slot="run-branch"]') !== null`)
-    setTheme(theme)
+    expect(browser.evaluate(`[document.querySelector('${TASK_LIST}').offsetWidth, document.documentElement.scrollWidth - innerWidth]`)).toEqual([248, 0])
     shoot(`thread-${width}-${theme}`)
     browser.evaluate(`localStorage.removeItem('cez-thread-task-list')`)
   })
