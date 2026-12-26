@@ -63,12 +63,14 @@ export class RunTranscriptFacts implements TranscriptFactsPort {
   }
 
   /** Readiness owns no run snapshot across an await: refresh only the currently held owner. */
-  async prepareTranscriptFacts(runIds: Iterable<string>): Promise<void> {
-    for (const id of new Set(runIds)) {
-      // Exact sidecars resolve immediately too: recovery must yield to timers/I/O between IDs.
-      await new Promise<void>(resolve => setImmediate(resolve));
-      await this.factsFor(id).ready(id);
-    }
+  prepareTranscriptFacts(runIds: Iterable<string>): Promise<void> {
+    return this.index.batch(async () => {
+      for (const id of new Set(runIds)) {
+        // Exact sidecars resolve immediately too: recovery must yield to timers/I/O between IDs.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        await this.factsFor(id).ready(id);
+      }
+    });
   }
 
   prepareRecoveryFacts(familyRootId?: string): Promise<void> {

@@ -207,6 +207,26 @@ describe('off-loop store readiness (hearsay-tools/cezarion#906)', () => {
     await tick;
   });
 
+  it('shares one worker across stale family members and releases it before the next batch', async () => {
+    const { store, dir } = openStore();
+    await store.transcriptFacts.factsWarmIdle();
+    const ids = ['first', 'second', 'later'];
+    for (const id of ids) writeFileSync(historyPaths(dir, id).plain, JSON.stringify({ type: 'text', seq: 2 }) + '\n');
+    const dispatch = vi.spyOn(Worker.prototype, 'postMessage');
+    const terminate = vi.spyOn(Worker.prototype, 'terminate');
+    try {
+      await store.transcriptFacts.prepareTranscriptFacts(['first', 'second']);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(new Set(dispatch.mock.contexts).size).toBe(1);
+      expect(terminate).toHaveBeenCalledTimes(1);
+      await store.transcriptFacts.prepareTranscriptFacts(ids);
+      expect(dispatch).toHaveBeenCalledTimes(3);
+      expect(new Set(dispatch.mock.contexts).size).toBe(2);
+      expect(terminate).toHaveBeenCalledTimes(2);
+      for (const id of ids) expect(store.transcriptFacts.knownTranscriptFacts(id)?.lastSeq).toBe(2);
+    } finally { dispatch.mockRestore(); terminate.mockRestore(); }
+  });
+
   it('warms live complete families before historical families and other IDs, once each', async () => {
     const { dir, store } = openStore();
     const historical = seedSettledFamily(store, dir);
