@@ -164,7 +164,7 @@ describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(dock().querySelector('[data-slot="ask-card"]')).toBeNull()
     const questionTab = within(dock()).getByRole('tab', { name: /Question/ })
     expect(questionTab.getAttribute('aria-selected')).toBe('true')
-    expect(screen.getAllByRole('button', { name: /Keep the newest/ })).toHaveLength(1)
+    expect(screen.getAllByRole('option', { name: /Keep the newest/ })).toHaveLength(1)
     expect(within(sidePane()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
     // The Needs you tab moves focus to the first option in the side pane.
     fireEvent.click(questionTab)
@@ -201,7 +201,7 @@ describe('the Needs you tab on the whole page (hearsay-tools/squawk#4711)', () =
     const run = taskRun()
     serve(run, twoQuestions)
     render(page(<WholePage run={run} events={twoQuestions} />, '/tasks/r1'))
-    const newest = await screen.findByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+    const newest = await screen.findByRole('option', { name: /Keep the newest/ }) as HTMLButtonElement
     await waitFor(() => expect(newest.disabled).toBe(false))
     fireEvent.click(newest)
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
@@ -271,7 +271,7 @@ describe('the Needs you tab on the whole page (hearsay-tools/squawk#4711)', () =
       </QueryClientProvider>
     )
     const screenView = render(ui())
-    const newest = await screen.findByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+    const newest = await screen.findByRole('option', { name: /Keep the newest/ }) as HTMLButtonElement
     await waitFor(() => expect(newest.disabled).toBe(false))
     fireEvent.click(newest)
     // Another browser answers the first question; the agent asks a second one.
@@ -280,7 +280,7 @@ describe('the Needs you tab on the whole page (hearsay-tools/squawk#4711)', () =
     serve(taskRun({ waits: [openQuestionWait(6)] }), later)
     screenView.rerender(ui())
     await waitFor(() => expect(view()?.textContent).toContain('Which columns should stay?'))
-    expect(within(view()).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(within(view()).getByRole('option', { name: /^All/ }).getAttribute('aria-selected')).toBe('false')
     expect(view().querySelector('[data-slot="ask-step-indicator"]')).toBeNull()
     expect(where()).toBe('/tasks/r1/needs-you')
   })
@@ -301,7 +301,7 @@ describe('the answer draft reads the Needs you tab\'s rule, questionWaits (hears
       </QueryClientProvider>
     )
     const view = render(session(history(oneQuestion), run))
-    const newest = await screen.findByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+    const newest = await screen.findByRole('option', { name: /Keep the newest/ }) as HTMLButtonElement
     await waitFor(() => expect(newest.disabled).toBe(false))
     fireEvent.click(within(dock()).getByRole('button', { name: '+ Add comment' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Additional comments (optional)' }), { target: { value: 'Keep UTC.' } })
@@ -379,7 +379,7 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     const run = taskRun({ waits: [adoptedWait('recovered', false)] })
     expect(questionRoute(run).question).toBe(false)
     render(page(<WholePage run={run} events={oneQuestion} />, '/tasks/r1'))
-    await screen.findByRole('button', { name: /Keep the newest/ })
+    await screen.findByRole('option', { name: /Keep the newest/ })
     expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
   })
 

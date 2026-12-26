@@ -313,8 +313,8 @@ describe('SupervisorCardStack card views and question view', () => {
 
     fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
-    fireEvent.click(screen.getByRole('button', { name: 'E2E' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('option', { name: 'E2E' }))
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -331,10 +331,10 @@ describe('SupervisorCardStack card views and question view', () => {
     renderWithApp(<SupervisorCardStack run={makeRun({ cards: [qCard], cardUis: { [qId]: steppedQuestionUi } })} projectId="acme" host={{ ask: steppedAsk, replyDelivery: makeDelivery() }} />)
     fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Unit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
     expect(await screen.findByText(/Card is already submitted/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Unit' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: 'Unit' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('shows the "& continue" submit label on a settled task and submits even when replyDelivery has no session', async () => {
@@ -371,7 +371,7 @@ describe('SupervisorCardStack card views and question view', () => {
 
     fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Unit' }))
     const btn = screen.getByRole('button', { name: 'Answer & continue' }) as HTMLButtonElement
     expect(btn.disabled).toBe(false)
     expect(screen.getByRole('button', { name: 'Dismiss: Target · Suites' })).toBeTruthy()
@@ -466,7 +466,7 @@ describe('SupervisorCardStack card views and question view', () => {
       )
 
       expect(container.querySelector('[data-slot="card-fields"]')).toBeTruthy()
-      fireEvent.click(screen.getByRole('option', { name: /Staging/ }))
+      fireEvent.click(screen.getByRole('button', { name: /Staging/ }))
       fireEvent.click(screen.getByRole('button', { name: 'Answer: Broken view card' }))
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
       expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Staging' } })

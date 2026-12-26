@@ -376,7 +376,7 @@ describe('the phone pending question', () => {
     sample((value) => value.folded === 'false')
     clickFooter('Back')
     browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-question"]')?.getAttribute('aria-label') === 'Which branch is the base?'`)
-    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] [role="option"][aria-pressed="true"]')?.textContent ?? null`)).toBe('main')
+    expect(browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] [role="option"][aria-selected="true"]')?.textContent ?? null`)).toBe('main')
   })
 
   it('measures the stepped footer at 390 and 320 px: the step controls keep the first row', async () => {

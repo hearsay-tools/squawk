@@ -239,10 +239,10 @@ it('shows the new quick answers with the notice after a refused answer', async (
   })
   const ui = { view: { id: 'question' }, fields: [], submitLabel: 'Answer' }
   const row = mount(question(['East', 'West']), ui, 'open', cardChanged())
-  fireEvent.click(await screen.findByRole('button', { name: /East/ }))
+  fireEvent.click(await screen.findByRole('option', { name: /East/ }))
   await waitFor(() => expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts, values: { q_0: 'East' } }))
   await row.refresh({ ...question(['North', 'South']), updatedAt: later }, ui)
-  expect(await screen.findByRole('button', { name: /North/ })).toBeTruthy()
+  expect(await screen.findByRole('option', { name: /North/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
   expect(screen.getByText('This card changed. Check it before you submit.')).toBeTruthy()
 })

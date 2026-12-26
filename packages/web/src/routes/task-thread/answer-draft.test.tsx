@@ -82,7 +82,7 @@ const viewCard = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="quest
 function cards() {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="ask-card"]'))
 }
-const pressed = (card: HTMLElement, name: RegExp) => within(card).getByRole('button', { name }).getAttribute('aria-selected')
+const pressed = (card: HTMLElement, name: RegExp) => within(card).getByRole('option', { name }).getAttribute('aria-selected')
 
 describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
   it('two cards for the same question share the options, other answers, comment, mode and step', () => {
@@ -199,7 +199,7 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     const [first] = cards() as [HTMLElement]
     fireEvent.click(within(first).getByRole('option', { name: /date-fns/ }))
     fireEvent.click(within(first).getByRole('button', { name: 'Next' }))
-    fireEvent.click(within(first).getByRole('button', { name: /ISO/ }))
+    fireEvent.click(within(first).getByRole('option', { name: /ISO/ }))
     // The mocked send resolves at once; act settles the delivery before the checks.
     await act(async () => { fireEvent.click(within(first).getByRole('button', { name: 'Send answer' })) })
     expect(holds.active).toBe(0)

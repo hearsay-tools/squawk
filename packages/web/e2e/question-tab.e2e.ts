@@ -330,7 +330,7 @@ function chooseInSession() {
 /** The labels of the pressed options in `scope`'s question, once one is pressed. */
 function pressedOptions(scope: string) {
   return browser.waitForValue(`(() => {
-    const pressed = [...document.querySelectorAll('${scope} [data-slot="ask-options"] > [role="option"][aria-pressed="true"]')];
+    const pressed = [...document.querySelectorAll('${scope} [data-slot="ask-options"] > [role="option"][aria-selected="true"]')];
     return pressed.length > 0 ? pressed.map(el => el.firstElementChild.textContent.trim()) : null;
   })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
 }

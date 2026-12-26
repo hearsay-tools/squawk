@@ -264,6 +264,7 @@ function usePendingAskState(
     clear()
   }
   const sendingRef = useRef(false)
+  const [answerEpoch, setAnswerEpoch] = useState(0)
   const patch = (next: Partial<AnswerDraft>) => update((previous) => ({ ...previous, ...next }))
   // A card that offers no `Write a reply` shows the options, whatever mode another card chose.
   const mode: AskMode = showModeSwitch ? draft.mode : 'options'
@@ -350,6 +351,7 @@ function usePendingAskState(
     const error = await delivery.send(text, images, ask.askSeq)
     if (error === undefined) {
       clearDraft()
+      setAnswerEpoch((epoch) => epoch + 1)
       onAnswered?.()
     }
     return error
@@ -362,6 +364,7 @@ function usePendingAskState(
         const error = await optionsDelivery(answers)
         if (error === undefined) {
           clearDraft()
+          setAnswerEpoch((epoch) => epoch + 1)
           onAnswered?.()
         }
         return error
@@ -385,6 +388,7 @@ function usePendingAskState(
     mode, setMode, stepIndex, setStepIndex, selections, otherAnswers, setOtherAnswers,
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
     questionIdentity: draftKey ?? ask.id ?? ask.askSeq ?? 'ask',
+    answerEpoch,
     freeTextDraft, setFreeTextDraft, replyAttachments, pasteReplyFiles, removeReplyAttachment,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
     hasOtherAnswer, answeredCount, allAnswered, deliver, sendOptions, sendAll, sendFreeText,
@@ -427,6 +431,7 @@ function PendingAskBody({ state }: { state: ReturnType<typeof usePendingAskState
     <>
       <AskQuestionBlock
         key={`${state.questionIdentity}:${activeIndex}:${activeQuestion.id ?? activeQuestion.question}`}
+        resetMarker={state.answerEpoch}
         question={activeQuestion}
         disabled={disabled}
         selected={state.selections[activeIndex] ?? []}
@@ -898,6 +903,7 @@ function AskQuestionBlock({
   onSelect,
   onOtherToggle,
   onOtherChange,
+  resetMarker,
 }: {
   question: UiAskQuestion
   disabled: boolean
@@ -907,6 +913,7 @@ function AskQuestionBlock({
   onSelect: (labels: string[]) => void
   onOtherToggle: () => void
   onOtherChange: (answer: string) => void
+  resetMarker: number
 }) {
   const answerId = useId()
   const listId = useId()
@@ -936,6 +943,10 @@ function AskQuestionBlock({
   useEffect(() => {
     if (disabled) setMarkedIndex(null)
   }, [disabled])
+
+  useEffect(() => {
+    setMarkedIndex(null)
+  }, [resetMarker])
 
   const pick = (label: string) => {
     if (!multiSelect) {
@@ -1028,7 +1039,10 @@ function AskQuestionBlock({
                 answerId={answerId}
                 onPick={pick}
                 onOtherToggle={onOtherToggle}
-                onMark={() => setMarkedIndex(index)}
+                onMark={() => {
+                  listRef.current?.focus()
+                  setMarkedIndex(index)
+                }}
               />
             ))}
           </div>

@@ -137,9 +137,9 @@ it('drops a chosen option that the question does not offer any more and keeps ty
 
   redraw(question(['North', 'South'], { updatedAt: V2 }), questionUi)
   expect(screen.getByText(NOTICE)).toBeTruthy()
-  const north = screen.getByRole('button', { name: /North/ })
-  expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
-  expect(north.getAttribute('aria-pressed')).toBe('false')
+  const north = screen.getByRole('option', { name: /North/ })
+  expect(screen.queryByRole('option', { name: /East/ })).toBeNull()
+  expect(north.getAttribute('aria-selected')).toBe('false')
   fireEvent.click(north)
   expect(screen.queryByText(NOTICE)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Next/ }))
@@ -161,8 +161,8 @@ it.each<[string, Partial<CardViewHost>]>([
 
   redraw(linked(['North', 'South'], 'Production is green.', { updatedAt: V2 }), questionUi)
   expect(screen.getByText(NOTICE)).toBeTruthy()
-  expect(screen.getByRole('button', { name: /North/ }).getAttribute('aria-pressed')).toBe('false')
-  expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
+  expect(screen.getByRole('option', { name: /North/ }).getAttribute('aria-selected')).toBe('false')
+  expect(screen.queryByRole('option', { name: /East/ })).toBeNull()
   expect(screen.queryByText('Staging is green.')).toBeNull()
   if (host.needsYou) expect(screen.getByText('Production is green.')).toBeTruthy()
 })

@@ -108,7 +108,7 @@ const singleAsk: ThreadAsk = {
 it('hides Other for native option-only questions and still delivers an offered answer', async () => {
   const native: ThreadAsk = { ...singleAsk, questions: singleAsk.questions.map(question => ({ ...question, allowFreeText: false })) }
   renderAsk(native)
-  expect(screen.queryByRole('button', { name: 'Write another answer…' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Write another answer…' })).toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
   fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
   await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
@@ -118,7 +118,7 @@ it('hides Other for native option-only questions and still delivers an offered a
 it('renders each answer, including the custom answer, as one list row', () => {
   renderAsk(singleAsk)
   const list = screen.getByRole('listbox', { name: /Which date library/ })
-  expect(within(list).getAllByRole('button')).toHaveLength(3)
+  expect(within(list).getAllByRole('option')).toHaveLength(3)
   expect(within(list).getByRole('option', { name: 'Write another answer…' })).toBeTruthy()
 })
 
@@ -177,7 +177,7 @@ describe('AskCard', () => {
     expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     // Both answered → one combined message.
-    fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Relative/ }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
@@ -329,7 +329,7 @@ describe('AskCard', () => {
 
   it('marks a choice without sending when the question has several parts or choices', () => {
     renderAsk(twoQuestionAsk)
-    const list = screen.getByRole('listbox', { name: /Which date library/ })
+    const list = screen.getByRole('listbox', { name: /Which library/ })
     fireEvent.keyDown(list, { key: 'ArrowDown' })
     fireEvent.keyDown(list, { key: 'Enter' })
     expect(within(list).getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
@@ -418,7 +418,7 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     const styleStep = screen.getByRole('button', { name: /Style/ })
     fireEvent.click(styleStep)
     expect(styleStep.getAttribute('aria-current')).toBe('step')
-    fireEvent.click(screen.getByRole('button', { name: /ISO/ }))
+    fireEvent.click(screen.getByRole('option', { name: /ISO/ }))
     fireEvent.click(screen.getByRole('button', { name: '+ Comment' }))
     expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('Comment (optional)')
     expect(document.querySelector('[data-slot="ask-comment-step"]')?.textContent).toContain('date-fns')
@@ -526,7 +526,7 @@ describe('AskCard — answering after the session has ended', () => {
     renderAsk(twoQuestionAsk, closedRun)
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Relative/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Send answer & reopen' }))
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     expect(continueAsync).toHaveBeenCalledWith({
@@ -845,7 +845,7 @@ it('replaces Other with a chip without keeping the old custom answer', () => {
   expect(within(library).queryByRole('textbox')).toBeNull()
   expect(within(library).getByRole('option', { name: 'Luxon' }).getAttribute('aria-selected')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: /Next/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'ISO' }))
+  fireEvent.click(screen.getByRole('option', { name: 'ISO' }))
   fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
   expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: Luxon\nStyle: ISO' })
 })
@@ -865,7 +865,7 @@ it('deselects one multi-select option while retaining the other answer', () => {
 
 it('trims an open answer and keeps Send disabled for whitespace', () => {
   renderAsk({ ...singleAsk, questions: [{ header: 'Notes', question: 'Any notes?' }] })
-  expect(screen.queryByRole('button', { name: 'Write another answer…' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Write another answer…' })).toBeNull()
   const send = screen.getByRole('button', { name: 'Send answer' })
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
   expect(send).toHaveProperty('disabled', true)
@@ -1028,7 +1028,7 @@ describe('AskCard on a phone (hearsay-tools/squawk#4584)', () => {
     expect(labels(document.querySelector('[data-slot="ask-secondary-actions"]'))).toContain('+ Comment')
     expect(nav().contains(document.querySelector('[data-slot="ask-secondary-actions"]'))).toBe(false)
     // Fully answered and back on an earlier step: the step row keeps one action, and Send moves below.
-    fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Relative/ }))
     fireEvent.click(screen.getByRole('button', { name: /Back/ }))
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(labels(nav())).toEqual(['Next'])
@@ -1181,7 +1181,7 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
     ))
     fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: /ISO/ }))
+    fireEvent.click(screen.getByRole('option', { name: /ISO/ }))
     const sendBtn = screen.getByRole('button', { name: 'Answer & continue' })
     fireEvent.click(sendBtn)
     await waitFor(() => expect(optionsDelivery).toHaveBeenCalledTimes(1))
