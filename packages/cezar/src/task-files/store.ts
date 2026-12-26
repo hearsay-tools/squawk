@@ -84,8 +84,41 @@ function sameSnapshot(a: BigIntStats, b: BigIntStats): boolean {
   return sameFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.nlink === b.nlink;
 }
 
+const LIST_BUFFER_BYTES = 512 * 1024;
+type Listing = { buffer?: Buffer };
+type Verification = { buffer: Buffer; prefix: number; sha256: string };
+
+/** Keep the metadata prefix at the front. Reuse the tail until EOF, including the growth probe. */
+async function verifyListing(file: FileHandle, size: number, { buffer, prefix, sha256 }: Verification): Promise<Buffer> {
+  const hash = createHash('sha256');
+  let count = 0;
+  while (count <= size) {
+    const offset = Math.min(count, prefix);
+    const length = Math.min(buffer.length - offset, size + 1 - count);
+    const { bytesRead } = await file.read(buffer, offset, length, count);
+    if (!bytesRead) break;
+    hash.update(buffer.subarray(offset, offset + bytesRead));
+    count += bytesRead;
+  }
+  if (count !== size || hash.digest('hex') !== sha256) throw new InvalidTaskFileError('Invalid stored task file');
+  return buffer.subarray(0, Math.min(count, prefix));
+}
+
+async function readBytes(file: FileHandle, size: number, prefixBytes?: number): Promise<Buffer> {
+  const expectedRead = Math.min(size, prefixBytes ?? size);
+  const buffer = Buffer.alloc(prefixBytes === undefined ? expectedRead + 1 : expectedRead);
+  let count = 0;
+  while (count < buffer.length) {
+    const { bytesRead } = await file.read(buffer, count, buffer.length - count, count);
+    if (bytesRead === 0) break;
+    count += bytesRead;
+  }
+  if (count !== expectedRead) throw new Error('File changed while publishing or reading task file');
+  return buffer.subarray(0, count);
+}
+
 /** Never use readFile on untrusted descriptors: a growing file otherwise bypasses the size check. */
-async function boundedRead(path: string, limit: number, stored = false, prefixBytes?: number, expectedSize?: number, kindId?: string): Promise<Buffer> {
+async function boundedRead(path: string, limit: number, stored = false, mode?: number | Verification, expectedSize?: number, kindId?: string): Promise<Buffer> {
   const file = await open(path, readFlags);
   try {
     const before = await file.stat({ bigint: true });
@@ -94,20 +127,15 @@ async function boundedRead(path: string, limit: number, stored = false, prefixBy
     }
     if (!before.isFile() || (stored && before.nlink !== 1n)) throw new InvalidTaskFileError('Task file must be a bounded regular file');
     if (expectedSize !== undefined && before.size !== BigInt(expectedSize)) throw new InvalidTaskFileError('Task file size mismatch');
-    const expectedRead = Math.min(Number(before.size), prefixBytes ?? Number(before.size));
-    const buffer = Buffer.alloc(prefixBytes === undefined ? expectedRead + 1 : expectedRead);
-    let count = 0;
-    while (count < buffer.length) {
-      const { bytesRead } = await file.read(buffer, count, buffer.length - count, count);
-      if (bytesRead === 0) break;
-      count += bytesRead;
-    }
+    const bytes = typeof mode === 'object'
+      ? await verifyListing(file, Number(before.size), mode)
+      : await readBytes(file, Number(before.size), mode);
     const after = await file.stat({ bigint: true });
     const current = await lstat(path, { bigint: true });
-    if (count !== expectedRead || !sameSnapshot(before, after) || !sameFile(after, current) || current.isSymbolicLink()) {
+    if (!sameSnapshot(before, after) || !sameFile(after, current) || current.isSymbolicLink()) {
       throw new Error('File changed while publishing or reading task file');
     }
-    return buffer.subarray(0, count);
+    return bytes;
   } finally { await file.close(); }
 }
 
@@ -327,12 +355,23 @@ function prefixLimit<TRecord extends TaskFileRecord>(kind: ReadableTaskFileKind<
   return Math.max(0, Math.min(kind.limits.maxFileBytes, requested));
 }
 
+function contentReadMode<TRecord extends TaskFileRecord>(
+  kind: ReadableTaskFileKind<TRecord>, metadata: TRecord, mode: boolean | Listing,
+): number | Verification | undefined {
+  if (mode === true) return prefixLimit(kind, metadata);
+  if (!mode || metadata.size <= LIST_BUFFER_BYTES) return undefined;
+  const prefix = prefixLimit(kind, metadata);
+  if (prefix >= LIST_BUFFER_BYTES) return undefined;
+  mode.buffer ??= Buffer.alloc(LIST_BUFFER_BYTES);
+  return { buffer: mode.buffer, prefix, sha256: metadata.sha256 };
+}
+
 async function readEntry<TRecord extends TaskFileRecord>(
   kind: ReadableTaskFileKind<TRecord>,
   root: Directory,
   runId: string,
   id: string,
-  metadataOnly = false,
+  mode: boolean | Listing = false,
   strict = false,
 ): Promise<{ metadata: TRecord; bytes: Buffer } | null> {
   if (!z.uuid().safeParse(id).success) return null;
@@ -346,15 +385,9 @@ async function readEntry<TRecord extends TaskFileRecord>(
     if (metadata.size > kind.limits.maxFileBytes) {
       throw new TaskFileLimitError(`Task file byte limit exceeded for kind '${kind.id}' (${kind.limits.maxFileBytes} bytes)`);
     }
-    const bytes = await boundedRead(
-      join(path, 'content'),
-      kind.limits.maxFileBytes,
-      true,
-      metadataOnly ? prefixLimit(kind, metadata) : undefined,
-      metadata.size,
-      kind.id,
-    );
-    if (!metadataOnly && createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) return null;
+    const readMode = contentReadMode(kind, metadata, mode);
+    const bytes = await boundedRead(join(path, 'content'), kind.limits.maxFileBytes, true, readMode, metadata.size, kind.id);
+    if (readMode === undefined && createHash('sha256').update(bytes).digest('hex') !== metadata.sha256) return null;
     if (!sameFile(await entry.stat({ bigint: true }), await lstat(join(root.path, id), { bigint: true }))) {
       throw new RedirectedTaskFileError('Redirected task file storage');
     }
@@ -512,15 +545,18 @@ export async function listTaskFiles<TRecord extends TaskFileRecord>(
   kind: ReadableTaskFileKind<TRecord>,
   directory: string,
   runId: string,
+  strategy: 'full' | 'reuse-prefix' = 'full',
 ): Promise<TRecord[]> {
   let root: Directory | undefined;
   try {
     validateContext(kind, directory, runId);
     root = await storageDirectory(directory);
+    // Opt in only for kinds whose transform consumes a bounded prefix and never retains the bytes.
+    const listing: Listing | false = strategy === 'reuse-prefix' ? {} : false;
     const records: TRecord[] = [];
     let bytes = 0;
     for await (const id of entries(root.path)) {
-      const entry = await readEntry(kind, root, runId, id);
+      const entry = await readEntry(kind, root, runId, id, listing);
       if (entry) {
         bytes += entry.metadata.size;
         records.push(entry.metadata);
