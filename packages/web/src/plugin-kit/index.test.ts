@@ -83,7 +83,7 @@ function specKeptExports(specPath: string): string[] {
 
 /** Exports that only the screens of hearsay-tools/squawk-plugin-webhooks import. That published
  *  first-party plugin loads on this Squawk, so removing one breaks its screens. */
-const WEBHOOKS_PLUGIN_ONLY = ['InfoIcon', 'SendIcon', 'useUnsentDraft']
+const WEBHOOKS_PLUGIN_ONLY = ['InfoIcon', 'SendIcon']
 
 it('exports only symbols imported by a first-party screen and matches the spec table', () => {
   const repoRoot = resolve(import.meta.dirname, '../../../..')
