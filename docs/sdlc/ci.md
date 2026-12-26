@@ -596,12 +596,14 @@ intentionally trading single-run latency for lower concurrency on a shared host.
 ### Selected PR tests
 
 On `pull_request`, all eight jobs remain present, with the same required
-check names and coverage artifacts. Each job resolves the complete selection
-before Vitest assigns files to its shard. A small selection can leave some shards
+check names and coverage artifacts. **Select PR unit tests** resolves the complete
+selection once before Vitest assigns files to each shard. A small selection can leave some shards
 empty; `--passWithNoTests=true` permits those empty partitions only after a
 nonempty global selection. An empty global selection runs the full suite.
 
-The unit jobs call `scripts/test-changed.mjs --ci --base=<PR base SHA>` and keep
+The planner and shards call `scripts/test-changed.mjs --ci --base=<PR base SHA>`.
+They use the same immutable test commit, base fetch, Node version and install.
+The planner uses `--write-inventory`. The shards use `--read-inventory` and keep
 `--coverage.enabled`. The CI mode uses the path rules of `test:changed` above, then
 Vitest's unsharded `list --changed` inventory for the import graph of changed source,
 plus the declared readers. A path the rules send to the full suite, missing history,
@@ -610,7 +612,21 @@ a failed inventory and no matched file run full Vitest on eight shards, and the 
 touches paths no Vitest test reads passes the eight jobs without running Vitest, so those
 jobs upload no coverage. A failing selected test fails its job;
 it never triggers a full-suite retry. The base fetch is bounded to 100 commits.
-A missing merge-base costs a full run instead of silently skipping tests.
+A missing merge-base in the planner costs a full run instead of silently skipping tests.
+
+The planner passes only test paths, compressed and encoded in one job output. It
+sends no command or arguments. If the inventory contains invalid test paths or
+exceeds 512 KiB of JSON or 96 KiB encoded, the planner selects full Vitest for
+all eight shards. Only a successful job can make that decision. A failed planner
+or missing output fails all eight shards. Otherwise a rerun of failed jobs could
+mix green full-suite shards with a new, narrower selection.
+Each shard still classifies its own changed paths and gives them to the duration
+reporter. A checksum binds the list to the clean checkout SHA, PR base, merge base,
+Node version, mode, changed paths, sources and declared tests. A shard that cannot
+verify the shared list fails instead of choosing another partition: a full-suite
+shard can omit files assigned to that shard by a narrower selection. Only a local
+skip rule with a matching empty list can skip. The advisory Squeal shadow still
+computes its own selection and supplies no input to the required jobs.
 
 Pull request runs execute all eight cockpit browser E2E shards with every spec, as merge
 groups, `main` pushes without queue proof and manual dispatches do, and `verify` requires
