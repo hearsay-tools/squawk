@@ -1,3 +1,4 @@
+import { RUN_SEARCH_FIELDS, type RunSearchField } from '@open-mercato/cezar-api-client/contract/run-search'
 import { SquawkCode } from '@/components/squawk-code'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import type { Runner } from '@open-mercato/cezar-api-client'
@@ -125,6 +126,18 @@ export function rankGroups<Group extends { rows: readonly PaletteMatch[] }>(grou
     .map(({ group }) => group)
 }
 
+// Keep contract order: the position of a keyword affects its score. The value already
+// carries the visible title and identifiers; reader extras and numbers come first below.
+const searchFields: readonly RunSearchField[] = RUN_SEARCH_FIELDS
+const keywordTexts = searchFields.flatMap((field) => field.kind === 'link'
+  || (field.kind === 'text' && field.source === 'summary' && field.scopes.includes('shown')) ? [field.texts] : [])
+
+function taskKeywords(task: PaletteTask): string[] {
+  // The palette searches the direct links, not the full PR history in stored search.
+  const run = task.pullRequests ? { ...task, pullRequests: [] } : task
+  return keywordTexts.flatMap((texts) => texts(run, {})).filter((text): text is string => !!text)
+}
+
 /**
  * A task row's match. The id keeps duplicate titles apart; it also lets a pasted run id find its
  * task. `runTitle`, matching the rendered text — filtering on a raw title hidden behind an
@@ -143,8 +156,7 @@ function taskMatch(task: PaletteTask, projectName: string | null): PaletteMatch 
       ...(projectName ? [projectName] : []),
       ...(task.projectId && task.projectId !== projectName ? [task.projectId] : []),
       ...referenceKeywords(task),
-      ...[task.branch, task.workflow, task.workflowLabel, task.pullRequestUrl, task.referencedPullRequestUrl, task.referencedIssueUrl]
-        .filter((field): field is string => !!field),
+      ...taskKeywords(task),
     ],
   }
 }
