@@ -140,6 +140,12 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
     expect(env.HSQ_TASK_DIR).toBeUndefined();
   });
 
+  it.each(['', '1'])('removes an inherited sign of an Agents login, and keeps the one of the session (full=%s)', full => {
+    const source = { ...HOST, HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'HSQ_AGENTS_LOGIN', HSQ_AGENTS_LOGIN: 'inherited' };
+    expect(buildChildEnv({ backend: 'codex', source })).not.toHaveProperty('HSQ_AGENTS_LOGIN');
+    expect(buildChildEnv({ backend: 'codex', source, extraEnv: { HSQ_AGENTS_LOGIN: '1' } }).HSQ_AGENTS_LOGIN).toBe('1');
+  });
+
   /**
    * #785: the run's own temp directory is delivered as `extraEnv`, and it only
    * works if it genuinely REPLACES the host's. The host copy must be gone, not

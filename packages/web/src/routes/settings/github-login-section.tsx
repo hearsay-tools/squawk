@@ -51,6 +51,7 @@ function GithubLoginForm({ data, admin }: { data: GithubLoginResponse; admin: bo
           <div className="flex flex-col gap-2">
             <p>GitHub enforces the permissions of this login on what an agent does with it. It also becomes the author of the agent’s commits and of autosaves.</p>
             <p>It does not lock the agent in. Agents run as the same system user as Squawk, so they can find the host login. They can also use the cockpit, which acts with the Cockpit login.</p>
+            <p>It does not cover a command that starts its own login shell, or the MCP servers of Codex. These can use the host login.</p>
           </div>
         }
         data={data}

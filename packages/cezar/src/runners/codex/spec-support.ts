@@ -24,7 +24,7 @@ export const CODEX_SPEC_SUPPORT: AgentRunSpecSupport = {
   minimal: { honored: true, via: 'thread/start and thread/resume config features.hooks, features.plugins, features.apps, features.memories and features.multi_agent false, project_doc_max_bytes 0 (no AGENTS.md) and web_search disabled; sandbox read-only under a confirmed unmanaged policy or a failed requirements read, since the app-server ignores toolGrant (a discovered managed policy stays Codex\'s); thread/start ephemeral. Codex 0.164.0 has no override that stops skills or the user\'s MCP servers' },
   additionalDirectories: { honored: false, reason: 'no extra-root mapping; managed filesystem permissions belong to Codex' },
   env: { honored: true, via: 'merged over the child env through buildCodexAppServerEnv' },
-  agentsLogin: { honored: true, via: 'config/read, then thread/start and thread/resume config shell_environment_policy.set, and the include list when the settings have one' },
+  agentsLogin: { honored: true, via: 'config/read, then thread/start and thread/resume config shell_environment_policy.set, and the include list when the settings have one; a check of the start files of the login shell before the thread' },
   model: { honored: true, via: 'thread/start and thread/resume model' },
   effort: { honored: true, via: 'turn/start effort, canonical level' },
   timeoutMs: { honored: true, via: 'wall-clock kill switch on the child process' },

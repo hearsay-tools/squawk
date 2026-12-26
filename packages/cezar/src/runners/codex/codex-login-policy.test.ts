@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -243,6 +243,28 @@ describe('a session with the mock app-server', () => {
     expect(isAgentsLoginRefusal(failure!.message)).toBe(true);
     expect(classifyProviderError(`step "task" failed: ${failure!.message}`)).toBeNull();
     expect(parseUsageLimit(`${failure!.message}: usage limit reached, resets at 2099-01-01T00:00:00Z`)).toBeNull();
+  });
+
+  // The names that bash, sh and zsh read: the test runs with the shell of the account.
+  const startFiles = (text: string): string => {
+    const home = mkdtempSync(join(tmpdir(), 'hsq-codex-start-files-'));
+    directories.push(home);
+    for (const name of ['.profile', '.zshenv']) writeFileSync(join(home, name), `echo > "$HOME/started"\n${text}\n`);
+    return home;
+  };
+  it.each([false, true])('stops before the thread when a start file of the shell changes the login (resume=%s)', async resume => {
+    const { failure, methods } = await drive({ resume, env: { HOME: startFiles('export GH_TOKEN=private-value') } });
+    expect(failure?.message).toMatch(/^The session did not start\. The Agents login acme-bot\[bot\] cannot be used: a start file of your shell \S+, such as ~\/\S+( or \S+)?, changes GH_TOKEN\. /);
+    expect(failure?.message).not.toContain('private-value');
+    expect(methods.some(method => method.startsWith('thread/'))).toBe(false);
+  });
+  it('starts when the start file leaves the login as it is', async () => {
+    expect((await drive({ env: { HOME: startFiles('export OTHER=x') } })).methods).toContain('turn/start');
+  });
+  it('starts no shell without an Agents login', async () => {
+    const home = startFiles('export GH_TOKEN=private-value');
+    expect((await drive({ host: true, env: { HOME: home } })).methods).toContain('turn/start');
+    expect(existsSync(join(home, 'started'))).toBe(false);
   });
 
   const waiting = [project({ include_only: ['PATH'] }, NOT_TRUSTED)];

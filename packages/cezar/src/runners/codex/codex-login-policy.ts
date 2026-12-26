@@ -96,6 +96,8 @@ function refuseUncheckedRoute(login: AgentsLogin, session: Env, set: Merged['set
   }
 }
 
+export const someNames = (names: readonly string[]): string => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+
 function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { set, include }: Merged): void {
   const refuse = (setting: string, from: Layer | undefined, effect: string): never => {
     throw agentsLoginRefusal(login.login, `the managed Codex setting ${POLICY}.${setting}${from?.file ? ` in ${from.file}` : ''} ${effect}. Ask your administrator to allow this`);
@@ -106,7 +108,7 @@ function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { 
   }
   if (include.patterns.length === 0) return;
   const removed = Object.keys(wanted).filter(name => !include.patterns.some(pattern => matches(name, pattern)));
-  if (removed.length > 0) refuse(include.field, include.from, `removes ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? ` and ${removed.length - 3} more` : ''}`);
+  if (removed.length > 0) refuse(include.field, include.from, `removes ${someNames(removed)}`);
 }
 
 /** If this start makes Codex trust a project that has no trust setting. `unknown`: Squawk leaves the permissions to Codex. */

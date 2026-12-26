@@ -11,7 +11,7 @@ import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, ty
 import { githubRequestGateFor, isGithubUnauthorized } from './github-request-gate.ts';
 import { clearSessionTokens, keepSessionToken, type SessionTokenFailure, type SessionTokenNote } from './github-session-token.ts';
 import { AGENTS_LOGIN_REFUSED } from './launch-refusal.ts';
-import { productEnv } from './product-env.ts';
+import { productEnv, productEnvEntries } from './product-env.ts';
 
 const CHECK_TTL_MS = 60 * 60 * 1000;
 /** The age at which the timer of a session repeats the check: Squawk does not see the calls of an agent. A run can come a minute later, so a refused token stays for at most ten minutes. */
@@ -377,7 +377,8 @@ function agentsLoginOf(repoRoot: string, dataDir: string, { support, configDir, 
       const child = buildChildEnv({ backend, extraEnv: sessionEnv });
       const environment = support.environment(configDir, route, child);
       const env = layer({ env: environment.env, gitConfig: [...environment.gitConfig, ...author] }, child);
-      const entries = [...Object.entries(env), ...AUTHOR_VARS.map(name => [name, undefined] as const)];
+      // The start files of a shell can ask for this variable, and then leave the login as it is.
+      const entries = [...Object.entries({ ...env, ...productEnvEntries('AGENTS_LOGIN', '1') }), ...AUTHOR_VARS.map(name => [name, undefined] as const)];
       return Object.fromEntries(entries.map(([name, value]) => value === undefined ? [unsetEnvKey(name), ''] : [name, value]));
     },
     ...(token ? { keepValid: note => keepSessionToken({ key: configDir, account: identity.login, refresh: () => refreshSessionToken(support, token) }, note) } : {}),

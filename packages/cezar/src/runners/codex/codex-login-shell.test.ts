@@ -1,0 +1,154 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import '../../core/created-runners.testkit.ts';
+import { isAgentsLoginRefusal } from '../../core/launch-refusal.ts';
+import { checkCodexLoginShell, type LoginShellCheck } from './codex-login-shell.ts';
+
+const LOGIN_ENV: Record<string, string> = {
+  HSQ_AGENTS_LOGIN: '1', GH_CONFIG_DIR: '/logins/bot', GH_TOKEN: '', GITHUB_TOKEN: '', GH_HOST: '',
+  GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'credential.helper', GIT_CONFIG_VALUE_0: '',
+};
+const login = { login: 'acme-bot[bot]', variables: Object.keys(LOGIN_ENV), author: { name: 'acme-bot[bot]', email: '1234+acme-bot[bot]@users.noreply.github.com' } };
+const GUARD = '[ -n "${HSQ_AGENTS_LOGIN-}" ] ||';
+const REFUSED = 'The session did not start. The Agents login acme-bot[bot] cannot be used: ';
+const ADVICE = `Start the task again after you put this in front of each line that sets such a variable: ${GUARD}`;
+
+let home: string;
+beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'hsq-login-shell-')); });
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+/** The message of the refusal, or undefined when the session can start. */
+async function check(files: Record<string, string>, { env = {}, ...options }: Partial<LoginShellCheck> & { env?: Record<string, string> } = {}): Promise<string | undefined> {
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(home, name), `${text}\n`);
+  const session = { PATH: process.env.PATH, HOME: home, ...LOGIN_ENV, ...env };
+  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, set: LOGIN_ENV, shell: '/bin/bash', ...options }); } catch (error) {
+    const { message } = error as Error;
+    expect(isAgentsLoginRefusal(message)).toBe(true);
+    expect(message).not.toContain('private');
+    return message.replace(REFUSED, '');
+  }
+  return undefined;
+}
+const changed = (names: string, shell = '/bin/bash', example = '~/.profile') => `a start file of your shell ${shell}, such as ${example}, changes ${names}. ${ADVICE}`;
+
+describe('a start file that changes the login', () => {
+  it.each([
+    ['GH_TOKEN', 'export GH_TOKEN=private'],
+    ['GH_CONFIG_DIR', 'unset GH_CONFIG_DIR'],
+    ['GIT_CONFIG_COUNT', 'export GIT_CONFIG_COUNT=0'],
+    ['GIT_CONFIG_VALUE_0', 'unset GIT_CONFIG_VALUE_0'],
+    ['GIT_CONFIG_PARAMETERS', `export GIT_CONFIG_PARAMETERS="'user.name=private'"`],
+    ['GIT_AUTHOR_NAME', 'export GIT_AUTHOR_NAME=private'],
+    ['HTTPS_PROXY', 'export HTTPS_PROXY=http://private'],
+    ['all_proxy', 'export all_proxy=http://private'],
+    ['NO_PROXY', 'export NO_PROXY=private'],
+  ])('stops the session and names %s', async (name, line) => {
+    expect(await check({ '.profile': line })).toBe(changed(name));
+  });
+
+  it('names three variables and counts the others', async () => {
+    expect(await check({ '.profile': 'export GH_CONFIG_DIR=private GH_TOKEN=private GITHUB_TOKEN=private GH_HOST=private' })).toBe(changed('GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN and 1 more'));
+  });
+
+  it('finds a file that the profile reads, and a file that asks for the folder of the session', async () => {
+    expect(await check({ '.profile': '. ~/.tokens', '.tokens': 'export GH_TOKEN=private' })).toBe(changed('GH_TOKEN'));
+    mkdirSync(join(home, 'project'));
+    const files = { '.profile': '[ "${PWD##*/}" = project ] && export GH_TOKEN=private' };
+    expect(await check(files)).toBeUndefined();
+    expect(await check(files, { spec: { cwd: join(home, 'project') } })).toBe(changed('GH_TOKEN'));
+  });
+
+  it.each([['the login', 'GH_TOKEN=private'], ['the route', 'HTTPS_PROXY=http://private'], ['both', 'GH_TOKEN=private HTTPS_PROXY=http://private']])('lets the session start after the correction of a line that changes %s', async (_name, assignment) => {
+    const line = `export ${assignment}`;
+    expect(await check({ '.profile': line })).toBeDefined();
+    expect(await check({ '.profile': `set -eu\n${GUARD} ${line}`, '.bashrc': `${GUARD} ${line}` })).toBeUndefined();
+    // The shells of the user keep the token.
+    expect(await check({ '.profile': `${GUARD} ${line}` }, { env: { HSQ_AGENTS_LOGIN: '' } })).toBeDefined();
+  });
+});
+
+describe('the file that only the snapshot of Codex reads', () => {
+  it('stops the session when it changes a variable that Codex does not set again', async () => {
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private GIT_AUTHOR_NAME=private GH_TOKEN=private' })).toMatch(/^~\/\.bashrc changes (HTTPS_PROXY, GIT_AUTHOR_NAME|GIT_AUTHOR_NAME, HTTPS_PROXY)\. Start the task again after/);
+  });
+  it('allows a change of the login there, because Codex sets it again', async () => {
+    expect(await check({ '.bashrc': 'export GH_TOKEN=private' })).toBeUndefined();
+  });
+  it('allows a file that returns at once in a shell for commands', async () => {
+    expect(await check({ '.bashrc': 'case $- in *i*) ;; *) return ;; esac\nexport HTTPS_PROXY=http://private' })).toBeUndefined();
+  });
+});
+
+describe('a start file that does not change the login or the route', () => {
+  it.each<[string, string, Record<string, string>]>([
+    ['sets the same value', 'export GH_CONFIG_DIR=/logins/bot HTTPS_PROXY=http://p', { HTTPS_PROXY: 'http://p' }],
+    ['sets the same proxy under the other case of its name', 'export https_proxy=http://p', { HTTPS_PROXY: 'http://p' }],
+    ['removes an empty token', 'unset GH_TOKEN GITHUB_TOKEN GH_HOST', {}],
+    ['sets a variable that it does not export', 'HTTPS_PROXY=http://private', {}],
+    ['sets a proxy for HTTP only', 'export HTTP_PROXY=http://private', {}],
+    ['sets other variables', 'export PATH="$HOME/bin:$PATH" OTHER_TOKEN=private GIT_AUTHOR_DATE=now', {}],
+    ['sets options for Node that do not work', 'export NODE_OPTIONS=--no-such-option', {}],
+    ['prints text and starts a program', 'echo private; head -c 300000 /dev/zero | tr "\\0" x; (sleep 60; echo private) &', {}],
+    ['asks a question', 'read -r -p "Password: " answer; read -r answer < /dev/tty', {}],
+  ])('lets the session start when it %s', async (_name, line, env) => {
+    expect(await check({ '.profile': line }, { env })).toBeUndefined();
+  });
+
+  it('allows a proxy when the login goes around each proxy', async () => {
+    const direct = { ...LOGIN_ENV, NO_PROXY: 'github.com', no_proxy: 'github.com' };
+    const options = { login: { ...login, variables: Object.keys(direct) }, set: direct, env: direct };
+    expect(await check({ '.profile': 'export HTTPS_PROXY=http://private' }, options)).toBeUndefined();
+    expect(await check({ '.profile': 'export NO_PROXY=private' }, options)).toBe(changed('NO_PROXY'));
+  });
+});
+
+/** False for a process that ended, also when nothing has collected it yet. */
+function running(pid: number): boolean {
+  try { process.kill(pid, 0); } catch { return false; }
+  const status = `/proc/${pid}/status`;
+  return !existsSync(status) || !/^State:\s+Z/m.test(readFileSync(status, 'utf8'));
+}
+
+describe('a shell that gives no answer', () => {
+  it('stops the session at the time limit, and ends the shell and its programs', async () => {
+    const late = 'the start files of your shell /bin/bash, such as ~/.profile, did not finish in 1 seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again';
+    expect(await check({ '.profile': 'sleep 60 & echo $! > "$HOME/program"; echo $$ > "$HOME/shell"; wait' }, { limitMs: 1_000 })).toBe(late);
+    for (const name of ['program', 'shell']) {
+      const pid = Number(readFileSync(join(home, name), 'utf8'));
+      // bound: the processes got SIGKILL before the refusal, so only the system has to remove them.
+      await expect.poll(() => running(pid), { timeout: 20_000 }).toBe(false);
+    }
+  });
+  it.each(['exit 0', 'exec true', 'sleep 60 & exit 1'])('stops the session when a start file ends the shell with "%s"', async line => {
+    expect(await check({ '.profile': line })).toBe('a start file of your shell /bin/bash, such as ~/.profile, ended the shell, so Squawk cannot check if it changes the login. Correct that file, then start the task again');
+  });
+  it('ends when the session closes', async () => {
+    const closed = new AbortController();
+    const result = check({ '.profile': 'echo > "$HOME/started"; sleep 60' }, { signal: closed.signal });
+    // bound: a new bash has to reach the first line of its start file, below the 30 s of the check.
+    await expect.poll(() => existsSync(join(home, 'started')), { timeout: 20_000 }).toBe(true);
+    closed.abort();
+    expect(await result).toBeUndefined();
+  });
+});
+
+describe('other shells', () => {
+  it('checks sh, which has no file for the snapshot', async () => {
+    expect(await check({ '.profile': 'export GH_TOKEN=private' }, { shell: '/bin/sh' })).toBe(changed('GH_TOKEN', '/bin/sh'));
+    expect(await check({ '.profile': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
+  });
+
+  const zsh = (process.env.PATH ?? '').split(delimiter).map(dir => join(dir, 'zsh')).find(path => existsSync(path));
+  it.for(['.zshenv', '.zprofile'])('checks %s of zsh', async (file, { skip }) => {
+    if (!zsh) return skip('zsh is not installed, so this test did not run');
+    expect(await check({ [file]: 'export GH_TOKEN=private' }, { shell: zsh })).toBe(changed('GH_TOKEN', zsh, '~/.zshenv or ~/.zprofile'));
+    expect(await check({ [file]: `${GUARD} export GH_TOKEN=private` }, { shell: zsh })).toBeUndefined();
+  });
+  it('checks the .zshrc that the snapshot reads', async ({ skip }) => {
+    if (!zsh) return skip('zsh is not installed, so this test did not run');
+    expect(await check({ '.zshrc': 'export GH_TOKEN=private' }, { shell: zsh })).toBeUndefined();
+    expect(await check({ '.zshrc': 'export HTTPS_PROXY=http://private' }, { shell: zsh })).toBe(`~/.zshrc changes HTTPS_PROXY. ${ADVICE}`);
+  });
+});

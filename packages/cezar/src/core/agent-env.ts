@@ -352,6 +352,8 @@ function curateEnv(
     'HSQ_PREVIEW_CDP_URL',
     // One task's notes folder. A launch that could not create its own must not get its parent's.
     'HSQ_TASK_DIR',
+    // Only a session with an Agents login of its own has this one.
+    'HSQ_AGENTS_LOGIN',
   ]);
 
   // Escape hatch: restore legacy full-inheritance (opt-in, off by default).
