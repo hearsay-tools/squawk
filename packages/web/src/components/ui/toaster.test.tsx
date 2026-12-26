@@ -67,7 +67,22 @@ describe('Toaster', () => {
     const className = document.querySelector('[data-slot="toaster"]')!.className
     expect(className).toContain('md:top-[calc(64px+env(safe-area-inset-top))]')
     expect(className).toContain('right-[calc(16px+env(safe-area-inset-right))]')
-    expect(document.querySelector('[data-slot="toaster"]')?.getAttribute('data-placement')).toBe('desktop')
+  })
+
+  it('anchors above the phone tabs instead of covering the top bar', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.stubGlobal('innerHeight', 844)
+    try {
+      render(<><nav data-slot="mobile-tab-bar" /><Toaster /></>)
+      screen.getByRole('navigation').getBoundingClientRect = () => new DOMRect(0, 790, 390, 54)
+      act(() => toast('Added to the queue'))
+      const stack = screen.getByRole('status').parentElement!
+      expect(stack.style.bottom).toContain('66px')
+      expect(stack.style.top).toBe('')
+      expect(stack.className).toContain('env(safe-area-inset-bottom)')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).

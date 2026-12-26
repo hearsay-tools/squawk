@@ -181,7 +181,7 @@ export function resetToasts(): void {
 
 export function Toaster() {
   const current = useSyncExternalStore(subscribe, () => items)
-  const { placement, style } = useToastPlacement(current)
+  const style = useToastPlacement(current.length > 0)
   if (current.length === 0) return null
   return (
     <div
@@ -190,9 +190,8 @@ export function Toaster() {
       // sits later in <body>, so at an equal z-index the dialog wins. On phones the placement
       // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
       // back to the top so its controls remain readable.
-      data-placement={placement.kind}
       style={style}
-      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(64px+env(safe-area-inset-top))]"
+      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 [--toast-safe-bottom:calc(env(safe-area-inset-bottom)+16px)] [--toast-safe-top:calc(env(safe-area-inset-top)+12px)] md:top-[calc(64px+env(safe-area-inset-top))]"
     >
       {current.map((item) => {
         const action = item.action

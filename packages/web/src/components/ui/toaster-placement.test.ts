@@ -14,9 +14,11 @@ function fixture(width = 390, height = 844) {
 }
 
 describe('measurePhoneToastPlacement', () => {
-  it('keeps desktop toasts at their existing top anchor', () => {
-    const { doc, win } = fixture(768)
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'desktop', top: 64 })
+  it('clears the safe area without any bottom controls', () => {
+    const { doc, win } = fixture()
+    expect(measurePhoneToastPlacement(doc, win).bottom).toBe('max(12px, var(--toast-safe-bottom))')
+    Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 0 } })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('336px')
   })
 
   it('places a list toast above the visible tab bar', () => {
@@ -26,7 +28,7 @@ describe('measurePhoneToastPlacement', () => {
     tabs.getBoundingClientRect = () => box(736)
     doc.body.append(tabs)
 
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 120 })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('120px')
   })
 
   it('uses the tallest task obstruction and follows a changing dock height', () => {
@@ -39,29 +41,30 @@ describe('measurePhoneToastPlacement', () => {
     review.getBoundingClientRect = () => box(700, 390, 144)
     doc.body.append(dock, review)
 
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 256 })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('256px')
     dock.getBoundingClientRect = () => box(520, 390, 260)
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 336 })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('336px')
   })
 
-  it('returns to the top while a bottom sheet is visible', () => {
+  it.each(['ground-sheet', 'project-switch-sheet', 'sheet-content'])('clears the header above %s', (slot) => {
     const { doc, win } = fixture()
     const sheet = doc.createElement('div')
-    sheet.dataset.slot = 'sheet-content'
+    sheet.dataset.slot = slot
+    sheet.dataset.swipePhase = 'idle'
     sheet.getBoundingClientRect = () => box(420, 390, 424)
     sheet.dataset.state = 'closed'
     doc.body.append(sheet)
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 16 })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('--toast-safe-bottom')
 
     const header = doc.createElement('header')
     header.dataset.slot = 'mobile-top-bar'
     header.getBoundingClientRect = () => box(0, 390, 104)
     doc.body.append(header)
     sheet.dataset.state = 'open'
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 116 })
+    expect(measurePhoneToastPlacement(doc, win).top).toContain('116px')
 
     Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 140 } })
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 152 })
+    expect(measurePhoneToastPlacement(doc, win).top).toContain('152px')
   })
 
   it('stays above the visual viewport when the keyboard covers the bottom controls', () => {
@@ -72,6 +75,6 @@ describe('measurePhoneToastPlacement', () => {
     dock.getBoundingClientRect = () => box(600, 390, 180)
     doc.body.append(dock)
 
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 336 })
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('336px')
   })
 })
