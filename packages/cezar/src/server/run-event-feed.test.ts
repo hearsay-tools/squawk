@@ -55,6 +55,7 @@ describe('bounded persisted feed', () => {
     const a = await readRunEventBatch(dataDir, demand(), signal());
     expect(a.events).toEqual([]);
     expect(a.hasMore).toBe(false);
+    expect(a.replayComplete).toBe(false);
     writeFileSync(path, line + '\n');
     const b = await readRunEventBatch(dataDir, { ...demand(), cursor: a.cursor }, signal());
     expect(b.events[0]?.seq).toBe(1);

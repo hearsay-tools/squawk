@@ -152,7 +152,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
   // No newline means a writer is still appending: do not acknowledge that partial record.
   return { sizeLimited: scan.hasMore, batch: {
     ...(lowSeqSnapshots.length ? { snapshots: lowSeqSnapshots } : {}),
-    type: 'batch', projectId: demand.projectId, runId: demand.runId, events: scan.events, afterSeq: scan.afterSeq, hasMore: scan.hasMore || scan.laterWrites, replayComplete: !scan.hasMore && !scan.laterWrites,
+    type: 'batch', projectId: demand.projectId, runId: demand.runId, events: scan.events, afterSeq: scan.afterSeq, hasMore: scan.hasMore || scan.laterWrites, replayComplete: !scan.hasMore && !scan.laterWrites && pendingBytes === 0,
     cursor: Buffer.from(JSON.stringify({ v: 1, kind: 'live', offset: scan.offset, boundarySeq: scan.afterSeq, snapshotSeq: scan.snapshotSeq })).toString('base64url'),
   } };
 }

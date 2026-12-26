@@ -258,11 +258,12 @@ function olderPageError(failed: boolean, error: unknown): string | undefined {
   return error instanceof Error ? error.message : 'Could not load earlier items'
 }
 
-function useFallbackReplayComplete(fallback: boolean, runId: string | undefined): readonly [boolean, () => void] {
-  const key = `${fallback ? 'fallback' : 'optimized'}:${runId ?? ''}`
+function useFallbackReplayComplete(fallback: boolean, scope: string, runId: string | undefined): readonly [boolean, () => void, () => void] {
+  const key = `${fallback ? 'fallback' : 'optimized'}:${scope}:${runId ?? ''}`
   const [state, setState] = useState<{ key: string | undefined; complete: boolean }>({ key: undefined, complete: false })
   const complete = useCallback(() => setState({ key, complete: true }), [key])
-  return [state.key === key && state.complete, complete]
+  const reset = useCallback(() => setState({ key, complete: false }), [key])
+  return [state.key === key && state.complete, complete, reset]
 }
 function currentHistoryComplete(fallback: boolean, replayComplete: boolean, context: RunHistoryContext | undefined, tail: RunHistoryPage | undefined): boolean {
   return fallback ? replayComplete : contextReachesPage(context, tail)
@@ -358,10 +359,14 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   }, [refreshNewest, runId])
 
   const fallback = history.isError || context.isError
-  const [fallbackReplayComplete, fallbackReplayCompleted] = useFallbackReplayComplete(fallback, runId)
+  const [fallbackReplayComplete, fallbackReplayCompleted, fallbackReplayReset] = useFallbackReplayComplete(fallback, scope, runId)
+  const recoverFallbackLive = useCallback(async (reason: string, signal: AbortSignal) => {
+    fallbackReplayReset()
+    return recoverLive(reason, signal)
+  }, [fallbackReplayReset, recoverLive])
   const fallbackEvents = useRunEvents(fallback ? runId : undefined, {
     projectId: scope,
-    onReset: recoverLive,
+    onReset: recoverFallbackLive,
     onReplayComplete: fallbackReplayCompleted,
   })
   const pages = history.data?.pages ?? []
