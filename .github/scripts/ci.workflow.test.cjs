@@ -749,7 +749,7 @@ test('full-suite retries only eligible pnpm and cached Node setup attempts', () 
       assert.deepEqual(retry.with, first.with, name);
       assert.deepEqual(first.with, condition ? { ...original.with, cache: 'pnpm', 'cache-dependency-path': 'pnpm-lock.yaml' } : original.with, name);
       // Keep Actions' implicit success() guard for job cancellation; a step timeout can report cancelled.
-      assert.equal(retry.if, [condition, `(steps['${id}'].outcome == 'failure' || steps['${id}'].outcome == 'cancelled')`].filter(Boolean).join(' && '), name);
+      assert.equal(retry.if, [condition, `steps['${id}'].outcome != 'success'`].filter(Boolean).join(' && '), name);
     }
     const fallback = steps.filter(s => s.name === 'Set up Node.js without node-dist');
     assert.equal(fallback.length, 1);
