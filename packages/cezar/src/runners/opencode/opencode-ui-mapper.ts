@@ -41,6 +41,7 @@ import type { FileDiff, PlanEntry, PlanStatus, ToolLocation, ToolStatus, UiEvent
 import { toolDisplay } from '@hearsay-tools/squawk/plugin/runtime';
 import { EMPTY_MESSAGE_USAGE, addUsage, emitUsage, maxCost, tokensToUsage, usageForMessages } from './opencode-usage.ts';
 import type { MessageUsage } from './opencode-usage.ts';
+import { advanceCursor, cursorFor } from './opencode-ui-mapper-state.ts';
 import type { OpencodeUiMapperState, OpencodeUiMapping, SubtaskScope } from './opencode-ui-mapper-state.ts';
 
 export type { OpencodeUiMapperState, OpencodeUiMapping } from './opencode-ui-mapper-state.ts';
@@ -54,7 +55,7 @@ export function createOpencodeUiState(): OpencodeUiMapperState {
     currentTurnMessageIds: new Set(),
     turnErrored: false,
     msgRoles: new Map(),
-    cursors: new Map(),
+    cursors: { history: new Map() },
     startedItems: new Set(),
     endedItems: new Set(),
     tools: new Map(),
@@ -269,7 +270,7 @@ function mapTextLike(
   const full = typeof part.text === 'string' ? part.text : '';
   const events: UiEvent[] = [];
   let startedItems: ReadonlySet<string> = state.startedItems;
-  let cursors: ReadonlyMap<string, number> = state.cursors;
+  let cursors = state.cursors;
   let endedItems: ReadonlySet<string> = state.endedItems;
 
   const makeItem = (text: string): UiMessageItem | UiReasoningItem => {
@@ -286,7 +287,7 @@ function mapTextLike(
     startedItems = new Set(startedItems).add(id);
   }
 
-  const cursor = cursors.get(id) ?? 0;
+  const cursor = cursorFor(cursors, id);
   const winning = str(serverDelta);
   let delta: string | undefined;
   let nextCursor = cursor;
@@ -301,9 +302,7 @@ function mapTextLike(
   }
   if (delta !== undefined) {
     events.push({ type: 'item.delta', itemId: id, field, delta });
-    const nextCursors = new Map(cursors);
-    nextCursors.set(id, nextCursor);
-    cursors = nextCursors;
+    cursors = advanceCursor(cursors, id, nextCursor);
   }
 
   const time = isRecord(part.time) ? part.time : undefined;
