@@ -99,13 +99,28 @@ describe('AppShell', () => {
   })
 
   it.each([
-    [true, [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }], '1 decision needs you'],
-    [true, [], 'Tower is not complete'],
-  ] as const)('keeps known Tower decisions visible with an unread project (%s)', (countsUnread, decisions, heading) => {
+    [
+      'known decision from a readable project',
+      false,
+      { counts: { needsYou: 1, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] },
+      '1 decision needs you',
+    ],
+    ['no known decision from a readable project', false, { counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [] }, 'Tower is not complete'],
+    ['no station data', true, undefined, 'Tower is not complete'],
+  ] as const)('handles an unread project on All projects: %s', (_label, countsUnread, source, heading) => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
-    const data: StationData = { counts: { needsYou: decisions.length, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, signal: { needsYou: decisions.length, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions, waitingTaskIds: [] }
-    renderShell('/p/acme/needs-you', { stationData: data, countsUnread }, <MountedStationHeading station="needs-you" />)
-    expect(document.querySelector('[data-station="needs-you"] [data-slot="station-count"]')?.textContent).toBe('?')
+    const stationData = source ? { counts: source.counts, signal: source.counts, decisions: source.decisions, waitingTaskIds: [] } : undefined
+    renderShell('/needs-you', {
+      stationData,
+      countsUnread,
+      mobileProjects: {
+        projects: [{ id: 'broken', name: 'Broken', root: '/broken', addedAt: 'now', lastOpenedAt: 'now', source: 'local', status: 'ok' }],
+        signals: new Map(),
+        unread: ['broken'],
+      },
+    }, <MountedStationHeading station="needs-you" />)
+    const barCount = document.querySelector('[data-station="needs-you"] [data-slot="station-count"]')?.textContent
+    expect(barCount).toBe(countsUnread ? '?' : source?.decisions.length ? '1' : undefined)
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
   })
 
