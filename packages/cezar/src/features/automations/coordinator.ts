@@ -33,6 +33,15 @@ export class AutomationCoordinator {
     this.options = options;
   }
 
+  /** Warm the initial set, including an unregistered boot root, before arming. */
+  async prepareInitial(projects: readonly AutomationProjectSource[]): Promise<void> {
+    await Promise.allSettled(projects.map(async ({ id, root, status }) => {
+      if (status === 'missing' || ownedByAnotherCockpit(projectPaths(root).write)) return;
+      const store = this.store(id, root);
+      if (store) await this.options.prepare?.(id, root, store);
+    }));
+  }
+
   async refresh(): Promise<void> {
     let projects: readonly AutomationProjectSource[];
     const seq = ++this.refreshSeq;
