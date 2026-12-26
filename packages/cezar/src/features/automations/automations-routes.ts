@@ -77,7 +77,7 @@ export function getAutomationsServerRuntime(context: ServerPluginContext): Autom
 
 function createAutomationsServerRuntime(context: ServerPluginContext): AutomationsServerRuntime {
   const coordinator = new AutomationCoordinator({
-    prepare: prepareAutomationStore,
+    prepare: (id, root, store, firstDiscovery) => prepareAutomationStore(id, root, store, firstDiscovery),
     prepareInitial: (id, root, store) => prepareAutomationStore(id, root, store, true),
     listProjects: () => context.projects.list().then((projects) => context.ensureProjectsReady(projects)),
   });

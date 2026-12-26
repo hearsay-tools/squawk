@@ -11,7 +11,7 @@ export interface AutomationProjectSource {
 
 export interface AutomationCoordinatorOptions {
   listProjects: () => Promise<readonly AutomationProjectSource[]>;
-  prepare?: (id: string, root: string, store: AutomationStore) => Promise<void>;
+  prepare?: (id: string, root: string, store: AutomationStore, firstDiscovery: boolean) => Promise<void>;
   prepareInitial?: (id: string, root: string, store: AutomationStore) => Promise<void>;
   warn?: (message: string) => void;
 }
@@ -65,6 +65,7 @@ export class AutomationCoordinator {
         this.drop(project.id);
         continue;
       }
+      const firstDiscovery = this.roots.get(project.id) !== project.root;
       this.roots.set(project.id, project.root);
       const dir = projectPaths(project.root).write;
       const existing = this.currentStore(project.id, dir);
@@ -75,7 +76,7 @@ export class AutomationCoordinator {
       if (existing) this.reloadQuietly(existing);
       else if (!existsSync(readProjectPath(project.root, 'automations.json'))) continue;
       const store = existing ?? this.store(project.id, project.root);
-      if (store && this.options.prepare) preparing.push(this.options.prepare(project.id, project.root, store));
+      if (store && this.options.prepare) preparing.push(this.options.prepare(project.id, project.root, store, firstDiscovery));
     }
     // A failed remote lookup must not stop the shared wake for other projects.
     await Promise.allSettled(preparing);
