@@ -33,6 +33,10 @@ function namesFrom(file: string, target: string): string[] {
   });
 }
 
+/** `core/acp` modules that only `/acp` may load; `core/acp/session-data.ts` is plain data. */
+const ACP_RUNTIME = ['agent-input', 'agent-process', 'agent-session', 'events', 'mcp-bridge', 'protocol', 'replay', 'runner', 'session', 'tool-policy', 'transport', 'usage']
+  .map(name => `core/acp/${name}.ts`);
+
 describe('the runner kit', () => {
   it('only re-exports by name from modules outside the runner folders, so it holds no state of its own', () => {
     for (const file of KIT_FILES) {
@@ -77,11 +81,7 @@ describe('the runner kit', () => {
       'managed-install/cli-storage.ts',
       'core/pi-rpc-turn.ts',
       'core/pi-rpc-wire.ts',
-      'core/acp/events.ts',
-      'core/acp/protocol.ts',
-      'core/acp/session.ts',
-      'core/acp/transport.ts',
-      'core/acp/usage.ts',
+      ...ACP_RUNTIME,
       'core/skill-probe.ts',
       'core/model-probe-spawn.ts',
     ]) {
@@ -105,11 +105,7 @@ describe('the runner kit', () => {
       'managed-install/cli-storage.ts',
       'core/pi-rpc-turn.ts',
       'core/pi-rpc-wire.ts',
-      'core/acp/events.ts',
-      'core/acp/protocol.ts',
-      'core/acp/session.ts',
-      'core/acp/transport.ts',
-      'core/acp/usage.ts',
+      ...ACP_RUNTIME,
     ]) {
       expect(runtimeInputs.has(isolated), `plugin/runtime.ts must not pull ${isolated}`).toBe(false);
     }

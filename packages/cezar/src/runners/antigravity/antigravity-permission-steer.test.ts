@@ -214,6 +214,38 @@ describe('Antigravity permission-wait steer deferral (hearsay-tools/squawk#4181)
     } finally { session.interrupt(); await session.result.catch(() => undefined); }
   });
 
+  it('drops every human steer kept behind a permission when they are discarded right after the answer', async () => {
+    const cwd = await workspace();
+    const wire = join(cwd, 'wire.ndjson');
+    const log = agentEventLog(); const { events, until } = log;
+    const ui: UiEvent[] = [];
+    const session = new AntigravityRunner({ bin }).startSession(
+      { cwd, toolGrant: { kind: 'explicit', tools: ['Bash'] }, userPrompt: 'mock:permission-race-early gated no-steer-wait', env: { HSQ_APPROVAL_GATE: '1', HSQ_MOCK_STDIN_FILE: wire } },
+      log.push,
+      log.options({ autoEndAfterFirstTurn: true, onUiEvent: event => ui.push(event) }),
+    );
+    void session.result.catch(() => undefined).finally(log.settle);
+    try {
+      await until(() => events.some(event => event.type === 'tool-call'));
+      expect(session.sendMessage([{ type: 'text', text: 'first discarded steer' }])).toBe(true);
+      // The CLI refused the first steer before it asked, so both wait for the answer.
+      await until(() => ui.some(event => event.type === 'permission.requested'));
+      const request = ui.find((event): event is Extract<UiEvent, { type: 'permission.requested' }> => event.type === 'permission.requested')!;
+      expect(session.sendMessage([{ type: 'text', text: 'second discarded steer' }])).toBe(true);
+      expect(session.heldHumanInputCount?.()).toBe(2);
+      expect(session.respondPermission?.(request.requestId, 'allow-once')).toBe(true);
+      session.discardQueuedMessages();
+      expect(session.holdsHumanInput()).toBe(false);
+      await session.result;
+      expect(events.filter(event => event.type === 'error')).toEqual([]);
+      const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const prompts = frames.filter(frame => frame.method === 'session/prompt').map(frame => JSON.stringify(frame.params.prompt));
+      // The CLI refused the first steer before the discard. Neither is written after it.
+      expect(prompts.filter(prompt => prompt.includes('first discarded steer'))).toHaveLength(1);
+      expect(prompts.filter(prompt => prompt.includes('second discarded steer'))).toEqual([]);
+    } finally { session.interrupt(); await session.result.catch(() => undefined); }
+  });
+
   it('still fails delivery on unrelated ACP RPC rejections for sendAgentMessage and sendMessage', async () => {
     await withRejectedInput('antigravity', async () => {
       const cwd = await workspace();

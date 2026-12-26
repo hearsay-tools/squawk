@@ -1,5 +1,7 @@
 // Native captures for the antigravity mock, equal to runners/antigravity/__fixtures__/skill-list.json and skill-trigger.json.
 // skillList: metadata excerpts, no skill bodies. skillTrigger: the minimal native frames of one skill turn.
+import { acpSkillTrigger } from './acp/skill-trigger.mjs';
+
 export const skillList = {
   "event": "command_result",
   "command": {
@@ -50,17 +52,4 @@ const skillRead = {
   rawInput: { Path: '/probe/repo/.agents/skills/probe-project/SKILL.md' },
 };
 
-const sessionUpdate = update => ({
-  from: 'agent',
-  frame: {
-    jsonrpc: '2.0',
-    method: 'session/update',
-    params: { sessionId: '89c39b17-7545-4378-80be-0b3b92ead252', update },
-  },
-});
-
-export const skillTrigger = [
-  sessionUpdate({ sessionUpdate: 'tool_call', ...skillRead, status: 'in_progress' }),
-  sessionUpdate({ sessionUpdate: 'tool_call_update', ...skillRead, status: 'completed' }),
-  sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'TRIGGER-FIXTURE' } }),
-];
+export const skillTrigger = acpSkillTrigger('89c39b17-7545-4378-80be-0b3b92ead252', skillRead);

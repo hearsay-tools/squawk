@@ -58,8 +58,13 @@ plugin API types and the runner kit. Paths are under `packages/cezar/src/` unles
   API types, runner definition types and pure data and environment helpers. The heavy runtime
   helpers live on the subpaths: `runtime` (child processes, session leaders, adapter helpers),
   `model-settings` (TOML and YAML parsers), `managed-cli` (managed CLI storage), `pi-rpc` (the
-  Pi-family RPC wire) and `acp` (the ACP v1 session, transport, hooks, protocol schemas and event
-  sink). Every subpath is unstable until Squawk installs plugins from npm or git. `bootRuntime()` imports every runner's `definition.ts` and therefore the
+  Pi-family RPC wire) and `acp` (the ACP v1 wire: session, transport, hooks, protocol schemas and
+  event sink; and the runner built on it: `AcpRunner`, `AcpAgentSession` with its input gate, tool
+  policy, MCP bridge and usage parser, and the fixture mapper). A second ACP runner uses these parts,
+  because it must not import another runner's folder
+  ([ADR 0071](0071-keep-runner-folders-self-contained.md)). What the ACP session decides for each
+  runner (`ACP_SESSION_FACTS`, `ACP_SESSION_SPEC_SUPPORT`) is plain data on the main entry, because
+  runner definitions read it at boot; it is unstable, like `acp`. Every subpath is unstable until Squawk installs plugins from npm or git. `bootRuntime()` imports every runner's `definition.ts` and therefore the
   main entry; the subpaths keep that boot light, because a runner loads them only when its adapter
   or catalog loads.
 - `packages/cezar/package.json` exports the same six paths, and the hook refuses any specifier

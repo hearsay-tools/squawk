@@ -128,6 +128,12 @@ describe('shared scenario boundary', () => {
     expect(checkRule(rule, required, adopted)).toEqual([]);
   });
 
+  it('accepts the shared ACP agent in place of the scenario import, with the same literal rule', () => {
+    const acp = "import { acpMock } from './mock-acp-agent.mjs';\n";
+    expect(checkRule(rule, file, acp)).toEqual([]);
+    expect(checkRule(rule, file, acp + "prompt.includes('mock:hold');")).toEqual([{ line: 2, message: expect.stringContaining('mock-scenario.mjs') }]);
+  });
+
   it.each([
     "// write('./watchdog.pid');\nwrite('ordinary.pid');",
     "// ignored\nwrite('watchdog.pid');",
