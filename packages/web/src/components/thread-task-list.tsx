@@ -6,6 +6,12 @@ import { useBareKeys } from '@/lib/bare-keys'
 import { useThreadTaskList } from '@/lib/thread-task-list'
 import { cn } from '@/lib/utils'
 
+function scrollToOpenTask(list: HTMLElement): boolean {
+  const row = list.querySelector('[data-slot="task-row"][data-active]')
+  row?.scrollIntoView?.({ block: 'nearest' })
+  return row !== null
+}
+
 /**
  * The task list on the left of every thread, from `md`
  * (`.ai/specs/2026-12-18-four-stations-shell.md` §6). The shell mounts it on a thread only, so `[`
@@ -15,9 +21,14 @@ export function ThreadTaskList({ taskId, children }: { taskId: string | null; ch
   const { open, toggle } = useThreadTaskList()
   const scroller = React.useRef<HTMLDivElement>(null)
   useBareKeys({ 'toggle-task-list': toggle })
-  // `J` and `K` can move past the edge of a long list.
+  // `J` and `K` can move past the edge of a long list. On a page load the rows come after the list:
+  // scroll once when the row arrives, and not on a later update, or the list jumps while it is read.
   React.useEffect(() => {
-    scroller.current?.querySelector('[data-slot="task-row"][data-active]')?.scrollIntoView({ block: 'nearest' })
+    const list = scroller.current
+    if (!list || scrollToOpenTask(list)) return
+    const arrival = new MutationObserver(() => { if (scrollToOpenTask(list)) arrival.disconnect() })
+    arrival.observe(list, { childList: true, subtree: true })
+    return () => arrival.disconnect()
   }, [taskId, open])
   if (!open) return null
   return (

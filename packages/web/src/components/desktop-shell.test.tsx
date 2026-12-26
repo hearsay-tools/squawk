@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { CockpitNavigationItem } from '@open-mercato/cezar-api-client'
 
 import { createQueryClient } from '@/api/query-client'
@@ -467,6 +467,79 @@ describe('the task list beside a thread', () => {
     cleanup()
     show('/p/x/tasks/t2')
     expect(list() !== null).toBe(shown)
+  })
+
+  describe('when the browser refuses to store a choice over an older one', () => {
+    const fromAnotherTab = (key: string) => act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
+    let refused: MockInstance
+    beforeEach(() => {
+      localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, 'open')
+      refused = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+      show('/p/x/tasks/t1')
+      press('[', document.body)
+    })
+    afterEach(() => { refused.mockRestore(); fromAnotherTab(THREAD_TASK_LIST_STORAGE_KEY) })
+
+    it('follows each press of [', () => {
+      expect(list()).toBeNull()
+      press('[', document.body)
+      expect(list()).not.toBeNull()
+    })
+
+    it('follows a later choice of another tab, also one made while no list is shown', () => {
+      fromAnotherTab('cez-other')
+      expect(list()).toBeNull()
+      // The other tab closed and opened the list: the stored value is the same again.
+      fromAnotherTab(THREAD_TASK_LIST_STORAGE_KEY)
+      expect(list()).not.toBeNull()
+      press('[', document.body)
+      expect(list()).toBeNull()
+      go('/p/x/working')
+      fromAnotherTab(THREAD_TASK_LIST_STORAGE_KEY)
+      go('/p/x/tasks/t1')
+      expect(list()).not.toBeNull()
+    })
+
+    it('goes back to the stored choice once a write works', () => {
+      refused.mockRestore()
+      press('[', document.body)
+      press('[', document.body)
+      expect([list(), localStorage.getItem(THREAD_TASK_LIST_STORAGE_KEY)]).toEqual([null, 'closed'])
+      cleanup()
+      localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, 'open')
+      show('/p/x/tasks/t1')
+      expect(list()).not.toBeNull()
+    })
+  })
+
+  describe('with rows that arrive after the page', () => {
+    const rows = (active: string, ids: string[]) => <>{ids.map((id) => <p key={id} data-slot="task-row" data-run-id={id} data-active={id === active ? 'true' : undefined}>{id}</p>)}</>
+    const scrolledTo = () => vi.mocked(Element.prototype.scrollIntoView).mock.contexts.map((row) => (row as HTMLElement).dataset.runId)
+    const arrive = async () => {
+      const update = show('/p/x/tasks/t2', { taskList: null })
+      const draw = async (ids: string[]) => { update({ taskList: rows('t2', ids) }); await settle() }
+      await draw(['t1'])
+      expect(scrolledTo()).toEqual([])
+      await draw(['t1', 't2'])
+      return draw
+    }
+
+    it('scrolls to the open task when its row arrives, and when the list opens', async () => {
+      await arrive()
+      expect(scrolledTo()).toEqual(['t2'])
+      press('[', document.body)
+      press('[', document.body)
+      expect(scrolledTo()).toEqual(['t2', 't2'])
+    })
+
+    it('does not scroll again when the rows change', async () => {
+      const draw = await arrive()
+      vi.mocked(Element.prototype.scrollIntoView).mockClear()
+      await draw(['t0', 't1', 't2', 't3'])
+      await draw(['t1'])
+      await draw(['t1', 't2'])
+      expect(scrolledTo()).toEqual([])
+    })
   })
 
   it('ignores the widths that the old shell stored', () => {

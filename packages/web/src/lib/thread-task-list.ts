@@ -12,15 +12,16 @@ export const THREAD_TASK_LIST_QUERY = '(min-width: 1404px)'
 type Choice = 'open' | 'closed'
 
 const listeners = new Set<() => void>()
-/** The choice of this page, for a browser that refuses storage. */
+/** The newest choice of this page while the browser refuses to store it. The stored value is older. */
 let unsaved: Choice | null = null
 
 function readChoice(): Choice | null {
+  if (unsaved) return unsaved
   try {
     const stored = localStorage.getItem(THREAD_TASK_LIST_STORAGE_KEY)
-    return stored === 'open' || stored === 'closed' ? stored : unsaved
+    return stored === 'open' || stored === 'closed' ? stored : null
   } catch {
-    return unsaved
+    return null
   }
 }
 
@@ -34,13 +35,17 @@ function saveChoice(choice: Choice): void {
   for (const listener of listeners) listener()
 }
 
+// Another tab made a newer choice, or cleared the storage (no key). It counts on every page, also
+// where no list is shown.
+window.addEventListener('storage', ({ key }) => {
+  if (key !== null && key !== THREAD_TASK_LIST_STORAGE_KEY) return
+  unsaved = null
+  for (const listener of listeners) listener()
+})
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
-  window.addEventListener('storage', listener)
-  return () => {
-    listeners.delete(listener)
-    window.removeEventListener('storage', listener)
-  }
+  return () => { listeners.delete(listener) }
 }
 
 /** Is the task list beside a thread open? The stored choice, else the width of the window. */
