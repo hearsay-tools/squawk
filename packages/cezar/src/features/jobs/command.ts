@@ -1,11 +1,16 @@
 import { fileURLToPath } from 'node:url';
 import { shellQuote } from '../../core/shell-env.ts';
 
-/** The prompt and both supervisor launch paths use the same private feature entry. */
-export function ownCommand(): string[] {
+/** Keep the shipped Windows argv for the prompt, breakaway supervisor and IPC fallback. */
+export function ownCommand(platform: NodeJS.Platform = process.platform): string[] {
   const source = import.meta.url.endsWith('.ts');
+  const node = source ? [process.execPath, '--import', import.meta.resolve('tsx')] : [process.execPath];
+  if (platform === 'win32') {
+    const entry = fileURLToPath(new URL(source ? '../../index.ts' : '../../index.js', import.meta.url));
+    return [...node, entry];
+  }
   const entry = fileURLToPath(new URL(source ? '../../standalone.ts' : '../../standalone.js', import.meta.url));
-  return [process.execPath, ...(source ? ['--import', import.meta.resolve('tsx')] : []), entry, 'jobs'];
+  return [...node, entry, 'jobs'];
 }
 
 /**

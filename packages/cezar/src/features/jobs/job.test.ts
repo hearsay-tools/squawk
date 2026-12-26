@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
 import { groupExists, groupRunning, processStartToken, startAndForget } from '../../detached-process.ts';
@@ -44,8 +45,13 @@ it('the launch prompt names stop for ending a job, never kill <pid>', () => {
 });
 const node = (script: string) => [process.execPath, '-e', script];
 
-it('the agent entry checks startup settings before help and never imports cockpit boot', async () => {
-  const [bin, ...prefix] = ownCommand();
+it('Windows keeps the original CLI prefix with job immediately after the entry', () => {
+  const entry = fileURLToPath(new URL('../../index.ts', import.meta.url));
+  expect(ownCommand('win32')).toEqual([process.execPath, '--import', import.meta.resolve('tsx'), entry]);
+});
+
+it('the standalone agent entry checks startup settings before help and never imports cockpit boot', async () => {
+  const [bin, ...prefix] = ownCommand('linux');
   const guard = `import { registerHooks } from 'node:module';
     registerHooks({ load(url, context, next) {
       if (url.endsWith('/boot.ts') || url.endsWith('/boot.js')) throw new Error('unexpected cockpit boot');
