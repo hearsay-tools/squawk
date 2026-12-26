@@ -197,6 +197,25 @@ describe('mapOpencodeEvent edge cases', () => {
     expect(mapOpencodeEvent(part({ id: 'prt_t', type: 'text', text: 'Hello world' }), state).events).toHaveLength(1);
   });
 
+  it('keeps independent cursors through part switches, completion and a new turn', () => {
+    const a = part({ id: 'a', type: 'reasoning', text: 'one', time: { end: 1 } });
+    const b = part({ id: 'b', type: 'text', text: 'two' });
+    const first = mapOpencodeEvent(a, startedState()).state;
+    const both = mapOpencodeEvent(b, first).state;
+    const idle = mapOpencodeEvent({ type: 'session.idle', properties: { sessionID: SESSION_ID } }, both);
+    const next = opencodeTurnStarted(idle.state).state;
+    expect(mapOpencodeEvent(a, next).state).toBe(next);
+    expect(mapOpencodeEvent(b, next).state).toBe(next);
+
+    const late = part({ id: 'a', type: 'reasoning', text: 'one!', time: { end: 1 } });
+    const grown = mapOpencodeEvent(late, next);
+    expect(grown.events).toEqual([{ type: 'item.delta', itemId: 'a', field: 'reasoning', delta: '!' }]);
+    const switched = mapOpencodeEvent(part({ id: 'b', type: 'text', text: 'two?' }), grown.state);
+    expect(switched.events).toEqual([{ type: 'item.delta', itemId: 'b', field: 'text', delta: '?' }]);
+    expect(mapOpencodeEvent(late, switched.state).events).toEqual([]);
+    expect(mapOpencodeEvent(late, both).events).toEqual(grown.events);
+  });
+
   it('a server-sent delta field wins over cursor diffing and keeps the cursor consistent', () => {
     let state = startedState();
     state = mapOpencodeEvent(part({ id: 'prt_t', type: 'text', text: 'Hello' }), state).state;

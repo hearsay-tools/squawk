@@ -23,6 +23,23 @@ interface SubtaskScope {
   readonly parentItemId?: string;
 }
 
+/** The current part shadows its last saved position. Keep both across turns:
+ *  late snapshots still need to diff against the last emitted character. */
+interface PartCursors {
+  readonly history: ReadonlyMap<string, number>;
+  readonly current?: { readonly id: string; readonly position: number };
+}
+
+export function cursorFor({ history, current }: PartCursors, id: string): number {
+  return current?.id === id ? current.position : history.get(id) ?? 0;
+}
+
+/** Copy history only when another part advances, not on each streaming delta. */
+export function advanceCursor({ history, current }: PartCursors, id: string, position: number): PartCursors {
+  if (current && current.id !== id) history = new Map(history).set(current.id, current.position);
+  return { history, current: { id, position } };
+}
+
 export interface OpencodeUiMapperState {
   /** The main session id (from POST /session) — the SSE bus is server-wide,
    *  so this is what separates our events from a subtask's child session. */
@@ -41,7 +58,7 @@ export interface OpencodeUiMapperState {
    *  (the user's own prompt streams as parts over the same feed). */
   readonly msgRoles: ReadonlyMap<string, string>;
   /** Text/reasoning part id → chars already emitted as deltas. */
-  readonly cursors: ReadonlyMap<string, number>;
+  readonly cursors: PartCursors;
   /** Part ids whose `item.started` was emitted. */
   readonly startedItems: ReadonlySet<string>;
   /** Text/reasoning/patch part ids whose `item.completed` was emitted. */
