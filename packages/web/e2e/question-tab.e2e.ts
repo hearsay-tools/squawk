@@ -763,13 +763,13 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-options"]') !== null`)
     browser.evaluate(`document.querySelector('${VIEW} [data-slot="ask-options"]')?.focus()`)
     for (let index = 0; index < 5; index += 1) browser.press('ArrowDown')
-    expect(browser.evaluate(`(() => {
+    expect(browser.waitForValue(`(() => {
       const list = document.querySelector('${VIEW} [data-slot="ask-options"]');
       const marked = list?.querySelector('[data-marked="true"]');
       if (!list || !marked) return false;
       const listBox = list.getBoundingClientRect(), rowBox = marked.getBoundingClientRect();
       return rowBox.top >= listBox.top - 1 && rowBox.bottom <= listBox.bottom + 1;
-    })()`)).toBe(true)
+    })()`, (value): value is true => value === true)).toBe(true)
   })
 
   it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {
