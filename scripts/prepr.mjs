@@ -9,6 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { readOpenPullRequest } from './branch-pr.mjs';
 import { directImporters, nearConsumers } from './direct-importers.mjs';
@@ -20,7 +21,8 @@ const require = createRequire(import.meta.url);
 const { isDocsPath } = require('../.github/scripts/change-surface.cjs');
 const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scripts/missing-patches.cjs');
 
-export const SQUEAL_WAIT_MS = 120_000;
+export const SQUEAL_WAIT_MS = 600_000;
+const INACTIVITY_MS = 120_000;
 /** Max pending direct or near-consumer test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
 export const DIRECT_WAIT_CHUNK = 16;
 /** Max pending near-consumer test files listed in the copyable `squeal status --wait 60000` command (hearsay-tools/squawk#5711). */
@@ -57,23 +59,24 @@ export function judgeSqueal(exitCode, status, ignorePath = () => false, lintExpe
   // A known failure names its file in any state: a stale file's stored failure still fails the selection.
   const failed = files.filter(isFailedFile).map(f => f.path);
   const notCurrent = files.filter(f => f.state !== 'current');
-  const missing = [...discoveryMissing(selection), ...notCurrent.filter(f => isDirect(f.path)).map(f => f.path)];
+  const missingPaths = notCurrent.filter(f => isDirect(f.path)).map(f => f.path);
+  const missing = [...discoveryMissing(selection), ...missingPaths];
   const nonDirect = notCurrent.filter(f => !isDirect(f.path)).map(f => ({ path: f.path, reason: f.reason }));
   const pendingConsumers = nonDirect.filter(f => isConsumer(f.path));
   const pending = nonDirect.filter(f => !isConsumer(f.path));
   const lint = checkLint ? lintOf(status, lintExpected) : { failing: 0, unfinished: 0, ignored: true };
   // A failure keeps the files with no result and the unmatched paths, so the report names them too.
   if (isExitFailure(exitCode, status, checkLint) || failed.length || hasSelectionFailures(selection.verdict?.failures) || lint.failing) {
-    return { state: 'fail', failed, missing, pending, pendingConsumers, unmatched, deleted, lint };
+    return { state: 'fail', failed, missing, missingPaths, pending, pendingConsumers, unmatched, deleted, lint };
   }
   // Lint that has not finished is not judged here: prepr runs `npm run lint` for it.
   const state = missing.length || unmatched.length ? 'incomplete' : 'pass';
-  return { state, failed: [], missing, pending, pendingConsumers, unmatched, deleted, lint, count: files.length - nonDirect.length };
+  return { state, failed: [], missing, missingPaths, pending, pendingConsumers, unmatched, deleted, lint, count: files.length - nonDirect.length };
 }
 
 /** Test discovery with no result yet: before Squeal lists the revision's test files, current cached files are not the whole selection. */
 function discoveryMissing(selection) {
-  const unlisted = selection.verdict?.unlisted === true || (selection.result === 'none' && ['unlisted', 'unsynced'].includes(selection.reason));
+  const unlisted = selection.complete === false || selection.verdict?.unlisted === true || (selection.result === 'none' && ['unlisted', 'unsynced'].includes(selection.reason));
   return unlisted ? [`test discovery: Squeal has not listed the test files of the current revision (${selection.reason ?? 'unlisted'})`] : [];
 }
 
@@ -156,9 +159,6 @@ export function run(cmd, args, { boundMs, ...options } = {}) {
 
 const tail = (text, n = 15) => text.trim().split('\n').slice(-n).join('\n');
 
-const KILL_GRACE_MS = 10_000;
-const KILL_GRACE_PER_PATH_MS = 500;
-const KILL_GRACE_MAX_MS = 90_000;
 const FETCH_TIMEOUT_MS = 60_000;
 // Hide `refs/remotes/pr/*` so dangling PR refs cannot poison Git's fetch connectivity check (hearsay-tools/squawk#5819).
 const ORIGIN_MAIN_FETCH_ARGS = [
@@ -167,16 +167,6 @@ const ORIGIN_MAIN_FETCH_ARGS = [
   'origin', '+refs/heads/main:refs/remotes/origin/main',
 ];
 const isOriginMainBase = base => base === 'origin/main' || base === 'refs/remotes/origin/main';
-
-/**
- * Bounded process kill grace for `squeal status --json`: 10 s for a single path, scaling smoothly
- * with extra paths so multi-path and 100+-path reads finish under load when `remaining === 0`,
- * capped at 90 s (hearsay-tools/squawk#5820).
- */
-function squealKillGraceMs(pathCount) {
-  const count = Number.isFinite(pathCount) ? Math.max(0, Math.floor(pathCount)) : 0;
-  return Math.min(KILL_GRACE_MAX_MS, KILL_GRACE_MS + Math.max(0, count - 1) * KILL_GRACE_PER_PATH_MS);
-}
 
 /**
  * Refresh `refs/remotes/origin/main` with an explicit refspec before reading `origin/main` in
@@ -218,23 +208,23 @@ export const realIo = {
   runVitest: (files, boundMs) => runVitest(process.cwd(), files, boundMs, run),
   readFile: p => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } },
   load: () => ({ load: os.loadavg()[0], cpus: os.availableParallelism() }),
-  now: () => Date.now(),
+  now: () => Math.floor(performance.now()),
 };
 
 /**
  * One `squeal status --json` call, waiting up to `waitMs` when it is positive, and stopped at `boundMs`.
  * `stop` is the result when it ends the check.
  */
-async function squealStatus(paths, waitMs, io, boundMs = waitMs + squealKillGraceMs(paths.length)) {
+async function squealStatus(paths, waitMs, io, boundMs, signal) {
   const wait = waitMs > 0 ? ['--wait', String(waitMs)] : [];
-  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { timeout: boundMs });
+  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { boundMs, signal });
   let status;
   try { status = JSON.parse(r.out); } catch { status = undefined; }
   if (r.code === 127 || (status && noDaemon(status))) return { stop: { daemon: false } };
   // Output that is not Squeal's JSON (a timeout kill, a crash) is an unknown result, not an absent daemon.
-  if (status === undefined) {
+  if (!status || (daemonAlive(status) && !Array.isArray(status.selection?.testFiles))) {
     const command = ['squeal', 'status', ...wait, '--json'].join(' ');
-    const killed = r.signal ? { signal: r.signal, killed: r.killed, seconds: Math.round(r.ms / 1000), paths } : {};
+    const killed = r.signal ? { signal: r.signal, killed: r.killed || r.timedOut === true, seconds: Math.round(r.ms / 1000), paths } : {};
     return { stop: unreadable(io, { command, exit: r.code, ...killed, output: tail(r.out + r.err, 5) }) };
   }
   if (!daemonAlive(status)) return { code: r.code, status, unanswered: unansweredCause(status) };
@@ -247,10 +237,11 @@ function unreadable(io, fields) {
 }
 
 /** For failing files outside the change and its direct readers: the ones whose newest stored failure is a timeout. */
-async function loadRetries(failed, changed, direct, io) {
+async function loadRetries(failed, changed, direct, io, budget) {
   const outside = failed.filter(f => !changed.includes(f) && !direct.has(f));
-  if (!outside.length) return [];
-  const r = await io.run('squeal', ['failures', '--json', ...outside, '--limit', '50']);
+  const timeout = budget.remaining();
+  if (!outside.length || !timeout) return [];
+  const r = await io.run('squeal', ['failures', '--json', ...outside, '--limit', '50'], { boundMs: timeout });
   let rows;
   try { rows = JSON.parse(r.out).failures ?? []; } catch { return []; }
   const newest = new Map();
@@ -268,24 +259,116 @@ function batchFailed(res, ignore, checkLint = true) {
   return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
 }
 
-/**
- * Promote and wait on pending edited test files first, then remaining direct importers in bounded
- * chunks, stopping on daemon stop, an unanswered/lapsed daemon, timeout/on-hold, failure, or
- * deadline expiry.
- */
-async function waitDirectBatches(batches, deadline, ignore, io, checkLint = true) {
+// A named wait promotes its batch but does not report individual completions. Observe
+// the whole selection alongside it, including results outside that batch. Never retry
+// a timed-out wait. The latest whole selection is also our verdict at the deadline.
+function waitBudget(io, paths, waitMs, ignore) {
+  const start = io.now();
+  const end = start + Math.min(Math.ceil(waitMs), SQUEAL_WAIT_MS);
+  let idle = start + INACTIVITY_MS;
+  const seen = new Set();
+  const remaining = () => Math.max(0, Math.min(end, idle) - io.now());
+  function observe(res, baseline = false) {
+    if (res.stop || res.unanswered || !remaining()) return;
+    const current = res.status.selection.testFiles.filter(f => f.state === 'current' && !ignore(f.path) && !seen.has(f.path));
+    const at = io.now();
+    if (!baseline && current.length && io.directImporters(current.map(f => f.path), paths).length) idle = at + INACTIVITY_MS;
+    for (const f of current) seen.add(f.path);
+  }
+  return { remaining, observe, totalLeft: () => end - io.now(), paths };
+}
+
+async function nextSnapshot(io, budget, signal) {
+  // Reserve time for a fresh read instead of sleeping through the last interval.
+  // With fast reads the intervals halve down to the clock's millisecond precision.
+  const interval = Math.min(5000, Math.ceil(budget.remaining() / 2));
+  await (io.delay ?? delay)(interval, undefined, { signal });
+  const left = budget.remaining();
+  if (!left) return { expired: true };
+  return { snapshot: await squealStatus(budget.paths, 0, io, left, signal) };
+}
+
+function stopReason(res, ignore, checkLint) {
+  const { outcome, reason } = res.status.selection;
+  if (outcome === 'on-hold' || reason === 'on-hold') return 'on-hold';
+  if (outcome === 'timeout') return 'timeout';
+  return batchFailed(res, ignore, checkLint) ? 'failed' : undefined;
+}
+
+// A named batch cannot replace the whole selection: other required paths must
+// survive if there is no time for another read. Only update files in the batch.
+function rememberBatch(budget, batch, result) {
+  const latest = budget.latest;
+  if (latest.unanswered) return;
+  const names = new Set(batch);
+  const updates = new Map(result.status.selection.testFiles.filter(f => names.has(f.path)).map(f => [f.path, f]));
+  const selection = latest.status.selection;
+  selection.testFiles = selection.testFiles.map(f => updates.get(f.path) ?? f);
+}
+
+function selectionTransition(read, ignore, checkLint, discovering, named, waiting) {
+  const reason = stopReason(read, ignore, checkLint);
+  if (reason) return { final: read, stoppedBy: reason };
+  if (discoveryMissing(read.status.selection).length) return;
+  if (named || (!waiting && !discovering)) return { final: read };
+  if (discovering) return { discovered: true };
+}
+
+async function monitoredWait(batch, budget, io, ignore, checkLint, discovering = false) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  if (!budget.remaining()) return { final: budget.latest };
+  const total = budget.totalLeft();
+  if (total <= 0) return { final: budget.latest };
+  let waiting = squealStatus(batch, total, io, total, signal).then(result => ({ result }));
+  try {
+    do {
+      const poll = nextSnapshot(io, budget, signal);
+      const { result, snapshot, expired } = await (waiting ? Promise.race([waiting, poll]) : poll);
+      const read = result ?? snapshot;
+      if (expired || (!budget.remaining() && read.stop?.killed)) break;
+      if (read.stop) return read;
+      if (read.unanswered) {
+        if (result) return result;
+        continue;
+      }
+      budget.observe(read);
+      if (result && batch !== budget.paths) {
+        rememberBatch(budget, batch, read);
+        return result;
+      }
+      budget.latest = read;
+      if (result) waiting = undefined;
+      const transition = selectionTransition(read, ignore, checkLint, discovering, result, waiting);
+      if (transition) return transition;
+    } while (budget.remaining());
+    return { final: budget.latest };
+  } finally {
+    controller.abort();
+  }
+}
+
+async function waitDirectBatches(batches, budget, ignore, io, checkLint) {
   for (const batch of batches) {
-    const left = deadline - io.now();
-    if (left <= 0) return { doneEarly: true };
-    const res = await squealStatus(batch, left, io);
-    if (res.stop) return { stop: res.stop };
+    if (!budget.remaining()) return { final: budget.latest };
+    const res = await monitoredWait(batch, budget, io, ignore, checkLint);
+    if (res.stop || res.final) return res;
     if (res.unanswered) return {};
-    const outcome = res.status?.selection?.outcome;
-    if (outcome === 'on-hold') return { doneEarly: true, stoppedBy: 'on-hold' };
-    if (outcome === 'timeout') return { doneEarly: true };
-    if (batchFailed(res, ignore, checkLint)) return { doneEarly: true, stoppedBy: 'failed' };
+    const reason = stopReason(res, ignore, checkLint);
+    if (reason === 'timeout') return { doneEarly: true };
+    if (reason) return { doneEarly: true, stoppedBy: reason };
   }
   return {};
+}
+
+async function finalSelection(promoted, budget, ignore, io, checkLint) {
+  if (promoted.final) return promoted.final;
+  const left = budget.remaining();
+  if (!left) return budget.latest;
+  if (promoted.doneEarly) return squealStatus(budget.paths, 0, io, left);
+  const result = await monitoredWait(budget.paths, budget, io, ignore, checkLint);
+  if (result.stoppedBy) promoted.stoppedBy = result.stoppedBy;
+  return result.final ?? result;
 }
 
 function baseReaderFor(base, io) {
@@ -304,6 +387,29 @@ function classifySelection(status, paths, ignore, io, consumerOptions) {
   return { selected, direct, consumers };
 }
 
+async function promoteTests(budget, ignore, io, checkLint, consumerOptions) {
+  const { paths, latest } = budget;
+  // Only a named wait wakes dormant discovery. Once the list is available,
+  // switch to promoting the edited tests and direct readers in that list.
+  if (latest.unanswered || discoveryMissing(latest.status.selection).length) {
+    const result = await monitoredWait(paths, budget, io, ignore, checkLint, true);
+    if (!result.discovered) return { final: result.final ?? result, stoppedBy: result.stoppedBy };
+  }
+  const early = classifySelection(budget.latest.status, paths, ignore, io, consumerOptions);
+  const changed = new Set(paths);
+  const pending = early.selected.filter(f => f.state !== 'current');
+  const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
+  const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
+  const pendingPaths = new Set(pending.map(f => f.path));
+  // In nearConsumers' order, guards first: the wait may end before the last chunk.
+  const consumerWaiting = [...early.consumers].filter(p => pendingPaths.has(p));
+  return waitDirectBatches([
+    ...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK),
+    ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK),
+    ...chunksOf(consumerWaiting, DIRECT_WAIT_CHUNK),
+  ], budget, ignore, io, checkLint);
+}
+
 /**
  * Squeal's verdict on the changed paths within `waitMs`. It waits on pending edited test files
  * first, then remaining direct importers, then near-consumer tests (guards first) in chunks of `DIRECT_WAIT_CHUNK`,
@@ -314,40 +420,31 @@ function classifySelection(status, paths, ignore, io, consumerOptions) {
 export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { checkLint = true, base } = {}) {
   const lintExpected = checkLint && paths.some(p => LINTED.test(p));
   const ignore = p => p.endsWith('.e2e.ts') || isDocsPath(p);
-  const deadline = io.now() + waitMs;
+  const budget = waitBudget(io, paths, waitMs, ignore);
+  const left = budget.remaining();
+  if (!left) return unreadable(io, { cause: 'no time left for the first status read' });
+  const first = await squealStatus(paths, 0, io, left);
+  if (first.stop) return first.stop;
+  budget.latest = first;
+  budget.observe(first, true);
   const readBase = baseReaderFor(base, io);
   const consumerOptions = readBase ? { readBase } : undefined;
-  // The first read does not wait, but under load it can be slow: it may use the whole wait plus path-scaled grace.
-  const first = await squealStatus(paths, 0, io, waitMs + squealKillGraceMs(paths.length));
-  if (first.stop) return first.stop;
-  // A daemon that is starting or handing over still gets the wait: Squeal's wait holds through a handoff.
-  const early = classifySelection(first.status, paths, ignore, io, consumerOptions);
-  const changed = new Set(paths);
-  const pending = early.selected.filter(f => f.state !== 'current');
-  const editedWaiting = pending.filter(f => changed.has(f.path)).map(f => f.path);
-  const importerWaiting = pending.filter(f => !changed.has(f.path) && early.direct.has(f.path)).map(f => f.path);
-  const pendingPaths = new Set(pending.map(f => f.path));
-  // In nearConsumers' order, guards first: the wait may end before the last chunk.
-  const consumerWaiting = [...early.consumers].filter(p => pendingPaths.has(p));
-  const promoted = await waitDirectBatches([
-    ...chunksOf(editedWaiting, DIRECT_WAIT_CHUNK),
-    ...chunksOf(importerWaiting, DIRECT_WAIT_CHUNK),
-    ...chunksOf(consumerWaiting, DIRECT_WAIT_CHUNK),
-  ], deadline, ignore, io, checkLint);
+  const promoted = await promoteTests(budget, ignore, io, checkLint, consumerOptions);
   if (promoted.stop) return promoted.stop;
-  const remaining = Math.max(0, deadline - io.now());
-  const last = await squealStatus(paths, promoted.doneEarly ? 0 : remaining, io, remaining + squealKillGraceMs(paths.length));
+  const last = await finalSelection(promoted, budget, ignore, io, checkLint);
   if (last.stop) return last.stop;
   if (last.unanswered) return unreadable(io, { cause: last.unanswered });
   // The first snapshot may come before discovery lists every test file: the final selection decides what is direct or near-consumer.
   const { direct, consumers } = classifySelection(last.status, paths, ignore, io, consumerOptions);
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint, p => consumers.has(p));
+  if (promoted.stoppedBy === 'failed') verdict.state = 'fail';
   // The report names only the first files, so it takes the same order.
   const order = [...consumers];
   verdict.pendingConsumers.sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));
-  const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io) : [];
-  return { daemon: true, load: io.load(), ...verdict, retry, ...(promoted.stoppedBy ? { stoppedBy: promoted.stoppedBy } : {}) };
+  const retry = verdict.state === 'fail' ? await loadRetries(verdict.failed, paths, direct, io, budget) : [];
+  const stoppedBy = [last.status.selection.reason, last.status.selection.outcome].includes('on-hold') ? 'on-hold' : promoted.stoppedBy;
+  return { daemon: true, load: io.load(), ...verdict, retry, stoppedBy };
 }
 
 /** True when Squeal's lint result does not cover every changed file: prepr then runs `npm run lint`. */
@@ -369,13 +466,17 @@ function unreadableWhy(squeal) {
 
 function missingDirectLine(squeal, waitMs) {
   const missing = names(squeal.missing);
+  const paths = squeal.missingPaths ?? squeal.missing;
+  const args = paths.map(p => shellWord(p.startsWith('-') ? `./${p}` : p)).join(' ');
+  const command = paths.length ? ` Check them: \`squeal status --wait 60000 ${args}\`.` : '';
   if (squeal.stoppedBy === 'on-hold') {
-    return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Run \`squeal status\` to see what holds it, clear the hold, then run prepr again.`);
+    return entry(false, `Squeal validation is on hold, so these edited test files or direct readers of a changed file have no result yet: ${missing}. Run \`squeal status\` to see what holds it, clear the hold, then run prepr again.${command}`);
   }
+  const limit = waitMs <= INACTIVITY_MS ? `${Math.round(waitMs / 1000)} s` : `120 s without progress or ${Math.round(Math.min(waitMs, SQUEAL_WAIT_MS) / 1000)} s total`;
   const lead = squeal.stoppedBy === 'failed'
     ? `Squeal stopped waiting after a failing batch; these edited test files or direct readers of a changed file have no result yet: ${missing}.`
-    : `Squeal had no result within ${Math.round(waitMs / 1000)} s for these edited test files or direct readers of a changed file: ${missing}.`;
-  return entry(false, `${lead} Get one file's verdict with \`squeal run tests <file> --wait 60000\`, or one test with \`squeal status --wait 60000 <file> --check '<name>'\`, then run prepr again.`);
+    : `Squeal had no result within ${limit} for these edited test files or direct readers of a changed file: ${missing}.`;
+  return entry(false, `${lead}${command} Run prepr again.`);
 }
 
 /** Report lines for a Squeal result: an array of { ok, text }. */
@@ -741,7 +842,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const { help, base, waitMs, mode } = parsePreprArgs(process.argv.slice(2));
     if (help) {
-      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (requires a live daemon). Squeal wait bound: 120000 ms.');
+      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (requires a live daemon). Squeal stops after 120 s without a new required test result or 10 minutes total. --wait-ms sets a shorter total limit.');
     } else {
       const { failed, report } = await prepr({ base, waitMs, mode });
       console.log(report);
