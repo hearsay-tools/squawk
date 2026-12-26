@@ -109,7 +109,7 @@ export function leaderWithChild(leader: GroupLeader, child: ChildProcess): Group
 function spawnFallback(file: string, args: readonly string[], options: Omit<SpawnOptions, 'detached'>, readStart: ReadStart): { child: ChildProcess; leader: GroupLeader } {
   const child = spawnDetached(file, args, options);
   const pid = child.pid;
-  if (!Number.isSafeInteger(pid)) throw new Error('detached process did not provide a pid');
+  if (!Number.isSafeInteger(pid)) return { child, leader: { pid: 0 } };
   const safePid = pid as number;
   const start = readStart(safePid);
   return { child, leader: start === undefined ? { pid: safePid } : { pid: safePid, start } };
@@ -151,7 +151,7 @@ export async function startOwnedGroup(file: string, args: readonly string[], opt
     await new Promise<void>((done, fail) => { child.once('spawn', done); child.once('error', fail); });
   } catch (error) {
     if (started.leader.job) await stopGroup(started.leader, { readStart });
-    else killNow(started.leader.pid);
+    else if (Number.isSafeInteger(started.leader.pid) && started.leader.pid > 1) killNow(started.leader.pid);
     throw error;
   }
   if (started.leader.handoff && !(await started.leader.handoff)) {
