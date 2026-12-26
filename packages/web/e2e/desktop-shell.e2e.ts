@@ -163,6 +163,17 @@ function openThread(list: 'open' | 'closed', width: number): void {
   open(pagePath(BUSY, `tasks/${OPEN_TASK}`), width)
 }
 
+describe('the edge line in a thread', () => {
+  it('shows on the left edge in the thread of a task that needs the user, though Tower is underlined', () => {
+    openThread('open', 1440)
+    browser.waitForFunction(`document.querySelector('${station('needs-you')}[aria-current="page"]') !== null && document.querySelector('${listRow(OPEN_TASK)}') !== null`)
+    expect(waitForSettledSample(browser, `(() => {
+      const line = document.querySelector('[data-slot="tower-edge"]')?.getBoundingClientRect()
+      return line ? [line.left, line.top, line.width, line.height] : 'no line'
+    })()`)).toEqual([0, 0, 4, 900])
+  })
+})
+
 describe('the width of the desktop shell', () => {
   it.each(['needs-you', 'working', 'finished', 'github'])('gives the whole window to the page of %s at 1440 px', (page) => {
     open(pagePath(BUSY, page))
@@ -243,6 +254,26 @@ describe('the project switch and Tower', () => {
     expect(facts.far).toContain('night-harvest')
     expect(facts.far).toContain('counts unknown')
     expect(facts.chip).toBe('1 task in other projects needs you, 1 failed result unread in other projects')
+  })
+})
+
+describe('the project switch of the phone', () => {
+  it('keeps the fact at the end of each row, and the menu of the open project, clear of the 44 px grip', () => {
+    open(pagePath(BUSY, 'working'), 390, 844)
+    openSwitchSheet(browser)
+    browser.waitForFunction(`document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]').length === 2`)
+    // The end of the link's content, so it holds for every fact: "idle", "2 working", "counts unknown".
+    const rows = waitForSettledSample<{ grip: number; free: number }[]>(browser, `[...document.querySelectorAll('${SWITCH_SHEET} [data-slot="switch-grip"]')].map((grip) => {
+      const row = grip.closest('[data-slot="switch-project"]'), link = row.querySelector('a'), box = grip.getBoundingClientRect()
+      const ends = [link.getBoundingClientRect().right - parseFloat(getComputedStyle(link).paddingRight)]
+      for (const button of row.querySelectorAll('button')) if (button !== grip) ends.push(button.getBoundingClientRect().right)
+      return { grip: box.width, free: box.left - Math.max(...ends) }
+    })`)
+    closeSheet(browser, SWITCH_SHEET)
+    for (const { grip, free } of rows) {
+      expect(grip).toBe(44)
+      expect(free).toBeGreaterThanOrEqual(0)
+    }
   })
 })
 
@@ -360,7 +391,7 @@ describe('the pictures of the shell', () => {
     shoot(`station-${width}-${theme}`)
     openThread('open', width)
     browser.waitForFunction(`document.querySelector('${listRow(OPEN_TASK)}') !== null && document.querySelector('[data-slot="run-branch"]') !== null`)
-    expect(browser.evaluate(`[document.querySelector('${TASK_LIST}').offsetWidth, document.documentElement.scrollWidth - innerWidth]`)).toEqual([248, 0])
+    expect(browser.evaluate(`[document.querySelector('${TASK_LIST}').offsetWidth, document.documentElement.scrollWidth - innerWidth, document.querySelector('[data-slot="tower-edge"]') !== null]`)).toEqual([248, 0, true])
     shoot(`thread-${width}-${theme}`)
     browser.evaluate(`localStorage.removeItem('cez-thread-task-list')`)
   })
