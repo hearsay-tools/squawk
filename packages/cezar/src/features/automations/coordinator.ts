@@ -12,6 +12,7 @@ export interface AutomationProjectSource {
 export interface AutomationCoordinatorOptions {
   listProjects: () => Promise<readonly AutomationProjectSource[]>;
   prepare?: (id: string, root: string, store: AutomationStore) => Promise<void>;
+  prepareInitial?: (id: string, root: string, store: AutomationStore) => Promise<void>;
   warn?: (message: string) => void;
 }
 
@@ -38,7 +39,7 @@ export class AutomationCoordinator {
     await Promise.allSettled(projects.map(async ({ id, root, status }) => {
       if (status === 'missing' || ownedByAnotherCockpit(projectPaths(root).write)) return;
       const store = this.store(id, root);
-      if (store) await this.options.prepare?.(id, root, store);
+      if (store) await (this.options.prepareInitial ?? this.options.prepare)?.(id, root, store);
     }));
   }
 

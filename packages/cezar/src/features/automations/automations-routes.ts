@@ -20,6 +20,7 @@ import { AutomationStore } from './store.ts';
 import {
   launchAutomationRun,
   launchScheduledRun,
+  rebaselineIdleAutomations,
   reconcileAutomationReceipts,
 } from './task-template.ts';
 import { AUTOMATION_TOOL_SERVICE_KEY, createAutomationToolService } from './tool-adapter.ts';
@@ -77,6 +78,7 @@ export function getAutomationsServerRuntime(context: ServerPluginContext): Autom
 function createAutomationsServerRuntime(context: ServerPluginContext): AutomationsServerRuntime {
   const coordinator = new AutomationCoordinator({
     prepare: prepareAutomationStore,
+    prepareInitial: (id, root, store) => prepareAutomationStore(id, root, store, true),
     listProjects: () => context.projects.list().then((projects) => context.ensureProjectsReady(projects)),
   });
 
@@ -110,7 +112,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
 
   // Discovery runs again after takeover. Key the remote by store, not project id: the
   // same registration can now refer to another directory or a changed remote.
-  async function prepareAutomationStore(id: string, root: string, store: AutomationStore): Promise<void> {
+  async function prepareAutomationStore(id: string, root: string, store: AutomationStore, rebaseline = false): Promise<void> {
     const start = active;
     if (!start || automationProjects.has(store)) return;
     const github = await projectGithub(root, context.projectLogins(root));
@@ -120,6 +122,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       if (!await recoverReservations(id, root, store)) return;
       assertBackgroundCurrent();
       if (projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
+      if (rebaseline && github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
       automationProjects.set(store, { root, github });
     });
   }
