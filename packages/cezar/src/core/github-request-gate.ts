@@ -280,11 +280,15 @@ export function githubCallLogin(login: ForgeProjectLogin): GithubCallLogin {
 /** The environment of the login for one caller. An abort ends only the wait of this caller: other callers can need the same check. */
 async function environmentFor(login: GithubCallLogin, signal: AbortSignal = never): Promise<ForgeLoginEnvironment | undefined> {
   signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
+  // Identity checks can be shared and cached. Only this caller may be cancelled.
+  beforeDispatch.getStore()?.();
+  const environment = await new Promise<ForgeLoginEnvironment | undefined>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    void login.environment().then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    void beforeDispatch.exit(() => login.environment()).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
   });
+  beforeDispatch.getStore()?.();
+  return environment;
 }
 
 /** The login after its check. `gh` then starts without a wait; the start compares the token again. */
@@ -317,8 +321,12 @@ export async function repeatRefused<T>(login: GithubCallLogin, run: (checked: Gi
     },
   }));
   if (!used || !isGithubUnauthorized('error' in first ? first.error : first.reply)) return answerOf(first);
+  // Other callers can also be waiting for this replacement.
+  const token = used;
+  beforeDispatch.getStore()?.();
   let replaced: boolean;
-  try { replaced = await used.replaceRefused(); } catch (error) { throw unusable(error); }
+  try { replaced = await beforeDispatch.exit(() => token.replaceRefused()); } catch (error) { throw unusable(error); }
+  beforeDispatch.getStore()?.();
   if (!replaced) return answerOf(first);
   // The check of the new token reads the setting again.
   return run(await checkedCallLogin(login, signal));
