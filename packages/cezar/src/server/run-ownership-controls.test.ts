@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';
@@ -96,20 +98,60 @@ describe('controls on a run another Squawk process owns', () => {
     expect(((await list.json()) as Array<{ id: string }>).map((run) => run.id)).toEqual([runId]);
   });
 
-  it('Stop on a run whose owner died adopts it: it ends settled, not left running for nobody', async () => {
+  function orphanFamily() {
+    owner.updateRun(runId, { delegation: { role: 'root', permissions: [], receipts: [] } });
+    setRunStatus(owner, runId, RUN_STATUS.running, { startedAt: new Date().toISOString() });
+    const workerId = randomUUID();
+    owner.createOwnedRun({
+      title: 'worker', workflow: 'quick-task', task: 'work', workflowDef: QUICK_TASK_WORKFLOW,
+      steps: [{ id: 'task', name: 'Work', kind: STEP_KIND.agent }],
+    }, runId, randomUUID(), {
+      role: 'worker', parentRunId: runId, permissions: [], workspace: {
+        ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated',
+        path: join(repoRoot, 'worker'), branch: 'cez/worker', baselineSha: 'a'.repeat(40),
+      },
+    }, 'a'.repeat(64), spawnCapacityRefusal);
+    owner.persistence.flush();
     // The owner crashed: its claim is still there, under a session no live process has open.
     const raw = new DatabaseSync(join(dataDir, RUNS_DB_FILE));
     raw.prepare("UPDATE run_claims SET session = 'crashed-owner'").run();
     raw.close();
     expect(store.claims.runOwnership(runId)).toBe('orphaned');
+    expect(store.claims.runOwnership(workerId)).toBe('orphaned');
+    return workerId;
+  }
 
-    const response = await apiRequest(app, `/api/v1/runs/${runId}/cancel`, { method: 'POST' });
+  // The unscoped alias skips project resolution on unknown routes. Exercise the scoped prefix.
+  const origin = 'http://127.0.0.1:4321';
+  const otherOrigin = 'http://127.0.0.1:4322';
+  it.each([
+    ['OPTIONS', '/cancel', otherOrigin],
+    ['HEAD', '', origin],
+    ['GET', '', origin],
+    ['POST', '/unknown', origin],
+    ['PATCH', '/cancel', origin],
+    ['POST', '/cancel', otherOrigin],
+  ] as const)('%s /runs/:id%s from %s leaves the orphaned family unchanged', async (method, suffix, requestOrigin) => {
+    const workerId = orphanFamily();
+    const before = readPersistedRuns(dataDir);
+    const response = await apiRequest(app, `/api/v1/p/default/runs/${runId}${suffix}`, { method, headers: { origin: requestOrigin } });
+    if (method === 'POST' && requestOrigin === otherOrigin) expect(response.status).toBe(403);
+    store.persistence.flush();
+    expect(store.claims.runOwnership(runId)).toBe('orphaned');
+    expect(store.claims.runOwnership(workerId)).toBe('orphaned');
+    expect(readPersistedRuns(dataDir)).toEqual(before);
+  });
+
+  it('Stop on a run whose owner died adopts it: it ends settled, not left running for nobody', async () => {
+    const workerId = orphanFamily();
+    const response = await apiRequest(app, `/api/v1/p/default/runs/${runId}/cancel`, { method: 'POST', headers: { origin } });
     // The adoption carried the Stop out: the run ends cancelled, and Stop says it stopped it.
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ cancelled: true });
     expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.cancelled });
     store.persistence.flush();
     expect(readPersistedRuns(dataDir).find((run) => run.id === runId)).toMatchObject({ status: RUN_STATUS.cancelled });
+    expect(store.getRun(workerId)?.status).toBe(RUN_STATUS.cancelled);
     // Settled and let go: nobody claims it now.
     expect(store.claims.runOwnership(runId)).toBe('free');
   });

@@ -20,7 +20,7 @@ const CONTROL_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 /** An allow-list from the router itself: a handler registered for this mutating method matched this
  *  request. A preflight, a read or an unknown path under `/runs/:id` matches only the prefix middleware.
  *  Cross-origin writes never get here: the `/api/*` Origin guard runs first. */
-function controlRoute(context: Context): boolean {
+export function controlRoute(context: Context): boolean {
   const { method } = context.req;
   return CONTROL_METHODS.has(method) && matchedRoutes(context).some(route => route.method === method);
 }
