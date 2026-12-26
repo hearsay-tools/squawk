@@ -2,6 +2,8 @@ import { useSyncExternalStore, type FocusEvent } from 'react'
 
 import { cn } from '@/lib/utils'
 
+import { useToastPlacement } from './toaster-placement'
+
 /**
  * A minimal toast primitive — the transient "that worked / that didn't" line the legacy UI
  * called `alertBar`. Deliberately not a library: the cockpit needs exactly one behavior
@@ -179,20 +181,18 @@ export function resetToasts(): void {
 
 export function Toaster() {
   const current = useSyncExternalStore(subscribe, () => items)
+  const { placement, style } = useToastPlacement(current)
   if (current.length === 0) return null
   return (
     <div
       data-slot="toaster"
-      // Top-right, the placement web apps have standardised on: bottom-centre landed straight
-      // on the thread's action row. z-[60] clears the Radix overlay layer (z-50) — dialogs fire
-      // toasts, and their portal sits later in <body>, so at an equal z-index the dialog wins.
-      //
-      // The mobile offset clears the app shell's own header (app-shell.tsx: a 56px row plus its
-      // border, under the safe-area inset) whose right end holds the run status dot and kebab.
-      // Anchoring at 16px on a phone would cover exactly the controls #818 is about, which is
-      // the bug moved rather than fixed. From `md:` up the 48px station bar takes its place, with
-      // New task and Ground at its right end, so the offset clears that bar by the same 16px.
-      className="pointer-events-none fixed top-[calc(66px+env(safe-area-inset-top))] right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(64px+env(safe-area-inset-top))]"
+      // z-[60] clears the Radix overlay layer (z-50) — dialogs fire toasts, and their portal
+      // sits later in <body>, so at an equal z-index the dialog wins. On phones the placement
+      // helper measures the visible tab bar, task dock and review strip. A bottom sheet switches
+      // back to the top so its controls remain readable.
+      data-placement={placement.kind}
+      style={style}
+      className="pointer-events-none fixed right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(64px+env(safe-area-inset-top))]"
     >
       {current.map((item) => {
         const action = item.action

@@ -67,8 +67,7 @@ describe('Toaster', () => {
     const className = document.querySelector('[data-slot="toaster"]')!.className
     expect(className).toContain('md:top-[calc(64px+env(safe-area-inset-top))]')
     expect(className).toContain('right-[calc(16px+env(safe-area-inset-right))]')
-    // Below `md` the stack sits under the app shell's 56px header.
-    expect(className).toContain('top-[calc(66px+env(safe-area-inset-top))]')
+    expect(document.querySelector('[data-slot="toaster"]')?.getAttribute('data-placement')).toBe('desktop')
   })
 
   // Rule: Accessibility rules (reduced motion; styles/accessibility.css).
