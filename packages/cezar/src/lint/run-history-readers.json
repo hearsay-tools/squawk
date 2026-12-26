@@ -2,6 +2,11 @@
   "$comment": "Run-history ownership exceptions, each with a reason (hearsay-tools/cezarion#2420). npm run lint refuses stale entries.",
   "entries": [
     {
+      "file": "packages/cezar/src/runs/history-context-cache.ts",
+      "kind": "historyPaths",
+      "reason": "checks plain transcript identity before reusing a context scan"
+    },
+    {
       "file": "packages/cezar/src/runs/history-file.ts",
       "kind": "historyPaths",
       "reason": "owns transcript paths and compression"

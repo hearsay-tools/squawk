@@ -16,7 +16,8 @@ import {
 import type { ReportChanges } from '@open-mercato/cezar-contract/task-report';
 import type { CoreSessionController, SessionProject, SessionRunManager } from '../core/session-controller.ts';
 import type { TaskActor } from '../core/task-actor-policy.ts';
-import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
+import { readHistoryContext } from '../runs/history-context-cache.ts';
+import { readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { historyDeletionPending } from '../runs/task-rights.ts';
 import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision, taskResultEvent } from '../runs/task-result-builder.ts';
@@ -114,7 +115,7 @@ export function readTaskHistoryContextForRun(
   store: RunStore,
   run: RunRecord,
 ): Promise<RunHistoryContext> {
-  return deriveRunContextEvents(store.claims.sourceDataDir(run.id), run.id, openQuestionCardAskSeqs(run), store.eventLog.transcript);
+  return readHistoryContext(store.claims.sourceDataDir(run.id), run.id, openQuestionCardAskSeqs(run), store.eventLog.transcript);
 }
 
 export function executeCardSubmit(
