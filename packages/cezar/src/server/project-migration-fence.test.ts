@@ -563,7 +563,7 @@ describe('the live-task check under the fence', () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse('2026-09-14T04:00:01Z'));
     const scheduler = new WorkspaceAutomationScheduler({
-      coordinator: { refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
+      coordinator: { isCurrent: () => true, refresh: async () => undefined, enabledProjectIds: () => ['p'], store: () => store, hasProjects: () => true } as never,
       handle: () => ({ projectId: 'p', store, timeZone: 'UTC', launchSchedule }),
       now: () => Date.now(),
     });
