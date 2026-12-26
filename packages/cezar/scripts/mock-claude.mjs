@@ -743,6 +743,20 @@ async function dispatchReply(scenarios, userText, uuid) {
   return false;
 }
 
+/** `get_settings`: HSQ_MOCK_CLAUDE_SETTINGS=<json> gives the sources beside the one of `--settings`, managed ones
+ *  above it. HSQ_MOCK_CLAUDE_SETTINGS_ERROR gives an error in their place, or no answer for `silent`. */
+function answerSettings(request_id) {
+  const failure = process.env.HSQ_MOCK_CLAUDE_SETTINGS_ERROR;
+  if (failure === 'silent') return true;
+  const all = JSON.parse(process.env.HSQ_MOCK_CLAUDE_SETTINGS || '[]');
+  const managed = source => source.source === 'policySettings';
+  const flag = { source: 'flagSettings', settings: JSON.parse(process.argv[process.argv.indexOf('--settings') + 1]) };
+  const answer = failure ? { subtype: 'error', error: failure }
+    : { subtype: 'success', response: { effective: {}, sources: [...all.filter(source => !managed(source)), flag, ...all.filter(managed)] } };
+  process.stdout.write(`${JSON.stringify({ type: 'control_response', response: { ...answer, request_id } })}\n`);
+  return true;
+}
+
 /** Take a control frame, which is no user input; false for every other line. */
 function takeControlFrame(msg) {
   if (msg.type === 'control_response') {
@@ -758,6 +772,7 @@ function takeControlFrame(msg) {
     });
     return true;
   }
+  if (msg.request?.subtype === 'get_settings') return answerSettings(msg.request_id);
   if (msg.request?.subtype !== 'list_models') return false;
   process.stdout.write(`${JSON.stringify({
     type: 'control_response',

@@ -23,6 +23,7 @@ export const CLAUDE_SPEC_SUPPORT: AgentRunSpecSupport = {
   minimal: { honored: true, via: '--safe-mode (no CLAUDE.md, plugins, hooks, MCP servers or custom agents; auth and model selection stay), --disable-slash-commands (no skills or commands) and --no-session-persistence; not --bare, which accepts only API-key auth. Managed (policy) settings still apply' },
   additionalDirectories: { honored: true, via: '--add-dir, once per directory' },
   env: { honored: true, via: 'merged over the child env through buildChildEnv' },
+  agentsLogin: { honored: true, via: 'env CLAUDE_CODE_SHELL_PREFIX in --settings, after a check of the settings with get_settings' },
   model: { honored: true, via: '--model' },
   effort: { honored: true, via: '--effort, canonical level' },
   timeoutMs: { honored: true, via: 'wall-clock kill switch on the child process' },
