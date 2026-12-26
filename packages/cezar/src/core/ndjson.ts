@@ -24,5 +24,6 @@ export async function* readNdjson(stream: NodeJS.ReadableStream): AsyncGenerator
     if (start < chunk.length) fragments.push(chunk.slice(start));
   }
   const tail = fragments.join('').trim();
+  fragments.length = 0;
   if (tail) yield tail;
 }
