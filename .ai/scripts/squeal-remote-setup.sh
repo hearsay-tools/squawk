@@ -40,7 +40,7 @@ ensure_pinned_sdlc_tools() {
   SDLC_URL="https://codeload.github.com/apptension/apptension-sdlc/tar.gz/$SDLC_PIN"
   log "downloading pinned apptension-sdlc sdlc-tools ($SDLC_PIN)"
   if command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --connect-timeout 30 --max-time 180 -o "$SDLC_TMP_ARCHIVE" "$SDLC_URL"
+    curl -fL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 180 -o "$SDLC_TMP_ARCHIVE" "$SDLC_URL"
   elif command -v wget >/dev/null 2>&1; then
     wget -T 30 -t 3 -O "$SDLC_TMP_ARCHIVE" "$SDLC_URL"
   else
@@ -110,7 +110,7 @@ ensure_pinned_agent_browser() {
     tmp="${BROWSER_BIN}.tmp.$$"
     log "downloading pinned agent-browser $BROWSER_PIN ($asset)"
     if command -v curl >/dev/null 2>&1; then
-      curl -fL --retry 3 --connect-timeout 30 --max-time 300 -o "$tmp" "$url"
+      curl -fL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$tmp" "$url"
     elif command -v wget >/dev/null 2>&1; then
       wget -T 30 -t 3 -O "$tmp" "$url"
     else
