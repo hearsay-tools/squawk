@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
@@ -24,7 +25,7 @@ export function acceptanceOver(store: RunStore, repoRoot: string, settlement: Ar
   continueRun: (runId: string, opts?: ContinueRunOptions, defer?: boolean) => ContinuationResult;
 } {
   const context = unused<RunModuleContext>('RunModuleContext', {
-    store, repoRoot, home: testHome(), work: new TrackedWork(), disposed: () => false,
+    store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'), home: testHome(), work: new TrackedWork(), disposed: () => false,
   });
   const host = unused<Args[1]>('ContinuationAcceptance.host', {
     isActive: () => false,

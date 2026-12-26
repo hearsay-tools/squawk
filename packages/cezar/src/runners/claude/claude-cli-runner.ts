@@ -4,6 +4,8 @@ import { execFileSync, type ChildProcessWithoutNullStreams } from 'node:child_pr
 import { randomUUID } from 'node:crypto';
 import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
 import { resolveClaudeExecutable } from './claude-executable.ts';
+import { ClaudeLoginCheck } from './claude-login-check.ts';
+import { createClaudeLoginShell } from './claude-login-shell.ts';
 import { claudeSettingSourceArgs } from './claude-setting-sources.ts';
 import { CLAUDE_FACTS } from './facts.ts';
 import { CLAUDE_PROMPT_HOST_ARGS, ClaudePermissions } from './claude-permissions.ts';
@@ -79,18 +81,21 @@ export class ClaudeCliRunner implements AgentRunner {
     opts: SessionOptions = {},
   ): AgentSession {
     const features = claudeHelpFeatures(this.bin);
-    // Without a cockpit no one can answer a card: Claude then refuses by itself what it would ask.
-    const args = buildClaudeArgs(spec, process.env, { ...features, permissionPromptTool: features.permissionPromptTool && opts.onUiEvent !== undefined });
+    const env = buildClaudeChildEnv(spec, process.env);
+    const loginShell = spec.agentsLogin && createClaudeLoginShell(spec.agentsLogin, env);
 
     let child: ChildProcessWithoutNullStreams;
     try {
+      // Without a cockpit no one can answer a card: Claude then refuses by itself what it would ask.
+      const args = buildClaudeArgs(spec, process.env, { ...features, permissionPromptTool: features.permissionPromptTool && opts.onUiEvent !== undefined }, loginShell?.settingsEnv);
       child = spawnSessionLeader(this.bin, args, {
         cwd: spec.cwd,
         timings: spec.timings,
         scope: spec.scope,
-        env: buildClaudeChildEnv(spec, process.env),
+        env,
       });
     } catch (err) {
+      loginShell?.remove();
       throw wrapSpawnError(err, this.bin);
     }
 
@@ -224,7 +229,7 @@ export class ClaudeCliRunner implements AgentRunner {
         session_id: spec.sessionId,
       });
       try {
-        child.stdin.write(`${line}\n`, acknowledge);
+        afterLoginCheck(() => { child.stdin.write(`${line}\n`, acknowledge); });
         unsettled.add(uuid);
         sentLines.set(uuid, line);
         // Agent writes always pass an acknowledgement, even without inputIds (nudges, #544).
@@ -269,7 +274,7 @@ export class ClaudeCliRunner implements AgentRunner {
       permissions.expire();
       cancelRefusalRetry();
       try {
-        child.stdin.end();
+        afterLoginCheck(() => { child.stdin.end(); });
       } catch {
         // already gone
       }
@@ -286,6 +291,7 @@ export class ClaudeCliRunner implements AgentRunner {
     const interrupt = (intentional = true): void => {
       if (!hasExited()) terminatedBySquawk ||= intentional;
       stdinOpen = false;
+      loginCheck?.close();
       permissions.expire();
       cancelRefusalRetry();
       if (hasExited() || killTimer) return;
@@ -295,6 +301,13 @@ export class ClaudeCliRunner implements AgentRunner {
       }, (spec.timings?.killGraceMs ?? DEFAULT_RUNNER_TIMINGS.killGraceMs));
       killTimer.unref?.();
     };
+
+    let loginRefusal: Error | undefined;
+    const loginCheck = spec.agentsLogin && new ClaudeLoginCheck(spec.agentsLogin, env, {
+      write: frame => { child.stdin.write(`${JSON.stringify(frame)}\n`); },
+      refused: error => { loginRefusal = error; interrupt(); },
+    });
+    const afterLoginCheck = (write: () => void): void => loginCheck ? loginCheck.send(write) : write();
 
     // Claude refuses a missing --resume id before any turn; this adapter never starts a replacement.
     sendMessage(openingContent(spec, Boolean(spec.resume && spec.sessionId)));
@@ -547,7 +560,7 @@ export class ClaudeCliRunner implements AgentRunner {
     const subagentCalls = new ClaudeSubagentCalls(spec.squawkTools?.name);
     const handleStreamLine = (line: string): void => {
       const msg = parseStreamLine(line);
-      if (msg === undefined) return;
+      if (msg === undefined || loginCheck?.handle(msg)) return;
       subagentCalls.observe(msg);
       announceQueuedTurn(msg);
       if (consumeReplay(msg)) return;
@@ -571,6 +584,7 @@ export class ClaudeCliRunner implements AgentRunner {
         onEvent?.({ type: 'error', message: refusalRetry.message });
       }
       stdinOpen = false;
+      loginCheck?.close();
       permissions.expire();
       cancelRefusalRetry();
     };
@@ -656,9 +670,14 @@ export class ClaudeCliRunner implements AgentRunner {
 
       const exitCode = await waitForExit(child, spec.timings);
       clearExitTimers();
+      loginShell?.remove();
 
       if (outputFailure) throw outputFailure.error;
       if (spawnFailed) throw spawnFailed;
+      if (loginRefusal) {
+        onEvent?.({ type: 'error', message: loginRefusal.message });
+        throw loginRefusal;
+      }
 
       return settleExit(exitCode);
     })();
@@ -763,6 +782,7 @@ export function buildClaudeArgs(
   spec: AgentRunSpec,
   env: NodeJS.ProcessEnv = process.env,
   features: { replayUserMessages: boolean; includeHookEvents?: boolean; includePartialMessages?: boolean; permissionPromptTool?: boolean } = { replayUserMessages: true },
+  settingsEnv?: Readonly<Record<string, string>>,
 ): string[] {
   const args: string[] = [
     '--input-format',
@@ -780,7 +800,7 @@ export function buildClaudeArgs(
   args.push(...permissionArgs);
   if (features.permissionPromptTool && !spec.minimal && !permissionArgs.includes('dontAsk')) args.push(...CLAUDE_PROMPT_HOST_ARGS);
   // Refuse other Claude sessions' SendMessage on every launch; fails open (spec 2026-10-27-task-communication-protocol § 11).
-  args.push('--settings', JSON.stringify({ crossSessionInbound: 'refuse' }));
+  args.push('--settings', JSON.stringify({ crossSessionInbound: 'refuse', ...(settingsEnv ? { env: settingsEnv } : {}) }));
   args.push(...claudeSettingSourceArgs(env));
   if (spec.minimal) args.push('--safe-mode', '--disable-slash-commands', '--no-session-persistence');
   if (spec.systemPrompt) args.push('--append-system-prompt', spec.systemPrompt);

@@ -422,6 +422,8 @@ export const hostProjectsEntrySchema = z.object({
   id: hostIdSchema,
   label: hostLabelSchema,
   state: hostStateSchema,
+  /** State before the current connection attempt, when this is a retry. */
+  previousState: hostStateSchema.optional(),
   projects: z.array(projectListEntrySchema).nullable(),
 });
 export type HostProjectsEntry = z.infer<typeof hostProjectsEntrySchema>;

@@ -1,6 +1,6 @@
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { spawn } from 'node:child_process';
-import { scopedCommand, type ScopedCommand, type SpawnPurpose, type SpawnScope } from '../core/spawn-scope.ts';
+import { scopedCommand, spawnWithEvidence, type SpawnPurpose, type SpawnScope } from '../core/spawn-scope.ts';
 
 /** Stop on a workflow check: SIGTERM first, SIGKILL to its process group after this grace. */
 export const CHECK_KILL_GRACE_MS = 3_000;
@@ -43,15 +43,21 @@ export function runGroupedCommand(opts: GroupedCommandOptions): Promise<GroupedC
   const { command, cwd, env, setInterrupt, timeoutMs, keep, cap, scope, purpose = 'workflow-check' } = opts;
   const refusal = fallbackProjectWriteError(cwd);
   if (refusal) return Promise.resolve({ exitCode: null, output: '', timedOut: false, spawnError: refusal });
-  let launch: ScopedCommand;
-  try { launch = scopedCommand(scope, 'bash', ['-lc', command], { cwd, env, purpose }); }
-  catch (error) { const message = (error as Error).message; return Promise.resolve({ exitCode: null, output: `failed to start: ${message}`, timedOut: false, spawnError: message }); }
+  const grouped = process.platform !== 'win32';
+  let spawned;
+  try {
+    const launch = scopedCommand(scope, 'bash', ['-lc', command], { cwd, env, purpose });
+    spawned = spawnWithEvidence(scope, () =>
+      spawn(launch.file, launch.argv, { cwd, env: launch.env, detached: grouped }));
+  } catch (error) {
+    const message = (error as Error).message;
+    return Promise.resolve({ exitCode: null, output: `failed to start: ${message}`, timedOut: false, spawnError: message });
+  }
+  const { child, started } = spawned;
   return new Promise((resolve) => {
-    const grouped = process.platform !== 'win32';
-    const child = spawn(launch.file, launch.argv, { cwd, env: launch.env, detached: grouped });
     const pid = child.pid;
     if (pid !== undefined) {
-      try { scope?.started(pid); } catch (error) {
+      try { started(pid); } catch (error) {
         child.on('error', () => undefined);
         try { if (grouped) process.kill(-pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* already gone */ }
         const message = (error as Error).message;

@@ -129,6 +129,31 @@ describe('the environment of a session with an Agents login', () => {
     expect(commit(other, env)).toBe('Test <test@example.com>|Test <test@example.com>');
   });
 
+  it.each(['--global', '--local'] as const)('is the author over author.* and committer.* in the %s Git config, and only in the project', async scope => {
+    const worktree = join(f.root, 'wt');
+    f.git(['worktree', 'add', '-q', worktree]);
+    const other = join(f.root, 'other');
+    f.git(['clone', '-q', f.repo, other]);
+    f.git(['config', 'user.name', 'Test'], other);
+    f.git(['config', 'user.email', 'test@example.com'], other);
+    f.configureAuthor(scope);
+    const env = await session();
+    expect(commit(f.repo, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+    expect(commit(worktree, env)).toBe(`${AUTHOR}|${AUTHOR}`);
+    expect(commit(other, env)).toBe(scope === '--global'
+      ? 'Host author <author@example.com>|Host committer <committer@example.com>'
+      : 'Test <test@example.com>|Test <test@example.com>');
+  });
+
+  it('leaves the author to a command that names one', async () => {
+    const env = await session();
+    f.git(['-c', 'author.name=Someone', 'commit', '-q', '--allow-empty', '-m', 'work'], f.repo, env);
+    expect(f.git(['log', '-1', '--format=%an|%cn'])).toBe(`Someone|${BOT.login}`);
+    f.git(['commit', '-q', '--allow-empty', '-m', 'work', '--author', 'Someone <someone@example.com>'], f.repo, env);
+    expect(f.git(['log', '-1', '--format=%an|%cn'])).toBe(`Someone|${BOT.login}`);
+    expect(commit(f.repo, { ...env, GIT_AUTHOR_NAME: 'Someone' })).toMatch(/^Someone </);
+  });
+
   it('removes a host author that the session would inherit', async () => {
     vi.stubEnv('GIT_AUTHOR_NAME', 'Host User');
     vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'GIT_AUTHOR_NAME');

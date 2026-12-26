@@ -1,3 +1,4 @@
+import { clearAbsence, markerText, sweepAbsentScratch, type ScratchActivity } from './agent-activity.ts';
 import { assertRunSlotsSealed, deletionRefusal, directoryDeletionRefusal } from './removal-slots.ts';
 import { legacyRunsBeside, runDataDir } from '../legacy-runs.ts';
 /**
@@ -14,7 +15,7 @@ import { agentTmpDirEnabled, agentTmpSetting, normalizedBase, type AgentTmpSetti
 import type { Dirent } from 'node:fs';
 import { accessSync, constants, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /** Run ids are uuids; anything else must never reach a recursive `rmSync`.
  *
@@ -331,7 +332,7 @@ function writeOwnerMarker(dir: string, dataDir: string): void {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     let actual = '';
     try {
-      actual = readFileSync(marker, 'utf8').trim();
+      actual = markerText(marker).trim();
     } catch {
       // unreadable marker (symlink to nowhere, wrong type): verify below.
     }
@@ -342,34 +343,54 @@ function writeOwnerMarker(dir: string, dataDir: string): void {
   }
   // A directory minted before this file existed gets it on its next spawn, naming the dataDir the
   // marker digests (a pre-migration marker names `.ai/cezar`), so the sweep can still match the
-  // two. An existing one is left as it is: the sweep checks it against the marker before it acts.
+  // two. A conflicting record is not proof of ownership.
   try {
     writeFileSync(join(dir, OWNER_DIR_FILE), owner, { encoding: 'utf8', flag: 'wx' });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    if (markerText(join(dir, OWNER_DIR_FILE)) !== owner) throw Error('Invalid scratch owner');
   }
 }
 
-/** True only when the fallback's recorded dataDir digests to its marker `owner` and neither that
- *  dataDir nor its project's other data directory exists: a project that migrated `.ai/cezar` to
- *  `.ai/squawk` still owns the fallbacks it minted before (hearsay-tools/cezarion#3146). A missing
- *  or mismatched record, or any error but ENOENT, keeps the directory. */
-function ownerDataDirGone(dir: string, owner: string): boolean {
-  let dataDir: string;
-  try {
-    dataDir = readFileSync(join(dir, OWNER_DIR_FILE), 'utf8');
-  } catch {
+function ownerDirectory(dir: string, owner: string): string {
+  const data = markerText(join(dir, OWNER_DIR_FILE));
+  if (!isAbsolute(data) || resolve(data) !== data || dataDirOwner(data) !== owner) throw Error('Invalid scratch owner');
+  return data;
+}
+
+/** A migration leaves the old digest valid. Only ENOENT on both names proves absence. */
+function missingOwner(dir: string, owner: string): boolean {
+  const data = ownerDirectory(dir, owner);
+  for (const path of projectLockDirectories(data)) {
+    let stat;
+    try { stat = lstatSync(path); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (stat.isDirectory()) clearAbsence(dir);
     return false;
   }
-  if (!isAbsolute(dataDir) || dataDirOwner(dataDir) !== owner) return false;
-  return projectLockDirectories(dataDir).every((path) => {
-    try {
-      lstatSync(path);
-      return false;
-    } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  return true;
+}
+
+/** Diagnostic only. Do not resolve a legacy-runs file or take any authority from the old path. */
+export function scratchAdmissionError(dataDir: string, runId: string): string | undefined {
+  if (!safeRunId(runId) || !agentTmpDirEnabled()) return undefined;
+  const invalid = 'Cannot continue: ownership of the recorded temp directory is not proven.';
+  let dir: string;
+  try { dir = markerText(join(agentTmpDir(dataDir, runId), LOCATION_FILE)); } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : invalid;
+  }
+  try {
+    if (!isAbsolute(dir) || !/^cez-agent-[0-9a-f]{12}$/.test(basename(dir)) || Buffer.byteLength(dir) > LEGACY_MAX_SOCKET_SAFE_DIR_LENGTH) return invalid;
+    if (isFallbackFor(dir, dataDir, runId)) return agentTmpDirOwnershipProven(dataDir, runId) ? undefined : invalid;
+    fallbackIdentity(dir);
+    const old = ownerDirectory(dir, markerText(join(dir, OWNER_FILE)));
+    if (dir === join(dirname(dir), digestName(old, runId))) {
+      return 'The project folder moved. Move it back to its original path or start a new task.';
     }
-  });
+  } catch { /* Missing or inconsistent proof cannot establish a move. */ }
+  return invalid;
 }
 
 /**
@@ -388,7 +409,11 @@ function fallbackTmpDir(root: string, dataDir: string, runId: string): string {
 }
 
 function fallbackName(dataDir: string, runId: string): string {
-  const digest = createHash('sha256').update(`${runDataDir(dataDir, runId)}:${runId}`).digest('hex');
+  return digestName(runDataDir(dataDir, runId), runId);
+}
+
+function digestName(dataDir: string, runId: string): string {
+  const digest = createHash('sha256').update(`${dataDir}:${runId}`).digest('hex');
   return FALLBACK_PREFIX + digest.slice(0, FALLBACK_NAME_LENGTH);
 }
 
@@ -408,7 +433,7 @@ function recordedFallback(dataDir: string, runId: string, file = LOCATION_FILE):
   const marker = join(agentTmpDir(dataDir, runId), file);
   let dir: string;
   try {
-    dir = readFileSync(marker, 'utf8');
+    dir = markerText(marker);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw new AgentTempDirError(marker, err);
@@ -694,6 +719,7 @@ export function agentTmpEnv(
   dataDir: string,
   runId: string,
   env: NodeJS.ProcessEnv = process.env,
+  activity?: ScratchActivity,
 ): Record<string, string> {
   if (!agentTmpDirEnabled(env)) return {};
   const dir = resolveAgentTmpDir(dataDir, runId, env);
@@ -709,8 +735,14 @@ export function agentTmpEnv(
       // startup sweep from another project can tell it apart from stale
       // scratch (the sweep skips anything whose marker is missing or foreign).
       migrateLegacyFallback(dataDir, runId, dir);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const created = mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fallbackIdentity(dir);
+      if (!created && !dataDirOwners(dataDir).includes(markerText(join(dir, OWNER_FILE)).trim())) {
+        throw Error('Unproven scratch owner');
+      }
       writeOwnerMarker(dir, dataDir);
+      activity?.hold(dir);
+      clearAbsence(dir);
       recordFallback(dataDir, runId, dir);
     }
   } catch (err) {
@@ -748,7 +780,7 @@ function fallbackOwnedOrAbsent(dataDir: string, path: string, removals: Fallback
   let identity: FallbackRemoval;
   try { identity = fallbackIdentity(path); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true; throw error; }
-  try { return dataDirOwners(dataDir).includes(readFileSync(join(path, OWNER_FILE), 'utf8').trim()); }
+  try { return dataDirOwners(dataDir).includes(markerText(join(path, OWNER_FILE)).trim()); }
   catch (error) {
     // Only a missing marker during an already-checkpointed removal can use the receipt.
     // Unreadable or foreign ownership remains uncertainty, even after a previous attempt.
@@ -944,7 +976,7 @@ export function sweepAgentTmpDirs(dataDir: string, keepRunIds: Iterable<string>,
       }
     }
   }
-  reaped.push(...sweepFallbackRoots(dataDir, keep, spare));
+  reaped.push(...sweepFallbackRoots(dataDir, keep, spareDir));
   return reaped;
 }
 
@@ -954,7 +986,7 @@ export function sweepAgentTmpDirs(dataDir: string, keepRunIds: Iterable<string>,
  * ownership — a directory is removed only when its `.cez-owner` marker
  * names THIS dataDir (or its pre-migration identity, see `dataDirIdentities`)
  * and none of this dataDir's kept runs claims it, or when its marker names a
- * dataDir whose project no longer exists (hearsay-tools/cezarion#1911):
+ * dataDir whose project has been absent and idle for 30 days:
  * nothing else will ever remove that one. A
  * marker that is missing, unreadable or names a live dataDir is another
  * project's, or unknown, and is never ours to remove.
@@ -972,11 +1004,10 @@ function sweepFallbackRoots(dataDir: string, keep: ReadonlySet<string>, spare: (
       continue; // an unreadable root is skipped, not fatal: others remain.
     }
     for (const entry of fallbackEntries) {
-      if (!fallbackSweepable(osRoot, entry, owners, claimed)) continue;
+      if (!entry.isDirectory() || !/^cez-agent-[0-9a-f]{12}$/.test(entry.name)) continue;
       try {
-        if (spare(join(osRoot, entry.name))) continue;
-        rmSync(join(osRoot, entry.name), { recursive: true, force: true });
-        reaped.push(entry.name);
+        const dir = join(osRoot, entry.name);
+        if (!spare(dir) && sweepFallback(dir, owners, claimed, () => directoryDeletionRefusal(dir, 'scratch') !== undefined || spare(dir))) reaped.push(entry.name);
       } catch {
         // best-effort: a locked directory is retried on the next boot.
       }
@@ -985,14 +1016,17 @@ function sweepFallbackRoots(dataDir: string, keep: ReadonlySet<string>, spare: (
   return reaped;
 }
 
-function fallbackSweepable(osRoot: string, entry: Dirent, owners: readonly string[], claimed: ReadonlySet<string>): boolean {
-  if (!entry.isDirectory() || !entry.name.startsWith(FALLBACK_PREFIX)) return false;
-  if (!/^[0-9a-f]{12}$/.test(entry.name.slice(FALLBACK_PREFIX.length))) return false;
-  let entryOwner: string;
-  try {
-    entryOwner = readFileSync(join(osRoot, entry.name, OWNER_FILE), 'utf8').trim();
-  } catch {
-    return false; // no readable marker: unknown ownership is never ours to remove.
+function sweepFallback(dir: string, owners: readonly string[], claimed: ReadonlySet<string>, spare: (dir: string) => boolean): boolean {
+  fallbackIdentity(dir);
+  const readOwner = () => markerText(join(dir, OWNER_FILE)).trim();
+  const owner = readOwner();
+  const remove = () => rmSync(dir, { recursive: true, force: true });
+  if (owners.includes(owner)) {
+    clearAbsence(dir);
+    if (claimed.has(basename(dir)) || spare(dir)) return false;
+    remove();
+    return true;
   }
-  return owners.includes(entryOwner) ? !claimed.has(entry.name) : ownerDataDirGone(join(osRoot, entry.name), entryOwner);
+  if (!missingOwner(dir, owner)) return false;
+  return sweepAbsentScratch(dir, owner, () => spare(dir), () => readOwner() === owner && missingOwner(dir, owner), remove);
 }

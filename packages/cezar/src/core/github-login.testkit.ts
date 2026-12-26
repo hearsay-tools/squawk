@@ -95,6 +95,13 @@ if [ -f "$GH_CONFIG_DIR/$route" ]; then cat "$GH_CONFIG_DIR/$route"; elif [ -n "
   const sent = join(root, 'sent');
   return {
     root, repo, home, configDir, tokens, dataDir: join(repo, '.ai', 'squawk'), git, answers, token,
+    /** Set `author.*` and `committer.*`, which Git takes before `user.*`, in the config of the user or of the repository. */
+    configureAuthor(scope: '--global' | '--local'): void {
+      for (const section of ['author', 'committer']) {
+        git(['config', scope, `${section}.name`, `Host ${section}`]);
+        git(['config', scope, `${section}.email`, `${section}@example.com`]);
+      }
+    },
     /** Select the login for the repository's agents, or for the cockpit. */
     select(account: Account = BOT, setting: 'agents' | 'cockpit' = 'agents'): void {
       Home.seed(home, home.githubLogins, { version: 1, logins: [{ id: 'bot', kind: 'folder', configDir, account }], projects: { [repo]: { [setting]: { login: 'bot' } } } });

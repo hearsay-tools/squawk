@@ -167,6 +167,12 @@ ruleCases(AST_RULES.find(rule => rule.name === "run-memory-field-outside-owner")
   ]
 });
 
+ruleCases(AST_RULES.find(rule => rule.name === 'run-search-field-list-outside-contract')!, {
+  file: 'packages/web/src/components/search.tsx',
+  valid: ['<Item keywords={[run.branch, run.id]} />', '<Item keywords={searchKeywords(run)} />'],
+  invalid: ['<Item keywords={[run.branch ?? "", run.workflow]} />'],
+});
+
 ruleCases(AST_RULES.find(rule => rule.name === "run-search-field-list-outside-contract")!, {
   "file": "packages/cezar/src/fixture.ts",
   "valid": [

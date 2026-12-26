@@ -143,6 +143,15 @@ describe('the host the bar names', () => {
     expect(barHost([{ id: 'h1', label: 'Lab', state }])?.health).toBe(health)
   })
 
+  it.each([
+    { previousState: undefined, health: undefined },
+    { previousState: 'unreachable' as const, health: 'offline' },
+    { previousState: 'version-mismatch' as const, health: 'degraded' },
+    { previousState: 'paused' as const, health: undefined },
+  ])('keeps the previous host health while connecting from $previousState', ({ previousState, health }) => {
+    expect(barHost([{ id: 'h1', label: 'Lab', state: 'connecting', previousState }])?.health).toBe(health)
+  })
+
   it('is an offline host before a degraded one, then the first by name', () => {
     const hosts = [
       { id: 'h1', label: 'Alpha', state: 'version-mismatch' }, { id: 'h2', label: 'Zeta', state: 'unreachable' }, { id: 'h3', label: 'Beta', state: 'needs-node' },

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { hostsListResponseSchema } from '@open-mercato/cezar-contract/hosts';
+import { hostsListResponseSchema, hostsProjectsResponseSchema, type HostState } from '@open-mercato/cezar-contract/hosts';
 import { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
@@ -14,11 +14,12 @@ import { createApp } from '../../server/server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { createFakeSshHarness, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost } from './host-actions.ts';
-import { addHost, removeHost, updateHost } from './registry.ts';
+import { addHost, readHostsRegistry, removeHost, updateHost } from './registry.ts';
 import { createHostsRoutes } from './routes.ts';
 import {
   HostSupervisorManager,
   computeJitteredBackoffMs,
+  hostEntryFingerprint,
   type HostRuntimeSnapshot,
   type HostStateChangeEvent,
 } from './supervisor.ts';
@@ -100,22 +101,35 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     addHost(mainHome, { sshAlias: 'box' });
 
     const events: HostStateChangeEvent[] = [];
+    const connectingSnapshots: Array<HostRuntimeSnapshot> = [];
     const manager = makeManager({ initialBackoffMs: 220, minBackoffMs: 220, maxBackoffMs: 440, jitterRatio: 0 });
-    const unsub = manager.onStateChange((ev) => events.push(ev));
+    const unsub = manager.onStateChange((ev) => {
+      events.push(ev);
+      if (ev.hostId === 'box' && ev.state === 'connecting') {
+        const snapshot = manager.getState('box');
+        if (snapshot) connectingSnapshots.push(snapshot);
+      }
+    });
     manager.start();
 
     const connectedSnap = await waitForHostState(manager, 'box', (s) => s.state === 'connected');
     const firstPort = connectedSnap.localPort!;
     expect(events.some((e) => e.state === 'connected')).toBe(true);
+    expect(connectingSnapshots[0]?.previousState).toBeUndefined();
+    expect(manager.getState('box')?.previousState).toBeUndefined();
     unsub();
 
     // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
     let unreachableAt = 0;
     let retryingAt = 0;
+    let retryPreviousState: HostState | undefined;
     const unsubTiming = manager.onStateChange((ev) => {
       if (ev.hostId !== 'box') return;
       if (ev.state === 'unreachable' && unreachableAt === 0) unreachableAt = Date.now();
-      else if (ev.state === 'connecting' && unreachableAt > 0 && retryingAt === 0) retryingAt = Date.now();
+      else if (ev.state === 'connecting' && unreachableAt > 0 && retryingAt === 0) {
+        retryingAt = Date.now();
+        retryPreviousState = manager.getState('box')?.previousState;
+      }
     });
     harness.killTunnels('box');
     const reconnected = await waitForHostState(
@@ -126,6 +140,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     unsubTiming();
     expect(unreachableAt).toBeGreaterThan(0);
     expect(retryingAt - unreachableAt).toBeGreaterThanOrEqual(180);
+    expect(retryPreviousState).toBe('unreachable');
     expect(reconnected.localPort).not.toBe(firstPort);
 
     // Remote server stops while SSH tunnel stays open -> connected status poll detects stopped and reconnects.
@@ -184,6 +199,54 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     expect(corruptSnap?.reason).toContain('Could not record host install id');
   });
 
+  it('keeps the previous degraded state through a retry and clears it after recovery', async () => {
+    const machine = await harness.createMachine({ startServer: false, unmanagedPorts: [4321, 4325] });
+    harness.pointAlias('degraded-box', machine);
+    addHost(mainHome, { sshAlias: 'degraded-box' });
+
+    const manager = makeManager({ operatorActionRetryMs: 40 });
+    const connectingPreviousStates: Array<HostState | undefined> = [];
+    let degraded = false;
+    let resolveRetry!: () => void;
+    const retryStarted = new Promise<void>((resolve) => { resolveRetry = resolve; });
+    manager.onStateChange((event) => {
+      if (event.hostId !== 'degraded-box' || event.state !== 'connecting') return;
+      connectingPreviousStates.push(manager.getState('degraded-box')?.previousState);
+      if (degraded && connectingPreviousStates.length > 1) resolveRetry();
+    });
+    manager.start();
+    await waitForHostState(manager, 'degraded-box', (snapshot) => snapshot.state === 'several-servers');
+    degraded = true;
+    machine.unmanagedPorts = [];
+    await retryStarted;
+    const connected = await waitForHostState(manager, 'degraded-box', (snapshot) => snapshot.state === 'connected');
+
+    expect(connectingPreviousStates[0]).toBeUndefined();
+    expect(connectingPreviousStates.some((state) => state === 'several-servers')).toBe(true);
+    expect(connected.previousState).toBeUndefined();
+  });
+
+  it('preserves unreachable across two failed tries in a row', async () => {
+    const machine = await harness.createMachine({ startServer: false });
+    machine.unreachable = { stderr: 'ssh: connect failed', code: 255 };
+    harness.pointAlias('retry-box', machine);
+    addHost(mainHome, { sshAlias: 'retry-box' });
+
+    const manager = makeManager({ initialBackoffMs: 35, minBackoffMs: 35, maxBackoffMs: 35, jitterRatio: 0 });
+    const connectingPreviousStates: Array<HostState | undefined> = [];
+    let resolveRetries!: () => void;
+    const retries = new Promise<void>((resolve) => { resolveRetries = resolve; });
+    manager.onStateChange((event) => {
+      if (event.hostId !== 'retry-box' || event.state !== 'connecting') return;
+      connectingPreviousStates.push(manager.getState('retry-box')?.previousState);
+      if (connectingPreviousStates.length >= 3) resolveRetries();
+    });
+    manager.start();
+    await retries;
+
+    expect(connectingPreviousStates.slice(0, 3)).toEqual([undefined, 'unreachable', 'unreachable']);
+  });
+
   it('exposes live states on GET /api/v1/hosts and keeps reason settingsAdmin-only', async () => {
     const machine = await harness.createMachine();
     machine.unreachable = { stderr: 'ssh: connect to host secret-internal-ip: Connection refused', code: 255 };
@@ -204,6 +267,19 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     isAdmin = true;
     const admin = hostsListResponseSchema.parse(await (await routes.request('/hosts')).json());
     expect(admin.hosts[0]).toMatchObject({ id: 'box', state: 'unreachable', reason: 'ssh: connect to host secret-internal-ip: Connection refused' });
+
+    const entry = readHostsRegistry(mainHome).hosts[0]!;
+    const retryingRoutes = createHostsRoutes({
+      home: mainHome,
+      capabilities: () => ({}),
+      supervisorManager: {
+        getState: () => ({ hostId: entry.id, state: 'connecting', previousState: 'unreachable', updatedAt: new Date().toISOString() }),
+        getTunnelPort: () => undefined,
+        getTrackedFingerprint: () => hostEntryFingerprint(entry),
+      },
+    });
+    const retryingProjects = hostsProjectsResponseSchema.parse(await (await retryingRoutes.request('/hosts/projects')).json());
+    expect(retryingProjects.hosts[0]).toMatchObject({ state: 'connecting', previousState: 'unreachable' });
 
     // Also prove createApp wires zero-host clean boot without throwing.
     const repo = mkdtempSync(join(tmpdir(), 'hsq-sup-repo-'));
@@ -406,9 +482,15 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     await waitForHostState(restarted, 'sticky', (s) => s.state === 'paused');
     expect(machine.managedRunning).toBe(false);
 
+    let resumedConnectingPreviousState: HostState | undefined;
+    const unsubResume = restarted.onStateChange((event) => {
+      if (event.hostId === 'sticky' && event.state === 'connecting') resumedConnectingPreviousState = restarted.getState('sticky')?.previousState;
+    });
     const started = await startRemoteHost(mainHome, 'sticky', harness.bootstrapDeps());
     await started.bootstrap?.tunnel?.close();
     expect(started.ok).toBe(true);
     await waitForHostState(restarted, 'sticky', (s) => s.state === 'connected');
+    unsubResume();
+    expect(resumedConnectingPreviousState).toBeUndefined();
   });
 });

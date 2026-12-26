@@ -1,3 +1,4 @@
+import { scratchAdmissionError } from '../../runs/agent-tmpdir.ts';
 import { restartWakeBudget } from './wake-budget.ts';
 import { withCutOff } from './cut-off-work.ts';
 import { atContinue, atLiveInput, atTaskHead } from './launch-read-resolver.ts';
@@ -80,6 +81,8 @@ export class ContinuationAcceptance {
     deferForCapacity: boolean,
     conversation: continuation.ContinuationConversation,
   ): continuation.ContinuationResult {
+    const error = scratchAdmissionError(this.context.dataDir, runId);
+    if (error) return { ok: false, error };
     const admitted = new continuation.ContinuationChecks(runId, this.context.repoRoot, opts, deferForCapacity, conversation, {
       active: () => this.host.isActive(runId),
       autosaveBlocker: () => this.claims.autosaveStartBlocker(runId),

@@ -164,11 +164,13 @@ centre once, then sends separate CDP `mouseMoved`, `mousePressed` and `mouseRele
 at that point. It checks for interception while resolving the centre, but does not hit-test
 again before the press: on 0.43.0, an overlay mounted on the first `mousemove` receives the
 `mousedown`, `mouseup` and `click`, and `click` still reports success. When you bump the pin,
-check this again. For the probe, hold `/api/v1/projects` while the Ground trigger
-appears, record its centre, and mount the stations between the centre read and move,
-between move and press, and between press and release in separate trials. Split the
+check this again. For the probe, hold `/api/v1/workspace/runs-index` while the stations
+appear, with a task that needs you in another project, and record the centre of a station
+link. Release the gate, which mounts the elsewhere chip before the stations and moves them,
+between the centre read and move, between move and press, and between press and release in
+separate trials. Split the
 sequence through `browser.withCdp` so the gate can be released at each boundary;
-observe the stations mount before sending the next event, rather than sleeping. A press
+observe the chip mount before sending the next event, rather than sleeping. A press
 can focus another control at the old centre while the intended trigger receives no
 click. Wait for the layout-changing mount before the real click; target existence
 alone cannot close this race.

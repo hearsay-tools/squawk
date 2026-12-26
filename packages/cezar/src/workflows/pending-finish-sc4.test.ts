@@ -147,8 +147,8 @@ function seedPendingFinishRun(store: RunStore, dir: string, opts: {
 }
 
 describe('SC2: schema version stability, zero extra keys on untouched runs, and projections', () => {
-  it('keeps RUN_DATABASE_SCHEMA_VERSION at 18 and serializes zero extra keys on untouched runs', () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
+  it('keeps RUN_DATABASE_SCHEMA_VERSION at 19 and serializes zero extra keys on untouched runs', () => {
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
     const { dir, store } = makeStore();
     const run = store.createRun({
       title: 'Untouched',

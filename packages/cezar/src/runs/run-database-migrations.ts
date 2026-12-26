@@ -2,7 +2,7 @@ import { AUTOMATION_RUNS_MIGRATION } from './automation-runs.ts';
 import { CONVERSATION_ARCHIVE_MIGRATION } from './conversation-archive.ts';
 import { CONVERSATION_MEMBERS_MIGRATION } from './conversation-members.ts';
 import { ARTIFACTS_GROUPING_MIGRATION, ARTIFACTS_MIGRATION } from './artifact-rows.ts';
-import { DESTROYED_WORKTREE_MIGRATION, MERGE_WAIT_MIGRATION } from './run-database-version.ts';
+import { COMPLETION_CANDIDATE, DESTROYED_WORKTREE_MIGRATION, MERGE_WAIT_MIGRATION } from './run-database-version.ts';
 
 /**
  * Forward-only migrations: entry `i` takes a database from `user_version` i to i + 1. Never edit
@@ -246,5 +246,10 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   -- Sparse Fisher-Yates shuffle: only slots displaced from their initial value need storage.
   CREATE TABLE IF NOT EXISTS squawk_slots (slot INTEGER PRIMARY KEY, value INTEGER NOT NULL) STRICT;
+  `,
+  `
+  -- Both equality keys make the planner prefer this range to runs_status without ANALYZE.
+  CREATE INDEX IF NOT EXISTS runs_completion_candidates ON runs (status, archived, seq, id)
+    WHERE ${COMPLETION_CANDIDATE};
   `,
 ];

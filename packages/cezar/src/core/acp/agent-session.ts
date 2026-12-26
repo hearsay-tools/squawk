@@ -204,7 +204,7 @@ export class AcpAgentSession implements AgentSession {
     if (!this.open) return;
     if (this.agent.startNote) this.emit({ type: 'note', message: this.agent.startNote });
     this.ready = true;
-    void this.submit(this.openingTurn()).then(() => this.resolveOpening(), error => this.fail(error));
+    void this.submit(this.openingTurn(), () => this.resolveOpening()).then(() => this.resolveOpening(), error => this.fail(error));
     this.options.onAgentInputReady?.();
   }
 

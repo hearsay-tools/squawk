@@ -604,6 +604,8 @@ describe('RunDatabase', () => {
       expect(foreignClaims).not.toMatch(/SCAN r\b/);
       expect(planOf(() => db.listArchiveOnMergeCandidates(0, 10)))
         .toEqual(['SEARCH runs USING INDEX runs_archive_on_merge (seq>?)']);
+      expect(planOf(() => db.listCompletionCandidates(0, 16)))
+        .toEqual([expect.stringMatching(/SEARCH runs USING (?:COVERING )?INDEX runs_completion_candidates .*seq>\?/)]);
     });
   });
 
@@ -677,13 +679,14 @@ describe('RunDatabase', () => {
     // Schema 16: conversation_archive holds the ledger entries a root's row no longer holds.
     // Schema 17: artifacts cache adds group_key and clears reports-backfill-complete for re-index.
     // Schema 18: permanent Squawk code reservations and random root allocation.
-    it('creates a fresh database at schema 18, migrates a v3 one keeping its rows, and refuses version 19', () => {
-      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
+    // Schema 19: partial index for pending and blocked completion actions.
+    it('creates a fresh database at schema 19, migrates a v3 one keeping its rows, and refuses version 20', () => {
+      expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
       openDb().close();
       open.length = 0;
       const fresh = new DatabaseSync(path, { readOnly: true });
       try {
-        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
+        expect(fresh.prepare('PRAGMA user_version').get()).toEqual({ user_version: 19 });
       } finally {
         fresh.close();
       }
@@ -698,13 +701,39 @@ describe('RunDatabase', () => {
       for (const db of open.splice(0)) db.close();
       const migrated = new DatabaseSync(path);
       try {
-        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
-        migrated.exec('PRAGMA user_version = 19');
+        expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 19 });
+        migrated.exec('PRAGMA user_version = 20');
       } finally {
         migrated.close();
       }
       expect(() => openDb()).toThrow(RunDatabaseUnsupportedSchemaError);
       expect(() => RunDatabase.openReadOnly(path)).toThrow(RunDatabaseUnsupportedSchemaError);
+    });
+
+    it('keeps completion pages across the schema 18 upgrade and maintains them on writes', () => {
+      const pending = JSON.stringify({ completionAction: { phase: 'pending' } });
+      const blocked = JSON.stringify({ completionAction: { phase: 'blocked' } });
+      const db = openDb();
+      db.transaction({ upserts: [
+        row('broken', { data: '{' }), row('first', { data: pending }),
+        row('archived', { data: pending, archived: true }), row('failed', { data: pending, status: RUN_STATUS.failed }),
+        row('last', { data: blocked }),
+      ], deletes: [] });
+      db.close(); open.length = 0;
+      const previous = new DatabaseSync(path);
+      previous.exec('DROP INDEX runs_completion_candidates; PRAGMA user_version = 18');
+      previous.close();
+      const reader = RunDatabase.openReadOnly(path)!;
+      try {
+        expect(reader.listCompletionCandidates(0, 16)).toEqual([{ id: 'first', seq: 2 }, { id: 'last', seq: 5 }]);
+      } finally {
+        reader.close();
+      }
+      const upgraded = openDb();
+      expect(upgraded.listCompletionCandidates(0, 1)).toEqual([{ id: 'first', seq: 2 }]);
+      expect(upgraded.listCompletionCandidates(2, 16)).toEqual([{ id: 'last', seq: 5 }]);
+      upgraded.transaction({ upserts: [row('first'), row('broken', { data: pending }), row('last', { data: '{' })], deletes: [] });
+      expect(upgraded.listCompletionCandidates(0, 16)).toEqual([{ id: 'broken', seq: 1 }]);
     });
 
     it('migrates schema 16 to 17 by adding group_key to artifacts and clearing reports-backfill-complete', () => {
@@ -722,7 +751,7 @@ describe('RunDatabase', () => {
       try {
         const cols = (check.prepare('PRAGMA table_info(artifacts)').all() as Array<{ name: string }>).map(c => c.name);
         expect(cols).toContain('group_key');
-        expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 18 });
+        expect(check.prepare('PRAGMA user_version').get()).toEqual({ user_version: 19 });
       } finally {
         check.close();
       }
@@ -1028,7 +1057,7 @@ it('keeps shipped SQLite migrations append-only and aligned with RUN_DATABASE_SC
     'b60cf8ca26ad4cb6', '8f0c0f9d7fa8ba86', '025d089280d60718', '7146529e924a9d5e',
     'a0793f57c7d357de', '05eef095b07b486a', '1ef5210b11afa5d7', '589d043c3be5ed8c',
     '4f03d4aa8db2e0e4', '40a3d7b968001c67', '520e3fbf6027d498', '48152535caec4874',
-    'b996e33a319b90c7', 'ff2d9aea914d3201',
+    'b996e33a319b90c7', 'ff2d9aea914d3201', '05b752dc7e360d9f',
   ];
   expect(MIGRATIONS).toHaveLength(RUN_DATABASE_SCHEMA_VERSION);
   expect(MIGRATIONS).toHaveLength(SHIPPED_MIGRATION_DIGESTS.length);

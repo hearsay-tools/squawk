@@ -147,7 +147,7 @@ describe('CardController, registry, and durability', () => {
   }
 
   it('registers manual kind on sealed registry and supports plugin registration', async () => {
-    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(18);
+    expect(RUN_DATABASE_SCHEMA_VERSION).toBe(19);
     const manual = cardKind('manual');
     expect(manual).toMatchObject({ kind: 'manual', authority: 'supervisor', defaultBlocking: false, defaultNotify: 'while-open' });
     const manualUi = manual!.describeUi({ url: 'https://example.com/pr/1' }, {} as never);

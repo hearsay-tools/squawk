@@ -370,17 +370,32 @@ describe('S4b UI defect fixes (hearsay-tools/squawk#4541)', () => {
   })
 
   it.each([
-    { key: 'banner offline overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'unreachable' as const, reportedConnected: false, expected: 'unreachable' },
-    { key: 'banner paused overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused' },
-    { key: 'connected recovery overrides stale unreachable list state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected' },
-    { key: 'unreported initial state preserves projects state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: false, expected: 'unreachable' },
-  ])('toHostsData $key', ({ projectsState, offline, activeState, reportedConnected, expected }) => {
+    { key: 'banner offline overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'unreachable' as const, reportedConnected: false, expected: 'unreachable', previousState: undefined },
+    { key: 'banner paused overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused', previousState: undefined },
+    { key: 'connected recovery overrides stale unreachable list state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected', previousState: undefined },
+    { key: 'unreported initial state preserves projects state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: false, expected: 'unreachable', previousState: undefined },
+    { key: 'connecting active state keeps an offline chip source', projectsState: 'unreachable' as HostState, offline: true, activeState: 'connecting' as const, reportedConnected: false, expected: 'connecting', previousState: 'unreachable' as HostState },
+    { key: 'connecting active state keeps a degraded chip source', projectsState: 'version-mismatch' as HostState, offline: true, activeState: 'connecting' as const, reportedConnected: false, expected: 'connecting', previousState: 'version-mismatch' as HostState },
+    { key: 'paused replacement clears a stale retry source', projectsState: 'connecting' as HostState, entryPreviousState: 'unreachable' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused', previousState: undefined },
+    { key: 'connected replacement clears a stale retry source', projectsState: 'connecting' as HostState, entryPreviousState: 'version-mismatch' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected', previousState: undefined },
+  ])('toHostsData $key', ({ projectsState, entryPreviousState, offline, activeState, reportedConnected, expected, previousState }) => {
     const response = makeHostsProjectsResponse({
-      hosts: [makeHostProjectsEntry('remote-b', projectsState, [], 'Build Box'), makeHostProjectsEntry('other', 'paused', [], 'Other')],
+      hosts: [
+        { ...makeHostProjectsEntry('remote-b', projectsState, [], 'Build Box'), ...(entryPreviousState === undefined ? {} : { previousState: entryPreviousState }) },
+        makeHostProjectsEntry('other', 'paused', [], 'Other'),
+      ],
     })
     const result = toHostsData(response, { hostId: 'remote-b', hostLabel: 'Build Box', offline, state: activeState, gatewayCode: null }, reportedConnected)
-    expect(result?.hosts.find((h) => h.id === 'remote-b')?.state).toBe(expected)
+    expect(result?.hosts.find((h) => h.id === 'remote-b')).toMatchObject({ state: expected, ...(previousState === undefined ? {} : { previousState }) })
+    if (previousState === undefined) expect(result?.hosts.find((h) => h.id === 'remote-b')?.previousState).toBeUndefined()
     expect(result?.hosts.find((h) => h.id === 'other')?.state).toBe('paused')
+  })
+
+  it('toHostsData preserves entry identity when active state does not change', () => {
+    const host = makeHostProjectsEntry('remote-b', 'connecting', [], 'Build Box')
+    const response = makeHostsProjectsResponse({ hosts: [host] })
+    const result = toHostsData(response, { hostId: 'remote-b', hostLabel: 'Build Box', offline: true, state: 'connecting', gatewayCode: null })
+    expect(result?.hosts[0]).toBe(host)
   })
 
   it('clears composer host-offline submission errors on host recovery while keeping ordinary errors', async () => {

@@ -50,3 +50,29 @@ export function scopedCommand(scope: SpawnScope | undefined, file: string, args:
   const [placed, argv] = scope.command(inner.file, inner.argv);
   return { file: placed, argv, env: inner.env };
 }
+
+/** Private to the two spawn sites. SpawnScope is also a plugin type: do not extend it.
+ * A shallow scope copy keeps the generation-bound started callback. */
+type StartEvidence = { starting(): (pid?: number) => void };
+const evidence = new WeakMap<SpawnScope['started'], StartEvidence>();
+export function bindStartEvidence(scope: SpawnScope, hooks: StartEvidence): void {
+  evidence.set(scope.started, hooks);
+}
+
+/** Publish intent before spawn. Only a synchronous throw or an error without a PID
+ * proves no process started. Keep the intent on any uncertain or interrupted path. */
+export function spawnWithEvidence<T extends import('node:child_process').ChildProcess>(scope: SpawnScope | undefined, launch: () => T) {
+  const finish = scope && evidence.get(scope.started)?.starting();
+  let child: T;
+  try { child = launch(); } catch (error) {
+    finish?.();
+    throw error;
+  }
+  if (finish && child.pid === undefined) child.once('error', () => {
+    if (child.pid === undefined) finish();
+  });
+  return { child, started(pid: number) {
+    finish?.(pid);
+    scope?.started(pid);
+  } };
+}

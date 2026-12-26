@@ -30,6 +30,8 @@ const replacing = new Map<string, Promise<boolean>>();
 
 /** An author set in the environment wins over every Git config entry. */
 const AUTHOR_VARS = ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL'];
+/** Git takes `author.*` and `committer.*` before `user.*`, in whichever file they are, so a login sets all three. */
+const AUTHOR_SECTIONS = ['user', 'author', 'committer'];
 
 export class GithubAgentsLoginError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubAgentsLoginError'; }
@@ -328,7 +330,8 @@ function authorConfigFile(dataDir: string, identity: ForgeLoginIdentity): string
   const dir = join(dataDir, 'github-login');
   const file = join(dir, `${identity.id}-${identity.login.replace(/[^A-Za-z0-9_.-]/g, '_')}.gitconfig`);
   const { name, email } = githubLoginAuthor(identity);
-  const content = `[user]\n\tname = "${name}"\n\temail = "${email}"\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n`;
+  const authors = AUTHOR_SECTIONS.map(section => `[${section}]\n\tname = "${name}"\n\temail = "${email}"\n`).join('');
+  const content = `${authors}[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n`;
   try { if (readFileSync(file, 'utf8') === content) return file; } catch { /* Not written yet. */ }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const temporary = `${file}.${process.pid}.tmp`;
@@ -389,7 +392,10 @@ function agentsLoginOf(repoRoot: string, dataDir: string, { support, configDir, 
 export function githubAuthorEnv({ name, email }: { name: string; email: string }): Record<string, string | undefined> {
   return layer({
     env: Object.fromEntries(AUTHOR_VARS.map(variable => [variable, undefined])),
-    gitConfig: [['user.name', name], ['user.email', email], ['commit.gpgsign', 'false']],
+    gitConfig: [
+      ...AUTHOR_SECTIONS.flatMap((section): Array<[string, string]> => [[`${section}.name`, name], [`${section}.email`, email]]),
+      ['commit.gpgsign', 'false'],
+    ],
   }, process.env);
 }
 

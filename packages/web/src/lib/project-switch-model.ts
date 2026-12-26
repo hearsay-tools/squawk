@@ -197,9 +197,9 @@ const HOST_HEALTH: Record<HostState, BarHost['health'] | null> = {
 }
 
 /** The one host the bar names: an offline host before a degraded one, then the order of the list. */
-export function barHost(hosts: readonly Pick<HostProjectsEntry, 'id' | 'label' | 'state'>[]): (BarHost & { id: string }) | null {
-  const unwell = orderHosts(hosts).flatMap(({ id, label, state }) => {
-    const health = HOST_HEALTH[state]
+export function barHost(hosts: readonly Pick<HostProjectsEntry, 'id' | 'label' | 'state' | 'previousState'>[]): (BarHost & { id: string }) | null {
+  const unwell = orderHosts(hosts).flatMap(({ id, label, state, previousState }) => {
+    const health = HOST_HEALTH[state === 'connecting' ? (previousState ?? state) : state]
     return health ? [{ id, name: label, health }] : []
   })
   return unwell.find(({ health }) => health === 'offline') ?? unwell[0] ?? null

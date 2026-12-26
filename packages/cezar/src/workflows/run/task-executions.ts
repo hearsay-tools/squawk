@@ -1,3 +1,4 @@
+import { ScratchActivity } from '../../runs/agent-activity.ts';
 import { z } from 'zod';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import { sessionGroupOf } from '../../core/session-process.ts';
@@ -36,7 +37,7 @@ export class TaskExecutions {
   /** Kept here: an entry lives for one worker generation, from `beginWorkerExecution` to
    *  `finishWorkerExecution`. `dispose` keeps it: a disposed manager's execution still settles its
    *  own sessions, turns and deliveries, and `proveRunTermination` waits on it. */
-  readonly executions = new Map<string, { generation: string; isWorker: boolean; admitted: boolean; promise: Promise<void>; resolve: () => void; sessions: Set<Promise<void>>; turns: Set<Promise<void>>; deliveries: Set<Promise<void>> }>();
+  readonly executions = new Map<string, { activity: ScratchActivity; generation: string; isWorker: boolean; admitted: boolean; promise: Promise<void>; resolve: () => void; sessions: Set<Promise<void>>; turns: Set<Promise<void>>; deliveries: Set<Promise<void>> }>();
   /** Kept here: a worker generation whose completion write failed, kept for one explicit retry
    *  (`proveRunTermination`); the next generation's start or a successful write clears it. A plain
    *  task's failed write goes to the orphan reprobe instead. */
@@ -88,7 +89,8 @@ export class TaskExecutions {
     );
     let resolve!: () => void;
     const promise = new Promise<void>(done => { resolve = done; });
-    this.executions.set(runId, { generation, isWorker, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
+    const activity = new ScratchActivity(this.context.store.taskExecutions, runId, generation, !!run.executionPolicy);
+    this.executions.set(runId, { activity, generation, isWorker, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
     runningGenerations.add(generation);
     this.finalizedWorkers.delete(runId);
     // #469: an earlier generation's destroy blocker never describes this one.
@@ -115,6 +117,7 @@ export class TaskExecutions {
       // A disposed manager cannot attest to the recovered generation's state: the live manager's
       // recovery or orphan reprobe settles it once it leaves `runningGenerations` (E4 D1).
       if (this.executions.get(runId) === execution) this.executions.delete(runId);
+      execution.activity.release();
       runningGenerations.delete(generation);
       if (!this.context.disposed()) {
         if (isWorker) this.finalizedWorkers.set(runId, generation);

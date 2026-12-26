@@ -2,7 +2,11 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentEvent, AgentRunSpec } from '../agent-runner.ts';
+import { agentEventLog } from '../agent-event-log.testkit.ts';
+import type { AgentRunSpec } from '../agent-runner.ts';
+import type { UiEvent } from '../ui-events.ts';
+import { fileIncludes } from '../../file-text.testkit.ts';
+import { createDeliveryControl } from '../../../scripts/mock-delivery-control.mjs';
 import { AcpAgentSession, type AcpAgent, type AcpOpening } from './agent-session.ts';
 import { acpToolPolicy } from './tool-policy.ts';
 
@@ -23,11 +27,45 @@ async function plainAgent(options: Partial<AcpAgent> & { executable?: string } =
     openingSystemPrompt: opening => { openings.push(opening); return `prompt for ${opening}`; },
     ...options,
   };
-  const events: AgentEvent[] = [];
-  const run = (spec: Partial<AgentRunSpec> = {}, launch: Partial<AcpAgent['launch']> = {}) => new AcpAgentSession({ ...agent, launch: { ...agent.launch, ...launch } },
-    { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the tree', ...spec }, event => events.push(event), { autoEndAfterFirstTurn: true });
+  const log = agentEventLog();
+  const ui: UiEvent[] = [];
+  const run = (spec: Partial<AgentRunSpec> = {}, launch: Partial<AcpAgent['launch']> = {}) => {
+    const session = new AcpAgentSession({ ...agent, launch: { ...agent.launch, ...launch } },
+      { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the tree', ...spec }, event => log.push(event),
+      { autoEndAfterFirstTurn: true, onUiEvent: event => { ui.push(event); log.wake(); } });
+    void session.result.then(log.settle, log.settle);
+    return session;
+  };
   const frames = async (method: string) => (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.method === method).map(frame => frame.params);
-  return { agent, cwd, temp, openings, events, run, frames };
+  return { agent, cwd, temp, openings, events: log.events, ui, until: log.until, run, frames };
+}
+
+async function whileHeld(
+  control: ReturnType<typeof createDeliveryControl>,
+  session: AcpAgentSession,
+  ready: () => Promise<void>,
+  assertHeld: () => void,
+): Promise<void> {
+  const controller = new AbortController();
+  const early = session.result.then(
+    () => { throw new Error('ACP session settled before its held response was released'); },
+    error => { throw error; },
+  );
+  early.catch(() => undefined);
+  const held = fileIncludes(`${control.path}.held`, '', controller.signal).then(ready);
+  held.catch(() => undefined);
+  try {
+    await Promise.race([early, held]);
+    await new Promise(resolve => setImmediate(resolve));
+    assertHeld();
+  } catch (error) {
+    control.release();
+    await session.result.catch(() => undefined);
+    throw error;
+  } finally {
+    controller.abort();
+  }
+  control.release();
 }
 
 describe('AcpAgentSession with an agent that has only the required parts', () => {
@@ -101,5 +139,55 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     const { run, temp } = await plainAgent({ executable: '/nonexistent/plain' });
     await expect(run().result).rejects.toThrow('Plain is not installed.');
     await expect(access(temp)).rejects.toThrow();
+  });
+
+  it('resolves openingReady at the first agent work of an opening turn, before that turn ends', async () => {
+    const { agent, cwd, events, ui, until, run } = await plainAgent();
+    const control = createDeliveryControl(cwd, { kind: 'hold-ack', match: 'opening-work' });
+    const session = run({ userPrompt: 'opening-work' }, { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } });
+    let openingResolved = false;
+    void session.openingReady.then(() => { openingResolved = true; });
+    await whileHeld(
+      control,
+      session,
+      () => until(() => events.some(event => event.type === 'tool-call')),
+      () => {
+        expect(openingResolved).toBe(true);
+        expect(ui.filter(event => event.type === 'turn.completed')).toEqual([]);
+      },
+    );
+    await expect(session.result).resolves.toMatchObject({ text: expect.stringContaining('opening-work') });
+    expect(ui.filter(event => event.type === 'turn.completed')).toHaveLength(1);
+  });
+
+  it('resolves openingReady at the response when the opening turn has no agent work', async () => {
+    const { agent, cwd, ui, until, run } = await plainAgent({ openingSystemPrompt: () => undefined });
+    const control = createDeliveryControl(cwd, { kind: 'hold-ack', match: 'mock:acp-runtime-workspace' });
+    const session = run({ userPrompt: 'mock:acp-runtime-workspace' }, { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } });
+    let completedAtOpening: number | undefined;
+    void session.openingReady.then(() => { completedAtOpening = ui.filter(event => event.type === 'turn.completed').length; });
+    await whileHeld(
+      control,
+      session,
+      () => until(() => ui.some(event => event.type === 'usage.updated')),
+      () => {
+        expect(completedAtOpening).toBeUndefined();
+        expect(ui.filter(event => event.type === 'turn.completed')).toEqual([]);
+      },
+    );
+    await expect(session.openingReady).resolves.toBeUndefined();
+    await expect(session.result).resolves.toMatchObject({ text: '' });
+    expect(completedAtOpening).toBe(1);
+  });
+
+  it('fails the session and never resolves openingReady when the agent rejects the opening prompt', async () => {
+    const { agent, cwd, run } = await plainAgent();
+    const control = createDeliveryControl(cwd, { kind: 'reject', match: 'reject-opening' });
+    const session = run({ userPrompt: 'reject-opening' }, { env: { ...agent.launch.env, HSQ_MOCK_DELIVERY_CONTROL: control.path } });
+    let openingResolved = false;
+    void session.openingReady.then(() => { openingResolved = true; });
+    await expect(session.result).rejects.toThrow('owned turn rejected');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(openingResolved).toBe(false);
   });
 });

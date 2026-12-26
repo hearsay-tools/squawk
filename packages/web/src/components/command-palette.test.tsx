@@ -1047,6 +1047,22 @@ describe('searching', () => {
     expect(tasks.map((task) => task.getAttribute('data-run-id'))).toEqual(['r-767'])
   })
 
+  it('ranks title before branch before workflow and omits history-only links', async () => {
+    renderPalette({ runs: [
+      run({ id: 'one', title: 'Release', branch: 'main', workflow: 'nightly' }),
+      run({ id: 'two', title: 'Release', branch: 'nightly' }),
+      run({ id: 'tri', title: 'Nightly release' }),
+      run({ id: 'old', title: 'Previous release', pullRequests: [
+        { number: 12, source: 'declared', url: 'https://github.com/o/nightly/pull/12' },
+      ] }),
+    ] })
+    openWith({ metaKey: true })
+    await screen.findByText('Previous release')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'nightly' } })
+    const tasks = [...document.querySelectorAll('[data-slot="palette-task"]')]
+    expect(tasks.map((task) => task.getAttribute('data-run-id'))).toEqual(['tri', 'two', 'one'])
+  })
+
   it('puts the matching task first — ahead of New task and the views', async () => {
     renderPalette({ runs: [finished('r-767', 'Fix 767 the flaky test')] })
     openWith({ metaKey: true })
@@ -1688,12 +1704,16 @@ describe('server search past the window', () => {
 
   it.each([
     ['branch', { branch: 'fix/bounded-lists' }, 'bounded'],
+    ['workflow', { workflow: 'ship-nightly' }, 'nightly'],
+    ['PR URL', { pullRequestUrl: 'https://github.com/o/r/pull/42' }, 'https://github.com/o/r/pull/42'],
+    ['referenced PR URL', { referencedPullRequestUrl: 'https://github.com/o/r/pull/43' }, 'https://github.com/o/r/pull/43'],
+    ['issue URL', { referencedIssueUrl: 'https://github.com/o/r/issues/44' }, 'https://github.com/o/r/issues/44'],
     ['workflow label', { workflowLabel: 'brainstorm' }, 'brainst'],
   ] as const)('keeps a server hit that matched only on its %s', async (_, over, query) => {
     renderPalette({
       projects: [project({ id: 'cezar' })],
       extraRoutes: {
-        [`/api/v1/workspace/runs-search?q=${query}`]: {
+        [`/api/v1/workspace/runs-search?q=${encodeURIComponent(query)}`]: {
           runs: [indexed({ id: 'by-field', projectId: 'cezar', title: 'Unrelated title', archived: true, ...over })],
           truncated: [],
         },
