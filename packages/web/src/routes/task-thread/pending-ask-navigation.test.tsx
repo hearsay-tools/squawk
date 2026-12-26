@@ -75,27 +75,36 @@ describe('jumpLabel (#1495)', () => {
 describe('firstAnswerControl (#1495)', () => {
   it.each(['listbox', 'button', 'textarea'] as const)('skips an unusable %s and finds the next usable answer', (kind) => {
     const host = document.createElement('div')
-    const first = document.createElement(kind === 'listbox' ? 'div' : kind)
-    if (kind === 'listbox') first.dataset.slot = 'ask-options'
-    else first.dataset.slot = 'ask-question'
-    first.tabIndex = -1
-    const second = document.createElement(kind === 'listbox' ? 'div' : kind)
-    if (kind === 'listbox') second.dataset.slot = 'ask-options'
-    else second.dataset.slot = 'ask-question'
-    second.tabIndex = 0
+    const make = (tabIndex: number) => {
+      if (kind === 'listbox') {
+        const list = document.createElement('div')
+        list.dataset.slot = 'ask-options'
+        list.tabIndex = tabIndex
+        return list
+      }
+      const group = document.createElement('div')
+      group.dataset.slot = 'ask-question'
+      const control = document.createElement(kind)
+      control.tabIndex = tabIndex
+      group.append(control)
+      return group
+    }
+    const first = make(-1)
+    const second = make(0)
     host.append(first, second)
-    expect(firstAnswerControl(host)).toBe(second)
+    expect(firstAnswerControl(host)).toBe(kind === 'listbox' ? second : second.firstElementChild)
   })
 
   it('skips controls inside inert ancestors for every candidate type', () => {
     for (const kind of ['listbox', 'button', 'textarea'] as const) {
       const host = document.createElement('div')
       const wrapper = document.createElement('div')
-      wrapper.inert = true
+      wrapper.setAttribute('inert', '')
+      const group = document.createElement('div')
+      group.dataset.slot = kind === 'listbox' ? 'ask-options' : 'ask-question'
       const candidate = document.createElement(kind === 'listbox' ? 'div' : kind)
-      if (kind === 'listbox') candidate.dataset.slot = 'ask-options'
-      else candidate.dataset.slot = 'ask-question'
-      wrapper.append(candidate)
+      group.append(candidate)
+      wrapper.append(group)
       host.append(wrapper)
       expect(firstAnswerControl(host)).toBe(host)
     }
