@@ -28,6 +28,14 @@ const base = (cwd: string) => ({ cwd, env: { ...process.env, TERM: 'xterm' },
   setInterrupt: () => undefined, keep: 'head' as const, cap: 20_000 });
 
 describe('runGroupedCommand', () => {
+  it.each(['worktree-setup', 'workflow-check'] as const)('reports a refused %s start without rejecting', async purpose => {
+    const scope: SpawnScope = { command: (file, args) => [file, [...args]], started: () => { throw Error('unexpected launch'); } };
+    bindStartEvidence(scope, { starting() { throw Error('Scratch directory changed'); } });
+    await expect(runGroupedCommand({ ...base(scratch()), command: 'true', purpose, scope })).resolves.toEqual({
+      exitCode: null, output: 'failed to start: Scratch directory changed', timedOut: false, spawnError: 'Scratch directory changed',
+    });
+  });
+
   it('records setup launch evidence before the scope receipt, including failed launches', async () => {
     const events: string[] = [];
     const scope: SpawnScope = { command: (file, args) => [file, [...args]], started: pid => events.push(`scope ${pid}`) };
