@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { POWERSHELL, powershellEnv } from './process-stat.ts';
 
 const script = fileURLToPath(new URL('../../scripts/windows-worker-job.ps1', import.meta.url));
-/** The helper DLL the probe compiled, passed by path to every later call: a worker's environment
+/** The helper assembly the probe compiled, passed by path to every later call: a worker's environment
  * has its own temp directory, where the cache is not. */
 let compiled: string | undefined;
 const powershellArgs = () => ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...(compiled ? ['-Assembly', compiled] : [])];
@@ -26,7 +26,11 @@ export type JobHelper = {
 
 export const realJobHelper: JobHelper = {
   keep: (job, mode = 'keep', handoff) => {
-    const keeper = spawn(POWERSHELL, [...powershellArgs(), mode, job, ...(handoff ? [handoff] : [])], { env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    // Only the process keeper must survive starter exit after the stdin commit.
+    const detached = mode === 'keep-process';
+    const keeper = spawn(detached ? processHelper() : POWERSHELL,
+      [...(detached ? [] : powershellArgs()), mode, job, ...(handoff ? [handoff] : [])],
+      { env: powershellEnv(), stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true, detached });
     keeper.on('error', () => undefined);
     keeper.unref();
     // The pipe must not hold the controller's event loop open; its end is the job's end.
@@ -38,6 +42,11 @@ export const realJobHelper: JobHelper = {
   }).trim(),
 };
 
+function processHelper(): string {
+  if (!compiled) throw new Error('Windows process helper was not probed');
+  return compiled;
+}
+
 function writeArgvFile(prefix: string, file: string, args: readonly string[]): string {
   const argvFile = join(tmpdir(), `${prefix}-${randomUUID()}`);
   writeFileSync(argvFile, [file, ...args].join('\0'), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
@@ -47,10 +56,10 @@ function writeArgvFile(prefix: string, file: string, args: readonly string[]): s
 /** The argv that runs `file args` inside one or more named jobs (`workerJob`, or `[workerJob, sessionJob]`).
  * The command's own argv travels in a private file the helper reads and deletes, so the wrapper's
  * command line stays short whatever the prompt. */
-export function jobCommand(jobs: string | readonly string[], file: string, args: readonly string[], handoff?: string): [string, string[]] {
+export function jobCommand(jobs: string | readonly string[], file: string, args: readonly string[]): [string, string[]] {
   const jobArg = typeof jobs === 'string' ? jobs : jobs.join(',');
   const argvFile = writeArgvFile('squawk-worker-argv', file, args);
-  return [POWERSHELL, [...powershellArgs(), 'run', jobArg, argvFile, ...(handoff ? [handoff] : [])]];
+  return [POWERSHELL, [...powershellArgs(), 'run', jobArg, argvFile]];
 }
 
 export interface SpawnJobProcess {
@@ -90,6 +99,7 @@ function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: str
       settled = true;
       clearInterval(timer);
       if (!owned) {
+        if (!signal.aborted) console.warn(`Windows job ${committed ? 'commit' : 'admission'} failed (wrapper=${child.exitCode}, keeper=${keeper.exitCode})`);
         keeper.stdin?.destroy();
         if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
       }
@@ -129,10 +139,10 @@ export function spawnJobProcess(job: string | readonly string[], file: string, a
   try {
     keeper = realJobHelper.keep(typeof job === 'string' ? job : job[job.length - 1]!, 'keep-process', marker);
     waitForKeeper(keeper, marker);
-    const [helperFile, helperArgs] = jobCommand(job, file, args, marker);
-    argvFile = helperArgs.at(-2)!;
+    const jobArg = typeof job === 'string' ? job : job.join(',');
+    argvFile = writeArgvFile('squawk-worker-argv', file, args);
     const admission = new AbortController();
-    const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
+    const child = spawn(processHelper(), ['run', jobArg, argvFile, marker], { ...options, windowsHide: true });
     return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile, admission.signal, beforeCommit), cancel: () => admission.abort() };
   } catch (error) {
     keeper?.stdin?.destroy();
@@ -159,9 +169,9 @@ export function startBreakawayProcess(file: string, args: readonly string[], cwd
 /** Whether this host lets this user create a job and start a process inside it at creation. */
 export function probeJobs(helper: JobHelper = realJobHelper): { ok: true } | { reason: string } {
   try {
-    const [state, ...dll] = helper.call(['probe'], 60_000).split(' ');
+    const [state, ...assembly] = helper.call(['probe'], 60_000).split(' ');
     if (state !== 'ok') return { reason: 'the job probe did not confirm' };
-    if (dll.length) compiled = dll.join(' ');
+    if (assembly.length) compiled = assembly.join(' ');
     return { ok: true };
   } catch (error) { return { reason: `cannot run a process inside a job (${(error as Error).message.split('\n')[0]})` }; }
 }

@@ -13,7 +13,9 @@ async function until(check, label = 'native Windows operation') {
   while (!check()) { assert.ok(Date.now() < end, `${label} must finish`); await delay(100); }
 }
 function cachedReceipt(root) {
-  const receipt = JSON.parse(readFileSync(join(root, 'cached.pid'), 'utf8').trim());
+  const text = readFileSync(join(root, 'cached.pid'), 'utf8').trim();
+  assert.ok(text, 'cached app did not return a launch receipt');
+  const receipt = JSON.parse(text);
   const cachedApp = typeof receipt === 'object' ? receipt : undefined;
   const cached = cachedApp?.pid ?? receipt;
   if (!process.env.TEST_ENV_PROOF_BASE) assert.ok(cachedApp.job && cachedApp.start);
@@ -223,18 +225,25 @@ test('owned launches preserve Chromium pipes, arguments and exit status', native
     process.exitCode = 17;
   `;
   const args = ['space value', '', 'trailing\\', 'quote"value'];
-  const { child, leader } = spawnOwnedGroup(process.execPath, ['-e', target, ...args], { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
+  const temp = mkdtempSync(join(tmpdir(), 'squawk alternate temp '));
+  const { child, leader } = spawnOwnedGroup(process.execPath, ['-e', target, ...args], {
+    env: { ...process.env, TEMP: temp, TMP: temp }, stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'],
+  });
   try {
     assert.ok(leader.job);
     const exited = new Promise(resolveExit => child.once('exit', resolveExit));
     let output = '';
     child.stdio[4].on('data', chunk => { output += chunk; });
     child.stdio[3].end('ping');
-    assert.equal(await leader.handoff, true);
+    assert.equal(await leader.handoff, true, `pipe admission: wrapper=${child.exitCode}, keeper=${leader.jobKeeper.exitCode}`);
+    assert.match(child.spawnfile, /squawk-worker-job-[a-f0-9]+\.exe$/i);
     assert.equal(await exited, 17);
     await until(() => output.endsWith(']'), 'pipe response');
     assert.deepEqual(JSON.parse(output), ['ping', ...args]);
-  } finally { await stopGroup(leader); }
+  } finally {
+    await stopGroup(leader);
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
 
 test('broker reaps an app on disconnect before acknowledgement; a duplicate stop is safe', native, async () => {
@@ -260,7 +269,7 @@ test('broker reaps an app on disconnect before acknowledgement; a duplicate stop
   assert.equal(run.status, 0, run.stderr);
   const receipt = JSON.parse(readFileSync(join(root, 'receipt.json'), 'utf8'));
   try {
-    assert.ok(receipt.job);
+    assert.ok(receipt.job, receipt.error ? 'broker rejected app launch' : 'broker omitted job identity');
     await until(() => gone(receipt.pid), 'cleanup of unclaimed app');
     assert.equal(await stopGroup(receipt), true);
   } finally {

@@ -82,6 +82,30 @@ public static class SquawkWorkerJob {
     try { Console.In.ReadToEnd(); } finally { CloseHandle(job); }
   }
 
+  // Detached launches have no PowerShell host. Keep the payload out of both the
+  // wrapper command line and startup diagnostics, even when the argv file is unreadable.
+  public static int Main(string[] args) {
+    string phase = "dispatch";
+    try {
+      if (args.Length == 3 && args[0] == "keep-process") {
+        phase = "keeper";
+        KeepProcess(args[1], args[2]);
+        return 0;
+      }
+      if (args.Length != 4 || args[0] != "run") return 125;
+      phase = "arguments";
+      string[] argv = File.ReadAllText(args[2], Encoding.UTF8).Split((char)0);
+      File.Delete(args[2]);
+      phase = "assignment";
+      return Run(args[1], argv, 30000, args[3]);
+    } catch (Exception error) {
+      var win32 = error as Win32Exception;
+      Console.Error.WriteLine("Job helper {0} failed ({1}, code {2})", phase, error.GetType().Name,
+        win32 == null ? error.HResult : win32.NativeErrorCode);
+      return 126;
+    }
+  }
+
   // Before commit, EOF (including starter death) closes the kill-on-close job. Once the
   // controller confirms admission, the last member's exit releases it, never starter EOF.
   public static void KeepProcess(string name, string marker) {
