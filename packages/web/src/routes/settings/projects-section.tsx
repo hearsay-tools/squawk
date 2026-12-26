@@ -207,6 +207,7 @@ function WorkspaceRootField({
       title={title}
       hint={hint}
       more={more}
+      reportsDirty
     >
       <div className="flex items-center gap-2">
         <input

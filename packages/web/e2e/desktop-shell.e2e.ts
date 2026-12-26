@@ -191,6 +191,19 @@ describe('a station key in a thread', () => {
   })
 })
 
+describe('a station key after a search', () => {
+  it('leaves the list: a search is nothing to lose', () => {
+    open(pagePath(BUSY, 'finished'))
+    const search = '[aria-label="Search tasks"]'
+    browser.waitForFunction(`document.querySelector('${search}') !== null`)
+    browser.fill(search, 'tracking')
+    browser.waitForFunction(`document.querySelector('[data-slot="task-search-clear"]') !== null`)
+    browser.evaluate('document.activeElement.blur()')
+    browser.press('2')
+    pathShown(browser, pagePath(BUSY, 'working'))
+  })
+})
+
 describe('the edge line in a thread', () => {
   it('shows on the left edge in the thread of a task that needs the user, though Tower is underlined', () => {
     openThread('open', 1440)
@@ -411,25 +424,26 @@ describe('the pictures of the shell', () => {
     else closeGroundMenu(browser)
   })
 
-  it.each(themes)('says once why a key does not leave unsaved settings, %s', async (theme) => {
+  it.each([1440, 1024, 768].flatMap((width) => themes.map((theme) => ({ width, theme }))))('says once, under the bar, why a key does not leave unsaved settings at $width px, $theme', async ({ width, theme }) => {
     const page = pagePath(BUSY, 'settings/worktrees')
     const field = '[data-slot="resources-worktree-retention"]'
     storeTheme(theme)
-    open(page)
+    open(page, width)
     browser.waitForFunction(`document.querySelector('${field}') !== null && Boolean(${FULL})`)
     await pollFor(() => {
       browser.fill(field, '7')
       return browser.evaluate(`document.querySelector('${field}').value`) === '7' || undefined
     }, () => 'the field does not keep 7')
     browser.evaluate(`document.querySelector('${field}').blur()`)
+    const kept = { notices: ['This key leaves the page, and you would lose unsaved input. Finish or discard it first.'], path: page, value: '7', underBar: 16 }
+    const facts = `notices: [...document.querySelectorAll('[data-slot="toast"]')].map((notice) => notice.textContent), path: location.pathname, value: document.querySelector('${field}').value,
+      underBar: document.querySelector('[data-slot="toast"]')?.getBoundingClientRect().top - document.querySelector('${BAR}').getBoundingClientRect().bottom`
     browser.press('2')
+    browser.waitForFunction(`document.querySelector('[data-slot="toast"]') !== null`)
+    expect(waitForSettledSample(browser, `({ ${facts}, focus: document.activeElement.tagName })`)).toEqual({ ...kept, focus: 'BODY' })
     browser.press('Escape')
-    const facts = waitForSettledSample<{ notices: string[]; path: string; value: string; focus: string }>(browser, `(() => ({
-      notices: [...document.querySelectorAll('[data-slot="toast"]')].map((notice) => notice.textContent),
-      path: location.pathname, value: document.querySelector('${field}').value, focus: document.activeElement.tagName,
-    }))()`)
-    shoot(`unsaved-1440-${theme}`)
-    expect(facts).toEqual({ notices: ['This key leaves the page, and you would lose unsaved input. Finish or discard it first.'], path: page, value: '7', focus: 'BODY' })
+    expect(waitForSettledSample(browser, `({ ${facts} })`)).toEqual(kept)
+    shoot(`unsaved-${width}-${theme}`)
   })
 
   it.each([1440, 1024, 900, 768].flatMap((width) => themes.map((theme) => ({ width, theme }))))('shows a station and a thread at $width px, $theme', ({ width, theme }) => {

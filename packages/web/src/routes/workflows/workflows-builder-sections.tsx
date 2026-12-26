@@ -414,6 +414,7 @@ export function WbAside({
       <div className="sw-search relative mt-4"><SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
       <Input
         data-slot="wb-filter"
+        data-search-field=""
         placeholder="Find a skill…"
         aria-label="Filter skills"
         value={query}

@@ -190,8 +190,9 @@ export function Toaster() {
       // The mobile offset clears the app shell's own header (app-shell.tsx: a 56px row plus its
       // border, under the safe-area inset) whose right end holds the run status dot and kebab.
       // Anchoring at 16px on a phone would cover exactly the controls #818 is about, which is
-      // the bug moved rather than fixed; `md:` is where that header stops rendering.
-      className="pointer-events-none fixed top-[calc(66px+env(safe-area-inset-top))] right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(16px+env(safe-area-inset-top))]"
+      // the bug moved rather than fixed. From `md:` up the 48px station bar takes its place, with
+      // New task and Ground at its right end, so the offset clears that bar by the same 16px.
+      className="pointer-events-none fixed top-[calc(66px+env(safe-area-inset-top))] right-[calc(16px+env(safe-area-inset-right))] z-[60] flex flex-col items-end gap-2 md:top-[calc(64px+env(safe-area-inset-top))]"
     >
       {current.map((item) => {
         const action = item.action

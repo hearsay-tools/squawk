@@ -1,6 +1,7 @@
 import { unifiedTableColumns } from '@/lib/task-columns'
 import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { useState } from 'react'
+import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TaskControlStrip, TaskColumnsPopover, taskListHeader, useTaskHeaderScope } from './task-list-parts'
@@ -47,6 +48,15 @@ describe('TaskControlStrip search clear button', () => {
     expect(document.activeElement).toBe(input)
     expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull()
   })
+})
+
+it('counts a task search as nothing to lose', () => {
+  const stop = trackTyping()
+  render(<Harness initial="" />)
+  fireEvent.input(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'deploy' } })
+  expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy()
+  expect(hasUnsavedPageInput()).toBe(false)
+  stop()
 })
 
 describe('TaskColumnsPopover', () => {

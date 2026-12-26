@@ -7,6 +7,7 @@ import type { ProviderStatusResponse, Runner, WorkflowsResponse } from '@open-me
 import { resetToasts } from '@/components/ui/toaster'
 
 import { githubTaskRef } from '@/lib/github-task'
+import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { readFollowupPrompt, readFollowupSelection, writeFollowupSelection } from './hand-to-agent-draft'
@@ -968,6 +969,16 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
     // Spent → back to the untouched pre-fill, not to an empty box.
     expect(promptValue()).toBe(BASE)
   })
+})
+
+it('never holds the page for typed instructions: the item keeps them', async () => {
+  const stop = trackTyping()
+  stubFetch()
+  await openDetail()
+  fireEvent.input(screen.getByLabelText('Custom prompt'), { target: { value: 'only the parser' } })
+  expect(readFollowupPrompt(ISSUE_142.url)).toBe('only the parser')
+  expect(hasUnsavedPageInput()).toBe(false)
+  stop()
 })
 
 describe('⌘/Ctrl+Enter submits the follow-up composer (open-mercato/cezar#408 item 5)', () => {

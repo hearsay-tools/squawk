@@ -99,6 +99,13 @@ export function useProjectPath(): (to: To) => To {
   return useCallback((to: To) => scopeTo(projectId, to, workspaceProject), [projectId, workspaceProject])
 }
 
+/** Is `to` the address that is open now? A key that goes there has nowhere to go. */
+export function useIsOpen(): (to: string) => boolean {
+  const { pathname, search } = useLocation()
+  const toScoped = useProjectPath()
+  return (to) => toScoped(to) === pathname + search
+}
+
 /** The current path without any `/p/:projectId` prefix. */
 export function useProjectPathname(): string {
   const { pathname } = useLocation()

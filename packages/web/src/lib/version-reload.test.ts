@@ -138,6 +138,12 @@ describe('hasUnsentInput', () => {
     expect(hasUnsentInput()).toBe(false)
   })
 
+  it('ignores a field that finds something in the page', () => {
+    document.body.innerHTML = '<input data-search-field>'
+    type(document.querySelector('input')!, 'flaky')
+    expect(hasUnsentInput()).toBe(false)
+  })
+
   it('skips fields inside a form that reports its own dirty state', () => {
     document.body.innerHTML = '<form data-reports-dirty><textarea>saved</textarea><input value="10"></form>'
     const textarea = document.querySelector('textarea')!

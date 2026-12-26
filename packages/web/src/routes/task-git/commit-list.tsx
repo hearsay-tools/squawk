@@ -109,7 +109,7 @@ export function CommitList({
     <>
       <label className="relative mb-3 block">
         <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground" />
-        <Input aria-label="Search commit messages" placeholder="Search commit messages…" value={query} onChange={event => setQuery(event.target.value)} className="h-10 rounded-lg border-border bg-card pl-10" />
+        <Input data-search-field="" aria-label="Search commit messages" placeholder="Search commit messages…" value={query} onChange={event => setQuery(event.target.value)} className="h-10 rounded-lg border-border bg-card pl-10" />
       </label>
       <div
         ref={(el) => {

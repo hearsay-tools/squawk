@@ -255,6 +255,7 @@ export function HandToAgent({
       <Textarea
         ref={promptRef}
         data-slot="gh-custom-prompt"
+        data-persisted-draft=""
         aria-label="Custom prompt"
         aria-keyshortcuts="Control+Enter Meta+Enter"
         value={prompt}

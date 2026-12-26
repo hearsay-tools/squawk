@@ -322,6 +322,7 @@ function ToolbarAddress({ props, input, draft, setDraft, focused, setFocused }: 
       <input
         ref={input}
         type="text"
+        data-search-field=""
         aria-label="Page address"
         placeholder="Type a URL or a port"
         spellCheck={false}

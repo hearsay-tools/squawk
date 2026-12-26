@@ -237,7 +237,7 @@ One key has one meaning on every page.
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. A bare key that leaves the page (the digits, `J`, `K` and `c`) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. A bare key that leaves the page (the digits, `J`, `K` and `c`) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count, and neither does a search. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 

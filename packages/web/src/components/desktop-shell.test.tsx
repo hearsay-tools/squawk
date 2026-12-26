@@ -311,10 +311,14 @@ describe('a bare key on a page with unsaved settings', () => {
     expect(path()).toBe(target)
   })
 
-  it('4 says nothing in a project without Intake: it had nowhere to go', () => {
-    show('/p/x/settings', { forgeAvailable: false, children: <Form dirty /> })
-    press('4', document.body)
-    expect([path(), notices()]).toEqual(['/p/x/settings', []])
+  it.each([
+    { name: '4 in a project without Intake', key: '4', entry: '/p/x/settings' },
+    { name: '1 on Tower', key: '1', entry: '/p/x/needs-you' },
+    { name: 'c on New task', key: 'c', entry: '/p/x/new' },
+  ])('$name says nothing: it had nowhere to go', ({ key, entry }) => {
+    show(entry, { forgeAvailable: false, children: <><Form dirty /><CommandPalette /></> })
+    press(key, document.body)
+    expect([path(), notices()]).toEqual([entry, []])
   })
 })
 

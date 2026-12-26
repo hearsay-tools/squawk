@@ -24,7 +24,8 @@
  *     showed at first focus, so clearing a saved value counts too. A field that only shows a
  *     saved value was never typed into, so it does not block. Fields inside a composer or
  *     `[data-reports-dirty]` answer through `useUnsentDraft`, and fields inside
- *     `[data-persisted-draft]` are kept by their draft store, so none of those count here.
+ *     `[data-persisted-draft]` are kept by their draft store, so none of those count here. Neither
+ *     does a `[data-search-field]`: a search or an address that finds something in the page.
  */
 
 import { useEffect } from 'react'
@@ -138,7 +139,7 @@ export function trackTyping(target: Document = document): () => void {
 /** A typed field that differs from what it showed at first focus, a cleared saved value too.
  *  Without a recorded first value, any text counts. */
 function holdsEdit(element: HTMLElement): boolean {
-  if (!typedInto.has(element) || element.closest('[data-persisted-draft], [data-slot="composer"], [data-reports-dirty]')) return false
+  if (!typedInto.has(element) || element.closest('[data-persisted-draft], [data-search-field], [data-slot="composer"], [data-reports-dirty]')) return false
   if ((element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) && (element.disabled || element.readOnly)) return false
   const text = fieldText(element).trim()
   const shown = shownValues.get(element)

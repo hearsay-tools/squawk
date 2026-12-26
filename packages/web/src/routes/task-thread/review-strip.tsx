@@ -236,6 +236,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
             ref={notesRef}
             id="review-notes"
             data-slot="review-notes"
+            data-persisted-draft=""
             aria-label="Notes for the agent"
             aria-invalid={notesError !== null || undefined}
             aria-describedby={notesError !== null ? 'review-notes-error' : undefined}

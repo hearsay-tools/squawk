@@ -65,7 +65,7 @@ describe('Toaster', () => {
     act(() => toast('anchored'))
 
     const className = document.querySelector('[data-slot="toaster"]')!.className
-    expect(className).toContain('md:top-[calc(16px+env(safe-area-inset-top))]')
+    expect(className).toContain('md:top-[calc(64px+env(safe-area-inset-top))]')
     expect(className).toContain('right-[calc(16px+env(safe-area-inset-right))]')
     // Below `md` the stack sits under the app shell's 56px header.
     expect(className).toContain('top-[calc(66px+env(safe-area-inset-top))]')
@@ -127,6 +127,7 @@ describe('Toaster', () => {
     act(() => toast('why', { once: true }))
     act(() => vi.advanceTimersByTime(4000))
     act(() => toast('why', { once: true }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
     act(() => vi.advanceTimersByTime(4999))
     expect(screen.getAllByRole('status').map((t) => t.getAttribute('data-state'))).toEqual(['open'])
     act(() => vi.advanceTimersByTime(1))

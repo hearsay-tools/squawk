@@ -8,7 +8,7 @@ import { TowerEdge } from '@/components/station-bar/tower-edge'
 import { useBarDrops } from '@/components/station-bar/use-bar-drops'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { BARE_KEYS, useBareKeys, type BareKeyAction } from '@/lib/bare-keys'
-import { useNavigate } from '@/lib/project-router'
+import { useIsOpen, useNavigate } from '@/lib/project-router'
 import type { OpenBarPanel } from '@/lib/use-bar-panels'
 import { edgeLineShows, stationsOf, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
 import { useNow } from '@/lib/use-now'
@@ -73,12 +73,13 @@ export function StationBar({
   const now = useNow(30_000)
   const row = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
+  const isOpen = useIsOpen()
   const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower })
   const stations = stationsOf({ items, counts, decisions, unread, now })
   const toggle = (panel: BarPanel) => (event: MouseEvent<HTMLButtonElement>) => onOpenPanel(openPanel === panel ? null : panel, event.currentTarget)
   const goTo = (index: number) => {
     const station = stations[index]
-    return station && (() => void navigate(station.to))
+    return station && !isOpen(station.to) ? () => void navigate(station.to) : undefined
   }
   useBareKeys({
     'station-1': goTo(0), 'station-2': goTo(1), 'station-3': goTo(2), 'station-4': goTo(3),
