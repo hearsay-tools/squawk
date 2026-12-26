@@ -125,20 +125,31 @@ function readDatabase(db: RunDatabase, dataDir: string, { handle, archivedWindow
 
 function searchDatabase(db: RunDatabase, dataDir: string, query: string, { handle, limit }: { handle?: RepoHandle | null | undefined; limit: number }): ColdRunIndex {
   // Match on the stored summary first, so only candidates pay for a decode; each candidate is
-  // projected and matched again as it is read, because reading it cold can drop a foreign
+  // projected and matched again, because reading it cold can drop a foreign
   // reference it matched on. The scan stops at one match past the limit counted AFTER that, so
   // dropped candidates can never use up the cap and hide an older real match (#864 review).
   const matched: RunSummary[] = [];
   // Repair can introduce an issue number or URL, but cannot introduce an unrelated prose word.
   const repairIssueAttribution = searchTokens(query).some(token =>
     /^#?\d+$/.test(token) || /(?:^|\/)issues\/\d+/i.test(token));
+  // Share repair reads without projecting beyond the first extra match. Bound memory even
+  // for callers asking for a large page.
+  const pending: RunSummaryRow[] = [];
+  function flush(): void {
+    if (!pending.length) return;
+    for (const projected of projectRows(db, pending, dataDir, handle)) {
+      if (matchesRunSearch(projected, query)) matched.push(projected);
+    }
+    pending.length = 0;
+  }
   db.visitRootSummaries(sqlPrefilterTokens(query), (row) => {
     const summary = parseSummary(row.summary);
     if (summary !== undefined && (!repairIssueAttribution || summary.markerRefs?.issue === undefined) && !matchesRunSearch(summary, query)) return true;
-    const [projected] = projectRows(db, [row], dataDir, handle);
-    if (projected && matchesRunSearch(projected, query)) matched.push(projected);
+    pending.push(row);
+    if (pending.length >= Math.min(64, limit + 1 - matched.length)) flush();
     return matched.length <= limit;
   }, { includeIssueMarked: repairIssueAttribution });
+  flush();
   return matched.length > limit ? { runs: matched.slice(0, limit), truncated: true } : { runs: matched, truncated: false };
 }
 
