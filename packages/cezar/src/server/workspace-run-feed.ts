@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
+import { RunIdBatch, type RunQueriesTopic } from '../runs/run-queries.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isFamilyRecord, receiptsOf, supervisorIdOf } from '../runs/task-rights.ts';
 import type { ProjectContext } from './project-context.ts';
@@ -41,6 +42,7 @@ export function currentRecord(store: Pick<FeedStore, 'getRun'>, { run, source }:
 
 /** What the feed reads off a project store: its run writes and deletes, and run ownership. */
 export interface FeedStore {
+  readonly queries: Pick<RunQueriesTopic, 'readableRunIds'>;
   readonly lifecycle: RunLifecycleSource;
   getRun(id: string): RunRecord | undefined;
 }
@@ -122,14 +124,6 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   let subscriptions: Array<() => void> | undefined;
   let seq = 0;
 
-  const ownedUsage = (store: FeedStore, usage: Record<string, ProcessUsage>): Record<string, ProcessUsage> => {
-    const owned: Record<string, ProcessUsage> = {};
-    for (const [runId, sample] of Object.entries(usage)) {
-      if (store.getRun(runId)) owned[runId] = sample;
-    }
-    return owned;
-  };
-
   const broadcast = (frames: Record<WorkspaceRunFeedMode, () => [string, string] | undefined>): void => {
     const text: Partial<Record<WorkspaceRunFeedMode, [string, string] | undefined>> = {};
     for (const connection of connections) {
@@ -142,7 +136,7 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   /** Summary mode: a project whose last sampled run just stopped gets one empty `usage`. */
   const clearStoppedUsage = (project: string, store: FeedStore): void => {
     if (!liveProjects.has(project)) return;
-    if (Object.keys(ownedUsage(store, deps.allUsage())).length > 0) return;
+    if (store.queries.readableRunIds(new RunIdBatch(Object.keys(deps.allUsage()))).length > 0) return;
     liveProjects.delete(project);
     const data = JSON.stringify({ project, usage: {} });
     broadcast({ full: () => undefined, summary: () => ['usage', data] });
@@ -204,12 +198,15 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   // per project with live rows and nothing for the others; the summary mode also sends one empty
   // frame when a project's rows stop.
   const onUsageTick = (usage: Record<string, ProcessUsage>): void => {
+    const batch = new RunIdBatch(Object.keys(usage));
     const next = new Set<string>();
     for (const [project, { store }] of attached) {
-      const owned = ownedUsage(store, usage);
-      const live = Object.keys(owned).length > 0;
+      const ids = store.queries.readableRunIds(batch);
+      const live = ids.length > 0;
       if (live) next.add(project);
       else if (!liveProjects.has(project)) continue;
+      const owned: Record<string, ProcessUsage> = {};
+      for (const id of ids) owned[id] = usage[id]!;
       const data = JSON.stringify({ project, usage: owned });
       broadcast({ full: () => (live ? ['usage', data] : undefined), summary: () => ['usage', data] });
     }
