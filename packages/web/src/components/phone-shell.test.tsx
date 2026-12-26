@@ -157,6 +157,18 @@ describe('the chip of a pushed screen', () => {
   })
 })
 
+describe('the focus after the project switch closes', () => {
+  const chip = () => slot('elsewhere-chip')!
+  it.each([{ opener: 'the project name', control: switchButton }, { opener: 'the counts chip', control: chip }])('goes back to $opener', async ({ control }) => {
+    show()
+    fireEvent.click(control())
+    await settle()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(slot('project-switch-sheet')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(control()))
+  })
+})
+
 describe.each(SHEETS)('the $name sheet', ({ name, button, sheet, first }) => {
   const open = () => { button().focus(); fireEvent.click(button()) }
 

@@ -39,7 +39,8 @@ import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
-import { useCommandShortcut, useKeyShortcut } from '@/lib/use-command-shortcut'
+import { useBareKeys } from '@/lib/bare-keys'
+import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
 
 /**
@@ -342,7 +343,7 @@ export function CommandPalette({
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
   useCommandShortcut('n', newTask)
-  useKeyShortcut('c', newTask)
+  useBareKeys({ 'new-task': newTask })
 
   React.useEffect(() => {
     const onOpen = () => setOpen(true)

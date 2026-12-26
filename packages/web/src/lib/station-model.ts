@@ -102,7 +102,8 @@ function byTime(decisions: readonly TowerDecision[], field: 'since' | 'askedAt')
 
 /** The count of a station. The tone is absent for a plain number: a fact that asks for nothing. */
 export interface StationCount {
-  value: number
+  /** `?` when the tasks could not be read. */
+  value: number | '?'
   tone?: 'amber' | 'red' | 'green'
   /** The age of the longest wait. Tower only. */
   age?: string
@@ -126,11 +127,16 @@ export interface StationInput {
   counts: NavCounts | undefined
   /** `towerDecisions` of the scope. Undefined until the tasks load. */
   decisions: readonly TowerDecision[] | undefined
+  /** The tasks could not be read, where undefined counts alone mean that they still load. */
+  unread?: boolean | undefined
   now: number
 }
 
+/** No tone: an unknown count does not ask for the user. */
+const UNKNOWN_COUNT: StationCount = { value: '?', words: 'count unknown' }
+
 /** The stations of the bar, in the fixed order, with one count each at most. */
-export function stationsOf({ items, counts, decisions, now }: StationInput): Station[] {
+export function stationsOf({ items, counts, decisions, unread = false, now }: StationInput): Station[] {
   const countOf: Record<StationId, () => StationCount | null> = {
     'needs-you': () => towerCount(decisions ?? [], now),
     working: () => flightCount(counts?.inMotion ?? 0),
@@ -139,7 +145,7 @@ export function stationsOf({ items, counts, decisions, now }: StationInput): Sta
   }
   return STATION_IDS.flatMap((id) => {
     const item = items.find((entry) => entry.id === id && isStation(entry))
-    return item ? [{ id, to: item.to, ...STATION_NAMES[id], count: countOf[id]() }] : []
+    return item ? [{ id, to: item.to, ...STATION_NAMES[id], count: unread && id !== 'github' ? UNKNOWN_COUNT : countOf[id]() }] : []
   })
 }
 

@@ -226,18 +226,19 @@ describe('the host chip', () => {
 })
 
 describe('the controls', () => {
-  it('ask for their panel, and close the panel that is open', () => {
+  it('ask for their panel, close the panel that is open, and say which control asked', () => {
     const onOpenPanel = vi.fn()
     const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0 }, host: { name: 'alpha', health: 'offline' } } as const
     const bar = show(props)
-    const press = () => { for (const name of ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']) fireEvent.click(slot(name)!) }
+    const controls = ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']
+    const press = () => { for (const name of controls) fireEvent.click(slot(name)!) }
     press()
-    expect(onOpenPanel.mock.calls.flat()).toEqual(['projects', 'projects', 'hosts', 'ground'])
+    expect(onOpenPanel.mock.calls).toEqual([['projects', slot('project-switch-button')], ['projects', slot('elsewhere-chip')], ['hosts', slot('host-chip')], ['ground', slot('ground-button')]])
     onOpenPanel.mockClear()
     bar.see({ ...props, openPanel: 'projects' })
     expect(slot('project-switch-button')?.getAttribute('aria-expanded')).toBe('true')
     press()
-    expect(onOpenPanel.mock.calls.flat()).toEqual([null, null, 'hosts', 'ground'])
+    expect(onOpenPanel.mock.calls.map(([panel]) => panel)).toEqual([null, null, 'hosts', 'ground'])
   })
 
   it('open the command palette and the New task page', () => {

@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RELOADED_FOR_KEY,
   alreadyReloadedFor,
+  hasUnsavedPageInput,
   hasUnsentInput,
+  holdUnsentDraft,
   observeServerVersion,
   reloadForVersion,
   trackTyping,
@@ -102,6 +104,19 @@ describe('hasUnsentInput', () => {
     second.unmount()
     expect(hasUnsentInput()).toBe(false)
     first.unmount()
+  })
+
+  it('is lost with the page only while a component or a field holds it, not a store', () => {
+    const release = holdUnsentDraft()
+    expect([hasUnsentInput(), hasUnsavedPageInput()]).toEqual([true, false])
+    release()
+    const form = renderHook(({ unsent }) => useUnsentDraft(unsent), { initialProps: { unsent: true } })
+    expect(hasUnsavedPageInput()).toBe(true)
+    form.rerender({ unsent: false })
+    expect(hasUnsavedPageInput()).toBe(false)
+    document.body.innerHTML = '<input>'
+    type(document.querySelector('input')!, 'typed')
+    expect(hasUnsavedPageInput()).toBe(true)
   })
 
   it('counts a cleared saved value, and not a field typed back to what it showed', () => {

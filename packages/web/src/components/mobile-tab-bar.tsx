@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { LayoutGridIcon } from 'lucide-react'
 
 import { CockpitLink } from '@/components/cockpit-link'
@@ -18,7 +18,7 @@ const TAB_CLASS = 'relative flex h-full min-h-tap min-w-tap flex-1 flex-col item
  * page. It is for LIST screens; the shell does not render it on a pushed screen (an opened task, a
  * GitHub issue or pull request) or while the keyboard is up.
  */
-export function MobileTabBar({ tabs, activeTo, workspace, data, groundCurrent, groundOpen, onOpenGround }: {
+export function MobileTabBar({ tabs, activeTo, workspace, data, unread, groundCurrent, groundOpen, onOpenGround }: {
   /** `phoneTabs(…)` of the scope. */
   tabs: readonly NavItem[]
   activeTo: string | null
@@ -26,13 +26,15 @@ export function MobileTabBar({ tabs, activeTo, workspace, data, groundCurrent, g
   workspace: boolean
   /** Undefined until the tasks load: the tabs then have no counts. */
   data: StationData | undefined
+  /** The tasks could not be read: the counts are unknown, not zero. */
+  unread?: boolean | undefined
   /** The open page is a row of the Ground sheet. */
   groundCurrent: boolean
   groundOpen: boolean
-  onOpenGround: () => void
+  onOpenGround: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   const now = useNow(30_000)
-  const stations = stationsOf({ items: tabs, counts: data?.counts, decisions: data?.decisions, now })
+  const stations = stationsOf({ items: tabs, counts: data?.counts, decisions: data?.decisions, unread, now })
   return (
     <nav aria-label="Views" data-slot="mobile-tab-bar" data-drop="detail" className="group/bar flex h-[54px] items-stretch">
       {tabs.map((item) => {

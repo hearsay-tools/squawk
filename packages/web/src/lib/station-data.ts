@@ -1,4 +1,5 @@
 import type { RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
+import type { MobileProjectNav } from '@/components/mobile-projects'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import { projectSignal, runSignalCategory, type ProjectSignal } from '@/lib/project-signal'
 import { towerDecisions, type TowerDecision } from '@/lib/station-model'
@@ -64,10 +65,10 @@ export function mergeStationData(index: StationData | undefined, list: StationDa
   return { ...index, counts: { ...index.counts, inMotion: list.counts.inMotion } }
 }
 
-/** The signals of the project switch, with the open project's from `data`, so its row and Tower
- *  cannot disagree. Null stays null: no project's counts are known then. */
-export function withOpenSignal(
-  signals: ReadonlyMap<string, ProjectSignal> | null, projectId: string | null, data: StationData | undefined,
-): ReadonlyMap<string, ProjectSignal> | null {
-  return signals && projectId !== null && data ? new Map(signals).set(projectId, data.signal) : signals
+/** The project switch's data with the open project's signal from `data`, so its row and Tower cannot
+ *  disagree. While the index has not answered, only that row is known. */
+export function withOpenSignal<Nav extends MobileProjectNav>(nav: Nav, projectId: string | null, data: StationData | undefined): Nav {
+  if (projectId === null || !data) return nav
+  const others = nav.signals ? nav.unread : nav.projects.map((project) => project.id)
+  return { ...nav, signals: new Map(nav.signals).set(projectId, data.signal), unread: others?.filter((id) => id !== projectId) }
 }

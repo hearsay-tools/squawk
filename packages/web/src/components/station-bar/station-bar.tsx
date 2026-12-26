@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from 'react'
+import { useRef, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 
 import type { NavCounts, NavItem } from '@/components/nav-items'
 import { ArrivalNote } from '@/components/station-bar/arrival-note'
@@ -9,6 +9,7 @@ import { useBarDrops } from '@/components/station-bar/use-bar-drops'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { BARE_KEYS, useBareKeys, type BareKeyAction } from '@/lib/bare-keys'
 import { useNavigate } from '@/lib/project-router'
+import type { OpenBarPanel } from '@/lib/use-bar-panels'
 import { edgeLineShows, stationsOf, type BarPlace, type ElsewhereSignal, type TowerDecision } from '@/lib/station-model'
 import { useNow } from '@/lib/use-now'
 import { useTowerArrival } from '@/lib/use-tower-arrival'
@@ -18,8 +19,9 @@ import { useTowerArrival } from '@/lib/use-tower-arrival'
 export type BarPanel = 'projects' | 'hosts' | 'ground'
 
 export interface StationBarProps {
-  /** The open project, or null for All projects. The counts, the line and the note follow it. */
-  project: { id: string; name: string } | null
+  /** The open project, or null for All projects. The counts, the line and the note follow it.
+   *  Undefined while the address does not say which: the bar then has no switch. */
+  project: { id: string; name: string } | null | undefined
   /** The navigation of that scope: `visibleNavItems(…)`, or `workspaceNavItems(…)` for null. */
   items: readonly NavItem[]
   /** Where the user is: `barPlace(…)`. */
@@ -28,6 +30,8 @@ export interface StationBarProps {
   counts: NavCounts | undefined
   /** `towerDecisions(…)` of the scope. Undefined until the tasks load. */
   decisions: readonly TowerDecision[] | undefined
+  /** The tasks of the scope could not be read: the counts are unknown, not zero. */
+  unread?: boolean | undefined
   /** `elsewhereSignal(…)`: null draws no chip. */
   elsewhere: ElsewhereSignal | null
   /** The one host the chip names, or null when no host is offline or degraded. */
@@ -39,7 +43,7 @@ export interface StationBarProps {
   /** The open panel. The caller owns it, and closes the panel on a navigation. */
   openPanel: BarPanel | null
   /** A control or its key asks for a panel, or closes the open one with null. */
-  onOpenPanel: (panel: BarPanel | null) => void
+  onOpenPanel: OpenBarPanel
   /**
    * Wraps the project switch, to anchor its panel:
    * `(anchor) => <Popover open={…}><PopoverAnchor asChild>{anchor}</PopoverAnchor>…</Popover>`.
@@ -61,15 +65,15 @@ export interface StationBarProps {
  * It handles the bare keys `1` to `4` and `P`. It draws nothing below 768 px.
  */
 export function StationBar({
-  project, items, place, counts, decisions, elsewhere, host, canCreateTask = true, creatingTask = false,
+  project, items, place, counts, decisions, unread, elsewhere, host, canCreateTask = true, creatingTask = false,
   openPanel, onOpenPanel, wrapSwitch, wrapGround,
 }: StationBarProps) {
   const now = useNow(30_000)
   const row = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower: place === 'needs-you' })
-  const stations = stationsOf({ items, counts, decisions, now })
-  const toggle = (panel: BarPanel) => () => onOpenPanel(openPanel === panel ? null : panel)
+  const stations = stationsOf({ items, counts, decisions, unread, now })
+  const toggle = (panel: BarPanel) => (event: MouseEvent<HTMLButtonElement>) => onOpenPanel(openPanel === panel ? null : panel, event.currentTarget)
   const goTo = (index: number) => () => {
     const station = stations[index]
     if (station) void navigate(station.to)
@@ -79,14 +83,14 @@ export function StationBar({
     'project-switch': () => onOpenPanel('projects'),
   })
   useBarDrops(row)
-  const projectSwitch = <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects' || openPanel === 'hosts'} onClick={toggle('projects')} />
+  const projectSwitch = project === undefined ? null : <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects' || openPanel === 'hosts'} onClick={toggle('projects')} />
   const ground = <GroundButton current={place === 'ground'} open={openPanel === 'ground'} onClick={wrapGround ? undefined : toggle('ground')} />
 
   return (
     <TooltipProvider delayDuration={400}>
-      <header data-slot="station-bar" className="relative z-30 hidden h-[48px] shrink-0 border-b border-border bg-sidebar text-foreground md:block">
+      <header data-slot="station-bar" className="relative z-30 hidden h-[calc(48px+env(safe-area-inset-top,0px))] shrink-0 pt-[env(safe-area-inset-top,0px)] border-b border-border bg-sidebar text-foreground md:block">
         <div ref={row} data-slot="station-bar-row" className="group/bar flex h-full items-center gap-2 px-3">
-          {wrapSwitch ? wrapSwitch(projectSwitch) : projectSwitch}
+          {wrapSwitch && projectSwitch ? wrapSwitch(projectSwitch) : projectSwitch}
           <nav aria-label="Stations" data-slot="stations" className="flex h-full shrink-0 items-stretch">
             {stations.map((station, index) => (
               <StationLink key={station.id} station={station} hint={stationKey(index)} current={place === station.id}>

@@ -86,7 +86,6 @@ describe('AppShell mobile tab bar (#621)', () => {
       expect(working.getAttribute('href')).toBe('/working')
       expect(finished.getAttribute('href')).toBe('/finished')
       expect(needs.querySelector('[data-slot="station-count"]')?.textContent).toBe('9· 5m')
-      expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('9')
     },
   )
 

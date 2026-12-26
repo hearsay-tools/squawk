@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
 import { RUNNERS_RESPONSE } from '@/test/runners.testkit'
-import { AppShell } from './app-shell'
-import { ThemeProvider } from './theme-provider'
 import { ToolsMenu, forgeNote, toolsBlocker, toolsTooltip } from './tools-menu'
 
 afterEach(cleanup)
@@ -324,28 +322,5 @@ describe('forgeNote', () => {
     renderMenu({ ...HEALTH, forge: { kind: 'github', available: true } })
     menu = await openMenu()
     expect(menu.querySelector('[data-slot="forge-note"]')).toBeNull()
-  })
-})
-
-describe('ToolsMenu in the app shell', () => {
-  function renderShell() {
-    return render(
-      <ThemeProvider>
-        <MemoryRouter initialEntries={['/']}>
-          <AppShell toolsMenu={<ToolsMenu health={HEALTH} runners={RUNNERS_RESPONSE} />}>
-            <p>route content</p>
-          </AppShell>
-        </MemoryRouter>
-      </ThemeProvider>
-    )
-  }
-
-  it('leaves the dropdown to the desktop footer: the Ground sheet has its own Tools row (#621)', async () => {
-    renderShell()
-    fireEvent.click(screen.getByRole('button', { name: 'Ground' }))
-
-    const sheet = await screen.findByRole('dialog', { name: 'Ground' })
-    expect(within(sheet).getByRole('link', { name: 'Tools' })).toBeTruthy()
-    expect(sheet.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
   })
 })

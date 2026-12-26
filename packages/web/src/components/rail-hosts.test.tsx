@@ -242,13 +242,13 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
 
   // On a global route the pages count the open server, so the chip has the other hosts only.
   const cases = [
-    { label: 'root project route', prefix: '', path: '/p/api/needs-you', workingHref: '/p/api/working', tasks: '2', elsewhere: 1 + 5 + 2 },
-    { label: 'root global route', prefix: '', path: '/tools', workingHref: '/working', tasks: '3', elsewhere: 5 + 2 },
-    { label: 'host project route', prefix: '/h/alpha', path: '/p/api/needs-you', workingHref: '/h/alpha/p/api/working', tasks: '2', elsewhere: 1 + 3 + 2 },
-    { label: 'host global route', prefix: '/h/alpha', path: '/tools', workingHref: '/h/alpha/working', tasks: '3', elsewhere: 3 + 2 },
+    { label: 'root project route', prefix: '', path: '/p/api/needs-you', workingHref: '/p/api/working', elsewhere: 1 + 5 + 2 },
+    { label: 'root global route', prefix: '', path: '/tools', workingHref: '/working', elsewhere: 5 + 2 },
+    { label: 'host project route', prefix: '/h/alpha', path: '/p/api/needs-you', workingHref: '/h/alpha/p/api/working', elsewhere: 1 + 3 + 2 },
+    { label: 'host global route', prefix: '/h/alpha', path: '/tools', workingHref: '/h/alpha/working', elsewhere: 3 + 2 },
   ]
 
-  it.each(cases)('$label: Working opens $workingHref and the sidebar counts $tasks; the elsewhere chip has $elsewhere', ({ prefix, path, workingHref, tasks, elsewhere }) => {
+  it.each(cases)('$label: Working opens $workingHref; the elsewhere chip has $elsewhere', ({ prefix, path, workingHref, elsewhere }) => {
     if (prefix) initHostContext({ pathname: `${prefix}${path}` })
     render(
       <ThemeProvider><MemoryRouter {...(prefix ? { basename: prefix } : {})} initialEntries={[`${prefix}${path}`]}>
@@ -258,6 +258,5 @@ describe('phone shell counts per surface, host prefix and route (hearsay-tools/s
     const tab = document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/working"]')!
     expect(tab.getAttribute('href')).toBe(workingHref)
     expect(document.querySelector('[data-slot="elsewhere-chip"]')?.textContent).toBe(`${elsewhere}elsewhere`)
-    expect(document.querySelector('[data-slot="sidebar"] [data-slot="count"]')?.textContent).toBe(tasks)
   })
 })

@@ -34,6 +34,11 @@ function stations(over: Partial<StationInput> = {}) {
 }
 const count = (id: string, over: Partial<StationInput>) => stations(over).find((station) => station.id === id)?.count
 
+it('says unknown on each station that counts tasks when they could not be read', () => {
+  const unknown = { value: '?', words: 'count unknown' }
+  expect(stations({ unread: true }).map((station) => station.count)).toEqual([unknown, unknown, unknown, null])
+})
+
 describe('which items are stations', () => {
   it('draws Tower, In flight, Hangar and Intake in that order', () => {
     expect(stations().map(({ id, name, plain }) => [id, name, plain])).toEqual([

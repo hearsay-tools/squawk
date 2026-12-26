@@ -92,9 +92,21 @@ export function holdUnsentDraft(): () => void {
   }
 }
 
+/** The holders above that are components: their input goes when the user leaves the page. */
+const pageDrafts = new Set<symbol>()
+
 /** Report that this component holds input a reload would lose, for as long as `unsent` is true. */
 export function useUnsentDraft(unsent: boolean): void {
-  useEffect(() => (unsent ? holdUnsentDraft() : undefined), [unsent])
+  useEffect(() => {
+    if (!unsent) return
+    const release = holdUnsentDraft()
+    const token = Symbol('page-draft')
+    pageDrafts.add(token)
+    return () => {
+      release()
+      pageDrafts.delete(token)
+    }
+  }, [unsent])
 }
 
 /** What each field showed when the user first focused it: the saved value an edit departs from. */
@@ -135,7 +147,15 @@ function holdsEdit(element: HTMLElement): boolean {
 
 /** True when a reload would lose input: a self-reported draft, or a typed field's edit. */
 export function hasUnsentInput(root: ParentNode = document): boolean {
-  if (unsentDrafts.size > 0) return true
+  return unsentDrafts.size > 0 || hasTypedField(root)
+}
+
+/** True when leaving the page would lose input. Unlike a reload, it keeps the drafts of a store. */
+export function hasUnsavedPageInput(root: ParentNode = document): boolean {
+  return pageDrafts.size > 0 || hasTypedField(root)
+}
+
+function hasTypedField(root: ParentNode): boolean {
   return Array.from(root.querySelectorAll<HTMLElement>(EDITABLE)).some(holdsEdit)
 }
 
