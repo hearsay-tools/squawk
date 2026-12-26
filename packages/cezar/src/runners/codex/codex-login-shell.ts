@@ -152,5 +152,9 @@ export async function checkCodexLoginShell(check: LoginShellCheck): Promise<void
     if (names.length > 0) refuse(`a start file of your shell ${shell}, such as ${name}, changes ${someNames(names)}. Start the task again after you put this in front of each line that sets such a variable: [ -n "\${HSQ_AGENTS_LOGIN-}" ] ||`);
   };
   refuseChanged(example, changes(check, command, afterLogin));
-  if (file && typeof afterSnapshot === 'object') refuseChanged(file.name, changes(check, session, afterSnapshot).filter(name => !set.has(name) && !removes(name)));
+  if (file && typeof afterSnapshot === 'object') {
+    // Codex puts the exports of the snapshot over the variables of a command, so a name that a file removes keeps its value.
+    const kept = Object.entries(afterSnapshot).filter(([name]) => !set.has(name) && !removes(name));
+    refuseChanged(file.name, changes(check, command, { ...command, ...Object.fromEntries(kept) }));
+  }
 }

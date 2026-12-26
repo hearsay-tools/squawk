@@ -121,6 +121,16 @@ describe('the policy of Codex', () => {
     // In a command the policy comes before the start files.
     expect(await check({ '.profile': 'export HTTPS_PROXY=http://private' }, { removed: 'HTTPS_PROXY' })).toBe(changed('HTTPS_PROXY'));
   });
+  it.each(['unset HTTPS_PROXY', 'export -n HTTPS_PROXY'])('allows "%s" only in ~/.bashrc, because the snapshot stores no removed name', async line => {
+    const env = { HTTPS_PROXY: 'http://approved' };
+    expect(await check({ '.bashrc': line }, { env })).toBeUndefined();
+    expect(await check({ '.profile': line, '.bashrc': '' }, { env })).toBe(changed('HTTPS_PROXY'));
+  });
+  it('stops for an empty value and for the other case of the name in ~/.bashrc', async () => {
+    const env = { HTTPS_PROXY: 'http://approved' };
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=' }, { env })).toBe(changed('HTTPS_PROXY', '/bin/bash', '~/.bashrc'));
+    expect(await check({ '.bashrc': 'unset HTTPS_PROXY; export https_proxy=http://private' }, { env })).toBe(changed('https_proxy', '/bin/bash', '~/.bashrc'));
+  });
   it('allows a change of the proxy that an exclude list names, and stops for a name that matches none of its patterns', async () => {
     const layer = { name: { type: 'user', file: '/home/me/.codex/config.toml' }, config: { shell_environment_policy: { exclude: ['HTTPS_PROXY'] } } };
     const policy = codexLoginConfig({ config: {}, origins: {}, layers: [layer] }, login, { PATH: process.env.PATH, HOME: home, ...LOGIN_ENV }, 'never');

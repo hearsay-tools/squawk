@@ -437,8 +437,8 @@ function replyWithConfigLayers(msg) {
   if (failure === 'silent') return;
   if (failure === 'exit') {
     // A child keeps the output open, so the exit always comes before the end of the output.
-    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: ['ignore', 'inherit', 'ignore'] });
-    setTimeout(() => process.exit(3), 500);
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: ['ignore', 'inherit', 'ignore'] }); // bound: outlives the exit below, then ends by itself
+    setTimeout(() => process.exit(3), 500); // bound: the answer below arrives first, so the check runs at the exit
   } else if (failure) return void emit({ id: msg.id, error: { code: -32600, message: failure } });
   emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
