@@ -163,5 +163,5 @@ export function checkArtifactContentForIndex(directory: string, runId: string, i
 }
 
 export function listArtifacts(directory: string, runId: string): Promise<PublishedArtifact[]> {
-  return listTaskFiles(artifactKind, directory, runId);
+  return listTaskFiles(artifactKind, directory, runId, 'reuse-prefix');
 }
