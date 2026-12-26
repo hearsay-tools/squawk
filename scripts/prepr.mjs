@@ -217,14 +217,14 @@ export const realIo = {
  */
 async function squealStatus(paths, waitMs, io, boundMs, signal) {
   const wait = waitMs > 0 ? ['--wait', String(waitMs)] : [];
-  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { timeout: boundMs, signal });
+  const r = await io.run('squeal', ['status', ...wait, '--json', ...paths], { boundMs, signal });
   let status;
   try { status = JSON.parse(r.out); } catch { status = undefined; }
   if (r.code === 127 || (status && noDaemon(status))) return { stop: { daemon: false } };
   // Output that is not Squeal's JSON (a timeout kill, a crash) is an unknown result, not an absent daemon.
   if (!status || (daemonAlive(status) && !Array.isArray(status.selection?.testFiles))) {
     const command = ['squeal', 'status', ...wait, '--json'].join(' ');
-    const killed = r.signal ? { signal: r.signal, killed: r.killed, seconds: Math.round(r.ms / 1000), paths } : {};
+    const killed = r.signal ? { signal: r.signal, killed: r.killed || r.timedOut === true, seconds: Math.round(r.ms / 1000), paths } : {};
     return { stop: unreadable(io, { command, exit: r.code, ...killed, output: tail(r.out + r.err, 5) }) };
   }
   if (!daemonAlive(status)) return { code: r.code, status, unanswered: unansweredCause(status) };
@@ -241,7 +241,7 @@ async function loadRetries(failed, changed, direct, io, budget) {
   const outside = failed.filter(f => !changed.includes(f) && !direct.has(f));
   const timeout = budget.remaining();
   if (!outside.length || !timeout) return [];
-  const r = await io.run('squeal', ['failures', '--json', ...outside, '--limit', '50'], { timeout });
+  const r = await io.run('squeal', ['failures', '--json', ...outside, '--limit', '50'], { boundMs: timeout });
   let rows;
   try { rows = JSON.parse(r.out).failures ?? []; } catch { return []; }
   const newest = new Map();
@@ -288,30 +288,60 @@ async function nextSnapshot(io, budget, signal) {
   return { snapshot: await squealStatus(budget.paths, 0, io, left, signal) };
 }
 
+function stopReason(res, ignore, checkLint) {
+  const { outcome, reason } = res.status.selection;
+  if (outcome === 'on-hold' || reason === 'on-hold') return 'on-hold';
+  if (outcome === 'timeout') return 'timeout';
+  return batchFailed(res, ignore, checkLint) ? 'failed' : undefined;
+}
+
+// A named batch cannot replace the whole selection: other required paths must
+// survive if there is no time for another read. Only update files in the batch.
+function rememberBatch(budget, batch, result) {
+  const latest = budget.latest;
+  if (latest.unanswered) return;
+  const names = new Set(batch);
+  const updates = new Map(result.status.selection.testFiles.filter(f => names.has(f.path)).map(f => [f.path, f]));
+  const selection = latest.status.selection;
+  selection.testFiles = selection.testFiles.map(f => updates.get(f.path) ?? f);
+}
+
+function selectionTransition(read, ignore, checkLint, discovering, named, waiting) {
+  const reason = stopReason(read, ignore, checkLint);
+  if (reason) return { final: read, stoppedBy: reason };
+  if (discoveryMissing(read.status.selection).length) return;
+  if (named || (!waiting && !discovering)) return { final: read };
+  if (discovering) return { discovered: true };
+}
+
 async function monitoredWait(batch, budget, io, ignore, checkLint, discovering = false) {
   const controller = new AbortController();
   const { signal } = controller;
   if (!budget.remaining()) return { final: budget.latest };
   const total = budget.totalLeft();
   if (total <= 0) return { final: budget.latest };
-  const waiting = squealStatus(batch, total, io, total, signal).then(result => ({ result }));
+  let waiting = squealStatus(batch, total, io, total, signal).then(result => ({ result }));
   try {
-    while (budget.remaining()) {
-      const { result, snapshot, expired } = await Promise.race([waiting, nextSnapshot(io, budget, signal)]);
-      if (expired || (!budget.remaining() && (result?.stop?.killed || snapshot?.stop?.killed))) break;
-      if (result) {
-        budget.observe(result);
+    do {
+      const poll = nextSnapshot(io, budget, signal);
+      const { result, snapshot, expired } = await (waiting ? Promise.race([waiting, poll]) : poll);
+      const read = result ?? snapshot;
+      if (expired || (!budget.remaining() && read.stop?.killed)) break;
+      if (read.stop) return read;
+      if (read.unanswered) {
+        if (result) return result;
+        continue;
+      }
+      budget.observe(read);
+      if (result && batch !== budget.paths) {
+        rememberBatch(budget, batch, read);
         return result;
       }
-      if (snapshot.stop) return snapshot;
-      budget.latest = snapshot;
-      budget.observe(snapshot);
-      if (snapshot.unanswered) continue;
-      if (snapshot.status.selection.reason === 'on-hold' || batchFailed(snapshot, ignore, checkLint)) {
-        return { final: snapshot };
-      }
-      if (discovering && !discoveryMissing(snapshot.status.selection).length) return { discovered: true };
-    }
+      budget.latest = read;
+      if (result) waiting = undefined;
+      const transition = selectionTransition(read, ignore, checkLint, discovering, result, waiting);
+      if (transition) return transition;
+    } while (budget.remaining());
     return { final: budget.latest };
   } finally {
     controller.abort();
@@ -324,10 +354,9 @@ async function waitDirectBatches(batches, budget, ignore, io, checkLint) {
     const res = await monitoredWait(batch, budget, io, ignore, checkLint);
     if (res.stop || res.final) return res;
     if (res.unanswered) return {};
-    const { outcome, reason } = res.status.selection;
-    if (outcome === 'on-hold' || reason === 'on-hold') return { doneEarly: true, stoppedBy: 'on-hold' };
-    if (outcome === 'timeout') return { doneEarly: true };
-    if (batchFailed(res, ignore, checkLint)) return { doneEarly: true, stoppedBy: 'failed' };
+    const reason = stopReason(res, ignore, checkLint);
+    if (reason === 'timeout') return { doneEarly: true };
+    if (reason) return { doneEarly: true, stoppedBy: reason };
   }
   return {};
 }
@@ -338,6 +367,7 @@ async function finalSelection(promoted, budget, ignore, io, checkLint) {
   if (!left) return budget.latest;
   if (promoted.doneEarly) return squealStatus(budget.paths, 0, io, left);
   const result = await monitoredWait(budget.paths, budget, io, ignore, checkLint);
+  if (result.stoppedBy) promoted.stoppedBy = result.stoppedBy;
   return result.final ?? result;
 }
 
@@ -363,7 +393,7 @@ async function promoteTests(budget, ignore, io, checkLint, consumerOptions) {
   // switch to promoting the edited tests and direct readers in that list.
   if (latest.unanswered || discoveryMissing(latest.status.selection).length) {
     const result = await monitoredWait(paths, budget, io, ignore, checkLint, true);
-    if (!result.discovered) return { final: result.final ?? result };
+    if (!result.discovered) return { final: result.final ?? result, stoppedBy: result.stoppedBy };
   }
   const early = classifySelection(budget.latest.status, paths, ignore, io, consumerOptions);
   const changed = new Set(paths);
@@ -408,6 +438,7 @@ export async function squealChecks(paths, waitMs, io = realIo, deleted = [], { c
   const { direct, consumers } = classifySelection(last.status, paths, ignore, io, consumerOptions);
   const gone = new Set(deleted);
   const verdict = judgeSqueal(last.code, last.status, ignore, lintExpected, p => direct.has(p), p => gone.has(p), checkLint, p => consumers.has(p));
+  if (promoted.stoppedBy === 'failed') verdict.state = 'fail';
   // The report names only the first files, so it takes the same order.
   const order = [...consumers];
   verdict.pendingConsumers.sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));

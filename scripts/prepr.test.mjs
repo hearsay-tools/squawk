@@ -112,7 +112,7 @@ function fakeIo({ responses = {}, files = 'scripts/x.mjs\0', numstat = '1\t0\tsc
     now: () => 0,
     run: async (cmd, args, options) => {
       calls.push([cmd, ...args]);
-      bounds.push(options?.timeout);
+      bounds.push(options?.boundMs);
       const key = [cmd, args[0], args[1]].join(' ');
       const r = responses[key] ?? responses[cmd];
       return typeof r === 'function' ? r(args) : r ?? ok('');
@@ -726,10 +726,13 @@ test('prepr keeps unusual path names whole and fails on a missing base', async (
 test('squealChecks passes a process timeout to the wait', async () => {
   const io = fakeIo({ responses: { squeal: ok(live([], doneLint)) } });
   let options;
-  const run = io.run;
-  io.run = async (cmd, args, o) => { if (args.includes('--wait')) options ??= o; return run(cmd, args, o); };
+  const fakeRun = io.run;
+  io.run = async (cmd, args, o) => { if (args.includes('--wait')) options ??= o; return fakeRun(cmd, args, o); };
   await squealChecks(['a.ts'], 1000, io);
-  assert.equal(options.timeout, 1000);
+  assert.equal(options.boundMs, 1000);
+  // bound: exercise the runner with exactly the options passed to a status child.
+  const child = await run('sleep', ['30'], { ...options, signal: undefined });
+  assert.equal(child.timedOut, true);
 });
 
 function fixtureRepo(t, write, seed = () => {}) {
@@ -1595,9 +1598,43 @@ for (const mode of ['all', 'tests']) {
       const r = await prepr({ io, mode });
       assert.equal(r.failed, true);
       assert.match(r.report, reason === 'on-hold' ? /clear the hold/ : /failing test files: other.test.ts/);
+      if (reason === 'failed') assert.match(r.report, /stopped waiting after a failing batch/);
       assert.match(r.report, /`squeal status --wait 60000 f0.test.ts`/);
       assert.equal(io.now(), 5000);
     }
+  });
+
+  test(`${mode}: incomplete named discovery keeps observing without another discovery wait`, async () => {
+    const io = progressIo(() => [], { unlisted: true });
+    const run = io.run;
+    let early = 0;
+    io.run = async (cmd, args, opts) => {
+      if (cmd === 'squeal' && args.includes('--wait') && args.includes('src/a.ts')) {
+        early++;
+        return ok(JSON.stringify({ ...JSON.parse(live([], doneLint)), selection: { complete: false, testFiles: [] } }));
+      }
+      return run(cmd, args, opts);
+    };
+    const r = await prepr({ io, mode });
+    assert.equal(r.failed, true);
+    assert.equal(early, 1);
+    assert.equal(io.now(), 120_000);
+    assert.match(r.report, /--wait 60000 f0.test.ts .*f17.test.ts/);
+  });
+
+  test(`${mode}: retain earlier named passes and a failing consumer at the total limit`, async () => {
+    let now = 0;
+    const a = 'a.test.ts', b = 'b.test.ts';
+    const io = fakeIo({ files: 'a.test.ts\0', direct: () => [a], consumers: () => [b], responses: { squeal: args => {
+      if (!args.includes('--wait')) return ok(live([cpuQueued(a), cpuQueued(b)], doneLint));
+      now += 500;
+      return ok(live([args.includes(a) ? file(a, 'current', 'pass') : file(b, 'current', 'fail')], doneLint));
+    } } });
+    io.now = () => now;
+    const r = await prepr({ io, mode, waitMs: 1000 });
+    assert.equal(r.failed, true);
+    assert.match(r.report, /failing test files: b.test.ts/);
+    assert.doesNotMatch(r.report, /no result yet: a.test.ts/);
   });
 
   // A result just before expiry buys a new idle interval, never a new total.
