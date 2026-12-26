@@ -14,6 +14,7 @@ import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSs
 import { pathShown, searchShown } from './route-shown'
 import { seedRuns } from './seed-runs'
 import { settleVisual } from './visual-ready'
+import { listRow, TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 const QA_LOCAL_ID = '11111111-1111-4111-8111-000000000001'
@@ -259,7 +260,6 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     expect(browser.text('[data-slot="origin-filter"] [data-origin="qa-flagged"]')).toContain('QA Flagged')
     expect(browser.text(`[data-run-id="${QA_LOCAL_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
     expect(browser.count(`[data-run-id="${PLAIN_LOCAL_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe(0)
-    expect(browser.count('[data-slot="task-row-qa-badge"]')).toBeGreaterThan(0)
     browser.screenshot(join(artifactsDir, 'loaded-tasks-list.png'), { viewport: true })
 
     // Filter chip narrows the Tasks list to matching rows only.
@@ -270,6 +270,8 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
 
     // Task tab renders in the task header and opens the brief artifact.
     browser.goto(`${mainOrigin}${localPrefix}/tasks/${QA_LOCAL_ID}`)
+    settleVisual(browser, `${listRow(QA_LOCAL_ID)} [data-slot="task-row-qa-badge"]`, { idle: true })
+    expect(browser.count(`${listRow(PLAIN_LOCAL_ID)} [data-slot="task-row-qa-badge"]`)).toBe(0)
     browser.waitForFunction(`${tabByTitleSelector('QA Brief')} !== null`)
     browser.evaluate(`${tabByTitleSelector('QA Brief')}.click()`)
     pathShown(browser, `${localPrefix}/tasks/${QA_LOCAL_ID}/report/${localArtifactId}`)
@@ -305,14 +307,16 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     expect(browser.count('[data-slot="task-row-automation"]')).toBe(0)
     expect(browser.count('[data-slot="task-row-qa-badge"]')).toBe(0)
 
-    // 2b. Sidebar quick list: automation-started task renders with no origin filter or sidebar marks.
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-run-id="${AUTO_LOCAL_ID}"]') !== null`)
-    expect(browser.count('[data-slot="sidebar"] [data-slot="sidebar-origin-filter"]')).toBe(0)
-    expect(browser.count('[data-slot="sidebar"] [data-slot="origin-filter"]')).toBe(0)
-    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-label"]')).toBe(0)
-    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-automation"]')).toBe(0)
-    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-qa-badge"]')).toBe(0)
     browser.screenshot(join(artifactsDir, 'absent-tasks-list.png'), { viewport: true })
+
+    // 2b. The task list beside a thread: automation-started task renders with no origin filter or marks.
+    browser.goto(`${mainOrigin}${localPrefix}/tasks/${PLAIN_LOCAL_ID}`)
+    settleVisual(browser, listRow(AUTO_LOCAL_ID), { idle: true })
+    expect(browser.count(`${TASK_LIST} [data-slot="sidebar-origin-filter"]`)).toBe(0)
+    expect(browser.count(`${TASK_LIST} [data-slot="origin-filter"]`)).toBe(0)
+    expect(browser.count(`${TASK_LIST} [data-slot="task-row-label"]`)).toBe(0)
+    expect(browser.count(`${TASK_LIST} [data-slot="task-row-automation"]`)).toBe(0)
+    expect(browser.count(`${TASK_LIST} [data-slot="task-row-qa-badge"]`)).toBe(0)
 
     // 2c. All Tasks (/finished): automation-started task renders with no origin filter or row labels/marks.
     browser.goto(`${mainOrigin}/finished`)
@@ -347,7 +351,6 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
       settleVisual(browser, '[data-slot="origin-filter"] [data-origin="qa-flagged"]', { idle: true })
       expect(browser.text(`[data-run-id="${QA_REMOTE_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe('QA Ready')
       expect(browser.count(`[data-run-id="${PLAIN_REMOTE_ID}"] [data-slot="task-row-label"][data-label-id="qa-badge"]`)).toBe(0)
-      expect(browser.count('[data-slot="task-row-qa-badge"]')).toBeGreaterThan(0)
 
       browser.click('[data-slot="origin-filter"] [data-origin="qa-flagged"]')
       searchShown(browser, search => search.includes('origin=qa-flagged'))
@@ -355,6 +358,8 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
       browser.screenshot(join(artifactsDir, 'remote-tasks-filtered.png'), { viewport: true })
 
       browser.goto(`${mainOrigin}${remotePrefix}/tasks/${QA_REMOTE_ID}`)
+      settleVisual(browser, `${listRow(QA_REMOTE_ID)} [data-slot="task-row-qa-badge"]`, { idle: true })
+      expect(browser.count(`${listRow(PLAIN_REMOTE_ID)} [data-slot="task-row-qa-badge"]`)).toBe(0)
       browser.waitForFunction(`${tabByTitleSelector('QA Brief')} !== null`)
       browser.evaluate(`${tabByTitleSelector('QA Brief')}.click()`)
       pathShown(browser, `${remotePrefix}/tasks/${QA_REMOTE_ID}/report/${remoteArtifactId}`)

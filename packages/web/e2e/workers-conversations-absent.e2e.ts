@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
+import { waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 type BundledFeature = 'automations' | 'workers' | 'conversations'
@@ -124,10 +125,8 @@ it('gates worker and messaging switches across New Task, automation editor, and 
 
       // 1. New Task execution settings.
       browser.goto(`${base}/p/${project}/new`)
-      browser.waitForFunction(
-        `document.querySelector('[data-slot="autonomous-toggle"]') !== null`
-        + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
-      )
+      browser.waitForFunction(`document.querySelector('[data-slot="autonomous-toggle"]') !== null`)
+      waitForHealth(browser)
       expect(browser.count('[data-slot="task-access-controls"]'), `${scenario.name}: new-task group`).toBe(expectGroup ? 1 : 0)
       expect(browser.count('[data-slot="task-access-workers"]'), `${scenario.name}: new-task workers`).toBe(scenario.workers ? 1 : 0)
       expect(browser.count('[data-slot="task-access-messaging"]'), `${scenario.name}: new-task messaging`).toBe(scenario.conversations ? 1 : 0)
@@ -137,18 +136,16 @@ it('gates worker and messaging switches across New Task, automation editor, and 
       browser.waitForFunction(
         `document.querySelector('#automation-name') !== null`
         + ` && document.querySelector('[data-slot="completion-controls"]') !== null`
-        + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
       )
+      waitForHealth(browser)
       expect(browser.count('[data-slot="task-access-controls"]'), `${scenario.name}: automation group`).toBe(expectGroup ? 1 : 0)
       expect(browser.count('[data-slot="task-access-workers"]'), `${scenario.name}: automation workers`).toBe(scenario.workers ? 1 : 0)
       expect(browser.count('[data-slot="task-access-messaging"]'), `${scenario.name}: automation messaging`).toBe(scenario.conversations ? 1 : 0)
 
       // 3. Task settings dialog opened from the task header actions menu.
       browser.goto(`${base}/p/${project}/tasks/${runId}`)
-      browser.waitForFunction(
-        `document.querySelector('[data-slot="run-header"]') !== null`
-        + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
-      )
+      browser.waitForFunction(`document.querySelector('[data-slot="run-header"]') !== null`)
+      waitForHealth(browser)
       browser.click('[data-slot="run-title-row"] [aria-label="Run actions"]')
       browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-action="task-settings"]') !== null`)
       browser.click('[data-slot="run-actions-menu"] [data-action="task-settings"]')
@@ -163,10 +160,8 @@ it('gates worker and messaging switches across New Task, automation editor, and 
 
       // 4. Project settings sections contributed by workers and conversations plugins.
       browser.goto(`${base}/p/${project}/settings`)
-      browser.waitForFunction(
-        `document.querySelector('[data-slot="settings-sidebar"]') !== null`
-        + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
-      )
+      browser.waitForFunction(`document.querySelector('[data-slot="settings-sidebar"]') !== null`)
+      waitForHealth(browser)
       expect(browser.count('[data-slot="settings-sidebar"] [data-section="workers"]'), `${scenario.name}: settings nav workers`).toBe(scenario.workers ? 1 : 0)
       expect(browser.count('[data-slot="settings-sidebar"] [data-section="messaging"]'), `${scenario.name}: settings nav messaging`).toBe(scenario.conversations ? 1 : 0)
 

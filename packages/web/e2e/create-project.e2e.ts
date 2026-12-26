@@ -13,6 +13,7 @@ import {
   type ContrastSample,
 } from './contrast'
 import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
+import { BAR_SWITCH, openSwitchPanel, SWITCH_PANEL, waitForBar } from './desktop-bar.testkit'
 
 /**
  * New project (spec 2026-10-15-create-new-project, hearsay-tools/cezarion#1014) in a real browser
@@ -30,7 +31,7 @@ const DIALOG = '[data-slot="create-project-dialog"]'
 const NAME = '[data-slot="create-project-name"]'
 const SUBMIT = '[data-slot="create-project-submit"]'
 const GITHUB = '[data-slot="create-project-github"]'
-const RAIL_ADD = 'button[aria-label="Add project"][data-origin="rail"]'
+const SWITCH_ADD = `${SWITCH_PANEL} button[aria-label="Add project"][data-origin="switch"]`
 
 const comfortable = (width: number) =>
   contrastQaVariants.filter((v) => v.density === 'comfortable' && v.viewport.width === width)
@@ -72,11 +73,12 @@ afterAll(async () => {
   await fixture?.stop()
 })
 
-/** Open the boot project and the New project dialog through the rail's Add project menu. */
-function openDialogFromRail(variant: ContrastQaVariant): void {
+/** Open the boot project and the New project dialog through the project switch's Add project menu. */
+function openDialogFromSwitch(variant: ContrastQaVariant): void {
   browser.goto(`${baseUrl}/p/${bootId}/`)
   applyContrastQaVariant(browser, variant)
-  browser.click(RAIL_ADD)
+  openSwitchPanel(browser)
+  browser.click(SWITCH_ADD)
   browser.click('[data-slot="add-project-new"]')
   // The menu item's answer is the open dialog. The dialog then moves focus to the name field.
   browser.waitForFunction(`document.querySelector(${JSON.stringify(DIALOG)}) !== null`)
@@ -108,10 +110,13 @@ describe('New project', () => {
     it(`creates a local project from the keyboard, ${theme}`, async () => {
       browser.goto(`${baseUrl}/p/${bootId}/`)
       applyContrastQaVariant(browser, desktop(theme))
-      // With no project registered (a server booted inside a task worktree) the rail's Add project
-      // trigger is the page's first focusable control; in CI the boot project's mark comes first.
-      // `focusWithKeyboard` reaches it through a real Tab either way (hearsay-tools/cezarion#1091).
-      focusWithKeyboard(browser, RAIL_ADD)
+      // Add project is reached through real Tabs and Enters: the switch in the bar, then the foot of
+      // its panel (hearsay-tools/cezarion#1091).
+      waitForBar(browser)
+      focusWithKeyboard(browser, BAR_SWITCH)
+      browser.press('Enter')
+      browser.waitForFunction(`document.activeElement?.closest('${SWITCH_PANEL}') !== null`)
+      focusWithKeyboard(browser, SWITCH_ADD)
       browser.press('Enter')
       // Radix focuses the first item of a menu opened from the keyboard: New project comes first.
       browser.waitForFunction(`document.activeElement?.getAttribute('data-slot') === 'add-project-new'`)
@@ -135,7 +140,7 @@ describe('New project', () => {
   }
 
   it('creates an empty private GitHub repository for an organisation chosen with the arrow keys', async () => {
-    openDialogFromRail(desktop('dark'))
+    openDialogFromSwitch(desktop('dark'))
     waitForOwners()
     focusWithKeyboard(browser, GITHUB)
     browser.press('Space')
@@ -155,7 +160,7 @@ describe('New project', () => {
   })
 
   it('creates a project from a suggested template', async () => {
-    openDialogFromRail(desktop('light'))
+    openDialogFromSwitch(desktop('light'))
     waitForOwners()
     browser.click(GITHUB)
     browser.click('[data-slot="create-project-start-template"]')
@@ -175,7 +180,7 @@ describe('New project', () => {
   })
 
   it('explains an invalid name, and shows a collision verbatim', () => {
-    openDialogFromRail(desktop('light'))
+    openDialogFromSwitch(desktop('light'))
     browser.fill(NAME, 'bad/name')
     const hint = browser.waitForValue<string>(`document.querySelector('[data-slot="create-project-name-hint"]')?.textContent ?? null`)
     expect(hint).toContain('letters, digits')

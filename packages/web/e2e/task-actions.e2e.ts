@@ -12,6 +12,7 @@ import { installWatchers } from './component-places-plugin.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { settleVisual } from './visual-ready'
+import { listRow } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 let root: string
@@ -118,14 +119,15 @@ it('keeps the draft but only offers the current payload in an open dialog', asyn
   dismissWithEscape(browser, { content: dialog, focus: trigger })
 })
 
-it('removes and adds the badge and the sidebar mark of a plugin with no reload', async () => {
+it('removes and adds the badge and the task list mark of a plugin with no reload', async () => {
+  browser.setViewport(1440, 900)
   browser.goto(`${task}/updates`)
   const badge = '[data-slot="run-title-row"] [data-slot="watch-status"]'
-  const mark = '[data-slot="task-row"][data-run-id="updates"] [data-slot="task-row-watch"]'
+  const mark = `${listRow('updates')} [data-slot="task-row-watch"]`
   settleVisual(browser, badge)
   settleVisual(browser, `${mark}[aria-label="Watched task"]`)
-  settleVisual(browser, '[data-slot="task-row"][data-run-id="notes"]')
-  expect(browser.count('[data-slot="task-row"][data-run-id="notes"] [data-slot="task-row-watch"]')).toBe(0)
+  settleVisual(browser, listRow('notes'))
+  expect(browser.count(`${listRow('notes')} [data-slot="task-row-watch"]`)).toBe(0)
   browser.evaluate('window.__noReload = true')
   browser.click(trigger)
   browser.click('[data-action="watch-stop"]')

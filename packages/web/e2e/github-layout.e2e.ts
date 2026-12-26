@@ -6,10 +6,12 @@ import { clearWithKeyboard } from './clear-field'
 import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 import { pathShown } from './route-shown'
+import { station } from './desktop-bar.testkit'
 
 const sessionId = `e2e-ghl-${process.pid}`
 const REVIEW_PHONE = { width: 360, height: 640 }
-/** Wide enough for the rows' one-line form (`@4xl`, 896px) beside the rail, the sidebar and the filter list. */
+/** Beside the filter list, too narrow for the rows' one-line form (`@4xl`, 896px). */
+const STACKED = { width: 1100, height: 900 }
 const WIDE = { width: 1720, height: 900 }
 
 let browser: GitHubFixture['browser']
@@ -41,6 +43,11 @@ afterAll(async () => {
     await rememberGithubView?.('issues')
   }
 })
+
+/** The link to GitHub that the shell has at this width: the bar's station, else the phone's tab. */
+const githubLink = (width: number) => width < 768
+  ? `[data-slot="mobile-tab-bar"] a[href="${scoped('/github')}"]`
+  : `${station('github')}[href="${scoped('/github')}"]`
 
 // hearsay-tools/squawk#4417: one full-width column inside TablePage, like Skills. A row opens a
 // summary in place; the detail is a page of its own with Back to the same list.
@@ -137,7 +144,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport =>
 )
 
 describe('the GitHub tab against the live dry-run server', () => {
-  it.each([REVIEW_PHONE, DESKTOP, WIDE].flatMap(viewport =>
+  it.each([REVIEW_PHONE, STACKED, DESKTOP, WIDE].flatMap(viewport =>
     (['light', 'dark'] as const).flatMap(theme =>
       (['comfortable', 'ultra'] as const).map(density => ({ viewport, theme, density })),
     ),
@@ -179,7 +186,7 @@ describe('the GitHub tab against the live dry-run server', () => {
       // `goto` would reload the page and take the stub with it.
       await rememberGithubView('issues')
       browser.goto(`${baseUrl}${scoped('/')}`)
-      browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
+      browser.waitForFunction(`document.querySelector('${githubLink(viewport.width)}') !== null`)
       browser.evaluate(`(() => {
         document.documentElement.classList.toggle('light', ${theme === 'light'})
         const nativeFetch = window.fetch;
@@ -190,7 +197,7 @@ describe('the GitHub tab against the live dry-run server', () => {
           }
           return nativeFetch(input, init);
         };
-        document.querySelector('a[href="${scoped('/github')}"]').click();
+        document.querySelector('${githubLink(viewport.width)}').click();
       })()`)
       // A phone lands on the list too, with the same tabs (hearsay-tools/squawk#5169).
       waitForGitHubSurface(scoped('/github'))
@@ -266,7 +273,7 @@ describe('the GitHub tab against the live dry-run server', () => {
           expect(facts.titleLines).toBe(2)
           expect(facts.titleClamped).toBe(true)
           expect(facts.metaBelowLabels).toBe(true)
-        } else if (viewport.width === DESKTOP.width) {
+        } else if (viewport.width === STACKED.width) {
           // Beside the filter list the row keeps its stacked form, and the whole title fits.
           expect(facts.titleClamped).toBe(false)
           expect(facts.titleOverflowing).toBe(false)
@@ -418,10 +425,10 @@ it.each(['light', 'dark'] as const)('keeps the row in its box and the Effort val
 
 // The phone case cannot tell the container query from the phone media query: both give the same
 // geometry. A desktop viewport whose handoff box is under 550px can: only the container query
-// applies there. The detail is a full-width page
-// (hearsay-tools/squawk#4417), so only a narrow desktop viewport beside the sidebar gets there.
+// applies there. No desktop window makes the panel that narrow, so the test narrows it.
 it.each(['light', 'dark'] as const)('compacts the row when the handoff box is under 550px on a desktop-sized viewport, %s (#724)', async (theme) => {
-  await openHandoffAt({ width: 800, height: 900 }, theme)
+  await openHandoffAt(DESKTOP, theme)
+  browser.evaluate(`document.querySelector('[data-slot="gh-hand"]').style.maxWidth = '520px'`)
   const facts = settledEngineRow((f): f is EngineRowFacts => isCompactRow(f) && f.innerWidth > 767)
   expect(facts.boxWidth).toBeLessThan(550)
   expect(facts.innerWidth).toBeGreaterThan(767)
@@ -502,7 +509,7 @@ it.each([{ width: 1440, height: 900 }, REVIEW_PHONE].flatMap(viewport => (['issu
   const gh = await api<GithubPayload>('/api/v1/github')
   browser.setViewport(width, height)
   browser.goto(`${baseUrl}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
+  browser.waitForFunction(`document.querySelector('${githubLink(width)}') !== null`)
   browser.evaluate(`(() => {
     const nativeFetch = window.fetch;
     window.fetch = (input, init) => {

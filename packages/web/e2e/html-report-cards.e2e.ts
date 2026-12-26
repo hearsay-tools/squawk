@@ -252,11 +252,11 @@ it.each([360, 1440])('opens a report from the agent view inside Activity in the 
   settleVisual(browser, READER, { idle: true })
 }, 120_000)
 
-it('drops the Reports split preview at 768px tablet width and fits Open reader unclipped at 1440px', () => {
-  browser.setViewport(768, 900)
+it('drops the Reports split preview at 640px width and fits Open reader unclipped at 1440px', () => {
+  browser.setViewport(640, 900)
   browser.goto(`${base}/p/${projectId}/reports`)
   browser.waitForFunction(`document.querySelector('[data-slot="report-row"]') !== null`)
-  const tablet = waitForSettledSample<{ hasPane: boolean; hasCue: boolean; overflow: boolean }>(
+  const narrow = waitForSettledSample<{ hasPane: boolean; hasCue: boolean; overflow: boolean }>(
     browser,
     `(() => ({
       hasPane: document.querySelector('[data-slot="reports-preview-pane"]') !== null,
@@ -264,7 +264,7 @@ it('drops the Reports split preview at 768px tablet width and fits Open reader u
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))()`,
   )
-  expect(tablet).toEqual({ hasPane: false, hasCue: true, overflow: false })
+  expect(narrow).toEqual({ hasPane: false, hasCue: true, overflow: false })
 
   browser.setViewport(1440, 640)
   browser.waitForFunction(`document.querySelector('[data-slot="reports-preview-open"]') !== null && document.querySelector('[data-slot="reports-preview-pane"] ${FRAME}') !== null`)

@@ -13,11 +13,12 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { pathShown } from './route-shown'
 import { seedRuns } from './seed-runs'
 import { settleVisual } from './visual-ready'
+import { closeGroundMenu, GROUND_MENU, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
 const reportsSource = join(repoRoot, 'plugins/reports')
-const navigationItem = '[data-slot="view-tabs"] a[href="/p/shop/reports"]'
+const navigationItem = `${GROUND_MENU} [data-slot="ground-group"] a[href="/p/shop/reports"]`
 let root: string
 let repo: string
 let env: NodeJS.ProcessEnv
@@ -142,6 +143,8 @@ function expectReports(base: string) {
   browser.click(reportTab())
   expectReader()
   expect(browser.waitForValue(`document.querySelector('${reportTab()}')?.getAttribute('aria-current')`)).toBe('page')
+  openGroundMenu(browser)
+  browser.waitForFunction(`document.querySelector('${navigationItem}') !== null`)
   browser.click(navigationItem)
   pathShown(browser, '/p/shop/reports')
   const row = `[data-slot="report-row"] [data-report-id="${report.id}"]`
@@ -179,8 +182,11 @@ it('shows Reports from the installed package built outside the source tree, and 
   browser.goto(`${base}${taskPath()}`)
   settleVisual(browser, '[data-slot="run-header"]', { idle: true })
   expect(browser.count('[data-slot="plugin-tab"]')).toBe(0)
-  expect(browser.count('[data-slot="view-tabs"] a[href="/p/shop/workflows"]')).toBe(1)
+  waitForHealth(browser)
+  openGroundMenu(browser)
+  expect(browser.count(`${GROUND_MENU} [data-slot="ground-group"] a[href="/p/shop/workflows"]`)).toBe(1)
   expect(browser.count(navigationItem)).toBe(0)
+  closeGroundMenu(browser)
   browser.goto(`${base}/p/shop/reports`)
   expect(browser.waitForValue(`document.querySelector('main h1')?.textContent`)).toBe('Page not found')
 }, 90_000)

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 
 import { settleVisual, waitForSettledSample } from './visual-ready'
+import { waitForBar } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 // fixture-server starts: 3
@@ -42,7 +43,8 @@ beforeAll(async () => {
   browser = AgentBrowser.open(`picker-layout-${process.pid}`)
   browser.setViewport(1440, 900)
   browser.goto(`${baseUrl}/p/default/new`)
-  browser.waitForFunction(`document.querySelector('[data-slot="effort-pill"]')?.checkVisibility() === true && document.querySelector('[data-slot="version-chip"]') !== null`)
+  browser.waitForFunction(`document.querySelector('[data-slot="effort-pill"]')?.checkVisibility() === true`)
+  waitForBar(browser)
 }, 180_000)
 
 afterAll(async () => {
@@ -51,15 +53,11 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-/** The project rail (#618) is a 60px column left of the sidebar from `md` up. These sizes name the
- *  width the New Task column gets, so desktop viewports grow by the rail and keep that column. */
-const RAIL_WIDTH = 60
-const viewportWidth = (width: number): number => (width >= 768 ? width + RAIL_WIDTH : width)
 /** The runner picker names each agent by its display name, not its id. */
 const RUNNER_NAME = 'OpenCode'
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number }
-type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; sidebarWidth: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[]; stacked: boolean }
+type Layout = { runner: Box; model: Box; effort: Box; group: Box; editorWidth: number; editorBottom: number; executionTop: number; viewportOverflow: boolean; clipped: string[]; truncated: string[]; incorrectPrefixes: string[]; stacked: boolean }
 
 /** Wait until providers and accounts have settled so every picker pill is enabled
  *  (hearsay-tools/squawk#4960). */
@@ -85,7 +83,6 @@ function layout(): Layout {
       runner: get('runner-pill'), model: get('model-pill'), effort: get('effort-pill'),
       group: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
       editorWidth: editor.width, editorBottom: editor.bottom, executionTop: execution.top,
-      sidebarWidth: document.querySelector('[data-slot="sidebar"]')?.getBoundingClientRect().width ?? 0,
       viewportOverflow: document.documentElement.scrollWidth > innerWidth,
       stacked: getComputedStyle(group).display === 'grid' && !/\\s/.test(getComputedStyle(group).gridTemplateColumns.trim()),
       clipped: [...group.querySelectorAll('[data-slot$="pill"]')].filter(el => {
@@ -119,10 +116,8 @@ function layout(): Layout {
 
 it('lays out New Task pickers in reading order without clipping at desktop, narrow desktop, and mobile widths', () => {
   for (const theme of ['dark', 'light']) {
-    const sizes: Array<[number, number]> = [[1440, 264], [1440, 420], [1280, 264], [768, 420], [767, 0], [375, 0], [360, 0], [500, 0]]
-    for (const [width, sidebar] of sizes) {
-      browser.setViewport(viewportWidth(width), 900)
-      browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
+    for (const width of [1176, 1020, 1016, 767, 375, 360, 500]) {
+      browser.setViewport(width, 900)
       browser.goto(`${baseUrl}/p/default/new`)
       waitForAgentOptionsReady()
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
@@ -148,19 +143,18 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       expect(browser.text('[data-slot="runner-pill"]')).toContain(RUNNER_NAME)
       expect(browser.text('[data-slot="effort-pill"]')).toContain('medium')
       const boxes = layout()
-      browser.recordLayout(`new-task-pickers-${width}-${sidebar}-${theme}`, {
+      browser.recordLayout(`new-task-pickers-${width}-${theme}`, {
         group: '[data-slot="agent-options"]',
         runner: '[data-slot="runner-pill"]',
         model: '[data-slot="model-pill"]',
         effort: '[data-slot="effort-pill"]',
       })
-      if (theme === 'light' && ((width === 375 && sidebar === 0) || (width === 1440 && sidebar === 420))) {
+      if (theme === 'light' && (width === 375 || width === 1020)) {
         mkdirSync(join(import.meta.dirname, '../../../.ai/qa/artifacts_issue-522'), { recursive: true })
         browser.screenshot(join(import.meta.dirname, `../../../.ai/qa/artifacts_issue-522/522-new-task-long-${width}.png`), { viewport: true })
       }
-      if (sidebar === 420) expect(boxes.sidebarWidth).toBe(420)
-      if ((width === 1280 && sidebar === 264) || (width === 1440 && sidebar === 420)) {
-        // A wide sidebar leaves too little room for the split. Use the full editor
+      if (width === 1016 || width === 1020) {
+        // A narrower column leaves too little room for the split. Use the full editor
         // track and place execution settings below it, independently of viewport width.
         expect(boxes.group.width).toBeCloseTo(boxes.editorWidth, 0)
         expect(boxes.executionTop).toBeGreaterThanOrEqual(boxes.editorBottom)
@@ -174,12 +168,12 @@ it('lays out New Task pickers in reading order without clipping at desktop, narr
       // Composer pills share the Button contract: 36px on desktop, 44px below 48rem (Button sizes, components/ui/button.tsx).
       const minPill = width < 768 ? 44 : 36
       for (const pill of [boxes.runner, boxes.model, boxes.effort]) expect(pill.height).toBeGreaterThanOrEqual(minPill)
-      if (width >= 1280) {
+      if (width >= 1016) {
         expect(boxes.runner.top).toBe(boxes.model.top)
         expect(boxes.model.top).toBe(boxes.effort.top)
         expect(boxes.runner.right).toBeLessThan(boxes.model.left)
         expect(boxes.model.right).toBeLessThan(boxes.effort.left)
-        if (width === 1440 && sidebar === 264) {
+        if (width === 1176) {
           expect(boxes.model.width).toBeGreaterThan(boxes.runner.width)
           expect(boxes.model.width).toBeGreaterThan(boxes.effort.width)
         }
@@ -212,12 +206,11 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
     const runner = document.querySelector('[data-slot="runner-pill"]');
     const mode = document.querySelector('[role="radio"]');
     if (!source || !runner?.checkVisibility() || !mode || source.disabled !== ${loading}) return null;
-    if (!document.querySelector('[data-slot="model-pill"]')?.checkVisibility() || !document.querySelector('[data-slot="version-chip"]')) return null;
+    if (!document.querySelector('[data-slot="model-pill"]')?.checkVisibility()) return null;
     const box = (el) => el.getBoundingClientRect();
     return { busy: source.getAttribute('aria-busy') === 'true', label: source.textContent, sourceWidth: box(source).width, sourceTop: box(source).top, runnerTop: box(runner).top, modeTop: box(mode).top };
   })()`) as Still
   browser.setViewport(375, 900)
-  browser.evaluate(`localStorage.setItem('cez-sidebar-width', '0')`)
   browser.abortRoute(WORKFLOWS_ROUTE)
   let loading: Still
   try {
@@ -234,31 +227,28 @@ it('keeps the composer pickers in place while the skill and workflow catalog loa
 
 it('Tabs through picker controls in Runner, Model, Effort order across compact and wide layouts', () => {
   const order = ['runner-pill', 'model-pill', 'effort-pill']
-  for (const [width, sidebar, compact] of [
-    [360, 0, true],
-    [768, 420, true],
-    [1280, 264, false],
-    [1440, 420, false],
-    [1440, 264, false],
+  for (const [width, compact] of [
+    [360, true],
+    [1016, false],
+    [1020, false],
+    [1176, false],
   ] as const) {
-    browser.setViewport(viewportWidth(width), 900)
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${sidebar}')`)
+    browser.setViewport(width, 900)
     browser.goto(`${baseUrl}/p/default/new`)
     waitForAgentOptionsReady()
     const boxes = layout()
-    if (compact) expect(boxes.model.top, `${width}px/${sidebar}px sidebar`).toBeGreaterThanOrEqual(boxes.runner.bottom)
-    else expect(boxes.runner.top, `${width}px/${sidebar}px sidebar`).toBe(boxes.model.top)
+    if (compact) expect(boxes.model.top, `${width}px`).toBeGreaterThanOrEqual(boxes.runner.bottom)
+    else expect(boxes.runner.top, `${width}px`).toBe(boxes.model.top)
     browser.evaluate(`document.querySelector('[data-slot="runner-pill"]').focus()`)
     for (const slot of order) {
-      expect(browser.evaluate(`document.activeElement?.getAttribute('data-slot')`), `${width}px/${sidebar}px sidebar: Tab focus`).toBe(slot)
+      expect(browser.evaluate(`document.activeElement?.getAttribute('data-slot')`), `${width}px: Tab focus`).toBe(slot)
       browser.press('Tab')
     }
   }
 })
 
 it('lets Model occupy the freed desktop track when Runner is unavailable', () => {
-  browser.setViewport(1440, 900)
-  browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
+  browser.setViewport(1176, 900)
   browser.goto(`${baseUrl}/p/default/new`)
   waitForAgentOptionsReady()
   settleVisual(browser, '[data-slot="agent-options"]')
@@ -299,8 +289,7 @@ it('shows the fractional-width Model prefix when pi / grok-4.6 fits at three-col
       env: fixtureServeEnv(root, { HSQ_OPENCODE_BIN: join(root, 'opencode-fixture'), HSQ_PI_BIN: join(root, 'pi-fixture') }), stdio: 'ignore',
     })
     baseUrl = await waitForFixtureServer(server, { expectedOrigin: baseUrl })
-    browser.setViewport(viewportWidth(1440), 900)
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '420')`)
+    browser.setViewport(1020, 900)
     browser.goto(`${baseUrl}/p/default/new`)
     waitForAgentOptionsReady()
     browser.click('[data-slot="runner-pill"]')
@@ -338,7 +327,6 @@ it('shows the fractional-width Model prefix when pi / grok-4.6 fits at three-col
     baseUrl = await waitForFixtureServer(server, { expectedOrigin: baseUrl })
     browser.goto(`${baseUrl}/p/default/new`)
     browser.evaluate(`(() => {
-      localStorage.removeItem('cez-sidebar-width')
       for (const key of Object.keys(localStorage)) {
         if (key === 'cez-new-task-draft' || key.startsWith('cez-new-task-draft:')) localStorage.removeItem(key)
       }

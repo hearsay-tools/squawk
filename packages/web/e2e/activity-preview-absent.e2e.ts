@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
+import { BAR, closeGroundMenu, currentStation, groundItem, openGroundMenu, station, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -193,22 +194,24 @@ it('boots, answers health and tools, completes a task and gates every Activity a
       expect(tools.includes('squawk_preview_serve'), `${scenario.name}: squawk_preview_serve`).toBe(preview)
       expect(tools.includes('squawk_preview_stop'), `${scenario.name}: squawk_preview_stop`).toBe(preview)
 
-      // 3. Navigation: desktop view rows and rail, phone tab bar.
+      // 3. Navigation: desktop stations and Ground, phone tab bar.
       // Each scenario starts from a fresh document: the previous scenario's server is gone.
       // Core Needs you / Working / Finished stay present regardless of the Activity feature (hearsay-tools/squawk#5453).
-      browser.goto(`${base}/p/${project}/`)
       browser.setViewport(1440, 900)
-      browser.waitForFunction(
-        `location.pathname === ${JSON.stringify(`/p/${project}/needs-you`)}`
-        + ` && document.querySelector('[data-slot="version-chip"]') !== null`
-        + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
-      )
-      expect(browser.count('[data-slot="view-tabs"] a[href$="/working"]'), `${scenario.name}: Working view row`).toBe(1)
-      expect(browser.count('[data-slot="view-tabs"] a[href$="/finished"]'), `${scenario.name}: Finished view row`).toBe(1)
-      expect(browser.count('[data-slot="view-tabs"] a[href$="/activity"]'), `${scenario.name}: no Activity view row`).toBe(0)
-      expect(browser.count('[data-slot="rail-all-working"]'), `${scenario.name}: Working in the rail`).toBe(1)
-      expect(browser.count('[data-slot="rail-all-finished"]'), `${scenario.name}: Finished in the rail`).toBe(1)
-      expect(browser.count('[data-slot="rail-all-activity"]'), `${scenario.name}: no All activity in the rail`).toBe(0)
+      for (const [scope, path] of [['project', `/p/${project}/`], ['All projects', '/needs-you']] as const) {
+        browser.goto(`${base}${path}`)
+        browser.waitForFunction(
+          `location.pathname === ${JSON.stringify(scope === 'project' ? `/p/${project}/needs-you` : path)}`
+          + ` && document.querySelector(${JSON.stringify(currentStation('needs-you'))}) !== null`,
+        )
+        waitForHealth(browser)
+        expect(browser.count(station('working')), `${scenario.name} ${scope}: Working station`).toBe(1)
+        expect(browser.count(station('finished')), `${scenario.name} ${scope}: Finished station`).toBe(1)
+        expect(browser.count(`${BAR} a[href$="/activity"]`), `${scenario.name} ${scope}: no Activity in the bar`).toBe(0)
+        openGroundMenu(browser)
+        expect(browser.count(groundItem('/activity')), `${scenario.name} ${scope}: no Activity in Ground`).toBe(0)
+        closeGroundMenu(browser)
+      }
       browser.setViewport(390, 844)
       browser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"]') !== null`)
       expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/working"]'), `${scenario.name}: Working tab`).toBe(1)

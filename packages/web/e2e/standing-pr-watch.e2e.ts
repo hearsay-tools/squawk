@@ -15,6 +15,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
+import { listRow, TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /** Standing PR Watch S4 browser E2E (hearsay-tools/squawk#5191): live fake gh/claude polling,
@@ -274,23 +275,23 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     for (const theme of ['dark', 'light'] as const) { snap(`activity-mobile-${theme}`, '[data-slot="activity-outside"]', theme); assertNoOverflow(`activity-mobile-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' }) }
   })
 
-  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you tones in Working table and Sidebar', () => {
-    browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
-    const sideRows = waitForSettledSample(browser, `(() => {
-      const side = (id) => document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="' + id + '"]');
+  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you states in Working table and the task list', () => {
+    browser.setViewport(1440, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.feedbackRun}`)
+    const listRows = waitForSettledSample(browser, `(() => {
+      const side = (id) => document.querySelector('${TASK_LIST} [data-slot="task-row"][data-run-id="' + id + '"]');
       const pfSide = side('${ids.pendingFinishRun}'), rwSide = side('${ids.runningWatchRun}'), nrSide = side('${ids.needsReviewRun}'), nySide = side('${ids.needsYouRun}');
       if (!pfSide || !rwSide || !nrSide || !nySide) return null;
       return {
         pfSideText: pfSide.textContent,
         rwSideText: rwSide.textContent,
-        nrTone: nrSide.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
-        nyTone: nySide.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
+        nrRung: nrSide.querySelector('[data-slot="task-row-dot"]')?.getAttribute('data-rung'),
+        nyRung: nySide.querySelector('[data-slot="task-row-dot"]')?.getAttribute('data-rung'),
       };
     })()`) as Record<string, string>
-    expect(sideRows).toMatchObject({ nrTone: 'info', nyTone: 'pending' })
-    expect(String(sideRows.pfSideText)).toContain('Will finish on merge')
-    expect(String(sideRows.rwSideText)).toContain('Watching PR #5194')
+    expect(listRows).toMatchObject({ nrRung: 'needs-review', nyRung: 'needs-you' })
+    expect(String(listRows.pfSideText)).toContain('Will finish on merge')
+    expect(String(listRows.rwSideText)).toContain('Watching PR #5194')
 
     browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
@@ -365,9 +366,9 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
   // hearsay-tools/squawk#5288: the label reads the observation the live watcher stores. PR 5195 is green
   // and nobody queued it; PR 5196 keeps a check running, so the seeded green summary turns to CI.
   it('labels a watch from its observed pull request: Watching PR on a green unqueued one, Waiting for CI while a check runs', () => {
-    browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/working`)
-    const greenSide = waitForSettledSample(browser, `document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="${ids.greenWatchRun}"]')?.textContent ?? null`) as string
+    browser.setViewport(1440, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${ids.feedbackRun}`)
+    const greenSide = waitForSettledSample(browser, `document.querySelector('${listRow(ids.greenWatchRun)}')?.textContent ?? null`) as string
     expect(greenSide).toContain('Watching PR #5195')
 
     browser.goto(`${base}/working?group=status`)

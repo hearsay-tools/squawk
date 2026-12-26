@@ -18,6 +18,7 @@ import { largeThreadEvents } from './fixtures/make-large-thread'
 import { writeMockSkills } from './runner-skills-fixture'
 import { pathShown } from './route-shown'
 import { focusWithKeyboard } from './contrast'
+import { listRow } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -291,8 +292,8 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   expect(browser.count('[data-slot="ask-card"]')).toBe(0)
   // The real server derives attention from the seeded human wait.
   // Visit both lists before the ask detail so its history cannot prime attention.
-  browser.goto(`${base}/p/${project}/needs-you`)
-  const projectAsk = `[data-slot="task-row"][data-run-id="${askId}"]`
+  open(emptyId)
+  const projectAsk = listRow(askId)
   browser.waitForFunction(`document.querySelector('${projectAsk} [aria-label="Needs you"]') !== null`)
   expect(browser.count(`${projectAsk} [aria-label="Needs you"]`)).toBe(1)
   // Since #817 list rows carry the awaited worker ids, so a parked root reads "Waiting for N

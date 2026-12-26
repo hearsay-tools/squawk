@@ -8,13 +8,13 @@ import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/ceza
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
-import { settleVisual, waitForSettledSample } from './visual-ready'
+import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, HOVER_POINTER_ARGS, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { Home } from '../../cezar/src/home/home.ts'
 import { installWatchers, WATCHED } from './component-places-plugin.testkit'
-import { closeSheet, GROUND_SHEET, openGroundSheet, openSwitchSheet, SWITCH_SHEET } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
+import { listRow, TASK_LIST } from './desktop-bar.testkit'
 import {
   applyContrastQaVariant,
   contrastQaVariants,
@@ -27,7 +27,7 @@ import {
 // fixture-server starts: 6
 
 /**
- * The task quick-list, in a real browser, against a real Squawk serving real runs.
+ * The task list beside a thread and the finished-task table, in a real browser, against a real Squawk serving real runs.
  *
  * Why this spec boots its own server instead of using the shared test env: the run store reads
  * `.ai/squawk/runs.json` **once, at startup** (`RunStore.open`) and is in-memory from then on, so
@@ -172,13 +172,6 @@ const ROW = '[data-slot="task-row"]'
  *  Every in-app link the cockpit renders is scoped, so every href assertion below is too. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
-/** An element's `textContent`, not the provider's `get text` — that returns *rendered* text, so a
- *  flex row comes back newline-separated and every assertion here would be about whitespace.
- *  A readiness probe can precede a remount. Read the text in the accepted sample
- *  (hearsay-tools/cezarion#3236), rather than querying again after the wait. */
-const textOf = (selector: string) =>
-  browser.waitForValue<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`)
-
 /** Runs `body` with `browser` swapped for a session whose primary pointer can hover. This spec's
  *  own session reports `(hover: none)`, where no Tailwind `hover:` style applies. */
 function withHoverBrowser(body: () => void): void {
@@ -219,14 +212,15 @@ afterAll(async () => {
 
 describe('task quick-list', () => {
   beforeEach(() => {
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    // A read task: opening it changes nothing in the list's order.
+    browser.goto(`${baseUrl}${scoped('/tasks/fix-done')}`)
     // The list is async — it renders once `/api/v1/runs` answers.
     browser.waitForFunction(`document.querySelector('[data-slot="quick-list-bucket"]') !== null`)
   })
 
   it('serves the fixture through the real API', async () => {
     // The store parsed and kept every record: if the shape were wrong, zod would have dropped the
-    // index and the sidebar below would be asserting against an empty list that "passes" nothing.
+    // index and the list below would be asserting against an empty list that "passes" nothing.
     const runs = (await fetch(`${baseUrl}/api/v1/runs`).then((r) => r.json())) as Array<{ id: string }>
     expect(runs.map((r) => r.id).sort()).toEqual(
       ['fix-archived', 'fix-done', 'fix-failed', 'fix-review-pr', 'fix-var-a', 'fix-var-b'].sort()
@@ -257,11 +251,11 @@ describe('task quick-list', () => {
   })
 
   // Rule: Accessibility rules (contrast; styles/accessibility.css).
-  it('keeps selected and hovered sidebar task metadata AA-readable', () => {
+  it('keeps selected and hovered task-row metadata AA-readable', () => {
     const selectedRow = '[data-slot="task-row"][data-run-id="fix-done"]'
     const hoveredRow = '[data-slot="task-row"][data-run-id="fix-var-b"]'
-    const age = (row: string) => `${row} [data-slot="task-row-age"]`
-    const code = (row: string) => `${row} [data-slot="squawk-code"]`
+    const age = (row: string) => `${row} [data-slot="task-row-fact"]`
+    const code = (row: string) => `${row} [data-slot="task-row-code"]`
 
     withHoverBrowser(() => {
       browser.setViewport(1440, 900)
@@ -298,76 +292,31 @@ describe('task quick-list', () => {
     })
   })
 
-  it('renders the diff pair through the success/danger tokens, not as plain text', () => {
-    // Wait, then read as one step. The setup waits for a quick-list bucket, which does not
-    // guarantee this particular diff pair exists at measurement time. PR #712 CI shard 4
-    // read before the `fix-review-pr` row's diff pair existed (`pair` was null, so
-    // `adds` read `undefined`; the failure bundle's snapshot, taken moments later, shows the
-    // row painted with `+128 −14`). The content and colour assertions below are unchanged.
-    const pair = browser.waitForValue<{ adds: string; dels: string; addsColor: string; delsColor: string }>(`(() => {
-      const el = document.querySelector('[data-slot="task-row"][data-run-id="fix-review-pr"] [data-slot="diff-stat"]')
-      const [adds, dels] = el?.querySelectorAll('span') ?? []
-      if (!adds || !dels) return null
-      return {
-        adds: adds.textContent, dels: dels.textContent,
-        // Resolved by the real CSS: green ≠ red proves the two tokens actually applied.
-        addsColor: getComputedStyle(adds).color, delsColor: getComputedStyle(dels).color,
-      }
-    })()`)
-
-    expect(pair.adds).toBe('+128')
-    expect(pair.dels).toBe('−14')
-    expect(pair.addsColor).not.toBe(pair.delsColor)
-  })
-
-  it('paints one dot per row, in the tone deriveAttention picked', () => {
-    const tones = browser.waitForValue(`(() => {
+  it('paints one state glyph per row, for the state deriveAttention picked', () => {
+    type Mark = { rung: string; glyph: string | null; ink: string; pulses: boolean }
+    const marks = browser.waitForValue(`(() => {
       const of = (id) => {
-        const dot = document.querySelector('[data-run-id="' + id + '"] [data-slot="status-dot"]')
-        return dot && { tone: dot.dataset.tone, pulses: getComputedStyle(dot).animationName !== 'none' }
+        const mark = document.querySelector('[data-run-id="' + id + '"] [data-slot="task-row-dot"]')
+        const glyph = mark?.querySelector('[data-glyph]')
+        return mark && { rung: mark.dataset.rung, glyph: glyph?.getAttribute('data-glyph') ?? null, ink: getComputedStyle(mark).color,
+          pulses: [mark, ...mark.querySelectorAll('*')].some((el) => getComputedStyle(el).animationName !== 'none') }
       }
       const review = of('fix-review-pr'), done = of('fix-done')
       return review && done ? { review, done } : null
-    })()`) as Record<string, { tone: string; pulses: boolean }>
+    })()`) as Record<'review' | 'done', Mark>
 
-    // Review is info blue since the #617 status key (it used to be brand teal, which read as done).
-    expect(tones.review).toEqual({ tone: 'info', pulses: true })
-    // Terminal rows are still — the pulse means "transitioning", and these are not.
-    expect(tones.done).toEqual({ tone: 'success', pulses: false })
+    expect(marks.review).toMatchObject({ rung: 'needs-review', glyph: 'diamond' })
+    expect(marks.done).toMatchObject({ rung: 'done', glyph: 'check', pulses: false })
+    // Each glyph has the colour of its station's count.
+    expect(marks.review.ink).not.toBe(marks.done.ink)
   })
 
-  it('links a row to its task, and the PR chip to the PR', () => {
+  it('links a row to its task, and draws no references', () => {
     // A bucket can mount before either row; assert on each row's accepted sample.
     expect(browser.waitForValue(`document.querySelector('[data-slot="task-row"][data-run-id="fix-done"] a')?.getAttribute('href') ?? null`)).toBe(
       scoped('/tasks/fix-done')
     )
-
-    // This spec's headless Chrome reports `hover: none`. The meta line holds no Squawk code, so
-    // `#396` fits after `Needs review` and stays inline as inert text: the row is the one tap
-    // target (`touch-targets.e2e.ts`). On a hover-capable pointer, `#396` is a direct link to the PR.
-    const touchRow = '[data-slot="task-row"][data-run-id="fix-review-pr"]'
-    settleVisual(browser, touchRow)
-    const inline = browser.waitForValue(`(() => {
-      const chip = document.querySelector('${touchRow} [data-slot="task-row-meta"] [data-slot="pr-chip"]')
-      if (!chip) return null
-      return { noHover: matchMedia('(hover: none)').matches, text: chip.textContent, inert: chip.dataset.inert ?? null, overflow: document.querySelectorAll('${touchRow} [data-slot="reference-overflow"]').length }
-    })()`) as { noHover: boolean; text: string | null; inert: string | null; overflow: number }
-    expect(inline).toEqual({ noHover: true, text: '#396', inert: 'true', overflow: 0 })
-
-    withHoverBrowser(() => {
-      browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}${scoped('/')}`)
-      settleVisual(browser, touchRow)
-      const chip = browser.waitForValue(`(() => {
-        const el = document.querySelector('${touchRow} [data-slot="pr-chip"]')
-        if (!el) return null
-        return { href: el.getAttribute('href'), focusable: el.tabIndex >= 0, inert: el.dataset.inert ?? null, text: el.textContent }
-      })()`) as { href: string | null; focusable: boolean; inert: string | null; text: string }
-      expect(chip).toEqual({ href: 'https://github.com/open-mercato/cezar/pull/396', focusable: true, inert: null, text: '#396' })
-    })
-
-    // Only the run that has one.
-    expect(browser.count('[data-run-id="fix-done"] [data-slot="pr-chip"]')).toBe(0)
+    expect(browser.count(`${TASK_LIST} [data-slot="pr-chip"]`)).toBe(0)
   })
 
   it('lights the row for the task the route has open', () => {
@@ -383,15 +332,14 @@ describe('task quick-list', () => {
     browser.screenshot(`${artifactsDir}/quick-list-active-row.png`)
   })
 
-  it('lists every unarchived task under one header, with no origin filter while no task came from an automation', () => {
-    browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="quick-list-bucket"]') !== null`)
-    expect(textOf('[data-slot="quick-list"] [data-slot="quick-list-count"]')).toBe('5')
+  it('lists every unarchived task, with no filter header while no task came from an automation', () => {
+    browser.waitForFunction(`document.querySelectorAll('${TASK_LIST} ${ROW}').length === 5`)
     // No fixture task came from an automation, and archived history is the Tasks table's.
+    expect(browser.count('[data-slot="quick-list-header"]')).toBe(0)
     expect(browser.count('[data-slot="quick-list"] [data-slot="sidebar-origin-filter"]')).toBe(0)
     expect(browser.count(`${ROW} [data-slot="task-row-automation"]`)).toBe(0)
-    expect(browser.count(`${ROW}[data-run-id="fix-review-pr"]`)).toBe(1)
-    expect(browser.count(`${ROW}[data-run-id="fix-archived"]`)).toBe(0)
+    expect(browser.count(listRow('fix-review-pr'))).toBe(1)
+    expect(browser.count(listRow('fix-archived'))).toBe(0)
   })
 })
 
@@ -493,15 +441,20 @@ describe('tasks table overview', () => {
     })
   })
 
-  it('keeps the sidebar on live tasks while the table browses archived history', () => {
+  it('keeps the task list on live tasks after the table browsed archived history', () => {
     browser.click('[data-slot="overview-tab"][data-view="archived"]')
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-archived"]') !== null`)
     expect(browser.count(TABLE_ROW)).toBe(1)
-    // The sidebar keeps showing live runs while the table browses archived history (#211).
-    expect(browser.waitForValue<number>(`document.querySelectorAll('[data-slot="task-row"][data-run-id="fix-review-pr"]').length`, value => value > 0)).toBe(1)
-    expect(browser.count('[data-slot="task-row"][data-run-id="fix-archived"]')).toBe(0)
+    // A client-side visit to the archived task: the list beside it still shows live runs (#211).
+    browser.click(`${TABLE_ROW}[data-run-id="fix-archived"] a[href*='/tasks/']`)
+    pathShown(browser, scoped('/tasks/fix-archived'))
+    expect(browser.waitForValue<number>(`document.querySelectorAll('${listRow('fix-review-pr')}').length`, value => value > 0)).toBe(1)
+    expect(browser.count(listRow('fix-archived'))).toBe(0)
 
     // Restore the table so the following row-navigation case starts active.
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
+    showResourceTable()
     browser.click('[data-slot="overview-tab"][data-view="active"]')
     browser.waitForFunction(`document.querySelector('${TABLE_ROW}[data-run-id="fix-done"]') !== null`)
   })
@@ -778,28 +731,26 @@ describe('the tasks table under worst-case row content', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${worstUrl}/p/${worstProject}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
-    browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
-    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
     showResourceTable()
     browser.waitForFunction(`document.querySelector('${wrappingRow}') !== null`)
   })
 
   afterAll(async () => {
     browser.evaluate(`(() => {
-      localStorage.removeItem('cez-sidebar-width')
       document.documentElement.classList.remove('light')
       delete document.documentElement.dataset.density
     })()`)
     await stopFixtureServer(worstServer)
     if (worstRoot) rmSync(worstRoot, { recursive: true, force: true })
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/tasks/fix-done')}`)
     browser.waitForFunction(`document.querySelector('[data-slot="quick-list-bucket"]') !== null`)
   })
 
   it('keeps the waiting-on-workers robot and the pin visible and unclipped under every density (#617)', () => {
-    const sidebarRow = '[data-slot="task-row"][data-run-id="worst-wrapping"]'
+    const listedRow = listRow('worst-wrapping')
+    browser.goto(`${worstUrl}/p/${worstProject}/tasks/worst-table-wrapping`)
+    browser.waitForFunction(`document.querySelector('${listedRow}') !== null`)
     type Glyphs = { label: string | null; box: boolean; bot: boolean; pin: boolean }
     try {
       for (const density of ['comfortable', 'compact', 'ultra'] as const) {
@@ -810,13 +761,14 @@ describe('the tasks table under worst-case row content', () => {
         const glyphs = waitForSettledSample(browser, `(() => {
           const dataset = document.documentElement.dataset.density ?? 'comfortable'
           if (dataset !== ${JSON.stringify(density)}) return null
-          const dot = document.querySelector('${sidebarRow} [data-slot="status-dot"][data-shape="workers"]')
-          const bot = dot?.querySelector('svg'), pin = document.querySelector('${sidebarRow} [data-slot="pin-icon"]')
+          const mark = document.querySelector('${listedRow} [data-slot="task-row-dot"]')
+          const dot = mark?.querySelector('[data-slot="status-dot"][data-shape="workers"]')
+          const bot = dot?.querySelector('svg'), pin = document.querySelector('${listedRow} [data-slot="pin-icon"]')
           if (!dot || !bot || !pin) return null
-          const row = document.querySelector('${sidebarRow}').getBoundingClientRect()
+          const row = document.querySelector('${listedRow}').getBoundingClientRect()
           const inside = (el, outer) => { const r = el.getBoundingClientRect()
             return r.width > 0 && r.height > 0 && r.left >= outer.left - 0.5 && r.right <= outer.right + 0.5 && r.top >= outer.top - 0.5 && r.bottom <= outer.bottom + 0.5 }
-          return { label: dot.getAttribute('aria-label'), box: inside(dot, row), bot: inside(bot, dot.getBoundingClientRect()), pin: inside(pin, row) }
+          return { label: mark.getAttribute('aria-label'), box: inside(dot, row), bot: inside(bot, dot.getBoundingClientRect()), pin: inside(pin, row) }
         })()`) as Glyphs
         expect(glyphs, density).toEqual({ label: 'Waiting for 1 worker', box: true, bot: true, pin: true })
       }
@@ -850,7 +802,7 @@ describe('the tasks table under worst-case row content', () => {
   it('allocates two contained title lines without crowding desktop metadata or actions', () => {
     for (const theme of ['light', 'dark'] as const) {
       for (const density of ['comfortable', 'ultra'] as const) {
-        browser.setViewport(1440, 900)
+        browser.setViewport(1116, 900)
         browser.evaluate(`(() => {
           document.documentElement.classList.toggle('light', ${theme === 'light'})
           ${density === 'ultra'
@@ -1028,7 +980,7 @@ describe('the tasks table under worst-case row content', () => {
     }
   })
 
-  it('gives the task column the width the Workflow fold releases, and remembers a resized sidebar', () => {
+  it('gives the task column the width the Workflow fold releases', () => {
     const taskWidth = () =>
       Number(waitForSettledSample(browser,
         `document.querySelector('${wrappingRow} [role=cell][data-column-id="task"]').getBoundingClientRect().width`,
@@ -1041,83 +993,26 @@ describe('the tasks table under worst-case row content', () => {
     browser.click('button[aria-label="Expand Workflow column"]')
     browser.waitForFunction(`document.querySelector('button[aria-label="Fold Workflow column"]') !== null`)
 
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '360')`)
-    browser.goto(`${worstUrl}/p/${worstProject}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="tasks-table"]') !== null`)
-    showResourceTable()
-    browser.waitForFunction(`document.querySelector('${wrappingRow}') !== null`)
-    const resized = waitForSettledSample(browser, `({
-      preference: localStorage.getItem('cez-sidebar-width'),
-      sidebarWidth: document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width,
-    })`) as { preference: string; sidebarWidth: number }
-    expect(resized.preference).toBe('360')
-    expect(resized.sidebarWidth).toBe(360)
   })
 })
 
 /**
- * A row under width contention, and the column the user can widen (#788, option C).
- *
- * Its own fixture server, like the empty case below: this is one deliberately worst-case record —
- * a long `NNN: `-prefixed title competing with a five-digit diff pair, a PR chip and the unread
- * marker, all at once — and dropping it into the shared fixture above would rewrite every
- * ordering, count and screenshot assertion in this file for one row's sake.
- *
- * jsdom cannot answer any of this: the whole question is what the REAL CSS does with 264px, so
- * every assertion below reads a resolved computed style or a measured rectangle.
+ * A long title and a plugin mark in the 248px list beside a thread (#788, #729): the title stays on
+ * one line with an ellipsis, its tooltip has all of it, and the mark keeps its place on the meta
+ * line. Real CSS and a real browser: jsdom has no layout.
  */
-describe('a row under width contention, in a column the user can widen', () => {
+describe('one row in the 248px list', () => {
   let wideServer: ChildProcess
   let wideRoot: string
   let wideUrl: string
   let wideProject: string
 
-  const ROW_ID = '[data-slot="task-row"][data-run-id="wide-load"]'
-  const HANDLE = '[data-slot="sidebar-resize-handle"]'
+  const ROW_ID = listRow('wide-load')
+  const META_ROW = listRow('meta-load')
   const FULL_TITLE = '775: implementing comment threads across the whole thread view'
-  /** Two days ago: `compactDuration` shows `2d` for the next 24 hours, so the age's width cannot
-   *  change while the shard runs (`1h` became `1h 1m` after one minute, hearsay-tools/squawk#5478). */
+  /** Two days ago: the age reads `2d` for the next 24 hours, so its width cannot change while the
+   *  shard runs (hearsay-tools/squawk#5478). */
   const STABLE_AGE_MS = 2 * 86_400_000
-  const STABLE_AGE = '2d'
-
-  /** The `<aside>`'s resolved width in px — the number the drag is actually moving. */
-  const sidebarWidth = () =>
-    Number(
-      waitForSettledSample(browser,
-        `document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width`
-      )
-    )
-
-  /** The row title's measured width — how much of the column the NAME actually got.
-   *  Wait, then read as one step: the row existed at the `beforeEach` wait, was absent at the
-   *  measurement, and was present again in the failure snapshot. Read only while the measured node exists; keep the width assertions unchanged. */
-  const titleWidth = () =>
-    Number(
-      waitForSettledSample(browser,
-        `document.querySelector('${ROW_ID} [data-slot="task-row-title"]')?.getBoundingClientRect().width ?? null`
-      )
-    )
-
-  /** The diff pair's RESOLVED display — the container query's answer, not a class. */
-  const diffDisplay = () =>
-    String(browser.waitForValue(`(() => { const diff = document.querySelector('${ROW_ID} [data-slot="diff-stat"]'); return diff ? getComputedStyle(diff).display : null })()`))
-
-  /** Set the width through the stored preference and reload — the non-pointer path to a width,
-   *  used where the assertion is about the LAYOUT at that width rather than about dragging. */
-  const setStoredWidth = (width: number) => {
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${width}')`)
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
-    browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
-  }
-
-  /** Grab the handle at its middle and pull it `dx` px horizontally. */
-  const dragHandle = (dx: number) => {
-    const box = waitForSettledSample(browser, `(() => {
-      const r = document.querySelector('${HANDLE}').getBoundingClientRect()
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
-    })()`) as { x: number; y: number }
-    browser.dragTo(box, { x: box.x + dx, y: box.y })
-  }
 
   beforeAll(async () => {
     wideRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-wide-'))
@@ -1173,239 +1068,46 @@ describe('a row under width contention, in a column the user can widen', () => {
 
   beforeEach(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
-    // A width the last test dragged must not leak into the next one — the preference is real.
-    browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
+    // The thread of the other row, so that the measured one stays unread.
+    browser.goto(`${wideUrl}/p/${wideProject}/tasks/meta-load`)
     browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
   })
 
-  it('names the task instead of its number: the prefix is gone and the chip carries it', () => {
-    const painted = browser.evaluate(`(() => {
+  it('keeps the title on one line with an ellipsis, and the whole of it in the tooltip', () => {
+    const measured = waitForSettledSample<{ title: string; tooltip: string; lines: number; cut: boolean; width: number; overflows: boolean; unread: boolean; chips: number }>(browser, `(() => {
       const row = document.querySelector('${ROW_ID}')
-      const chip = row.querySelector('[data-slot="pr-chip"]')
+      const title = row.querySelector('[data-slot="task-row-title"]')
+      const list = document.querySelector('${TASK_LIST}')
       return {
-        title: row.querySelector('[data-slot="task-row-title"]').textContent,
-        chip: chip.textContent,
-        chipInert: chip.dataset.inert ?? null,
+        title: title.textContent,
         tooltip: row.querySelector('a[href$="/tasks/wide-load"]').getAttribute('title'),
+        lines: Math.round(title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
+        cut: title.scrollWidth > title.clientWidth,
+        width: Math.round(list.getBoundingClientRect().width),
+        overflows: [...list.querySelectorAll('*')].some((el) => getComputedStyle(el).overflowY === 'auto' && el.scrollWidth > el.clientWidth),
+        unread: row.querySelector('[data-slot="unread-marker"]') !== null,
+        chips: row.querySelectorAll('[data-slot="pr-chip"], [data-slot="diff-stat"]').length,
       }
-    })()`) as { title: string; chip: string; chipInert: string | null; tooltip: string }
-
-    expect(painted.title).toBe('implementing comment threads across the whole thread view')
-    // Compact references carry their kind in a glyph and their number in the label.
-    expect(painted.chip).toBe('#775')
-    // Plain text on this spec's `hover: none` browser (#617 01b); the task header has the link.
-    expect(painted.chipInert).toBe('true')
-    // The number was moved, not deleted — the stored title is still one hover away.
-    expect(painted.tooltip).toBe(FULL_TITLE)
-  })
-
-  it('gives the name real width at the default 264px, and keeps the diff pair dropped there', () => {
-    expect(sidebarWidth()).toBe(264)
-
-    const measured = waitForSettledSample(browser, `(() => {
-      const row = document.querySelector('${ROW_ID}')
-      const diff = row.querySelector('[data-slot="diff-stat"]')
-      const scroller = row.closest('[data-slot="sidebar-content"]')
-      return {
-        // The real CSS, not the class: this is the container query resolving at 264px.
-        diffDisplay: getComputedStyle(diff).display,
-        diffTooltip: diff.getAttribute('title'),
-        overflows: scroller.scrollWidth > scroller.clientWidth,
-      }
-    })()`) as { diffDisplay: string; diffTooltip: string; overflows: boolean }
-
-    expect(measured.diffDisplay).toBe('none')
-    // Dropped from view, not from reach.
-    expect(measured.diffTooltip).toBe('+59514 −12160 across 208 files')
-    // A floor must not buy readability with a horizontal scrollbar.
-    expect(measured.overflows).toBe(false)
-
-    browser.screenshot(`${artifactsDir}/quick-list-width-contention-264.png`, { viewport: true })
-  })
-
-  it('grows the name as the column grows, without ever shrinking it', () => {
-    // The cliff this guards against: dragging the column WIDER produces a SHORTER name, the
-    // exact bargain #788 exists to stop making. The diff pair is on the meta line now, so its
-    // threshold takes nothing from the name. At every width the name is at least as long as it
-    // was at the default.
-    const baseline = titleWidth()
-    let previousBelowThreshold = baseline
-    for (const width of [280, 320, 360, 368, 400, 420]) {
-      setStoredWidth(width)
-      expect(sidebarWidth()).toBe(width)
-      expect(titleWidth()).toBeGreaterThanOrEqual(baseline)
-      if (diffDisplay() === 'none') {
-        // Below the threshold the name grows monotonically — every px goes to it.
-        expect(titleWidth()).toBeGreaterThanOrEqual(previousBelowThreshold)
-        previousBelowThreshold = titleWidth()
-      }
-    }
-  })
-
-  it('drags wider, brings the diff pair back, and remembers the width across a reload', () => {
-    dragHandle(100)
-    expect(sidebarWidth()).toBe(364)
-    expect(browser.evaluate(`document.querySelector('${HANDLE}').getAttribute('aria-valuenow')`)).toBe('364')
-    // Still below 23rem: the column is wider, and all of it went to the name.
-    expect(diffDisplay()).toBe('none')
-
-    dragHandle(56)
-    expect(sidebarWidth()).toBe(420)
-    // Past 23rem the row can afford its diff numbers again — the whole point of making the
-    // metadata droppable rather than deleting it. `block`, not `inline`: the utility says
-    // `inline`, and CSS blockifies the display of a flex item, which this span is.
-    expect(diffDisplay()).not.toBe('none')
-
-    browser.screenshot(`${artifactsDir}/quick-list-width-contention-420.png`, { viewport: true })
-
-    expect(browser.evaluate(`localStorage.getItem('cez-sidebar-width')`)).toBe('420')
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
-    browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
-    expect(sidebarWidth()).toBe(420)
-  })
-
-  it('drops the age whole before anything else, keeps the glyph, and restores the age wider, without flicker (#729)', () => withHoverBrowser(() => {
-    browser.setViewport(1440, 900)
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
-    browser.waitForFunction(`document.querySelector('${ROW_ID}') !== null`)
-    const META_ROW = '[data-slot="task-row"][data-run-id="meta-load"]'
-    type Meta = { age: string | null; text: string; glyphInside: boolean; ageInside: boolean; glyphFirst: boolean }
-    const read = () =>
-      waitForSettledSample(browser, `(() => {
-        const meta = document.querySelector('${META_ROW} [data-slot="task-row-meta"]')
-        const box = meta.getBoundingClientRect()
-        const glyph = meta.querySelector('[data-slot="task-row-watch"]').getBoundingClientRect()
-        const age = meta.querySelector('[data-slot="task-row-age"]')
-        const ageBox = age?.getBoundingClientRect()
-        return { age: age?.textContent ?? null, text: meta.textContent,
-          glyphInside: glyph.width > 0 && glyph.left >= box.left && glyph.right <= box.right,
-          ageInside: ageBox ? ageBox.right <= box.right + 0.5 : true,
-          glyphFirst: meta.firstElementChild.dataset.slot === 'task-row-watch' }
-      })()`) as Meta
-
-    expect(sidebarWidth()).toBe(264)
-    // Narrowest column: the age is gone whole (no "· 1…"), the glyph and the references are there.
-    const narrow = read()
-    expect(narrow.age).toBeNull()
-    expect(narrow.text).not.toMatch(/ · \d+[smhd]?…?$/)
-    // Both compact references cannot fit beside the state and glyph at 264px. Every reference
-    // stays reachable: inline, or through the protected overflow rather than a clipped link.
-    const overflow = `${META_ROW} [data-slot="reference-overflow"]`
-    const shown = waitForSettledSample(browser, `(() => {
-      const button = document.querySelector('${overflow}')
-      if (!button) return null
-      const chips = document.querySelectorAll('${META_ROW} [data-slot="pr-chip"], ${META_ROW} [data-slot="issue-chip"]')
-      return { hidden: Number(button.textContent.replace('+', '')), inline: [...chips].map((chip) => chip.textContent).join(' ') }
-    })()`) as { hidden: number; inline: string }
-    const inlineCount = shown.inline === '' ? 0 : shown.inline.split(' ').length
-    expect(shown.hidden).toBeGreaterThan(0)
-    expect(shown.hidden + inlineCount).toBe(2)
-    browser.click(overflow)
-    // One sample, read as it passes the wait (#409, hearsay-tools/cezarion#1027). Under a loaded
-    // Squeal slow tier the list existed at the wait and was gone at the next read: the click had toggled a hover-opened list shut. reference-overflow.test.tsx pins that fix.
-    const list = browser.waitForValue(`(() => {
-      const list = document.querySelector('[data-slot="reference-overflow-list"]')
-      const links = list?.querySelectorAll('a').length ?? 0
-      return links > 0 ? { text: list.textContent, links } : null
-    })()`) as { text: string; links: number }
-    // The list names every reference, the inline ones too.
-    expect(list.links).toBe(2)
-    for (const reference of ['#12345', '#67890']) expect(list.text).toContain(reference)
-    browser.press('Escape')
-    expect(narrow.glyphInside && narrow.glyphFirst).toBe(true)
-    // Stable: the decision does not flip across repeated frames at the same width.
-    for (let i = 0; i < 8; i += 1) expect(read().age).toBeNull()
-    browser.screenshot(`${artifactsDir}/quick-list-mark-age-dropped-264.png`, { viewport: true })
-
-    dragHandle(156)
-    expect(sidebarWidth()).toBe(420)
-    // Resizing by drag is a desktop-pointer affordance, so this runs on a hover-capable pointer:
-    // a `hover: none` session reserves a 44px touch pin slot on every row. The age can only come
-    // back if the line fits at 420px. Measure it as `useAgeDropped` does (the contents' Range
-    // width plus the references the fit removed); when the product dropped the age, add the
-    // width of ` · ${STABLE_AGE}` in the line's font, measured on a span the spec owns. New meta
-    // content then fails here with both numbers, not as a 30 s timeout.
-    const fit = waitForSettledSample(browser, `(() => {
-      const meta = document.querySelector('${META_ROW} [data-slot="task-row-meta"]')
-      if (!meta) return null
-      const age = meta.querySelector('[data-slot="task-row-age"]')
-      const range = document.createRange()
-      range.selectNodeContents(meta)
-      const references = meta.querySelector('[data-reference-width]')
-      const missing = references ? Math.max(0, Number(references.dataset.referenceWidth) - references.getBoundingClientRect().width) : 0
-      let ageWidth = 0
-      if (!age) {
-        const font = getComputedStyle(meta)
-        const probe = document.createElement('span')
-        probe.className = 'tabular-nums'
-        probe.textContent = ' · ${STABLE_AGE}'
-        probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;left:-10000px'
-        probe.style.font = font.font
-        probe.style.letterSpacing = font.letterSpacing
-        document.body.append(probe)
-        ageWidth = probe.getBoundingClientRect().width
-        probe.remove()
-      }
-      return { age: age?.textContent ?? null, needed: Math.ceil(range.getBoundingClientRect().width + missing + ageWidth), available: meta.clientWidth }
-    })()`) as { age: string | null; needed: number; available: number }
-    expect(fit.needed, `meta line needs ${fit.needed}px with its age at 420px, but has ${fit.available}px`).toBeLessThanOrEqual(fit.available)
-    expect(fit.age).toBe(STABLE_AGE)
-    const restored = read()
-    expect(restored.ageInside && restored.glyphInside && restored.glyphFirst).toBe(true)
-    for (let i = 0; i < 8; i += 1) expect(read().age).not.toBeNull()
-    browser.screenshot(`${artifactsDir}/quick-list-mark-age-restored-420.png`, { viewport: true })
-
-    // And back: the same stored width decides, so the age leaves again.
-    dragHandle(-156)
-    expect(sidebarWidth()).toBe(264)
-    browser.waitForValue(`document.querySelector('${META_ROW} [data-slot="task-row-age"]') === null`)
-    expect(read().glyphInside).toBe(true)
-  }))
-
-  it('clamps at both ends — the column can never collapse or swallow the view', () => {
-    dragHandle(4000)
-    expect(sidebarWidth()).toBe(420)
-    dragHandle(-4000)
-    expect(sidebarWidth()).toBe(264)
-  })
-
-  it('resizes from the keyboard and resets on double-click', () => {
-    browser.evaluate(`document.querySelector('${HANDLE}').focus()`)
-    browser.press('End')
-    expect(sidebarWidth()).toBe(420)
-    browser.press('ArrowLeft')
-    expect(sidebarWidth()).toBe(404)
-    browser.press('Home')
-    expect(sidebarWidth()).toBe(264)
-
-    browser.press('ArrowRight')
-    expect(sidebarWidth()).toBe(280)
-    browser.evaluate(`(() => {
-      const el = document.querySelector('${HANDLE}')
-      el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     })()`)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width === 264`)
+    expect(measured).toEqual({ title: FULL_TITLE, tooltip: FULL_TITLE, lines: 1, cut: true, width: 248, overflows: false, unread: true, chips: 0 })
+    browser.screenshot(`${artifactsDir}/quick-list-width-contention-248.png`, { viewport: true })
   })
 
-  it('is a desktop affordance only: below md there is no handle to reach', () => {
-    browser.setViewport(390, 844)
-    browser.goto(`${wideUrl}/p/${wideProject}/`)
-    browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
-
-    // The aside is still in the DOM (display:none), so the handle inside it is unreachable
-    // rather than absent — and the sheets of the phone bring no handle of their own.
-    expect(browser.isVisible(HANDLE)).toBe(false)
-    for (const [open, sheet] of [[openSwitchSheet, SWITCH_SHEET], [openGroundSheet, GROUND_SHEET]] as const) {
-      open(browser)
-      expect(browser.evaluate(`document.querySelectorAll('${sheet} ${HANDLE}').length`)).toBe(0)
-      closeSheet(browser, sheet)
-    }
+  it('leads the meta line with the plugin mark, inside the line (#729)', () => {
+    const measured = waitForSettledSample<{ glyphInside: boolean; glyphFirst: boolean }>(browser, `(() => {
+      const meta = document.querySelector('${META_ROW} [data-slot="task-row-meta"]')
+      const mark = meta?.querySelector('[data-slot="task-row-watch"]')
+      if (!mark) return null
+      const box = meta.getBoundingClientRect(), glyph = mark.getBoundingClientRect()
+      return { glyphInside: glyph.width > 0 && glyph.left >= box.left && glyph.right <= box.right,
+        glyphFirst: meta.querySelector('[data-slot^="task-row-"]') === mark }
+    })()`)
+    expect(measured).toEqual({ glyphInside: true, glyphFirst: true })
+    browser.screenshot(`${artifactsDir}/quick-list-mark-248.png`, { viewport: true })
   })
 })
 
-/** The other half of the truth: with no runs, the sidebar says so rather than inventing any. */
+/** The other half of the truth: with no runs, the page says so rather than inventing any. */
 describe('empty quick-list', () => {
   let emptyServer: ChildProcess
   let emptyRoot: string
@@ -1429,7 +1131,7 @@ describe('empty quick-list', () => {
 
   it('shows the honest empty state — a fresh cezar has nothing to list', () => {
     browser.goto(`${emptyUrl}/p/${emptyProject}/finished`)
-    browser.waitForFunction(`document.querySelector('[data-slot="project-task-navigation"]') !== null && document.querySelector('[data-slot="main"]')?.textContent.includes('No finished tasks yet')`)
+    browser.waitForFunction(`document.querySelector('[data-slot="main"]')?.textContent.includes('No finished tasks yet')`)
 
     expect(browser.text('[data-slot="main"]')).toContain('No finished tasks yet')
     expect(browser.count(ROW)).toBe(0)
@@ -1452,31 +1154,29 @@ describe('persistent task pins (#93)', () => {
     browser.click(pin)
     browser.waitForFunction(`document.querySelector('${pin}').getAttribute('aria-pressed') === 'true'`)
     expect(browser.url()).toContain(scoped('/finished'))
-    browser.setViewport(1280, 800)
-    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    // From 1404px the list beside a thread is open.
+    browser.setViewport(1440, 900)
+    browser.goto(`${baseUrl}${scoped('/tasks/fix-done')}`)
     // Both pinned finished rows appear in Finished with no separate Pinned section.
     expect(browser.waitForValue(`[...document.querySelectorAll('[data-bucket="Finished"] [data-slot="task-row"]')].map(x => x.dataset.runId)`,
       (ids: string[]) => ids.length === 2)).toEqual(['fix-done', 'fix-failed'])
-    // Wait for ProjectScopeRoute (/api/v1/projects) and the lazy /finished route to mount before unpinning.
-    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]') !== null`)
     const runs = await (await fetch(`${baseUrl}/api/v1/runs`)).json() as Array<{ id: string; pinned?: boolean; pinnedAt?: string }>
     expect(runs.find(r => r.id === 'fix-done')).toMatchObject({ pinned: true })
     expect(runs.find(r => r.id === 'fix-failed')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
-    // The sidebar and the Finished table load independently after the desktop reload.
-    const finishedRow = '[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]'
-    browser.waitForFunction(`document.querySelector('${finishedRow}') !== null`)
     // Unpinning a failure keeps it visible in both places.
-    browser.click('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')?.getAttribute('aria-pressed') === 'false'`)
-    expect(browser.count('[data-slot="sidebar"] [data-bucket="Pinned"]')).toBe(0)
-    expect(browser.count(finishedRow)).toBe(1)
+    const listed = `${TASK_LIST} [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]`
+    browser.click(listed)
+    browser.waitForFunction(`document.querySelector('${listed}')?.getAttribute('aria-pressed') === 'false'`)
+    expect(browser.count(`${TASK_LIST} [data-bucket="Pinned"]`)).toBe(0)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]') !== null`)
     const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
     expect(unpinned).not.toHaveProperty('pinned')
     expect(unpinned).not.toHaveProperty('pinnedAt')
   })
 })
 
-describe('archive from the sidebar (#780)', () => {
+describe('archive from the task list (#780)', () => {
   // Its own browser: the row button only exists where the primary pointer can hover, and headless
   // Chrome reports `(hover: none)` unless it is launched with the flag (see selection-states).
   const originalArgs = process.env.AGENT_BROWSER_ARGS
@@ -1501,9 +1201,9 @@ describe('archive from the sidebar (#780)', () => {
   } satisfies Partial<RunRecord>)
   const ARCHIVE_FIXTURE = [
     finishedRun('arc-review', 'Review the release checklist', 5, { status: RUN_STATUS.review }),
-    // Two title lines in any column; `arc-b`, the next row, has one in a 320px column.
+    // A title longer than its line; `arc-b`, the next row, has one that fits.
     finishedRun('arc-a', 'Tidy the release notes for the next minor version and its changelog entries', 10, { pinned: true, pinnedAt: ago(10 * 60_000) }),
-    finishedRun('arc-b', 'Rename the config loader', 20, { pinned: true, pinnedAt: ago(20 * 60_000) }),
+    finishedRun('arc-b', 'Rename a loader', 20, { pinned: true, pinnedAt: ago(20 * 60_000) }),
     finishedRun('arc-pinned', 'Pinned and finished', 30, { pinned: true, pinnedAt: ago(5 * 60_000) }),
     finishedRun('arc-scheduled', 'Waiting out a usage limit', 40, { status: RUN_STATUS.waiting, pinned: true, pinnedAt: ago(40 * 60_000), finishedAt: undefined, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
   ]
@@ -1539,12 +1239,8 @@ describe('archive from the sidebar (#780)', () => {
 
   beforeEach(() => {
     browser.setViewport(1440, 900)
-    browser.goto(`${archiveUrl}${archiveScoped('/')}`)
-    browser.evaluate(`(() => {
-      localStorage.removeItem('cez-sidebar-sections-collapsed')
-      localStorage.removeItem('cez-task-list-folds')
-    })()`)
-    browser.goto(`${archiveUrl}${archiveScoped('/')}`)
+    // A task that waits for review: opening it changes nothing in Finished.
+    browser.goto(`${archiveUrl}${archiveScoped('/tasks/arc-review')}`)
     browser.waitForFunction(`document.querySelector('${rowSel('arc-a')}') !== null`)
   })
 
@@ -1569,7 +1265,7 @@ describe('archive from the sidebar (#780)', () => {
   })
 
   it('keeps the next row\'s archive button under the pointer after an archive, whatever the title lengths', () => {
-    type Spot = { lines: number; height: number; top: number; pin: { x: number; y: number }; archive: { x: number; y: number } }
+    type Spot = { lines: number; cut: boolean; height: number; top: number; pin: { x: number; y: number }; archive: { x: number; y: number } }
     // Where a row's controls are, as viewport points and relative to the row's own top.
     const spot = (id: string) => `(() => {
       const row = document.querySelector('[data-bucket="Finished"] ${rowSel(id)}')
@@ -1580,21 +1276,19 @@ describe('archive from the sidebar (#780)', () => {
       const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
       return {
         lines: Math.round(title.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(title).lineHeight)),
+        cut: title.scrollWidth > title.clientWidth,
         height: box.height, top: box.top, pin: centre(pin), archive: centre(archive),
       }
     })()`
     const read = (id: string) => waitForSettledSample<Spot>(browser, spot(id))
-    // 320px: wide enough for the short title to stay on one line beside the buttons.
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '320')`)
-    browser.goto(`${archiveUrl}${archiveScoped('/')}`)
-    browser.waitForFunction(`document.querySelector('${rowSel('arc-a')}') !== null`)
-    browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
     const long = read('arc-a')
     const short = read('arc-b')
-    // The fixture holds the case: rows of different heights, one after the other.
-    expect(long.lines).toBe(2)
+    // The fixture holds the case: a title cut to one line beside one that fits, at one row height.
+    expect(long.lines).toBe(1)
+    expect(long.cut).toBe(true)
     expect(short.lines).toBe(1)
-    expect(long.height).toBeGreaterThan(short.height)
+    expect(short.cut).toBe(false)
+    expect(long.height).toBe(short.height)
     expect(ids('Finished')).toEqual(['arc-a', 'arc-b', 'arc-pinned'])
     // On the first line: one offset from the row's top in both rows.
     expect(short.archive.y - short.top).toBe(long.archive.y - long.top)
@@ -1617,7 +1311,7 @@ describe('archive from the sidebar (#780)', () => {
     browser.click(archiveBtn('arc-b'))
     browser.waitForFunction(`document.querySelector('${rowSel('arc-b')}') === null`)
     expect(browser.count('[role="alertdialog"]')).toBe(0)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Rename the config loader"')
+    expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Rename a loader"')
     expect((await stored('arc-b')).archived).toBe(true)
     browser.click('[data-slot="toast-action"]')
     browser.waitForFunction(`document.querySelector('[data-bucket="Finished"] ${rowSel('arc-b')}') !== null`)
@@ -1641,7 +1335,7 @@ describe('archive from the sidebar (#780)', () => {
     expect(back.pinned).toBe(true)
   })
 
-  it('omits the sidebar Archive all sweep button', () => {
+  it('omits the Archive all sweep button', () => {
     expect(waitForSettledSample(browser, `(() => {
       if (window.__cezIdle !== true) return null
       return document.querySelectorAll('[data-action="archive-group"]').length
@@ -1662,43 +1356,6 @@ describe('archive from the sidebar (#780)', () => {
       restoreContrastQaDefaults(browser)
     }
   })
-
-  it('folds sections with the keyboard, and persists across canonical routes (#811)', () => {
-    const desktop = '[data-slot="sidebar"]'
-    const finished = `${desktop} [data-bucket="Finished"] [data-slot="section-toggle"]`
-    // Reject the empty loading sample; keep the exact bucket order in the assertion (hearsay-tools/cezarion#1981).
-    expect(browser.waitForValue<string[]>(`Array.from(document.querySelectorAll('${desktop} [data-bucket]')).map(el => el.dataset.bucket)`, value => value.length > 0)).toEqual(['Needs you', 'Working', 'Finished'])
-    focusWithKeyboard(browser, finished)
-    browser.press('Enter')
-    expect(browser.waitForValue(`document.querySelector('${finished}').getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-    browser.goto(`${archiveUrl}/p/default/`)
-    expect(browser.waitForValue(`document.querySelector('${finished}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-    try {
-      for (const variant of contrastQaVariants.filter(v => v.density === 'comfortable' && v.viewport.width !== 360)) {
-        applyContrastQaVariant(browser, variant)
-        const toggle = `${desktop} [data-bucket="Finished"] [data-slot="section-toggle"]`
-        expect(browser.waitForValue(`document.querySelector('${toggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-        settleVisual(browser, desktop, { theme: variant.theme })
-        const facts = browser.waitForValue<{ count: string; unread: boolean }>(`(() => { const el = document.querySelector('${toggle}'); return { count: el.getAttribute('aria-label'), unread: !!el.querySelector('[aria-label="unread"]') }; })()`)
-        expect(facts.count).toBe('Finished 3, unread tasks')
-        expect(facts.unread).toBe(true)
-        const contrast = browser.evaluate(contrastSampleExpression(toggle)) as ContrastSample
-        expect(contrast.ratio).toBeGreaterThanOrEqual(4.5)
-        browser.screenshot(`${artifactsDir}/sidebar-sections-${variant.id}.png`)
-        focusWithKeyboard(browser, toggle)
-        browser.press('Space')
-        expect(browser.waitForValue(`document.querySelector('${toggle}').getAttribute('aria-expanded')`, value => value === 'true')).toBe('true')
-        browser.click(toggle)
-        expect(browser.waitForValue(`document.querySelector('${toggle}').getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-      }
-    } finally {
-      restoreContrastQaDefaults(browser)
-      browser.goto(`${archiveUrl}${archiveScoped('/')}`)
-      browser.waitForFunction(`document.querySelector('${finished}') !== null`)
-      browser.click(finished)
-      browser.waitForFunction(`document.querySelector('${finished}').getAttribute('aria-expanded') === 'true'`)
-    }
-  }, 120_000)
 })
 
 describe('swipe to archive on touch (#780 §7)', () => {
@@ -1723,9 +1380,9 @@ describe('swipe to archive on touch (#780 §7)', () => {
     steps: [],
     ...extra,
   } satisfies Partial<RunRecord>)
-  // Enough finished rows that the sidebar scrolls at 500px tall.
+  // Enough finished rows that the list scrolls at 500px tall.
   const SWIPE_FIXTURE = [
-    // Not finished as far as the sidebar is concerned: it sits in Working, waiting out a usage
+    // Not finished as far as the list is concerned: it sits in Working, waiting out a usage
     // limit. (A `running` record would not survive the store's boot-time reconcile.)
     swipeRun('sw-live', 'Waiting out a usage limit', 1, { status: RUN_STATUS.waiting, finishedAt: undefined, pinned: true, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
     ...Array.from({ length: 10 }, (_, i) => swipeRun(`sw-${i}`, `Finished task ${i}`, 10 + i, { pinned: true })),
@@ -1785,7 +1442,8 @@ describe('swipe to archive on touch (#780 §7)', () => {
         features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
       }, sessionId)
     })
-    browser.goto(`${swipeUrl}/p/${swipeProject}/`)
+    // The thread of the scheduled task, whose row does not swipe.
+    browser.goto(`${swipeUrl}/p/${swipeProject}/tasks/sw-live`)
     browser.waitForFunction(`document.querySelector('${SWIPE} > ${rowSel('sw-0')}') !== null`)
   })
 
@@ -1889,7 +1547,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
         expect(parked.ratio, `${variant.id} parked: ${parked.foreground} on ${parked.background}`).toBeGreaterThanOrEqual(4.5)
         const icon = browser.evaluate(contrastSampleExpression(`${actionSel('sw-4')} svg`, 'color', 'parent')) as ContrastSample
         expect(icon.ratio, `${variant.id} parked icon`).toBeGreaterThanOrEqual(3)
-        browser.goto(`${swipeUrl}/p/${swipeProject}/`)
+        browser.goto(`${swipeUrl}/p/${swipeProject}/tasks/sw-live`)
         browser.waitForFunction(`document.querySelector('${SWIPE} > ${rowSel('sw-4')}') !== null`)
       }
     } finally {

@@ -8,6 +8,7 @@ import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
 import { pathShown } from './route-shown'
+import { BAR_NEW_TASK, openSwitchPanel, SWITCH_PANEL, switchRow, waitForBar } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 let root: string
@@ -110,16 +111,15 @@ afterAll(async () => {
 })
 
 describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () => {
-  it('shows hosts in the rail, runs a remote task through the gateway without touching main routes or sockets, handles offline/reconnect, and renders unknown hosts', async () => {
-    // 1. Open main server root, expand rail, confirm "This server" + "Remote Lab" and cross-host <a>.
+  it('shows hosts in the project switch, runs a remote task through the gateway without touching main routes or sockets, handles offline/reconnect, and renders unknown hosts', async () => {
+    // 1. Open main server root, open the switch, confirm "This server" + "Remote Lab" and cross-host <a>.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
-    browser.waitForFunction(`document.querySelector('[data-slot="rail-host-group"][data-host-id="remote-b"]') !== null`)
-    browser.click('[data-slot="rail-expand-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="rail-host-group"][data-host-id="remote-b"]')?.textContent?.includes('Remote Lab')`)
+    openSwitchPanel(browser)
+    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="local"]')?.textContent?.includes('This server')`)
+    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="remote-b"]')?.textContent?.includes('Remote Lab')`)
 
-    const remoteHref = browser.evaluate(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a')?.getAttribute('href')`,
-    )
+    const remoteLink = `${switchRow(remoteProjectId, 'remote-b')} [data-slot="switch-link"]`
+    const remoteHref = browser.waitForValue(`document.querySelector('${remoteLink}')?.getAttribute('href')`)
     expect(remoteHref).toBe(`/h/remote-b/p/${remoteProjectId}/`)
 
     const ALLOWED_MAIN_API = new Set(['/api/v1/hosts', '/api/v1/hosts/projects', '/api/v1/hosts/signals', '/api/v1/workspace/ui-state', '/api/v1/health'])
@@ -127,16 +127,16 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
     let remoteRunId = ''
     await withHostNetworkTrace(browser, async (net) => {
       // 2. Follow the cross-host link (full page load into /h/remote-b/p/<remoteProjectId>/).
-      browser.click(`[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] a`)
+      browser.click(remoteLink)
       pathShown(browser, path => path.startsWith(`/h/remote-b/p/${remoteProjectId}/`))
-      browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
+      waitForBar(browser)
 
       // Appearance comes from main server (compact), not remote server (ultra).
       browser.waitForFunction(`document.documentElement.dataset.density === 'compact'`)
       expect(browser.evaluate(`document.documentElement.dataset.width ?? 'narrow'`)).toBe('narrow')
 
       // 3. Start a task on the remote host (mock:cezar-ask + mock:resume-cezar-done), answer the question, open Changes diff.
-      browser.click('[data-slot="sidebar"] a[href$="/new"]')
+      browser.click(`${BAR_NEW_TASK}[href$="/new"]`)
       pathShown(browser, `/h/remote-b/p/${remoteProjectId}/new`)
       browser.waitForFunction(`(() => { const b = document.querySelector('[aria-label="Choose a skill or workflow"]'); return b !== null && !b.hasAttribute('disabled') && !b.textContent?.includes('…'); })()`)
       browser.click('[data-slot="composer"] textarea')

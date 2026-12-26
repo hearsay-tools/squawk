@@ -16,6 +16,7 @@ import { clearWithKeyboard } from './clear-field'
 import { openSessionActivityRow } from './session-activity'
 import { closeSheet, GROUND_SHEET, GROUND_TAB, groundRow, openGroundSheet, PROJECT_SWITCH, SWITCH_SHEET, waitForSheet } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
+import { listRow } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 // Real layout regression: jsdom cannot resolve density, clipping, or hit testing.
@@ -42,14 +43,12 @@ beforeAll(async () => {
   mkdirSync(join(root, '.ai/squawk/workflows'), { recursive: true })
   writeFileSync(join(root, '.ai/squawk/workflows/touch-flow.yaml'), 'name: touch-flow\nskills:\n  - touch-check\n')
   // real-clock: browser e2e renders relative age against the live clock; seeding 5m in the past
-  // keeps shortAge in the compact minutes band instead of 'just now' (<10s, hearsay-tools/squawk#4358),
-  // which overflows a 264px touch sidebar row beside two chips and is dropped whole by useAgeDropped.
+  // keeps shortAge in the compact minutes band instead of 'just now' (<10s, hearsay-tools/squawk#4358).
   const createdAt = new Date(Date.now() - 5 * 60_000).toISOString()
   seedRuns(root, [({
     id: runId, title: 'Touch target fixture', task: 'Touch target fixture', workflow: 'quick-task',
     runner: 'claude', status: RUN_STATUS.done, pinned: true, archived: false, createdAt, tokensUsed: 0,
-    // Both references (#617 01b): the sidebar row shows them as plain text on touch, and the
-    // Workspace carries them as the real 44px links.
+    // Both references (#617 01b): the Workspace carries them as the real 44px links.
     pullRequestUrl: 'https://github.com/o/r/pull/594', referencedIssueUrl: 'https://github.com/o/r/issues/451',
     steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 'touch-fixture-session' }],
   } satisfies Partial<RunRecord>) satisfies RunRecord])
@@ -476,66 +475,9 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
   }
 })
 
-/** Keep the next missed click diagnosable without changing its readiness or input sequence. */
-function traceSidebarClick(row: string, width: number): (failed: boolean) => void {
-  try {
-    browser.evaluate(`(() => {
-    const selector = ${JSON.stringify(row)};
-    const originalRow = document.querySelector(selector);
-    const originalChip = originalRow?.querySelector('[data-slot="pr-chip"]');
-    const describe = el => el instanceof Element ? {
-      tag: el.tagName, slot: el.getAttribute('data-slot'), text: el.textContent?.slice(0, 120),
-      runId: el.closest('[data-run-id]')?.getAttribute('data-run-id'),
-    } : null;
-    const box = el => el?.getBoundingClientRect().toJSON() ?? null;
-    const sample = () => {
-      const currentRow = document.querySelector(selector);
-      const chip = currentRow?.querySelector('[data-slot="pr-chip"]');
-      const rect = chip?.getBoundingClientRect();
-      const centre = rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : null;
-      return { time: performance.now(), row: box(currentRow), chip: box(chip), chipTarget: describe(chip), centre,
-        centreHit: centre ? describe(document.elementFromPoint(centre.x, centre.y)) : null,
-        sameRow: currentRow === originalRow, sameChip: chip === originalChip,
-        url: location.href, viewport: { width: innerWidth, height: innerHeight } };
-    };
-    const initial = sample();
-    const events = [];
-    const types = ['pointermove', 'pointerdown', 'pointerup', 'click'];
-    const listener = event => {
-      if (events.length >= 16) return;
-      events.push({ type: event.type, x: event.clientX, y: event.clientY,
-        target: describe(event.target), path: event.composedPath().map(describe).filter(Boolean),
-        hit: describe(document.elementFromPoint(event.clientX, event.clientY)), ...sample() });
-    };
-    types.forEach(type => document.addEventListener(type, listener, true));
-    window.__sidebarClickTrace = () => {
-      types.forEach(type => document.removeEventListener(type, listener, true));
-      delete window.__sidebarClickTrace;
-      return { selector, initial, events, final: sample() };
-    };
-  })()`)
-  } catch (error) {
-    console.error('Sidebar click trace installation unavailable:', error)
-    return () => {}
-  }
-  return (failed) => {
-    try {
-      const evidence = browser.evaluate('window.__sidebarClickTrace?.()')
-      if (failed) {
-        const directory = resolve(import.meta.dirname, '../../../.ai/qa/failures/touch-targets')
-        mkdirSync(directory, { recursive: true })
-        writeFileSync(join(directory, `${width}-sidebar-row-click.json`), JSON.stringify(evidence, null, 2))
-      }
-    } catch (error) {
-      // Diagnostic collection must preserve the click/navigation failure.
-      console.error('Sidebar click evidence unavailable:', error)
-    }
-  }
-}
-
 describe('references on a device that cannot hover (#617 01b)', () => {
   for (const [width, height] of [[360, 640], [390, 844]] as const) {
-    it(`${width}px: Session activity carries the 44px links, and the touch sidebar row is the tap target`, () => {
+    it(`${width}px: Session activity carries the 44px links, and the touch task list row is the tap target`, () => {
       browser.setViewport(width, height)
       browser.goto(`${baseUrl}/p/${project}/tasks/${runId}`)
       // The matrix above leaves its last density and theme on the root; start from the defaults.
@@ -575,34 +517,17 @@ describe('references on a device that cannot hover (#617 01b)', () => {
       expect(header.scroll).toBeLessThanOrEqual(header.inner)
       browser.screenshot(`${artifacts}/${width}-touch-header-references.png`, { viewport: true })
 
-      // The sidebar row is a `hover: none` affordance, not a width one, and the phone has no
-      // quick list: measure it in the desktop sidebar of this hover-less
-      // browser. The phone half of the test is the Session activity card above.
+      // The list row is a `hover: none` affordance, not a width one, and the phone has no task
+      // list: measure it beside the thread of this hover-less browser at a desktop width. The phone
+      // half of the test is the Session activity card above.
       browser.setViewport(1440, 900)
-      browser.goto(`${baseUrl}/p/${project}`)
-      const row = `[data-slot="sidebar"] [data-slot="task-row"][data-run-id="${runId}"]`
-      const meta = browser.waitForValue(`(() => {
-        const meta = document.querySelector('${row} [data-slot="task-row-meta"]')
-        if (!meta) return null
-        return { text: meta.textContent, links: meta.querySelectorAll('a').length, focusable: meta.querySelectorAll('[tabindex], a, button').length,
-          inert: [...meta.querySelectorAll('[data-slot="pr-chip"], [data-slot="issue-chip"]')].map((chip) => chip.dataset.inert) }
-      })()`) as { text: string; links: number; focusable: number; inert: string[] }
-      expect(meta.text).toMatch(/^#594#451/)
-      expect(browser.evaluate(`document.querySelector('${row} [data-slot="task-row-dot"] [data-slot="squawk-code"]')?.textContent`)).toMatch(/^\d{4,}$/)
-      expect(meta).toMatchObject({ links: 0, focusable: 0, inert: ['true', 'true'] })
-      // Tapping the reference text opens the task: the row is the one target. A plain click on
-      // the text, not `tapEdge`: on the 390px run its right-edge hit test missed this inline
-      // span (hits [true, false, true, true, true]); the edge probes are for block controls.
-      // hearsay-tools/cezarion#3048: retain event-time geometry if this click misses again.
-      const finishTrace = traceSidebarClick(row, width)
-      let failed = true
-      try {
-        browser.click(`${row} [data-slot="task-row-meta"] [data-slot="pr-chip"]`)
-        pathShown(browser, path => path.endsWith(`/tasks/${runId}`))
-        failed = false
-      } finally {
-        finishTrace(failed)
-      }
+      browser.goto(`${baseUrl}/p/${project}/tasks/${runId}/overview`)
+      const row = listRow(runId)
+      browser.waitForFunction(`document.querySelector('${row} [data-slot="task-row-meta"]') !== null`)
+      expect(browser.text(`${row} [data-slot="task-row-code"]`)).toMatch(/^@\d{4,}$/)
+      expect(browser.count(`${row} [data-slot="task-row-meta"] :is(a, button, [tabindex])`)).toBe(0)
+      browser.click(`${row} [data-slot="task-row-meta"]`)
+      pathShown(browser, path => path.endsWith(`/tasks/${runId}`))
     })
   }
 })

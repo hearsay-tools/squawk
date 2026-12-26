@@ -9,7 +9,8 @@ import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture 
 import { waitForSettledSample } from './visual-ready'
 
 // The four stations bar (.ai/specs/2026-12-18-four-stations-shell.md §1, §2) with real layout and
-// the real stylesheet. The shell does not mount the bar yet, so a private page renders it.
+// the real stylesheet. A private page renders it, to give it every state; `desktop-shell.e2e.ts` has
+// the bar in the shell.
 const fixtureName = 'station-bar'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/station-bar')
 let browser: AgentBrowser

@@ -11,10 +11,11 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { settleVisual } from './visual-ready'
 import { focusWithKeyboard } from './contrast'
+import { TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
- * Sidebar task membership (every unarchived task, uncapped), unpinning focus + page reachability, folding, and saved `sidebarLimits` tolerance
+ * Task-list membership beside a thread (every unarchived task, uncapped), unpinning focus + page reachability, and saved `sidebarLimits` tolerance
  * (hearsay-tools/squawk#5454).
  */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/sidebar-limits')
@@ -156,7 +157,7 @@ beforeAll(async () => {
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
-  // Legacy stored sidebarLimits in ui-state must remain readable without error and never cap the sidebar.
+  // Legacy stored sidebarLimits in ui-state must remain readable without error and never cap the list.
   const putRes = await fetch(`${base}/api/v1/p/${project}/ui-state`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
@@ -173,20 +174,21 @@ afterAll(async () => {
 })
 
 for (const theme of ['light', 'dark']) {
-  it(`${theme}: shows every unarchived task uncapped, folds headings without navigating, and omits removed controls`, () => {
+  it(`${theme}: shows every unarchived task uncapped and omits removed controls`, () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/settings`)
     browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
-    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}'); localStorage.removeItem('cez-sidebar-sections-collapsed'); document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
+    browser.evaluate(`localStorage.setItem('cez-theme', '${theme}'); document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
     browser.setReducedMotion()
 
     // Settings -> Sidebar limits section is removed from project settings navigation.
     expect(browser.count('a[href$="/settings/sidebar"]')).toBe(0)
     expect(browser.count('[data-slot="sidebar-settings"]')).toBe(0)
 
-    browser.goto(`${base}/p/${project}/needs-you`)
-    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
-    const container = '[data-slot="sidebar"]'
+    // An opened, read and pinned task: opening it changes nothing in the list's order.
+    browser.goto(`${base}/p/${project}/tasks/done-pin-1`)
+    browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
+    const container = TASK_LIST
     const state = browser.waitForValue<{
       buckets: string[]
       needsYouCount: number
@@ -233,37 +235,24 @@ for (const theme of ['light', 'dark']) {
     })
 
     settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
-    browser.screenshot(join(artifacts, `sidebar-${theme}.png`), { viewport: true })
-
-    // Group headings remain fold/expand controls and never navigate.
-    const needsToggle = `${container} [data-bucket="Needs you"] [data-slot="section-toggle"]`
-    const beforePath = browser.evaluate('location.pathname') as string
-    browser.click(needsToggle)
-    expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'false')).toBe('false')
-    expect(browser.evaluate('location.pathname')).toBe(beforePath)
-    settleVisual(browser, `${container} [data-slot="quick-list"]`, { theme: theme as 'light' | 'dark' })
-    browser.screenshot(join(artifacts, `sidebar-folded-${theme}.png`), { viewport: true })
-    browser.click(needsToggle)
-    expect(browser.waitForValue(`document.querySelector('${needsToggle}')?.getAttribute('aria-expanded')`, value => value === 'true')).toBe('true')
+    browser.screenshot(join(artifacts, `task-list-${theme}.png`), { viewport: true })
   }, 120_000)
 }
 
 it('unpinning keeps the row and keyboard focus, and the task stays on /working and /finished', async () => {
   try {
     browser.setViewport(1440, 900)
-    browser.goto(`${base}/p/${project}/needs-you`)
-    browser.evaluate(`localStorage.removeItem('cez-sidebar-sections-collapsed')`)
-    browser.goto(`${base}/p/${project}/needs-you`)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"]') !== null`)
+    browser.goto(`${base}/p/${project}/tasks/done-pin-1`)
+    browser.waitForFunction(`document.querySelector('${TASK_LIST} [data-bucket="Working"] [data-run-id="work-pin-1"]') !== null`)
 
-    const pin = '[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"] [data-slot="pin-toggle"]'
+    const pin = `${TASK_LIST} [data-bucket="Working"] [data-run-id="work-pin-1"] [data-slot="pin-toggle"]`
     focusWithKeyboard(browser, pin)
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${pin}')?.getAttribute('aria-pressed') === 'false'`)
     expect(browser.evaluate(`document.activeElement === document.querySelector('${pin}')`)).toBe(true)
 
     // A read result that is unpinned stays too.
-    const donePin = '[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]'
+    const donePin = `${TASK_LIST} [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]`
     focusWithKeyboard(browser, donePin)
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${donePin}')?.getAttribute('aria-pressed') === 'false'`)

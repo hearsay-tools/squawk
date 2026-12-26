@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
+import { goToGround } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
 import { pathShown } from './route-shown'
@@ -175,26 +176,24 @@ describe('remote host plugin screens (hearsay-tools/squawk#5446)', () => {
 
     await withHostNetworkTrace(browser, async (net) => {
       browser.goto(`${mainOrigin}${remotePrefix}/`)
-      browser.waitForFunction(`document.querySelector('[data-slot="view-tabs"] a[aria-label="Reports"]') !== null`)
-
       // 1. Reports loads its module from main and reads data from remote-b.
-      browser.click('[data-slot="view-tabs"] a[aria-label="Reports"]')
+      goToGround(browser, '/reports')
       settleVisual(browser, '[data-route="reports"]', { idle: true })
       expect(browser.text('[data-route="reports"]')).toContain('Reports')
 
       // 2. Automations loads its module from main and reads data from remote-b.
-      browser.click('[data-slot="view-tabs"] a[aria-label="Automations"]')
+      goToGround(browser, '/automations')
       settleVisual(browser, '[data-route="automations"]', { idle: true })
       expect(browser.text('[data-route="automations"]')).toContain('Automations')
 
       // 3. Shared host-folder plugin uses main's module & stylesheet with remote-b's data.
-      browser.click('[data-slot="view-tabs"] a[aria-label="Shared Notes"]')
+      goToGround(browser, '/shared-notes')
       settleVisual(browser, '#shared-notes[data-host="remote"]', { idle: true })
       expect(browser.text('#shared-notes')).toBe('module=main data=remote')
       expect(browser.evaluate(`getComputedStyle(document.querySelector('#shared-notes')).paddingTop`)).toBe('19px')
 
       // 4. Remote-only plugin shows the notice and never loads code or CSS.
-      browser.click('[data-slot="view-tabs"] a[aria-label="Remote Notes"]')
+      goToGround(browser, '/remote-notes')
       settleVisual(browser, '[data-slot="plugin-screen-remote-notice"]', { idle: true })
       expect(browser.text('[data-slot="plugin-screen-remote-notice"]')).toContain('Remote Notes isn’t available on remote hosts')
       expect(browser.text('[data-slot="plugin-screen-remote-notice"]')).toContain('The cockpit loads screen code only from the main server.')

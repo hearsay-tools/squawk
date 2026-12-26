@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, readTestEnv } from './agent-browser'
 import { expectSectionPage } from './section-page.testkit'
+import { BAR, goToGround, station } from './desktop-bar.testkit'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 let browser: AgentBrowser
@@ -33,7 +34,7 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
           inPage: nav.closest('[data-slot="main"] [data-slot="section-page-list"]') !== null,
           taskList: document.querySelector('[data-slot="task-quick-list"]') !== null };
       })()`)
-      expect(facts).toEqual({ groups: ['project', 'global'], lists: 1, inPage: true, taskList: true })
+      expect(facts).toEqual({ groups: ['project', 'global'], lists: 1, inPage: true, taskList: false })
       browser.screenshot(`${artifacts}/settings-sidebar-${theme}.png`, { viewport: true })
       browser.click(`${sidebar} [data-section="appearance"]`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-section="appearance"][aria-current="page"]')?.getAttribute('href')`)).toBe('/settings/global/appearance')
@@ -45,18 +46,21 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
       expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/working"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
         .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools'] }))
+      // The page has each of them once: the bar's stations are outside it.
+      expect(browser.evaluate(`['/needs-you', '/working', '/finished', '/tools'].map(href =>
+        [...document.querySelectorAll('[data-slot="main"] a[href="' + href + '"]')].filter(a => a.checkVisibility()).length)`)).toEqual([1, 1, 1, 1])
       browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
-      // The project index has its own row, General, and the Settings view tab lands there too.
+      // The project index has its own row, General, and the Settings row of Ground lands there too.
       browser.click(`${sidebar} [data-section="general"]`)
       browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
       expect(browser.waitForValue(`document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
       browser.goto(`${base}/p/default/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('[data-route="settings-agent-defaults"]') !== null`)
-      browser.click('[data-slot="view-tabs"] a[aria-label="Settings"]')
+      goToGround(browser, '/settings')
       expect(browser.waitForValue(`document.querySelector('[data-route="settings"]') && document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
-      browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
-      browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector('${sidebar}') === null`)
+      browser.click(station('needs-you'))
+      browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null && document.querySelector('${sidebar}') === null`)
     })
   }
 
@@ -72,7 +76,7 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/default/settings/agent-defaults`)
     browser.fill(prompt, 'Unsaved words')
-    browser.setViewport(1024, 900)
+    browser.setViewport(800, 900)
     browser.waitForFunction(`document.querySelector('.settings-section-picker')?.checkVisibility() === true`)
     expect(browser.evaluate(`document.querySelector('${prompt}').value`)).toBe('Unsaved words')
     browser.setViewport(1440, 900)
@@ -108,10 +112,10 @@ describe('Settings section list (#622), the first column of the page (hearsay-to
     const facts = waitForSettledSample(browser, `(() => {
       const picker = document.querySelector('.settings-section-picker');
       if (!picker || picker.querySelector('summary')?.textContent !== 'Resources') return null;
-      return { open: picker.open, sidebarHidden: getComputedStyle(document.querySelector('[data-slot="sidebar"]')).display === 'none',
+      return { open: picker.open, barHidden: !document.querySelector('${BAR}')?.checkVisibility(),
         overflow: document.documentElement.scrollWidth > innerWidth };
     })()`)
-    expect(facts).toEqual({ open: false, sidebarHidden: true, overflow: false })
+    expect(facts).toEqual({ open: false, barHidden: true, overflow: false })
     // The global area has no index, so its picker has no General entry; the project one does.
     expect(browser.count('[data-slot="settings-nav-mobile"] [data-slot="settings-nav-index"]')).toBe(0)
     browser.goto(`${base}/p/default/settings/agent-defaults`)

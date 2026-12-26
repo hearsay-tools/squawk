@@ -8,6 +8,7 @@ import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/ru
 
 import { waitForSettledSample } from './visual-ready'
 import { dismissWithEscape } from './contrast'
+import { BAR_NEW_TASK, waitForBar } from './desktop-bar.testkit'
 import { clearWithKeyboard } from './clear-field'
 import { revealControl } from './control-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
@@ -18,7 +19,7 @@ import { pathShown, searchShown } from './route-shown'
 
 /**
  * The full-screen /new composer (R4 Steps 1.1 + 1.3) end-to-end against a LIVE dry-run server:
- * client navigation from the sidebar CTA reaches the React hero, the cmdk source dropdown lists
+ * client navigation from the bar's New task reaches the React hero, the cmdk source dropdown lists
  * this repo's project skills first, picking one + typing + submitting starts a real run — and
  * the API readback pins the created run to the exact skill-chain shape plus the persisted
  * `lastTask`. The second describe proves a full document load of `/new?skill=&ref=` only
@@ -232,12 +233,10 @@ describe('the full-screen /new against a live dry-run server', () => {
     }
   })
 
-  it('the sidebar CTA client-navigates to the React hero, focus already in the textarea', () => {
+  it('the bar\'s New task client-navigates to the React hero, focus already in the textarea', () => {
     browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="sidebar"] a[href="${scoped('/new')}"]') !== null`,
-    )
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/new')}"]`)
+    waitForBar(browser)
+    browser.click(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)
     browser.waitForFunction(`document.querySelector('[data-route="new"]') !== null`)
     expect(browser.url()).toBe(`${baseUrl}${scoped('/new')}`)
     expect(browser.isVisible('[data-route="new"] [data-slot="composer"]')).toBe(true)
@@ -256,9 +255,9 @@ describe('the full-screen /new against a live dry-run server', () => {
     expect(browser.evaluate(
       `document.querySelector('[data-slot="source-pill"]')?.dataset.sourceKind`,
     )).toBe('none')
-    // The version chip proves health arrived, but availability now refreshes in
+    // An idle page has health, but availability now refreshes in
     // the background. Wait for the first sweep before deriving the expected pill.
-    browser.waitForFunction(`document.querySelector('[data-slot="version-chip"]') !== null`)
+    browser.waitForFunction(`window.__cezIdle === true`)
     // The rule under test is legacy's: pill iff the HOST offers >1 backend. The host's own
     // CLIs are what they are (codex/opencode may genuinely be installed here), so assert
     // consistency with the live health answer rather than assuming a bare machine.
@@ -401,7 +400,7 @@ describe('the full-screen /new against a live dry-run server', () => {
 
     // The thread really rendered (the run parks at waiting under the dry-run mock).
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"] [data-slot="composer"] textarea') !== null`)
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/new')}"]`)
+    browser.click(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)
     // The started skill does NOT follow the user into the next task — the whole point of the
     // empty state. A fresh composer picks nothing and shows the invitation. Waiting on the
     // label rather than the kind: an unpicked pill reports `none` while still loading, and a
