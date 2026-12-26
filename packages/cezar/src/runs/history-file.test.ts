@@ -12,12 +12,15 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import * as fs from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('node:fs', async (importOriginal) => ({ ...await importOriginal<typeof import('node:fs')>() }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -77,6 +80,13 @@ async function collect(stream: Readable): Promise<Buffer> {
 async function loadArchive(dataDir: string, id: string): Promise<void> {
   const source = await openHistorySource(dataDir, id);
   await source!.close();
+}
+
+async function expectNoReplayStream(dataDir: string, id: string, size: number): Promise<void> {
+  const opens = vi.spyOn(fs, 'createReadStream');
+  const chunks = streamHistoryAfter(dataDir, id, size, new AbortController().signal);
+  expect(await collect(Readable.from(chunks))).toHaveLength(0);
+  expect(opens).not.toHaveBeenCalled();
 }
 
 describe('history-file', () => {
@@ -516,7 +526,7 @@ describe('history-file', () => {
     const stamp = statSync(compressed, { bigint: true });
     const reads = vi.spyOn(fsPromises, 'readFile');
     await loadArchive(dataDir, id);
-    expect(cachedArchiveSize(compressed, stamp)).toBe(size);
+    await expectNoReplayStream(dataDir, id, size);
     await loadArchive(dataDir, id);
     expect(reads.mock.calls.filter(([path]) => path === compressed)).toHaveLength(2);
     clearDecodedHistoryCache();
@@ -551,7 +561,7 @@ describe('history-file', () => {
     const read = (offset: number, signal = new AbortController().signal) =>
       collect(Readable.from(streamHistoryAfter(dataDir, id, offset, signal)));
     expect(cachedArchiveSize(compressed, statSync(compressed, { bigint: true }))).toBe(5);
-    expect(await read(5)).toHaveLength(0);
+    await expectNoReplayStream(dataDir, id, 5);
     expect((await read(1)).toString()).toBe('irst');
     await expect(read(6)).rejects.toMatchObject({ status: 409 });
     await expect(read(5, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
