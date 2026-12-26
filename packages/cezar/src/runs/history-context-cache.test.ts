@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function plan(seq: number, text = 'first') {
-  return JSON.stringify({ seq, ts: '2026-01-01T00:00:00Z', type: 'plan.updated', plan: [{ text }] }) + '\n';
+  return JSON.stringify({ seq, ts: new Date(0).toISOString(), type: 'plan.updated', plan: [{ text }] }) + '\n';
 }
 
 function fixture() {
@@ -58,7 +58,7 @@ it('tracks appends, same-size replacements, deletion and plain precedence over a
 
 it('rechecks open question sequences without a transcript write', async () => {
   const { file, read } = fixture();
-  writeFileSync(file, JSON.stringify({ type: 'ask.requested', seq: 1, ts: '2026-01-01T00:00:00Z', requestId: 'ask',
+  writeFileSync(file, JSON.stringify({ type: 'ask.requested', seq: 1, ts: new Date(0).toISOString(), requestId: 'ask',
     cardId: '00000000-0000-4000-8000-000000000001', questions: [{ header: 'Choice', question: 'Choose?' }] }));
   expect((await read()).contextEvents).toEqual([]);
   expect((await read([1])).contextEvents).toMatchObject([{ seq: 1 }]);
