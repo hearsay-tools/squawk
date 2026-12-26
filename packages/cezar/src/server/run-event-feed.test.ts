@@ -146,6 +146,52 @@ describe('ordered replay/live handoff', () => {
     expect(measured).toBe(260);
   });
 
+  it.each([
+    ['event', 'resolve'],
+    ['event', 'reject'],
+    ['snapshot', 'resolve'],
+    ['snapshot', 'reject'],
+  ] as const)('settles a pending %s handler after abort without reset or unhandled rejection (%s)', async (kind, outcome) => {
+    if (kind === 'snapshot') {
+      store.eventLog.appendEvent(runId, { type: 'item.started', item: { kind: 'message', id: 'pending', text: '' } });
+      store.eventLog.emitEphemeral(runId, { type: 'item.delta', itemId: 'pending', field: 'text', delta: 'held' });
+      store.eventLog.appendEvent(runId, { type: 'note', text: 'after snapshot' });
+    }
+    const controller = new AbortController();
+    let markStarted!: () => void;
+    const handlerStarted = new Promise<void>(resolve => { markStarted = resolve; });
+    let settle!: (error?: Error) => void;
+    const pending = new Promise<void>((resolve, reject) => {
+      settle = error => error ? reject(error) : resolve();
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const reset = vi.fn();
+    const handlers: Parameters<typeof subscribeRunFeed>[2] = {
+      event: async () => { if (kind === 'event') { markStarted(); await pending; } },
+      snapshot: async () => { if (kind === 'snapshot') { markStarted(); await pending; } },
+      reset,
+    };
+    const task = subscribeRunFeed({ store, dataDir }, { ...demand(), ...(kind === 'snapshot' ? { afterSeq: 3 } : {}) }, handlers, controller.signal);
+    if (kind === 'event') {
+      (store.lifecycle as RunLifecycle).publish('run.event', { runId, event: { seq: 1, ts: '', type: 'note', text: 'pending' } });
+    }
+    try {
+      await handlerStarted;
+      controller.abort();
+      await task;
+      settle(outcome === 'reject' ? new Error(`late ${kind} rejection`) : undefined);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(reset).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      settle();
+      await task;
+    }
+  });
+
   it('bounds a slow live consumer and stops on overflow', async () => {
     const controller = new AbortController();
     let released!: () => void;
