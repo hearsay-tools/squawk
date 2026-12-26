@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { withFiniteLive } from './finite-live'
 import { waitForSettledSample } from './visual-ready'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -196,14 +197,15 @@ describe('PageShell unified layout templates across themes and viewports', () =>
     })
   }
 
-  it('keeps Hangar tabs fixed when the unread result count changes', () => {
-    browser.setViewport(DESKTOP.width, DESKTOP.height)
+  it.each([DESKTOP, PHONE])('keeps Hangar tabs fixed when the unread result count changes at $width', async ({ width, height }) => {
+    browser.setViewport(width, height)
     const run = (id: string) => ({
       id,
       projectId: bootProject,
       title: `Finished ${id}`,
       task: `Finished ${id}`,
       workflow: 'default',
+      workflowLabel: 'Default',
       status: RUN_STATUS.done,
       createdAt: new Date(0).toISOString(),
       finishedAt: new Date(60_000).toISOString(),
@@ -211,40 +213,35 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       tokensUsed: 0,
       steps: [],
     })
-    const archivedPosition = () => browser.evaluate(`(() => { const r = document.querySelector('[data-slot="overview-tab"][data-view="archived"]').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) } })()`) as { x: number; y: number }
-    const heading = () => browser.evaluate(`document.querySelector('[data-slot="page-shell-header-title"]').textContent`) as string
-    const setRuns = (runs: ReturnType<typeof run>[]) => {
+    const position = (heading: string) => {
+      browser.goto(routeUrl(ROUTES[0], false))
+      const title = `document.querySelector('[data-slot="page-shell-header-title"]')?.textContent`
+      expect(browser.waitForValue(title, value => value === heading)).toBe(heading)
+      return waitForSettledSample(browser, `(() => {
+        const tab = document.querySelector('[data-slot="overview-tab"][data-view="archived"]');
+        if (!tab || ${title} !== ${JSON.stringify(heading)}) return null;
+        const r = tab.getBoundingClientRect();
+        return { x: r.x, y: r.y };
+      })()`, value => value !== null)
+    }
+    const setRuns = (count: number) => {
+      const runs = Array.from({ length: count }, (_, i) => run(String(i + 1)))
       browser.routeJson('**/api/v1/workspace/runs-index', {
-        projectsDigest: 'page-shell-tabs',
-        runs,
-        perProjectLimit: 200,
-        truncated: [],
-        unread: [],
-        referenceStatuses: {},
-        generation: `page-shell-tabs-${runs.length}`,
-        eventSeq: 0,
+        runs, perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {},
+        generation: `page-shell-tabs-${count}`, eventSeq: 0,
       })
       browser.routeJson('*/run-summaries*', runs)
-      browser.goto(routeUrl(ROUTES[0], false))
-      browser.waitForFunction(`document.querySelector('[data-slot="overview-tab"][data-view="archived"]') !== null`)
-      return archivedPosition()
     }
     try {
-      browser.abortRoute('**/api/v1/workspace/runs-index')
-      browser.abortRoute('*/run-summaries*')
-      browser.goto(routeUrl(ROUTES[0], false))
-      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]') !== null`)
-      expect(heading()).toBe('Finished')
-      const unknown = archivedPosition()
-
-      const one = setRuns([run('one')])
-      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]').textContent === '1 unread result'`)
-      expect(heading()).toBe('1 unread result')
-      const twelve = setRuns(Array.from({ length: 12 }, (_, index) => run(String(index + 1))))
-      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]').textContent === '12 unread results'`)
-      expect(heading()).toBe('12 unread results')
-      expect(one).toEqual(unknown)
-      expect(twelve).toEqual(one)
+      await withFiniteLive(browser, () => {
+        browser.abortRoute('**/api/v1/workspace/runs-index')
+        browser.abortRoute('*/run-summaries*')
+        const unknown = position('Finished')
+        setRuns(1)
+        expect(position('1 unread result')).toEqual(unknown)
+        setRuns(12)
+        expect(position('12 unread results')).toEqual(unknown)
+      })
     } finally {
       browser.unroute('*/run-summaries*')
       browser.unroute('**/api/v1/workspace/runs-index')

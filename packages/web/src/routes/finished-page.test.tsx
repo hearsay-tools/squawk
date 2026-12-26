@@ -196,6 +196,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar')
     await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
     expect(tab('active').textContent).toContain('3')
     expect(tab('active').getAttribute('aria-pressed')).toBe('true')
     expect(tab('archived').textContent).toContain('1')

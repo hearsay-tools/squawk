@@ -557,8 +557,7 @@ export function answeredOnce(query: { isPending: boolean; failureCount: number; 
 }
 
 /**
- * The scope label of a task list header, which PageShell renders as the title's `· scope`
- * suffix, and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
+ * The scope label beside the station name and whether the Tier 1 tabs may mount. The label sits before the tabs, so the tabs
  * mount only once the label is known: a label that landed later would move mounted tabs under a
  * tap (hearsay-tools/squawk#4433). Until then `ready` is false and the header holds a placeholder
  * of the row's height, for at most `SCOPE_WAIT_MS`: a registry that never answers must not hide

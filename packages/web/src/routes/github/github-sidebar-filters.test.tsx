@@ -408,7 +408,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     stub()
     renderAt('/github?filter=no-task')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1, name: /Issues and pull requests.*No task yet/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · No task yet')
     // Issues | Pull requests, then the view's filter pills, above the search line.
     const header = document.querySelector('[data-slot="gh-header"]')!
     expect([...header.children].map((child) => child.getAttribute('data-slot'))).toEqual(['gh-tabs', 'gh-filter-pills', 'gh-filter-toolbar'])
@@ -416,6 +416,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     const refresh = screen.getByRole('button', { name: 'Refresh from GitHub' })
     expect(refresh.getAttribute('data-slot')).toBe('gh-refresh')
     expect(refresh.textContent).toBe('')
+    expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
     expect(document.querySelector('[data-slot="page-shell-header"] [data-slot="gh-refresh"]')).not.toBeNull()
     expect(document.querySelector('[data-slot="gh-repo"]')).not.toBeNull()
     const toolbar = document.querySelector('[data-slot="gh-filter-toolbar"]')!

@@ -61,17 +61,18 @@ describe('the GitHub tab lists', () => {
     renderAt('/github')
 
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1, name: /Issues and pull requests.*All open/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests · All open')
     // The view qualifier is muted and regular weight, like "Activity · acme-api".
     const qualifier = document.querySelector('[data-slot="gh-title-qualifier"]')!
-    expect(qualifier.textContent).toContain('All open')
+    expect(qualifier.textContent).toBe('· All open')
+    expect(qualifier.className).toContain('font-normal')
     expect(qualifier.className).toContain('text-muted-foreground')
     const subtitle = document.querySelector('[data-slot="page-header-subtitle"]')!
     expect(subtitle.textContent).toContain('acme/demo')
     expect(document.querySelector('[data-slot="gh-repo"]')?.textContent).toBe('acme/demo')
     // Refresh is a page action on the title row, like the Tasks and Automations headers; the tab
     // row holds only the two tabs.
-    expect(document.querySelector('[data-slot="page-shell-header"] [data-slot="gh-page-actions"] [data-slot="gh-refresh"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="gh-masthead"] [data-slot="gh-page-actions"] [data-slot="gh-refresh"]')).not.toBeNull()
     expect(document.querySelector('[data-slot="gh-tabs"] [data-slot="gh-refresh"]')).toBeNull()
 
     const tabs = [...document.querySelectorAll('[data-slot="gh-tabs"] a')].map((a) => ({
@@ -223,6 +224,7 @@ describe('the GitHub tab lists', () => {
     const refresh = backRow.querySelector<HTMLElement>('[data-slot="gh-refresh"]')!
     expect(refresh.getAttribute('aria-label')).toBe('Refresh from GitHub')
     expect(refresh.textContent).toBe('')
+    expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
     expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Set up automations' })).toBeNull()
   })

@@ -126,7 +126,7 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
   )
   const heading = stationPageHeading(context, {
     station: 'finished',
-    scope: scope.scope,
+    scope: scope.scope ?? false,
   })
   return {
     ...heading,
