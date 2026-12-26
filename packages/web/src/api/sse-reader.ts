@@ -7,12 +7,16 @@ export async function readSse(response: Response, frame: (frame: SseFrame) => vo
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   const encoder = new TextEncoder()
+  let heldCR = ''
   let pending = '', data: string[] = [], event = '', id = '', size = 0
   const abort = () => { void reader.cancel().catch(() => {}) }
   signal.addEventListener('abort', abort, { once: true })
-  const line = (value: string, terminatorBytes: number) => {
-    size += encoder.encode(value).length + terminatorBytes
-    if (size > LIVE_BYTE_LIMIT) throw new Error('SSE frame exceeds limit')
+  const count = (part: string, terminatorBytes: number, reserved = 0) => {
+    // Streaming decode emits whole code points. Count each fragment after BOM removal and UTF-8 replacement.
+    size += (part ? encoder.encode(part).length : 0) + terminatorBytes
+    if (size + reserved > LIVE_BYTE_LIMIT) throw new Error('SSE frame exceeds limit')
+  }
+  const line = (value: string) => {
     if (value === '') {
       if (data.length) frame({ event: event || 'message', data: data.join('\n'), id })
       data = []; event = ''; size = 0
@@ -31,20 +35,23 @@ export async function readSse(response: Response, frame: (frame: SseFrame) => vo
       signal.throwIfAborted()
       const { done, value } = await reader.read()
       if (done) break
-      pending += decoder.decode(value, { stream: true })
-      // CRLF may straddle chunks. Hold a final CR until the next chunk.
+      const chunk = heldCR + decoder.decode(value, { stream: true })
       let start = 0
-      for (let i = 0; i < pending.length; i++) {
-        const char = pending[i]
-        if (char !== '\n' && char !== '\r') continue
-        if (char === '\r' && i === pending.length - 1) break
-        const crlf = char === '\r' && pending[i + 1] === '\n'
-        line(pending.slice(start, i), crlf ? 2 : 1)
-        if (crlf) i++
-        start = i + 1
+      for (const match of chunk.matchAll(/\r\n|[\r\n]/g)) {
+        if (match[0] === '\r' && match.index === chunk.length - 1) break
+        const part = chunk.slice(start, match.index)
+        count(part, match[0].length)
+        line(pending + part)
+        pending = ''
+        start = match.index + match[0].length
       }
-      pending = pending.slice(start)
-      if (encoder.encode(pending).length + size > LIVE_BYTE_LIMIT) throw new Error('SSE frame exceeds limit')
+      // A final CR may start CRLF. Check its byte now but charge it with the next terminator.
+      heldCR = chunk.endsWith('\r') ? '\r' : ''
+      if (start < chunk.length) {
+        const tail = chunk.slice(start, chunk.length - heldCR.length)
+        count(tail, 0, heldCR.length)
+        pending += tail
+      }
     }
     signal.throwIfAborted()
   } finally {
