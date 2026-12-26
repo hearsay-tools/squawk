@@ -132,6 +132,9 @@ test('publisher credentials are isolated from all PR execution', () => {
   const workflow = yaml.parse(fs.readFileSync(path.join(__dirname, '../workflows/publish-pr-snapshot.yml'), 'utf8'));
   assert.deepEqual(workflow.on, { workflow_run: { workflows: ['CI'], types: ['completed'] } });
   assert.deepEqual(workflow.permissions, {});
+  assert.equal(workflow.jobs.resolve.if,
+    "github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target'",
+    'start a runner only for PR CI, regardless of the overall conclusion');
   const publisher = workflow.jobs.publish;
   assert.equal(publisher.concurrency['cancel-in-progress'], false);
   for (const job of Object.values(workflow.jobs)) {
