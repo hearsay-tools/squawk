@@ -15,6 +15,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
@@ -152,8 +153,12 @@ function scanWorkflow(name, command) {
   }
 }
 
+function gateFiles(cwd) {
+  return new Set(execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean));
+}
+
 function scan() {
-  const files = new Set(execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean));
+  const files = gateFiles(root);
   const packages = new Map([...files]
     .filter((f) => /^(?:packages\/[^/]+\/)?package\.json$/.test(f))
     .map((f) => [path.posix.dirname(f), JSON.parse(read(f))]));
@@ -350,6 +355,27 @@ test('every gate file a workflow or npm script runs is on the auto-merge never-l
     .map(([file, sources]) => `${file} (run by ${[...sources].join(', ')})`);
   assert.deepEqual(unguarded, [], 'add each file to protected in .ai/sdlc/overlay.yaml, or to NOT_A_GATE here with a reason');
   assert.deepEqual(found.unresolved, [], 'a gate file imports a path the scan cannot resolve');
+});
+
+test('a tracked gate resolves a new import before and after staging, but not ignored files', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-files-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd });
+  git('init', '-q');
+  fs.writeFileSync(path.join(cwd, '.gitignore'), 'ignored.cjs\n');
+  const gate = 'gate.cjs';
+  const text = "require('./helper.cjs')";
+  fs.writeFileSync(path.join(cwd, gate), text);
+  git('add', gate);
+  fs.writeFileSync(path.join(cwd, 'helper.cjs'), '');
+  fs.writeFileSync(path.join(cwd, 'ignored.cjs'), '');
+
+  const files = gateFiles(cwd);
+  assert.ok(files.has(gate));
+  assert.ok(!files.has('ignored.cjs'));
+  assert.deepEqual(references(files, gate, text), { found: new Set(['helper.cjs']), unresolved: [] });
+  git('add', 'helper.cjs');
+  assert.deepEqual(gateFiles(cwd), files);
 });
 
 test('references resolve every module specifier and path a gate file names', () => {
