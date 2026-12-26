@@ -560,12 +560,14 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
   const pipeProgress = (chunk: Buffer) => { if (chunk.length) watch.progress(); };
   fromBrowser?.on('data', pipeProgress);
   const browser = toBrowser && fromBrowser ? cdpOverPipe(toBrowser, fromBrowser) : undefined;
-  // The first answer on the pipe is the ready signal; a closed pipe answers with an error.
+  // Keep the launch guard active until both the pipe and any Windows job are ready.
   let ready = false;
   let pipeClosed = !browser;
-  if (browser) void browser.call('Browser.getVersion', {}, undefined).then(reply => {
-    ready = !reply.error;
-    pipeClosed = !ready;
+  if (browser) void browser.call('Browser.getVersion', {}, undefined).then(async reply => {
+    pipeClosed = !!reply.error;
+    const admission = ownedBrowsers.get(proc)?.handoff;
+    if (!pipeClosed && admission && !await admission) exit ??= 'Chromium job admission failed';
+    ready = !pipeClosed && !exit;
     wake();
   }, error => {
     exit ??= `Chromium readiness probe failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -586,9 +588,6 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
   }
   if (exit) throw await fail('exited', exit);
   if (ready && browser) {
-    const admission = ownedBrowsers.get(proc)?.handoff;
-    if (admission && !await admission) throw await fail('exited', 'Chromium job admission failed');
-    if (exit) throw await fail('exited', exit);
     shutdown?.removeEventListener('abort', onShutdown);
     return { proc, browser };
   }
