@@ -27,8 +27,10 @@ test('PR Readiness has only trusted default-branch triggers and no repository wr
     matrix: { pr: '${{ fromJSON(needs.discover.outputs.numbers) }}' } });
   assert.equal(discovery.concurrency, undefined, 'each event discovers independently');
   assert.equal(discovery.if,
-    "github.event_name != 'pull_request_target' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'pre-pr-review'",
-    'unrelated label events skip discovery');
+    "(github.event_name != 'pull_request_target' || (github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'pre-pr-review') && " +
+    "(github.event_name != 'workflow_run' || github.event.workflow_run.name == 'Review signal' || " +
+    "github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'pull_request_target')",
+    'skip unrelated labels and non-PR CI without dropping review signals');
   assert.deepEqual(discovery.permissions, { contents: 'read', 'pull-requests': 'read', actions: 'read' });
   assert.deepEqual(discovery.outputs, { numbers: '${{ steps.discover.outputs.numbers }}' });
   assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'read', checks: 'read', statuses: 'read' });
