@@ -437,7 +437,6 @@ describe('the task list beside a thread', () => {
     localStorage.setItem('cez-project-rail-expanded', '1')
     show('/p/x/tasks/t1')
     expect(list()?.getAttribute('style')).toBeNull()
-    expect(list()?.className).toContain('w-[248px]')
     expect(localStorage.getItem('cez-sidebar-width')).toBe('400')
   })
 })

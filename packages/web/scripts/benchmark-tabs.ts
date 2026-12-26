@@ -109,7 +109,7 @@ for (const workload of workloads) {
           probes.push(result.value)
           const at = performance.now()
           try {
-            const box = await request('Runtime.evaluate', { expression: `(()=>{const b=document.querySelector('[data-slot=command-palette-hint]');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`, returnByValue: true }, pages[0]!.sessionId)
+            const box = await request('Runtime.evaluate', { expression: `(()=>{const b=document.querySelector('[data-slot=bar-search]');if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`, returnByValue: true }, pages[0]!.sessionId)
             if (!box.result.value) throw new Error('Search button unavailable')
             await request('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...box.result.value }, pages[0]!.sessionId)
             await request('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...box.result.value }, pages[0]!.sessionId)

@@ -51,7 +51,7 @@ function ageStoredPage(home: string) {
 }
 
 const rows = `document.querySelector('[data-slot="gh-rows"]')?.textContent`
-const chip = `[data-slot="pr-chip"][data-status="draft"][data-conflicting="true"]`
+const chip = `[data-route="finished"] [data-task-row="true"][data-run-id="release"] [data-slot="pr-chip"][data-status="draft"][data-conflicting="true"]`
 const filters = ['review', 'failing'].map(id =>
   `document.querySelector('[data-gh-filter="${id}"] [data-slot="gh-filter-count"]')?.textContent.trim() === '1'`).join(' && ')
 
@@ -65,7 +65,7 @@ async function restore(browser: AgentBrowser, page: string, api: string, setMode
       if (event.sessionId === sessionId && event.method === 'Network.responseReceived') reads.push(event.params?.response?.url ?? '')
     })
     try {
-      browser.goto(page)
+      browser.goto(`${page}/finished`)
       browser.waitForFunction(`document.querySelector('${chip}') !== null`)
       browser.goto(`${page}/github/prs`)
       browser.waitForFunction(`${rows}?.includes('Saved release notes') && document.body.innerText.includes('Updating') && ${filters}`)
