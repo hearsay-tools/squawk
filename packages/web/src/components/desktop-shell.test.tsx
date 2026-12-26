@@ -298,6 +298,26 @@ describe('the focus after a panel closes', () => {
   })
 })
 
+describe('an open panel while the address changes', () => {
+  const panels = [
+    { panel: 'Ground', open: async () => { await openGround() }, shown: () => screen.queryByRole('menu') },
+    { panel: 'the project switch', open: async () => { fireEvent.click(switchButton()); await settle() }, shown: () => screen.queryByRole('dialog', { name: 'Switch project' }) },
+  ]
+  const changes = [
+    { change: 'the redirect to the default page', from: '/p/x', to: '/p/x/needs-you', replace: true, stays: true },
+    { change: 'a page that writes its search text', from: '/p/x/finished', to: '/p/x/finished?q=parser', replace: true, stays: true },
+    { change: 'a navigation', from: '/p/x/finished', to: '/p/x/working', replace: false, stays: false },
+  ]
+  it.each(panels.flatMap((panel) => changes.map((change) => ({ ...panel, ...change }))))('$panel over $change: stays $stays', async ({ open, shown, from, to, replace, stays }) => {
+    show(from)
+    await open()
+    expect(shown()).not.toBeNull()
+    act(() => { void navigate(to, { replace }) })
+    await settle()
+    expect([path(), shown() !== null]).toEqual([to.split('?')[0], stays])
+  })
+})
+
 describe('a bare key on a page with unsaved settings', () => {
   it.each([['2', '/p/x/working'], ['c', '/p/x/new']])('%s stays, and goes to %s when they are saved', (key, target) => {
     // The palette has the key `c`. The container mounts it beside the shell.

@@ -26,8 +26,11 @@ export function MobileSheets({ openPanel, onOpenPanel, opener, projectSwitch, gr
 }) {
   const desktop = useIsDesktop()
   const close = () => onOpenPanel(null)
-  // A sheet must not outlive its breakpoint: it would dim and trap a desktop page.
-  React.useEffect(() => { if (desktop) onOpenPanel(null) }, [desktop, onOpenPanel])
+  // A sheet must not outlive its breakpoint: it would dim and trap a desktop page. Only the change
+  // of the breakpoint closes it: `onOpenPanel` is new after each address change, and the desktop bar
+  // has its panels in the same state.
+  const closeSheet = React.useEffectEvent(close)
+  React.useEffect(() => { if (desktop) closeSheet() }, [desktop])
   return (
     <>
       <BarSheet slot="project-switch-sheet" title="Switch project" titleClassName="sr-only" open={!desktop && openPanel === 'projects'} opener={opener} fallback='[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]' onClose={close}>
