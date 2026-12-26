@@ -2,6 +2,8 @@ import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:chi
 import { readdirSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { processStartToken, exitedStat, statFields } from './core/process-stat.ts';
+import { jobEmpty, probeJobs, spawnJobProcess, terminateJob } from './core/os-win-job.ts';
+import { randomUUID } from 'node:crypto';
 export { POWERSHELL, powershellEnv, processStartToken, exitedStat, parseProcStat, linuxBootId } from './core/process-stat.ts';
 
 /**
@@ -31,6 +33,10 @@ export interface GroupLeader {
    *  `start`: until Node reaps the leader, its pid names no other process, and once Node has, a
    *  process at that pid is another one. A leader that carries it is never written to a file. */
   readonly child?: ChildProcess | undefined;
+  /** Named Windows Job Object. It is the stop identity when the leader has exited. */
+  readonly job?: string | undefined;
+  /** In-process keeper handle; another process can stop by `job` without this handle. */
+  readonly jobKeeper?: ChildProcess | undefined;
 }
 
 const POLL_MS = 100;
@@ -59,23 +65,75 @@ export interface OwnedStartOptions extends Omit<SpawnOptions, 'detached'> {
   readStart?: ReadStart;
   /** Stop the group and throw when its start identity cannot be read: no later stop could name it. */
   requireStart?: boolean;
+  /** Receives one warning when Windows job creation is unavailable and PID-tree fallback is used. */
+  onWarning?: (message: string) => void;
 }
 
 /** Starts `file` as the leader of a process group its caller owns, and records its start identity.
  *  The caller unrefs the child when the process must outlive it. */
-export async function startOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): Promise<{ child: ChildProcess; leader: GroupLeader }> {
-  const { readStart = processStartToken, requireStart = false, ...spawnOptions } = options;
-  const child = spawnDetached(file, args, spawnOptions);
-  await new Promise<void>((done, fail) => { child.once('spawn', done); child.once('error', fail); });
+function windowsJobName(): string { return `Local\\squawk-process-${randomUUID()}`; }
+let warnedWindowsJobFallback = false;
+
+function warnWindowsJobFallback(onWarning: ((message: string) => void) | undefined, reason: string): void {
+  if (!onWarning || warnedWindowsJobFallback) return;
+  warnedWindowsJobFallback = true;
+  onWarning(`Windows Job Object containment unavailable; using PID-tree fallback: ${reason}`);
+}
+
+function jobLeader(pid: number, start: string | undefined, job: string, keeper: ChildProcess): GroupLeader {
+  const leader: GroupLeader = start === undefined ? { pid, job } : { pid, start, job };
+  Object.defineProperty(leader, 'jobKeeper', { value: keeper, enumerable: false, configurable: false });
+  return leader;
+}
+
+/** Starts a detached command. On Windows, the command wrapper and its target are placed in a
+ * distinct named Job Object before the target starts. If the host cannot create jobs, the caller
+ * gets the old PID-tree fallback and one explicit warning. */
+export function spawnOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): { child: ChildProcess; leader: GroupLeader } {
+  const { readStart = processStartToken, onWarning, ...spawnOptions } = options;
+  if (process.platform !== 'win32') {
+    const child = spawnDetached(file, args, spawnOptions);
+    const pid = child.pid!;
+    const start = readStart(pid);
+    return { child, leader: start === undefined ? { pid } : { pid, start } };
+  }
+  const probe = probeJobs();
+  if ('reason' in probe) {
+    warnWindowsJobFallback(onWarning, probe.reason);
+    const child = spawnDetached(file, args, spawnOptions);
+    const pid = child.pid!;
+    const start = readStart(pid);
+    return { child, leader: start === undefined ? { pid } : { pid, start } };
+  }
+  const job = windowsJobName();
+  const { child, keeper: jobKeeper } = spawnJobProcess(job, file, args, spawnOptions, message => warnWindowsJobFallback(onWarning, message));
   const pid = child.pid!;
+  const start = readStart(pid);
+  return { child, leader: jobLeader(pid, start, job, jobKeeper) };
+}
+
+export async function startOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): Promise<{ child: ChildProcess; leader: GroupLeader }> {
+  const { readStart = processStartToken, requireStart = false } = options;
+  const started = spawnOwnedGroup(file, args, options);
+  const child = started.child;
+  try {
+    await new Promise<void>((done, fail) => { child.once('spawn', done); child.once('error', fail); });
+  } catch (error) {
+    if (started.leader.job) await stopGroup(started.leader, { readStart });
+    else killNow(started.leader.pid);
+    throw error;
+  }
+  const pid = started.leader.pid;
   const start = readStart(pid);
   if (start === undefined && requireStart) {
     // The 'spawn' event and this continuation run before the event loop polls again, so Node has
-    // not reaped the child and its pid still names its group.
-    killNow(pid);
+    // not reaped the child and its pid still names its group. A Job Object also owns a keeper;
+    // stop it before rejecting so an interrupted start leaves no target or orphan keeper.
+    if (started.leader.job) await stopGroup(started.leader, { readStart });
+    else killNow(pid);
     throw new Error(`cannot read the start identity of pid ${pid}`);
   }
-  return { child, leader: start === undefined ? { pid } : { pid, start } };
+  return { child, leader: { ...started.leader, ...(start === undefined ? {} : { start }) } };
 }
 
 /** SIGKILL for the group `pid` leads; on Windows, its process tree. */
@@ -136,8 +194,13 @@ export function leaderRunning(leader: GroupLeader, readStart: ReadStart = proces
  *  leader that is gone leaves its group's id reserved while any member lives, so a group by that id
  *  is still its own. */
 function groupStatus(leader: GroupLeader, readStart: ReadStart): 'exists' | 'gone' | 'unknown' {
-  // Windows has no process groups: the recorded leader is all there is.
+  // Windows Job Objects are the ownership identity. A job remains ours after its wrapper leader
+  // exits, and a named job can be stopped by another process that has only the descriptor.
   if (process.platform === 'win32') {
+    if (leader.job) {
+      try { return jobEmpty(leader.job) ? 'gone' : 'exists'; }
+      catch { return 'unknown'; }
+    }
     const status = leaderStatus(leader, readStart);
     return status === 'running' ? 'exists' : status;
   }
@@ -208,6 +271,10 @@ export interface StopOptions {
   readStart?: ReadStart;
 }
 
+function releaseJobKeeper(leader: GroupLeader): void {
+  try { leader.jobKeeper?.stdin?.end(); } catch { /* already closed */ }
+}
+
 /** Stops the process group `leader` started: SIGTERM, then SIGKILL for whatever outlives the
  *  grace, the leader or any other member. True once no member runs. SIGKILL goes to every group
  *  that still exists, zombies only included, so it also reaches a member a scan missed. On
@@ -217,6 +284,14 @@ export interface StopOptions {
 export async function stopGroup(leader: GroupLeader, options: StopOptions = {}): Promise<boolean> {
   const { graceMs = 10_000, killWaitMs = 1_000, readStart = processStartToken } = options;
   if (process.platform === 'win32') {
+    if (leader.job) {
+      try {
+        if (jobEmpty(leader.job)) { releaseJobKeeper(leader); return true; }
+        if (!terminateJob(leader.job, killWaitMs) || !jobEmpty(leader.job)) return false;
+      } catch { return false; }
+      releaseJobKeeper(leader);
+      return true;
+    }
     // Only the recorded incarnation's tree: an unreadable identity could be a reused pid.
     const status = leaderStatus(leader, readStart);
     if (status !== 'running') return status === 'gone';

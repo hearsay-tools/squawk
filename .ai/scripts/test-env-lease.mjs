@@ -357,7 +357,7 @@ async function detachApp(args, root, effectiveEnv = process.env) {
     let watchFd;
     try {
       watchFd = openSync(resolve(dirname(resolve(root, args[0])), 'test-env-watch.log'), 'a');
-      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start, root, served], {
+      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start ?? '', root, served, leader.job ?? ''], {
         cwd: tmpdir(), stdio: ['ignore', watchFd, watchFd], env, windowsHide: true, readStart,
       });
       watcher.child.unref();
@@ -384,9 +384,9 @@ function envNumber(env, name, fallback, min, max) {
 function recordedApp(root) {
   try {
     const descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
-    const { pid, start } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
+    const { pid, start, job } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
     if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-    return typeof start === 'string' && start ? { pid, start } : { pid };
+    return typeof start === 'string' && start ? { pid, start, ...(typeof job === 'string' ? { job } : {}) } : { pid };
   } catch { return undefined; /* absent or corrupt: nothing safe to stop */ }
 }
 
@@ -413,6 +413,7 @@ function markStopped(root, pid) {
     // The pid is free for reuse now: teardown_stale and test-env-down.sh must not signal it.
     delete descriptor.app.pid;
     delete descriptor.app.start;
+    delete descriptor.app.job;
     writeFileSync(file, JSON.stringify(descriptor, null, 2) + '\n');
   } catch { /* absent or corrupt: test-env-up.sh treats it as stale */ }
 }
@@ -420,7 +421,7 @@ function markStopped(root, pid) {
 /** Stop the detached app when its checkout is deleted, or when no lease holder has existed for
  * the idle period (TEST_ENV_IDLE_EXIT_MINUTES, 0 = never). An app that exits on its own leaves
  * nothing behind: the rest of its group is stopped too. A stop that fails is tried again. */
-async function watchApp(pid, start, root, served, env = process.env) {
+async function watchApp(pid, start, root, served, job, env = process.env) {
   const idleMs = envNumber(env, 'TEST_ENV_IDLE_EXIT_MINUTES', IDLE_DEFAULT_MINUTES, 0, Infinity) * 60_000;
   // Node turns a timer delay outside its range into 1 ms, a busy loop: keep it inside 0.1–3600 s.
   const intervalMs = envNumber(env, 'TEST_ENV_WATCH_INTERVAL_SECONDS', INTERVAL_DEFAULT_SECONDS, 0.1, 3600) * 1000;
@@ -469,7 +470,7 @@ async function watchApp(pid, start, root, served, env = process.env) {
     } finally { db?.close(); }
   };
   await watchGroup({
-    leader: { pid, start }, intervalMs, readStart, stop: { graceMs: STOP_GRACE_MS },
+    leader: { pid, start, ...(job ? { job } : {}) }, intervalMs, readStart, stop: { graceMs: STOP_GRACE_MS },
     decide: () => {
       // The lease database was inside the checkout: no holder can remain.
       if (!existsSync(root)) return stopping('checkout deleted');
@@ -533,7 +534,7 @@ async function requestCachedApp(args) {
     });
   });
 }
-const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> | stop-app <grace-ms> [<pid> <start>]';
+const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> [<job>] | stop-app <grace-ms> [<pid> <start>]';
 
 /** detach-app [--json] <log> <args...>: --json prints the app's start identity too, for the
  * descriptor; plain output is the bare pid. */
@@ -557,8 +558,8 @@ async function stopAppCommand(args, root) {
 
 async function watchAppCommand(args) {
   const pid = Number(args[0]);
-  if (!Number.isSafeInteger(pid) || pid <= 1 || !args[1] || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served>');
-  await watchApp(pid, args[1], args[2], args[3]);
+  if (!Number.isSafeInteger(pid) || pid <= 1 || !args[1] || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served> [<job>]');
+  await watchApp(pid, args[1], args[2], args[3], args[4]);
 }
 
 async function joinCommand(args, root) {

@@ -53,6 +53,21 @@ export function jobCommand(jobs: string | readonly string[], file: string, args:
   return [POWERSHELL, [...powershellArgs(), 'run', jobArg, argvFile]];
 }
 
+/** Starts a command wrapper with a keeper-owned named job. The wrapper waits for the job to
+ * appear, then starts the original command inside it and forwards its exit code. */
+export function spawnJobProcess(job: string, file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}, onWarning?: (message: string) => void): { child: ChildProcess; keeper: ChildProcess } {
+  const keeper = realJobHelper.keep(job);
+  try {
+    const [helperFile, helperArgs] = jobCommand(job, file, args);
+    const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
+    return { child, keeper };
+  } catch (error) {
+    try { keeper.stdin?.end(); } catch { /* best effort */ }
+    onWarning?.(`Windows Job Object launch failed: ${(error as Error).message}`);
+    throw error;
+  }
+}
+
 /** Starts `file args` detached with `CREATE_BREAKAWAY_FROM_JOB`, returning the spawned PID.
  * Breaks out of a session job (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`) while remaining inside any outer
  * worker job (which disallows breakaway). */

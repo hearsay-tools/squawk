@@ -52,6 +52,8 @@ Behavior at shipped defaults. "Contained" is the `cgroup` backend; "scoped" is `
 | Windows: controller ends (crash or exit) | the keeper's stdin closes, the keeper exits, the job's last handle closes | Every process of the worker ends (decision 4); the next destroy finds the job gone and completes |
 | Windows: a command starts before its keeper created the job | `windows-worker-job.ps1 run` waits up to 30 s for the job | It starts inside the job once it exists; if the job never appears the command never runs and the start fails |
 | Windows: a descendant outlives the session leader | `scopes.stop` → `TerminateJobObject` | Ended: it joined the job at creation |
+| Windows: a leader exits on its own while children remain | the retained named Job Object identity and `TerminateJobObject` | The surviving children end; no exited leader PID is signalled |
+| Windows: another program receives the exited leader's PID | the retained Job Object identity only | The replacement process is untouched; an uncertain or missing identity refuses the stop |
 | Restart or reboot after the destroy intent | the destroy retry timer | Same path from the start; each step is safe to repeat; after a reboot the cgroups and groups are gone |
 
 ## Worktree cases

@@ -30,6 +30,10 @@ for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
     mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
     copyFileSync(resolve(import.meta.dirname, '../../src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
     copyFileSync(resolve(import.meta.dirname, '../../src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
+    copyFileSync(resolve(import.meta.dirname, '../../src/core/os-win-job.ts'), join(root, 'packages/cezar/src/core/os-win-job.ts'));
+    mkdirSync(join(root, 'packages/cezar/scripts'), { recursive: true });
+    copyFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.ps1'), join(root, 'packages/cezar/scripts/windows-worker-job.ps1'));
+    copyFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.cs'), join(root, 'packages/cezar/scripts/windows-worker-job.cs'));
     writeFileSync(join(root, 'packages/cezar/src/package.json'), '{"type":"module"}\n');
     writeFileSync(join(root, 'mutator.mjs'), `
       import { renameSync, writeFileSync } from 'node:fs';

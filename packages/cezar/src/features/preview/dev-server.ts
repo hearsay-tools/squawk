@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, truncateSync, appendFileSync, writeFileSync, fstatSync } from 'node:fs';
 import { Socket } from 'node:net';
@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import type { PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import { buildCommandEnv } from '../../core/agent-env.ts';
 import { processStartToken, recordedProcessLive } from '../../core/process-stat.ts';
-import { spawnDetached, stopGroup, type GroupLeader } from '../../detached-process.ts';
+import { spawnDetached, spawnOwnedGroup, stopGroup, type GroupLeader } from '../../detached-process.ts';
 import { CHROMIUM_PID_FILE } from './chromium.ts';
 import { legacyRunsBeside, runDataDir } from '../../legacy-runs.ts';
 import { scopedCommand, type ScopedCommand, type SpawnScope } from '../../core/spawn-scope.ts';
@@ -75,14 +75,6 @@ function terminateGroup(leader: GroupLeader, times: { graceMs: number; killWaitM
   return stopGroup(leader, times);
 }
 
-/** Windows, once the shell leader exited on its own: `taskkill` the tree at its pid, as Squawk did
- *  before the detached-process helper. By then the pid names no process, or one that reused it;
- *  a Job Object per started server replaces this (hearsay-tools/cezarion#1876). */
-function endExitedLeaderTree(pid: number): Promise<boolean> {
-  spawnSync('taskkill', ['/pid', String(pid), '/t', '/f'], { windowsHide: true, timeout: 5_000 });
-  return Promise.resolve(true);
-}
-
 /** Keep the last 1 MiB once the log passes 5 MiB. The child holds the file open in append mode, so it keeps writing at the end. */
 export function trimLog(path: string): void {
   try {
@@ -121,6 +113,7 @@ export class DevServer extends EventEmitter {
   private readonly waitMs: number;
   private readonly scope: SpawnScope | undefined;
   private child?: ChildProcess;
+  private leader?: GroupLeader;
   private childExited?: Promise<void>;
   private probeTimer?: NodeJS.Timeout | undefined;
   private waitTimer?: NodeJS.Timeout | undefined;
@@ -165,8 +158,10 @@ export class DevServer extends EventEmitter {
     let launch: ScopedCommand;
     try { launch = scopedCommand(this.scope, ...shellCommand(this.server.command), { cwd, env, purpose: 'preview' }); }
     catch (error) { refuse(error); return; }
-    const child = this.spawnServer(launch, cwd, logFd);
-    const pid = child.pid;
+    const started = this.spawnServer(launch, cwd, logFd);
+    const child = started.child;
+    this.leader = started.leader;
+    const pid = started.leader.pid;
     if (process.platform !== 'win32' && this.scope && pid !== undefined) {
       try { this.scope.started(pid); } catch (error) {
         child.on('error', () => undefined);
@@ -185,7 +180,7 @@ export class DevServer extends EventEmitter {
       child.once('exit', (code) => {
         resolveExit();
         if (code !== null) this.exitCode = code;
-        const pid = child.pid;
+        const pid = this.leader?.pid ?? child.pid;
         // A stop in progress decides the state once the whole group is gone, not when the leader is.
         if (this.stopping) return;
         if (pid === undefined) return this.finish('exited');
@@ -193,23 +188,34 @@ export class DevServer extends EventEmitter {
         // the way a stop does (SIGKILL after the grace period, so a holder that ignores SIGTERM goes
         // too), and keep the pid record until the group is gone: `stop()` awaits the same cleanup.
         this.finish('exited', { keepRecord: true });
-        this.stopping = this.settleStop(pid, process.platform === 'win32' ? endExitedLeaderTree(pid) : terminateGroup({ pid, child }));
+        this.stopping = this.settleStop(pid, terminateGroup(this.leader ?? { pid, child }));
       });
     });
     if (child.pid !== undefined) {
-      writeFileSync(this.pidPath, JSON.stringify({ pid: child.pid, pgid: child.pid, startToken: processStartToken(child.pid) }), { mode: 0o600 });
+      writeFileSync(this.pidPath, JSON.stringify({ pid: this.leader.pid, pgid: this.leader.pid, ...(this.leader.start ? { startToken: this.leader.start } : {}), ...(this.leader.job ? { job: this.leader.job } : {}) }), { mode: 0o600 });
       this.beginWaiting();
       this.logTimer = setInterval(() => trimLog(this.logPath), LOG_CHECK_MS);
       this.logTimer.unref();
     }
   }
 
-  private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number): ChildProcess {
+  private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number): { child: ChildProcess; leader: GroupLeader } {
     const stdio: ['ignore', number, number] = ['ignore', logFd, logFd];
-    if (process.platform !== 'win32') return spawnDetached(file, argv, { cwd, env, stdio });
-    // Neither a job nor an execution policy wraps the command: the shell runs it as it is.
-    if (!this.scope?.wrap && file === windowsShell()) return spawn(this.server.command, { cwd, env, shell: true, windowsHide: true, stdio });
-    return spawn(file, argv, { cwd, env, windowsHide: true, stdio });
+    if (process.platform !== 'win32') {
+      const child = spawnDetached(file, argv, { cwd, env, stdio });
+      return { child, leader: { pid: child.pid!, child, start: processStartToken(child.pid!) } };
+    }
+    // A task scope already places the command in its worker Job Object. An unscoped preview gets
+    // its own named Job Object, so a later stop does not depend on the shell PID still existing.
+    if (!this.scope?.wrap) {
+      const started = spawnOwnedGroup(file, argv, {
+        cwd, env, stdio,
+        onWarning: message => { try { appendFileSync(this.logPath, `${message}\n`); } catch { /* best effort */ } },
+      });
+      return { child: started.child, leader: { ...started.leader, child: started.child } };
+    }
+    const child = spawn(file, argv, { cwd, env, windowsHide: true, stdio });
+    return { child, leader: { pid: child.pid!, child, start: processStartToken(child.pid!) } };
   }
 
   /** The owner pressed "keep waiting" on a stalled server: probe again for another full window. */
@@ -224,8 +230,7 @@ export class DevServer extends EventEmitter {
    *  `shutdown` ends the group within `SHUTDOWN_STOP`, also when a stop with the longer grace runs. */
   stop(reason: DevServerStopReason): Promise<boolean> {
     if (this.stopping) {
-      const { child } = this;
-      if (reason === 'shutdown' && child?.pid !== undefined) void terminateGroup({ pid: child.pid, child }, SHUTDOWN_STOP);
+      if (reason === 'shutdown' && this.leader) void terminateGroup(this.leader, SHUTDOWN_STOP);
       return this.stopping;
     }
     if (!this.leftover && (this.state === 'exited' || this.state === 'stopped')) return Promise.resolve(true);
@@ -239,9 +244,8 @@ export class DevServer extends EventEmitter {
 
   private async terminate(reason: DevServerStopReason): Promise<boolean> {
     this.stopReason = reason;
-    const child = this.child;
-    if (child?.pid === undefined) { this.finish('stopped'); return true; }
-    if (!(await this.settleStop(child.pid, terminateGroup({ pid: child.pid, child }, reason === 'shutdown' ? SHUTDOWN_STOP : undefined)))) return false;
+    if (!this.leader) { this.finish('stopped'); return true; }
+    if (!(await this.settleStop(this.leader.pid, terminateGroup(this.leader, reason === 'shutdown' ? SHUTDOWN_STOP : undefined)))) return false;
     await this.childExited;
     this.finish('stopped');
     return true;
@@ -292,7 +296,7 @@ export class DevServer extends EventEmitter {
     if (this.state === 'exited' || this.state === 'stopped') return;
     this.endWaiting();
     clearInterval(this.logTimer);
-    if (!opts.keepRecord && this.child?.pid !== undefined) this.removeRecord(this.child.pid);
+    if (!opts.keepRecord && this.leader) this.removeRecord(this.leader.pid);
     this.setState(state);
   }
 
@@ -337,18 +341,17 @@ function previewRunDirectories(dataDir: string): Array<{ runId: string; director
 function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> | undefined {
   let record: unknown;
   try { record = JSON.parse(readFileSync(path, 'utf8')); } catch { /* unreadable: nothing to kill */ }
-  const { pid, pgid, startToken } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown };
-  // A dev server leads its own group. The token verifies the pid only, so a record naming
-  // another group is not one Squawk wrote, and that group is never signalled.
-  if (typeof pid !== 'number' || typeof startToken !== 'string' || (what !== 'browser' && pgid !== pid)) { rmSync(path, { force: true }); return undefined; }
-  // `recordedProcessLive` answers "alive" on any uncertainty; a kill needs an exact token match,
-  // so a record without a token, or a pid whose token cannot be read now, is skipped. A group whose
-  // leader is gone is never signalled: its id may lead another process's group by now.
-  const ours = recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
+  const { pid, pgid, startToken, job } = (record ?? {}) as { pid?: unknown; pgid?: unknown; startToken?: unknown; job?: unknown };
+  const validJob = process.platform === 'win32' && typeof job === 'string' && /^Local\\squawk-process-[0-9a-f-]{36}$/.test(job);
+  // A dev server leads its own group. The token verifies a legacy PID; the named Job Object proves
+  // the new Windows record even after its wrapper leader exits.
+  if (typeof pid !== 'number' || (what !== 'browser' && pgid !== pid) || (validJob ? false : typeof startToken !== 'string')) { rmSync(path, { force: true }); return undefined; }
+  const live = typeof startToken === 'string' && recordedProcessLive({ pid, startToken }) && processStartToken(pid) === startToken;
+  const ours = validJob || live;
   if (!ours || what === 'browser') rmSync(path, { force: true });
   if (!ours) return undefined;
   if (what === 'browser') return terminatePid(pid);
-  return terminateGroup({ pid, start: startToken }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
+  return terminateGroup({ pid, ...(typeof startToken === 'string' ? { start: startToken } : {}), ...(validJob ? { job } : {}) }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
 }
 
 /** A record the sweep stopped, unless a server started meanwhile on the port wrote its own. */
