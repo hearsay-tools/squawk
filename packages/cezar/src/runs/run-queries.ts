@@ -69,6 +69,13 @@ export interface QueriesState {
   getRun(id: string): RunRecord | undefined;
 }
 
+/** Shared across projects for one batch; do not encode IDs if every run is held. */
+export class RunIdBatch {
+  private encoded?: string;
+  constructor(readonly ids: readonly string[]) {}
+  json(): string { return this.encoded ??= JSON.stringify(this.ids); }
+}
+
 export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   private verifiedDestroys = new Map<string, number>();
   constructor(private readonly state: QueriesState) {}
@@ -488,6 +495,15 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       else if (!isFamilyRecord(run) || !this.db?.archive?.names(id, naming ?? '')) ids.delete(id);
     }
     return [...ids];
+  }
+
+  /** Like filtering by getRun, but check all potential cold hits in one indexed read. */
+  readableRunIds(batch: RunIdBatch): readonly string[] {
+    const held = this.held;
+    if (batch.ids.every(id => held.has(id))) return batch.ids;
+    const matches = this.db?.matchingIds(batch.json()) ?? [];
+    const cold = new Set(matches.filter(id => !held.has(id) && this.getRun(id)));
+    return batch.ids.filter(id => held.has(id) || cold.has(id));
   }
 
   /** The id of every run, held or stored, without decoding any (orphan-worktree sweeps). */

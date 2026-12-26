@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { workspaceReadyEventSchema, workspaceRunDeletedEventSchema, workspaceRunSummaryEventSchema } from '@open-mercato/cezar-contract/workspace-events';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -6,13 +9,15 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import { publishRunWrite, RunLifecycle, snapshotRun } from '../runs/lifecycle.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
-import type { RunRecord } from '../runs/store.ts';
+import { seedRuns } from '../runs/run-store.testkit.ts';
+import { RunStore, type RunRecord } from '../runs/store.ts';
 import type { ProjectContext } from './project-context.ts';
 import { createWorkspaceRunFeed, relationshipsDigest, type WorkspaceRunFeedDeps } from './workspace-run-feed.ts';
 
 /** A store's run lifecycle: `put` publishes `run.created` for a new id, else `run.updated`. */
 class FakeStore {
   readonly runs = new Map<string, RunRecord>();
+  readonly queries = { readableRunIds: ({ ids }: { ids: readonly string[] }) => ids.filter(id => this.runs.has(id)) };
   readonly lifecycle = new RunLifecycle();
   readonly listeners = lifecycleListeners(this.lifecycle);
   getRun(id: string): RunRecord | undefined { return this.runs.get(id); }
@@ -145,6 +150,52 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     const installed = record('a', { title: 'installed' });
     h.boot.lifecycle.publish('run.updated', { run: installed, before: record('a'), source: 'conflict' });
     expect(full.frames).toEqual([{ event: 'run', data: JSON.stringify({ ...installed, project: 'boot' }) }]);
+  });
+
+  it('routes pinned and cold copies of one ID without reading foreign samples or waiting for writers', () => {
+    const root = mkdtempSync(join(tmpdir(), 'feed-usage-'));
+    const coldDir = join(root, 'cold');
+    const shared = record('shared', { status: RUN_STATUS.done });
+    seedRuns(root, [shared]);
+    seedRuns(coldDir, [shared, { id: 'broken', status: RUN_STATUS.done }]);
+    const boot = RunStore.open(root);
+    const cold = RunStore.open(coldDir);
+    try {
+      expect(boot.runPins.pin(shared.id, 'active')).toBeDefined();
+      const bootReads = vi.spyOn(boot, 'getRun');
+      const coldReads = vi.spyOn(cold, 'getRun');
+      let tick!: (usage: Record<string, ProcessUsage>) => void;
+      const feed = createWorkspaceRunFeed({
+        bootStore: boot,
+        contexts: { ids: () => ['other'], peek: id => ({ id, store: cold }), onContextBuilt: () => () => {} },
+        onWorkspaceEvent: () => () => {},
+        onUsage: listener => { tick = listener; return () => {}; },
+        allUsage: () => ({}),
+        withLiveUsage: summary => summary,
+      });
+      const slow = feed.connect('boot', 'summary', () => new Promise<void>(() => {}));
+      const full: string[] = [];
+      const summary: string[] = [];
+      const drop = feed.connect('boot', 'full', (_, data) => full.push(data));
+      const close = feed.connect('boot', 'summary', (_, data) => summary.push(data));
+      tick({ shared: SAMPLE, broken: SAMPLE, foreign: SAMPLE });
+      const expected = ['boot', 'other'].map(project => JSON.stringify({ project, usage: { shared: SAMPLE } }));
+      expect(full).toEqual(expected);
+      expect(summary).toEqual(expected);
+      expect(bootReads).not.toHaveBeenCalled();
+      expect(coldReads.mock.calls.flat()).toEqual(['shared', 'broken']);
+      slow();
+      drop();
+      tick({ foreign: SAMPLE });
+      tick({});
+      expect(summary.slice(2)).toEqual(['boot', 'other'].map(project => JSON.stringify({ project, usage: {} })));
+      expect(full).toEqual(expected);
+      close();
+    } finally {
+      boot.close();
+      cold.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('clears a stopped project once in summary mode and never in legacy mode', () => {

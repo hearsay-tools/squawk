@@ -94,6 +94,25 @@ afterEach(() => {
 });
 
 describe('RunDatabase', () => {
+  it('probes sample IDs by index once until the batch or either writer changes', () => {
+    const db = openDb();
+    const other = openDb();
+    const batch = JSON.stringify(['a', 'b']);
+    const plan = planOf(() => expect(db.matchingIds(batch)).toEqual([]));
+    expect(plan.join(' ')).toMatch(/SEARCH runs (?:EXISTS )?USING .*INDEX .*\(id=\?\)/);
+    expect(statementsRunBy(() => db.matchingIds(batch))).toHaveLength(1);
+    db.transaction({ upserts: [row('a')], deletes: [] });
+    expect(db.matchingIds(batch)).toEqual(['a']);
+    other.transaction({ upserts: [row('b')], deletes: ['a'] });
+    expect(db.matchingIds(batch)).toEqual(['b']);
+    expect(db.matchingIds(JSON.stringify(['a']))).toEqual([]);
+    expect(() => db.transaction({ upserts: [row('a')], deletes: [], beforeCommit: () => {
+      expect(db.matchingIds(batch)).toEqual(['a', 'b']);
+      throw new Error('rollback');
+    } })).toThrow('rollback');
+    expect(db.matchingIds(batch)).toEqual(['b']);
+  });
+
   it('names its file runs.db and opens in WAL mode with the agreed pragmas', () => {
     expect(RUNS_DB_FILE).toBe('runs.db');
     openDb();

@@ -366,6 +366,8 @@ export class RunDatabase {
       listWithWorktree: `SELECT ${ROW_COLUMNS} FROM runs WHERE worktree_path IS NOT NULL ORDER BY coalesce(finished_at, created_at) DESC, created_at DESC, seq`,
       findResourceHolders: 'SELECT id FROM runs WHERE branch = :branch UNION SELECT id FROM runs WHERE worktree_path = :worktreePath',
       listIds: 'SELECT id FROM runs',
+      changeStamp: 'SELECT data_version, total_changes() AS writes FROM pragma_data_version',
+      matchingIds: 'SELECT value FROM json_each(?) AS sample WHERE EXISTS (SELECT 1 FROM runs WHERE id = sample.value)',
       revisionOf: 'SELECT revision FROM runs WHERE id = ?',
       listRevisions: 'SELECT id, revision FROM runs ORDER BY id',
       getMeta: 'SELECT value FROM meta WHERE key = ?',
@@ -638,6 +640,21 @@ export class RunDatabase {
   /** Every id, in no particular order. */
   listIds(): string[] {
     return this.run(() => this.statements.listIds.all()).map((row) => row.id as string);
+  }
+
+  private previousMatch?: { encodedIds: string; version: number; writes: number; ids: readonly string[] };
+
+  /** Reuse one batch while both other connections (data_version) and this connection
+   * (total_changes) are unchanged. Never cache a transaction or a multi-source projection. */
+  matchingIds(encodedIds: string): readonly string[] {
+    return this.run(() => {
+      const stamp = this.project || this.db.isTransaction ? undefined : this.statements.changeStamp.get();
+      const previous = this.previousMatch;
+      if (stamp && previous?.encodedIds === encodedIds && previous.version === stamp.data_version && previous.writes === stamp.writes) return previous.ids;
+      const ids = this.statements.matchingIds.all(encodedIds).map(row => row.value as string);
+      if (stamp) this.previousMatch = { encodedIds, version: Number(stamp.data_version), writes: Number(stamp.writes), ids };
+      return ids;
+    });
   }
 
   has(id: string): boolean { return this.revisionOf(id) !== undefined; }
