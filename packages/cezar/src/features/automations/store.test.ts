@@ -269,6 +269,21 @@ describe('AutomationStore', () => {
     expect(store.latestReceipts().get('one:event')?.runId).toBe('run-1');
   });
 
+  it('fills a newest-first page from matching rows even when timestamps are out of order', async () => {
+    const dir = await directory();
+    const since = new Date(1000).toISOString();
+    const row = { automationId: 'one', revision: 1, result: 'skipped', event: 'pull_request.opened', ts: since } as const;
+    const rows = [
+      row, row, { ...row, result: 'error' }, { ...row, ts: new Date(0).toISOString() },
+      { ...row, event: 'issue.opened' }, row, { ...row, automationId: 'two' }, row,
+    ];
+    writeFileSync(join(dir, 'automation-log.ndjson'), rows.map((entry, i) => JSON.stringify({ ...entry, seq: i + 1 })).join('\n') + '\n');
+    const page = AutomationStore.open(dir).logs({
+      automationId: row.automationId, result: row.result, event: row.event, since, cursor: 8, limit: 2,
+    });
+    expect(page.map(entry => entry.seq)).toEqual([6, 2]);
+  });
+
   it('keeps numeric log pages complete when stale stores both append', async () => {
     const dir = await directory();
     const owner = AutomationStore.open(dir);

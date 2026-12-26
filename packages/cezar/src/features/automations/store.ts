@@ -442,17 +442,20 @@ export class AutomationStore {
   }
 
   logs(options: { automationId?: string | undefined; result?: AutomationLogRecord['result'] | undefined; event?: AutomationLogRecord['event']; since?: string | undefined; cursor?: number | undefined; limit?: number | undefined } = {}): AutomationLogRecord[] {
-    const limit = Math.min(Math.max(options.limit ?? 100, 1), 100);
+    const limit = Math.trunc(Math.min(Math.max(options.limit ?? 100, 1), 100));
     const cache = this.cachedLogs();
     const rows = options.automationId ? cache.byAutomation.get(options.automationId) ?? [] : cache.rows;
-    return rows
-      .filter((row) => !options.result || row.result === options.result)
-      .filter((row) => !options.event || row.event === options.event)
-      .filter((row) => !options.since || row.ts >= options.since)
-      .filter((row) => !options.cursor || row.seq < options.cursor)
-      .slice(-limit)
-      .reverse()
-      .map((row) => structuredClone(row));
+    const page: AutomationLogRecord[] = [];
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]!;
+      if (options.result && row.result !== options.result) continue;
+      if (options.event && row.event !== options.event) continue;
+      if (options.since && row.ts < options.since) continue;
+      if (options.cursor && row.seq >= options.cursor) continue;
+      page.push(structuredClone(row));
+      if (page.length === limit) break;
+    }
+    return page;
   }
 
   private cachedLogs() {
