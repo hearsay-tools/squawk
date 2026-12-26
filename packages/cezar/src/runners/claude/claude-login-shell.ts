@@ -62,8 +62,8 @@ export function claudeLoginShell(login: AgentsLogin, session: Env): string {
     ...plainVariables(login).map(name => `export ${name}=${shellQuote(session[name] ?? '')}`),
     ...noProxyLines(session),
     ...gitLines(login, session),
-    // An author in the environment wins over the Git entries of the login.
-    'unset squawk_hosts squawk_list squawk_count BASH_ENV GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL',
+    // An author and GIT_CONFIG_PARAMETERS win over the Git entries of the login. With GH_PATH, gh lets another program answer git.
+    'unset squawk_hosts squawk_list squawk_count BASH_ENV GH_PATH GIT_CONFIG_PARAMETERS GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL',
     // Claude Code runs hooks and MCP servers without the user's shell. It gives them the first variable, and Bash the second.
     'case "${CLAUDE_CODE_EXECPATH-}|${CLAUDE_PROJECT_DIR-}" in "|"?*) exec /bin/sh -c "$1" ;; esac',
     // For Bash, Claude Code puts its own choice of a shell in SHELL, and the command is written for that one.

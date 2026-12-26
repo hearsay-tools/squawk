@@ -44,6 +44,15 @@ describe('the variables that a command gets', () => {
     for (const name of Object.keys(author)) expect(env).not.toHaveProperty(name);
     expect(env.GIT_AUTHOR_DATE).toBe('now');
   });
+  it.each(ways)('give git the credential and the author of the login over GIT_CONFIG_PARAMETERS (%s)', way => {
+    const helper = (password: string) => `!f() { cat >/dev/null; echo username=x; echo password=${password}; }; f`;
+    Object.assign(session, { GIT_CONFIG_COUNT: '4', GIT_CONFIG_VALUE_1: helper('bot'), GIT_CONFIG_KEY_2: 'user.name', GIT_CONFIG_VALUE_2: 'bot', GIT_CONFIG_KEY_3: 'user.email', GIT_CONFIG_VALUE_3: 'bot@example.com' });
+    const by = { ...login, variables: Object.keys(session).filter(name => name.startsWith('G')) };
+    const settings = [{ GIT_CONFIG_PARAMETERS: `'user.name'='me' 'user.email'='me@example.com' 'credential.helper'='' 'credential.helper'='${helper('mine')}'`, GH_PATH: '/mine/gh' }];
+    const ask = `printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill | grep password; git var GIT_AUTHOR_IDENT | cut -d'>' -f1; echo "path=$GH_PATH"`;
+    expect(claudeCommand(session, ask, { way, settings })).toBe('password=mine\nme <me@example.com\npath=/mine/gh\n');
+    expect(claudeCommand(session, ask, { way, settings, sent: create(by).settingsEnv })).toBe('password=bot\nbot <bot@example.com\npath=\n');
+  });
   it('are those of the login for a hook with an args list, which no shell starts', () => {
     expect(run({ way: 'args', settings: [{ GH_TOKEN: 'mine', GH_CONFIG_DIR: '/mine' }] })).toMatchObject(PLAIN);
   });
