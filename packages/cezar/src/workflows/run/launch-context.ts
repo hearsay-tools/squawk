@@ -1,3 +1,4 @@
+import { ScratchActivity } from '../../runs/agent-activity.ts';
 import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
@@ -94,7 +95,7 @@ export function agentEnv({ store, dataDir }: LaunchContext, cockpit: CockpitAddr
   return {
     ...(notes === undefined ? {} : productEnvEntries('TASK_DIR', notes)),
     ...productEnvEntries('TASK_ID', runId),
-    ...agentTmpEnv(dataDir, runId),
+    ...agentTmpEnv(dataDir, runId, process.env, ScratchActivity.current(store.taskExecutions, runId)),
     ...(cockpit ? { ...productEnvEntries('COCKPIT_URL', cockpit.origin), ...productEnvEntries('PROJECT_ID', cockpit.projectId) } : {}),
   };
 }

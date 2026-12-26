@@ -1,3 +1,4 @@
+import { ScratchActivity } from '../../runs/agent-activity.ts';
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { normalize, relative } from 'node:path';
@@ -319,7 +320,7 @@ export async function prepareWorktree(
     emit({ type: 'note', message: worktreeSetupStartNote(plan.commands.length, configFile) });
     let tmpEnv: Record<string, string> = {};
     try {
-      tmpEnv = agentTmpEnv(context.dataDir, runId);
+      tmpEnv = agentTmpEnv(context.dataDir, runId, process.env, ScratchActivity.current(context.store.taskExecutions, runId));
     } catch (err) {
       if (!(err instanceof AgentTempDirError)) throw err;
     }

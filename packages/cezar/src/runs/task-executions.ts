@@ -1,3 +1,4 @@
+import { ScratchActivity } from './agent-activity.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -452,6 +453,8 @@ export class TaskExecutionsTopic implements TaskExecutions {
       ...scope,
       started: (pid: number) => {
         inner.started(pid);
+        try { ScratchActivity.current(this, id)?.started(pid); }
+        catch (error) { stopUnrecordedSpawn(pid); throw error; }
         this.recordSpawnedExecutionProcess(id, isWorker, pid);
       },
     };
