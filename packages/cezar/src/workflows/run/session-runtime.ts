@@ -222,7 +222,7 @@ export class SessionRuntime {
         event => {
           if (options.turn.closed) return;
           try { onEvent(event, session); }
-          catch (error) { options.turn.callbackFailed = true; throw error; }
+          catch (error) { options.turn.callbackFailure ??= { error }; throw error; }
         },
         this.peers.inputDelivery.inputReceiptCallbacks(
           runId,
@@ -237,7 +237,7 @@ export class SessionRuntime {
               return;
             }
             try { sessionEvents.handleRunnerUiEvent(this.context, this.peers.launch.sessionHelperHost, id, active, uiSink, event, emitting); }
-            catch (error) { options.turn.callbackFailed = true; throw error; }
+            catch (error) { options.turn.callbackFailure ??= { error }; throw error; }
           },
         ),
       );
@@ -274,6 +274,7 @@ export class SessionRuntime {
         () => { setupComplete = true; },
       );
       launch.turn.closed = true;
+      if (launch.turn.callbackFailure) throw launch.turn.callbackFailure.error;
       const rejection = 'rejection' in result;
       const message = rejection ? (result.rejection instanceof Error ? result.rejection.message : String(result.rejection)) : undefined;
       if (!this.keepDone(runId, state, session, launch, message)) {
@@ -300,15 +301,16 @@ export class SessionRuntime {
 
   private keepDone(runId: string, state: ActiveRun, session: AgentSession,
     { stepId, turn, sink }: { stepId: string; turn: SessionTurn; sink: UiEventSink }, rejection: string | undefined): boolean {
-    if ((!turn.runnerErrors && rejection === undefined) || turn.sessionError || turn.callbackFailed) return false;
+    // A single termination can report different texts on the agent, mapper and result channels.
+    // Prefer the initiating runner error to any failure caused by interrupting its transport.
+    const message = turn.runnerErrors?.[0] ?? turn.mapperErrors?.[0]?.message ?? rejection;
+    if (message === undefined || turn.sessionError) return false;
     if (this.context.disposed() || this.facade.active.get(runId) !== state || state.liveSession.session !== session || this.isWorkerStopped(runId)) return false;
     const run = this.context.store.getRun(runId);
     if (!run || executionBlockedByRootFinish(this.context.store, run) || !matchesDone(run, state, stepId)) return false;
     sink.flushAll();
     if (!this.peers.launch.turnSettler.settleRunnerFault(runId, state, stepId, turn)) return false;
-    for (const message of turn.runnerErrors ?? [rejection]) {
-      this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `Runner error after squawk_done: ${message}` });
-    }
+    this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `Runner error after squawk_done: ${message}` });
     return true;
   }
 

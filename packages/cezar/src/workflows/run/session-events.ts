@@ -244,10 +244,9 @@ export function disposedSessionEvent(context: Pick<RunModuleContext, 'store' | '
 function deferRunnerFault(context: RunModuleContext, runId: string, state: ActiveRun, stepId: string,
   turn: SessionTurn, session: AgentSession | undefined, message: string): boolean {
   if (turn.sessionError || !matchesDone(context.store.getRun(runId), state, stepId)) return false;
-  const errors = turn.runnerErrors ??= new Set<string>();
-  const first = errors.size === 0;
-  errors.add(message);
-  if (first && session?.open) session.interrupt();
+  const errors = turn.runnerErrors ??= [];
+  errors.push(message);
+  if (errors.length === 1 && session?.open) session.interrupt();
   return true;
 }
 

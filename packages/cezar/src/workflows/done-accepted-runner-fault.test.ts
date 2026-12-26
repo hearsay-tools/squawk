@@ -18,7 +18,10 @@ async function start(chain = false) {
   const workflow = chain ? { ...f.SINGLE_STEP, steps: [...f.SINGLE_STEP.steps, { id: 'tail', prompt: 'tail' }] } : f.SINGLE_STEP;
   const { id } = f.manager.startRun(workflow, { task: 'work', runner: 'claude', worktree: false });
   f.currentId = id;
-  const opened = (count: number) => waitForProduct(f.manager, f.store, () => runner.sessions.length === count);
+  const opened = async (count: number) => {
+    await waitForProduct(f.manager, f.store, () => runner.sessions.length === count || f.store.getRun(id)?.status === 'failed');
+    expect(runner.sessions).toHaveLength(count);
+  };
   await opened(1);
   return {
     id, opened, events: () => f.store.eventLog.readEvents(id),
@@ -49,9 +52,9 @@ it('keeps a Continue result after turn end and reports duplicate shutdown signal
   runner.emitAgent({ type: 'turn-end' });
   runner.emitUi({ type: 'session.error', fatal: true, message: limit });
   runner.emitAgent({ type: 'error', message: limit });
-  runner.emitAgent({ type: 'error', message: limit });
+  runner.emitAgent({ type: 'error', message: 'connection closed during shutdown' });
   expect((await run.closed()).status).toBe('done');
-  expect(run.events().filter(e => String(e.message).includes(limit))).toEqual([expect.objectContaining({ type: 'note' })]);
+  expect(run.events().filter(e => String(e.message).includes(limit) || String(e.message).includes('connection closed'))).toEqual([expect.objectContaining({ type: 'note' })]);
 });
 
 it('advances an intermediate step once without a turn end and ignores its late signals', async () => {
@@ -131,12 +134,23 @@ it('rechecks a held gate after delivery instead of skipping to the next step', a
   const blocker = vi.spyOn(RunFinish.prototype, 'completionRefusal').mockReturnValue({ code: 'workers_outstanding', message: 'collect first', workers: [], liveWorkerIds: [] });
   runner.crash(new Error('runner crashed'));
   await run.opened(2);
-  expect(f.store.getRun(run.id)?.currentStepId).toBe('task');
+  expect(f.store.getRun(run.id)?.currentStepId).toBe('continue-1');
+  expect(f.store.getRun(run.id)?.steps.find(step => step.id === 'tail')?.status).toBe('pending');
   expect(run.events()).toContainEqual(expect.objectContaining({ type: 'note', message: 'Completion blocked: collect first' }));
   blocker.mockRestore();
   runner.emitAgent({ type: 'turn-end' });
   await run.opened(3);
+  expect(f.store.getRun(run.id)?.currentStepId).toBe('tail');
   run.done();
   runner.emitAgent({ type: 'turn-end' });
-  expect((await run.closed()).steps.map(s => s.status)).toEqual(['done', 'done']);
+  expect((await run.closed()).steps.map(s => s.status)).toEqual(['done', 'done', 'done']);
+});
+
+it('turns a fatal mapper-only signal with a resolved result into one diagnostic', async () => {
+  const run = await start();
+  run.done();
+  runner.emitUi({ type: 'session.error', fatal: true, message: 'provider disconnected' });
+  runner.sessions[0]!.end();
+  expect((await run.closed()).status).toBe('done');
+  expect(run.events().filter(e => String(e.message).includes('provider disconnected'))).toEqual([expect.objectContaining({ type: 'note' })]);
 });

@@ -4,6 +4,7 @@ import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, Re
 import type { WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import type { SquawkDoneAnswer, SquawkDoneRequest, SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { AskRequest } from '../../core/ask.ts';
+import type { UiSessionErrorEvent } from '../../core/ui-events.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { DoneRequest } from './turn-boundary.ts';
 import type { AgentRunSpec, ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
@@ -138,9 +139,9 @@ export type SessionTurn = {
   /** The fault that ended the session; an agent input error recorded before it wins. */
   sessionError: string | undefined;
   /** Faults held until the session result and input receipts settle. */
-  runnerErrors?: Set<string>;
-  mapperErrors?: import('../../core/ui-events.ts').UiSessionErrorEvent[];
-  callbackFailed?: boolean;
+  runnerErrors?: string[];
+  mapperErrors?: UiSessionErrorEvent[];
+  callbackFailure?: { error: unknown };
   closed?: boolean;
   acknowledgeClose?: () => boolean;
 };
