@@ -126,7 +126,7 @@ Install the plugin from its folder. It does not have to be on npm. Do this in a 
 2. Squawk shows the package and its digest, and asks `Trust and install plugin "my-squawk-plugin"? [y/N]`. Answer `y`.
 3. Restart `hsq serve`. Then `hsq plugins` lists your plugin as `installed` with the parts that it adds, or the reason why
    Squawk skipped it.
-4. Open a project in the cockpit. The sidebar has the page of your plugin. In the template, it is **Notes**.
+4. Open a project in the cockpit. The **Ground** menu has the page of your plugin. In the template, it is **Notes**.
 
 After a change, build again, update the plugin and restart `hsq serve`. The id is the package name without its scope:
 

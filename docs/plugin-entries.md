@@ -122,7 +122,7 @@ For screens and components ([Build and compose a screen](plugins.md#build-and-co
 | `SettingsField` | A row of a settings page |
 | `useSettingsDraft`, `ImplicitSubmit` | Connect a form to the save bar of the settings page, and save it with Enter |
 | `useSavedDraft`, `useSavedCue`, `sameJson` | A local copy of a saved value, the sign "Saved", and a comparison of JSON values |
-| `useUnsentDraft` | Keeps the cockpit from a reload while your component holds input |
+| `useUnsentDraft` | Keeps a reload, or a key that opens another page, from losing the input of your component. A field with `type="search"` never counts |
 
 ## `@hearsay-tools/squawk/cockpit-kit/test`
 

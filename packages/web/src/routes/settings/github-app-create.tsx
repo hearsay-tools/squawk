@@ -7,6 +7,7 @@ import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { forgetGithubAppReturn, githubAppReturnAddress, pendingGithubAppReturn } from '@/lib/github-app-return'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { GITHUB_APP_LEVELS, GithubAppWarnings, githubAppInstallUrl } from './github-app-levels'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
@@ -72,18 +73,25 @@ function CreateFields({ repository: { owner, repository, ownerType }, onCancel }
   const [organization, setOrganization] = useState(ownerType === 'user' ? '' : owner)
   const [level, setLevel] = useState<GithubAppRegistrationLevel>('contribute')
   const [error, setError] = useState<string>()
+  const values = JSON.stringify([name, account, organization, level])
+  const [prefilled] = useState(values)
+  /** The values that went to GitHub. They must not hold the page while it leaves for GitHub. */
+  const [sent, setSent] = useState<string>()
+  useUnsentDraft(values !== prefilled && values !== sent)
   const id = useId()
   const ready = name.trim() !== '' && (account === 'own' || (account === 'organization' && ORGANIZATION_RE.test(organization.trim())))
   const submit = () => {
     if (!ready) return
+    const fail = (failure: unknown) => { setSent(undefined); setError(failure instanceof Error ? failure.message : String(failure)) }
     setError(undefined)
+    setSent(values)
     start.mutate({ name: name.trim(), level, ...(account === 'organization' ? { organization: organization.trim() } : {}) }, {
-      onSuccess: answer => { try { openOnGithub(answer) } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) } },
-      onError: failure => setError(failure.message),
+      onSuccess: answer => { try { openOnGithub(answer) } catch (failure) { fail(failure) } },
+      onError: fail,
     })
   }
   return (
-    <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); submit() }}>
+    <form data-reports-dirty="" className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); submit() }}>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-name`} className={SETTINGS_LABEL_CLASS}>Name</label>
         <Input id={`${id}-name`} data-slot="github-app-name" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={GITHUB_APP_NAME_MAX} aria-describedby={`${id}-name-text`} value={name} disabled={start.isPending} onChange={event => setName(event.target.value)} />

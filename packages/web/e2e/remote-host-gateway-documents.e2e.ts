@@ -13,6 +13,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './multi-host.testkit'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
+import { groundItem, openGroundMenu } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 const PROBE_SCRIPT = `<script>
@@ -216,11 +217,12 @@ describe('remote host gateway HTML document isolation (hearsay-tools/squawk#5497
   it('runs no script and grants no main-origin access for remote HTML answers on the gateway address or plugin route links', async () => {
     const remotePrefix = `/h/remote-b/p/${remoteProjectId}`
     browser.goto(`${mainOrigin}${remotePrefix}/`)
+    openGroundMenu(browser)
 
     const routeLink = browser.waitForValue<{ href: string | null; target: string | null; rel: string | null } | null>(`(() => {
       localStorage.setItem('cez-main-canary', 'main-secret');
       localStorage.removeItem('cez-gateway-probe');
-      const link = document.querySelector('[data-slot="view-tabs"] a[aria-label="Remote Doc"]');
+      const link = document.querySelector('${groundItem('/api/v1/remote-doc/page')}');
       return link ? { href: link.getAttribute('href'), target: link.getAttribute('target'), rel: link.getAttribute('rel') } : null;
     })()`)
     expect(routeLink).toEqual({

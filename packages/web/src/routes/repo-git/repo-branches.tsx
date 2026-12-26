@@ -51,6 +51,7 @@ export function RepoBranchesSection({ repo, info }: { repo: RepoResponse; info: 
         <label className="relative block">
         <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input
+          data-search-field=""
           aria-label="Filter branches"
           placeholder="Filter branches…"
           value={branchQuery}

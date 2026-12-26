@@ -2,10 +2,10 @@ import { cn } from '@/lib/utils'
 import { isReadDoneItem, isUnread } from '@/lib/read-state'
 
 /**
- * The unread treatment of a task row, the same in the sidebar, the Tasks tables and the phone
+ * The unread treatment of a task row, the same beside a thread, in the Tasks tables and on the phone
  * cards: a semibold title and a small brand-teal dot after it (`UnreadMark`). The dot is brand
  * teal, not a status colour: colour for done or failed stays with the status dot. An unread row
- * has no left bar: in the sidebar the left bar marks only the open task. The class has no paint;
+ * has no left bar. The class has no paint;
  * it names the unread row for tests and styles that look for it.
  */
 export const UNREAD_ROW_CLASS = 'unread-row'

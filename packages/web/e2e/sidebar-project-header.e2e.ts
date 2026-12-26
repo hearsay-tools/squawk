@@ -12,6 +12,7 @@ import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { focusWithKeyboard } from './contrast'
+import { openSwitchPanel, station, switchRow, waitForBar } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -62,32 +63,39 @@ describe('project header actions', () => {
     const fixture = fixtures[0]!
     browser.setViewport(1440, 900)
     browser.goto(`${fixture.url}/p/${fixture.project}/`)
-    const rail = `[data-slot="rail-project"][data-project-id="${fixture.project}"]`
-    // The unread failure is the counter, the unread finished run its dot.
-    browser.waitForFunction(`document.querySelector('${rail} [data-slot="attention-count"][data-signal-tone="red"]') !== null && document.querySelector('${rail} [data-slot="attention-dot"][data-signal-tone="green"]') !== null`)
-    browser.click('[data-slot="sidebar"] [data-slot="project-menu-trigger"]')
+    const finished = `${station('finished')} [data-slot="station-count"]`
+    const row = switchRow(fixture.project)
+    const trigger = `${row} [data-slot="project-menu-trigger"]`
+    // The unread failure is the Finished station's count and the current project's fact.
+    browser.waitForFunction(`document.querySelector('${finished}[data-tone="red"]') !== null`)
+    openSwitchPanel(browser)
+    browser.waitForFunction(`document.querySelector('${row}')?.textContent.includes('1 failed result unread')`)
+    browser.click(trigger)
     browser.waitForFunction(`document.querySelector('[role="menu"]')?.textContent.includes('2 unread')`)
     browser.click('[role="menu"] [role="menuitem"]:first-child')
-    browser.waitForFunction(`document.querySelector('${rail} [data-slot="attention-count"]') === null && document.querySelector('${rail} [data-slot="attention-dot"]') === null`)
+    // Both unread results go: no green count takes the red one's place.
+    browser.waitForFunction(`document.querySelector('${finished}') === null && document.querySelector('${row}')?.textContent.includes('idle')`)
     const records = await fetch(`${fixture.url}/api/v1/runs`).then(response => response.json()) as Array<{ seenAt?: string | undefined }>
     expect(records).toHaveLength(2)
     expect(records.every(run => typeof run.seenAt === 'string')).toBe(true)
-    browser.waitForFunction(`document.querySelector('[role="menu"]') === null && document.activeElement === document.querySelector('[data-slot="sidebar"] [data-slot="project-menu-trigger"]')`)
-    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-slot="project-menu-trigger"]')
+    browser.waitForFunction(`document.querySelector('[role="menu"]') === null && document.activeElement === document.querySelector('${trigger}')`)
+    focusWithKeyboard(browser, trigger)
     browser.press('Enter')
     expect(browser.waitForValue(`Array.from(document.querySelectorAll('[role="menuitem"]')).find(el => el.textContent.includes('Mark all read'))?.getAttribute('aria-disabled')`)).toBe('true')
   })
 
-  it.each(['dark', 'light'])('keeps remote header and menu free of host actions in %s theme', theme => {
+  it.each(['dark', 'light'])('keeps the remote project row and menu free of host actions in %s theme', theme => {
     const fixture = fixtures[1]!
     browser.setViewport(1440, 900)
     browser.goto(`${fixture.url}/p/${fixture.project}/`)
+    waitForBar(browser)
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] [data-slot="project-header-detail"]')?.textContent`, value => value === 'main')).toBe('main')
-    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-slot="project-menu-trigger"]')
+    openSwitchPanel(browser)
+    const row = switchRow(fixture.project)
+    expect(browser.waitForValue(`document.querySelector('${row} [data-slot="switch-branch"]')?.textContent`, value => value === 'main')).toBe('main')
+    focusWithKeyboard(browser, `${row} [data-slot="project-menu-trigger"]`)
     browser.press('Enter')
-    const menu = browser.waitForValue(`document.querySelector('[role="menu"]')?.textContent`, value => typeof value === 'string' && value.includes('Project settings')) as string
-    expect(menu).toContain('Mark all read')
+    const menu = browser.waitForValue(`document.querySelector('[role="menu"]')?.textContent`, value => typeof value === 'string' && value.includes('Mark all read')) as string
     expect(menu).not.toMatch(/Copy path|Open in/)
     settleMenu()
     browser.screenshot(`${artifacts}/sidebar-remote-${theme}.png`)

@@ -12,7 +12,7 @@ import { AllProjectsRow, SWITCH_LINK_SLOT, SwitchRow } from '@/components/projec
 import { DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { getActiveHostId } from '@/lib/host-context'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchHost, type SwitchProject } from '@/lib/project-switch-model'
+import { allProjectsKnown, filterSwitchList, matchesQuery, placeVisibleOrder, switchList, type SwitchHost, type SwitchProject } from '@/lib/project-switch-model'
 import { scopedSignal } from '@/lib/signal-scope'
 import { useNow } from '@/lib/use-now'
 import { cn } from '@/lib/utils'
@@ -98,7 +98,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
         {!list ? <p className="px-2 py-6 text-center text-sm text-muted-foreground">Loading projects…</p> : null}
         {allProjects ? (
           <div className="border-t border-border pt-1">
-            <AllProjectsRow signal={scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined} known={Boolean(nav?.signals)} current={currentProjectId === null} lead={!lead} onClose={onClose} />
+            <AllProjectsRow signal={scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined} known={nav !== null && allProjectsKnown(nav, currentProjectId)} current={currentProjectId === null} lead={!lead} onClose={onClose} />
           </div>
         ) : null}
         {list && !allProjects && list.needYou.length + list.hosts.length === 0 ? <p role="status" className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p> : null}

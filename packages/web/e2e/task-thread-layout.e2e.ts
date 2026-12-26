@@ -7,6 +7,7 @@ import { expectEditorFitsViewport } from './session-layout'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { openSessionActivityRow, SESSION_ACTIVITY_SUMMARY } from './session-activity'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
+import { storeTaskList, TASK_LIST } from './desktop-bar.testkit'
 import { contrastSampleExpression, dismissWithEscape, focusWithKeyboard, type ContrastSample } from './contrast'
 import { artifactsDir, LONG_RUN, RUN, RUN_ID, seedThreadDataRoot, STEP_RUN, TYPO_RUNS } from './task-thread-fixture'
 // fixture-server starts: 1
@@ -372,11 +373,12 @@ describe('task thread', () => {
         }
       })()`)
     }
+    storeTaskList(browser, 'open')
     browser.setViewport(1920, 900)
     browser.goto(`${baseUrl}${scoped(`/tasks/${STEP_RUN.id}`)}`)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-trigger"]') !== null`)
     // 40px steps, not fixed widths per state: the width where a fact leaves follows the font.
-    const widths = Array.from({ length: 13 }, (_, index) => 1920 - index * 40)
+    const widths = Array.from({ length: 14 }, (_, index) => 1920 - index * 40)
     const samples = widths.map(sample)
     const whole = { status: 'Needs review', sameRow: true, switchInTabs: true, overflow: 0 }
     expect(samples[0]).toEqual({ ...whole, titleLines: 1, shown: ['step', 'cost'], hidden: [] })
@@ -387,7 +389,7 @@ describe('task thread', () => {
       if (each.titleLines > 1) expect(each.shown).toEqual([])
     }
     expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
-    // At 1440 px every fact has left. The title keeps one line there: the side-pane switch sits at
+    // At 1400 px beside the open list every fact has left. The title keeps one line there: the side-pane switch sits at
     // the end of the tab row, not beside the title (hearsay-tools/squawk#4665, hearsay-tools/squawk#4695).
     expect(samples.at(-1)).toEqual({ ...whole, titleLines: 1, shown: [], hidden: ['step', 'cost'] })
     // A narrower page never shows more facts.
@@ -528,6 +530,7 @@ describe('responsive session composer', () => {
     { width: 360, height: 640 }, { width: 390, height: 844 },
     { width: 768, height: 900 }, { width: 800, height: 900 }, { width: 1440, height: 900 },
   ].flatMap(size => ['light', 'dark'].map(theme => ({ ...size, theme }))))('keeps settings and actions usable at $width×$height / $theme', ({ width, height, theme }) => {
+    storeTaskList(browser, 'open')
     browser.setViewport(width, height)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
     openPhoneEnginePickers()
@@ -632,40 +635,24 @@ describe('responsive session composer', () => {
     expect(preservedDraft).toBe('Keep these follow-up instructions')
   }, 90_000)
 
-  it('keeps the composer usable at 800px after widening the sidebar through its resize handle', () => {
-    // 800px of session column: the project rail (#618) takes 60px of the viewport from `md` up.
-    const viewport = 800 + 60
-    browser.setViewport(viewport, 900)
+  it('keeps the composer usable at 768px beside the open task list', () => {
+    storeTaskList(browser, 'open')
+    browser.setViewport(768, 900)
     browser.goto(`${baseUrl}${scoped(`/tasks/${LONG_RUN.id}`)}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.textContent?.includes('${LONG_RUN.model}') === true && !!document.querySelector('[data-slot="sidebar-resize-handle"]')`)
-    const sidebarWidth = () => waitForSettledSample(browser, `document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width`) as number
-    const handlePoint = () => waitForSettledSample(browser, `(() => {
-      const r = document.querySelector('[data-slot="sidebar-resize-handle"]')?.getBoundingClientRect()
-      return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null
-    })()`) as { x: number; y: number }
-    expect(sidebarWidth()).toBe(264)
-    const start = handlePoint()
-    browser.dragTo(start, { x: start.x + 156, y: start.y })
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width === 420`)
-    try {
-      browser.evaluate(`document.querySelector('[data-slot="composer-editor"]').scrollIntoView({block:'end'})`)
-      const facts = waitForSettledSample(browser, sessionLayoutExpression) as SessionLayout
-      expectEditorFitsViewport(facts)
-      const { runner, model, effort } = facts.controls
-      expect(facts.modelText).toContain(LONG_RUN.model)
-      expect(Math.max(runner.top, model.top, effort.top) - Math.min(runner.top, model.top, effort.top)).toBeLessThanOrEqual(2)
-      expect(runner.right).toBeLessThan(model.left)
-      expect(model.right).toBeLessThan(effort.left)
-      expect(facts.group.left).toBeGreaterThanOrEqual(facts.editor.left - 1)
-      expect(facts.group.right).toBeLessThanOrEqual(facts.editor.right + 1)
-      expectUsableSessionControls(facts, viewport, 900)
-      expectUsableHeaderArchive(facts, viewport)
-      browser.screenshot(`${artifactsDir}/responsive-session-800-wide-sidebar.png`, { viewport: true })
-    } finally {
-      const end = handlePoint()
-      browser.dragTo(end, { x: end.x - 156, y: end.y })
-      browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width === 264`)
-    }
+    browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.textContent?.includes('${LONG_RUN.model}') === true && !!document.querySelector('${TASK_LIST}')`)
+    browser.evaluate(`document.querySelector('[data-slot="composer-editor"]').scrollIntoView({block:'end'})`)
+    const facts = waitForSettledSample(browser, sessionLayoutExpression) as SessionLayout
+    expectEditorFitsViewport(facts)
+    const { runner, model, effort } = facts.controls
+    expect(facts.modelText).toContain(LONG_RUN.model)
+    expect(Math.max(runner.top, model.top, effort.top) - Math.min(runner.top, model.top, effort.top)).toBeLessThanOrEqual(2)
+    expect(runner.right).toBeLessThan(model.left)
+    expect(model.right).toBeLessThan(effort.left)
+    expect(facts.group.left).toBeGreaterThanOrEqual(facts.editor.left - 1)
+    expect(facts.group.right).toBeLessThanOrEqual(facts.editor.right + 1)
+    expectUsableSessionControls(facts, 768, 900)
+    expectUsableHeaderArchive(facts, 768)
+    browser.screenshot(`${artifactsDir}/responsive-session-768-task-list.png`, { viewport: true })
   }, 90_000)
 
   it('keeps Runner, Model and Effort together while dictation is recording', () => {
@@ -698,8 +685,8 @@ describe('responsive session composer', () => {
 
 it.each(TYPO_RUNS.flatMap(run => [360, 906, 1280].map(width => ({ run, width }))))(
   'offers $run.model its available follow-up width at $width px (hearsay-tools/cezarion#522)', ({ run, width }) => {
+    storeTaskList(browser, 'open')
     browser.setViewport(width, 800)
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
     browser.goto(`${baseUrl}${scoped(`/tasks/${run.id}`)}`)
     openPhoneEnginePickers()
     browser.waitForFunction(`document.querySelector('[data-slot="follow-up-model-pill"]')?.getAttribute('aria-label') === 'Model · ${run.model}'`)

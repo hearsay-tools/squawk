@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { GITHUB_APP_LEVELS as LEVELS, GithubAppWarnings as Warnings, githubAppInstallUrl } from './github-app-levels'
 import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
@@ -104,6 +105,7 @@ function PermissionList({ appId, selected, saving, onSave, onCancel }: {
   const app = useGithubAppPermissions(appId)
   const [changes, setChanges] = useState<Record<string, Access>>({})
   const id = useId()
+  useUnsentDraft(Object.keys(changes).length > 0)
   if (app.isPending) return <p role="status" className="text-xs text-muted-foreground">Reading the permissions of the App from GitHub…</p>
   if (app.isError) {
     return (
@@ -115,10 +117,11 @@ function PermissionList({ appId, selected, saving, onSave, onCancel }: {
   }
   // GitHub gives `metadata` with each other permission, so it is no choice.
   const rows = Object.entries(app.data.permissions).filter(([name]) => name !== 'metadata').sort(([a], [b]) => a.localeCompare(b))
-  const accessOf = (name: string, most: Access): Access => {
-    const wanted = changes[name] ?? selected[name] ?? 'none'
-    return RANK.indexOf(wanted) > RANK.indexOf(most) ? most : wanted
-  }
+  const atMost = (wanted: Access, most: Access) => RANK.indexOf(wanted) > RANK.indexOf(most) ? most : wanted
+  const savedOf = (name: string, most: Access) => atMost(selected[name] ?? 'none', most)
+  const accessOf = (name: string, most: Access) => atMost(changes[name] ?? selected[name] ?? 'none', most)
+  const change = (name: string, most: Access, access: Access) => setChanges(({ [name]: _before, ...others }) =>
+    access === savedOf(name, most) ? others : { ...others, [name]: access })
   const list = Object.fromEntries(rows.flatMap(([name, most]) => { const access = accessOf(name, most); return access === 'none' ? [] : [[name, access]] })) as GithubAppPermissions
   return (
     <div data-slot="github-app-permissions" data-reports-dirty={Object.keys(changes).length ? '' : undefined} className="flex flex-col gap-3">
@@ -132,7 +135,7 @@ function PermissionList({ appId, selected, saving, onSave, onCancel }: {
               value={accessOf(name, most)}
               disabled={saving}
               options={RANK.slice(0, RANK.indexOf(most) + 1).map(value => ({ value, label: ACCESS[value] }))}
-              onValueChange={value => setChanges(before => ({ ...before, [name]: value as Access }))}
+              onValueChange={value => change(name, most, value as Access)}
             />
           </li>
         ))}
@@ -155,6 +158,8 @@ export function AddGithubAppField() {
   const file = useRef<HTMLInputElement>(null)
   const id = useId()
   const number = /^[1-9]\d{0,14}$/.test(appId.trim()) ? Number(appId.trim()) : undefined
+  const typed = appId.trim() !== '' || privateKey !== ''
+  useUnsentDraft(typed)
   const submit = () => {
     if (number === undefined || !privateKey.trim()) return
     setResult(undefined)
@@ -169,7 +174,7 @@ export function AddGithubAppField() {
     <SettingsField
       title="Add an existing GitHub App"
       hint="Squawk keeps the private key on this host and never shows it again. The App gives each project a token for one hour, for that repository only."
-      reportsDirty={appId.trim() !== '' || privateKey !== ''}
+      reportsDirty={typed}
       slot="github-app-add"
     >
       <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); submit() }}>

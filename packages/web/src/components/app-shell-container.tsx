@@ -4,7 +4,10 @@ import { useLocation } from 'react-router'
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
 import { useHostConnection } from '@/api/host-connection'
 import { useActiveHostStatus, useMainHealth, useMainHostsProjects, useMainHostsSignals, type ActiveHostStatus } from '@/api/hosts'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { isHostPrefixed } from '@/lib/host-context'
+import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { ProjectScopeContext } from '@/api/project-scope-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import type { RailHostsData } from '@/components/rail-hosts'
@@ -20,23 +23,22 @@ import { HomeRecoveryBanner } from '@/components/home-recovery-banner'
 import { SavedWebhooksBanner } from '@/components/saved-webhooks-banner'
 import { SkippedPluginsBanner } from '@/components/skipped-plugins-banner'
 import { VersionReloadNotice } from '@/components/version-reload-notice'
-import { SidebarProjectHeader } from '@/components/sidebar-project-header'
-import { ProjectRail, ProjectRailPlaceholder } from '@/components/project-rail'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { useWorkspaceSignals } from '@/components/use-workspace-signals'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
-import { ToolsMenu, toolsBlocker } from '@/components/tools-menu'
+import { toolsBlocker } from '@/components/tools-menu'
 import { useDocumentTitle } from '@/lib/use-document-title'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
 import { indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
-import { WorkspaceProjectContext, pathnameProjectId, useActiveProjectId } from '@/lib/project-router'
+import { WorkspaceProjectContext, useActiveProjectId } from '@/lib/project-router'
+import { stationOfTask, type StationId } from '@/lib/station-model'
 import { runTitle } from '@/lib/task-groups'
 import { pageTitleContext, type PageTitleContext } from '@/lib/page-title'
 import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
-type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
+type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 
 // The index disables structural sharing. Keep count objects stable across unrelated event ticks.
 function indexCountsSelector(projectId?: string | null) {
@@ -99,7 +101,7 @@ function shellTitleParts(
     : (activeProject?.name ??
       (isBootProject ? (repoChipOf(health)?.name ?? null) : null))
   const pageLabel = titleRun ? runTitle(titleRun) : titleContext.pageLabel
-  return { globalSettings, projectName, titleRun, pageLabel }
+  return { globalSettings, projectName, pageLabel }
 }
 
 /** The GitHub page and its nav item belong to a project on the GitHub forge (spec
@@ -136,25 +138,6 @@ function shellRepoChip(
   health: HealthResponse | undefined,
 ): RepoChip | null {
   return isToolsPathname(pathname) ? repoChipOf(health) : globalSettings ? null : activeProject ? { name: activeProject.name, branch: activeProject.id === bootProjectId ? health?.repo?.branch ?? '' : '' } : repoChipOf(health)
-}
-
-/** A global route names the workspace, never a project. A task that is still loading has no
- *  title yet; any other route without a label is one the route map does not know. */
-function shellBreadcrumb(
-  pathname: string,
-  projectName: string | null,
-  titleRun: ShellTitleRun | undefined,
-  titleContext: PageTitleContext,
-  pageLabel: string | null,
-  hasProjects: boolean,
-  loadingNavigation: boolean,
-) {
-  const global = pathnameProjectId(pathname) === null
-  const page = titleRun ? `Tasks / ${pageLabel}`
-    : isToolsPathname(pathname) ? 'Tools'
-    : !hasProjects && pathname === '/' ? 'Projects'
-    : pageLabel ?? (titleContext.taskId !== null ? 'Tasks' : loadingNavigation ? 'Loading…' : 'Not found')
-  return { project: global ? 'Workspace' : projectName, page, branch: titleRun?.worktreePath ? 'Isolated worktree' : undefined }
 }
 
 export function toRailHostsData(
@@ -200,51 +183,11 @@ function shellMobileProjects(
   return hostsData ? { projects: [], signals: null, hostsData } : null
 }
 
-function shellProjectRail(
-  workspace: ReturnType<typeof useWorkspaceSignals>,
-  projectSwitch: ReturnType<typeof useProjectSwitch>,
-  projectsPending: boolean,
-  version: string | null,
-  hostsData: RailHostsData | undefined,
-  navigation: HealthResponse['navigation'],
-  workspaceCounts: ProjectSignal | undefined,
-) {
-  if (workspace) {
-    return (
-      <ProjectRail
-        {...workspace}
-        hostsData={hostsData}
-        projectTarget={projectSwitch.target}
-        onSwitchProject={(id) => void projectSwitch.go(id)}
-        version={version}
-        navigation={navigation}
-        workspaceCounts={workspaceCounts}
-      />
-    )
-  }
-  if (hostsData) {
-    return (
-      <ProjectRail
-        projects={[]}
-        signals={null}
-        hostsData={hostsData}
-        version={version}
-        navigation={navigation}
-        workspaceCounts={workspaceCounts}
-      />
-    )
-  }
-  return projectsPending ? <ProjectRailPlaceholder /> : null
-}
-
-function shellProjectSlots(sidebarProjectId: string | null, queriesEnabled: boolean) {
-  if (sidebarProjectId === null) return { hasProjects: false, taskQuickList: undefined, projectHeader: undefined, sidebarProjectId: undefined }
-  return {
-    hasProjects: true,
-    taskQuickList: <TaskQuickListContainer projectId={sidebarProjectId} enabled={queriesEnabled} />,
-    projectHeader: <SidebarProjectHeader />,
-    sidebarProjectId,
-  }
+/** The task list calls the API of its project by name: the shell is outside the page's project scope. */
+function shellTaskList(projectId: string | null, queriesEnabled: boolean): ReactNode {
+  if (projectId === null) return undefined
+  const scope = { projectId, apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(projectId)}` }
+  return <ProjectScopeContext.Provider value={scope}><TaskQuickListContainer projectId={projectId} enabled={queriesEnabled} /></ProjectScopeContext.Provider>
 }
 
 function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabel: string | null): string | null {
@@ -267,21 +210,45 @@ function useNavCounts(
 }
 
 /**
- * What the phone's stations show: of the routed project, or of every project on a workspace route.
- * `mergeStationData` says which source has which count.
+ * What the stations show: of the routed project, or of every project on a workspace route.
+ * `mergeStationData` says which source has which count. `unread` is true when no source could read
+ * the tasks: their counts are then unknown, where undefined data alone still loads.
  */
-function useStationData(projectId: string | null, listsProject: boolean): StationData | undefined {
+function useStationData(projectId: string | null, listsProject: boolean): { data: StationData | undefined; unread: boolean } {
   const selectIndex = useMemo(() => {
     const select = stableStationData()
     return (index: RunsIndexResponse) => {
       const runs = indexRuns(index, projectId)
-      return runs && select(runs)
+      return runs ? select(runs) : null
     }
   }, [projectId])
   const selectProject = useMemo(() => stableStationData(), [])
-  const index = useRunsIndex(true, undefined, selectIndex).data
-  const project = useProjectRuns(projectId ?? '', projectId !== null && listsProject, selectProject).data
-  return useMemo(() => mergeStationData(index, project), [index, project])
+  const index = useRunsIndex(true, undefined, selectIndex)
+  const enabled = projectId !== null && listsProject
+  const project = useProjectRuns(projectId ?? '', enabled, selectProject)
+  const data = useMemo(() => mergeStationData(index.data ?? undefined, project.data), [index.data, project.data])
+  const indexFailed = index.data === null || (index.data === undefined && index.isError)
+  return { data, unread: !data && indexFailed && (!enabled || project.isError) }
+}
+
+/** The open task: its title, and the station it belongs to. Null station while it loads. */
+function useOpenTask(projectId: string | null, taskId: string | null, listsProject: boolean): { title: ShellTitleRun | undefined; station: StationId | null } {
+  const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
+    const run = runs.find((row) => row.id === taskId)
+    return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin } : undefined
+  }, [taskId])
+  // From the list: only the list has the workers of a finished task.
+  const selectStation = useCallback((runs: RunSummary[]) => {
+    const run = runs.find((row) => row.id === taskId)
+    return run && stationOfTask(run, runs)
+  }, [taskId])
+  const enabled = listsProject && taskId !== null
+  const listed = useProjectRuns(projectId ?? '', enabled, selectTitle).data
+  const station = useProjectRuns(projectId ?? '', enabled, selectStation).data
+  // The shell sits above ProjectScopeProvider. Explicitly address scoped tasks so a
+  // direct link cannot fetch a different project's task from the boot project.
+  const fallback = useProjectRun(projectId ?? undefined, listed || taskId === null ? undefined : taskId).data
+  return { title: listed ?? fallback, station: station ?? (fallback ? stationOfTask(toRunSummary(fallback), []) : null) }
 }
 
 /**
@@ -305,17 +272,17 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { navigation, cockpitScreens } = shellHealth ?? {}
   const projectsQuery = useProjects()
   const registry = projectsQuery.data
-  // The registry and every project's counts, read once: the rail (md+) and the phone's
-  // project switch paint from this one result.
+  // The registry and every project's counts, read once: the switch and the
+  // elsewhere chip paint from this one result.
   const workspace = useWorkspaceSignals()
   const hostConnection = useHostConnection()
   const activeHostStatus = useActiveHostStatus()
   // Shared cache observer with `useWorkspaceSignals` so an offline/unloaded remote host still
-  // renders live counts for "This server" and other connected servers in the rail.
+  // renders live counts for "This server" and other connected servers in the project switch.
   const prefixedHostSignals = useMainHostsSignals({ enabled: hostPrefixed })
   const railHostSignals = workspace?.hostSignals ?? (hostPrefixed ? (prefixedHostSignals.data ?? null) : undefined)
-  // One main-server read for the rail's saved remote hosts (zero extra UI when `hosts` is empty).
-  // Align the open remote host's state with `useActiveHostStatus()` so the rail pill
+  // One main-server read for the saved remote hosts (zero extra UI when `hosts` is empty).
+  // Align the open remote host's state with `useActiveHostStatus()` so the host chip
   // and the offline banner never disagree (one fact, one treatment).
   const hostsData = toRailHostsData(
     useMainHostsProjects().data,
@@ -328,7 +295,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections)
   const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
-  const projectSlots = shellProjectSlots(sidebarProjectId, projectQueriesEnabled)
+  const hasProjects = sidebarProjectId !== null
   const { projectCounts, workspaceCounts } = useNavCounts(
     sidebarProjectId,
     projectId,
@@ -337,36 +304,23 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   )
   // The index files the boot project's tasks under its id, never under the `default` alias.
   const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId
-  const stationData = useStationData(openProjectId, projectQueriesEnabled)
-  const phoneProjects = useMemo(
-    () => mobileProjects && { ...mobileProjects, signals: withOpenSignal(mobileProjects.signals, openProjectId, stationData) },
+  const { data: stationData, unread: countsUnread } = useStationData(openProjectId, projectQueriesEnabled)
+  const switchProjects = useMemo(
+    () => mobileProjects && withOpenSignal(mobileProjects, openProjectId, stationData),
     [mobileProjects, openProjectId, stationData],
   )
-  const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
-    const run = runs.find((row) => row.id === titleContext.taskId)
-    return run ? { title: run.title, titleSummary: run.titleSummary, titleOrigin: run.titleOrigin, worktreePath: run.worktreePath } : undefined
-  }, [titleContext.taskId])
-  const selectedTitle = useProjectRuns(
-    projectId ?? '',
-    activeProject !== undefined && titleContext.taskId !== null,
-    selectTitle,
-  ).data
+  const openTask = useOpenTask(projectId, titleContext.taskId, activeProject !== undefined)
 
-  // The shell sits above ProjectScopeProvider. Explicitly address scoped tasks so a
-  // direct link cannot fetch a different project's task from the boot project.
-  const fallbackId = selectedTitle ? undefined : titleContext.taskId ?? undefined
-  const fallbackRun = useProjectRun(projectId ?? undefined, fallbackId).data
-
-  const { globalSettings, projectName, titleRun, pageLabel } = shellTitleParts(
+  const { globalSettings, projectName, pageLabel } = shellTitleParts(
     pathname,
     activeProject,
     isBootProject,
     health.data,
     titleContext,
-    selectedTitle ?? fallbackRun,
+    openTask.title,
   )
 
-  useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(projectSlots.hasProjects, pathname, pageLabel) })
+  useDocumentTitle({ projectName, pageLabel: shellDocumentPageLabel(hasProjects, pathname, pageLabel) })
 
   const forgeAvailable = shellForgeAvailable(sidebarProjectId, registry, bootProjectId, health.data)
   const { version, latestVersion } = shellBundleVersion(shellHealth, mainHealth.data)
@@ -380,32 +334,32 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
       <SidebarOriginProvider>
         <AppShell
           repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
-          breadcrumb={shellBreadcrumb(pathname, projectName, titleRun, titleContext, pageLabel, projectSlots.hasProjects, !shellHealth && unanswered(health))}
           version={version}
           latestVersion={latestVersion}
           // Hidden until health confirms the forge driver (R6 Step 1.1) — same honesty rule as
-          // the chips: the nav must not claim a GitHub tab it cannot back. The Tools menu's
-          // forge note says why it is absent.
+          // the chips: the bar must not claim an Intake it cannot back. The Tools page says why
+          // it is absent.
           forgeAvailable={forgeAvailable}
           navigation={navigation}
           navPending={navPending}
           hostLive={hostOffline ? 'false' : undefined}
-          {...projectSlots}
+          hasProjects={hasProjects}
+          taskList={shellTaskList(sidebarProjectId, projectQueriesEnabled)}
+          taskStation={openTask.station}
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
-          mobileProjects={phoneProjects}
+          mobileProjects={switchProjects}
           projectCounts={projectCounts}
           workspaceCounts={workspaceCounts}
-          toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
           toolsProblem={health.data ? toolsBlocker(health.data, runners.data) : null}
           stationData={stationData}
+          countsUnread={countsUnread}
           projectSwitch={{ projectTarget: projectSwitch.target, onSwitchProject: (id) => void projectSwitch.go(id), onReorder: workspace?.canReorder ? workspace.onReorder : undefined }}
-          projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceCounts)}
         >
           {children}
         </AppShell>
         {/* Global chrome, not a route: ⌘K must work on every URL. Mounted here (not in AppShell)
             because it needs the query client and router this container already assumes. */}
-        <CommandPalette canCreateTask={projectSlots.hasProjects} />
+        <CommandPalette canCreateTask={hasProjects} />
       </SidebarOriginProvider>
     </WorkspaceProjectContext.Provider>
   )

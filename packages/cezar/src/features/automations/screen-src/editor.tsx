@@ -24,6 +24,7 @@ import {
   Switch,
   Textarea,
   useCapabilityAvailability,
+  useUnsentDraft,
   Link,
   useRunnerAvailability,
   modelsForRunner,
@@ -285,6 +286,8 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
   onReload?: () => void
 }) {
   const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation))
+  const [opened] = useState(draft)
+  useUnsentDraft(JSON.stringify(draft) !== JSON.stringify(opened))
   const accessDefaults = useTaskAccessDefaults(draft.workflow)
   const [touchedAccess, setTouchedAccess] = useState<{ allowWorkers?: boolean; allowMessaging?: boolean }>({})
   const [revision, setRevision] = useState(automation?.revision)

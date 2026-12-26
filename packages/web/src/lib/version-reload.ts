@@ -24,7 +24,8 @@
  *     showed at first focus, so clearing a saved value counts too. A field that only shows a
  *     saved value was never typed into, so it does not block. Fields inside a composer or
  *     `[data-reports-dirty]` answer through `useUnsentDraft`, and fields inside
- *     `[data-persisted-draft]` are kept by their draft store, so none of those count here.
+ *     `[data-persisted-draft]` are kept by their draft store, so none of those count here. Neither
+ *     does a `[data-search-field]`: a search or an address that finds something in the page.
  */
 
 import { useEffect } from 'react'
@@ -92,9 +93,21 @@ export function holdUnsentDraft(): () => void {
   }
 }
 
+/** The holders above that are components: their input goes when the user leaves the page. */
+const pageDrafts = new Set<symbol>()
+
 /** Report that this component holds input a reload would lose, for as long as `unsent` is true. */
 export function useUnsentDraft(unsent: boolean): void {
-  useEffect(() => (unsent ? holdUnsentDraft() : undefined), [unsent])
+  useEffect(() => {
+    if (!unsent) return
+    const release = holdUnsentDraft()
+    const token = Symbol('page-draft')
+    pageDrafts.add(token)
+    return () => {
+      release()
+      pageDrafts.delete(token)
+    }
+  }, [unsent])
 }
 
 /** What each field showed when the user first focused it: the saved value an edit departs from. */
@@ -126,7 +139,7 @@ export function trackTyping(target: Document = document): () => void {
 /** A typed field that differs from what it showed at first focus, a cleared saved value too.
  *  Without a recorded first value, any text counts. */
 function holdsEdit(element: HTMLElement): boolean {
-  if (!typedInto.has(element) || element.closest('[data-persisted-draft], [data-slot="composer"], [data-reports-dirty]')) return false
+  if (!typedInto.has(element) || element.closest('[data-persisted-draft], [data-search-field], [data-slot="composer"], [data-reports-dirty]')) return false
   if ((element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) && (element.disabled || element.readOnly)) return false
   const text = fieldText(element).trim()
   const shown = shownValues.get(element)
@@ -135,7 +148,15 @@ function holdsEdit(element: HTMLElement): boolean {
 
 /** True when a reload would lose input: a self-reported draft, or a typed field's edit. */
 export function hasUnsentInput(root: ParentNode = document): boolean {
-  if (unsentDrafts.size > 0) return true
+  return unsentDrafts.size > 0 || hasTypedField(root)
+}
+
+/** True when leaving the page would lose input. Unlike a reload, it keeps the drafts of a store. */
+export function hasUnsavedPageInput(root: ParentNode = document): boolean {
+  return pageDrafts.size > 0 || hasTypedField(root)
+}
+
+function hasTypedField(root: ParentNode): boolean {
   return Array.from(root.querySelectorAll<HTMLElement>(EDITABLE)).some(holdsEdit)
 }
 

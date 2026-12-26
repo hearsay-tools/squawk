@@ -55,7 +55,7 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
 }): SwitchList {
   const openRows = (hostId: string | null, hostLabel: string): SwitchProject[] => nav.projects.map((project) => ({
     ...rowOf(hostId, hostLabel, project), open: true, current: project.id === currentProjectId,
-    signal: nav.signals?.get(project.id), known: nav.signals !== null,
+    signal: nav.signals?.get(project.id), known: nav.signals !== null && !nav.unread?.includes(project.id),
   }))
   const servers = serversOf(nav.hostsData, activeHostId).map(({ projects, ...server }) => ({
     ...server, open: server.id === activeHostId, answered: projects !== null,
@@ -71,6 +71,12 @@ export function switchList(nav: MobileProjectNav, { currentProjectId, activeHost
       note: emptyNote(server.state, answered || server.open, rows.length, rows.some((row) => !taken.has(row.key))),
     })),
   }
+}
+
+/** Are the counts of All projects known? The open project's own list alone is not enough. */
+export function allProjectsKnown({ projects, signals, unread = [] }: MobileProjectNav, currentProjectId: string | null): boolean {
+  if (signals === null) return false
+  return unread.length === 0 || projects.some(({ id }) => id !== currentProjectId && !unread.includes(id))
 }
 
 type Server = { id: string | null; label: string; state: HostState | undefined; projects: readonly ProjectListEntry[] | null }

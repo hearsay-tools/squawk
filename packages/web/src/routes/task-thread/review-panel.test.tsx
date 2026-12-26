@@ -10,7 +10,7 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ApiRun, RunStatus } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 
-import { hasUnsentInput } from '@/lib/version-reload'
+import { hasUnsavedPageInput, hasUnsentInput, trackTyping } from '@/lib/version-reload'
 
 import { AcceptCelebration, ReviewPanel } from './review-panel'
 import { resetReviewNotesDrafts } from './review-notes-drafts'
@@ -513,6 +513,16 @@ describe('Send back notes across tab switches (hearsay-tools/squawk#4381)', () =
     expect(again.value).toBe('rename the flag')
     expect(screen.getByRole('button', { name: 'Send back with notes' }).getAttribute('aria-expanded')).toBe('true')
     expect(hasUnsentInput()).toBe(true)
+  })
+
+  it('holds a reload for the notes, and not the page: the task keeps them', async () => {
+    const stop = trackTyping()
+    stubFetch()
+    renderWithProviders(<ReviewPanel run={run('review')} />)
+    const { notes } = await openNotes()
+    fireEvent.input(notes, { target: { value: 'rename the flag' } })
+    expect([hasUnsentInput(), hasUnsavedPageInput()]).toEqual([true, false])
+    stop()
   })
 
   it('another task starts with its own folded box', async () => {

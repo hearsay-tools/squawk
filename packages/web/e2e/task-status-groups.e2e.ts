@@ -10,6 +10,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { focusWithKeyboard } from './contrast'
 import { searchShown } from './route-shown'
+import { TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -117,8 +118,8 @@ describe('task status groups and origin filter', () => {
     })
   }
 
-  it('lists every origin in the sidebar, marks the automation task and filters Finished by origin', () => {
-    const list = '[data-slot="quick-list"]'
+  it('lists every origin in the task list, marks the automation task and filters Finished by origin', () => {
+    const list = `${TASK_LIST} [data-slot="quick-list"]`
     const row = (id: string) => `${list} [data-slot="task-row"][data-run-id="${id}"]`
     const filter = `${list} [data-slot="sidebar-origin-filter"]`
     const pick = (origin: string) => {
@@ -130,29 +131,30 @@ describe('task status groups and origin filter', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="dropdown-menu-content"]') === null`)
     }
     browser.setViewport(1440, 900)
-    browser.goto(`${baseUrl}/p/${project}/`)
+    const thread = `${baseUrl}/p/${project}/tasks/failed`
+    browser.goto(thread)
     browser.waitForFunction(`document.querySelector('${row('nightly')}') !== null`)
 
     // One list: the review task, both finished direct tasks and the automation task, never the archived one.
-    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4')
+    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4 tasks')
     expect(browser.count(row('old'))).toBe(0)
     expect(browser.evaluate(`document.querySelector('${row('nightly')} [data-slot="task-row-automation"]')?.getAttribute('aria-label') ?? null`)).toBe('Automation: nightly-sweep')
     expect(browser.count(`${row('done')} [data-slot="task-row-automation"]`)).toBe(0)
     settleVisual(browser, list, { idle: true })
-    browser.screenshot(join(artifacts, 'sidebar-origin-all.png'), { viewport: true })
+    browser.screenshot(join(artifacts, 'task-list-origin-all.png'), { viewport: true })
 
     pick('direct')
     browser.waitForFunction(`document.querySelector('${row('nightly')}') === null`)
     expect(browser.count(row('done'))).toBe(1)
     expect(browser.count(row('review'))).toBe(1)
     // The header keeps the count of every task and names the filter that is on.
-    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4')
+    expect(browser.text(`${list} [data-slot="quick-list-count"]`)).toBe('4 tasks')
     expect(browser.text(filter)).toContain('Direct')
     settleVisual(browser, list, { idle: true })
-    browser.screenshot(join(artifacts, 'sidebar-origin-direct.png'), { viewport: true })
+    browser.screenshot(join(artifacts, 'task-list-origin-direct.png'), { viewport: true })
 
     // The filter is stored in the browser, and Needs you ignores it.
-    browser.goto(`${baseUrl}/p/${project}/`)
+    browser.goto(thread)
     browser.waitForFunction(`document.querySelector('${filter}')?.dataset.origin === 'direct'`)
     pick('automations')
     browser.waitForFunction(`document.querySelector('${row('nightly')}') !== null`)

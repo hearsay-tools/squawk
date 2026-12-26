@@ -88,7 +88,7 @@ export function SkillsRoute() {
       </div>
       <div className="relative">
         <SearchIcon aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input aria-label="Search skills" placeholder="Filter by name or description…" value={search}
+        <Input data-search-field="" aria-label="Search skills" placeholder="Filter by name or description…" value={search}
           onChange={(event) => setSearch(event.target.value)} className="h-10 rounded-lg border-border bg-card pl-9 text-[13px]" />
       </div>
       <SkillNotices query={query} />

@@ -17,6 +17,7 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { settleVisual, waitForSettledSample } from './visual-ready'
+import { TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -64,8 +65,7 @@ interface Box { x: number; y: number; w: number; h: number }
 
 // The server is shared by every test in this file, and the tests run in any order
 // (--sequence.shuffle, hearsay-tools/squawk#5155). The read-only tests read `shown`; the tests
-// that submit or dismiss cards change only `live`. `live` is older than `shown` in each tier, so
-// the sidebar's 10-row cut drops `live` rows first.
+// that submit or dismiss cards change only `live`.
 const shown = fixtureIds()
 const live = fixtureIds()
 const LIVE_AGE_SEC = 600
@@ -253,7 +253,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
 }
 
 // One archived run holds the cards with attachments: an archived run keeps its dock and stays out
-// of the sidebar's Needs you rows, which the tier test counts.
+// of the task list's Needs you rows, which the tier test orders.
 const attached = { run: randomUUID(), question: randomUUID(), manual: randomUUID(), gone: randomUUID() }
 
 /** A 640×360 PNG: a page with a header bar and three panels, so a picture on a card reads as one. */
@@ -352,8 +352,7 @@ beforeAll(async () => {
 
   const shownAskSeq = seedAskQuestionTranscript(root, shown.run.askQuestion, `ask-${shown.run.askQuestion}`)
   const liveAskSeq = seedAskQuestionTranscript(root, live.run.askQuestion, `ask-${live.run.askQuestion}`)
-  // Keep 6 `shown` runs (using `askQuestion` as the tier-1 question run) so all 6 stay inside
-  // the sidebar's 10-row Needs you cut alongside the older `live` runs.
+  // Keep 6 `shown` runs, using `askQuestion` as the tier-1 question run.
   const shownRuns = cardRuns(shown, 0, shownAskSeq).filter(run => run.id !== shown.run.questionStack)
   // Keep `shown.run.activityCard` completed for the honest done-dot assertion, while `live.run.activityCard`
   // waits on a timer so it stays on Working and verifies the non-blocking action link in both scopes.
@@ -385,7 +384,7 @@ afterAll(async () => {
 })
 
 describe('Supervisor Cards S1b', () => {
-  it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
+  it('orders Needs you by 5 tiers with amber section dot, honest done dots and urgent tint', () => {
     browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const shownRunIds = Object.entries(shown.run)
       .filter(([key]) => key !== 'questionStack')
@@ -394,11 +393,6 @@ describe('Supervisor Cards S1b', () => {
     const order = waitForSettledSample(browser, `(() => {
       const own = new Set(${JSON.stringify(shownRunIds)});
       const completed = new Set(${JSON.stringify(completedRunIds)});
-      const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
-      const bucket = document.querySelector('[data-slot="quick-list-bucket"][data-bucket="Needs you"]');
-      if (!bucket) return null;
-      const sidebarRows = [...bucket.querySelectorAll('[data-slot="task-row"]')]
-        .filter(r => own.has(r.getAttribute('data-run-id')));
       const pageGroups = [...document.querySelectorAll('[data-slot="needs-you-group"]')]
         .map(g => {
           const href = g.querySelector('[data-slot="needs-you-group-header"] a[href]')?.getAttribute('href') ?? '';
@@ -406,21 +400,32 @@ describe('Supervisor Cards S1b', () => {
           return { id: match?.groups?.id ? decodeURIComponent(match.groups.id) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
         })
         .filter(g => own.has(g.id));
-      if (sidebarRows.length < own.size || pageGroups.length < own.size) return null;
+      if (pageGroups.length < own.size) return null;
       return {
-        tone: bucket.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone') ?? null,
-        sidebarIds: sidebarRows.map(r => r.getAttribute('data-run-id')),
         pageIds: pageGroups.map(g => g.id),
-        sidebarBadges: count(sidebarRows, '[data-slot="task-card-badge"]'),
         doneDotCount: pageGroups.filter(g => completed.has(g.id) && g.doneDot).length,
       };
-    })()`) as { tone: string | null; sidebarIds: string[]; pageIds: string[]; sidebarBadges: number; doneDotCount: number }
+    })()`) as { pageIds: string[]; doneDotCount: number }
 
-    expect(order.tone).toBe('pending')
-    expect(order.sidebarIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
     expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
-    expect(order.sidebarBadges).toBe(5)
     expect(order.doneDotCount).toBe(4)
+
+    browser.setViewport(1440, 800)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/tasks/${attached.run}`)
+    const list = waitForSettledSample(browser, `(() => {
+      const own = new Set(${JSON.stringify(shownRunIds)});
+      const bucket = document.querySelector('${TASK_LIST} [data-slot="quick-list-bucket"][data-bucket="Needs you"]');
+      if (!bucket) return null;
+      const rows = [...bucket.querySelectorAll('[data-slot="task-row"]')]
+        .filter(r => own.has(r.getAttribute('data-run-id')));
+      if (rows.length < own.size) return null;
+      return {
+        tone: bucket.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone') ?? null,
+        ids: rows.map(r => r.getAttribute('data-run-id')),
+      };
+    })()`) as { tone: string | null; ids: string[] }
+    expect(list.tone).toBe('pending')
+    expect(list.ids).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
 
     snap('tasks-desktop-dark', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'dark')
     snap('tasks-desktop-light', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'light')
@@ -729,10 +734,10 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-card-id="${live.card.opOnly}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"]') === null`)
 
-    // Open the newly created task from the sidebar quick list and verify provenance line + link back
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
+    // Open the newly created task from the task list and verify provenance line + link back
+    browser.setViewport(1440, 800)
     const launchedId = waitForSettledSample(browser, `(() => {
-      const rows = [...document.querySelectorAll('[data-slot="task-row"], [data-task-row="true"]')];
+      const rows = [...document.querySelectorAll('${TASK_LIST} [data-slot="task-row"]')];
       const match = rows.find((r) => r.textContent?.includes('Operator-edited queue worker'));
       return match?.getAttribute('data-run-id') ?? null;
     })()`) as string

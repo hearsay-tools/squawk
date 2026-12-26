@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, MouseEvent } from 'react'
 import { LayoutGridIcon } from 'lucide-react'
 
 import { ChevronDownIcon, LayersIcon, PlusIcon, SearchIcon } from '@/components/design-icons'
@@ -32,12 +32,13 @@ export function ProjectSwitch({ project, elsewhere, open, onClick, className, ..
   project: { name: string } | null
   elsewhere: ElsewhereSignal | null
   open: boolean
-  onClick: () => void
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void
 }) {
   const name = project?.name ?? 'All projects'
   const words = elsewhere && elsewhereWords(elsewhere, project ? 'in other projects' : 'on other hosts')
   return (
-    <div data-slot="project-switch" className={cn('flex h-[34px] shrink-0 items-stretch rounded-md border border-border bg-background touch:h-tap group-data-[drop~=host]/bar:min-w-0 group-data-[drop~=host]/bar:shrink', className)} {...props}>
+    // After the props: the popover's anchor passes its own slot.
+    <div className={cn('flex h-[34px] shrink-0 items-stretch rounded-md border border-border bg-background touch:h-tap group-data-[drop~=host]/bar:min-w-0 group-data-[drop~=host]/bar:shrink', className)} {...props} data-slot="project-switch">
       <button
         type="button" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={`Switch project: ${name}`}
         title={name} data-slot="project-switch-button"
@@ -63,7 +64,7 @@ export function ProjectSwitch({ project, elsewhere, open, onClick, className, ..
   )
 }
 
-export function HostChip({ host: { name, health }, open, onClick }: { host: BarHost; open: boolean; onClick: () => void }) {
+export function HostChip({ host: { name, health }, open, onClick }: { host: BarHost; open: boolean; onClick: (event: MouseEvent<HTMLButtonElement>) => void }) {
   const label = `${name} ${health}`
   return (
     <Button variant="outline" size="sm" onClick={onClick} aria-haspopup="dialog" aria-expanded={open} aria-label={label} title={label} data-slot="host-chip" data-health={health} className="text-xs font-medium">

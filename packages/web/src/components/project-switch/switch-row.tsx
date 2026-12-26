@@ -17,9 +17,10 @@ import { cn } from '@/lib/utils'
 export const SWITCH_LINK_SLOT = 'switch-link'
 
 /** `lead` is the row that Enter in the search field opens: it wears the hover fill while the field
- *  has focus. */
+ *  has focus. Every row keeps the end free for the grip, so the facts of all rows end at one line;
+ *  a finger's grip is 44px wide. */
 const linkClass = (lead: boolean) => cn(
-  'flex min-h-tap min-w-0 flex-1 items-center gap-3 rounded-md py-1 ps-2 pe-6 text-start text-[13px] text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+  'flex min-h-tap min-w-0 flex-1 items-center gap-3 rounded-md py-1 ps-2 pe-6 touch:pe-12 text-start text-[13px] text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
   lead && 'group-has-[input:focus]/switch:bg-muted',
 )
 
@@ -82,6 +83,9 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
   onClose: () => void
 }) {
   const { project, current } = row
+  const base = linkProps(lead, current)
+  // The menu of the open project keeps the grip's room itself.
+  const link = current ? { ...base, className: cn(base.className, 'touch:pe-2') } : base
   const body = (
     <RowBody
       mark={projectInitials(project.name)} name={project.name} signal={row.signal} known={row.known} now={now}
@@ -100,11 +104,11 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
       className={cn('group/row relative flex items-center rounded-md', current && CURRENT_CLASS, dragClass(sort))}
     >
       {row.open ? (
-        <RouterLink {...linkProps(lead, current)} to={target.href} onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
+        <RouterLink {...link} to={target.href} onClick={(event) => followProject(event, project.id, target, { onSwitchProject, onSelectProject: onClose })}>{body}</RouterLink>
       ) : (
-        <a {...linkProps(lead, current)} href={hostProjectHref(row.hostId, project.id)} onClick={closeOn(onClose)}>{body}</a>
+        <a {...link} href={hostProjectHref(row.hostId, project.id)} onClick={closeOn(onClose)}>{body}</a>
       )}
-      {current ? <ProjectMenu projectId={project.id} settingsLink={false} triggerClassName="me-6 size-7 touch:size-tap" align="end" /> : null}
+      {current ? <ProjectMenu projectId={project.id} settingsLink={false} triggerClassName="me-6 size-7 touch:me-12 touch:size-tap" align="end" /> : null}
       {sort ? <ProjectGrip slot="switch-grip" name={project.name} sort={sort} /> : null}
     </div>
   )

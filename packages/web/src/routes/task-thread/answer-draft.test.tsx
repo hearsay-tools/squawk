@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
 import { draftForQuestions, EMPTY_ANSWER_DRAFT, useDropAnsweredDraft } from './answer-draft'
@@ -229,6 +230,15 @@ describe('Write a reply and the task\'s plain composer (hearsay-tools/squawk#473
     view.rerender(page(client, <>{viewCard(singleAsk)}<SessionComposerText runId={run.id} /></>))
     expect(replyField()).toHaveProperty('value', 'Keep both rows and log them')
     expect(composer()).toHaveProperty('value', 'Plain composer note')
+  })
+
+  it('never holds the page for a typed reply: the task keeps it', () => {
+    const stop = trackTyping()
+    render(page(seedRunners(createQueryClient()), viewCard(singleAsk)))
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    fireEvent.input(replyField(), { target: { value: 'Keep both rows' } })
+    expect([replyField().textContent, hasUnsavedPageInput()]).toEqual(['Keep both rows', false])
+    stop()
   })
 
   it('Send reply delivers the question reply text and clears only that question draft', async () => {

@@ -44,6 +44,7 @@ import {
 } from '@/lib/skills'
 import { isChordSubmit, submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { cn } from '@/lib/utils'
+import { useUnsentDraft } from '@/lib/version-reload'
 
 import { readFollowupPrompt, writeFollowupPrompt } from './hand-to-agent-draft'
 import { ItemTaskButton } from './handoff-header-action'
@@ -131,6 +132,10 @@ export function HandToAgent({
   // state (#408) — restores whatever was typed for THIS item, so switching away and back (or a
   // page refresh) never loses it. No draft stored → the pre-fill.
   const [prompt, setPrompt] = useState(() => readFollowupPrompt(item.url) || base)
+  /** The user wrote in the box since the last run. This holds the page also when the draft is stored: a browser can
+   *  refuse a write or a delete. A pre-fill or the templates of a skill are no input to lose. */
+  const [promptEdited, setPromptEdited] = useState(false)
+  useUnsentDraft(promptEdited)
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const caretRef = useRef<number | null>(null)
   useEffect(() => {
@@ -156,6 +161,7 @@ export function HandToAgent({
     })
     const result = insertTemplate(prompt, caret, snippet)
     setPrompt(result.text)
+    setPromptEdited(true)
     caretRef.current = result.caret
     // Restore focus + caret after the state update repaints the textarea. The menu's Popover
     // suppresses its own focus-return (`onCloseAutoFocus`), so this is the last word on focus.
@@ -226,6 +232,7 @@ export function HandToAgent({
       // text that then vanishes on the next remount.
       writeFollowupPrompt(item.url, '')
       setPrompt(base)
+      setPromptEdited(false)
       autoAppliedRef.current = ''
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
     },
@@ -255,10 +262,14 @@ export function HandToAgent({
       <Textarea
         ref={promptRef}
         data-slot="gh-custom-prompt"
+        data-reports-dirty=""
         aria-label="Custom prompt"
         aria-keyshortcuts="Control+Enter Meta+Enter"
         value={prompt}
-        onChange={(event) => setPrompt(event.target.value)}
+        onChange={(event) => {
+          setPrompt(event.target.value)
+          setPromptEdited(true)
+        }}
         onSelect={(event) => {
           caretRef.current = event.currentTarget.selectionStart
         }}

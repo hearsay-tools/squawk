@@ -5,23 +5,21 @@ import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { seedRuns } from './seed-runs'
 
-import { waitForSettledSample } from './visual-ready'
-import { expandedRailSampleExpression } from './project-rail-ready'
 import { AgentBrowser, HOVER_POINTER_ARGS } from './agent-browser'
 import { contrastSampleExpression, focusWithKeyboard, hoverVisiblePoint, type ContrastSample } from './contrast'
 import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown, urlShown } from './route-shown'
+import { BAR, BAR_SWITCH, SWITCH_PANEL, openSwitchPanel, switchRow, waitForBar } from './desktop-bar.testkit'
 /**
- * The project rail (#618), end to end: a needs-you run in a project you are NOT standing in lights
- * that project's mark, its attention badge carries the most urgent count at the top-right and the
- * next state's dot at the bottom-right, and the rail is a desktop-only column outside the
- * resizable sidebar.
+ * The project switch of the desktop bar (hearsay-tools/squawk#5571), end to end: a needs-you run in
+ * a project you are NOT standing in puts that project under Need you with its counts, a choice goes
+ * to the project's last page, and the bar is a desktop-only part.
  *
  * The other project is a throwaway git repo registered next to the boot project, with a
  * `.ai/squawk/runs.json` seeded before the server ever opens it. `GET /workspace/runs-index` reads
  * a project the process does not own straight from that file, so no server restart and no agent
- * run is involved. `review` is the terminal state that counts amber (needs your review); the
- * `done` and `failed` rows have no `seenAt`, so they are unread and count green and red.
+ * run is involved. `review` is the state that needs the user; the `done` and `failed` rows have no
+ * `seenAt`, so they are unread.
  */
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -72,75 +70,71 @@ afterAll(async () => {
   await fixture?.stop()
 })
 
-type Box = { left: number; top: number; right: number; bottom: number }
+const link = (id: string) => `${switchRow(id)} [data-slot="switch-link"]`
+const counts = (id: string) => `${switchRow(id)} [data-slot="elsewhere-counts"]`
+const elsewhereChip = `${BAR} [data-slot="elsewhere-chip"]`
 
-const mark = (id: string) => `[data-slot="rail-project"][data-project-id="${id}"]`
-
-/** Load the boot project with the given theme and wait for the other project's badge to arrive. */
-function gotoRail(theme: 'dark' | 'light' = 'dark'): void {
+/** Load the boot project with the given theme, wait for the other project's signal and open the switch. */
+function gotoSwitch(theme: 'dark' | 'light' = 'dark'): void {
   browser.goto(baseUrl + `/p/${bootProject}/`)
   browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
   browser.goto(baseUrl + `/p/${bootProject}/`)
-  browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
+  waitForOtherSignal()
+  openSwitchPanel(browser)
+  browser.waitForFunction(`document.querySelector('${counts(OTHER.id)}') !== null`)
+}
+
+const waitForOtherSignal = () => browser.waitForFunction(`document.querySelector('${elsewhereChip}') !== null`)
+
+function switchTo(id: string): void {
+  openSwitchPanel(browser)
+  browser.click(link(id))
 }
 
 beforeEach(() => {
   browser.goto(baseUrl + `/p/${bootProject}/`)
-  browser.evaluate(`localStorage.removeItem('cez-project-locations'); localStorage.removeItem('cez-project-rail-expanded')`)
+  browser.evaluate(`localStorage.removeItem('cez-project-locations')`)
 })
 
-describe('project rail', () => {
-  it('badges a non-current project with a needs-review run', () => {
-    gotoRail()
-    // Needs you outranks failed and finished: its count is the counter, failed is the dot.
-    const badge = waitForSettledSample(browser, `(() => {
-      const root = document.querySelector('${mark(OTHER.id)}')
-      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom } }
-      const count = root.querySelector('[data-slot="attention-count"]')
-      const dot = root.querySelector('[data-slot="attention-dot"]')
-      return {
-        counts: [...root.querySelectorAll('[data-slot="attention-count"]')].map((el) => el.getAttribute('data-signal-tone') + ':' + el.textContent),
-        dots: [...root.querySelectorAll('[data-slot="attention-dot"]')].map((el) => el.getAttribute('data-signal-tone')),
-        count: count ? box(count) : null, dot: dot ? box(dot) : null, mark: box(root.querySelector('a')),
+describe('project switch', () => {
+  it('lists a non-current project with a needs-review run under Need you, with its counts', () => {
+    gotoSwitch()
+    const row = browser.waitForValue<{ group: string | null; amber: string | null; red: string | null; text: string }>(`(() => {
+      const row = document.querySelector('${switchRow(OTHER.id)}')
+      const counts = row?.querySelector('[data-slot="elsewhere-counts"]')
+      return counts && {
+        group: row.closest('[data-slot="switch-need-you"]')?.getAttribute('data-slot') ?? null,
+        amber: counts.querySelector('.text-semantic-amber')?.textContent ?? null,
+        red: counts.querySelector('.text-semantic-red')?.textContent ?? null,
+        text: row.querySelector('[data-slot="switch-link"]').textContent,
       }
-    })()`) as { counts: string[]; dots: string[]; count: Box; dot: Box; mark: Box }
-    expect(badge.counts).toEqual(['amber:1'])
-    expect(badge.dots).toEqual(['red'])
-    // The counter sits on the mark's top-right corner, the dot on its bottom-right, and they never meet.
-    const centre = (part: Box) => [(part.left + part.right) / 2, (part.top + part.bottom) / 2] as const
-    const markCentre = centre(badge.mark)
-    expect(centre(badge.count)[0], JSON.stringify(badge)).toBeGreaterThan(markCentre[0])
-    expect(centre(badge.count)[1], JSON.stringify(badge)).toBeLessThan(markCentre[1])
-    expect(centre(badge.dot)[0], JSON.stringify(badge)).toBeGreaterThan(markCentre[0])
-    expect(centre(badge.dot)[1], JSON.stringify(badge)).toBeGreaterThan(markCentre[1])
-    const overlap = badge.count.left < badge.dot.right && badge.dot.left < badge.count.right && badge.count.top < badge.dot.bottom && badge.dot.top < badge.count.bottom
-    expect(overlap, JSON.stringify(badge)).toBe(false)
-    // The current project needs nothing from you, and says so: no amber or red counter (a red dot
-    // would need an amber counter above it).
-    expect(browser.count(`${mark(bootProject)} [data-slot="attention-count"][data-signal-tone="amber"], ${mark(bootProject)} [data-slot="attention-count"][data-signal-tone="red"]`)).toBe(0)
-    expect(String(browser.evaluate(`document.querySelector('${mark(OTHER.id)} a').getAttribute('aria-label')`))).toBe(
-      `${OTHER.name} · 1 needs you · 1 failed · 1 finished`,
-    )
-    expect(String(browser.evaluate(`document.querySelector('${mark(bootProject)} a').getAttribute('aria-current')`))).toBe('page')
+    })()`)
+    // Needs you leads the fact; the unread failure is the second count.
+    expect(row.group).toBe('switch-need-you')
+    expect(row.amber).toBe('1')
+    expect(row.red).toBe('1')
+    expect(row.text).toContain('1 task needs you')
+    expect(row.text).toContain('1 failed result unread')
+    // The current project needs nothing from you, and says so.
+    expect(browser.count(counts(bootProject))).toBe(0)
+    expect(browser.evaluate(`document.querySelector('${link(bootProject)}').getAttribute('aria-current')`)).toBe('page')
   })
 
-  it('rail activation replaces the current project header and task list, including repeated activation', () => {
-    gotoRail()
-    const header = '[data-slot="sidebar"] [data-slot="project-header-name"]'
+  it('switch activation replaces the current project and its page, including repeated activation', () => {
     const assertProject = () => {
       pathShown(browser, `/p/${OTHER.id}/needs-you`)
-      expect(browser.waitForValue(`document.querySelector('${header}')?.textContent`, value => value === OTHER.name)).toBe(OTHER.name)
-      expect(browser.waitForValue(`document.querySelector('[data-slot="project-task-navigation"] [data-run-id="rail-review"]') !== null`)).toBe(true)
-      expect(browser.count('[data-slot="project-groups"]')).toBe(0)
-      expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(1)
+      expect(browser.waitForValue(`document.querySelector('${BAR_SWITCH} [data-slot="project-switch-name"]')?.textContent`, value => value === OTHER.name)).toBe(OTHER.name)
+      expect(browser.waitForValue(`document.querySelector('[data-route="needs-you"]')?.textContent.includes('rail rail-review') === true`)).toBe(true)
     }
-    browser.evaluate(`document.querySelector('${mark(OTHER.id)} a').scrollIntoView({ block: 'nearest' })`)
-    browser.click(`${mark(OTHER.id)} a`)
+    gotoSwitch()
+    browser.click(link(OTHER.id))
     assertProject()
-    browser.evaluate(`document.querySelector('${mark(OTHER.id)} a').focus()`)
+    openSwitchPanel(browser)
+    browser.evaluate(`document.querySelector('${link(OTHER.id)}').focus()`)
     browser.press('Enter')
+    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL}') === null`)
     assertProject()
-    browser.click(`${mark(OTHER.id)} a`)
+    switchTo(OTHER.id)
     assertProject()
     browser.goto(baseUrl + `/p/${OTHER.id}/`)
     assertProject()
@@ -154,11 +148,7 @@ describe('project rail', () => {
     // navigates away at once would be racing the write it is about to depend on.
     const remembered = (id: string, path: string) =>
       browser.waitForValue(`JSON.parse(localStorage.getItem('cez-project-locations') ?? '{}')[${JSON.stringify(id)}]?.pathname`, value => value === path)
-    const switchTo = (id: string) => {
-      browser.evaluate(`document.querySelector('${mark(id)} a').scrollIntoView({ block: 'nearest' })`)
-      browser.click(`${mark(id)} a`)
-    }
-    gotoRail()
+    waitForBar(browser)
     browser.goto(baseUrl + `/p/${bootProject}/skills`)
     pathIs(`/p/${bootProject}/skills`)
     remembered(bootProject, `/p/${bootProject}/skills`)
@@ -171,7 +161,7 @@ describe('project rail', () => {
     // Global pages must not overwrite either memory.
     browser.goto(baseUrl + '/settings/global/appearance')
     pathShown(browser, '/settings/global/appearance')
-    browser.waitForFunction(`document.querySelector('${mark(bootProject)} a') !== null`)
+    waitForBar(browser)
     switchTo(bootProject)
     pathIs(`/p/${bootProject}/skills`)
     switchTo(OTHER.id)
@@ -179,8 +169,8 @@ describe('project rail', () => {
     // Persisted: a reload lands the keyboard on the same remembered page.
     browser.goto(baseUrl + `/p/${bootProject}/skills`)
     pathIs(`/p/${bootProject}/skills`)
-    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} a') !== null`)
-    browser.evaluate(`document.querySelector('${mark(OTHER.id)} a').focus()`)
+    openSwitchPanel(browser)
+    browser.evaluate(`document.querySelector('${link(OTHER.id)}').focus()`)
     browser.press('Enter')
     pathIs(`/p/${OTHER.id}/workflows`)
     // A task page that still exists comes back whole, query and hash included.
@@ -192,166 +182,87 @@ describe('project rail', () => {
     pathIs(`/p/${OTHER.id}/tasks/rail-review?x=1`)
     // A page the server confirms is gone degrades to the project home.
     browser.goto(baseUrl + `/p/${bootProject}/`)
-    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
+    waitForOtherSignal()
     remembered(bootProject, `/p/${bootProject}/needs-you`)
     browser.evaluate(`localStorage.setItem('cez-project-locations', JSON.stringify({ ${JSON.stringify(OTHER.id)}: { projectId: ${JSON.stringify(OTHER.id)}, pathname: '/p/${OTHER.id}/tasks/deleted-run' } }))`)
-    // The rail's links are resolved on render, so the seeded memory is picked up by a fresh load.
+    // The switch's links are resolved on render, so the seeded memory is picked up by a fresh load.
     browser.goto(baseUrl + `/p/${bootProject}/`)
-    browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
+    waitForOtherSignal()
     switchTo(OTHER.id)
     pathIs(`/p/${OTHER.id}/needs-you`)
     browser.evaluate(`localStorage.removeItem('cez-project-locations')`)
   })
 
-  it('keeps its width when the sidebar is resized', () => {
-    gotoRail()
-    const width = () => Number(waitForSettledSample(browser, `document.querySelector('[data-slot="project-rail"]').getBoundingClientRect().width`))
-    const sidebar = () => Number(waitForSettledSample(browser, `document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width`))
-    const railBefore = width()
-    const before = sidebar()
-    browser.evaluate(`document.querySelector('[data-slot="sidebar-resize-handle"]').focus()`)
-    browser.press('ArrowRight')
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]').getBoundingClientRect().width > ${before}`)
-    expect(width()).toBe(railBefore)
-    browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
-  })
-
-  it('reaches the Add project trigger through a real Tab when it is the first focusable control (#1091)', () => {
-    const RAIL_ADD = 'button[aria-label="Add project"][data-origin="rail"]'
-    // No registered project, so no marks: Add project is the page's first focusable control, as
-    // it is whenever the boot project goes unregistered (a server booted inside a task worktree).
+  it('reaches Add project in the switch through a real Tab with no registered project (#1091)', () => {
+    const ADD = `${SWITCH_PANEL} button[aria-label="Add project"][data-origin="switch"]`
+    // As it is whenever the boot project goes unregistered (a server booted inside a task worktree).
     fixture!.writeProjects([])
     try {
       browser.goto(baseUrl + `/p/${bootProject}/`)
-      browser.waitForFunction(`document.querySelector('${RAIL_ADD}') !== null && document.querySelector('[data-slot="rail-project"]') === null`)
-      // Park focus further down, so the helper has to start from the top of the document rather
-      // than from where focus was. A Tab on a page nobody has focused reaches the first control anyway.
-      browser.evaluate(`document.querySelector('[data-slot="sidebar-resize-handle"]').focus()`)
-      focusWithKeyboard(browser, RAIL_ADD)
+      openSwitchPanel(browser)
+      browser.waitForFunction(`document.querySelector('${ADD}') !== null && document.querySelector('${SWITCH_PANEL} [data-slot="switch-project"]') === null`)
+      // Park focus further down, so the Tab comes from a predecessor and not from the search field.
+      browser.evaluate(`document.querySelector('${SWITCH_PANEL} [data-slot="manage-hosts"]').focus()`)
+      focusWithKeyboard(browser, ADD)
     } finally {
       fixture!.writeProjects(fixture!.projects)
     }
   })
 
   it('is hidden on mobile', () => {
-    gotoRail()
+    gotoSwitch()
     mkdirSync(artifactsDir, { recursive: true })
-    browser.screenshot(join(artifactsDir, 'project-rail-desktop.png'), { viewport: true })
+    browser.screenshot(join(artifactsDir, 'project-switch-desktop.png'), { viewport: true })
     browser.setViewport(MOBILE.width, MOBILE.height)
     try {
-      browser.waitForFunction(`getComputedStyle(document.querySelector('[data-slot="project-rail"]')).display === 'none'`)
+      // The shell mounts the bar from `md` only.
+      browser.waitForFunction(`document.querySelector('${BAR}') === null && document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
     } finally {
       browser.setViewport(DESKTOP.width, DESKTOP.height)
     }
-  })
-})
-
-describe('expandable project rail (#711)', () => {
-  const RAIL = '[data-slot="project-rail"]'
-  const TOGGLE = '[data-slot="rail-expand-toggle"]'
-  const box = (selector: string) =>
-    waitForSettledSample(browser, `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { left: r.left, width: r.width } : null })()`) as { left: number; width: number } | null
-  // #795 loaded trace: body stability can hold before a reloaded rail mounts.
-  // Observe the expanded commit/native rendering, then hold actual width/opacity.
-  // Existing finite-animation readiness waits out #711's 160ms width transition
-  // and 120ms text fade after a 160ms delay; geometry/ink limits remain assertions.
-  const settledExpanded = () => {
-    const facts = waitForSettledSample<{ width: number; opacity: string }>(browser, expandedRailSampleExpression())
-    expect(facts.width).toBe(232)
-    expect(facts.opacity).toBe('1')
-  }
-  const collapse = () => browser.evaluate(`localStorage.removeItem('cez-project-rail-expanded')`)
-
-  it('expands to 232px from the bottom group, pushes main, keeps the sidebar, and survives a reload', () => {
-    gotoRail()
-    collapse()
-    browser.goto(baseUrl + `/p/${bootProject}/`)
-    browser.waitForFunction(`document.querySelector('${TOGGLE}') !== null`)
-    expect(String(browser.evaluate(`document.querySelector('${TOGGLE}').getAttribute('aria-expanded')`))).toBe('false')
-    const railBefore = box(RAIL)!
-    const sidebarBefore = box('[data-slot="sidebar"]')!
-    const mainBefore = box('main')!
-    browser.click(TOGGLE)
-    settledExpanded()
-    expect(String(browser.evaluate(`document.querySelector('${TOGGLE}').getAttribute('aria-expanded')`))).toBe('true')
-    const shift = box(RAIL)!.width - railBefore.width
-    expect(shift).toBeGreaterThan(0)
-    expect(box('[data-slot="sidebar"]')!.width).toBe(sidebarBefore.width)
-    expect(box('[data-slot="sidebar"]')!.left).toBe(sidebarBefore.left + shift)
-    expect(box('main')!.width).toBe(mainBefore.width - shift)
-    const other = `${mark(OTHER.id)} a`
-    expect(browser.text(`${other} [data-slot="rail-project-name"]`)).toBe(OTHER.name)
-    // Two words at most; the third (finished) stays in the accessible name.
-    expect(String(browser.evaluate(`document.querySelector('${other} [data-slot="rail-project-state"]').textContent`))).toBe('1 needs you·1 failed')
-    expect(String(browser.evaluate(`document.querySelector('${other}').getAttribute('aria-label')`))).toBe(`${OTHER.name} · 1 needs you · 1 failed · 1 finished`)
-    mkdirSync(artifactsDir, { recursive: true })
-    browser.screenshot(join(artifactsDir, 'project-rail-expanded-dark.png'), { viewport: true })
-
-    browser.goto(baseUrl + `/p/${bootProject}/`)
-    settledExpanded()
-    browser.click(TOGGLE)
-    browser.waitForFunction(`document.querySelector('${RAIL}').getBoundingClientRect().width === 60`)
-    expect(String(browser.evaluate(`localStorage.getItem('cez-project-rail-expanded')`))).toBe('0')
-  })
-
-  it('collapses and hides the toggle when main would drop under 640px, and restores on widening', () => {
-    gotoRail()
-    browser.evaluate(`localStorage.setItem('cez-project-rail-expanded', '1')`)
-    browser.goto(baseUrl + `/p/${bootProject}/`)
-    settledExpanded()
-    // 1100 - 232 - 264 = 604px for main: under the floor.
-    browser.setViewport(1100, DESKTOP.height)
-    try {
-      browser.waitForFunction(`document.querySelector('${RAIL}').getBoundingClientRect().width === 60 && document.querySelector('${TOGGLE}') === null`)
-      expect(String(browser.evaluate(`localStorage.getItem('cez-project-rail-expanded')`))).toBe('1')
-    } finally {
-      browser.setViewport(DESKTOP.width, DESKTOP.height)
-    }
-    settledExpanded()
-    collapse()
   })
 
   for (const theme of ['dark', 'light'] as const) {
     // Rule: Accessibility rules (contrast; styles/accessibility.css).
-    it(`keeps names and state words at 4.5:1 on default, hover and selected rows, ${theme}`, () => {
-      gotoRail(theme)
-      browser.evaluate(`localStorage.setItem('cez-project-rail-expanded', '1')`)
-      const other = `${mark(OTHER.id)} a`
-      const targets = [
-        `${other} [data-slot="rail-project-name"]`,
-        `${other} [data-tone="amber"]`,
-        `${other} [data-tone="red"]`,
+    it(`keeps names and counts at 4.5:1 on default, hover and selected rows, ${theme}`, () => {
+      const targets = (id: string) => [
+        `${link(id)} span.truncate.font-semibold`,
+        `${counts(id)} .text-semantic-amber`,
+        `${counts(id)} .text-semantic-red`,
       ]
       const check = (state: string) => {
-        for (const target of targets) {
+        for (const target of targets(OTHER.id)) {
           const sample = browser.evaluate(contrastSampleExpression(target)) as ContrastSample
           expect(sample.ratio, `${theme} ${state} ${target} ${JSON.stringify(sample)}`).toBeGreaterThanOrEqual(4.5)
         }
       }
-      // Default and hover: the other project's row while standing in the boot project.
-      browser.goto(baseUrl + `/p/${bootProject}/`)
-      settledExpanded()
-      browser.evaluate(`document.querySelector('${other}').scrollIntoView({ block: 'nearest' })`)
+      const fills = (ids: string[]) => browser.evaluate(`${JSON.stringify(ids.map((id) => switchRow(id)))}
+        .map((selector) => getComputedStyle(document.querySelector(selector)).backgroundColor)`) as string[]
+      // Default and hover: the other project's row while standing in the boot project. The search
+      // field gives its lead row the hover fill, so the focus goes to the footer first.
+      gotoSwitch(theme)
+      browser.evaluate(`document.querySelector('${SWITCH_PANEL} [data-slot="manage-hosts"]').focus()`)
+      browser.moveTo(0, 0)
       check('default')
       // A real pointer hover. The session launches with HOVER_POINTER_ARGS, so `(hover: hover)`
       // matches and Tailwind's `hover:` fill really paints; wait for it before sampling.
-      hoverVisiblePoint(browser, other)
-      browser.waitForFunction(`getComputedStyle(document.querySelector('${other}')).backgroundColor !== 'rgba(0, 0, 0, 0)'`)
+      hoverVisiblePoint(browser, link(OTHER.id))
+      browser.waitForFunction(`getComputedStyle(document.querySelector('${link(OTHER.id)}')).backgroundColor !== 'rgba(0, 0, 0, 0)'`)
       check('hover')
       // Selected: the same row once it is the current project.
       browser.goto(baseUrl + `/p/${OTHER.id}/`)
-      settledExpanded()
-      browser.waitForFunction(`document.querySelector('${other}')?.getAttribute('aria-current') === 'page'`)
-      browser.evaluate(`document.querySelector('${other}').scrollIntoView({ block: 'nearest' })`)
-      check('selected')
-      // Contrast holds on a transparent row too, so compare the resting fills directly.
+      pathShown(browser, `/p/${OTHER.id}/needs-you`)
+      openSwitchPanel(browser)
+      browser.waitForFunction(`document.querySelector('${link(OTHER.id)}[aria-current="page"]') !== null && document.querySelector('${counts(OTHER.id)}') !== null`)
       browser.moveTo(0, 0)
-      const fills = browser.evaluate(`[${JSON.stringify(other)}, ${JSON.stringify(`${mark(bootProject)} a`)}]
-        .map((selector) => getComputedStyle(document.querySelector(selector)).backgroundColor)`) as [string, string]
-      expect(fills[0], `${theme} current row fill`).not.toBe('rgba(0, 0, 0, 0)')
-      expect(fills[0], `${theme} current vs other row fill`).not.toBe(fills[1])
-      browser.screenshot(join(artifactsDir, `project-rail-expanded-selected-${theme}.png`), { viewport: true })
-      collapse()
+      check('selected')
+      // Contrast holds on a transparent row too, so compare the resting fills directly. A filler
+      // row below the first is neither current nor the lead row of the search field.
+      const [current, other] = fills([OTHER.id, FILLERS[5]!.id])
+      expect(current, `${theme} current row fill`).not.toBe('rgba(0, 0, 0, 0)')
+      expect(current, `${theme} current vs other row fill`).not.toBe(other)
+      mkdirSync(artifactsDir, { recursive: true })
+      browser.screenshot(join(artifactsDir, `project-switch-selected-${theme}.png`), { viewport: true })
       browser.evaluate(`localStorage.setItem('cez-theme', 'dark')`)
     })
   }

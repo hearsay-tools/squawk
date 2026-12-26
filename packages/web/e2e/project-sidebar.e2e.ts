@@ -1,12 +1,12 @@
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectForge } from './agent-browser'
 import { startProjectsFixture, type ProjectsFixture } from './projects-fixture'
 import { pathShown } from './route-shown'
+import { BAR, BAR_SWITCH, GROUND_MENU, TASK_LIST, openGroundMenu, openSwitchPanel, station, switchRow, type StationId } from './desktop-bar.testkit'
 
-/** Registry → rail → scoped project header, tabs and task list in a real browser. */
+/** Registry → project switch → scoped stations and Ground rows in a real browser. */
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const sessionId = `e2e-project-sidebar-${process.pid}`
@@ -30,14 +30,12 @@ const scoped = (projectId: string, path: string) => `/p/${projectId}${path}`
 /** Only the boot project has a forge; its seeded siblings are bare repos. */
 const hasForge = (projectId: string) => projectId === bootProject && forgeAvailable
 
-/** Every view is one labeled row in NAV_ITEMS order (hearsay-tools/squawk#5162). */
-function expectedNavHrefs(projectId: string): string[] {
+/** Every view is one station or one Ground row of the project, each in NAV_ITEMS order. */
+const expectedStationIds = (projectId: string): StationId[] => ['needs-you', 'working', 'finished', ...(hasForge(projectId) ? ['github' as const] : [])]
+
+function expectedGroundHrefs(projectId: string): string[] {
   return [
-    scoped(projectId, '/needs-you'),
-    scoped(projectId, '/working'),
-    scoped(projectId, '/finished'),
     scoped(projectId, '/git'),
-    ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),
     ...(automationsAvailable ? [scoped(projectId, '/automations')] : []),
     scoped(projectId, '/skills'),
     scoped(projectId, '/workflows'),
@@ -67,65 +65,66 @@ afterAll(async () => {
   await fixture?.stop()
 })
 
-const nav = '[data-slot="sidebar"] nav[aria-label="Main"]'
-const header = '[data-slot="sidebar"] [data-slot="project-header"]'
-const mark = (id: string) => `[data-slot="rail-project"][data-project-id="${id}"] a`
+const stations = `${BAR} [data-slot="station"]`
+const projectGroup = `${GROUND_MENU} [data-slot="ground-group"]`
+
+const pathnames = (selector: string) => `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map(a => new URL(a.href).pathname)`
 
 function assertProject(projectId: string, path: string): void {
   pathShown(browser, scoped(projectId, path))
-  const expected = expectedNavHrefs(projectId)
-  expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a')).map(a => new URL(a.href).pathname)`,
-    value => JSON.stringify(value) === JSON.stringify(expected))).toEqual(expected)
-  // The current view's own row is lit, and no More menu stands in for it.
-  const lit = [scoped(projectId, path)]
-  expect(browser.waitForValue(`Array.from(document.querySelectorAll('${nav} a[aria-current="page"]')).map(a => new URL(a.href).pathname)`,
-    value => JSON.stringify(value) === JSON.stringify(lit))).toEqual(lit)
-  expect(browser.count(`${nav} button`)).toBe(0)
-  expect(browser.count('[data-slot="sidebar"] [data-slot="project-header"]')).toBe(1)
-  // Every view keeps the task list: Git draws its sections inside its page (hearsay-tools/squawk#5570).
-  expect(browser.count('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBe(1)
-  expect(browser.count('[data-slot="sidebar"] [data-slot="git-sidebar"]')).toBe(0)
-  expect(browser.waitForValue(`document.querySelectorAll('[data-slot="section-page-list"] [data-slot="git-sidebar"]').length`, value => value === (path === '/git' ? 1 : 0))).toBe(path === '/git' ? 1 : 0)
+  const ids = expectedStationIds(projectId)
+  const stationHrefs = ids.map((id) => scoped(projectId, `/${id}`))
+  expect(browser.waitForValue(pathnames(stations), value => JSON.stringify(value) === JSON.stringify(stationHrefs))).toEqual(stationHrefs)
+  expect(browser.count(BAR)).toBe(1)
+  // The list is a thread's part: no other view draws it.
+  expect(browser.count(TASK_LIST)).toBe(0)
+  const sections = path === '/git' ? 1 : 0
+  expect(browser.waitForValue(`document.querySelectorAll('[data-slot="section-page-list"] [data-slot="git-sidebar"]').length`, value => value === sections)).toBe(sections)
+  expect(browser.count('[data-slot="git-sidebar"]')).toBe(sections)
   expect(browser.count('[data-slot="project-groups"], [data-slot="repo-chip"]')).toBe(0)
+
+  openGroundMenu(browser)
+  const rows = expectedGroundHrefs(projectId)
+  expect(browser.waitForValue(pathnames(`${projectGroup}:first-of-type a`), value => JSON.stringify(value) === JSON.stringify(rows))).toEqual(rows)
+  // The current view's own station or row is lit, and nothing else.
+  const lit = [scoped(projectId, path)]
+  expect(browser.evaluate(pathnames(`${stations}[aria-current="page"], ${GROUND_MENU} a[aria-current="page"]`))).toEqual(lit)
+  browser.press('Escape')
+  browser.waitForFunction(`document.querySelector('${GROUND_MENU}') === null`)
 }
 
-describe('the project sidebar', () => {
-  it('keeps other projects on the rail and one scoped header and tab row in the sidebar', () => {
+const switchName = `document.querySelector('${BAR_SWITCH} [data-slot="project-switch-name"]')?.textContent`
+
+function switchTo(projectId: string): void {
+  openSwitchPanel(browser)
+  browser.click(`${switchRow(projectId)} [data-slot="switch-link"]`)
+}
+
+describe('the project bar', () => {
+  it('keeps other projects in the switch and one scoped set of stations in the bar', () => {
     browser.goto(baseUrl + scoped(bootProject, '/'))
-    browser.waitForFunction(`document.querySelector('${mark(BETA.id)}') !== null`)
     assertProject(bootProject, '/needs-you')
-    expect(browser.waitForValue(`Array.from(document.querySelectorAll('[data-slot="rail-project"]')).map(el => el.dataset.projectId)`,
+    openSwitchPanel(browser)
+    expect(browser.waitForValue(`Array.from(document.querySelectorAll('[data-slot="project-switch-panel"] [data-slot="switch-project"]')).map(el => el.dataset.projectId)`,
       value => Array.isArray(value) && value.length === 3)).toEqual([bootProject, ALPHA.id, BETA.id])
     browser.screenshot(`${artifactsDir}/sidebar-projects.png`)
   })
 
-  it('switches every tab to the rail-selected project without inheriting its sibling forge', () => {
+  it('switches every station to the switch-selected project without inheriting its sibling forge', () => {
     browser.goto(baseUrl + scoped(bootProject, '/git'))
     assertProject(bootProject, '/git')
-    browser.click(mark(ALPHA.id))
+    switchTo(ALPHA.id)
     assertProject(ALPHA.id, '/needs-you')
-    expect(browser.waitForValue(`document.querySelector('${header} [data-slot="project-header-name"]')?.textContent`, value => value === ALPHA.name)).toBe(ALPHA.name)
-    // The bare sibling repo has no GitHub row.
-    browser.click(`${nav} a[href="${scoped(ALPHA.id, '/git')}"]`)
+    expect(browser.waitForValue(switchName, value => value === ALPHA.name)).toBe(ALPHA.name)
+    // The bare sibling repo has no GitHub station.
+    openGroundMenu(browser)
+    browser.click(`${GROUND_MENU} a[href="${scoped(ALPHA.id, '/git')}"]`)
     assertProject(ALPHA.id, '/git')
-    expect(browser.waitForValue(`document.querySelectorAll('${nav} a[aria-label="GitHub"]').length`, value => value === 0)).toBe(0)
+    expect(browser.waitForValue(`document.querySelectorAll('${station('github')}').length`, value => value === 0)).toBe(0)
     browser.goto(baseUrl + scoped(ALPHA.id, '/git'))
     assertProject(ALPHA.id, '/git')
-    browser.click(mark(bootProject))
+    switchTo(bootProject)
     // #728: switching returns to the project's own last page, and boot was last on /git.
     assertProject(bootProject, '/git')
-  })
-
-  it('ignores legacy collapse pins so the current project stays available after reload', () => {
-    browser.goto(baseUrl + scoped(ALPHA.id, '/'))
-    browser.evaluate(`localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ '${ALPHA.id}': true, '${bootProject}': false }))`)
-    try {
-      browser.goto(baseUrl + scoped(ALPHA.id, '/'))
-      assertProject(ALPHA.id, '/needs-you')
-      expect(waitForSettledSample(browser, `document.querySelector('${header}')?.getBoundingClientRect().width > 0`)).toBe(true)
-      expect(browser.isVisible('[data-slot="project-task-navigation"]')).toBe(true)
-    } finally {
-      browser.evaluate(`localStorage.removeItem('cez-sidebar-collapsed')`)
-    }
   })
 })

@@ -15,10 +15,10 @@ import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { openSessionActivity, openSessionActivityRow } from './session-activity'
 import { settleVisual } from './visual-ready'
+import { currentStation, goToGround, groundItem, navigationLabels, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 const runId = randomUUID()
-const views = '[data-slot="view-tabs"]'
 const workflow = '[data-slot="run-activity-workflow"]'
 let root: string, repo: string, env: NodeJS.ProcessEnv, browser: AgentBrowser
 let server: ChildProcess | undefined
@@ -59,20 +59,20 @@ async function start(cli: string, origin?: string) {
   const base = await waitForFixtureServer(server, origin ? { expectedOrigin: origin } : {})
   const project = `${base}/p/${await bootProjectId(base)}`
   browser.goto(`${project}/`)
-  settleVisual(browser, `${views} a[aria-current="page"]`, { idle: true })
+  settleVisual(browser, currentStation('needs-you'), { idle: true })
+  waitForHealth(browser)
   return { base, project }
 }
 
-function desktopLabels() {
-  return browser.evaluate(`[...document.querySelectorAll('${views} a')].map(a => a.getAttribute('aria-label'))`)
-}
+/** The stations, then the labels of the project and workspace groups of Ground. */
+const desktopNav = (project: string[]) => ({ stations: ['needs-you', 'working', 'finished'], ground: [project, ['Tools', 'Global settings']] })
 
 it.each(['default', 'disabled'])('keeps desktop, phone and automation history consistent: %s', async mode => {
   const enabled = mode === 'default'
   if (!enabled) env.HSQ_AUTOMATIONS = '0'
   const { project } = await start(squawkCli)
   const automation = enabled ? ['Automations'] : []
-  expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings'])
+  expect(navigationLabels(browser)).toEqual(desktopNav(['Git', ...automation, 'Skills', 'Workflows', 'Reports', 'Settings']))
 
   browser.setViewport(390, 844)
   openGroundSheet(browser)
@@ -113,7 +113,8 @@ function hostFixture() {
 }
 
 async function followNotes(base: string) {
-  const link = `${views} a[aria-label="Notes"]`
+  const link = groundItem('/api/v1/notes')
+  openGroundMenu(browser)
   const destination = browser.waitForValue<string>(`document.querySelector('${link}')?.href`)
   const url = new URL(destination)
   expect(url.origin + url.pathname).toBe(`${base}/api/v1/notes`)
@@ -148,7 +149,7 @@ it('opens host Reports and Notes, then loses both links and the task line after 
     expect.objectContaining({ name: 'notes', source: 'host' }),
     expect.objectContaining({ name: 'reports', source: 'host' }),
   ])
-  browser.click(`${views} a[href$="/reports"]`)
+  goToGround(browser, '/reports')
   browser.waitForFunction(`document.querySelector('[data-slot="reports-list"]')?.innerText.includes('No published reports yet')`)
   await followNotes(base)
   const task = `${project}/tasks/${runId}`
@@ -164,7 +165,7 @@ it('opens host Reports and Notes, then loses both links and the task line after 
   rmSync(pluginsDir, { recursive: true })
   mkdirSync(pluginsDir)
   await start(cli, base)
-  expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'Skills', 'Workflows', 'Settings'])
+  expect(navigationLabels(browser)).toEqual(desktopNav(['Git', 'Skills', 'Workflows', 'Settings']))
   browser.goto(task)
   openSessionActivity(browser)
   settleVisual(browser, '[data-slot="run-activity-dock"]', { idle: true })

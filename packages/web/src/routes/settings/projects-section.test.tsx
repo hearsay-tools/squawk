@@ -8,6 +8,7 @@ import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, ProjectsResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
+import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
@@ -323,6 +324,21 @@ describe('Global settings → Projects', () => {
       expect(requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/projects')).toHaveLength(1),
     )
     expect(inlineError()).toBeNull()
+  })
+
+  it('has nothing unsaved after a save of the checkout root', async () => {
+    const stop = trackTyping()
+    serve()
+    renderProjects()
+    await waitFor(() => expect(rootInput()).not.toBeNull())
+    fireEvent.focusIn(rootInput()!)
+    fireEvent.input(rootInput()!, { target: { value: '~/code' } })
+    expect(hasUnsavedPageInput()).toBe(true)
+    fireEvent.click(saveRoot()!)
+    await waitFor(() => expect(saveRoot()).toBeNull())
+    expect(rootInput()!.value).toBe('~/code')
+    expect(hasUnsavedPageInput()).toBe(false)
+    stop()
   })
 
   it('saves the browse folder independently without refreshing the clone destination', async () => {

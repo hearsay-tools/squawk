@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HostState } from '@open-mercato/cezar-api-client'
 
-import { barHost, filterSwitchList, placeVisibleOrder, projectFact, switchList, type SwitchList } from '@/lib/project-switch-model'
+import { allProjectsKnown, barHost, filterSwitchList, placeVisibleOrder, projectFact, switchList, type SwitchList } from '@/lib/project-switch-model'
 import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
 import { failed, signalOf, switchNav, waits } from '@/test/project-switch.testkit'
 
@@ -11,6 +11,24 @@ const [A, B, C] = [makeProject('a', 'A'), makeProject('b', 'B'), makeProject('c'
 const DAY = 24 * 60
 const needYou = (list: SwitchList) => list.needYou.map((row) => row.project.name)
 const listed = (list: SwitchList) => list.hosts.map((host) => [host.label, ...host.projects.map((row) => row.project.name)])
+
+describe('projects that the server could not read', () => {
+  const nav = { ...switchNav({ projects: [A, B, C], signals: { b: waits(5) } }), unread: ['a'] }
+
+  it('are unknown, where a project without a task is idle', () => {
+    const list = switchList(nav, ROOT)
+    expect(list.hosts[0]?.projects.map((row) => [row.project.name, projectFact(row)])).toEqual([['A', 'counts unknown'], ['C', 'idle']])
+  })
+
+  it.each([
+    { when: 'the index has not answered', nav: switchNav({ projects: [A, B], signals: null }), known: false },
+    { when: 'only the list of the open project was read', nav: { ...nav, unread: ['b', 'c'] }, known: false },
+    { when: 'the index has one gap', nav: { ...nav, unread: ['b'] }, known: true },
+    { when: 'the open project is the only one', nav: { ...switchNav({ projects: [A], signals: { a: waits(1) } }), unread: [] }, known: true },
+  ])('make the counts of All projects known: $known, when $when', ({ nav: data, known }) => {
+    expect(allProjectsKnown(data, 'a')).toBe(known)
+  })
+})
 
 describe('the Need you group', () => {
   it('lists the longest wait first, then a project with only a failed result', () => {

@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { AgentBrowser, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { applyContrastQaVariant, restoreContrastQaDefaults } from './contrast'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { BAR } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -78,7 +79,7 @@ describe('hosted server with no boot project', () => {
     mkdirSync(artifactsDir, { recursive: true })
     browser.goto(`${baseUrl}/`)
     browser.waitForFunction(`document.querySelector('[data-route="no-projects"]') !== null`)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar-empty-projects"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${BAR} [data-slot="project-switch-name"]')?.textContent === 'All projects'`)
 
     // Capture light theme empty state.
     applyContrastQaVariant(browser, {
@@ -119,7 +120,7 @@ describe('hosted server with no boot project', () => {
       `location.pathname === '/p/demo-repo/needs-you' && document.querySelector('[data-route="needs-you"]') !== null`,
     )
     browser.waitForFunction(
-      `document.querySelector('[data-slot="project-header-name"]')?.textContent?.trim() === 'demo-repo'`,
+      `document.querySelector('${BAR} [data-slot="project-switch-name"]')?.textContent?.trim() === 'demo-repo'`,
     )
 
     const after = await getJson<{ projects: Array<{ id: string }>; bootProject: string | null }>(`${baseUrl}/api/v1/projects`)

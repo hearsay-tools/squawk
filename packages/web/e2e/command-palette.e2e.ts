@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { pathShown } from './route-shown'
+import { BAR_SEARCH, waitForBar } from './desktop-bar.testkit'
 
 /**
  * The ⌘K command palette (Step 4.3) against the shared dev env, driven the way a user drives
@@ -15,7 +16,6 @@ const runId = `e2e-palette-${process.pid}`
 
 const ROOT = '[cmdk-root]'
 const INPUT = '[cmdk-input]'
-const HINT = '[data-slot="command-palette-hint"]'
 
 let browser: AgentBrowser
 let baseUrl: string
@@ -34,7 +34,7 @@ afterAll(() => {
 
 beforeEach(() => {
   browser.goto(baseUrl + '/')
-  browser.waitForFunction(`document.querySelector('[data-slot="sidebar"]') !== null`)
+  waitForBar(browser)
 })
 
 describe('command palette', () => {
@@ -63,9 +63,8 @@ describe('command palette', () => {
     expect(browser.count(ROOT)).toBe(0)
   })
 
-  it('opens from the sidebar footer hint and closes on Escape', () => {
-    browser.waitForFunction(`document.querySelector('${HINT}') !== null`)
-    browser.click(HINT)
+  it('opens from the search field of the bar and closes on Escape', () => {
+    browser.click(BAR_SEARCH)
     browser.waitForFunction(`document.querySelector('${ROOT}') !== null`)
     expect(browser.isVisible(INPUT)).toBe(true)
 

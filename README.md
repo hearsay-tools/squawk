@@ -246,6 +246,18 @@ hsq discover models --runner=codex
 
 The cockpit is a pre-built React app served directly from the package — no build step and no dev server — with dark/light themes, real-time streaming updates, and a `⌘K` command palette.
 
+One bar has the project switch, the pages of your tasks, search, **New task** and the **Ground** menu:
+
+| In the bar | Page | Key |
+|---|---|---|
+| **Tower** | Needs you: the decisions that wait for you | `1` |
+| **In flight** | Working: the tasks that run or hold | `2` |
+| **Hangar** | Finished tasks | `3` |
+| **Intake** | GitHub, for a project on GitHub | `4` |
+| **Ground** | Every other page: Git, Skills, Workflows, Tools, Settings and the pages of plugins. The theme and the version are there too. | `Esc` leaves the page |
+
+`P` opens the project switch and `C` starts a task. Beside a thread, `[` opens and closes the task list, and `J` and `K` open the next and the previous task.
+
 | View | What you do there |
 |---|---|
 | **Tasks** | Create, queue, watch, and steer tasks. Inspect live transcripts, attachments, **Changes**, **Commits**, **Files**, and **Reports**, open draft PRs, or resume in terminal. |
@@ -327,7 +339,7 @@ Read more: [Write a Squawk plugin](docs/plugin-guide.md) · [Plugin reference](d
 
 ## Release channels & updates
 
-Squawk checks npm for a newer release at startup and marks updates in the sidebar footer (it never auto-installs).
+Squawk checks npm for a newer release at startup and marks updates in the **Ground** menu (it never auto-installs).
 
 | Channel | Command | Best for |
 |---|---|---|

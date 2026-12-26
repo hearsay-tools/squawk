@@ -8,6 +8,7 @@ import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
+import { useUnsentDraft } from '@/lib/version-reload'
 import { CreateGithubAppField, GithubAppReturnField } from './github-app-create'
 import { AddGithubAppField, GithubAppLevelField, GithubAppsField } from './github-app-fields'
 import { useSavedCue } from './save-cue'
@@ -152,13 +153,15 @@ function AddLoginField() {
   const saving = useGithubLoginSaving()
   const [folder, setFolder] = useState('')
   const id = useId()
+  const typed = folder.trim() !== ''
+  useUnsentDraft(typed)
   const command = githubLoginCommand(folder.trim() || EXAMPLE_FOLDER)
   return (
     <SettingsField
       title="Add a login"
       hint="A login is a gh config folder with its own token. Squawk saves the folder and the account name, not the token."
       controlId={id}
-      reportsDirty={folder.trim() !== ''}
+      reportsDirty={typed}
     >
       <form
         className="flex flex-col gap-3"

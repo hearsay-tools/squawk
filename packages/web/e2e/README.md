@@ -164,12 +164,12 @@ centre once, then sends separate CDP `mouseMoved`, `mousePressed` and `mouseRele
 at that point. It checks for interception while resolving the centre, but does not hit-test
 again before the press: on 0.43.0, an overlay mounted on the first `mousemove` receives the
 `mousedown`, `mouseup` and `click`, and `click` still reports success. When you bump the pin,
-check this again. For the probe, hold `/api/v1/projects` while the health-gated Tools trigger
-appears, record its centre, and mount the rail between the centre read and move,
+check this again. For the probe, hold `/api/v1/projects` while the Ground trigger
+appears, record its centre, and mount the stations between the centre read and move,
 between move and press, and between press and release in separate trials. Split the
 sequence through `browser.withCdp` so the gate can be released at each boundary;
-observe the rail mount before sending the next event, rather than sleeping. A press
-can focus the theme toggle at the old centre while the intended trigger receives no
+observe the stations mount before sending the next event, rather than sleeping. A press
+can focus another control at the old centre while the intended trigger receives no
 click. Wait for the layout-changing mount before the real click; target existence
 alone cannot close this race.
 
@@ -833,20 +833,20 @@ while an overlay is open. `{ viewport: true }` on older call sites is now redund
 ## Driving dnd-kit sortables (hearsay-tools/cezarion#1001)
 
 A dnd-kit sortable measures, attaches and announces asynchronously, and agent-browser sends a
-whole drag in a few milliseconds. The project rail's reorder (hearsay-tools/cezarion#438) took
+whole drag in a few milliseconds. The reorder of projects (hearsay-tools/cezarion#438) took
 about 40 single-spec runs to stabilize against four races. The next sortable will meet the same
 four; each has a fix already in the tree:
 
 | Race | What happens | What handles it |
 | --- | --- | --- |
-| Drop targets measured only after the lift | dnd-kit's default `MeasuringStrategy.WhileDragging` measures droppables in an effect after the drag starts, so a quick pointer release or an early arrow key resolves to no target and the drop silently does nothing | Product side: the rail passes `measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}` (`RAIL_MEASURING` in [`project-rail.tsx`](../src/components/project-rail.tsx)). Spec side: [`AgentBrowser.dragHeld`](agent-browser.ts) waits for the drop to resolve before releasing |
+| Drop targets measured only after the lift | dnd-kit's default `MeasuringStrategy.WhileDragging` measures droppables in an effect after the drag starts, so a quick pointer release or an early arrow key resolves to no target and the drop silently does nothing | Product side: the project switch passes `measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}` (`MEASURING` in [`sortable-projects.tsx`](../src/components/project-switch/sortable-projects.tsx)). Spec side: [`AgentBrowser.dragHeld`](agent-browser.ts) waits for the drop to resolve before releasing |
 | The keyboard listener attaches late | `@dnd-kit/core` 6.3.1 `KeyboardSensor.attach` adds its keydown listener in a `setTimeout` after the lift. The row is marked lifted at once, so an arrow sent as soon as `data-dragging` appears is dropped | `liftWithSpace` in [`project-order.e2e.ts`](project-order.e2e.ts): press Space, then `waitForStable` on `data-dragging` with `holdMs: 150`. A held sample spans a poll interval, which the zero-delay timer has always run inside |
 | The live region holds only the newest announcement | The `DndLiveRegion-*` element renders one string that each announcement replaces, so the "Picked up …" text can be gone before a poll reads it and a wait on it never matches | Wait for the lift on `data-dragging` (above), and wait for each move on its OWN announcement (below), never on an earlier one |
 | Keys sent back to back lose moves | A second arrow lands before the sortable has processed the first move, and one step is lost | `pressAndHear` in [`project-order.e2e.ts`](project-order.e2e.ts): press one key, then wait until a `[id^="DndLiveRegion"]` element contains that key's announcement (`"<id> moved to position 3 of 4."`, `"<id> dropped at position 2 of 4."`) before the next |
 
 For a pointer drag use `dragHeld(from, to, { lifted, over })` instead of `dragTo`: it presses,
 moves ten pixels, waits for `lifted`, moves through the midpoint to the target, waits for `over`,
-then releases (in a `finally`, so a timed-out wait never leaves the button down). In the rail,
+then releases (in a `finally`, so a timed-out wait never leaves the button down). In the project switch,
 `lifted` is the mark's `data-dragging` attribute and `over` is the live region announcing the
 target position, which proves the targets were measured. Take both points from one
 `waitForValue` that also checks the rows are laid out, as `project-order.e2e.ts` does.

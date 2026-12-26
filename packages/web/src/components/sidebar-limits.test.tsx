@@ -4,17 +4,14 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { ProjectListEntry, RunRecord } from '@open-mercato/cezar-api-client'
+import type { RunRecord } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { summaryOf } from '@/test/run-summary-fixture'
 import { SidebarOriginProvider } from './sidebar-origin-filter'
-import { AppShell } from './app-shell'
-import { ThemeProvider } from './theme-provider'
 import { TaskQuickListContainer } from './task-quick-list'
 
 const FIXED_TIME = '2026-07-14T10:00:00Z'
-const project: ProjectListEntry = { id: 'boot', name: 'Boot', root: '/boot', addedAt: FIXED_TIME, lastOpenedAt: FIXED_TIME, source: 'local', status: 'ok', repoUrl: 'https://github.com/o/r' }
 
 // 12 unpinned Needs you rows + 1 pinned/1 unpinned Working + 1 pinned/1 unpinned Finished.
 const runs = ([
@@ -30,60 +27,53 @@ const runs = ([
       tokensUsed: 0,
       archived: false,
       steps: [],
-      referencedIssueUrl: `https://github.com/o/r/issues/${number}`,
     }
   }),
-  { id: 'w-pin', title: 'Pinned working', workflow: 'default', task: 'task', status: RUN_STATUS.running, pinned: true, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/21' },
-  { id: 'w-plain', title: 'Unpinned working', workflow: 'default', task: 'task', status: RUN_STATUS.running, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/22' },
-  { id: 'f-pin', title: 'Pinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, pinned: true, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/31' },
-  { id: 'f-plain', title: 'Unpinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/32' },
+  { id: 'w-pin', title: 'Pinned working', workflow: 'default', task: 'task', status: RUN_STATUS.running, pinned: true, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [] },
+  { id: 'w-plain', title: 'Unpinned working', workflow: 'default', task: 'task', status: RUN_STATUS.running, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [] },
+  { id: 'f-pin', title: 'Pinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, pinned: true, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [] },
+  { id: 'f-plain', title: 'Unpinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [] },
 ] as RunRecord[]).map(summaryOf)
 
 const EXPECTED_IDS = [...Array.from({ length: 12 }, (_, i) => `n${i + 1}`), 'w-pin', 'w-plain', 'f-pin', 'f-plain']
-const EXPECTED_ISSUES = [...Array.from({ length: 12 }, (_, i) => String(i + 1)), '21', '22', '31', '32'].sort()
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
-  vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
 })
 afterEach(() => { cleanup(); localStorage.clear(); setApiScope(null); vi.unstubAllGlobals() })
 
-function renderSidebar(client: ReturnType<typeof createQueryClient>, projectId: string) {
-  render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[`/p/${projectId}/`]}><SidebarOriginProvider>
-    <AppShell sidebarProjectId={projectId} taskQuickList={<TaskQuickListContainer projectId={projectId} />}><p>route</p></AppShell>
-  </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
-  const container = document.querySelector('[data-slot="sidebar"]')!
-  return () => Array.from(container.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))
+/** Serves the run list, and returns the paths the task list asked for. */
+function stubRuns(): string[] {
+  const requested: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async input => {
+    const url = String(input).replace('?archived=recent', ''); requested.push(url)
+    return new Response(JSON.stringify(url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : {}), { status: 200 })
+  }))
+  return requested
 }
 
-it.each(['boot', 'shop'])('renders every unarchived task uncapped and requests matching references (project: %s)', async (projectId) => {
+function renderTaskList(client: ReturnType<typeof createQueryClient>, projectId: string) {
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/${projectId}/tasks/n1`]}><SidebarOriginProvider>
+    <TaskQuickListContainer projectId={projectId} />
+  </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
+  return () => Array.from(document.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))
+}
+
+it.each(['boot', 'shop'])('renders every unarchived task uncapped from the named project (project: %s)', async (projectId) => {
   // Legacy stored sidebarLimits remain readable in cache/storage without capping Needs you.
   setApiScope('other')
   const client = createQueryClient()
   client.setQueryData([projectId, 'ui-state'], { sidebarLimits: { overall: 3, needsYou: 1, finished: 1, working: 1 } })
-  const requested: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async input => {
-    const url = String(input).replace('?archived=recent', ''); requested.push(url)
-    const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
-    return new Response(JSON.stringify(body), { status: 200 })
-  }))
-  const visible = renderSidebar(client, projectId)
+  const requested = stubRuns()
+  const visible = renderTaskList(client, projectId)
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
-  await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
-  const numbers = () => [...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()
-  expect(numbers()).toEqual(EXPECTED_ISSUES)
+  expect(requested.filter(url => url.endsWith('/run-summaries'))).toEqual([`/api/v1/p/${projectId}/run-summaries`])
   expect(requested.some(url => url.includes('/p/other/ui-state'))).toBe(false)
 })
 
 it.each([null, [], 3, 'bad', { overall: -1, needsYou: 1, finished: 0, working: 1.5 }].map(sidebarLimits => ({ sidebarLimits })))('ignores malformed stored sidebarLimits $sidebarLimits without error', async ({ sidebarLimits }) => {
   const client = createQueryClient()
   client.setQueryData(['boot', 'ui-state'], { sidebarLimits })
-  const requested: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async input => {
-    const url = String(input).replace('?archived=recent', ''); requested.push(url)
-    return new Response(JSON.stringify(url.endsWith('/projects') ? { projects: [project], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}))
-  }))
-  const visible = renderSidebar(client, 'boot')
+  stubRuns()
+  const visible = renderTaskList(client, 'boot')
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
-  await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
-  expect([...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()).toEqual(EXPECTED_ISSUES)
 })

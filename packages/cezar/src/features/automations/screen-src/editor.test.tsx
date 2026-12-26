@@ -1,4 +1,4 @@
-import { renderWithCockpitKit, cssRules, type CockpitTestOptions } from '@hearsay-tools/squawk/cockpit-kit/test'
+import { renderWithCockpitKit, cssRules, hasUnsentInput, type CockpitTestOptions } from '@hearsay-tools/squawk/cockpit-kit/test'
 import css from './automations.css?raw'
 import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -661,6 +661,17 @@ it('warns about unsupported placeholders when switching triggers', () => {
   expect(screen.getByRole('alert').textContent).toContain('{{project}}')
   fireEvent.click(screen.getByRole('button', { name: 'On a schedule' }))
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('reports a switch as unsaved until it is back as it was', () => {
+  stubWrites(() => json({ automation: stored }))
+  mount({ automation: stored })
+  const autonomous = screen.getByRole('switch', { name: 'Autonomous' })
+  expect(hasUnsentInput()).toBe(false)
+  fireEvent.click(autonomous)
+  expect(hasUnsentInput()).toBe(true)
+  fireEvent.click(autonomous)
+  expect(hasUnsentInput()).toBe(false)
 })
 
 // hearsay-tools/squawk#4511: the Copy as CLI card names the action the primary button performs.

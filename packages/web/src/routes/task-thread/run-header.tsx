@@ -2,7 +2,7 @@ import { SquawkCode } from '@/components/squawk-code'
 import './run-header.css'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArchiveRestoreIcon, ExternalLinkIcon, MailIcon, PanelRightIcon, PencilIcon, PinOffIcon } from 'lucide-react'
-import { ArchiveIcon, CopyIcon, GithubIcon, PinIcon, Trash2Icon } from '@/components/design-icons'
+import { ArchiveIcon, CopyIcon, GitBranchIcon, GithubIcon, PinIcon, Trash2Icon } from '@/components/design-icons'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@/lib/project-router'
 
@@ -26,6 +26,7 @@ import { TabLink } from '@/components/tab-link'
 import { MobileRunBarPortal, useIsDesktopViewport, useMobileRunBarSlot } from '@/components/mobile-run-bar'
 import { Count } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
+import { ThreadTaskListToggle } from '@/components/thread-task-list'
 import type { NeedsYouTab } from './preview/needs-you'
 import { usePreviewPane } from './preview/preview-state'
 import { useStickyRunHeader } from './sticky-run-header'
@@ -49,6 +50,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { deriveAttention } from '@/lib/attention'
 import { ARCHIVED_STATUS } from '@/lib/status-semantics'
 import { queuePositions, runTitle } from '@/lib/task-groups'
@@ -623,6 +625,7 @@ export function RunHeader({
             <p data-slot="session-kind" className="text-[12px] font-semibold tracking-[0.14em] text-muted-foreground uppercase md:hidden">
               {sessionKindLabel(run.delegation)}
             </p>
+            {isDesktop ? <ThreadTaskListToggle /> : null}
             <SquawkCode heading code={run.squawkCode} />
             <EditableTitle run={run} />
             <DesktopHeaderStatus
@@ -667,6 +670,35 @@ export function RunHeader({
       <ConfirmDialog run={run} actions={actions} />
     </header>
     </ReferenceStatusProvider>
+  )
+}
+
+/** The branch of the task, from `md`: its own line under the title, so it takes no width from it. A
+ *  long name is cut, so that it takes none from the status beside the title either; the tooltip has
+ *  all of it, on hover and on focus. */
+function RunBranch({ branch }: { branch: string | undefined }) {
+  if (!branch) return null
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        {/* The cap is on a wrapper: a `max-width` with a percentage does not count when the title column finds its own width. */}
+        <span className="flex max-w-80 min-w-0 max-md:hidden">
+          <TooltipTrigger asChild>
+            <span
+              role="img"
+              aria-label={`Branch ${branch}`}
+              tabIndex={0}
+              data-slot="run-branch"
+              className="flex min-w-0 items-center gap-1.5 rounded-sm font-mono text-xs text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <GitBranchIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate">{branch}</span>
+            </span>
+          </TooltipTrigger>
+        </span>
+        <TooltipContent className="font-mono wrap-anywhere">{branch}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 
@@ -750,18 +782,21 @@ function EditableTitle({ run }: { run: ApiRun }) {
   }
 
   return (
-    <span className="group flex min-w-0 items-center gap-1">
-      <h1 className="line-clamp-2 min-w-0 break-words text-2xl font-semibold tracking-tight" title={run.task}>
-        {title}
-      </h1>
-      <button
-        type="button"
-        aria-label="Rename task"
-        onClick={editor.begin}
-        className="shrink-0 rounded-sm p-1 text-soft-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <PencilIcon className="size-3.5" aria-hidden="true" />
-      </button>
+    <span className="group flex min-w-0 flex-col">
+      <span className="flex min-w-0 items-center gap-1">
+        <h1 className="line-clamp-2 min-w-0 break-words text-2xl font-semibold tracking-tight" title={run.task}>
+          {title}
+        </h1>
+        <button
+          type="button"
+          aria-label="Rename task"
+          onClick={editor.begin}
+          className="shrink-0 rounded-sm p-1 text-soft-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <PencilIcon className="size-3.5" aria-hidden="true" />
+        </button>
+      </span>
+      <RunBranch branch={run.branch} />
     </span>
   )
 }

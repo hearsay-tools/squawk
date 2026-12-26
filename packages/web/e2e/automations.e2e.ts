@@ -9,6 +9,7 @@ import { applyContrastQaVariant, contrastQaVariants, restoreContrastQaDefaults }
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor, pollJson } from './poll'
 import { pathShown } from './route-shown'
+import { goToGround, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 const shotsDir = resolve(import.meta.dirname, '../../../.ai/qa/screenshots/automations')
@@ -36,12 +37,11 @@ afterAll(async () => {
 })
 
 describe('automations on the shared environment', () => {
-  it('advertises automations by default in the sidebar and API', async ({ skip }) => {
+  it('advertises automations by default in the Ground menu and API', async ({ skip }) => {
     skip(!automationsAvailable, 'the shared environment explicitly disabled automations')
     browser.goto(`${baseUrl}/p/${bootProject}/`)
-    const automationLink = `[data-slot="view-tabs"] a[href="/p/${bootProject}/automations"]`
-    browser.waitForFunction(`document.querySelector('${automationLink}') !== null`)
-    browser.click(automationLink)
+    waitForHealth(browser)
+    goToGround(browser, `/p/${bootProject}/automations`)
     pathShown(browser, `/p/${bootProject}/automations`)
     expect((await fetch(`${baseUrl}/api/v1/automations`)).status).toBe(200)
   }, 60_000)

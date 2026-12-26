@@ -196,7 +196,7 @@ function Search<T extends ListDetailItem>({ config, q, search }: { config: Props
   return (
     <div className="relative w-full shrink-0">
       <SearchIcon aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" />
-      <Input maxLength={searchMaxLength} aria-label={searchAriaLabel} placeholder={searchPlaceholder}
+      <Input data-search-field="" maxLength={searchMaxLength} aria-label={searchAriaLabel} placeholder={searchPlaceholder}
         value={q} onChange={event => search(event.target.value)} className="h-10 w-full rounded-lg border-border bg-card ps-9 text-sm max-md:h-tap" />
     </div>
   )

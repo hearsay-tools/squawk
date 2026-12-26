@@ -9,6 +9,7 @@ import { settleVisual, waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv, getJson } from './agent-browser'
 import { pathShown } from './route-shown'
+import { BAR_NEW_TASK } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -107,8 +108,8 @@ function proposePlan() {
 describe('plan mode against a live dry-run server', () => {
   it('Plan first selects visibly (#383) and submit produces the review overlay, not a run', () => {
     browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] a[href="${scoped('/new')}"]') !== null`)
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/new')}"]`)
+    browser.waitForFunction(`document.querySelector('${BAR_NEW_TASK}[href="${scoped('/new')}"]') !== null`)
+    browser.click(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="mode-plan"]') !== null`)
     // Sources must have LOADED before submitting — a plan submit races the workflows/skills
     // queries otherwise and is (correctly) rejected with the "still loading" toast. The pill
@@ -294,7 +295,7 @@ describe('plan mode against a live dry-run server', () => {
     ])
     // The thread really rendered (the dry-run session parks at waiting).
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"] [data-slot="composer"] textarea') !== null`)
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/new')}"]`)
+    browser.click(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="mode-plan"]') !== null`)
     expect(
       browser.evaluate(`document.querySelector('[data-slot="mode-plan"]').getAttribute('aria-checked')`),

@@ -15,6 +15,7 @@ import { closeSheet, GROUND_SHEET, groundRow, openGroundSheet } from './phone-sh
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
 import { settleVisual, waitForSettledSample } from './visual-ready'
+import { BAR, BAR_SEARCH, closeGroundMenu, GROUND_MENU, groundItem, listRow, navigationLabels, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 let root: string
@@ -90,26 +91,25 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(health.plugins.loaded.map((plugin) => plugin.name)).not.toContain('webhooks')
   expect(health).not.toHaveProperty('savedWebhookProjects')
 
-  // Desktop sidebar, view rows, command palette, and quick list.
+  // Desktop bar, Ground, command palette, and the task row of the thread's task list.
   browser.setViewport(1440, 900)
-  browser.goto(`${base}/p/${project}/`)
-  browser.waitForFunction(
-    `document.querySelector('[data-slot="sidebar"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`
-    + ` && document.querySelector('[data-run-id="${seededRunId}"]') !== null`
-    // The view rows wait for health and the project list; the version chip shows health only.
-    + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
-  )
-  settleVisual(browser, `[data-run-id="${seededRunId}"]`, { idle: true })
-  expect(browser.count('[data-slot="sidebar"] a[href$="/reports"]')).toBe(0)
-  expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
+  browser.goto(`${base}/p/${project}/tasks/${seededRunId}`)
+  waitForHealth(browser)
+  settleVisual(browser, listRow(seededRunId), { idle: true })
+  expect(browser.count(`${BAR} a[href$="/reports"]`)).toBe(0)
+  openGroundMenu(browser)
+  expect(browser.count(groundItem('/workflows'))).toBe(1)
+  expect(browser.count(`${GROUND_MENU} a[href$="/reports"]`)).toBe(0)
   expect(webhookNames()).toEqual([])
+  closeGroundMenu(browser)
 
-  // With forge, automations, and reports absent, the seven remaining views (Needs you, Working, Finished, Git, Skills, Workflows, Settings) are each a labeled row.
-  expect(browser.count('[data-slot="view-tabs"] a[href$="/workflows"]')).toBe(1)
-  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(7)
+  // With forge, automations, and reports absent, these are the views left, as stations and Ground rows.
+  expect(navigationLabels(browser)).toEqual({
+    stations: ['needs-you', 'working', 'finished'],
+    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Global settings']],
+  })
 
-  browser.click('[data-slot="command-palette-hint"]')
+  browser.click(BAR_SEARCH)
   browser.waitForFunction(`document.querySelector('[role="dialog"] [data-nav-to="/workflows"]') !== null`)
   expect(browser.count('[role="dialog"] [data-nav-to="/reports"]')).toBe(0)
   browser.press('Escape')
@@ -117,6 +117,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
 
   // The tabs of the phone and its Ground sheet.
   browser.setViewport(390, 844)
+  browser.goto(`${base}/p/${project}/working`)
   browser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"]') !== null`)
   expect(browser.count('[data-slot="mobile-tab-bar"] [data-tab="/reports"]')).toBe(0)
   openGroundSheet(browser)

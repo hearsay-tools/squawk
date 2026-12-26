@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { BAR, closeGroundMenu, GROUND_MENU, navigationLabels, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 let root: string
@@ -54,15 +55,17 @@ it('hides Automations nav link, renders cockpit Not Found on direct /automations
   expect((await fetch(`${base}/api/v1/automations`)).status).toBe(404)
 
   browser.goto(`${base}/p/${project}/`)
-  browser.waitForFunction(
-    `document.querySelector('[data-slot="sidebar"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`
-    // The view rows wait for health and the project list; the version chip shows health only.
-    + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
-  )
-  expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
-  // Without forge, automations, or reports, the seven remaining views (Needs you, Working, Finished, Git, Skills, Workflows, Settings) are each a labeled row.
-  expect(browser.count('[data-slot="view-tabs"] a[data-view-tab]')).toBe(7)
+  // The plugin entries wait for health; the bar alone does not.
+  waitForHealth(browser)
+  expect(browser.count(`${BAR} a[href$="/automations"]`)).toBe(0)
+  openGroundMenu(browser)
+  expect(browser.count(`${GROUND_MENU} a[href$="/automations"]`)).toBe(0)
+  closeGroundMenu(browser)
+  // Without forge, automations, or reports, these are the views left, as stations and Ground rows.
+  expect(navigationLabels(browser)).toEqual({
+    stations: ['needs-you', 'working', 'finished'],
+    ground: [['Git', 'Skills', 'Workflows', 'Settings'], ['Tools', 'Global settings']],
+  })
 
   for (const path of ['/automations', '/automations/new']) {
     browser.goto(`${base}/p/${project}${path}`)
