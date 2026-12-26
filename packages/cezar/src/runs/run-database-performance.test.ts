@@ -51,7 +51,9 @@ it('migrates the real v14 layout, preserving every named column, row, index and 
   expect(current.prepare('PRAGMA user_version').get()).toEqual({ user_version: RUN_DATABASE_SCHEMA_VERSION });
   expect(current.prepare('PRAGMA table_list').all().find(row => row.name === 'runs')?.strict).toBe(1);
   expect(current.prepare(`SELECT ${columns} FROM runs ORDER BY seq`).all()).toEqual(rows);
-  expect(current.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'runs' ORDER BY name").all().map(row => ({ ...row, sql: String(row.sql).replace(/\s+/g, ' ') }))).toEqual(
+  const migrated = current.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'runs' ORDER BY name").all();
+  expect(migrated.map(row => row.name)).toContain('runs_completion_candidates');
+  expect(migrated.filter(row => row.name !== 'runs_completion_candidates').map(row => ({ ...row, sql: String(row.sql).replace(/\s+/g, ' ') }))).toEqual(
     indexes.map(row => ({ ...row, sql: String(row.sql).replace(/\s+/g, ' ') })));
   expect(['meta', 'run_claims', 'run_conflicts', 'conversation_members', 'automation_runs'].map(table =>
     current.prepare(`SELECT * FROM ${table}`).all())).toEqual(privateRows);

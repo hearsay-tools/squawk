@@ -3,7 +3,7 @@ import { guardedJsonSql } from './guarded-json-sql.ts';
 /** `PRAGMA user_version` of a database this build created. A higher number means a newer Squawk
  *  wrote it; that is refused rather than read, because a newer schema may store what this one
  *  would silently drop on its next write. */
-export const RUN_DATABASE_SCHEMA_VERSION = 18;
+export const RUN_DATABASE_SCHEMA_VERSION = 19;
 
 /**
  * The oldest `user_version` the READ-ONLY reader can read as it stands (`openReadOnly`). It never
@@ -34,3 +34,7 @@ export const DESTROYED_WORKTREE_MIGRATION = `
     WHERE worktree_path IS NOT NULL AND parent_run_id IS NOT NULL
       AND ${guardedJsonSql("json_extract(data, '$.delegation.destroy.phase') = 'complete'", 0, ['data'])};
   `;
+
+/** Keep the partial index and the poll predicate identical. Older read-only stores lack the index. */
+export const COMPLETION_CANDIDATE = `archived = 0 AND status = 'done'
+  AND ${guardedJsonSql("json_extract(data, '$.completionAction.phase') IN ('pending', 'blocked')", 0, ['data'])}`;
