@@ -394,7 +394,7 @@ function recordedApp(root) {
 async function stopApp(app, graceMs) {
   const log = message => console.error(`[test-env] ${message}`);
   if (!app || !groupExists(app, readStart)) { log('app is already stopped'); return; }
-  if (!app.start) {
+  if (!app.start && !(typeof app.job === 'string' && app.job)) {
     // Its pid may name another process now, and nothing tells them apart.
     log(`not stopping cezar pid ${app.pid}: its descriptor records no start identity (written before hearsay-tools/cezarion#1717); its watcher stops it once idle`);
     return;
@@ -586,8 +586,10 @@ async function stopAppCommand(args, root) {
 
 async function watchAppCommand(args) {
   const pid = Number(args[0]);
-  if (!Number.isSafeInteger(pid) || pid <= 1 || !args[1] || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served> [<job>]');
-  await watchApp(pid, args[1], args[2], args[3], args[4]);
+  const start = args[1] || undefined;
+  const job = args[4] || undefined;
+  if (!Number.isSafeInteger(pid) || pid <= 1 || (!start && !job) || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served> [<job>]');
+  await watchApp(pid, start, args[2], args[3], job);
 }
 
 async function joinCommand(args, root) {
