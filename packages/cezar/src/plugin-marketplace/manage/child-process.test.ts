@@ -72,12 +72,12 @@ describe.runIf(posix)('on Windows, which has no start identity and no process gr
   beforeEach(async () => {
     taskkills = [];
     const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
-    // `taskkill /pid N /t /f` ends a process tree; a SIGKILL of the group is its stand-in here.
+    // `taskkill /pid N /t /f` ends a process tree; a SIGKILL of the group is its stand-in here. Without `/t` it ends one process.
     vi.mocked(spawnSync).mockImplementation(((file: string, args: readonly string[], options: object) => {
       if (file !== 'taskkill') return actual.spawnSync(file, args, options);
       const pid = Number(args[1]);
       taskkills.push(pid);
-      try { process.kill(-pid, 'SIGKILL'); } catch { /* it ended */ }
+      try { process.kill(args.includes('/t') ? -pid : pid, 'SIGKILL'); } catch { /* it ended */ }
       return { pid: 0, output: [], stdout: '', stderr: '', status: 0, signal: null };
     }) as typeof spawnSync);
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -101,9 +101,11 @@ describe.runIf(posix)('on Windows, which has no start identity and no process gr
     if (kind === 'timeout') vi.advanceTimersByTime(10 * MINUTE);
     else stop.abort();
     expect(await running).toEqual({ kind });
-    expect(taskkills).toHaveLength(1);
-    expect(pids()).toContain(taskkills[0]);
-    expect(pids().filter(alive)).toEqual([]);
+    // The command records its pid before it starts the helper.
+    expect(taskkills).toEqual([pids()[0]]);
+    // On Windows the answer waits only for the command, so the killed helper can still be on its way out.
+    // bound: a hang guard; the kill is sent before the answer, and the helper never ends by itself.
+    await vi.waitFor(() => { expect(pids().filter(alive)).toEqual([]); }, { timeout: 10_000 });
   });
 });
 
