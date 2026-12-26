@@ -69,6 +69,7 @@ export function reparkTarget(run: RunRecord | undefined, isParked: () => boolean
 }
 
 export interface PendingFinishPark {
+  readonly closed?: boolean;
   readonly pendingFinish: NonNullable<RunRecord['pendingFinish']>;
   readonly watchWaitId: string;
   readonly upgradedWakeOn?: readonly PrWatchTrigger[] | undefined;
@@ -286,7 +287,16 @@ export class WakeAdmission {
    */
   parkOnWaits(runId: string, state: ActiveRun, pendingFinishPark?: PendingFinishPark): boolean {
     const run = this.context.store.getRun(runId);
-    if (!run?.waits?.length || !state.liveSession.session?.open || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
+    if (!run?.waits?.length || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
+    if (pendingFinishPark?.closed) {
+      // The session has already exited. Commit the same park, but let closing-wake
+      // settlement release the slot; there is no live transport to idle or resume.
+      if (!run.doneAccepted || run.stopping || state.liveSession.finishRequested) return false;
+      if (!run.waits.some(wait => wait.id === pendingFinishPark.watchWaitId && wait.phase === 'open')) return false;
+      this.commitParkIntent(runId, state, false, pendingFinishPark);
+      return true;
+    }
+    if (!state.liveSession.session?.open) return false;
     const human = WAIT_KINDS.human.select(openWaits(run))[0];
     if (human) {
       this.peers.humanWaits.surfaceHumanWait(runId, state, human);
@@ -313,7 +323,7 @@ export class WakeAdmission {
 
   private commitParkIntent(runId: string, state: ActiveRun, keepsSlot: boolean, pendingFinishPark?: PendingFinishPark): void {
     if (pendingFinishPark) {
-      this.context.store.commitOutcome(runId, {
+      const receipt = this.context.store.commitOutcome(runId, {
         kind: 'pending-finish-parked',
         exit: 'park-release',
         pendingFinish: pendingFinishPark.pendingFinish,
@@ -321,6 +331,7 @@ export class WakeAdmission {
         upgradedWakeOn: pendingFinishPark.upgradedWakeOn,
         stepId: state.liveSession.currentStepId,
       });
+      if (!receipt.committed) throw new Error('Pending finish park was not committed');
       return;
     }
     if (keepsSlot) this.context.store.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });

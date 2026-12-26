@@ -233,7 +233,11 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   repeated results and optional checks do not reset it. The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then promotes pending
   near-consumer test files in chunks within the remaining bound, then waits for the rest of
-  Squeal's selection. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
+  Squeal's selection. Once discovery is complete and all required tests are current,
+  near consumers and the rest of the selection share up to 5 seconds, not 5 seconds per batch.
+  At that limit the gate reads the whole selection under the original deadlines. A new
+  pending required test or incomplete discovery restores the required wait. Known failures
+  still fail the gate. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
   `*.guard.test.*`) and tests whose `squeal.config.json` `inputs` row matches a changed path; tests
   that run every runner, when a runner's `mock.ts` or a mock script changes
   (hearsay-tools/squawk#5891); then symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers
@@ -363,7 +367,9 @@ not a final gate. `.ai/agentic.config.json` records CI's complete final command 
 **A wait for a verdict has a bound.** Squeal's skill says to wait again when
 `squeal status --wait` returns on timeout. In this repo, do not loop timed-out
 `squeal status --wait` calls. `npm run prepr` and its `--tests-only` mode stop after 120 seconds
-without a new required test result or 10 minutes total. A shorter `--wait-ms`
+without a new required test result or 10 minutes total. Once discovery and required tests
+are current, the gate waits at most 5 more seconds for optional tests before a final read.
+A shorter `--wait-ms`
 limits the total, not the time between results. Missing required results fail
 [the gate](#before-the-pr). Use the printed command once to request all missing
 required files, even when the report abbreviates the list.
@@ -596,12 +602,14 @@ intentionally trading single-run latency for lower concurrency on a shared host.
 ### Selected PR tests
 
 On `pull_request`, all eight jobs remain present, with the same required
-check names and coverage artifacts. Each job resolves the complete selection
-before Vitest assigns files to its shard. A small selection can leave some shards
+check names and coverage artifacts. **Select PR unit tests** resolves the complete
+selection once before Vitest assigns files to each shard. A small selection can leave some shards
 empty; `--passWithNoTests=true` permits those empty partitions only after a
 nonempty global selection. An empty global selection runs the full suite.
 
-The unit jobs call `scripts/test-changed.mjs --ci --base=<PR base SHA>` and keep
+The planner and shards call `scripts/test-changed.mjs --ci --base=<PR base SHA>`.
+They use the same immutable test commit, base fetch, Node version and install.
+The planner uses `--write-inventory`. The shards use `--read-inventory` and keep
 `--coverage.enabled`. The CI mode uses the path rules of `test:changed` above, then
 Vitest's unsharded `list --changed` inventory for the import graph of changed source,
 plus the declared readers. A path the rules send to the full suite, missing history,
@@ -610,7 +618,21 @@ a failed inventory and no matched file run full Vitest on eight shards, and the 
 touches paths no Vitest test reads passes the eight jobs without running Vitest, so those
 jobs upload no coverage. A failing selected test fails its job;
 it never triggers a full-suite retry. The base fetch is bounded to 100 commits.
-A missing merge-base costs a full run instead of silently skipping tests.
+A missing merge-base in the planner costs a full run instead of silently skipping tests.
+
+The planner passes only test paths, compressed and encoded in one job output. It
+sends no command or arguments. If the inventory contains invalid test paths or
+exceeds 512 KiB of JSON or 96 KiB encoded, the planner selects full Vitest for
+all eight shards. Only a successful job can make that decision. A failed planner
+or missing output fails all eight shards. Otherwise a rerun of failed jobs could
+mix green full-suite shards with a new, narrower selection.
+Each shard still classifies its own changed paths and gives them to the duration
+reporter. A checksum binds the list to the clean checkout SHA, PR base, merge base,
+Node version, mode, changed paths, sources and declared tests. A shard that cannot
+verify the shared list fails instead of choosing another partition: a full-suite
+shard can omit files assigned to that shard by a narrower selection. Only a local
+skip rule with a matching empty list can skip. The advisory Squeal shadow still
+computes its own selection and supplies no input to the required jobs.
 
 Pull request runs execute all eight cockpit browser E2E shards with every spec, as merge
 groups, `main` pushes without queue proof and manual dispatches do, and `verify` requires

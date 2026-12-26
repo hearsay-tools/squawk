@@ -61,7 +61,7 @@ import { isScreenSource } from './screen-source.ts';
 
 import type { AstRule, AstContext, Visitors, EsNode } from './ast-rule.ts';
 import { baselines } from './server-wait-baseline.ts';
-import { compareToBaseline, readBaseline, tally } from './wait-baseline.ts';
+import { uncoveredWaitSites } from './wait-baseline.ts';
 import { WaitSource, waitComments, type ParsedComment } from './wait-source.ts';
 import { WaitTree, type N } from './server-wait-tree.ts';
 import { WaitNames } from './server-wait-names.ts';
@@ -420,8 +420,7 @@ export const testWaitDiscipline: AstRule = {
   create: (report, { file, sourceCode }) => waitVisitors(file.slice('packages/cezar/src/'.length), sourceCode, (sites, program) => {
     for (const baseline of baselines) {
       const mine = sites.filter(site => baseline.rules.includes(site.rule));
-      const { added } = compareToBaseline(tally(mine), readBaseline(baseline.path));
-      for (const entry of added) {
+      for (const entry of uncoveredWaitSites(mine, baseline.path)) {
         for (const site of mine.filter(each => each.rule === entry.rule && each.site === entry.site)) {
           report(program, `[${site.rule}] ${site.site}. ${waitRemedy(site.rule)}. Never add a site to ${baseline.path}`, { line: site.line, column: 0 });
         }

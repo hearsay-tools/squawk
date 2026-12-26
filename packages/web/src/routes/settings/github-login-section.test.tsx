@@ -36,6 +36,7 @@ describe('the two logins of a project', () => {
     expect(screen.getByText('Squawk uses this login when you click Commit, Push, Draft PR or Merge, and to read issues, pull requests and checks. A change applies at the next action.')).toBeTruthy()
     expect(document.body.textContent).toContain('the cockpit, which acts with the Cockpit login')
     expect(document.body.textContent).toContain('It does not lock the agent in.')
+    expect(document.body.textContent).toContain('It does not cover a command that starts its own login shell, or the MCP servers of Codex.')
   })
 
   it.each([['Cockpit login', 'cockpit'], ['Agents login', 'agents']] as const)('saves a choice of the %s, and the host login again', async (name, setting) => {

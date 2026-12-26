@@ -43,6 +43,9 @@ describe('a launch with an Agents login', () => {
     expect(launched.agentsLoginEnv).toMatchObject({ login: BOT.login, author: { name: BOT.login, email: `${BOT.id}+${BOT.login}@users.noreply.github.com` } });
     // The names of the login only: not the Git entry of the launch part, and not the author variables that it removes.
     expect(launched.agentsLoginEnv!.variables).toEqual(expect.arrayContaining(['GH_CONFIG_DIR', 'GH_TOKEN', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_1']));
+    // Codex keeps each name of this list under a policy of its own.
+    expect(launched.env.HSQ_AGENTS_LOGIN).toBe('1');
+    expect(launched.agentsLoginEnv!.variables).toContain('HSQ_AGENTS_LOGIN');
     expect(launched.agentsLoginEnv!.variables.filter(name => /^-|AUTHOR|COMMITTER|KEY_0$/.test(name))).toEqual([]);
   });
 

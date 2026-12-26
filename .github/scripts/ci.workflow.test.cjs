@@ -491,7 +491,7 @@ test('bot-authored release/v* PRs skip Vitest and cockpit E2E via classify-pr fi
   assert.equal(classifyStep.env.EVENT_NAME, '${{ github.event_name }}');
   assert.equal(classifyStep.env.PR_AUTHOR, '${{ github.event.pull_request.user.login }}');
   assert.equal(classifyStep.env.EXPECTED_HEAD_SHA, '${{ github.event.pull_request.head.sha || github.sha }}');
-  assert.deepEqual(ci.jobs.vitest.needs, ['queue-proof', 'change-surface', 'classify-pr', 'pr-test-input']);
+  assert.deepEqual(ci.jobs.vitest.needs, ['queue-proof', 'change-surface', 'classify-pr', 'pr-test-input', 'vitest-inventory']);
   assert.deepEqual(ci.jobs['cockpit-browser'].needs, ['queue-proof', 'change-surface', 'classify-pr', 'pr-test-input']);
   assert.ok(ci.jobs.verify.needs.includes('classify-pr'));
   const verifyEnv = ci.jobs.verify.steps.find((step) => step.name === 'Require every verification job').env;
@@ -668,7 +668,7 @@ test('pnpm setup, cached Node setup and pnpm install are bounded and retried onc
   const { runInNewContext } = require('node:vm');
   const jobs = Object.entries(workflow().jobs);
   const installs = jobs.flatMap(([id, job]) => (job.steps || []).filter(s => s.name === 'Install pnpm dependencies').map(s => [id, s]));
-  assert.equal(installs.length, 9);
+  assert.equal(installs.length, 10);
   const [[, first]] = installs;
   for (const [id, step] of installs) {
     assert.equal(step.run, first.run, `${id}: one install body`);
@@ -709,7 +709,7 @@ test('pnpm setup, cached Node setup and pnpm install are bounded and retried onc
       if (step.if) assert.equal(runs('skipped', false), false, `${id}: no retry when the first attempt's condition is false`);
     });
   }
-  assert.equal(checked, 23, 'twelve pnpm setups and eleven cached Node setups');
+  assert.equal(checked, 25, 'thirteen pnpm setups and twelve cached Node setups');
 });
 
 test('the complexity and clone installs retry bounded ignore-scripts attempts', () => {
@@ -1354,5 +1354,46 @@ test('both gates name a full rerun for an abandoned need and stay silent otherwi
     const failed = runShell(gate.run, { [variable]: 'failure', GITHUB_RUN_ID: '42670804913' });
     assert.notEqual(failed.status, 0, job);
     assert.doesNotMatch(failed.stdout, /abandoned/);
+  }
+});
+
+test('only eligible PRs share one read-only inventory, independent of the advisory shadow', () => {
+  const { runInNewContext } = require('node:vm');
+  const { jobs } = workflow();
+  const plan = jobs['vitest-inventory'];
+  assert.deepEqual(plan.needs, ['change-surface', 'classify-pr', 'pr-test-input']);
+  assert.deepEqual(plan.permissions, { contents: 'read' });
+  const runs = (event, surface = 'full-matrix', bump = 'false', input = 'success') =>
+    runInNewContext(plan.if.replace(/needs\.([\w-]+)/g, "needs['$1']"), {
+      github: { event_name: event }, cancelled: () => false, needs: {
+        'pr-test-input': { result: input }, 'change-surface': { outputs: { surface } }, 'classify-pr': { outputs: { bump_pr: bump } },
+      },
+    });
+  assert.equal(runs('pull_request'), true);
+  for (const event of ['push', 'merge_group', 'workflow_dispatch']) assert.equal(runs(event), false);
+  for (const surface of ['docs-only', 'infra-only']) assert.equal(runs('pull_request', surface), false);
+  assert.equal(runs('pull_request', 'full-matrix', 'true'), false);
+  assert.equal(runs('pull_request', 'full-matrix', 'false', 'failure'), false);
+  assert.deepEqual(plan.steps[0].with, { ref: '${{ needs.pr-test-input.outputs.sha }}', 'persist-credentials': false, 'fetch-depth': 100 });
+  const setupMinutes = plan.steps.reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0);
+  assert.ok(plan['timeout-minutes'] >= setupMinutes + 5 + 10, 'room for setup retries, node-dist and inventory');
+  const collect = jobs.vitest.steps.find(s => s.id === 'collect_pr');
+  assert.deepEqual(plan.steps.slice(1, -1), jobs.vitest.steps.slice(2, jobs.vitest.steps.indexOf(collect)));
+  const select = plan.steps.at(-1);
+  assert.equal(select.env.PR_BASE, collect.env.PR_BASE);
+  assert.equal(select.run, 'node scripts/test-changed.mjs --ci --base="$PR_BASE" --write-inventory');
+  assert.equal(plan.outputs.inventory, '${{ steps.select.outputs.inventory }}');
+  assert.equal(select.id, 'select');
+  assert.match(collect.run, /--read-inventory -- --shard=/);
+  const output = (result, inventory) => runInNewContext(collect.env.VITEST_INVENTORY.slice(3, -2).replaceAll('needs.vitest-inventory', 'plan'), {
+    plan: { result, outputs: { inventory } },
+  });
+  assert.equal(output('success', 'shared'), 'shared');
+  assert.equal(output('success', 'full'), 'full');
+  assert.equal(output('success', ''), '');
+  // A failed job can have emitted a partial or full fallback before it failed.
+  // No shard may succeed on that output and survive a failed-jobs-only rerun.
+  for (const result of ['failure', 'skipped', 'cancelled']) {
+    for (const value of ['partial', 'full']) assert.equal(output(result, value), '');
   }
 });

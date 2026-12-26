@@ -14,6 +14,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 const POLICY = 'shell_environment_policy';
 const READ_TIMEOUT_MS = 15_000;
 const policySchema = z.object({
+  inherit: z.enum(['all', 'core', 'none']).nullish(),
+  ignore_default_excludes: z.boolean().nullish(),
   set: z.record(z.string(), z.string()).nullish(),
   exclude: z.array(z.string()).nullish(),
   include_only: z.array(z.string()).nullish(),
@@ -32,6 +34,18 @@ interface Layer { policy: Policy; managed: boolean; file?: string | undefined }
 interface Merged {
   set: Map<string, { value: string; from: Layer }>;
   include: { field: 'include_only' | 'filters'; patterns: string[]; from: Layer | undefined };
+  exclude: string[];
+  inherit: 'all' | 'core' | 'none';
+  ignoreDefaultExcludes: boolean;
+}
+/** What Squawk sends to Codex, and what a command then gets. */
+export interface CodexLogin {
+  config: Record<string, unknown>;
+  command: Record<string, string>;
+  /** The names that Codex sets for each command, also those of the user. */
+  set: ReadonlySet<string>;
+  /** If the policy surely removes a name that is not in `set`. Codex then also drops it from its snapshot. */
+  removes: (name: string) => boolean;
 }
 
 /** Merges as Codex does: `set` and `filters` by name, `include_only` as a whole. A layer with one form
@@ -40,25 +54,47 @@ function merge(lowToHigh: readonly Layer[]): Merged {
   const set: Merged['set'] = new Map();
   let include: Merged['include'] = { field: 'include_only', patterns: [], from: undefined };
   let filters = new Map<string, string>();
+  let [exclude, inherit, ignoreDefaultExcludes]: [string[], Merged['inherit'], boolean] = [[], 'all', true];
+  const filtersThat = (wanted: string): string[] => [...filters].filter(([, action]) => action === wanted).map(([pattern]) => pattern);
   for (const from of lowToHigh) {
     const { policy } = from;
+    inherit = policy.inherit ?? inherit;
+    ignoreDefaultExcludes = policy.ignore_default_excludes ?? ignoreDefaultExcludes;
     for (const [name, value] of Object.entries(policy.set ?? {})) set.set(name, { value, from });
     if (policy.filters) {
       for (const [pattern, action] of Object.entries(policy.filters)) filters.set(pattern.toLowerCase(), action);
-      include = { field: 'filters', patterns: [...filters].filter(([, action]) => action === 'include').map(([pattern]) => pattern), from };
+      include = { field: 'filters', patterns: filtersThat('include'), from };
+      exclude = filtersThat('exclude');
     } else if (policy.include_only || policy.exclude) {
       filters = new Map();
+      exclude = policy.exclude ?? (include.field === 'filters' ? [] : exclude);
       if (policy.include_only) include = { field: 'include_only', patterns: policy.include_only, from };
       else if (include.field === 'filters') include = { field: 'include_only', patterns: [], from };
     }
   }
-  return { set, include };
+  return { set, include, exclude, inherit, ignoreDefaultExcludes };
 }
 
 /** Codex patterns have `*` and `?`, and ignore the case. */
 function matches(name: string, pattern: string): boolean {
   const source = pattern.replace(/[.+^${}()|[\]\\]/g, String.raw`\$&`).replaceAll('*', '.*').replaceAll('?', '.');
   return new RegExp(`^${source}$`, 'is').test(name);
+}
+
+const CORE = ['PATH', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LOGNAME', 'USER'];
+const DEFAULT_EXCLUDES = ['*KEY*', '*SECRET*', '*TOKEN*'];
+
+/** What the policy does with the variables of a command, in the order of `populate_env` in Codex 0.179.0. */
+function applyPolicy({ set, include, exclude, inherit, ignoreDefaultExcludes }: Merged, session: Env): Pick<CodexLogin, 'command' | 'set' | 'removes'> {
+  const inherited = { all: ['*'], core: CORE, none: [] }[inherit];
+  const removed = ignoreDefaultExcludes ? exclude : [...exclude, ...DEFAULT_EXCLUDES];
+  const isOneOf = (name: string, patterns: readonly string[]): boolean => patterns.some(pattern => matches(name, pattern));
+  const inherits = (name: string): boolean => isOneOf(name, inherited) && !isOneOf(name, removed);
+  const listed = (name: string): boolean => include.patterns.length === 0 || isOneOf(name, include.patterns);
+  const env = new Map<string, string>();
+  for (const [name, value] of Object.entries(session)) if (value !== undefined && inherits(name)) env.set(name, value);
+  for (const [name, { value }] of set) env.set(name, value);
+  return { command: Object.fromEntries([...env].filter(([name]) => listed(name))), set: new Set(set.keys()), removes: name => !inherits(name) || !listed(name) };
 }
 
 /** Every host of the session and of the user's `set`, so neither loses one. */
@@ -96,6 +132,8 @@ function refuseUncheckedRoute(login: AgentsLogin, session: Env, set: Merged['set
   }
 }
 
+export const someNames = (names: readonly string[]): string => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+
 function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { set, include }: Merged): void {
   const refuse = (setting: string, from: Layer | undefined, effect: string): never => {
     throw agentsLoginRefusal(login.login, `the managed Codex setting ${POLICY}.${setting}${from?.file ? ` in ${from.file}` : ''} ${effect}. Ask your administrator to allow this`);
@@ -106,7 +144,7 @@ function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { 
   }
   if (include.patterns.length === 0) return;
   const removed = Object.keys(wanted).filter(name => !include.patterns.some(pattern => matches(name, pattern)));
-  if (removed.length > 0) refuse(include.field, include.from, `removes ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? ` and ${removed.length - 3} more` : ''}`);
+  if (removed.length > 0) refuse(include.field, include.from, `removes ${someNames(removed)}`);
 }
 
 /** If this start makes Codex trust a project that has no trust setting. `unknown`: Squawk leaves the permissions to Codex. */
@@ -124,7 +162,7 @@ function applies(disabledReason: string | null | undefined, trust: CodexProjectT
  * `session`: the variables of the app-server. Throws a refusal when a policy makes the login
  * impossible. An error names settings, never values.
  */
-export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trust: CodexProjectTrust): Record<string, unknown> {
+export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trust: CodexProjectTrust): CodexLogin {
   const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> => {
     const parsed = schema.safeParse(value);
     if (!parsed.success) throw agentsLoginRefusal(login.login, `this Codex did not return its settings as expected, so Squawk cannot check ${POLICY}. Update Codex`);
@@ -136,19 +174,21 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
   const configOf = (layers: typeof found) => configFor(login, session, layers.map(({ name, policy }) =>
     ({ policy: parse(policySchema, policy), managed: name.type.startsWith('legacyManaged'), file: name.file })));
   const known = found.filter(layer => layer.applies === true);
-  const config = configOf(known);
-  if (known.length < found.length && !gives(config, () => configOf(found))) {
+  const result = configOf(known);
+  if (known.length === found.length) return result;
+  const other = attempt(() => configOf(found));
+  if (!isDeepStrictEqual(other?.config, result.config)) {
     throw agentsLoginRefusal(login.login, `Codex has not decided if it trusts this project, and the ${POLICY} of the project can change the login. Set trust_level for this project in the Codex config.toml, then start the task again`);
   }
-  return config;
+  return { ...result, removes: name => result.removes(name) && other!.removes(name) };
 }
 
 /** A refusal is a difference too. */
-function gives(config: Record<string, unknown>, other: () => Record<string, unknown>): boolean {
-  try { return isDeepStrictEqual(other(), config); } catch { return false; }
+function attempt(config: () => CodexLogin): CodexLogin | undefined {
+  try { return config(); } catch { return undefined; }
 }
 
-function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): Record<string, unknown> {
+function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): CodexLogin {
   const before = merge(layers);
   refuseUncheckedRoute(login, session, before.set);
   const wanted = required(login, session, before.set);
@@ -163,12 +203,16 @@ function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): 
       : { include_only: [...patterns, ...names] }),
   };
   // Only a managed file is above the thread config.
-  refuseOverridden(login, wanted, merge([...layers.filter(layer => !layer.managed), { policy, managed: false }, ...layers.filter(layer => layer.managed)]));
-  return Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value]));
+  const after = merge([...layers.filter(layer => !layer.managed), { policy, managed: false }, ...layers.filter(layer => layer.managed)]);
+  refuseOverridden(login, wanted, after);
+  return {
+    config: Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value])),
+    ...applyPolicy(after, session),
+  };
 }
 
 /** Asks the app-server of the session, because managed settings can be remote. */
-export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, login: AgentsLogin, session: Env, trust: CodexProjectTrust): Promise<Record<string, unknown>> {
+export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, login: AgentsLogin, session: Env, trust: CodexProjectTrust): Promise<CodexLogin> {
   const unread = `Codex did not return its settings, so Squawk cannot check ${POLICY}`;
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {

@@ -1,4 +1,4 @@
-import { compareToBaseline, readBaseline, shrinkBaseline, tally, writeBaseline } from './wait-baseline.ts';
+import { compareToBaseline, readBaseline, shrinkBaseline, tally, uncoveredWaitSites, writeBaseline } from './wait-baseline.ts';
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -828,6 +828,33 @@ describe('the baseline', () => {
     expect(compareToBaseline([entry('a', 1)], [entry('a', 2)])).toEqual({ added: [], stale: [entry('a', 2)] })
     expect(compareToBaseline([], [entry('a')])).toEqual({ added: [], stale: [entry('a')] })
     expect(compareToBaseline([entry('a')], [entry('a')])).toEqual({ added: [], stale: [] })
+  })
+
+  it('checks sorted wait keys against the latest baseline text, even after a same-size edit', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'unit-wait-discipline-'))
+    const path = join(dir, 'baseline.json')
+    const sites = [entry('z'), entry('a'), entry('a')]
+    const uncovered = () => uncoveredWaitSites(sites, path).map(site => site.site)
+    try {
+      const save = (count: number) => writeBaseline([entry('a', 3), entry('a', count)], { ...unitBaseline, path })
+      save(2)
+      expect(uncovered()).toEqual(['z'])
+      readBaseline(path).splice(0)
+      expect(readBaseline(path)).toHaveLength(2)
+      expect(uncovered()).toEqual(['z'])
+      save(1)
+      expect(uncovered()).toEqual(['a', 'z'])
+      writeFileSync(path, '{')
+      expect(() => uncoveredWaitSites([], path)).toThrow(SyntaxError)
+      writeFileSync(path, '{}')
+      expect(uncovered).toThrow(TypeError)
+      save(2)
+      expect(uncovered()).toEqual(['z'])
+      rmSync(path)
+      expect(uncovered()).toEqual(['a', 'z'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('writes the first baseline when the file is missing, and afterwards only lowers it', () => {

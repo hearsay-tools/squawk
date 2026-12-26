@@ -5,9 +5,11 @@ import { CODEX_FAILURES } from './mock-provider-failures.mjs';
 import { loadControls } from './mock-controls.mjs';
 import { waitForRelease } from './mock-lifecycle.mjs';
 import { scenarioFor, play, afterParityPark, PROVIDER_HOLD_SCENARIOS } from './mock-scenario.mjs';
-import { closeSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { withoutSessionContextParts } from './mock-session-context.mjs';
 import { answersLibraryQuestion } from './mock-ask-answer.mjs';
 const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
@@ -434,8 +436,17 @@ function replyWithRequirements(msg) {
 function replyWithConfigLayers(msg) {
   const failure = process.env.MOCK_CODEX_CONFIG_READ;
   if (failure === 'silent') return;
-  if (failure) emit({ id: msg.id, error: { code: -32600, message: failure } });
-  else emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
+  if (failure === 'exit') {
+    const limit = Date.now() + 15_000;
+    // bound: waits for the marker of a start file, and exits without it at the limit.
+    setInterval(() => {
+      if (!existsSync(join(process.env.HOME, 'started')) && Date.now() < limit) return;
+      // A child keeps the output open, so the exit always comes before the end of the output.
+      spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: ['ignore', 'inherit', 'ignore'] }); // bound: outlives the exit, then ends by itself
+      process.exit(3);
+    }, 20);
+  } else if (failure) return void emit({ id: msg.id, error: { code: -32600, message: failure } });
+  emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
 
 async function handleThread(msg) {

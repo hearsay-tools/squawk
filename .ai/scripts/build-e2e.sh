@@ -48,8 +48,9 @@ if [ "${E2E_PLUGIN_SET:-default}" != default ]; then
   node "$SCRIPT_DIR/browser-plugins-build.mjs" configure "$OUT"
   CONFIG="$OUT/tsconfig.json"
 fi
-npm exec -w @wjarka/cezarion -- tsc -p "$CONFIG" --outDir "$OUT/dist"
-node packages/cezar/scripts/inline-contract.mjs "$OUT/dist"
+# The disposable runtime needs JS and source maps, not package declarations.
+npm exec -w @wjarka/cezarion -- tsc -p "$CONFIG" --declaration false --outDir "$OUT/dist"
+node packages/cezar/scripts/inline-contract.mjs "$OUT/dist" --runtime-only
 node packages/cezar/scripts/copy-runner-assets.mjs "$REPO_ROOT/packages/cezar/src/runners" "$OUT/dist/runners"
 if [ "${E2E_PLUGIN_SET:-default}" = default ]; then
   node packages/cezar/scripts/build-plugin-screens.mjs "$OUT/dist"

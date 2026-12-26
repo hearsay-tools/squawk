@@ -148,7 +148,7 @@ export function DiffView({
   )
 
   // Open note boxes, keyed by anchor — here for the same reason as `collapsed` above.
-  const notes = useLineNotes(onNote)
+  const { notes, guards } = useLineNotes(onNote)
 
   const rowCount = useMemo(() => diffRowCount(files), [files])
   // The `?diff=` override is a measurement/debugging seam, not reactive state — read once so
@@ -222,6 +222,7 @@ export function DiffView({
         <DiffTotals stat={stat} hidden={!totals} />
         {actions ? <div data-slot="diff-actions" className="ms-auto flex items-center gap-1.5">{actions}</div> : null}
       </div>
+      {guards}
       {renderMode === 'virtual' ? (
         <VirtualFiles files={files} handleRef={virtualizerRef} syncMarginRef={syncMarginRef} scrollElRef={scrollElRef} card={card} />
       ) : (

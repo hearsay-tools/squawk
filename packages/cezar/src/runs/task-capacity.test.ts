@@ -45,7 +45,12 @@ describe('workerCapacity', () => {
     const live = worker(randomUUID(), 'running');
     const byId = new Map([destroyed, live].map(run => [run.id, run]));
     const receipts = [receipt(destroyed.id), receipt(live.id), receipt(randomUUID(), 'pending'), receipt(randomUUID(), 'complete')];
-    expect(workerCapacity(parent(receipts), id => byId.get(id))).toMatchObject({ outstanding: 1, created: 4 });
+    const lookups: string[] = [];
+    expect(workerCapacity(parent(receipts), id => {
+      lookups.push(id);
+      return byId.get(id);
+    })).toMatchObject({ outstanding: 1, created: 4 });
+    expect(lookups).toEqual([destroyed.id, live.id]);
   });
 
   it('keeps a receipt whose record vanished without a deletion marker outstanding', () => {
@@ -85,6 +90,21 @@ describe('supervisedOutstanding', () => {
     const full = parent([receipt(supervisor.id), { ...receipt(randomUUID()), supervisorRunId: supervisor.id }]);
     expect(spawnCapacityRefusal(full, supervisor, getRun)).toBe(ownLimitRefusal(1, 1));
     expect(ownLimitRefusal(1, 1)).toMatch(/^You have 1 outstanding worker of the 1 you may have at a time .*destroy a finished worker \(worker destroy <worker-id>\) before you start another$/);
+    const missingId = randomUUID();
+    const deletedId = randomUUID();
+    const child = worker(randomUUID(), 'running');
+    const countedFamily = parent([
+      receipt(supervisor.id),
+      { ...receipt(child.id), supervisorRunId: supervisor.id },
+      receipt(missingId),
+      receipt(deletedId, 'complete'),
+    ]);
+    const countedLookups: string[] = [];
+    expect(spawnCapacityRefusal(countedFamily, supervisor, id => {
+      countedLookups.push(id);
+      return new Map([[supervisor.id, supervisor], [child.id, child]]).get(id);
+    })).toBe(ownLimitRefusal(1, 1));
+    expect(countedLookups).toEqual([supervisor.id, child.id, missingId]);
     const family = parent(Array.from({ length: 32 }, () => receipt(randomUUID())));
     expect(spawnCapacityRefusal(family, supervisor, getRun)).toBe(OUTSTANDING_REFUSAL);
     expect(spawnCapacityRefusal(parent([]), worker(randomUUID(), 'running'), getRun)).toBe(NO_SPAWN_GRANT);

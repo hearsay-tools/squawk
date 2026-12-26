@@ -3,19 +3,17 @@ import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { SIDEBAR_SECTIONS_STORAGE_KEY } from '@/lib/sidebar-collapse'
-import { TASK_LIST_FOLDS_STORAGE_KEY, useTaskListFolds, useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
+import { readStoredFolds, TASK_LIST_FOLDS_STORAGE_KEY, useTaskListFolds, useTaskListFoldsFromUrl } from '@/lib/use-task-list-folds'
 
 describe('useTaskListFolds (hearsay-tools/cezarion#1616)', () => {
   beforeEach(() => localStorage.clear())
 
-  it('starts open, saves a fold per scope and view, and leaves the sidebar alone', () => {
+  it('starts open, saves a fold per scope and view', () => {
     const active = renderHook(() => useTaskListFolds('project:p1', 'active'))
     expect(active.result.current.isCollapsed('Finished')).toBe(false)
     act(() => active.result.current.toggle('Finished'))
     expect(active.result.current.isCollapsed('Finished')).toBe(true)
     expect(JSON.parse(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)!)).toEqual({ [JSON.stringify(['project:p1', 'active', 'Finished'])]: true })
-    expect(localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)).toBeNull()
 
     expect(renderHook(() => useTaskListFolds('project:p1', 'archived')).result.current.isCollapsed('Finished')).toBe(false)
     expect(renderHook(() => useTaskListFolds('global', 'active')).result.current.isCollapsed('Finished')).toBe(false)
@@ -47,9 +45,19 @@ describe('useTaskListFolds (hearsay-tools/cezarion#1616)', () => {
     const folds = renderHook(() => useTaskListFolds('global', 'active'))
     expect(folds.result.current.isCollapsed('Finished')).toBe(false)
   })
+
+  it('keeps the stored folds and drops every value that is no fold', () => {
+    localStorage.setItem(TASK_LIST_FOLDS_STORAGE_KEY, '{"a":true,"b":false,"c":"yes","d":null}')
+    expect(readStoredFolds()).toEqual({ a: true, b: false })
+  })
+
+  it.each(['null', '"{}"', '42', '["a"]'])('has no folds for the stored value %s', (stored) => {
+    localStorage.setItem(TASK_LIST_FOLDS_STORAGE_KEY, stored)
+    expect(readStoredFolds()).toEqual({})
+  })
 })
 
-describe('useTaskListFoldsFromUrl: the sidebar\'s "3 of 24" link', () => {
+describe('useTaskListFoldsFromUrl: the task list\'s "3 of 24" link', () => {
   beforeEach(() => localStorage.clear())
 
   const at = (entry: string) => {

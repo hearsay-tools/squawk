@@ -28,6 +28,7 @@ import {
 import { isCodexSubagentCall } from './codex-subagent-call.ts';
 import { codexThreadConfig } from './codex-thread-config.ts';
 import { type CodexProjectTrust, readCodexLoginConfig } from './codex-login-policy.ts';
+import { checkCodexLoginShell } from './codex-login-shell.ts';
 import {
   CodexAppServerRpc,
   CodexRpcResponseError,
@@ -178,6 +179,7 @@ class CodexSession implements AgentSession {
   private firstTurnStarted = false;
   private startupComplete = false;
   private startupTimer: NodeJS.Timeout | undefined;
+  private readonly closed = new AbortController();
   private stopKillTimer: NodeJS.Timeout | undefined;
   private hardStopStarted = false;
   private failure: Error | undefined;
@@ -238,6 +240,7 @@ class CodexSession implements AgentSession {
       // immediately, then bound pipe draining ONLY after physical termination.
       this.expireApprovals('codex app-server exited', false);
       this.rpc.close('codex app-server exited');
+      this.closed.abort();
       cancelDrain = afterExitDrain(() => this.child.stdout.destroy(), exitDrainBudget(code));
       if (this.stopKillTimer) clearTimeout(this.stopKillTimer);
     });
@@ -568,6 +571,7 @@ class CodexSession implements AgentSession {
     if (this.startupTimer) clearTimeout(this.startupTimer);
     if (this.autoEndTimer) clearTimeout(this.autoEndTimer);
     this.rpc.close(reason, cause);
+    this.closed.abort();
   }
 
   private fail(error: Error, diagnostic = 'failed'): void {
@@ -679,7 +683,10 @@ class CodexSession implements AgentSession {
     const { agentsLogin, cwd, env } = this.spec;
     if (!agentsLogin) return undefined;
     this.startupWaitingFor('config/read');
-    const config = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, buildCodexAppServerEnv(env), trust);
+    const session = buildCodexAppServerEnv(env);
+    const { config, ...given } = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, session, trust);
+    this.startupWaitingFor('shell start files');
+    await checkCodexLoginShell({ spec: this.spec, login: agentsLogin, session, ...given, signal: this.closed.signal });
     this.assertOpen();
     return config;
   }

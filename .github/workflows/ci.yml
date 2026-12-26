@@ -1209,13 +1209,121 @@ jobs:
       - name: Test each plugin
         run: node scripts/plugin-checks.mjs --packed "$RUNNER_TEMP/plugin-check"
 
+  # A single job output gives every shard the same inventory or the same full-suite fallback.
+  vitest-inventory:
+    name: Select PR unit tests
+    needs: [change-surface, classify-pr, pr-test-input]
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' && needs.pr-test-input.result == 'success' && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true'
+    runs-on: ubuntu-24.04
+    # Setup can take 25 minutes: pnpm 2×2, node-dist 5, Node 2×3 and install 10.
+    # Leave ten more for checkout, inventory and cleanup.
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      inventory: ${{ steps.select.outputs.inventory }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pr-test-input.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 100
+
+      - &vitest-fetch-base
+        name: Fetch PR selection base
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=100 origin "$PR_BASE" || echo "Selection base unavailable; selectors fall back to full suites."
+
+      - &vitest-pnpm
+        name: Set up pnpm
+        id: setup-pnpm
+        if: (hashFiles('pnpm-lock.yaml') != '')
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - &vitest-pnpm-retry
+        name: Retry pnpm setup
+        if: (hashFiles('pnpm-lock.yaml') != '') && steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - &vitest-node-dist
+        name: Install Node.js from nodejs.org
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        uses: ./.github/actions/node-dist
+        with:
+          node-version-file: .node-version
+
+      # One exact Node version in .node-version, shared with developers, so Squeal's
+      # shared results (merge groups) carry the environment developers key on.
+      - &vitest-node
+        name: Set up Node.js
+        id: node-dist-setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
+
+      - &vitest-node-retry
+        name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
+
+      - &vitest-node-fallback
+        name: Set up Node.js without node-dist
+        # The checked-out ref predates the node-dist action: the previous setup.
+        if: hashFiles('.github/actions/node-dist/action.yml') == ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
+
+      - &vitest-npm-install
+        name: Install dependencies
+        if: (hashFiles('pnpm-lock.yaml') == '')
+        run: npm ci
+
+      - &vitest-pnpm-install
+        name: Install pnpm dependencies
+        if: (hashFiles('pnpm-lock.yaml') != '')
+        timeout-minutes: 10
+        run: *pnpm-install
+
+      - name: Resolve unsharded PR unit inventory
+        id: select
+        env:
+          VITEST_FILE_DURATION_CAP: '1'
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/test-changed.mjs --ci --base="$PR_BASE" --write-inventory
+
   vitest:
     name: Vitest shard ${{ matrix.shard }}/8
     # Docs-only and infra-only changes, and verified manifest-only bot release
     # bumps, do not need to repeat the suites already covered by the relevant
     # release or docs gate; infra-only diffs cannot reach the package sources
     # Vitest covers, and their script tests run under unit-tests.
-    needs: [ queue-proof, change-surface, classify-pr, pr-test-input ]
+    needs: [ queue-proof, change-surface, classify-pr, pr-test-input, vitest-inventory ]
     if: >-
       !cancelled() && (needs.queue-proof.result != 'success' || needs.queue-proof.outputs.verified != 'true') && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true' && (github.event_name != 'pull_request' || needs.pr-test-input.result == 'success')
     strategy:
@@ -1241,75 +1349,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 100
 
-      - name: Fetch PR selection base
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: git fetch --no-tags --depth=100 origin "$PR_BASE" || echo "Selection base unavailable; selectors fall back to full suites."
-
-      - name: Set up pnpm
-        id: setup-pnpm
-        if: (hashFiles('pnpm-lock.yaml') != '')
-        timeout-minutes: 2
-        continue-on-error: true
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: '12.11.2'
-
-      - name: Retry pnpm setup
-        if: (hashFiles('pnpm-lock.yaml') != '') && steps['setup-pnpm'].outcome != 'success'
-        timeout-minutes: 2
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          version: '12.11.2'
-
-      - name: Install Node.js from nodejs.org
-        if: hashFiles('.github/actions/node-dist/action.yml') != ''
-        uses: ./.github/actions/node-dist
-        with:
-          node-version-file: .node-version
-
-      # One exact Node version in .node-version, shared with developers, so Squeal's
-      # shared results (merge groups) carry the environment developers key on.
-      - name: Set up Node.js
-        id: node-dist-setup
-        if: hashFiles('.github/actions/node-dist/action.yml') != ''
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          token: ''
-          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
-          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
-
-      - name: Retry Node.js setup
-        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
-        timeout-minutes: 3
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          token: ''
-          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
-          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
-
-      - name: Set up Node.js without node-dist
-        # The checked-out ref predates the node-dist action: the previous setup.
-        if: hashFiles('.github/actions/node-dist/action.yml') == ''
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          cache: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
-          cache-dependency-path: ${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm-lock.yaml' || 'package-lock.json' }}
-
-      - name: Install dependencies
-        if: (hashFiles('pnpm-lock.yaml') == '')
-        run: npm ci
-
-      - name: Install pnpm dependencies
-        if: (hashFiles('pnpm-lock.yaml') != '')
-        timeout-minutes: 10
-        run: *pnpm-install
+      - *vitest-fetch-base
+      - *vitest-pnpm
+      - *vitest-pnpm-retry
+      - *vitest-node-dist
+      - *vitest-node
+      - *vitest-node-retry
+      - *vitest-node-fallback
+      - *vitest-npm-install
+      - *vitest-pnpm-install
 
       - name: Run selected PR unit suites
         id: collect_pr
@@ -1317,7 +1365,9 @@ jobs:
         env:
           VITEST_FILE_DURATION_CAP: '1'
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/test-changed.mjs --ci --base="$PR_BASE" -- --shard=${{ matrix.shard }}/8 --maxWorkers=4 --coverage.enabled
+          # A failed planner must leave no green shards behind on a failed-jobs rerun.
+          VITEST_INVENTORY: ${{ needs.vitest-inventory.result == 'success' && needs.vitest-inventory.outputs.inventory || '' }}
+        run: node scripts/test-changed.mjs --ci --base="$PR_BASE" --read-inventory -- --shard=${{ matrix.shard }}/8 --maxWorkers=4 --coverage.enabled
 
       - name: Run server and cockpit unit suites
         id: collect

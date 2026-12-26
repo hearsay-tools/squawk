@@ -68,6 +68,11 @@ export class TranscriptFactsIndex {
     }
   }
 
+  /** Reuse the on-demand worker without prefetching runs or changing their priority. */
+  batch(prepare: () => Promise<void>): Promise<void> {
+    return this.queue.batch(prepare);
+  }
+
   async ready(runId: string): Promise<Readonly<TranscriptFacts> | undefined> {
     if (this.stopped) throw new Error('Transcript facts index stopped');
     // An in-flight owner remains authoritative even if a sidecar appears meanwhile.

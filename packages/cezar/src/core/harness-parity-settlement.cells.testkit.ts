@@ -1,3 +1,5 @@
+import { createFailureControl } from '../../scripts/mock-failure-control.mjs';
+import { heldSignal } from './owned-input-delivery.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { runnerDefinition } from './runner-registry.ts';
 import { describeHarnessPart, type HarnessPartScope, type HarnessRegistration } from './harness-parity-registrar.testkit.ts';
@@ -191,6 +193,31 @@ function idleClock() {
 }
 
 const SETTLEMENT_CELLS: SettlementCells = {
+  R132: backend => async () => {
+    const dir = mkdtempSync(join(realpathSync('/tmp'), 'done-fault-'));
+    try {
+      const wire = createFailureControl(dir, { mode: 'gated-once' });
+      let generation: string | undefined;
+      const { record, events } = await driveRun(backend, 'provider-error-controlled', run => !!run && ['done', 'failed', 'waiting'].includes(run.status), 30_000, undefined, {
+        env: { HSQ_MOCK_FAILURE_CONTROL: wire.path },
+        beforeStart: ({ manager }) => {
+          const handlers = manager.squawkToolHandlers.bind(manager);
+          vi.spyOn(manager, 'squawkToolHandlers').mockImplementation((id, key) => {
+            generation = key;
+            return handlers(id, key);
+          });
+        },
+        during: async ({ manager, runId }) => {
+          await heldSignal(wire).when();
+          try { expect(manager.acceptDone(runId, generation!, { summary: 'Work complete' }).ok).toBe(true); }
+          finally { wire.release(); }
+        },
+      });
+      expect(record).toMatchObject({ status: RUN_STATUS.done, steps: [{ status: STEP_STATUS.done }] });
+      expect(events.filter(e => e.type === 'note' && String(e.message).startsWith('Runner error after squawk_done: '))).toHaveLength(1);
+      expect(events.filter(e => e.type === 'error' || (e.type === 'session.error' && e.fatal))).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  },
   R20: backend => async () => {
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, repoRoot }) => {
       manager.enqueueOwnedRun(runId);

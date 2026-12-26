@@ -223,10 +223,7 @@ export const workspaceUiStateSchema = z.looseObject({
     .looseObject({
       /** LEGACY — the sidebar's per-project collapse map (step 3.3). Still accepted and still
        *  round-tripped so an older cockpit sharing this home keeps working, but the current
-       *  cockpit neither reads nor writes it: which groups are shut describes the WINDOW, not the
-       *  workspace, so it lives in that browser's localStorage
-       *  (`packages/web/src/lib/sidebar-collapse.ts`). One shared answer meant a phone collapsing
-       *  a group collapsed it on the desktop too. */
+       *  cockpit neither reads nor writes it, and has no such sidebar. */
       collapsed: z.record(z.string(), z.boolean()).optional(),
       /** The user's hand-picked project order (hearsay-tools/cezarion#438, port of
        *  open-mercato/cezar#952), most-wanted first — WORKSPACE state on purpose, unlike

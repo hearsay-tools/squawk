@@ -14,7 +14,7 @@ import { createLiveCoordinator } from '@/api/live-coordinator'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { AppearanceProvider, useAppearance } from '@/components/appearance-provider'
-import { toRailHostsData } from '@/components/app-shell-container'
+import { toHostsData } from '@/components/app-shell-container'
 import { Composer } from '@/components/composer/composer'
 import { HostBoundary } from '@/components/host-boundary'
 import { HostOfflineBanner } from '@/components/host-offline-banner'
@@ -370,15 +370,15 @@ describe('S4b UI defect fixes (hearsay-tools/squawk#4541)', () => {
   })
 
   it.each([
-    { key: 'banner offline overrides stale connected rail state', projectsState: 'connected' as HostState, offline: true, activeState: 'unreachable' as const, reportedConnected: false, expected: 'unreachable' },
-    { key: 'banner paused overrides stale connected rail state', projectsState: 'connected' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused' },
-    { key: 'connected recovery overrides stale unreachable rail state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected' },
+    { key: 'banner offline overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'unreachable' as const, reportedConnected: false, expected: 'unreachable' },
+    { key: 'banner paused overrides stale connected list state', projectsState: 'connected' as HostState, offline: true, activeState: 'paused' as const, reportedConnected: false, expected: 'paused' },
+    { key: 'connected recovery overrides stale unreachable list state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: true, expected: 'connected' },
     { key: 'unreported initial state preserves projects state', projectsState: 'unreachable' as HostState, offline: false, activeState: null, reportedConnected: false, expected: 'unreachable' },
-  ])('toRailHostsData $key', ({ projectsState, offline, activeState, reportedConnected, expected }) => {
+  ])('toHostsData $key', ({ projectsState, offline, activeState, reportedConnected, expected }) => {
     const response = makeHostsProjectsResponse({
       hosts: [makeHostProjectsEntry('remote-b', projectsState, [], 'Build Box'), makeHostProjectsEntry('other', 'paused', [], 'Other')],
     })
-    const result = toRailHostsData(response, { hostId: 'remote-b', hostLabel: 'Build Box', offline, state: activeState, gatewayCode: null }, reportedConnected)
+    const result = toHostsData(response, { hostId: 'remote-b', hostLabel: 'Build Box', offline, state: activeState, gatewayCode: null }, reportedConnected)
     expect(result?.hosts.find((h) => h.id === 'remote-b')?.state).toBe(expected)
     expect(result?.hosts.find((h) => h.id === 'other')?.state).toBe('paused')
   })

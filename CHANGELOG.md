@@ -113,6 +113,7 @@
   reading position then had no row to hold on to, and the thread jumped into the older page.
   Every page now carries the turn's opening user message too. (hearsay-tools/cezarion#1234)
 - **Codex keeps the Agents login under each `shell_environment_policy`** (hearsay-tools/squawk#5874). A policy that removes variables made `git` and `gh` in a Codex session use the host login without a message, or stopped each `git` command. The session now keeps the login. It does not start, and names the setting, when a managed Codex file or your own `shell_environment_policy.set` makes that impossible. See [GitHub logins](docs/configuration.md#github-logins).
+- **A Codex task stops when a start file of your shell replaces the Agents login** (hearsay-tools/squawk#5963). A `GH_TOKEN` or a proxy that `~/.profile` exports made `git` and `gh` use another login without a message. The error now names the variable and gives the text that corrects the file. The new variable `HSQ_AGENTS_LOGIN` is `1` in each session with an Agents login. See [GitHub logins](docs/configuration.md#github-logins).
 - 🐛 **A deep checkout no longer breaks the tools an agent runs inside it.** Every task hands its
   agent a private `TMPDIR` at `.ai/cezar/tmp/<task-id>` (#785), and from a nested checkout —
   Cezar's own task worktrees included — that path ran past 100 characters. Tools bind *named*

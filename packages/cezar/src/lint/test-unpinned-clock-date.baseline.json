@@ -266,7 +266,6 @@
     "packages/web/src/components/github-item-detail.test.tsx": 1,
     "packages/web/src/components/home-recovery-banner.test.tsx": 7,
     "packages/web/src/components/last-location-controller.test.tsx": 6,
-    "packages/web/src/components/project-rail.test.tsx": 2,
     "packages/web/src/components/project-switch.integration.test.tsx": 2,
     "packages/web/src/components/reference-conflict-action.test.tsx": 1,
     "packages/web/src/components/run-notifications.test.tsx": 3,

@@ -12,8 +12,7 @@ import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import type { ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { LastLocationController } from '@/components/last-location-controller'
-import { ProjectRail } from '@/components/project-rail'
-import { ThemeProvider } from '@/components/theme-provider'
+import { ProjectSwitchPanel } from '@/components/project-switch/project-switch-panel'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { PROJECT_LOCATIONS_STORAGE_KEY } from '@/lib/last-location'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
@@ -21,7 +20,7 @@ import { automationsScreen, bundledNavigation, reportsScreen } from '@/test/navi
 import { matchProjectRoute } from '@/routes'
 
 /**
- * The real controller + the real rail + the real resolver, in one router: the seams the unit
+ * The real controller + the real project switch + the real resolver, in one router: the seams the unit
  * tests mock. Storage is written one effect AFTER the render that shows a page, so a link built
  * from storage alone would lag the page you are standing on.
  */
@@ -43,15 +42,17 @@ const entry = (id: string) => ({
 })
 const REGISTRY: ProjectsResponse = { bootProject: 'boot', projectsDir: '/work', projects: [entry('boot'), entry('other'), entry('third')] }
 
-function Rail() {
+const NAV = { projects: REGISTRY.projects, signals: new Map() }
+
+function Switch() {
   const projectSwitch = useProjectSwitch()
   return (
-    <ProjectRail
-      projects={REGISTRY.projects}
-      signals={new Map()}
-      version="1"
+    <ProjectSwitchPanel
+      nav={NAV}
+      currentProjectId="boot"
       projectTarget={projectSwitch.target}
       onSwitchProject={(id) => void projectSwitch.go(id)}
+      onClose={() => {}}
     />
   )
 }
@@ -90,22 +91,20 @@ function mount(path: string, { activity }: { activity?: boolean } = {}) {
   if (activity !== undefined) client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { activity } })
   render(
     <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
-            <LastLocationController />
-            <Rail />
-            <Controls />
-          </ProjectRouteMatcherContext.Provider>
-        </MemoryRouter>
-      </ThemeProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
+          <LastLocationController />
+          <Switch />
+          <Controls />
+        </ProjectRouteMatcherContext.Provider>
+      </MemoryRouter>
     </QueryClientProvider>,
   )
   return client
 }
 
-const href = (id: string) =>
-  document.querySelector(`[data-slot="rail-project"][data-project-id="${id}"] a`)?.getAttribute('href')
+const link = (id: string) => document.querySelector<HTMLElement>(`[data-slot="switch-project"][data-project-id="${id}"] a`)!
+const href = (id: string) => link(id).getAttribute('href')
 
 beforeEach(() => {
   localStorage.clear()
@@ -118,8 +117,8 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('rail + controller', () => {
-  it('points the current project\'s mark at the page just navigated to, not the one before it', () => {
+describe('switch + controller', () => {
+  it('points the row of the current project at the page just navigated to, not the one before it', () => {
     mount('/p/boot/skills')
     expect(href('boot')).toBe('/p/boot/skills')
 
@@ -129,7 +128,7 @@ describe('rail + controller', () => {
   })
 
   // hearsay-tools/squawk#5313: the QA path. Without the Activity feature, an Activity page an
-  // explicit URL opened is Not Found, so neither the rail nor the palette may send a user back.
+  // explicit URL opened is Not Found, so neither the switch nor the palette may send a user back.
   it('never links or switches back to an Activity page without the Activity feature', async () => {
     localStorage.setItem(
       PROJECT_LOCATIONS_STORAGE_KEY,
@@ -190,19 +189,19 @@ describe('switch intent', () => {
   const settle = (id: string) => act(async () => void pending.get(id)?.resolve())
 
   it.each([
-    ['/p/other/reports', 'rail'],
+    ['/p/other/reports', 'switch'],
     ['/p/other/automations/a/log', 'palette'],
-  ] as const)('restores %s when health answers after a %s switch', async (pathname, control) => {
+  ] as const)('restores %s when health answers after a choice in the %s', async (pathname, control) => {
     localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', pathname) }))
     vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: true })
     const cache = mount('/p/boot/skills')
-    if (control === 'rail') {
-      fireEvent.click(document.querySelector('[data-slot="rail-project"][data-project-id="other"] a') as HTMLElement)
+    if (control === 'switch') {
+      fireEvent.click(link('other'))
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
       fireEvent.click(screen.getByRole('button', { name: 'unmount palette' }))
     }
-    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] }) })
+    act(() => { cache.setQueryData(queryKeys.health, { capabilities: {}, navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] }) })
     await waitFor(() => expect(at()).toBe(pathname))
     expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain(pathname)
   })
@@ -217,7 +216,7 @@ describe('switch intent', () => {
       await act(() => vi.advanceTimersByTimeAsync(2_500))
       expect(at()).toBe('/p/other/needs-you')
       await act(async () => {
-        cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] })
+        cache.setQueryData(queryKeys.health, { capabilities: {}, navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] })
         await vi.advanceTimersByTimeAsync(1)
       })
       expect(at()).toBe('/p/other/needs-you')
@@ -232,7 +231,7 @@ describe('switch intent', () => {
     localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', '/p/other/reports') }))
     const cache = mount('/p/boot/skills')
     fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
-    act(() => { cache.setQueryData(queryKeys.health, { navigation: [] }) })
+    act(() => { cache.setQueryData(queryKeys.health, { capabilities: {}, navigation: [] }) })
     await waitFor(() => expect(at()).toBe('/p/other/needs-you'))
   })
 
@@ -241,18 +240,14 @@ describe('switch intent', () => {
     const cache = mount('/p/boot/skills')
     fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
     fireEvent.click(screen.getByRole('button', { name: 'explicit' }))
-    act(() => { cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] }) })
+    act(() => { cache.setQueryData(queryKeys.health, { capabilities: {}, navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] }) })
     await waitFor(() => expect(href('other')).toBe('/p/other/reports'))
     expect(at()).toBe('/p/boot/skills?q=1')
   })
 
-  it('the expanded rail verifies a stale entity too', async () => {
-    localStorage.setItem('cez-project-rail-expanded', '1')
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 })
+  it('the switch verifies a stale entity', async () => {
     mount('/p/boot/skills')
-    expect(document.querySelector('[data-slot="project-rail"]')?.getAttribute('data-expanded')).toBe('true')
-
-    fireEvent.click(document.querySelector('[data-slot="rail-project"][data-project-id="other"] a') as HTMLElement)
+    fireEvent.click(link('other'))
     await waitFor(() => expect(client.getRun).toHaveBeenCalledWith(runAddress('b', { projectId: 'other' }), expect.anything()))
     expect(at()).toBe('/p/boot/skills')
     vi.mocked(client.getRun).mockClear()
@@ -262,7 +257,7 @@ describe('switch intent', () => {
 
   it('the newest click wins across controls whatever order the answers arrive in', async () => {
     mount('/p/boot/skills')
-    fireEvent.click(document.querySelector('[data-slot="rail-project"][data-project-id="other"] a') as HTMLElement)
+    fireEvent.click(link('other'))
     fireEvent.click(screen.getByRole('button', { name: 'palette third' }))
     await waitFor(() => expect(pending.size).toBe(2))
 

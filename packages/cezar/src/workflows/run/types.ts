@@ -1,9 +1,11 @@
+import type { RunSlot } from './run-memory.ts';
 import type { Home } from '../../home/home.ts';
 import type { TrackedWork } from './tracked-work.ts';
 import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
 import type { WakeLimit } from '@open-mercato/cezar-contract/task-options';
 import type { SquawkDoneAnswer, SquawkDoneRequest, SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { AskRequest } from '../../core/ask.ts';
+import type { UiSessionErrorEvent } from '../../core/ui-events.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { DoneRequest } from './turn-boundary.ts';
 import type { AgentRunSpec, ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
@@ -137,6 +139,14 @@ export type SessionTurn = {
   scheduleWakeup: number | null | undefined;
   /** The fault that ended the session; an agent input error recorded before it wins. */
   sessionError: string | undefined;
+  /** Faults held until the session result and input receipts settle. */
+  runnerErrors?: string[];
+  mapperErrors?: UiSessionErrorEvent[];
+  callbackFailure?: { error: unknown };
+  closed?: boolean;
+  /** Opening acknowledgment clears the receipt, not this automatic session's ownership. */
+  carriedDone?: RunSlot['liveDone'];
+  acknowledgeClose?: () => boolean;
 };
 
 /** The CI tools one launch provisioned. */

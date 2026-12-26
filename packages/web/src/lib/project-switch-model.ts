@@ -1,6 +1,5 @@
 import type { HostProjectsEntry, HostState, ProjectListEntry } from '@open-mercato/cezar-api-client'
-import type { MobileProjectNav } from '@/components/mobile-projects'
-import type { RailHostsData } from '@/components/rail-hosts'
+import type { HostsData, MobileProjectNav } from '@/components/mobile-projects'
 import type { BarHost } from '@/components/station-bar/bar-controls'
 import { orderHosts } from '@/lib/host-state'
 import type { ProjectSignal } from '@/lib/project-signal'
@@ -82,7 +81,7 @@ export function allProjectsKnown({ projects, signals, unread = [] }: MobileProje
 type Server = { id: string | null; label: string; state: HostState | undefined; projects: readonly ProjectListEntry[] | null }
 
 /** This server first, then the saved hosts in the one order every host list has. */
-function serversOf(hostsData: RailHostsData | undefined, activeHostId: string | null): Server[] {
+function serversOf(hostsData: HostsData | undefined, activeHostId: string | null): Server[] {
   const saved = orderHosts(hostsData?.hosts ?? [])
   const servers: Server[] = [
     { id: null, label: THIS_SERVER, state: undefined, projects: hostsData?.localProjects ?? [] },
@@ -98,7 +97,7 @@ const rowOf = (hostId: string | null, hostLabel: string, project: ProjectListEnt
 })
 
 /** The projects of a server the cockpit does not show now. */
-function otherRows({ id, label, state }: Pick<Server, 'id' | 'label' | 'state'>, projects: readonly ProjectListEntry[], hostsData: RailHostsData | undefined): SwitchProject[] {
+function otherRows({ id, label, state }: Pick<Server, 'id' | 'label' | 'state'>, projects: readonly ProjectListEntry[], hostsData: HostsData | undefined): SwitchProject[] {
   const connected = state === undefined || state === 'connected'
   return projects.map((project) => {
     const { signal, known } = remoteProjectSignal(id, project.id, hostsData?.hostSignals)

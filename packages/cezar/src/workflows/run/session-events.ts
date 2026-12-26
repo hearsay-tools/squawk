@@ -29,7 +29,7 @@ import type { WakeAdmission } from './wake-admission.ts';
 import type { SubagentWaits } from './subagent-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { QuestionCards, NativeAskInput } from './question-card-actions.ts';
-import type { TurnSettler } from './turn-settler.ts';
+import { matchesDone, type TurnSettler } from './turn-settler.ts';
 import type { TurnBookkeeper } from './turn-bookkeeping.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import * as launchContext from './launch-context.ts';
@@ -49,7 +49,7 @@ import { reportsNativeSubagents } from './subagent-waits.ts';
 export interface SessionEventDeps {
   readonly inputDelivery: Pick<InputDelivery, 'handleReceiptEvent' | 'retireUnreadInputs' | 'readBundledInputs'>;
   readonly turnBookkeeper: Pick<TurnBookkeeper, 'trackTurnEnd'>;
-  readonly turnSettler: Pick<TurnSettler, 'endTurn'>;
+  readonly turnSettler: Pick<TurnSettler, 'endTurn' | 'settleRunnerFault'>;
 }
 
 export interface LaunchPreambleDeps {
@@ -73,6 +73,7 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
   const { runId, state, turn, stepId, backend, sink, tokenBase, emit, acknowledge } = options;
   return (event, emitting) => {
     if (disposedSessionEvent(context, runId, state, event)) return;
+    if (event.type === 'error' && deferRunnerFault(context, runId, state, stepId, turn, emitting, event.message)) return;
     if (deps.inputDelivery.handleReceiptEvent(runId, state, turn, event, stepId, emit, emitting)) return;
     emit({ ...event, stepId });
     if (event.type === 'cost') recordReportedCost(context.store, runId, stepId, state, backend, event.usd);
@@ -87,7 +88,7 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
     if (wakeDelay !== undefined) turn.scheduleWakeup = wakeDelay;
     if (event.type === 'turn-end') {
       markTurnBoundary(deps.inputDelivery, runId, state, event);
-      if (!acknowledge()) return;
+      if (turn.runnerErrors || !acknowledge()) return;
       // v2 `turn.completed` already flushed the delta coalescers; the v1 turn boundary
       // flushes again (idempotent), so no buffered delta can outlive its turn.
       sink.flushAll();
@@ -236,6 +237,16 @@ export interface SessionHelperHost {
 export function disposedSessionEvent(context: Pick<RunModuleContext, 'store' | 'disposed'>, runId: string, state: ActiveRun, event: AgentEvent): boolean {
   if (!isDisposedDelegatedRun(context.store, context.disposed, runId)) return false;
   if (event.type === 'error') state.liveSession.session?.interrupt();
+  return true;
+}
+
+/** Interrupt once, but wait for the final receipts before choosing a diagnostic or a fatal error. */
+function deferRunnerFault(context: RunModuleContext, runId: string, state: ActiveRun, stepId: string,
+  turn: SessionTurn, session: AgentSession | undefined, message: string): boolean {
+  if (turn.sessionError || !matchesDone(context.store.getRun(runId), state, stepId, turn)) return false;
+  const errors = turn.runnerErrors ??= [];
+  errors.push(message);
+  if (errors.length === 1 && session?.open) session.interrupt();
   return true;
 }
 

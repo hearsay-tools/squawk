@@ -1,13 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { hostStorageKey } from './host-storage'
-import { readStoredCollapsed, writeStoredCollapsed, type SidebarCollapsed } from './sidebar-collapse'
 import { BUCKET_ORDER, parseSectionParam, SECTION_PARAM, SIDEBAR_SECTIONS, type BucketLabel, type ListView } from './task-groups'
 import { useSearchParamsWriter } from './use-search-params-writer'
 
-/** Browser-local, like the sidebar's section folds, and in its own key: folding Finished on the
- *  Tasks page must not fold it in the sidebar (hearsay-tools/cezarion#1616). */
+/** One browser's folds, for each host: a narrow phone and a wide desktop want different answers. */
 export const TASK_LIST_FOLDS_STORAGE_KEY = 'cez-task-list-folds'
+
+/** The fold of each group by its key (`keyOf`). An absent entry is open. */
+type Folds = Record<string, boolean>
+
+/** The stored folds. A value that is no fold is dropped, and storage that cannot be read has none. */
+export function readStoredFolds(): Folds {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(hostStorageKey(TASK_LIST_FOLDS_STORAGE_KEY)) ?? '{}')
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+    return Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'))
+  } catch {
+    return {}
+  }
+}
+
+export function writeStoredFolds(folds: Folds): void {
+  try {
+    localStorage.setItem(hostStorageKey(TASK_LIST_FOLDS_STORAGE_KEY), JSON.stringify(folds))
+  } catch {
+    // Private mode or full storage: the fold still applies for this page.
+  }
+}
 
 const CHANGED = 'cez-task-list-folds-changed'
 
@@ -29,11 +49,11 @@ export function revealedBySearch(query: string): ReadonlySet<BucketLabel> {
  * again.
  */
 export function useTaskListFolds(scope: string, view: ListView, revealed: ReadonlySet<BucketLabel> = new Set()) {
-  const [stored, setStored] = useState<SidebarCollapsed>(() => readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY))
+  const [stored, setStored] = useState(readStoredFolds)
   useEffect(() => {
     const receive = (event: Event) => {
       if (event instanceof StorageEvent && event.key !== null && event.key !== hostStorageKey(TASK_LIST_FOLDS_STORAGE_KEY)) return
-      setStored(event instanceof CustomEvent ? event.detail as SidebarCollapsed : readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY))
+      setStored(event instanceof CustomEvent ? event.detail as Folds : readStoredFolds())
     }
     window.addEventListener('storage', receive)
     window.addEventListener(CHANGED, receive)
@@ -43,10 +63,10 @@ export function useTaskListFolds(scope: string, view: ListView, revealed: Readon
     }
   }, [])
   const keyOf = useCallback((label: BucketLabel) => JSON.stringify([scope, view, label]), [scope, view])
-  const write = useCallback((change: (current: SidebarCollapsed) => SidebarCollapsed) => {
+  const write = useCallback((change: (current: Folds) => Folds) => {
     setStored((current) => {
       const next = change(current)
-      writeStoredCollapsed(next, TASK_LIST_FOLDS_STORAGE_KEY)
+      writeStoredFolds(next)
       // Keep the page's other mounted copies (desktop table and mobile cards) in step.
       queueMicrotask(() => window.dispatchEvent(new CustomEvent(CHANGED, { detail: next })))
       return next
@@ -66,7 +86,7 @@ export function useTaskListFolds(scope: string, view: ListView, revealed: Readon
 }
 
 /**
- * `useTaskListFolds`, plus the sidebar's "3 of 24" link (`?section=`). On arrival the named
+ * `useTaskListFolds`, plus the task list's "3 of 24" link (`?section=`). On arrival the named
  * section opens and the other status sections fold. The choice is saved, as if the reader had
  * clicked each disclosure, and the parameter leaves the URL so a reload keeps their later folds.
  *

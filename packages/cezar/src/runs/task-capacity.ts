@@ -1,6 +1,6 @@
 import type { WorkerCapacity } from '@open-mercato/cezar-contract';
 import type { RunRecord } from './store.ts';
-import { grantsOf, hasSpawnRoom, receiptsOf, supervisedReceipts, type Lookup } from './task-rights.ts';
+import { grantsOf, hasSpawnRoom, receiptSupervisorId, receiptsOf, type Lookup } from './task-rights.ts';
 
 /**
  * Fixed resource capacity and lifetime creation ceiling. Verified destroy reclaims capacity;
@@ -9,27 +9,38 @@ import { grantsOf, hasSpawnRoom, receiptsOf, supervisedReceipts, type Lookup } f
 export const WORKER_CAPACITY = 32;
 export const WORKER_CREATION_LIMIT = 1_024;
 
-/**
- * Derive capacity from durable receipts. Only verified complete destroy or completed history
- * deletion releases one; a missing record still consumes capacity.
- */
-export function workerCapacity(family: RunRecord, getRun: Lookup): WorkerCapacity {
-  const receipts = receiptsOf(family);
-  const outstanding = receipts.filter(receipt => holdsSlot(receipt, getRun(receipt.workerId))).length;
-  return { outstanding, limit: WORKER_CAPACITY, created: receipts.length, creationLimit: WORKER_CREATION_LIMIT };
-}
+/** Only verified complete destroy or completed history deletion releases one; a missing record
+ * still consumes capacity. */
+type SlotCounts = { outstanding: number; supervisedOutstanding: number; created: number };
 
-type Receipt = ReturnType<typeof receiptsOf>[number];
-function holdsSlot(receipt: Receipt, worker: RunRecord | undefined): boolean {
-  if (receipt.deletion) return false;
+function holdsSlot(worker: RunRecord | undefined): boolean {
   const owned = worker?.delegation;
   return !(owned?.role === 'worker' && owned.destroy?.phase === 'complete' && owned.destroy.remaining.length === 0);
+}
+
+/** Count family and supervisor slots together so one capacity decision reads each worker once. */
+function countSlots(family: RunRecord, supervisorId: string | undefined, getRun: Lookup): SlotCounts {
+  let outstanding = 0;
+  let supervisedOutstanding = 0;
+  const receipts = receiptsOf(family);
+  for (const receipt of receipts) {
+    if (receipt.deletion) continue;
+    if (!holdsSlot(getRun(receipt.workerId))) continue;
+    outstanding++;
+    if (supervisorId !== undefined && receiptSupervisorId(family, receipt) === supervisorId) supervisedOutstanding++;
+  }
+  return { outstanding, supervisedOutstanding, created: receipts.length };
+}
+
+export function workerCapacity(family: RunRecord, getRun: Lookup): WorkerCapacity {
+  const { outstanding, created } = countSlots(family, undefined, getRun);
+  return { outstanding, limit: WORKER_CAPACITY, created, creationLimit: WORKER_CREATION_LIMIT };
 }
 
 /** The outstanding workers that count against `supervisor`'s own limit: the ones it started,
  *  by the receipts of its family record. A receipt whose record is gone still counts. */
 export function supervisedOutstanding(family: RunRecord, supervisor: RunRecord, getRun: Lookup): number {
-  return supervisedReceipts(family, supervisor.id).filter(receipt => holdsSlot(receipt, getRun(receipt.workerId))).length;
+  return countSlots(family, supervisor.id, getRun).supervisedOutstanding;
 }
 
 /** What a refused creation says when the family has no free slot. */
@@ -56,7 +67,7 @@ export function ownLimitRefusal(outstanding: number, limit: number): string {
 export function spawnCapacityRefusal(family: RunRecord, supervisor: RunRecord, getRun: Lookup): string | undefined {
   const grant = grantsOf(supervisor).spawn;
   if (!grant) return NO_SPAWN_GRANT;
-  const outstanding = supervisedOutstanding(family, supervisor, getRun);
-  return capacityError(workerCapacity(family, getRun)) ??
-    (hasSpawnRoom(supervisor, outstanding) ? undefined : ownLimitRefusal(outstanding, grant.live));
+  const { outstanding, supervisedOutstanding, created } = countSlots(family, supervisor.id, getRun);
+  return capacityError({ outstanding, limit: WORKER_CAPACITY, created, creationLimit: WORKER_CREATION_LIMIT }) ??
+    (hasSpawnRoom(supervisor, supervisedOutstanding) ? undefined : ownLimitRefusal(supervisedOutstanding, grant.live));
 }

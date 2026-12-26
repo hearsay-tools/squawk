@@ -18,8 +18,7 @@ import {
   LAST_LOCATION_STORAGE_KEY, PROJECT_LOCATIONS_STORAGE_KEY,
   readStoredLastLocation, readStoredProjectLocation, writeStoredLastLocation, writeStoredProjectLocation,
 } from '@/lib/last-location'
-import { readStoredCollapsed, SIDEBAR_COLLAPSED_STORAGE_KEY, SIDEBAR_SECTIONS_STORAGE_KEY, writeStoredCollapsed } from '@/lib/sidebar-collapse'
-import { TASK_LIST_FOLDS_STORAGE_KEY } from '@/lib/use-task-list-folds'
+import { readStoredFolds, TASK_LIST_FOLDS_STORAGE_KEY, writeStoredFolds } from '@/lib/use-task-list-folds'
 import { alreadyReloadedFor, reloadForVersion } from '@/lib/version-reload'
 import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from '@/routes/github/hand-to-agent-draft'
 import { readDraft, resetDraft, writeDraft } from '@/routes/new-task-draft'
@@ -65,7 +64,7 @@ describe('host-context derivation', () => {
 })
 
 describe('host-storage isolation', () => {
-  it('keeps local keys bare and scopes remote keys (including folds and sidebar sections)', () => {
+  it('keeps local keys bare and scopes remote keys', () => {
     expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(LAST_LOCATION_STORAGE_KEY)
     setApiBaseUrl('/api/v1/hosts/remote-b')
     expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(`cez-host:remote-b:${LAST_LOCATION_STORAGE_KEY}`)
@@ -77,17 +76,17 @@ describe('host-storage isolation', () => {
     // Local
     writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/git' }); writeStoredProjectLocation({ projectId: 'demo', pathname: '/p/demo/skills' })
     writeDraft({ ...readDraft('demo'), text: 'local draft', runner: 'claude', planFirst: true }, 'demo')
-    writeStoredCollapsed({ demo: true }, SIDEBAR_COLLAPSED_STORAGE_KEY); writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY); writeStoredCollapsed({ review: true }, TASK_LIST_FOLDS_STORAGE_KEY)
+    writeStoredFolds({ review: true })
     writeFollowupSelection({ workflow: 'local-wf', skills: [] }); writeFollowupPrompt('https://github.com/o/r/issues/1', 'local prompt'); reloadForVersion('0.19.0', () => {})
 
     // Host A
     setApiBaseUrl('/api/v1/hosts/host-a')
     expect(readStoredLastLocation()).toBeNull(); expect(readStoredProjectLocation('demo')).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', planFirst: false })
-    expect(readStoredCollapsed(SIDEBAR_COLLAPSED_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
+    expect(readStoredFolds()).toEqual({})
     expect(readFollowupSelection().workflow).toBeNull(); expect(readFollowupPrompt('https://github.com/o/r/issues/1')).toBe(''); expect(alreadyReloadedFor('0.19.0')).toBe(false)
     writeStoredLastLocation({ projectId: 'demo', pathname: '/p/demo/tasks/a1' })
     writeDraft({ ...readDraft('demo'), text: 'draft on a', runner: 'codex', model: 'gpt-5' }, 'demo')
-    writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY); writeStoredCollapsed({ done: true }, TASK_LIST_FOLDS_STORAGE_KEY)
+    writeStoredFolds({ done: true })
     writeFollowupSelection({ workflow: 'wf-a', skills: [{ id: 's-a' }] })
     const client = createQueryClient()
     const ref = { hostId: 'host-a', projectId: 'shop', kind: 'PR' as const, number: 7 }
@@ -99,7 +98,7 @@ describe('host-storage isolation', () => {
     // Host B must not see Host A's drafts, folds, or remembered PR status/conflict for identical projectId
     setApiBaseUrl('/api/v1/hosts/host-b')
     expect(readStoredLastLocation()).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', runner: null })
-    expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
+    expect(readStoredFolds()).toEqual({})
     for (const other of [{ hostId: 'host-b' }, { hostId: undefined }, { projectId: 'other' }]) {
       expect(indexedReference(client, { ...ref, ...other })).toEqual({ state: 'idle' })
     }
@@ -107,9 +106,9 @@ describe('host-storage isolation', () => {
     // Local keys remained exact bare keys; Host A still holds its own values
     setApiBaseUrl('')
     expect(localStorage.getItem(LAST_LOCATION_STORAGE_KEY)).toContain('/p/demo/git'); expect(localStorage.getItem(PROJECT_LOCATIONS_STORAGE_KEY)).toContain('/p/demo/skills')
-    expect(localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY)).toContain('"active":true'); expect(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)).toContain('"review":true'); expect(readDraft('demo').text).toBe('local draft')
+    expect(localStorage.getItem(TASK_LIST_FOLDS_STORAGE_KEY)).toContain('"review":true'); expect(readDraft('demo').text).toBe('local draft')
     setApiBaseUrl('/api/v1/hosts/host-a')
-    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' }); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({ done: true }); expect(readFollowupSelection().workflow).toBe('wf-a')
+    expect(readDraft('demo')).toMatchObject({ text: 'draft on a', model: 'gpt-5' }); expect(readStoredFolds()).toEqual({ done: true }); expect(readFollowupSelection().workflow).toBe('wf-a')
   })
 })
 
