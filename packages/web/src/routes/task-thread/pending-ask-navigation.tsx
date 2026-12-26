@@ -14,7 +14,7 @@ export const PENDING_ASK_SECTION_ID = 'pending-ask'
  *  A card with none (a question routed to the parent task) takes focus itself. */
 export function firstAnswerControl(card: HTMLElement): HTMLElement {
   const control = card.querySelector<HTMLElement>(
-    '[data-slot="ask-options"], [data-slot="ask-question"] :is(button, textarea):not(:disabled)',
+    '[data-slot="ask-options"]:not([tabindex="-1"]), [data-slot="ask-question"] :is(button, textarea):not(:disabled)',
   )
   if (control) return control
   card.tabIndex = -1

@@ -83,6 +83,13 @@ describe('firstAnswerControl (#1495)', () => {
     expect(firstAnswerControl(card()).tagName).toBe('TEXTAREA')
   })
 
+  it('falls back to the card when the listbox is disabled', () => {
+    renderCard(ask())
+    const listbox = screen.getByRole('listbox', { name: /Which/ })
+    listbox.setAttribute('tabindex', '-1')
+    expect(firstAnswerControl(card())).toBe(card())
+  })
+
   it('picks the first chip on a supervised card and falls back to the card when readOnly', () => {
     renderCard(ask({ routedToParent: true }))
     expect(firstAnswerControl(card())).toBe(screen.getByRole('listbox', { name: /Which/ }))
