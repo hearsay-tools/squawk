@@ -684,13 +684,14 @@ describe('the Needs you tab', () => {
       const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
         startsTheRow: Math.round(heading.getBoundingClientRect().left) === Math.round(start.getBoundingClientRect().left) } })()`))
       .toEqual({ stacked: true, startsTheRow: true })
-    expect(browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
+    const endFacts = browser.waitForValue(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
       const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
       const card = view.querySelector('[data-slot="ask-card"]').getBoundingClientRect();
       return { scrolled: view.scrollTop > 0, lastAboveFooter: last.bottom <= footer.top + 1, cardInView: card.bottom <= innerHeight + 1,
-        footerInView: footer.bottom <= innerHeight + 1, windowScroll: Math.round(document.scrollingElement.scrollTop) } })()`))
-      .toEqual({ scrolled: true, lastAboveFooter: true, cardInView: true, footerInView: true, windowScroll: 0 })
+        footerInView: footer.bottom <= innerHeight + 1, windowScroll: Math.round(document.scrollingElement.scrollTop) } })()`, facts =>
+      facts.scrolled && facts.lastAboveFooter && facts.cardInView && facts.footerInView && facts.windowScroll === 0)
+    expect(endFacts).toEqual({ scrolled: true, lastAboveFooter: true, cardInView: true, footerInView: true, windowScroll: 0 })
     shootBothThemes('question-390-end')
     // The phone card's one-row header and footer, with touch-sized controls and no overflow.
     expect(browser.evaluate(`(() => {
