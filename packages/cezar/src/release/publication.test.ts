@@ -4,19 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { withPublicationPackage } from './publication.ts';
+import type { ManifestLike } from './manifests.ts';
 
 describe('publication staging', () => {
 
-  it('skips unshipped source and test trees for the known CLI manifest', () => {
+  it('skips unshipped source and test trees for the real CLI manifest shape', () => {
     const dir = mkdtempSync(join(tmpdir(), 'publication-cli-'));
     try {
-      const manifest = {
-        name: '@hearsay-tools/squawk',
-        version: '1.2.3',
-        files: ['dist', 'web/dist', 'scripts', 'README.md'],
-        bin: { hsq: 'dist/hsq.js' },
-        exports: { '.': './dist/index.js', './package.json': './package.json' },
-      };
+      const sourceManifest = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as ManifestLike;
+      const manifest = { ...sourceManifest, name: '@hearsay-tools/squawk' };
       writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...manifest, name: '@wjarka/cezarion' }));
       writeFileSync(join(dir, 'LICENSE'), 'license');
       writeFileSync(join(dir, 'README.md'), 'readme');

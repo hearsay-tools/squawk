@@ -1,15 +1,12 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, join } from 'node:path';
 import type { ManifestLike } from './manifests.ts';
 import { gitSync } from '../git-command.ts';
 
 const CLI_FILES = ['dist', 'web/dist', 'scripts', 'README.md'] as const;
-const AUTOMATIC_NPM_SCRIPTS = new Set([
-  'prepublish', 'prepare', 'prepublishOnly', 'prepack', 'postpack', 'publish', 'postpublish',
-  'preinstall', 'install', 'postinstall', 'preversion', 'version', 'postversion',
-  'pretest', 'test', 'posttest', 'prestop', 'stop', 'poststop', 'prestart', 'start', 'poststart',
-  'prerestart', 'restart', 'postrestart', 'preshrinkwrap', 'shrinkwrap', 'postshrinkwrap',
+const PACK_PUBLISH_SCRIPTS = new Set([
+  'prepublishOnly', 'prepack', 'prepare', 'postpack', 'publish', 'postpublish',
 ]);
 
 function sourceManifest(dir: string, manifest: ManifestLike): ManifestLike {
@@ -40,8 +37,9 @@ function hasSafeExports(value: unknown): boolean {
  * unlisted source tree part of a package, so an unfamiliar manifest must take the safe path.
  */
 function hasKnownCliFiles(manifest: ManifestLike): boolean {
-  return Array.isArray(manifest.files) && manifest.files.length === CLI_FILES.length
-    && CLI_FILES.every((file, index) => manifest.files[index] === file);
+  const files = manifest.files;
+  return Array.isArray(files) && files.length === CLI_FILES.length
+    && CLI_FILES.every((file, index) => files[index] === file);
 }
 
 function hasKnownCliEntries(manifest: ManifestLike): boolean {
@@ -55,7 +53,7 @@ function hasKnownCliEntries(manifest: ManifestLike): boolean {
 function hasNoAutomaticScripts(manifest: ManifestLike): boolean {
   const scripts = manifest.scripts;
   return typeof scripts !== 'object' || scripts === null
-    || !Object.keys(scripts).some(script => AUTOMATIC_NPM_SCRIPTS.has(script));
+    || !Object.keys(scripts).some(script => PACK_PUBLISH_SCRIPTS.has(script));
 }
 
 function isKnownCliManifest(manifest: ManifestLike): boolean {
@@ -64,12 +62,12 @@ function isKnownCliManifest(manifest: ManifestLike): boolean {
 
 function copySource(dir: string, stage: string, manifest: ManifestLike): void {
   const skipSourceTrees = isKnownCliManifest(manifest);
+  const sourceDir = join(dir, 'src');
+  const testDir = join(dir, 'test');
   cpSync(dir, stage, {
     recursive: true,
-    filter: source => {
-      const topLevel = relative(dir, source).split(sep)[0];
-      return !['node_modules', '.git'].includes(basename(source)) && (!skipSourceTrees || !['src', 'test'].includes(topLevel));
-    },
+    filter: source => !['node_modules', '.git'].includes(basename(source))
+      && (!skipSourceTrees || (source !== sourceDir && source !== testDir)),
   });
 }
 
