@@ -28,26 +28,32 @@ function hasInFlightRemoteRunMutation(queryClient: QueryClient, hostId: string, 
 }
 
 /**
+ * Read again each host query that the page already asked for, also when its first read is still
+ * running. The task index is not here: it has its own fence (`hostsRunsIndexSync`).
+ */
+export function refreshMainHostQueries(queryClient: QueryClient): Promise<void>[] {
+  if (isHostPrefixed()) return []
+  // `/hosts/projects` also when the cached list was empty, so a first host added while no stream
+  // was attached appears without reload.
+  const keys = [
+    mainQueryKeys.hosts,
+    mainQueryKeys.hostsProjects,
+    ...queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostHealthRoot }).map((query) => query.queryKey),
+  ].filter((key) => queryClient.getQueryState(key))
+  return [
+    ...keys.map((key) => refreshMainQuery(queryClient, key)),
+    ...refreshIdleHostSearches(queryClient),
+  ]
+}
+
+/**
  * Reconcile main-server host caches on non-periodic workspace stream recovery
  * (hearsay-tools/squawk#4541). Periodic finite cycles skip host index reads so the full host
  * index is only fetched at start, on a gap, on a changed generation, or on reconnect.
  */
 export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean): Promise<void>[] {
   if (isHostPrefixed() || periodic) return []
-  const work: Promise<void>[] = [hostsRunsIndexSync(queryClient).reconcile()]
-  if (queryClient.getQueryState(mainQueryKeys.hosts)) {
-    work.push(refreshMainQuery(queryClient, mainQueryKeys.hosts))
-  }
-  // Always refresh `/hosts/projects` on reconnect (not periodic cycles), even when the cached
-  // list was empty, so a first host added during a disconnect appears without reload.
-  if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
-    work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
-  }
-  if (queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostHealthRoot }).length > 0) {
-    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostHealthRoot }))
-  }
-  work.push(...refreshIdleHostSearches(queryClient))
-  return work
+  return [hostsRunsIndexSync(queryClient).reconcile(), ...refreshMainHostQueries(queryClient)]
 }
 
 /**

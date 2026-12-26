@@ -9,7 +9,7 @@ import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
 import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
-import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
+import { attachHostWorkspaceListeners, reconcileMainHosts, refreshMainHostQueries } from './global-host-events'
 import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, refreshPendingProjects, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
@@ -745,7 +745,8 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             attachmentNeedsReconcile = false
             void refreshNewTaskOptions(queryClient)
             refreshPendingProjects(queryClient)
-            trackSseReconcile(() => reconcileRunLists(queryClient))
+            // A `hosts-changed` in that gap went to nobody (hearsay-tools/squawk#5998).
+            trackSseReconcile(() => [...reconcileRunLists(queryClient), ...refreshMainHostQueries(queryClient)])
             setWorkspaceLive(true)
           }
           // The cross-project index first, and BEFORE the scope filter below — it is the one
