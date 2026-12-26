@@ -164,6 +164,16 @@ describe('filterGlobalTasks', () => {
     expect(ids(tasksExcludingFacet(tasks, state.filters, 'active', 'projects'))).toEqual(['a1', 'w1'])
   })
 
+  it('keeps host-qualified projects distinct and returns rows in task order', () => {
+    const remote = toGlobalTasks([run({ id: 'remote', projectId: 'api' })], PROJECTS)
+      .map((task) => ({ ...task, hostId: 'lab' }))
+    const rows = [...tasks, ...remote]
+    const selected = filters({ projects: ['lab/api', 'web', 'web'] })
+    expect(ids(filterGlobalTasks(rows, selected, 'active'))).toEqual(['w1', 'remote'])
+    expect(ids(tasksExcludingFacet(rows, selected, 'active', 'tags'))).toEqual(['w1', 'remote'])
+    expect(ids(filterGlobalTasks(rows, filters({ projects: ['api'] }), 'active'))).toEqual(['a1'])
+  })
+
   it('ANDs across facets', () => {
     const picked = filterGlobalTasks(
       tasks,

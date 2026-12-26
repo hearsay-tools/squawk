@@ -362,12 +362,12 @@ export function filterGlobalTasks(
 ): GlobalTask[] {
   const searching = filters.query.trim() !== ''
   const selectedHosts = filters.hosts ?? []
-  const selectedProjects = filters.projects ?? []
+  const selectedProjects = filters.projects?.length ? new Set(filters.projects) : undefined
   return tasks.filter((task) => {
     if (view === 'archived' ? !task.run.archived : task.run.archived) return false
     if (!matchesOrigin(task.run, filters.origin ?? 'all')) return false
     if (!matchesFacet(selectedHosts, [taskHostValue(task)])) return false
-    if (!matchesFacet(selectedProjects, [projectFilterValue(task.run.projectId, task.hostId)])) return false
+    if (selectedProjects && !selectedProjects.has(projectFilterValue(task.run.projectId, task.hostId))) return false
     if (!matchesFacet(filters.statuses, [task.run.status])) return false
     if (!matchesFacet(filters.workflows, [task.run.workflow])) return false
     if (!matchesTags(task, filters.tags)) return false
