@@ -5,15 +5,17 @@ import { AUTO_END_DELAY_MS } from '@hearsay-tools/squawk/plugin/runtime';
  *  up AUTO_END_DELAY_MS for that, and ends once no turn it opened still runs. */
 export class QuietClose {
   private timer: NodeJS.Timeout | undefined;
+  private ended = false;
   constructor(private readonly session: { readonly idle: boolean; readonly windingDown: boolean; end(): void }) {}
 
   arm(): void {
     clearTimeout(this.timer);
-    if (this.session.windingDown) this.timer = setTimeout(() => { if (this.session.idle) this.session.end(); }, AUTO_END_DELAY_MS);
+    if (this.session.windingDown && !this.ended) this.timer = setTimeout(() => { if (this.session.idle) this.session.end(); }, AUTO_END_DELAY_MS);
   }
   observe(event: UiEvent): void {
     if (event.type === 'turn.started') clearTimeout(this.timer);
     if (event.type === 'turn.completed') this.arm();
   }
-  cancel(): void { clearTimeout(this.timer); }
+  /** The process ended. A failed turn that is reported after that starts no timer. */
+  cancel(): void { this.ended = true; clearTimeout(this.timer); }
 }
