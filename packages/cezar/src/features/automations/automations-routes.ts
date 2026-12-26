@@ -1,3 +1,4 @@
+import { projectPaths } from '../../project-paths.ts';
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import {
@@ -254,15 +255,15 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
         }
       });
 
-      void start.projectsReady.then(async () => {
+      void start.projectsReady.then(async (all) => {
         if (active !== start || !context.capabilities().automations || !start.isListening() || start.stopped()) return;
-        // A boot root need not be registered. All registered roots (including late
-        // additions) are prepared from the live registry in scheduler.refresh.
-        const boot = context.projects.boot;
-        if (boot && !ownedByAnotherCockpit(boot.dataDir)) {
-          const store = coordinator.store(boot.id, boot.root);
-          if (store) await prepareProject(boot.id, boot.root, store).catch(() => undefined);
-        }
+        // Warm the initial set, including an unregistered boot root, before arming.
+        // Refresh prepares later additions and handles that become eligible again.
+        await Promise.allSettled(all.map(async ({ id, root, status }) => {
+          if (status === 'missing' || ownedByAnotherCockpit(projectPaths(root).write)) return;
+          const store = coordinator.store(id, root);
+          if (store) await prepareProject(id, root, store);
+        }));
         if (active === start && start.isListening() && !start.stopped()) await scheduler.start();
       }).catch(() => undefined);
     },
