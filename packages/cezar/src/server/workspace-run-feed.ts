@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
-import { RunIdBatch, type RunQueriesTopic } from '../runs/run-queries.ts';
+import type { RunQueries } from '../runs/ports.ts';
+import { RunIdBatch } from '../runs/run-queries.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { isFamilyRecord, receiptsOf, supervisorIdOf } from '../runs/task-rights.ts';
 import type { ProjectContext } from './project-context.ts';
@@ -42,7 +43,7 @@ export function currentRecord(store: Pick<FeedStore, 'getRun'>, { run, source }:
 
 /** What the feed reads off a project store: its run writes and deletes, and run ownership. */
 export interface FeedStore {
-  readonly queries: Pick<RunQueriesTopic, 'readableRunIds'>;
+  readonly queries: Pick<RunQueries, 'readableRunIds'>;
   readonly lifecycle: RunLifecycleSource;
   getRun(id: string): RunRecord | undefined;
 }

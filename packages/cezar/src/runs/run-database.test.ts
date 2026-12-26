@@ -99,7 +99,7 @@ describe('RunDatabase', () => {
     const other = openDb();
     const batch = JSON.stringify(['a', 'b']);
     const plan = planOf(() => expect(db.matchingIds(batch)).toEqual([]));
-    expect(plan.join(' ')).toMatch(/SEARCH runs USING .*INDEX/);
+    expect(plan.join(' ')).toMatch(/SEARCH runs (?:EXISTS )?USING .*INDEX .*\(id=\?\)/);
     expect(statementsRunBy(() => db.matchingIds(batch))).toHaveLength(1);
     db.transaction({ upserts: [row('a')], deletes: [] });
     expect(db.matchingIds(batch)).toEqual(['a']);

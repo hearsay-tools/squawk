@@ -70,6 +70,7 @@ export interface RunQueries {
   findNonArchivedRunByIssue(repo: string, number: number): string | undefined;
   findRunIdsByAutomationReceipt(receiptIds: readonly string[]): Map<string, string>;
   listConversationRootIds(naming?: string): string[];
+  readableRunIds(batch: import('./run-queries.ts').RunIdBatch): readonly string[];
   listRunIds(): string[];
   listRunsWithWorktree(): RunRecord[];
   listBranchOwners(): BranchOwner[];
