@@ -62,7 +62,8 @@ it.each(['startup', 'added'])('skips foreign state at %s and catches up on the n
       events.emit('project-added', { project });
       await vi.advanceTimersByTimeAsync(0);
     }
-    expect(start.mock.contexts[0]?.hasTimer()).toBe(true);
+    const scheduler = start.mock.contexts[0];
+    expect(scheduler instanceof WorkspaceAutomationScheduler && scheduler.hasTimer()).toBe(true);
     expect(reconcile).not.toHaveBeenCalled();
     expect(poll).not.toHaveBeenCalled();
     expect(launch).not.toHaveBeenCalled();
