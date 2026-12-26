@@ -89,6 +89,21 @@ describe('the Agents login under a policy of Codex', () => {
     expect([...resultOf([own]).set]).toEqual(expect.arrayContaining(['BASH_ENV', 'GH_TOKEN']));
   });
 
+  const removed = (policy: Policy) => ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME', 'MY_KEY'].filter(resultOf([user(policy)]).removes);
+  // Compared with the snapshot of Codex 0.179.0, which ignores the case of a name.
+  it.each<[string, Policy, string[]]>([
+    ['the default', {}, []],
+    ['a set of the user', { set: { MINE: '1' } }, []],
+    ['exclude', { exclude: ['HTTPS_PROXY'] }, ['HTTPS_PROXY', 'https_proxy']],
+    ['ignore_default_excludes = false', { ignore_default_excludes: false }, ['MY_KEY']],
+    ['include_only', { include_only: ['git_*'] }, ['HTTPS_PROXY', 'https_proxy', 'MY_KEY']],
+    ['filters that exclude', { filters: { 'git_*': 'exclude' } }, ['GIT_AUTHOR_NAME']],
+    ['filters that include', { filters: { my_key: 'include' } }, ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME']],
+    ['inherit = "core"', { inherit: 'core' }, ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME', 'MY_KEY']],
+  ])('knows the names that Codex drops from its snapshot with %s', (_name, policy, names) => {
+    expect(removed(policy)).toEqual(names);
+  });
+
   it('sends no include list when the user has none, because a list removes every other name', () => {
     expect(Object.keys(configOf([user({ exclude: ['SECRET_*'] })]))).toEqual(['shell_environment_policy.set']);
     expect(Object.keys(configOf([]))).toEqual(['shell_environment_policy.set']);
@@ -139,6 +154,12 @@ describe('a project that Codex does not trust', () => {
     for (const policy of [{ include_only: ['P*'] }, { set: { GIT_CONFIG_COUNT: 'private-value' } }, { set: { HTTPS_PROXY: 'private-value' } }, { set: [] } as never]) {
       expect(() => configOf([project(policy, reason), own], { trust })).toThrow(new Error(UNDECIDED));
     }
+  });
+  it.each(undecided)('removes a name only when the policy does it with and without the project: %s', (_name, reason, trust) => {
+    const removes = (policy: Policy) => resultOf([project(policy, reason), user({ exclude: ['HTTPS_PROXY'] })], { trust }).removes;
+    expect(removes({ exclude: [] })('HTTPS_PROXY')).toBe(false);
+    expect(removes({ exclude: ['A', 'https_*'] })('HTTPS_PROXY')).toBe(true);
+    expect(removes({ exclude: ['A', 'https_*'] })('A')).toBe(false);
   });
   it.each(undecided)('starts when its policy changes nothing for the login: %s', (_name, reason, trust) => {
     for (const policy of [{ inherit: 'core' }, { exclude: ['G*'] }, { set: { MINE: 'x', GH_TOKEN: 'mine' } }] satisfies Policy[]) {

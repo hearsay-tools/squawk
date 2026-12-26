@@ -5,6 +5,7 @@ import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import '../../core/created-runners.testkit.ts';
 import { isAgentsLoginRefusal } from '../../core/launch-refusal.ts';
+import { codexLoginConfig } from './codex-login-policy.ts';
 import { checkCodexLoginShell, type LoginShellCheck } from './codex-login-shell.ts';
 
 const LOGIN_ENV: Record<string, string> = {
@@ -29,7 +30,7 @@ async function check(files: Record<string, string>, { env = {}, user = {}, remov
   const command: Record<string, string | undefined> = { ...session, ...user, [removed]: undefined };
   const set = new Set([...Object.keys(LOGIN_ENV), ...Object.keys(user)]);
   // bound: a busy computer can need more than the 10 s of the snapshot.
-  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, command, set, shell: '/bin/bash', snapshotMs: 25_000, ...options }); } catch (error) {
+  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, command, set, removes: name => name === removed, shell: '/bin/bash', snapshotMs: 25_000, ...options }); } catch (error) {
     const { message } = error as Error;
     expect(isAgentsLoginRefusal(message)).toBe(true);
     expect(message).not.toContain('private');
@@ -113,6 +114,19 @@ describe('the policy of Codex', () => {
     expect(await check(files, { env: { MINE: '1' } })).toBeUndefined();
     expect(await check(files, { env: { MINE: '1' }, removed: 'MINE' })).toBe(changed('GH_TOKEN'));
     expect(await check(files, { user: { MINE: '1' } })).toBeUndefined();
+  });
+  it('allows a change in ~/.bashrc of a variable that the policy removes, because Codex drops it from the snapshot', async () => {
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private' }, { removed: 'HTTPS_PROXY' })).toBeUndefined();
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private ALL_PROXY=http://private' }, { removed: 'HTTPS_PROXY' })).toBe(changed('ALL_PROXY', '/bin/bash', '~/.bashrc'));
+    // In a command the policy comes before the start files.
+    expect(await check({ '.profile': 'export HTTPS_PROXY=http://private' }, { removed: 'HTTPS_PROXY' })).toBe(changed('HTTPS_PROXY'));
+  });
+  it('allows a change of the proxy that an exclude list names, and stops for a name that matches none of its patterns', async () => {
+    const layer = { name: { type: 'user', file: '/home/me/.codex/config.toml' }, config: { shell_environment_policy: { exclude: ['HTTPS_PROXY'] } } };
+    const policy = codexLoginConfig({ config: {}, origins: {}, layers: [layer] }, login, { PATH: process.env.PATH, HOME: home, ...LOGIN_ENV }, 'never');
+    // Codex ignores the case of a name.
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private https_proxy=http://private' }, policy)).toBeUndefined();
+    expect(await check({ '.bashrc': 'export https_proxy=http://private GIT_AUTHOR_NAME=private' }, policy)).toBe(changed('GIT_AUTHOR_NAME', '/bin/bash', '~/.bashrc'));
   });
   it('gives a start file the variables that Codex adds to each command', async () => {
     expect(await check({ '.profile': '[ "$TERM" = dumb ] && [ -n "${CODEX_THREAD_ID-}" ] || export GH_TOKEN=private' }, { env: { TERM: 'xterm' } })).toBeUndefined();

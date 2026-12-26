@@ -44,6 +44,8 @@ export interface CodexLogin {
   command: Record<string, string>;
   /** The names that Codex sets for each command, also those of the user. */
   set: ReadonlySet<string>;
+  /** If the policy surely removes a name that is not in `set`. Codex then also drops it from its snapshot. */
+  removes: (name: string) => boolean;
 }
 
 /** Merges as Codex does: `set` and `filters` by name, `include_only` as a whole. A layer with one form
@@ -82,15 +84,17 @@ function matches(name: string, pattern: string): boolean {
 const CORE = ['PATH', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'LOGNAME', 'USER'];
 const DEFAULT_EXCLUDES = ['*KEY*', '*SECRET*', '*TOKEN*'];
 
-/** The variables that the policy gives a command, in the order of `populate_env` in Codex 0.179.0. */
-function commandEnv({ set, include, exclude, inherit, ignoreDefaultExcludes }: Merged, session: Env): Record<string, string> {
+/** What the policy does with the variables of a command, in the order of `populate_env` in Codex 0.179.0. */
+function applyPolicy({ set, include, exclude, inherit, ignoreDefaultExcludes }: Merged, session: Env): Pick<CodexLogin, 'command' | 'set' | 'removes'> {
   const inherited = { all: ['*'], core: CORE, none: [] }[inherit];
   const removed = ignoreDefaultExcludes ? exclude : [...exclude, ...DEFAULT_EXCLUDES];
   const isOneOf = (name: string, patterns: readonly string[]): boolean => patterns.some(pattern => matches(name, pattern));
+  const inherits = (name: string): boolean => isOneOf(name, inherited) && !isOneOf(name, removed);
+  const listed = (name: string): boolean => include.patterns.length === 0 || isOneOf(name, include.patterns);
   const env = new Map<string, string>();
-  for (const [name, value] of Object.entries(session)) if (value !== undefined && isOneOf(name, inherited) && !isOneOf(name, removed)) env.set(name, value);
+  for (const [name, value] of Object.entries(session)) if (value !== undefined && inherits(name)) env.set(name, value);
   for (const [name, { value }] of set) env.set(name, value);
-  return Object.fromEntries([...env].filter(([name]) => include.patterns.length === 0 || isOneOf(name, include.patterns)));
+  return { command: Object.fromEntries([...env].filter(([name]) => listed(name))), set: new Set(set.keys()), removes: name => !inherits(name) || !listed(name) };
 }
 
 /** Every host of the session and of the user's `set`, so neither loses one. */
@@ -171,15 +175,17 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
     ({ policy: parse(policySchema, policy), managed: name.type.startsWith('legacyManaged'), file: name.file })));
   const known = found.filter(layer => layer.applies === true);
   const result = configOf(known);
-  if (known.length < found.length && !gives(result.config, () => configOf(found).config)) {
+  if (known.length === found.length) return result;
+  const other = attempt(() => configOf(found));
+  if (!isDeepStrictEqual(other?.config, result.config)) {
     throw agentsLoginRefusal(login.login, `Codex has not decided if it trusts this project, and the ${POLICY} of the project can change the login. Set trust_level for this project in the Codex config.toml, then start the task again`);
   }
-  return result;
+  return { ...result, removes: name => result.removes(name) && other!.removes(name) };
 }
 
 /** A refusal is a difference too. */
-function gives(config: Record<string, unknown>, other: () => Record<string, unknown>): boolean {
-  try { return isDeepStrictEqual(other(), config); } catch { return false; }
+function attempt(config: () => CodexLogin): CodexLogin | undefined {
+  try { return config(); } catch { return undefined; }
 }
 
 function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): CodexLogin {
@@ -201,7 +207,7 @@ function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): 
   refuseOverridden(login, wanted, after);
   return {
     config: Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value])),
-    command: commandEnv(after, session), set: new Set(after.set.keys()),
+    ...applyPolicy(after, session),
   };
 }
 
