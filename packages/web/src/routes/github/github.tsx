@@ -202,7 +202,6 @@ export function GithubRoute({
 
   const sync = visibleGithubSync(list, search, sidebar, badges, exact)
   const header = githubHeaderProps(stationContext, {
-    view,
     activeFilter,
     isDesktop,
     gh: { ...gh, sync },

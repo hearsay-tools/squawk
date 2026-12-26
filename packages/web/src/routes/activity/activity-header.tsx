@@ -154,7 +154,6 @@ function LiveClock({ now, updatedAt, stale }: { now: number; updatedAt: string |
 }
 
 export function activityHeaderProps(context: StationPageContextValue, {
-  title: _title = 'Working',
   name,
   now,
   updatedAt,
@@ -162,7 +161,6 @@ export function activityHeaderProps(context: StationPageContextValue, {
   scopeSwitch,
   primaryAction,
 }: {
-  title?: string
   name: string
   now?: number | undefined
   /** When the server built the snapshot on screen. */
@@ -177,6 +175,7 @@ export function activityHeaderProps(context: StationPageContextValue, {
     subtitle: now === undefined ? undefined : <LiveClock now={now} updatedAt={updatedAt} stale={stale} />,
     secondaryActions: scopeSwitch,
     ...(primaryAction !== undefined ? { primaryAction } : {}),
+    fullWidthActionsOnMobile: true,
   })
 }
 

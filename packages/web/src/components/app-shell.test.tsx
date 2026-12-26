@@ -5,6 +5,8 @@ import { Link as RouterLink, MemoryRouter, useLocation, useNavigate } from 'reac
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AppShell, routeOwnsScrollArrival, scrollArrivalKey, type AppShellProps } from './app-shell'
+import { PageShell, useStationPageHeading } from './page-shell'
+import type { StationData } from '@/lib/station-data'
 import { useSessionLayoutOwner } from './shell-contexts'
 import { ThemeProvider } from './theme-provider'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
@@ -47,7 +49,25 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
+function MountedStationHeading() {
+  const header = useStationPageHeading({ station: 'working' })
+  return <PageShell template="Board" route="working" density="full" header={header} />
+}
+
+const mountedStationData: StationData = {
+  counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 },
+  signal: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 },
+  decisions: [],
+  waitingTaskIds: [],
+}
+
 describe('AppShell', () => {
+  it('publishes the station bar count to a mounted page heading', () => {
+    renderShell('/p/acme/working', { stationData: mountedStationData }, <MountedStationHeading />)
+    expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).closest('[data-slot="app-shell"]')).not.toBeNull()
+  })
+
   it('resets the main scroller to the top on navigation (#mobile-scroll-top)', () => {
     renderShell('/', {}, <RouterLink to="/github">GitHub</RouterLink>)
     const main = screen.getByRole('main')

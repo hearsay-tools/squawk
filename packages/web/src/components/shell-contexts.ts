@@ -1,5 +1,6 @@
 import type { NavCounts } from './nav-items'
 import type { StationData } from '@/lib/station-data'
+import type { ProjectSignal } from '@/lib/project-signal'
 import * as React from 'react'
 
 /** The counts beside the workspace pages in the section list of global settings. */
@@ -24,12 +25,16 @@ export function useSessionLayoutOwner(active: boolean): void {
 export interface StationPageContextValue {
   data: StationData | undefined
   unread: boolean
+  incomplete: boolean
   scopeName: string | null
+  otherHosts: ProjectSignal | null
 }
 
 /** The one count source shared by the station bar and station page headings. */
 export const StationPageContext = React.createContext<StationPageContextValue>({
   data: undefined,
   unread: false,
+  incomplete: false,
   scopeName: null,
+  otherHosts: null,
 })

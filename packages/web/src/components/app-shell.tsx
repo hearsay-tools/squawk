@@ -197,6 +197,13 @@ export function AppShell(props: AppShellProps) {
   useScrollArrival(mainRef, pathname, desktop, gitRepositoryView)
 
   const switchPanel = { nav: nav.projects, currentProjectId: nav.currentProjectId, ...projectSwitch }
+  const stationContext = React.useMemo(() => ({
+    data: stationData,
+    unread: countsUnread,
+    incomplete: countsUnread || Boolean(nav.projects?.unread?.length && (nav.workspace || nav.projects.unread.includes(nav.currentProjectId ?? ''))),
+    scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null,
+    otherHosts: scopedSignal(nav.projects, { kind: 'otherHosts' }),
+  }), [countsUnread, nav.currentProjectId, nav.project?.name, nav.projects, nav.workspace, stationData])
   const tabBar = showTabBar && navPending !== 'registry' ? (
     <MobileTabBar
       tabs={nav.tabs} activeTo={activeTo} workspace={nav.workspace} data={stationData} unread={countsUnread}
@@ -249,7 +256,7 @@ export function AppShell(props: AppShellProps) {
               <MobileRunBarSlotContext.Provider value={pushed ? runBarSlot : null}>
                 {/* Global settings lists the workspace pages with their counts. */}
                 <WorkspaceNavCountsContext.Provider value={nav.workspaceNavCounts}>
-                  <StationPageContext.Provider value={{ data: stationData, unread: countsUnread, scopeName: nav.workspace ? 'All projects' : nav.project?.name ?? null }}>
+                  <StationPageContext.Provider value={stationContext}>
                     {children}
                   </StationPageContext.Provider>
                 </WorkspaceNavCountsContext.Provider>

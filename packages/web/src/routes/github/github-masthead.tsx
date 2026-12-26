@@ -19,8 +19,7 @@ type GithubPageActionsProps = {
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps(context: StationPageContextValue, { view: _view, activeFilter, isDesktop, gh, actions }: {
-  view: GithubView
+export function githubHeaderProps(context: StationPageContextValue, { activeFilter, isDesktop, gh, actions }: {
   activeFilter: GithubFilter
   isDesktop: boolean
   gh: GithubData
@@ -29,7 +28,7 @@ export function githubHeaderProps(context: StationPageContextValue, { view: _vie
   const syncedAt = gh.sync?.syncedAt ?? gh.syncedAt
   return stationPageHeading(context, {
     station: 'github',
-    intakeFilter: ACTIVE_FILTER_LABEL[activeFilter],
+    titleScope: ACTIVE_FILTER_LABEL[activeFilter],
     subtitle: gh.repo ? (
       <span className="block min-w-0 truncate">
         {gh.sync?.status === 'refreshing' && 'Updating… · '}

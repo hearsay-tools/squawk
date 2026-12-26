@@ -380,7 +380,6 @@ export function WorkspaceWorkingRoute() {
       rootProps={{ 'data-activity-paused': meta.pausedAttr, 'data-filter-details': String(filterDetailsOpen) }}
       bodyClassName="gap-2 md:gap-3.5"
       header={activityHeaderProps(stationContext, {
-        title: 'Working',
         name: 'All projects',
         now: meta.headerNow,
         updatedAt: meta.updatedAt,

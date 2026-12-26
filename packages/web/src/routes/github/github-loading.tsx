@@ -10,7 +10,7 @@ import { TablePage, useStationPageHeading } from '@/components/page-shell'
  * the split that keeps the markdown stack off the main bundle quietly disappears.
  */
 export function GithubLoading() {
-  const header = useStationPageHeading({ station: 'github', intakeFilter: 'Loading' })
+  const header = useStationPageHeading({ station: 'github', titleScope: 'Loading' })
   return (
     <TablePage route="github" density="sparse" flushPadding header={header}>
       <CenteredState

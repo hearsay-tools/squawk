@@ -11,23 +11,25 @@ export interface StationPageHeadingOptions {
   station: StationId
   scope?: ReactNode
   subtitle?: ReactNode
-  /** Intake keeps its filter name in the page heading. */
-  intakeFilter?: ReactNode
+  titleScope?: ReactNode
   /** Existing header status and actions stay in the shared action area. */
   status?: ReactNode
   primaryAction?: ReactNode
   secondaryActions?: ReactNode
+  fullWidthActionsOnMobile?: boolean
 }
 
 /** Build the common heading used by all station pages from the shell's bar counts. */
-export function stationPageHeading(context: StationPageContextValue, { station, scope, subtitle, intakeFilter, ...actions }: StationPageHeadingOptions, now = Date.now()): PageShellHeaderProps {
+export function stationPageHeading(context: StationPageContextValue, { station, scope, subtitle, titleScope, ...actions }: StationPageHeadingOptions, now = Date.now()): PageShellHeaderProps {
   const title = stationTitle(station, context)
-  const line = stationSubtitle(station, context, subtitle, intakeFilter, now)
+  const line = stationSubtitle(station, context, subtitle, now)
   const scopeName = scope ?? context.scopeName
   return {
     eyebrow: scopeName ? `${STATION_NAMES[station].name} · ${scopeName}` : STATION_NAMES[station].name,
+    ...(station === 'github' ? { headerSlot: 'gh-masthead', scopeSlot: 'gh-title-qualifier' } : {}),
     title,
-    subtitle: line,
+    ...(titleScope !== undefined ? { scope: titleScope } : {}),
+    ...(line !== undefined ? { subtitle: line } : {}),
     ...actions,
   }
 }
@@ -40,12 +42,16 @@ export function useStationPageHeading(options: StationPageHeadingOptions): PageS
 
 function stationTitle(station: StationId, context: StationPageContextValue): ReactNode {
   if (station === 'github') return 'Issues and pull requests'
-  if (context.unread) return `${STATION_NAMES[station].name} is not complete`
+  if (context.incomplete) {
+    if (station === 'needs-you' && (context.data?.decisions.length ?? 0) === 0) return 'Tower is not complete'
+    return STATION_NAMES[station].name
+  }
   const count = stationCount(station, context)
   if (count === undefined) return STATION_NAMES[station].name
   if (station === 'needs-you') return count === 0 ? 'Nothing needs you' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
   if (station === 'working') return count === 0 ? 'Nothing in flight' : `${count} ${count === 1 ? 'task' : 'tasks'} in flight`
-  return count === 0 ? 'No unread results' : `${count} ${count === 1 ? 'unread result' : 'unread results'}`
+  if (context.data?.counts.failedUnread && context.data.counts.failedUnread > 0) return `${count} failed ${count === 1 ? 'result' : 'results'} to read`
+  return count === 0 ? 'No unread results' : `${count} unread ${count === 1 ? 'result' : 'results'}`
 }
 
 function stationCount(station: StationId, context: StationPageContextValue): number | undefined {
@@ -56,22 +62,28 @@ function stationCount(station: StationId, context: StationPageContextValue): num
   return undefined
 }
 
-function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, intakeFilter: ReactNode, now: number): ReactNode {
-  if (station === 'github') {
-    if (!existing) return intakeFilter
-    return <>{intakeFilter}<span className="ml-2">{existing}</span></>
+function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, now: number): ReactNode {
+  if (station === 'github') return existing
+  if (context.incomplete) return station === 'needs-you' && (context.data?.decisions.length ?? 0) === 0 ? 'Could not read all projects.' : undefined
+  if (station === 'needs-you') return towerSubtitle(context, now)
+  return withOtherHostSubtitle(station, context, existing)
+}
+
+function towerSubtitle(context: StationPageContextValue, now: number): ReactNode {
+  const count = stationCount('needs-you', context)
+  if (count === undefined) return undefined
+  if (count > 0) {
+    const age = oldestDecisionSince(context.data?.decisions ?? [])
+    if (age) return count === 1 ? `It waits ${shortAge(age, now)}.` : `The oldest waits ${shortAge(age, now)}.`
   }
-  if (context.unread) return undefined
-  if (station === 'needs-you') {
-    const count = stationCount(station, context)
-    if (count === undefined) return undefined
-    if (count > 0) {
-      const age = oldestDecisionSince(context.data?.decisions ?? [])
-      if (age) return count === 1 ? `It waits ${shortAge(age, now)}.` : `The oldest waits ${shortAge(age, now)}.`
-    }
-    return count > 0 ? undefined : context.data && context.data.counts.inMotion > 0
-      ? `${context.data.counts.inMotion} ${context.data.counts.inMotion === 1 ? 'task is' : 'tasks are'} in flight. You get a notification when one needs you.`
-      : 'You get a notification when a task needs you.'
-  }
-  return existing
+  const inFlight = context.data?.counts.inMotion ?? 0
+  return inFlight > 0
+    ? `${inFlight} ${inFlight === 1 ? 'task is' : 'tasks are'} in flight. You get a notification when one needs you.`
+    : 'You get a notification when a task needs you.'
+}
+
+function withOtherHostSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode): ReactNode {
+  if (context.scopeName !== 'All projects' || (station !== 'working' && station !== 'finished') || !context.otherHosts) return existing
+  const count = station === 'working' ? context.otherHosts.inMotion : context.otherHosts.failedUnread || context.otherHosts.finishedUnread
+  return count > 0 ? <>{existing}<span className="ml-2">{count} more on other hosts.</span></> : existing
 }

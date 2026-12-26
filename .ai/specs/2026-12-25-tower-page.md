@@ -42,13 +42,11 @@ Read on `main` at `6ece94b4a`.
 
 ### 1. The page heading, on all four stations
 
-- Nothing that the header shows today is lost. The project name goes beside the station name. On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter.
-- On All projects, the lists of In flight and Hangar can hold tasks of other hosts, which the bar does not count there. The heading keeps the number of the bar, and the line says how many more are on other hosts.
 - All projects has no Intake. The pages of one issue or one pull request do not change.
 - The heading also shows while the list loads or when it could not be read, with no number that is not known.
-- The order on All projects stays as it is today.
 
 Each station page starts with the station name as an eyebrow, a heading that states the count in plain words, and one sentence. The heading uses the number and the unit of the bar, so the two never disagree.
+Nothing that the header shows today is lost. The project name goes beside the station name. On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter. On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
 
 | Station | Heading | At zero |
 | --- | --- | --- |
@@ -72,9 +70,9 @@ The heading "Nothing needs you" also needs a complete read: while a project coul
 
 ### 2. The column
 
-- Typed text is kept, so it does not stop `J` and `K` on Tower. In a text field these keys type letters.
 - On All projects the order stays as it is today: project by project.
 
+- Typed text is kept, so it does not stop `J` and `K` on Tower. In a text field these keys type letters.
 - **Which decisions, and their order,** do not change: required tiers first, then oldest first. Decisions of one task stay together.
 - **The first decision is open** at 768 px and wider. On a phone it is open too (today none is).
 - **A closed row** has the diamond, the task title, a second line with the kind, the title of the card and the wait, and one button. The squawk code ends the second line. Two decisions of one task are two rows.
@@ -104,7 +102,7 @@ The Needs you tab of a thread uses the same frame. The card dock of a thread doe
 
 ### 5. Beside the column
 
-- **Today** shows a number only when the data is complete. Check first if the task index leaves out archived tasks. If it does, tell the planner before you build the line.
+- **Today** shows a number only when the data is complete.
 
 From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits.
 
