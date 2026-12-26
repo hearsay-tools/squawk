@@ -8,7 +8,7 @@ import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { needsYouGroups } from '@/lib/needs-you-model'
 import { deriveAttention } from '@/lib/attention'
-import { runRowMeta } from '@/lib/run-row-meta'
+import { metaStateWord } from '@/lib/run-row-meta'
 import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
 import { useNow } from '@/lib/use-now'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -140,9 +140,7 @@ function radarTasks(projects: readonly Project[], now: number): { running: Radar
         running.push({ projectId: project.id, run })
         continue
       }
-      const { stateWord } = runRowMeta({
-        run, attention: deriveAttention(run), queuePosition: positions.get(run.id) ?? null, inWorkingGroup: true, scope: null, now,
-      })
+      const stateWord = metaStateWord(deriveAttention(run), positions.get(run.id) ?? null, run, now)
       holding.push({ projectId: project.id, run, stateWord })
     }
   }

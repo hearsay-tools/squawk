@@ -7,6 +7,7 @@ import { ApiError, finishGithubAppRegistration, getGithubAppOwner, getGithubAppP
 import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { captureGithubAppReturn, forgetGithubAppReturn } from '@/lib/github-app-return'
+import { hasUnsavedPageInput } from '@/lib/version-reload'
 import { chooseOption, openOptions } from '@/test/option-select.testkit'
 import { GithubLoginSection } from './github-login-section'
 
@@ -97,6 +98,45 @@ describe('Create a GitHub App', () => {
       fireEvent.change(organization, { target: { value } })
       expect(next().disabled).toBe(disabled)
     }
+  })
+
+  it.each([
+    ['the name', () => screen.getByRole('textbox', { name: 'Name' }), 'squawk-acme-demo'],
+    ['the organization', () => screen.getByRole('textbox', { name: 'Organization' }), 'acme'],
+  ])('reports an edit of %s as unsaved until the page leaves for GitHub', async (_field, field, prefilled) => {
+    await open({ owner: 'acme', repository: 'acme/demo', ownerType: 'organization' })
+    const sent = posts()
+    expect(hasUnsavedPageInput()).toBe(false)
+    fireEvent.change(field(), { target: { value: 'other' } })
+    expect(hasUnsavedPageInput()).toBe(true)
+    fireEvent.change(field(), { target: { value: prefilled } })
+    expect(hasUnsavedPageInput()).toBe(false)
+    fireEvent.change(field(), { target: { value: 'other' } })
+
+    vi.mocked(startGithubApp).mockRejectedValueOnce(new ApiError(400, 'refused')).mockResolvedValue({ action: 'https://github.com/settings/apps/new', manifest: {} })
+    fireEvent.click(next())
+    expect(hasUnsavedPageInput()).toBe(false)
+    expect((await screen.findByRole('alert')).textContent).toBe('refused')
+    expect(hasUnsavedPageInput()).toBe(true)
+
+    fireEvent.click(next())
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(hasUnsavedPageInput()).toBe(false)
+    // The user comes back with Back and edits again.
+    fireEvent.change(field(), { target: { value: 'another' } })
+    expect(hasUnsavedPageInput()).toBe(true)
+  })
+
+  it('reports a chosen owner or level as unsaved, and nothing after Cancel', async () => {
+    await open({ owner: 'acme', repository: 'acme/demo', ownerType: 'organization' })
+    await chooseOption(screen.getByRole('combobox', { name: 'The most that the App may do' }), 'Read')
+    expect(hasUnsavedPageInput()).toBe(true)
+    await chooseOption(screen.getByRole('combobox', { name: 'The most that the App may do' }), 'Contribute')
+    expect(hasUnsavedPageInput()).toBe(false)
+    await chooseOption(screen.getByRole('combobox', { name: 'Owner of the App' }), 'My own account')
+    expect(hasUnsavedPageInput()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(hasUnsavedPageInput()).toBe(false)
   })
 
   it('lets the user choose when GitHub does not say what the owner is', async () => {

@@ -21,7 +21,6 @@ const numbers = [12801, 12802, 12803, 12804, 12805]
 const first = numbers[0]!, last = numbers.at(-1)!
 const id = 'collection'
 const panel = '[data-slot="reference-overflow-list"]'
-const row = `[data-slot="task-row"][data-run-id="${id}"]`
 const globalRow = `[data-slot="global-task-row"][data-run-id="${id}"]`
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/issue-922')
 let browser: AgentBrowser
@@ -139,24 +138,13 @@ describe('complete task PR collection', () => {
     }
   })
 
-  it('keeps every sidebar reference reachable with hover and keyboard in both themes', () => {
+  it('keeps every reference of a Finished row reachable with hover and keyboard in both themes', () => {
     browser.setViewport(1280, 900)
     for (const theme of ['light', 'dark']) {
-      browser.goto(`${base}/p/${project}`)
+      browser.goto(`${base}/finished`)
       browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)
-      const trigger = `${row} [data-slot="reference-overflow"]`
-      const facts = waitForSettledSample<{ count: number; labels: string[]; title: string; fits: boolean }>(browser, `(() => {
-        const el = document.querySelector('${row}'), button = el?.querySelector('[data-slot="reference-overflow"]')
-        if (!button) return null
-        const box = button.getBoundingClientRect(), line = el.getBoundingClientRect()
-        return { count: el.querySelectorAll('[data-slot="pr-chip"]').length,
-          labels: [...el.querySelectorAll('[data-slot="pr-chip"]')].map(e => e.textContent), title: button.title,
-          fits: box.width > 0 && box.left >= line.left && box.right <= line.right }
-      })()`)
-      expect(facts.count).toBeLessThanOrEqual(2)
-      expect(facts.labels.every(label => /^#\d+$/.test(label))).toBe(true)
-      expect(facts.title).toContain(`PR #${last}`)
-      expect(facts.fits).toBe(true)
+      const trigger = `${globalRow} [data-slot="reference-overflow"]`
+      browser.waitForFunction(`window.__cezIdle === true && !!document.querySelector('${trigger}')`)
       hoverVisiblePoint(browser, trigger)
       assertDestinations()
       browser.moveTo(0, 0)
@@ -165,27 +153,10 @@ describe('complete task PR collection', () => {
       browser.press('Enter')
       assertDestinations()
       dismissWithEscape(browser, { content: panel, focus: trigger })
-      browser.screenshot(join(artifacts, `sidebar-${theme}.png`), { viewport: true })
+      browser.screenshot(join(artifacts, `finished-${theme}.png`), { viewport: true })
     }
-    const legacy = browser.waitForValue(`document.querySelector('[data-run-id="legacy"] [data-slot="pr-chip"]')?.textContent`)
+    const legacy = browser.waitForValue(`document.querySelector('[data-slot="global-task-row"][data-run-id="legacy"] [data-slot="pr-chip"]')?.textContent`)
     expect(legacy).toBe(`#${first}`)
-  })
-
-  it('keeps row overflow operable at narrow pointer widths', () => {
-    browser.setViewport(1280, 900)
-    browser.goto(`${base}/p/${project}`)
-    browser.evaluate(`localStorage.setItem('cez-sidebar-width', '264')`)
-    browser.goto(`${base}/p/${project}`)
-    const trigger = '[data-slot="task-row"][data-run-id="wide"] [data-slot="reference-overflow"]'
-    const usable = waitForSettledSample<boolean>(browser, `(() => {
-      const el = document.querySelector('${trigger}'); if (!el) return null
-      return !el.closest('[data-ellipsis-hidden]') && getComputedStyle(el).pointerEvents !== 'none'
-    })()`)
-    expect(usable).toBe(true)
-    hoverVisiblePoint(browser, trigger)
-    expect(browser.waitForValue(`document.querySelector('${panel}')?.textContent`)).toContain('#209')
-    browser.moveTo(0, 0)
-    browser.waitForValue(`document.querySelector('${panel}') === null`)
   })
 
   it('searches every hidden PR and opens global overflow at 320px and 360px', async () => {
@@ -243,8 +214,8 @@ describe('complete task PR collection', () => {
   it('touch overflow opens without navigating', async () => {
     await withTouchBrowser(`pr-collection-touch-${process.pid}`, async () => {
       browser.setViewport(1280, 900)
-      browser.goto(`${base}/p/${project}`)
-      const single = `${row} [data-slot="reference-overflow"]`
+      browser.goto(`${base}/finished`)
+      const single = `${globalRow} [data-slot="reference-overflow"]`
       const hitArea = waitForSettledSample<number>(browser, `(() => {
         const el = document.querySelector('${single}'); if (!el) return null
         let top = el.getBoundingClientRect().top, bottom = el.getBoundingClientRect().bottom
@@ -255,7 +226,7 @@ describe('complete task PR collection', () => {
       })()`)
       expect(hitArea).toBeGreaterThanOrEqual(44)
       await nativeTap(single, `document.querySelector('${panel}') !== null`)
-      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe(`/p/${project}/needs-you`)
+      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe('/finished')
     })
   })
 })

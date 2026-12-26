@@ -268,6 +268,35 @@ describe('simplified header (hearsay-tools/cezarion#1333)', () => {
     expect(pill.textContent).toMatch(/^Monitoring · Next check /)
   })
 
+  it('has the task list button before the title on desktop, and says if the list is open', () => {
+    stubFetch()
+    renderHeader(run('done'))
+    const toggle = screen.getByRole('button', { name: 'Task list' })
+    expect(toggle.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const before = toggle.getAttribute('aria-expanded')
+    fireEvent.click(toggle)
+    expect([before, toggle.getAttribute('aria-expanded')].sort()).toEqual(['false', 'true'])
+    localStorage.clear()
+  })
+
+  it('names the branch of the task, and nothing for a task without one', () => {
+    stubFetch()
+    const { unmount } = renderHeader(run('done', { branch: 'feat/a-long-branch-name' }))
+    expect(screen.getByRole('img', { name: 'Branch feat/a-long-branch-name' }).textContent).toBe('feat/a-long-branch-name')
+    unmount()
+    renderHeader(run('done'))
+    expect(document.querySelector('[data-slot="run-branch"]')).toBeNull()
+  })
+
+  it('shows the whole branch name on keyboard focus, for a line that cuts it', async () => {
+    stubFetch()
+    renderHeader(run('done', { branch: 'feat/a-long-branch-name' }))
+    const branch = screen.getByRole('img', { name: 'Branch feat/a-long-branch-name' })
+    expect(branch.tabIndex).toBe(0)
+    act(() => branch.focus())
+    expect((await screen.findByRole('tooltip')).textContent).toBe('feat/a-long-branch-name')
+  })
+
   it('counts changed files on the Changes tab at every width', () => {
     stubFetch()
     renderHeader(run('done', { diffStat: { adds: 3, dels: 1, files: 4 } }))

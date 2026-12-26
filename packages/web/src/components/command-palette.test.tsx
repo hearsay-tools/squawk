@@ -624,6 +624,18 @@ describe('Views group', () => {
     expect(location()).toBe('/')
     input.remove()
   })
+
+  it('`c` is inert while a dialog is open', () => {
+    renderPalette()
+    const open = document.createElement('div')
+    open.setAttribute('role', 'dialog')
+    document.body.appendChild(open)
+
+    fireEvent.keyDown(window, { key: 'c' })
+
+    expect(location()).toBe('/')
+    open.remove()
+  })
 })
 
 describe('Projects group', () => {

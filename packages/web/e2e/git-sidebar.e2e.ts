@@ -243,10 +243,10 @@ describe('Git section list, the first column of the page (issue 06 §3, hearsay-
     expect(browser.text(`${LIST_CHECKOUT} [data-slot="git-uncommitted"]`)).toBe('1 uncommitted file')
     expect(browser.evaluate(`document.querySelector('${LIST_CHECKOUT} [data-slot="git-uncommitted"]').getAttribute('href')`)).toBe(scoped('/git/changes'))
 
-    // The list is part of the page, and the shell keeps the task list outside it.
+    // The list is part of the page, and the shell draws no task list beside it.
     expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
     expect(browser.count(SIDEBAR)).toBe(1)
-    expect(browser.count('[data-slot="task-quick-list"]')).toBe(1)
+    expect(browser.count('[data-slot="task-quick-list"]')).toBe(0)
     expect(browser.count('[data-slot="section-page"] [data-slot="task-quick-list"]')).toBe(0)
 
     // The main area: a title and the log grouped by day.

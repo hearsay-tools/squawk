@@ -25,7 +25,7 @@ let base: string
 let project: string
 const samples: Array<{ theme: string; state: string; status: string; glyph: ContrastSample; label: ContrastSample }> = []
 const isIssue = (status: string) => ['open', 'completed', 'not-planned'].includes(status)
-const row = (status: string) => `[data-slot="task-row"][data-run-id="ref-${status}"]`
+const row = (status: string) => `[data-route="finished"] [data-task-row="true"][data-run-id="ref-${status}"]`
 const chip = (status: string) => `${row(status)} [data-slot="${isIssue(status) ? 'issue' : 'pr'}-chip"]`
 
 beforeAll(async () => {
@@ -44,8 +44,7 @@ beforeAll(async () => {
   const records = cases.map((status, index) => ({
     id: `ref-${status}`, title: status, task: status, workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.done,
     createdAt: new Date(now - index * 60_000).toISOString(), finishedAt: new Date(now - index * 60_000).toISOString(),
-    // Pinned rows bypass the sidebar recent-row cap, so every status is actually painted.
-    tokensUsed: 0, archived: false, pinned: true,
+    tokensUsed: 0, archived: false,
     ...(isIssue(status) ? ({ referencedIssueUrl: `https://github.com/o/r/issues/${600 + index}` } satisfies Partial<RunRecord>) : ({ pullRequestUrl: `https://github.com/o/r/pull/${600 + index}` } satisfies Partial<RunRecord>)),
     steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 'reference-fixture' }],
   } satisfies Partial<RunRecord>))
@@ -59,7 +58,7 @@ beforeAll(async () => {
   browser.setViewport(1440, 1100)
   browser.goto(base)
   mockForge()
-  browser.goto(`${base}/p/${project}`)
+  browser.goto(`${base}/p/${project}/finished`)
   browser.waitForFunction(`document.querySelector('${chip('merged')} svg') !== null`)
 }, 90_000)
 
@@ -99,34 +98,28 @@ function sample(theme: string, state: string, status: string) {
   expect(result.label.foreground).toBe(result.glyph.foreground)
 }
 
-describe('sidebar reference status (#677)', () => {
+describe('reference status on finished rows (#677)', () => {
   for (const theme of ['dark', 'light', 'system']) {
-    it(`${theme}: all statuses retain glyph and label contrast on default, hovered and selected rows`, () => {
+    it(`${theme}: all statuses retain glyph and label contrast on default and hovered rows`, () => {
       browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
-      browser.goto(`${base}/p/${project}`)
+      browser.goto(`${base}/p/${project}/finished`)
       browser.waitForFunction(`document.querySelector('${chip('conflict')} svg') !== null`)
       browser.moveTo(0, 0)
       for (const status of cases) sample(theme, 'default', status)
       browser.screenshot(join(artifacts, `${theme}-default.png`), { viewport: true })
       for (const status of cases) {
         // Hover the title, not the reference: the status panel must not mask row paint.
-        hoverVisiblePoint(browser, `${row(status)} [data-slot="task-row-title"]`)
+        hoverVisiblePoint(browser, `${row(status)} [data-column-id="task"] a`)
         sample(theme, 'hover', status)
-        browser.click(`${row(status)} [data-slot="task-row-title"]`)
-        // Opening an unread row marks it read, and the list then sorts it below the unread rows. The
-        // marker and the order come from one render: with the marker gone, the next row is in place.
-        browser.waitForFunction(`document.querySelector('${row(status)}[data-active="true"]:not(:has([data-slot="unread-marker"]))') !== null`)
-        browser.moveTo(0, 0)
-        sample(theme, 'selected', status)
       }
-      browser.screenshot(join(artifacts, `${theme}-selected-conflict.png`), { viewport: true })
+      browser.screenshot(join(artifacts, `${theme}-hover.png`), { viewport: true })
     }, 180_000)
   }
 
   it('desktop hover keeps Resolve conflicts reachable and delivers the numbered prompt', () => {
-    browser.goto(`${base}/p/${project}`)
-    // Hover the chip only after the sidebar has finished hydrating. Until the project's repository URL
-    // and the forge status arrive, the quick list paints a bare external link and then re-creates every
+    browser.goto(`${base}/p/${project}/finished`)
+    // Hover the chip only after the table has finished hydrating. Until the project's repository URL
+    // and the forge status arrive, a row paints a bare external link and then re-creates every
     // chip (in-app link, hover card, `data-conflicting`) under a stationary pointer. Chrome answers that
     // swap with `pointerover` on the new chip, and only sometimes with the `pointerout` on the old target
     // that React derives `onPointerEnter` from; without it the card's open timer never starts, while CSS
@@ -155,7 +148,7 @@ describe('sidebar reference status (#677)', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="reference-status-card"]') === null`)
   })
 
-  it('touch-pointer inert rows retain status while the 360px task header keeps full chips', () => {
+  it('the 360px task header keeps full chips under a touch pointer', () => {
     const desktop = browser
     const desktopArgs = process.env.AGENT_BROWSER_ARGS
     try {
@@ -164,31 +157,7 @@ describe('sidebar reference status (#677)', () => {
       browser = AgentBrowser.open(`sidebar-reference-touch-${process.pid}`)
       browser.goto(base)
       mockForge()
-      // The inert row is a `hover: none` affordance, not a width one. The phone has no
-      // quick list, so the rows are measured in the desktop sidebar of this hover-less browser; the 360px half of the test is the task header below.
-      browser.setViewport(1440, 900)
       browser.setReducedMotion()
-      for (const theme of ['dark', 'light']) {
-        browser.evaluate(`localStorage.setItem('cez-theme', ${JSON.stringify(theme)})`)
-        browser.goto(`${base}/p/${project}`)
-        expect(browser.waitForValue(`matchMedia('(hover: none)').matches`)).toBe(true)
-        for (const status of cases) {
-          const selector = `[data-slot="sidebar"] ${chip(status)}`
-          const inert = waitForSettledSample(browser, `(() => {
-            const el = document.querySelector(${JSON.stringify(selector)})
-            if (!el?.querySelector('svg[data-slot="reference-mark"]')) return null
-            return { focusable: el.matches('a[href], button, [tabindex]'), inert: el.dataset.inert, links: el.querySelectorAll('a, button, [tabindex]').length,
-              rowHeight: el.closest('[data-slot="task-row"]').getBoundingClientRect().height }
-          })()`) as { focusable: boolean; inert: string; links: number; rowHeight: number }
-          expect(inert).toMatchObject({ focusable: false, inert: 'true', links: 0 })
-          expect(inert.rowHeight).toBeGreaterThanOrEqual(44)
-        }
-        expect(browser.waitForValue(`getComputedStyle(document.querySelector('[data-slot="sidebar"] ${chip('checks-pending')} svg[data-slot="reference-mark"]')).animationName`)).toBe('none')
-        browser.screenshot(join(artifacts, `${theme}-touch-inert.png`), { viewport: true })
-        browser.evaluate(`document.querySelector('[data-slot="sidebar"] ${chip('conflict')}').scrollIntoView({ block: 'center' })`)
-        browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] ${chip('conflict')}').getBoundingClientRect().bottom < innerHeight`)
-        browser.screenshot(join(artifacts, `${theme}-touch-conflict.png`), { viewport: true })
-      }
       browser.setViewport(360, 640)
       browser.goto(`${base}/p/${project}/tasks/ref-conflict`)
       // The task's chips live in the Session activity card's Workspace row (hearsay-tools/cezarion#1333).

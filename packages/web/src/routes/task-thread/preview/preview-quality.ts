@@ -6,7 +6,7 @@ import type { PreviewQuality } from '@open-mercato/cezar-api-client'
  * key, no `HSQ_*` flag.
  */
 
-/** Namespaced `cez-` like `cez-sidebar-width`. Anything but `high` or `ultra`, an absent key included, is Normal. */
+/** Namespaced `cez-` like `cez-thread-task-list`. Anything but `high` or `ultra`, an absent key included, is Normal. */
 export const PREVIEW_QUALITY_STORAGE_KEY = 'cez-preview-quality'
 
 export const PREVIEW_QUALITIES: ReadonlyArray<{ value: PreviewQuality; label: string; detail: string }> = [

@@ -107,8 +107,8 @@ function Segmented<V extends string>({
 
 
 /**
- * The undo for a project rail reordered by hand (hearsay-tools/cezarion#438, port of
- * open-mercato/cezar#952) — the drag itself lives in the rail, where it belongs, but "put it
+ * The undo for a project switch reordered by hand (hearsay-tools/cezarion#438, port of
+ * open-mercato/cezar#952) — the drag itself lives in the switch, where it belongs, but "put it
  * back" needs a home that is not a gesture.
  *
  * Absent entirely until there is both more than one project and an order to forget: a reset
@@ -123,7 +123,7 @@ function ProjectOrderField() {
   return (
     <SettingsField
       title="Project order"
-      hint="The project rail is in the order you dragged it into. Reset puts it back in the order the projects were added. Saved with your workspace, so every browser sees it."
+      hint="The project switch is in the order you dragged it into. Reset puts it back in the order the projects were added. Saved with your workspace, so every browser sees it."
     >
       <Button
         type="button"

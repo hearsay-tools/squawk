@@ -1,7 +1,5 @@
 import * as React from 'react'
 
-import type { BareKey } from './bare-keys'
-
 /**
  * The one "cmd-or-ctrl + key" helper (spec, cross-cutting keyboard rule): macOS and
  * Windows/Linux modifiers are always registered together, never as two separate bindings that
@@ -111,25 +109,4 @@ export function commandShortcutHint(
 ): string {
   const upper = key.toUpperCase()
   return /mac|iphone|ipad|ipod/i.test(platform) ? `⌘${upper}` : `Ctrl+${upper}`
-}
-
-/**
- * Register a global bare-`key` shortcut for the component's lifetime. No `preventDefault` — a
- * lone letter has no browser default to claim. Mirrors `useCommandShortcut`'s ref plumbing.
- * It also fires while a dialog is open; `useBareKeys` does not.
- */
-export function useKeyShortcut(key: BareKey, handler: (event: KeyboardEvent) => void): void {
-  const handlerRef = React.useRef(handler)
-  React.useLayoutEffect(() => {
-    handlerRef.current = handler
-  })
-
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!shouldTriggerKeyShortcut(event, key)) return
-      handlerRef.current(event)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [key])
 }

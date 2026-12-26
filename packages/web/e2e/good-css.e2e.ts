@@ -233,7 +233,7 @@ it('composer rewraps on resize without losing its draft or focus', () => {
   const draft = 'A task description with enough words to grow on a narrow screen. '.repeat(5)
   browser.fill(selector, draft)
   const before = waitForSettledSample<number>(browser, `document.querySelector('${selector}').getBoundingClientRect().height`)
-  browser.setViewport(800, 900)
+  browser.setViewport(320, 900)
   const result = waitForSettledSample<{ value: string; focused: boolean; height: number; scroll: number }>(browser, `(() => {
     const el = document.querySelector('${selector}'); return { value: el.value, focused: document.activeElement === el,
       height: el.getBoundingClientRect().height, scroll: el.scrollHeight };
@@ -278,7 +278,7 @@ it('older-browser composer fallback responds to width changes and keeps focus', 
     const draft = 'A task description with enough words to grow on a narrow screen. '.repeat(5)
     browser.fill(selector, draft)
     const before = waitForSettledSample<number>(browser, `document.querySelector('${selector}').getBoundingClientRect().height`)
-    browser.setViewport(800, 900)
+    browser.setViewport(390, 900)
     const after = waitForSettledSample<{ height: number; explicit: string; focused: boolean; value: string }>(browser, `(() => {
       const el = document.querySelector('${selector}'); return { height: el.getBoundingClientRect().height,
         explicit: el.style.height, focused: document.activeElement === el, value: el.value };

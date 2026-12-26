@@ -11,6 +11,7 @@ import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
+import { storeTaskList } from './desktop-bar.testkit'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
 
@@ -139,6 +140,7 @@ function open(id: string, rest: string, theme: 'light' | 'dark' = 'dark') {
     localStorage.removeItem('cez-side-pane'); localStorage.removeItem('cez-side-tab');
     localStorage.setItem('cez-theme', '${theme}');
   })()`)
+  storeTaskList(browser, 'open')
   browser.goto(`${baseUrl}${path(id, rest)}`)
 }
 
@@ -154,8 +156,8 @@ function sampleRow(items: number): RowSample {
 const linked = (sample: RowSample) => sample.names.filter((name) => /^(Pull request|Issue) #/.test(name))
 
 describe('the desktop task tab row folds linked items into +N (hearsay-tools/squawk#4799)', () => {
-  it('stays on one line at 1024 px, with the folded items in the +N menu', () => {
-    browser.setViewport(1024, 800)
+  it('stays on one line at 948 px beside the task list, with the folded items in the +N menu', () => {
+    browser.setViewport(948, 800)
     open(THREE, '')
     const sample = sampleRow(3)
     expect(sample.tops).toBe(1)
@@ -174,9 +176,9 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     browser.press('Escape')
   })
 
-  it('keeps the active linked item inline at 1024 px, scrolled into view when the row has no room for it', () => {
-    browser.setViewport(1024, 800)
-    // The issue, number 142, is the last linked item: the first to fold. With the sidebar open, the fixed tabs,
+  it('keeps the active linked item inline at 948 px beside the task list, scrolled into view when the row has no room for it', () => {
+    browser.setViewport(948, 800)
+    // The issue, number 142, is the last linked item: the first to fold. With the task list open, the fixed tabs,
     // Needs you, the issue and "+N" are wider than the row: the row scrolls instead of cutting off.
     open(THREE, '/issue/142')
     const sample = browser.waitForValue<RowSample | null>(rowSample, (value): value is RowSample => value?.active === 'Issue #142' && value.activeInside,
@@ -187,8 +189,8 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     expect(sample.fits || sample.scrolls).toBe(true)
   })
 
-  it('scrolls sideways at 800 px, where the fixed tabs alone do not fit', () => {
-    browser.setViewport(800, 800)
+  it('scrolls sideways at 768 px beside the task list, where the fixed tabs alone do not fit', () => {
+    browser.setViewport(768, 800)
     open(THREE, '')
     const sample = sampleRow(3)
     expect(sample.tops).toBe(1)
@@ -225,7 +227,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
       };
       tick();
     })()`)
-    browser.setViewport(1024, 800)
+    browser.setViewport(948, 800)
     const narrow = sampleRow(3)
     expect(narrow.more).not.toBeNull()
     browser.setViewport(1440, 900)
@@ -288,7 +290,7 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
     // A width where the row shows some linked items and folds the rest: there, a wider tab would
     // push one more item into "+N".
     open(THREE, '')
-    const width = [1400, 1360, 1320, 1280, 1240, 1200, 1160, 1120].find((candidate) => {
+    const width = [1324, 1284, 1244, 1204, 1164, 1124, 1084, 1044].find((candidate) => {
       browser.setViewport(candidate, 900)
       const inline = linked(browser.waitForValue<RowSample | null>(rowSample, (sample): sample is RowSample =>
         !!sample && linked(sample).length + Number(sample.more?.slice(1) ?? 0) === 3) as RowSample).length
@@ -326,10 +328,10 @@ describe('the desktop task tab row folds linked items into +N (hearsay-tools/squ
   })
 
   it.each([
-    { id: THREE, width: 800, height: 800, theme: 'light' as const },
-    { id: THREE, width: 800, height: 800, theme: 'dark' as const },
-    { id: THREE, width: 1024, height: 800, theme: 'light' as const },
-    { id: THREE, width: 1024, height: 800, theme: 'dark' as const },
+    { id: THREE, width: 768, height: 800, theme: 'light' as const },
+    { id: THREE, width: 768, height: 800, theme: 'dark' as const },
+    { id: THREE, width: 948, height: 800, theme: 'light' as const },
+    { id: THREE, width: 948, height: 800, theme: 'dark' as const },
     { id: FIVE, width: 1440, height: 900, theme: 'light' as const },
     { id: FIVE, width: 1440, height: 900, theme: 'dark' as const },
   ])('pictures the row with the +N menu open at $width px in $theme', ({ id, width, height, theme }) => {

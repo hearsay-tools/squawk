@@ -8,6 +8,7 @@ import { withFiniteLive } from './finite-live'
 import { readSharedProjects, writeSharedProjects } from './workspace-registry'
 import { closeSheet, GROUND_SHEET, groundRow, openGroundSheet, openSwitchSheet, SWITCH_SHEET, waitForSheetGone } from './phone-sheets.testkit'
 import { pathShown } from './route-shown'
+import { BAR, BAR_NEW_TASK, closeGroundMenu, closeSwitchPanel, currentStation, GROUND_BUTTON, GROUND_MENU, groundItem, navigationLabels, openGroundMenu, openSwitchPanel, switchRow, waitForHealth } from './desktop-bar.testkit'
 
 /**
  * R1 smoke test — the real app, a real Chrome, through the agent-browser provider.
@@ -16,7 +17,7 @@ import { pathShown } from './route-shown'
  * to the right routes, and actually lays out. Feature coverage belongs to the steps that add
  * features; this file must stay fast and boring so a checkpoint failure always means something real.
  *
- * Since Step 2.3 the `/` route renders the real app shell (sidebar + single scrolling main),
+ * Since Step 2.3 the `/` route renders the real app shell (bar + single scrolling main),
  * so the assertions below are about that shell rather than the old placeholder.
  */
 
@@ -49,20 +50,15 @@ beforeAll(async () => {
   forgeAvailable = (await bootProjectForge(baseUrl))?.kind === 'github'
 })
 
-/** Every available view is one labeled row, in nav order (hearsay-tools/squawk#5162). */
-function orderedNavLabels(): string[] {
-  return [
-    'Needs you',
-    'Working',
-    'Finished',
-    'Git',
-    ...(forgeAvailable ? ['GitHub'] : []),
-    ...(automationsAvailable ? ['Automations'] : []),
-    'Skills',
-    'Workflows',
-    'Reports',
-    'Settings',
-  ]
+/** The stations, then the labels of the project and workspace groups of Ground, in nav order. */
+function expectedNavigation() {
+  return {
+    stations: ['needs-you', 'working', 'finished', ...(forgeAvailable ? ['github'] : [])],
+    ground: [
+      ['Git', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings'],
+      ['Tools', 'Global settings'],
+    ],
+  }
 }
 
 afterAll(() => {
@@ -90,11 +86,11 @@ type BrandFacts = {
 function brandFacts(scope: string): BrandFacts {
   return waitForSettledSample(browser, `(() => {
     const root = document.querySelector(${JSON.stringify(scope)})
-    const wordmark = root.querySelector('[data-slot="project-header-name"]')
+    const wordmark = root.querySelector('[data-slot="project-switch-name"]')
     // Registry loading paints a real placeholder with a different width. Measure identity
     // only after bootstrap settles, so the two theme samples describe the same project.
     if (window.__cezIdle !== true || !wordmark || wordmark.getBoundingClientRect().width === 0) return null
-    const header = root.querySelector('[data-slot="project-header"]')
+    const header = root.querySelector('[data-slot="project-switch"]')
     const rect = wordmark.getBoundingClientRect()
     const style = getComputedStyle(wordmark)
     const probe = document.createElement('span')
@@ -144,100 +140,43 @@ describe('cockpit app shell', () => {
     expect(browser.evaluate('document.getElementById("brand") === null')).toBe(true)
   })
 
-  it('renders the sidebar brand and the whole nav', () => {
+  it('renders the project switch and the whole nav in the bar', () => {
     browser.goto(baseUrl + scoped('/'))
 
-    expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === true)).toBe(true)
-    expect(browser.isVisible('[data-slot="project-header-name"]')).toBe(true)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]') !== null`)
-    // The tabs are icon-only: the accessible name, not text, says which view each one is.
-    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')?.getAttribute('aria-label') ?? null`, value => value === 'Needs you')).toBe('Needs you')
+    expect(browser.waitForValue(visibilitySampleExpression(BAR), (visible: boolean | null) => visible === true)).toBe(true)
+    expect(browser.isVisible(`${BAR} [data-slot="project-switch-name"]`)).toBe(true)
+    browser.waitForFunction(`document.querySelector('${BAR} nav[aria-label="Stations"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${currentStation('needs-you')}') !== null`)
 
-    // The GitHub item waits on the health answer — settle it before sampling the nav.
-    if (forgeAvailable) {
-      browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav a[href="${scoped('/github')}"]') !== null`)
-    }
-    // Read the label without the inbox badge — a populated shared env legitimately has todos,
-    // and the badge digit must not leak into the nav-label assertion.
-    const labels = waitForSettledSample(browser,
-      `(() => {
-        if (window.__cezIdle !== true) return null
-        return Array.from(document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]').querySelectorAll('a')).map(a => a.getAttribute('aria-label'))
-      })()`
-    )
-    expect(labels).toEqual(orderedNavLabels())
+    // The GitHub station and the plugin rows wait on the health answer.
+    waitForHealth(browser)
+    expect(navigationLabels(browser)).toEqual(expectedNavigation())
 
-    expect(browser.text(`[data-slot="sidebar"] a[href="${scoped('/new')}"]`)).toContain('New task')
+    expect(browser.text(`${BAR_NEW_TASK}[href="${scoped('/new')}"]`)).toContain('New task')
 
-    // Global controls belong to the rail; project tools and version stay in the footer.
-    expect(browser.isVisible('[data-slot="project-rail"] [data-slot="theme-toggle"]')).toBe(true)
-    const layout = waitForSettledSample(browser, `(() => {
-      const footer = document.querySelector('[data-slot="sidebar-footer"]')
-      if (!footer) return null
-      return { tools: !!footer.querySelector('[data-slot="tools-menu-trigger"]'),
-        version: !!footer.querySelector('[data-slot="version-chip"]'),
-        duplicateControls: footer.querySelectorAll('[data-slot="global-settings-link"], [data-slot="theme-toggle"], [aria-label="Add project"]').length }
-    })()`)
-    expect(layout).toEqual({ tools: true, version: true, duplicateControls: 0 })
+    // Theme, version and Tools are in Ground, and the bar does not repeat them.
+    openGroundMenu(browser)
+    expect(browser.count(`${GROUND_MENU} [data-slot="theme-toggle"]`)).toBe(1)
+    expect(browser.count(`${GROUND_MENU} [data-slot="version-chip"]`)).toBe(1)
+    expect(browser.count(groundItem('/tools'))).toBe(1)
+    closeGroundMenu(browser)
+    expect(browser.count(`${BAR} [data-slot="theme-toggle"], ${BAR} [data-slot="version-chip"], ${BAR} [aria-label="Add project"]`)).toBe(0)
   })
 
-  it('lists every view as a labeled row with no More menu and opens the last one in a click (hearsay-tools/squawk#5162)', () => {
-    browser.goto(baseUrl + scoped('/'))
-    const nav = '[data-slot="sidebar"] [data-slot="view-tabs"]'
-    const expected = orderedNavLabels()
-    const facts = waitForSettledSample(browser, `(() => {
-      const nav = document.querySelector('${nav}')
-      if (!nav || !window.__cezIdle) return null
-      const links = [...nav.querySelectorAll('a')]
-      return { labels: links.map(a => a.getAttribute('aria-label')),
-        visible: links.map(a => a.querySelector(':scope > span')?.textContent.trim()),
-        columns: new Set(links.map(a => Math.round(a.getBoundingClientRect().left))).size,
-        heights: [...new Set(links.map(a => Math.round(a.getBoundingClientRect().height)))],
-        clipped: links.filter(a => a.scrollWidth > a.clientWidth).length,
-        overflow: nav.scrollWidth > nav.clientWidth,
-        buttons: nav.querySelectorAll('button').length,
-        current: nav.querySelector('a[aria-current="page"]')?.getAttribute('aria-label') ?? null }
-    })()`)
-    expect(facts).toEqual({ labels: expected, visible: expected, columns: 1, heights: [28], clipped: 0, overflow: false, buttons: 0, current: 'Needs you' })
-
-    // The last row is one click away, and it then announces the current page.
-    const last = expected[expected.length - 1]!
-    browser.click(`${nav} a[aria-label="${last}"]`)
-    browser.waitForFunction(`document.querySelector('${nav} a[aria-current="page"]')?.getAttribute('aria-label') === '${last}'`)
-    expect(browser.count(`${nav} a[aria-current="page"]`)).toBe(1)
-  })
-
-  it('keeps the task list and footer reachable beside the view rows on a short window (hearsay-tools/squawk#5162)', () => {
-    browser.setViewport(1024, 400)
-    try {
-      browser.goto(baseUrl + scoped('/'))
-      const facts = waitForSettledSample(browser, `(() => {
-        const nav = document.querySelector('[data-slot="sidebar"] [data-slot="view-tabs"]')
-        const list = document.querySelector('[data-slot="sidebar"] [data-slot="project-task-navigation"]')
-        const footer = document.querySelector('[data-slot="sidebar"] [data-slot="sidebar-footer"]')
-        if (!nav || !list || !footer || window.__cezIdle !== true) return null
-        return { list: list.getBoundingClientRect().height > 0,
-          footerInView: footer.getBoundingClientRect().bottom <= window.innerHeight,
-          navScrolls: nav.scrollHeight > nav.clientHeight && getComputedStyle(nav).overflowY === 'auto' }
-      })()`)
-      expect(facts).toEqual({ list: true, footerInView: true, navScrolls: true })
-    } finally {
-      browser.setViewport(DESKTOP.width, DESKTOP.height)
-    }
-  })
-
-  it('keeps the themed project name readable and geometry-stable at the minimum sidebar width', () => {
+  it('keeps the themed project name readable and geometry-stable in the bar', () => {
     browser.goto(baseUrl + scoped('/'))
     setTheme('light')
-    const light = brandFacts('[data-slot="sidebar"]')
+    const light = brandFacts(BAR)
 
     expect(light.text.length).toBeGreaterThan(0)
     expect(light.color).toBe(light.foreground)
     expect(light.headerOverflow).toBeLessThanOrEqual(0)
 
-    browser.click('[data-slot="project-rail"] [data-slot="theme-toggle"]')
+    openGroundMenu(browser)
+    browser.click(`${GROUND_MENU} [data-slot="theme-toggle"]`)
     browser.waitForFunction(`!document.documentElement.classList.contains('light')`)
-    const dark = brandFacts('[data-slot="sidebar"]')
+    closeGroundMenu(browser)
+    const dark = brandFacts(BAR)
     expect(dark.text).toBe(light.text)
     expect({ width: dark.width, height: dark.height }).toEqual({ width: light.width, height: light.height })
     expect(dark.color).toBe(dark.foreground)
@@ -245,7 +184,7 @@ describe('cockpit app shell', () => {
     expect(dark.headerOverflow).toBeLessThanOrEqual(0)
   })
 
-  it('keeps the footer version inside the 264px column even on a nightly-length release', async () => {
+  it('keeps the version inside the Ground menu even on a nightly-length release', async () => {
     const NIGHTLY = '0.9.2-nightly.20260813.1.abcdef1234567890'
     // The e2e server reports this checkout's own (short) semver, which never overflowed. The
     // regression first appeared with nightly releases (#876), and the CLI reads its version from
@@ -253,7 +192,7 @@ describe('cockpit app shell', () => {
     // the application reads it as its initial health answer.
     //
     // Without an empty update-action slot, the shorter nightly now fits in full. Use a longer
-    // release string to exercise truncation without pushing the header outside the 264px column.
+    // release string to exercise truncation without pushing the chip outside the menu.
     //
     // The live SharedWorker would push the server's real health over its socket; a version that
     // differs from the routed one reads as an upgrade and reloads the page. `withFiniteLive`
@@ -264,30 +203,28 @@ describe('cockpit app shell', () => {
       ...healthWithoutLatest, capabilities: { ...healthWithoutLatest.capabilities, localHandoff: false },
       version: NIGHTLY,
     })
-    let overflow!: { label: string; title: string; escaped: string[]; truncated: boolean }
+    let overflow!: { label: string; title: string; escaped: boolean; truncated: boolean }
     try {
       await withFiniteLive(browser, () => {
         browser.goto(baseUrl + scoped('/'))
+        openGroundMenu(browser)
         overflow = waitForSettledSample(browser, `(() => {
-        const chip = document.querySelector('[data-slot="version-chip"]')
+        const menu = document.querySelector('${GROUND_MENU}')
+        const chip = menu?.querySelector('[data-slot="version-chip"]')
         if (chip?.textContent !== ${JSON.stringify(`v${NIGHTLY}`)}) return null
         const label = chip.querySelector('span:not([data-slot])')
         if (!label) return null
-        const headerRight = document.querySelector('[data-slot="sidebar-footer"]').getBoundingClientRect().right
-        const escaped = [...document.querySelectorAll('[data-slot="sidebar-footer"] [data-slot="version-action"]')]
-          .filter((el) => el.getBoundingClientRect().right > headerRight)
-          .map((el) => el.dataset.slot)
         return {
           label: label.textContent,
           title: chip.getAttribute('title'),
-          escaped,
+          escaped: chip.getBoundingClientRect().right > menu.getBoundingClientRect().right,
           truncated: label.scrollWidth > Math.ceil(label.getBoundingClientRect().width),
         }
       })()`) as typeof overflow
       })
 
       expect(overflow.label).toBe(`v${NIGHTLY}`)
-      expect(overflow.escaped).toEqual([])
+      expect(overflow.escaped).toBe(false)
       expect(overflow.truncated).toBe(true)
       expect(overflow.title).toBe(`v${NIGHTLY}`)
     } finally {
@@ -296,12 +233,14 @@ describe('cockpit app shell', () => {
 
     // Back to the server's own version, so nothing after this measures a stubbed page.
     browser.goto(baseUrl + scoped('/'))
+    openGroundMenu(browser)
     browser.waitForFunction(
-      `document.querySelector('[data-slot="version-chip"]')?.textContent === ${JSON.stringify(`v${health.version}`)}`,
+      `document.querySelector('${GROUND_MENU} [data-slot="version-chip"]')?.textContent === ${JSON.stringify(`v${health.version}`)}`,
     )
+    closeGroundMenu(browser)
   })
 
-  it('fills the repo and version chips from the live /api/v1/health', async () => {
+  it('fills the project switch and the version chip from the live /api/v1/health', async () => {
     // The server runs against this checkout (a real git repo), so health is real data — the one
     // thing a jsdom test with a mocked fetch cannot prove. Ask it from here rather than inside
     // the page: `eval` hands back whatever the expression evaluates to, and a promise is not a
@@ -315,36 +254,39 @@ describe('cockpit app shell', () => {
 
     browser.goto(baseUrl + scoped('/'))
     const repoName = health.repoRoot.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
+    openSwitchPanel(browser)
+    const branch = `${switchRow(bootProject)} [data-slot="switch-branch"]`
     const rendered = browser.waitForValue(`(() => {
-      const name = document.querySelector('[data-slot="project-header-name"]')?.textContent
-      const detail = document.querySelector('[data-slot="project-header-detail"]')?.textContent
-      const version = document.querySelector('[data-slot="version-chip"]')?.textContent
-      return name && detail && version ? { name, detail, version } : null
-    })()`) as { name: string; detail: string; version: string }
+      const name = document.querySelector('${BAR} [data-slot="project-switch-name"]')?.textContent
+      const detail = document.querySelector('${branch}')?.textContent
+      return name && detail ? { name, detail } : null
+    })()`) as { name: string; detail: string }
     expect(rendered.name).toBe(repoName)
     expect(rendered.detail).toContain(health.repo?.branch)
-    expect(rendered.version).toBe(`v${health.version}`)
+    browser.screenshot(`${artifactsDir}/shell-project-header.png`)
+    closeSwitchPanel(browser)
+    openGroundMenu(browser)
+    expect(browser.waitForValue(`document.querySelector('${GROUND_MENU} [data-slot="version-chip"]')?.textContent ?? null`)).toBe(`v${health.version}`)
+    closeGroundMenu(browser)
 
     // Real values, not a placeholder that happens to match itself.
     expect(health.version).toMatch(/^\d+\.\d+\.\d+/)
     expect(repoName).toBeTruthy()
-
-    browser.screenshot(`${artifactsDir}/shell-project-header.png`)
   })
 
-  it('marks exactly one nav item active, following the route', () => {
+  it('marks exactly one place of the bar active, following the route', () => {
     // Pathname can update a tick before
-    // React commits `aria-current`, so wait for both — sampling the nav on URL alone reads the
-    // previous screen's answer. Scoped to the Main landmark: a view's own sidebar list is a
-    // separate nav that marks its open row too (the Git Repository facets, #622).
-    const settleAt = (pathname: string, label: string) =>
+    // React commits `aria-current`, so wait for both — sampling the bar on URL alone reads the
+    // previous screen's answer.
+    const settleAt = (pathname: string, place: string) =>
       browser.waitForStable(
         `(() => {
         if (location.pathname !== '${pathname}') return null
-        const labels = Array.from(document.querySelectorAll('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')).map(a => {
-          return a.getAttribute('aria-label')
-        })
-        return labels.length === 1 && labels[0] === '${label}' ? labels : null
+        const places = [
+          ...[...document.querySelectorAll('${BAR} [data-slot="station"][aria-current="page"]')].map(a => a.dataset.station),
+          ...document.querySelector('${GROUND_BUTTON}[aria-current="page"]') ? ['ground'] : [],
+        ]
+        return places.length === 1 && places[0] === '${place}' ? places : null
       })()`,
         { holdMs: 250 },
       )
@@ -354,18 +296,21 @@ describe('cockpit app shell', () => {
     browser.waitForFunction('window.__cezIdle === true')
     browser.evaluate(`localStorage.removeItem('cez-last-location'); localStorage.removeItem('cez-project-locations')`)
     browser.goto(baseUrl + '/')
-    expect(settleAt(scoped('/needs-you'), 'Needs you')).toEqual(['Needs you'])
+    expect(settleAt(scoped('/needs-you'), 'needs-you')).toEqual(['needs-you'])
 
     browser.goto(baseUrl + scoped('/working'))
-    expect(settleAt(scoped('/working'), 'Working')).toEqual(['Working'])
+    expect(settleAt(scoped('/working'), 'working')).toEqual(['working'])
 
     browser.goto(baseUrl + scoped('/finished'))
-    expect(settleAt(scoped('/finished'), 'Finished')).toEqual(['Finished'])
+    expect(settleAt(scoped('/finished'), 'finished')).toEqual(['finished'])
 
     // The nested Settings area: the more specific item wins, and only it. `/settings/skills`
     // is itself a redirect onto the top-level catalog, so check the final location.
     browser.goto(baseUrl + scoped('/settings/skills'))
-    expect(settleAt(scoped('/skills'), 'Skills')).toEqual(['Skills'])
+    expect(settleAt(scoped('/skills'), 'ground')).toEqual(['ground'])
+    openGroundMenu(browser)
+    expect(browser.evaluate(`[...document.querySelectorAll('${GROUND_MENU} a[aria-current="page"]')].map(a => a.textContent.trim())`)).toEqual(['Skills'])
+    closeGroundMenu(browser)
   })
 
   it('makes main the only scroller — the document never scrolls', () => {
@@ -431,10 +376,11 @@ describe('mobile shell', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
   })
 
-  it('hides the sidebar and shows the top bar at an iPhone viewport', () => {
+  it('hides the desktop bar and shows the top bar at an iPhone viewport', () => {
     browser.goto(baseUrl + scoped('/'))
 
-    expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === false)).toBe(false)
+    browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]') !== null`)
+    expect(browser.count(BAR)).toBe(0)
     expect(browser.isVisible('[data-slot="mobile-top-bar"]')).toBe(true)
     // `/p/<id>/` marks nothing: its index redirects to Needs you only once the project registry
     // answers, so wait for the current tab, not the first paint.
@@ -461,7 +407,7 @@ describe('mobile shell', () => {
   it('never overflows the viewport horizontally', () => {
     browser.goto(baseUrl + scoped('/'))
 
-    // A 264px sidebar that failed to hide, or a nav row wider than the phone, shows up here
+    // A desktop bar that stayed, or a nav row wider than the phone, shows up here
     // first — as a page that scrolls sideways. `<=`, not `===`: the document may legitimately
     // be narrower than the viewport, it just must never be wider.
     const overflow = waitForSettledSample(browser,
@@ -534,11 +480,11 @@ describe('mobile shell', () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     try {
       browser.goto(baseUrl + scoped('/'))
-      // The openers are `md:hidden`, so there is no way in — and the real sidebar is the nav.
+      // The openers are `md:hidden`, so there is no way in — and the real bar is the nav.
       expect(browser.waitForValue(visibilitySampleExpression('[data-slot="mobile-top-bar"]'), (visible: boolean | null) => visible === false)).toBe(false)
       expect(browser.waitForValue(visibilitySampleExpression('[data-slot="mobile-tab-bar"]'), (visible: boolean | null) => visible === false)).toBe(false)
       expect(browser.count(`${SWITCH_SHEET}, ${GROUND_SHEET}`)).toBe(0)
-      expect(browser.isVisible('[data-slot="sidebar"]')).toBe(true)
+      expect(browser.isVisible(BAR)).toBe(true)
     } finally {
       browser.setViewport(IPHONE.width, IPHONE.height)
     }

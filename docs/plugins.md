@@ -229,7 +229,7 @@ The setup function of a plugin receives an API object. Each of its functions add
 | Function | Adds | More |
 | --- | --- | --- |
 | `registerCockpitScreen` | A page | [Browser screens](#browser-screens) |
-| `registerCockpitNavigation` | A link in the sidebar and the command palette | [Cockpit items](#cockpit-items) |
+| `registerCockpitNavigation` | A link in the **Ground** menu and the command palette | [Cockpit items](#cockpit-items) |
 | `registerCockpitPageAction` | A link at the top of an existing page | [Embedded places](#embedded-cockpit-places) |
 | `registerCockpitSettingsSection` | A section of the project settings or the global settings | [Settings places](#settings-and-task-places) |
 | `registerCockpitSettingsField` | A group of fields in the General section of a project | [Settings places](#settings-and-task-places) |
@@ -421,7 +421,7 @@ An agent opens the card with the tool `squawk_action`: `action: "set"`, the `kin
 ### Browser screens
 
 A screen is a page, not a navigation item. Register both in `setup` if the page
-should appear in the sidebar. For example, a host plugin can ship `index.mjs`,
+should appear in the **Ground** menu. For example, a host plugin can ship `index.mjs`,
 `screen.mjs` and `style.css` in the same folder:
 
 ```js
@@ -524,7 +524,7 @@ its theme blocks are `@theme reference`, and it has the cockpit's custom variant
 for utility classes. Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
 rules in `@layer components`. Wrap both layers in
 `@scope ([data-slot="plugin-screen-host"], [data-slot="plugin-component-host"]) { … }` so late
-utilities cannot hide the cockpit sidebar or change the breadcrumb. The host supplies the scope
+utilities cannot hide the cockpit's bar or change its layout. The host supplies the scope
 element with `display: contents`. Omit empty styles. Do not emit `:root`
 tokens. This keeps theme changes and unlayered 44 px touch rules in control.
 Host plugins supply the finished CSS; Squawk does not rewrite it.
@@ -835,12 +835,13 @@ export default function setup(api) {
 }
 ```
 
-The Notes link appears between Workflows and Reports, in the command palette and under More
-on phones. A `workspace` link belongs to the workspace rather than the selected project.
-Lower orders come first. IDs break ties. Use `activity`, `zap` or `file-text` for a shipped
-icon. An unknown name gets a generic icon. `mobile` defaults to `more`; `secondary` selects
-the group after the divider. The phone shows at most five `tab` links plus More. Page tabs
-take priority over handler tabs. Extra tabs appear under More.
+The Notes link appears in the **Ground** menu, between Workflows and Reports, and in the command
+palette. The Ground menu has a group for the open project and one for the workspace: `scope`
+selects the group. Lower orders come first. IDs break ties. Use `activity`, `zap` or `file-text`
+for a shipped icon. An unknown name gets a generic icon. From 768 px a link is always in the
+Ground menu, whatever `mobile` says. On a phone, `mobile: 'tab'` asks for a tab. The phone shows at
+most five tabs and **Ground**. The core pages have the first tabs, page links come before handler
+links, and a link without a tab stays in the Ground sheet.
 
 Use a unique ID for each item across both kinds. Start with a lowercase letter, then use
 lowercase letters, digits, dots, underscores or hyphens, up to 80 characters. Do not claim
@@ -895,7 +896,7 @@ control-character-free plain text rendered as text.
   extra client HTTP requests. Sync `prepare(project, env)` runs once per project (open or cold)
   per list response and returns `(run) => { text, icon?, title?, sidebarMark?, sidebarOnly?, searchText? } | null`
   (`text` <= 80 chars, `icon` <= 80 chars, `title` <= 160 chars, `searchText` <= 160 chars). Labels
-  power task-table pills, sidebar marks (`sidebarMark: true`), and list search text. Call
+  power task-table pills, marks in the task list beside a thread (`sidebarMark: true`), and list search text. Call
   `context.notifyCockpitTaskRowLabelsChanged(projectId)` to refresh open lists after entity renames.
 - **`registerCockpitPageAction({ id, page, label, order, target, enabled? })`** adds masthead
   action links published in `health.cockpitPageActions` (max 8 per page, sorted by `(order, id)`).
@@ -945,7 +946,7 @@ its own browser state, for example a list of draft destinations with a test butt
   accepts at most 16 choices. A saved task holds at most 32.
 - `registerCockpitTaskBadge({ id, order, describe })` supplies a header badge
   through `cockpit-items`. Return `{ icon, label, title?, tone? }` or `null`.
-  For a sidebar mark without a table pill or search term, return `sidebarMark: true`
+  For a mark in the task list beside a thread, without a table pill or search term, return `sidebarMark: true`
   and `sidebarOnly: true` from a task row label provider.
 - `registerCockpitTranscriptEvent({ id, eventTypes, createTranslator })` reads
   legacy log entries without rewriting them. Each translator returns a public

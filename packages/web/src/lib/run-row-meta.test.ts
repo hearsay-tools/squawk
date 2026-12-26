@@ -4,7 +4,7 @@ import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factorie
 import { describe, expect, it } from 'vitest'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { deriveAttention, type Attention, type AttentionRung } from '@/lib/attention'
-import { metaStateWord, runRowMeta, runRowTitle } from '@/lib/run-row-meta'
+import { metaStateWord, runRowFact } from '@/lib/run-row-meta'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 const NOW = Date.parse('2026-07-14T12:00:00.000Z')
@@ -49,16 +49,14 @@ function clockText(at: string): string {
 const timer = (at: string) => ({ kind: WAIT_KIND.timer, waitId: '00000000-0000-4000-8000-0000000000d1', at })
 const commandWait = (deadline: string) => ({ kind: WAIT_KIND.process, waitId: '00000000-0000-4000-8000-0000000000d2', pid: 4242, deadline })
 
-describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
+describe('metaStateWord (#617: the states the glyph alone cannot say)', () => {
   const plain = run()
 
-  it.each(['needs you', 'done', 'cancelled'])('says nothing for %s: the dot is the whole story', (label) => {
+  it.each(['needs you', 'failed', 'running', 'done', 'cancelled'])('says nothing for %s: the glyph is the whole story', (label) => {
     expect(metaStateWord(labelled(label), null, plain, NOW)).toBeUndefined()
   })
 
   it.each([
-    ['failed', 'Failed'],
-    ['running', 'Running'],
     ['needs review', 'Needs review'],
     ['needs permission', 'Needs permission'],
     ['waiting on 2 workers', 'Waiting for 2 workers'],
@@ -116,7 +114,7 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
     })
 
     it('names the timer only for the monitoring label', () => {
-      expect(metaStateWord(labelled('running'), null, run({ waitingOn: timer(ahead(5 * 60_000)) }), NOW)).toBe('Running')
+      expect(metaStateWord(labelled('running'), null, run({ waitingOn: timer(ahead(5 * 60_000)) }), NOW)).toBeUndefined()
     })
   })
 
@@ -131,13 +129,8 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
     })
 
     it('names the deadline only for that label', () => {
-      expect(metaStateWord(labelled('running'), null, run({ waitingOn: commandWait(ahead(30 * 60_000)) }), NOW)).toBe('Running')
+      expect(metaStateWord(labelled('running'), null, run({ waitingOn: commandWait(ahead(30 * 60_000)) }), NOW)).toBeUndefined()
     })
-  })
-
-  it('reads the label of a derived attention, not a literal', () => {
-    const failed = run({ status: RUN_STATUS.failed })
-    expect(metaStateWord(deriveAttention(failed), null, failed, NOW)).toBe('Failed')
   })
 
   it('shows Will finish on merge for a Pending Finish waiting-for-merge run', () => {
@@ -159,131 +152,36 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
   })
 })
 
-describe('runRowMeta (#617, #729: what the meta line is made of)', () => {
-  const base = { queuePosition: null, inWorkingGroup: false, scope: null, now: NOW }
-  const meta = (over: Partial<Parameters<typeof runRowMeta>[0]> & { run: RunSummary }) =>
-    runRowMeta({ attention: deriveAttention(over.run), ...base, ...over })
+describe('runRowFact: the wait word, else the time since the start or the finish', () => {
+  const fact = (over: RunSummary, queuePosition: number | null = null) =>
+    runRowFact({ run: over, attention: deriveAttention(over), queuePosition, now: NOW })
 
-  describe('the age', () => {
-    it('counts from creation while the run is unfinished', () => {
-      expect(meta({ run: run({ status: RUN_STATUS.running, createdAt: ago(5 * 60_000) }) }).age).toBe('5m')
-    })
-
-    it('counts from the finish once there is one', () => {
-      expect(meta({ run: run({ createdAt: ago(3 * 3_600_000), finishedAt: ago(2 * 60_000) }) }).age).toBe('2m')
-    })
-
-    it('is empty for a queued row, whose position rides in the state word', () => {
-      const queued = run({ status: RUN_STATUS.queued })
-      expect(meta({ run: queued, queuePosition: 3 })).toMatchObject({ age: '', stateWord: 'Queued #3' })
-    })
+  it.each([
+    ['a running task, from its start', run({ status: RUN_STATUS.running, createdAt: ago(5 * 60_000) }), '5m'],
+    ['a finished task, from its finish', run({ createdAt: ago(3 * 3_600_000), finishedAt: ago(2 * 60_000) }), '2m'],
+    ['a failed task, whose glyph says that it failed', run({ status: RUN_STATUS.failed, finishedAt: ago(38 * 60_000) }), '38m'],
+  ])('gives the time of %s', (_name, over, text) => {
+    expect(fact(over)).toBe(text)
   })
 
-  describe('the state word', () => {
-    it.each([
-      ['a running row elsewhere', false, 'running', 'Running'],
-      ['a running row in the Working group, where the group says it', true, 'running', undefined],
-      ['a row that is not running, in the Working group', true, 'monitoring', 'Monitoring'],
-    ])('for %s', (_name, inWorkingGroup, label, word) => {
-      const attention = labelled(label)
-      expect(meta({ run: run({ status: RUN_STATUS.running }), attention, inWorkingGroup }).stateWord).toBe(word)
-    })
-
-    it('is the state word of the attention', () => {
-      const failed = run({ status: RUN_STATUS.failed })
-      expect(meta({ run: failed }).stateWord).toBe(metaStateWord(deriveAttention(failed), null, failed, NOW))
-    })
-
-    it('shows Watching PR #N while running with an active standing PR watch, even in the Working group', () => {
-      const runningWithWatch = run({
-        status: RUN_STATUS.running,
-        waitingOn: {
-          kind: WAIT_KIND.pr,
-          waitId: '00000000-0000-4000-8000-0000000000e2',
-          prUrl: 'https://github.com/hearsay-tools/squawk/pull/77',
-          repository: 'hearsay-tools/squawk',
-          prNumber: 77,
-          until: 'merge',
-          wakeOn: ['feedback', 'check_failed'],
-          deadline: ahead(3_600_000),
-        },
-      })
-      expect(meta({ run: runningWithWatch, inWorkingGroup: true }).stateWord).toBe('Watching PR #77')
-      expect(meta({ run: runningWithWatch, inWorkingGroup: false }).stateWord).toBe('Watching PR #77')
-    })
+  it('gives the wait word and no time while the task waits', () => {
+    expect(fact(run({ status: RUN_STATUS.waiting, waitingOn: timer(ahead(5 * 60_000)) }))).toBe(`Monitoring, next check ${clockText(ahead(5 * 60_000))}`)
+    expect(fact(run({ status: RUN_STATUS.queued }), 3)).toBe('Queued #3')
   })
 
-  describe('the references', () => {
-    // A row from the all-projects list carries its project even though `RunSummary` does not type it.
-    const numbered = Object.assign(run({ prNumber: 594, issueNumber: 12 }), { projectId: 'own' })
-
-    it('lists the pull request before the issue', () => {
-      expect(meta({ run: numbered }).references.map((ref) => `${ref.kind} ${ref.number}`)).toEqual(['PR 594', 'Issue 12'])
-    })
-
-    it('belongs to the run\'s own project when the row has no explicit scope', () => {
-      expect(meta({ run: numbered, scope: null }).references.map((ref) => ref.projectId)).toEqual(['own', 'own'])
-    })
-
-    it('belongs to the row\'s explicit scope, for a non-active project\'s row', () => {
-      expect(meta({ run: numbered, scope: 'other' }).references.map((ref) => ref.projectId)).toEqual(['other', 'other'])
-    })
-
-    it('is empty for a run that references nothing', () => {
-      expect(meta({ run: run() }).references).toEqual([])
-    })
-  })
-
-  describe('the key that tells the line its content changed', () => {
-    it.each([
-      ['age', {}, { finishedAt: ago(5 * 60_000) }],
-      ['pull request', {}, { prNumber: 594 }],
-      ['pull request number', { prNumber: 594 }, { prNumber: 595 }],
-      ['issue number', { issueNumber: 12 }, { issueNumber: 13 }],
-      ['issue beside a pull request', { prNumber: 594 }, { prNumber: 594, issueNumber: 12 }],
-      ['reference URL', { prNumber: 594 }, { prNumber: 594, pullRequestUrl: 'https://github.com/acme/repo/pull/594' }],
-      ['hand-off', {}, { cockpitRowLabels: [{ id: 'notify', text: 'Notifying', sidebarMark: true, sidebarOnly: true }] }],
-    ] satisfies Array<[string, Partial<RunSummary>, Partial<RunSummary>]>)('changes when the %s changes', (_name, before, after) => {
-      expect(meta({ run: run(after) }).key).not.toBe(meta({ run: run(before) }).key)
-    })
-
-    it('tracks title, icon and order of sidebar marks', () => {
-      const a = { id: 'a', text: 'Alpha', sidebarMark: true }
-      const b = { id: 'b', text: 'Beta', sidebarMark: true }
-      const key = (cockpitRowLabels: RunSummary['cockpitRowLabels']) => meta({ run: run({ cockpitRowLabels }) }).key
-      expect(new Set([key([a, b]), key([b, a]), key([{ ...a, title: 'Changed' }, b]), key([{ ...a, icon: 'zap' }, b])]).size).toBe(4)
-    })
-
-    it('changes with the state word', () => {
-      const running = run({ status: RUN_STATUS.running })
-      const failed = run({ status: RUN_STATUS.failed, createdAt: running.createdAt })
-      expect(meta({ run: running }).key).not.toBe(meta({ run: failed }).key)
-    })
-  })
-})
-
-describe('runRowTitle (#788, option C: the reference replaces the NNN: prefix)', () => {
-  it('drops the prefix when the reference is the same number', () => {
-    expect(runRowTitle(run({ title: '594: Fix the login bug', prNumber: 594 }))).toEqual({
-      title: '594: Fix the login bug',
-      displayTitle: 'Fix the login bug',
-    })
-  })
-
-  it('keeps the prefix when the reference is another number: an issue that shipped as a different PR', () => {
-    expect(runRowTitle(run({ title: '788: Fix the login bug', prNumber: 790 })).displayTitle).toBe('788: Fix the login bug')
-  })
-
-  it('keeps the prefix when the run has no reference', () => {
-    expect(runRowTitle(run({ title: '594: Fix the login bug' })).displayTitle).toBe('594: Fix the login bug')
-  })
-
-  it('leaves a title with no prefix alone', () => {
-    expect(runRowTitle(run({ title: 'fix: the login bug', prNumber: 594 })).displayTitle).toBe('fix: the login bug')
-  })
-
-  it('titles the row with the summary where there is one, and strips the prefix from that', () => {
-    const titled = run({ title: 'raw', titleSummary: '594: Fix the login bug', titleOrigin: 'user', prNumber: 594 })
-    expect(runRowTitle(titled)).toEqual({ title: '594: Fix the login bug', displayTitle: 'Fix the login bug' })
+  it('names the pull request a running task watches', () => {
+    expect(fact(run({
+      status: RUN_STATUS.running,
+      waitingOn: {
+        kind: WAIT_KIND.pr,
+        waitId: '00000000-0000-4000-8000-0000000000e2',
+        prUrl: 'https://github.com/hearsay-tools/squawk/pull/77',
+        repository: 'hearsay-tools/squawk',
+        prNumber: 77,
+        until: 'merge',
+        wakeOn: ['feedback', 'check_failed'],
+        deadline: ahead(3_600_000),
+      },
+    }))).toBe('Watching PR #77')
   })
 })

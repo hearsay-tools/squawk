@@ -16,7 +16,7 @@ vi.mock('@/api/preview-socket', () => ({ connectPreview: vi.fn((_scope: unknown,
 }) }))
 vi.mock('@/api/live-visibility', () => ({ usePageActive: () => env.active, pageIsActive: () => env.active }))
 vi.mock('@/lib/project-router', () => ({ useActiveProjectId: () => env.project }))
-vi.mock('./use-media-query', () => ({ PREVIEW_PHONE_QUERY: 'phone', useMediaQuery: () => env.compact }))
+vi.mock('@/lib/use-media-query', () => ({ PREVIEW_PHONE_QUERY: 'phone', useMediaQuery: () => env.compact }))
 vi.mock('@/components/ui/toaster', () => ({ toast: vi.fn() }))
 import { connectPreview } from '@/api/preview-socket'
 import { toast } from '@/components/ui/toaster'

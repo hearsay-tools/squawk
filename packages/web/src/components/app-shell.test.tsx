@@ -1,5 +1,5 @@
 import { bundledNavigation } from '@/test/navigation.testkit'
-import { cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Link as RouterLink, MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,8 +11,6 @@ import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 
 afterEach(() => {
   cleanup()
-  // The sidebar width is a real localStorage preference (#788) — one test's drag must not be the
-  // next test's starting width.
   localStorage.clear()
 })
 
@@ -49,122 +47,13 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-const nav = () => screen.getByRole('navigation', { name: 'Main' })
-const sidebar = () => document.querySelector('[data-slot="sidebar"]') as HTMLElement
-const footer = () => document.querySelector('[data-slot="sidebar-footer"]') as HTMLElement
-const allNavLinks = (root = sidebar()) => Array.from(root.querySelectorAll<HTMLAnchorElement>('nav a'))
-
 describe('AppShell', () => {
-  it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
-    renderShell('/p/acme/automations', { navigation: bundledNavigation() })
-    expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
-      'Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
-    ])
-    expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('aria-current')).toBe('page')
-    expect(within(nav()).queryByRole('button')).toBeNull()
-    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
-    fireEvent.click(within(nav()).getByRole('link', { name: 'Workflows' }))
-    expect(screen.getByTestId('location').textContent).toBe('/p/acme/workflows')
-  })
-
-  it.each([
-    ['/p/acme/automations', 'Automations'],
-    ['/p/acme/git/commits', 'Git'],
-    ['/p/acme/workflows', 'Workflows'],
-    ['/p/acme/reports', 'Reports'],
-  ])('lights the %s row itself, never a detached pill', (entry, label) => {
-    renderShell(entry, { navigation: bundledNavigation() })
-    const current = nav().querySelectorAll('[aria-current="page"]')
-    expect(Array.from(current).map(el => el.textContent)).toEqual([label])
-    expect(current[0]?.className).toContain('bg-sidebar-row-selected')
-    expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
-  })
-
-
-  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/appearance'])(
-    'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
-    (entry) => {
-      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, projectCounts: { needsYou: 2 } })
-      expect(sidebar().textContent).not.toContain('Project shortcuts')
-      expect(sidebar().querySelector('[data-slot="view-tabs"]')).toBeNull()
-      expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).toBeNull()
-    },
-  )
-
-  it('links Git to /git and lights it on a Git route', () => {
-    renderShell('/p/acme/git/commits', { })
-    const git = within(nav()).getByRole('link', { name: 'Git' })
-    expect(git.getAttribute('aria-current')).toBe('page')
-    expect(git.getAttribute('href')).toBe('/p/acme/git')
-  })
-
-  it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
-    renderShell('/p/acme/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
-    expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
-      'Needs you', 'Working', 'Finished', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
-    ])
-    expect(within(nav()).getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
-  })
-
-  it('drops the Reports row and clears the /reports active state when reportsAvailable is false', () => {
-    renderShell('/p/acme/reports', { navigation: bundledNavigation({ automations: false, reports: false }) })
-    expect(within(nav()).queryByRole('link', { name: 'Reports' })).toBeNull()
-    expect(nav().querySelector('[aria-current="page"]')).toBeNull()
-    expect(document.querySelector('[data-slot="mobile-tab-bar"] [aria-current]')).toBeNull()
-  })
-
-  it('keeps Working and Finished core views when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
-    renderShell('/p/acme/working', { navigation: [] })
-    expect(within(nav()).getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBe('page')
-    expect(within(nav()).getByRole('link', { name: 'Finished' })).toBeTruthy()
-    expect(within(nav()).queryByRole('link', { name: 'Activity' })).toBeNull()
-  })
-
-  it('keeps workspace Working and Finished rows when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
-    renderShell('/working', { navigation: [] })
-    expect(document.querySelector('[data-slot="mobile-tab-bar"] [aria-current="page"]')?.getAttribute('data-tab')).toBe('/working')
-    const workspace = sidebar().querySelector('[data-slot="sidebar-workspace-nav"]') as HTMLElement
-    expect(within(workspace).getByRole('link', { name: 'Needs you' })).toBeTruthy()
-    expect(within(workspace).getByRole('link', { name: 'Working' })).toBeTruthy()
-    expect(within(workspace).getByRole('link', { name: 'Finished' })).toBeTruthy()
-    expect(within(workspace).queryByRole('link', { name: 'All activity' })).toBeNull()
-  })
-
-  it('keeps the Reports row without optional views and keeps version in footer', () => {
-    renderShell('/', { navigation: bundledNavigation({ automations: false }), forgeAvailable: false, version: '1.2.3' })
-    expect(within(nav()).getByRole('link', { name: 'Reports' })).not.toBeNull()
-    expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
-    expect(footer().querySelector('[data-slot="version-chip"]')?.textContent).toBe('v1.2.3')
-  })
-
-  // A schedule needs no GitHub remote (#766): the opt-in alone makes Automations a view.
-  it('lists Automations alone, with no forge', () => {
-    renderShell('/', { navigation: bundledNavigation(), forgeAvailable: false })
-    expect(within(nav()).getByRole('link', { name: 'Automations' })).not.toBeNull()
-    expect(within(nav()).queryByRole('link', { name: 'GitHub' })).toBeNull()
-  })
-
-  it('shows the running version in the footer and marks a newer release', () => {
-    renderShell('/', { version: '1.2.9', latestVersion: '1.2.10' })
-    const chip = footer().querySelector('[data-slot="version-chip"]') as HTMLElement
-    expect(chip.textContent).toBe('v1.2.9')
-    expect(chip.getAttribute('data-update-available')).toBe('true')
-    cleanup()
-    renderShell('/', { version: '1.2.10', latestVersion: '1.2.9' })
-    expect(footer().querySelector('[data-slot="version-chip"]')?.getAttribute('data-update-available')).toBeNull()
-  })
-
-  it('shows project identity in the sidebar', () => {
-    renderShell('/', { repo: { name: 'Demo', branch: 'main' } })
-    expect(within(sidebar()).getByText('Demo')).toBeTruthy()
-  })
-
   it('resets the main scroller to the top on navigation (#mobile-scroll-top)', () => {
-    renderShell('/')
+    renderShell('/', {}, <RouterLink to="/github">GitHub</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
     expect(main.scrollTop).toBe(640) // jsdom kept the write — the reset below is the effect's
-    fireEvent.click(within(nav()).getByRole('link', { name: 'GitHub' }))
+    fireEvent.click(within(main).getByRole('link', { name: 'GitHub' }))
     expect(screen.getByTestId('location').textContent).toBe('/github')
     expect(main.scrollTop).toBe(0)
   })
@@ -270,11 +159,11 @@ describe('AppShell', () => {
   })
 
   it('restores the generic top reset when leaving a task thread (#761)', () => {
-    renderShell('/p/acme/tasks/source')
+    renderShell('/p/acme/tasks/source', {}, <RouterLink to="/p/acme/github">GitHub</RouterLink>)
     const main = screen.getByRole('main')
     main.scrollTop = 640
 
-    fireEvent.click(within(nav()).getByRole('link', { name: 'GitHub' }))
+    fireEvent.click(within(main).getByRole('link', { name: 'GitHub' }))
 
     expect(screen.getByTestId('location').textContent).toBe('/p/acme/github')
     expect(main.scrollTop).toBe(0)
@@ -301,274 +190,6 @@ describe('AppShell', () => {
     expect(scrollArrivalKey('/git/branches', true)).toBe('/git/branches')
     // A phone's commit page is a page of its own.
     expect(scrollArrivalKey('/tasks/run-1/commits/abc123', false)).toBe('/tasks/run-1/commits/abc123')
-  })
-
-  it('renders every view as a named router link', () => {
-    renderShell('/', { navigation: bundledNavigation({ automations: false }) })
-    const links = allNavLinks(nav())
-    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/needs-you', '/working', '/finished', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
-  })
-
-  // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
-  // degradation table); it does not render disabled.
-  it('drops the GitHub item when the forge is unavailable', () => {
-    renderShell('/', { forgeAvailable: false, navigation: bundledNavigation({ automations: false }) })
-    const hrefs = allNavLinks(nav()).map((a) => a.getAttribute('href'))
-    expect(hrefs).not.toContain('/github')
-    expect(hrefs).toEqual(['/needs-you', '/working', '/finished', '/git', '/skills', '/workflows', '/reports', '/settings'])
-  })
-
-  it('shows the Automations row once the capability is on', () => {
-    renderShell('/', { navigation: bundledNavigation() })
-    expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/automations')
-  })
-
-  describe('active nav state follows the current route', () => {
-    const cases: Array<[entry: string, active: string]> = [
-      ['/p/acme/needs-you', 'Needs you'],
-      ['/p/acme/working', 'Working'],
-      ['/p/acme/finished', 'Finished'],
-      ['/p/acme/skills', 'Skills'],
-    ]
-
-    for (const [entry, active] of cases) {
-      it(`${entry} → ${active}`, () => {
-        renderShell(entry)
-        const current = within(nav()).getAllByRole('link', { current: 'page' })
-        // Exactly one — two lit rows is as wrong as none.
-        expect(current).toHaveLength(1)
-        // The active row's label is its accessible name.
-        expect(current[0]?.getAttribute('aria-label')).toBe(active)
-      })
-    }
-
-    it('lights nothing on a full-screen surface like /new', () => {
-      renderShell('/p/acme/new')
-      expect(within(nav()).queryAllByRole('link', { current: 'page' })).toHaveLength(0)
-    })
-  })
-
-  describe('New task button', () => {
-    it('links to /new', () => {
-      renderShell()
-      const link = within(sidebar()).getByRole('link', { name: /New task/ })
-      expect(link.getAttribute('href')).toBe('/new')
-    })
-  })
-
-  describe('Add project menu', () => {
-    it('lives on the rail rather than in the sidebar', () => {
-      renderShell()
-      expect(within(sidebar()).queryByRole('button', { name: 'Add project' })).toBeNull()
-    })
-  })
-
-  describe('sidebar search and footer chrome', () => {
-    it('renders search as a launcher named by its visible label that opens the palette', () => {
-      renderShell()
-      // Named by its own visible label, not by an aria-label that would diverge from it
-      // (WCAG 2.5.3) — jsdom reports no `navigator.platform`, so the chord reads Ctrl+K.
-      const search = within(sidebar()).getByRole('button', { name: 'Search…' })
-      expect(search.textContent).toContain('Search…')
-      expect(search.querySelector('kbd')?.textContent).toBe('Ctrl+K')
-
-      const opened = vi.fn()
-      window.addEventListener('cezar:open-command-palette', opened)
-      fireEvent.click(search)
-      window.removeEventListener('cezar:open-command-palette', opened)
-      expect(opened).toHaveBeenCalledTimes(1)
-    })
-
-    it('keeps a long nightly version legible on hover', () => {
-      renderShell('/', {
-        version: '0.9.2-nightly.20260813.1',
-        toolsMenu: <button type="button">Tools</button>,
-      })
-      const chip = sidebar().querySelector('[data-slot="version-chip"]') as HTMLElement
-      expect(chip.textContent).toBe('v0.9.2-nightly.20260813.1')
-      expect(chip.getAttribute('title')).toBe('v0.9.2-nightly.20260813.1')
-      expect(within(sidebar()).getByRole('button', { name: 'Tools' })).toBeTruthy()
-    })
-  })
-
-  describe('data slots stay empty rather than showing invented data', () => {
-    it('renders no version chip when unfed', () => {
-      renderShell()
-      expect(document.querySelector('[data-slot="version-chip"]')).toBeNull()
-    })
-
-    it('renders the repo chip and version chip from props', () => {
-      renderShell('/', { repo: { name: `Squawk`, branch: 'main' }, version: '1.2.3' })
-      expect(within(sidebar()).getByText(`Squawk`)).toBeTruthy()
-      // The chip prefixes the raw semver from /api/v1/health — `v1.2.3`, mono, muted.
-      expect(within(sidebar()).getByText('v1.2.3')).toBeTruthy()
-    })
-
-    describe('version chip update affordance (#368)', () => {
-      const chip = () => document.querySelector('[data-slot="version-chip"]') as HTMLElement
-
-      it('stays plain while the registry has nothing newer', () => {
-        renderShell('/', { version: '1.2.3' })
-        expect(chip().getAttribute('data-update-available')).toBeNull()
-        // A tooltip, but one that claims nothing: the chip truncates, so the full version has to
-        // stay reachable on hover even when there is no update to announce.
-        expect(chip().getAttribute('title')).toBe('v1.2.3')
-        expect(chip().querySelector('[data-slot="status-dot"]')).toBeNull()
-      })
-
-      it('stays plain when latestVersion equals the running version', () => {
-        renderShell('/', { version: '1.2.3', latestVersion: '1.2.3' })
-        expect(chip().getAttribute('data-update-available')).toBeNull()
-        expect(chip().querySelector('[data-slot="status-dot"]')).toBeNull()
-      })
-
-      it('names the newer version', () => {
-        renderShell('/', { version: '1.2.3', latestVersion: '1.3.0' })
-        expect(chip().getAttribute('data-update-available')).toBe('true')
-        expect(chip().getAttribute('title')).toBe('v1.2.3 — update available: v1.3.0')
-        const dot = chip().querySelector('[data-slot="status-dot"]') as HTMLElement
-        expect(dot.getAttribute('data-tone')).toBe('pending')
-        // The version shown is still the one actually running.
-        expect(chip().textContent).toContain('v1.2.3')
-      })
-    })
-  })
-
-  it('shows the current project task list in the sidebar', () => {
-    renderShell('/p/shop/git', { taskQuickList: <p>Project tasks</p> })
-    expect(within(sidebar()).getByText('Project tasks')).toBeTruthy()
-  })
-
-  /** The resizable desktop column (#788, option C). jsdom has no layout engine, so these assert
-   *  the state machine and the accessibility contract; the drag, the clamps, the keyboard resize
-   *  and the reload are exercised for real in `e2e/quick-list.e2e.ts` ("a row under width
-   *  contention, in a column the user can widen"). */
-  describe('resizable sidebar', () => {
-    const handle = () => document.querySelector('[data-slot="sidebar-resize-handle"]') as HTMLElement
-
-    /** jsdom implements neither pointer capture nor `PointerEvent`'s coordinates on the synthetic
-     *  events React dispatches, so the capture calls are stubbed and the moves are fired as the
-     *  mouse events jsdom does construct — React routes `onPointerDown`/`onPointerMove` from
-     *  them, which is exactly what a real pointer produces. */
-    function drag(from: number, to: number) {
-      const el = handle()
-      el.setPointerCapture = vi.fn()
-      el.releasePointerCapture = vi.fn()
-      el.hasPointerCapture = vi.fn(() => true)
-      fireEvent.pointerDown(el, { button: 0, pointerId: 1, clientX: from })
-      fireEvent.pointerMove(el, { pointerId: 1, clientX: to })
-      fireEvent.pointerUp(el, { pointerId: 1, clientX: to })
-    }
-
-    it('mounts the project rail beside the sidebar, outside its width, and drags leave it alone (#618)', () => {
-      renderShell('/', { projectRail: <nav aria-label="Projects" data-slot="project-rail" /> })
-      const rail = document.querySelector('[data-slot="project-rail"]') as HTMLElement
-      drag(264, 300)
-      expect(sidebar().style.width).toBe('300px')
-      expect(rail.style.width).toBe('')
-    })
-
-    it('renders no rail when the slot is empty', () => {
-      renderShell()
-      expect(document.querySelector('[data-slot="project-rail"]')).toBeNull()
-    })
-
-    it('starts at the approved 264px when nothing has been stored', () => {
-      renderShell()
-      expect(sidebar().style.width).toBe('264px')
-    })
-
-    it('restores the width the browser remembers', () => {
-      localStorage.setItem('cez-sidebar-width', '350')
-      renderShell()
-      // First paint, not an effect: a jump from 264 to 350 would be visible on every load.
-      expect(sidebar().style.width).toBe('350px')
-    })
-
-    it('is a keyboard-operable separator that reports its range', () => {
-      renderShell()
-      const el = handle()
-      expect(el.getAttribute('role')).toBe('separator')
-      expect(el.getAttribute('aria-orientation')).toBe('vertical')
-      expect(el.getAttribute('aria-label')).toBe('Resize the sidebar')
-      expect(el.tabIndex).toBe(0)
-      expect(el.getAttribute('aria-valuenow')).toBe('264')
-      expect(el.getAttribute('aria-valuemin')).toBe('264')
-      expect(el.getAttribute('aria-valuemax')).toBe('420')
-    })
-
-    it('widens on drag and persists what it landed on', () => {
-      renderShell()
-      drag(264, 344)
-      expect(sidebar().style.width).toBe('344px')
-      expect(handle().getAttribute('aria-valuenow')).toBe('344')
-      expect(localStorage.getItem('cez-sidebar-width')).toBe('344')
-    })
-
-    it('clamps a drag at both bounds rather than letting the column collapse or take over', () => {
-      renderShell()
-      drag(264, 3000)
-      expect(sidebar().style.width).toBe('420px')
-      drag(420, -3000)
-      expect(sidebar().style.width).toBe('264px')
-    })
-
-    it('takes focus on grab, so the arrow keys work right after a mouse drag', () => {
-      // `preventDefault()` on pointerdown (which stops the drag selecting the sidebar's text)
-      // also suppresses the focus a press would otherwise give a tabIndex=0 element.
-      renderShell()
-      drag(264, 320)
-      expect(document.activeElement).toBe(handle())
-      fireEvent.keyDown(handle(), { key: 'ArrowRight' })
-      expect(sidebar().style.width).toBe('336px')
-    })
-
-    it('opts out of browser touch panning, so a touch drag resizes instead of scrolling', () => {
-      renderShell()
-      expect(handle().className).toContain('touch-none')
-    })
-
-    it('ignores a non-primary button, so a right-click on the border resizes nothing', () => {
-      renderShell()
-      const el = handle()
-      el.setPointerCapture = vi.fn()
-      fireEvent.pointerDown(el, { button: 2, pointerId: 1, clientX: 264 })
-      fireEvent.pointerMove(el, { pointerId: 1, clientX: 400 })
-      expect(sidebar().style.width).toBe('264px')
-      expect(el.setPointerCapture).not.toHaveBeenCalled()
-    })
-
-    it('steps with the arrow keys and jumps to the bounds with Home/End', () => {
-      renderShell()
-      fireEvent.keyDown(handle(), { key: 'ArrowRight' })
-      expect(sidebar().style.width).toBe('280px')
-      fireEvent.keyDown(handle(), { key: 'ArrowLeft' })
-      expect(sidebar().style.width).toBe('264px')
-      fireEvent.keyDown(handle(), { key: 'End' })
-      expect(sidebar().style.width).toBe('420px')
-      fireEvent.keyDown(handle(), { key: 'Home' })
-      expect(sidebar().style.width).toBe('264px')
-      expect(localStorage.getItem('cez-sidebar-width')).toBe('264')
-    })
-
-    it('leaves every other key to the browser — Tab must still move focus', () => {
-      renderShell()
-      const event = createEvent.keyDown(handle(), { key: 'Tab' })
-      fireEvent(handle(), event)
-      expect(event.defaultPrevented).toBe(false)
-      expect(sidebar().style.width).toBe('264px')
-    })
-
-    it('resets to the default on double-click', () => {
-      localStorage.setItem('cez-sidebar-width', '400')
-      renderShell()
-      expect(sidebar().style.width).toBe('400px')
-      fireEvent.doubleClick(handle())
-      expect(sidebar().style.width).toBe('264px')
-      expect(localStorage.getItem('cez-sidebar-width')).toBe('264')
-    })
-
   })
 
   /** The layout contract from the spec. These classes are the whole reason the cockpit does not
@@ -683,5 +304,4 @@ describe('AppShell', () => {
       expect(slot.parentElement).toBe(main.parentElement)
     })
   })
-
 })

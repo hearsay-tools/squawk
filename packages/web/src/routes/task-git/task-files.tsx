@@ -107,7 +107,7 @@ function FilesView({ run }: { run: ApiRun }) {
     <form className="flex min-w-0 gap-2 px-4 pt-[22px] md:px-9" onSubmit={event => { event.preventDefault(); if (filePath.trim()) select('path', filePath.trim()) }}>
       <label className="relative min-w-0 flex-1">
         <SearchIcon size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
-        <Input aria-label="File path in the worktree" placeholder="Open a file by path…" value={filePath} onChange={event => setFilePath(event.target.value)} className="h-tap min-w-0 bg-card pl-10" />
+        <Input data-search-field="" aria-label="File path in the worktree" placeholder="Open a file by path…" value={filePath} onChange={event => setFilePath(event.target.value)} className="h-tap min-w-0 bg-card pl-10" />
       </label>
       <Button type="submit" variant="outline" className="shrink-0" disabled={!filePath.trim()}>Open file</Button>
     </form>

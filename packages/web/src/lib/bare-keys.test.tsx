@@ -1,7 +1,10 @@
-import { cleanup, fireEvent, renderHook } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { BARE_KEYS, isOverlayOpen, useBareKeys } from '@/lib/bare-keys'
+import { UNSAVED_INPUT_NOTICE } from '@/lib/unsaved-input'
+import { useUnsentDraft } from '@/lib/version-reload'
 
 afterEach(() => { cleanup(); document.body.replaceChildren() })
 
@@ -53,6 +56,61 @@ describe('useBareKeys', () => {
     page('<div role="menu" data-state="closed"></div>')
     fireEvent.keyDown(document.body, { key: 'p' })
     expect(open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a page with unsaved input', () => {
+  const run = vi.fn()
+  const listen = () => {
+    render(<Toaster />)
+    return renderHook(({ unsaved }) => {
+      useUnsentDraft(unsaved)
+      useBareKeys(Object.fromEntries(BARE_KEYS.map(({ action }) => [action, run])))
+    }, { initialProps: { unsaved: true } })
+  }
+  const press = (key: string, target: Element = document.body) => act(() => { fireEvent.keyDown(target, { key }) })
+  const notices = () => screen.queryAllByRole('status').map((notice) => notice.textContent)
+  afterEach(() => { run.mockClear(); act(resetToasts) })
+
+  it.each(['1', '2', '3', '4', 'c', 'j', 'k'])('%s would leave it: it stays and one notice says why, until the input is saved', (key) => {
+    const { rerender } = listen()
+    press(key)
+    press(key)
+    expect(run).not.toHaveBeenCalled()
+    expect(notices()).toEqual([UNSAVED_INPUT_NOTICE])
+    expect(document.activeElement).toBe(document.body)
+    act(resetToasts)
+    rerender({ unsaved: false })
+    press(key)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(notices()).toEqual([])
+  })
+
+  it.each(['p', '['])('%s stays on the page, so it runs with no notice', (key) => {
+    listen()
+    press(key)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(notices()).toEqual([])
+  })
+
+  it.each([
+    ['in a field', '<input>'],
+    ['while a menu is open', '<button></button><div role="menu" data-state="open"></div>'],
+  ])('gives no notice for a key pressed %s', (_, html) => {
+    listen()
+    const place = document.createElement('div')
+    place.innerHTML = html
+    document.body.append(place)
+    press('2', place.firstElementChild!)
+    expect(run).not.toHaveBeenCalled()
+    expect(notices()).toEqual([])
+  })
+
+  it('gives no notice for a key that has nowhere to go', () => {
+    render(<Toaster />)
+    renderHook(() => { useUnsentDraft(true); useBareKeys({ 'station-4': undefined }) })
+    press('4')
+    expect(notices()).toEqual([])
   })
 })
 

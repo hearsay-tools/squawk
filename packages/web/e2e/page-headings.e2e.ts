@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { waitForSettledSample } from './visual-ready'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
+import { BAR } from './desktop-bar.testkit'
 
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const sessionId = `e2e-page-headings-${process.pid}`
@@ -86,13 +87,14 @@ describe('Git page headings at the review viewports', () => {
           browser.goto(`${baseUrl}${scoped(viewport === PHONE ? `${page.path}${phoneQuery}` : page.path)}`)
           browser.waitForFunction(`document.querySelector(${JSON.stringify(page.content)}) !== null`)
           // Repo discovery is independent of route data: the bar names the project once it resolves.
-          browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]') !== null`)
+          const shellBar = viewport === PHONE ? '[data-slot="mobile-top-bar"]' : BAR
+          browser.waitForFunction(`document.querySelector(${JSON.stringify(`${shellBar} [data-slot="project-switch-button"]`)}) !== null`)
           browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
 
           const facts = waitForSettledSample(browser, `(() => {
             const header = document.querySelector(${JSON.stringify(page.header)})
             const routeTitle = header.querySelector('h1')
-            const shell = document.querySelector('[data-slot="mobile-top-bar"]')
+            const shell = document.querySelector(${JSON.stringify(shellBar)})
             const shellTitle = [...shell.querySelectorAll('span')].find((node) => node.textContent.trim() === ${JSON.stringify(page.name)})
             const context = document.querySelector(${JSON.stringify(page.context)})
             const content = document.querySelector(${JSON.stringify(page.content)})
@@ -144,7 +146,7 @@ describe('Git page headings at the review viewports', () => {
           expect(facts.firstRowInViewport).toBe(true)
           expect(facts.pageOverflow).toBe(false)
 
-          // Page headings remain in the route at both widths; the mobile bar is brand/context.
+          // Page headings remain in the route at both widths; the shell's bar is brand/context.
           expect(facts.routeTitlePainted).toBe(true)
           expect(facts.shellTitlePainted).toBe(false)
 

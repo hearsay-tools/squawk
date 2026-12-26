@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, expect, it } from 'vitest'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { goToGround, waitForHealth } from './desktop-bar.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { focusWithKeyboard } from './contrast'
 import { pollFor } from './poll'
@@ -78,9 +79,8 @@ it('shares the built cockpit runtime with a host screen and forgets the screen o
   browser = AgentBrowser.open(`plugin-screens-${process.pid}`)
   browser.setViewport(1440, 900)
   browser.goto(`${url}/`)
-  const link = '[data-slot="view-tabs"] a[aria-label="Notes"]'
-  settleVisual(browser, link, { idle: true })
-  browser.click(link)
+  waitForHealth(browser)
+  goToGround(browser, '/p/notes')
   settleVisual(browser, '#note:enabled', { idle: true })
   expect(browser.text('#notes h1')).toBe(`Notes for ${project}`)
   expect(browser.evaluate(`getComputedStyle(document.querySelector('#notes')).paddingTop`)).toBe('23px')

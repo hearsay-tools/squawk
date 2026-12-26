@@ -19,13 +19,21 @@ import * as titleHook from '@/lib/use-document-title'
 import { AppShellContainer, repoChipOf } from '@/components/app-shell-container'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ProjectRouteMatcherContext } from '@/lib/project-route-matcher'
-import { PROJECT_RAIL_COLLAPSED_WIDTH } from '@/lib/project-rail-expanded'
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
+import { THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 
 const fetchMock = vi.fn<typeof fetch>()
 
 const NOW = Date.UTC(2026, 6, 21, 13)
+
+const stubWidth = (atLeastMd: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({
+  matches: atLeastMd && query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {},
+}))
+const phone = () => stubWidth(false)
+/** md-and-up is the desktop shell; every other query stays false. */
+const desktop = () => stubWidth(true)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -34,11 +42,7 @@ beforeEach(() => {
   // The permanent More menu sizes its Radix content; jsdom does not resize elements.
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
   // jsdom ships no matchMedia; the shell's breakpoint effect and the theme toggle need one.
-  // md-and-up is the desktop shell (the project rail reads it); every other query stays false.
-  vi.stubGlobal(
-    'matchMedia',
-    (query: string) => ({ matches: query === '(min-width: 768px)', addEventListener: () => {}, removeEventListener: () => {} }),
-  )
+  desktop()
 })
 
 afterEach(() => {
@@ -47,6 +51,7 @@ afterEach(() => {
   setApiScope(null)
   fetchMock.mockReset()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 const HEALTH: HealthResponse = {
@@ -115,7 +120,7 @@ function serve(routes: Record<string, unknown>): void {
   })
 }
 
-/** No project memory is stored here, so the rail's switch never consults the route table. */
+/** No project memory is stored here, so the project switch never consults the route table. */
 const noRoutes = () => null
 
 function renderShell(entry = '/', client: QueryClient = createQueryClient()) {
@@ -155,12 +160,27 @@ function run(overrides: Partial<RunRecord> = {}): RunRecord & { workflowLabel: s
   }
 }
 
-const repoChip = () => document.querySelector('[data-slot="project-header-name"]')
-const versionChip = () => document.querySelector('[data-slot="version-chip"]')
-// The desktop column only: below `md` the mobile tab bar renders the same view names (jsdom has no
-// media queries, so both trees are in the DOM), and these cases are about the sidebar's gating.
-const inSidebar = () => within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-const mainNav = () => within(screen.getByRole('navigation', { name: 'Main' }))
+const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+const bar = () => within(slot('station-bar')!)
+/** Undefined until the bar has a project switch. */
+const barProject = () => slot('station-bar')?.querySelector('[data-slot="project-switch-button"]')?.getAttribute('aria-label')
+const stations = () => [...slot('station-bar')!.querySelectorAll('[data-station]')].map((link) => link.getAttribute('data-station'))
+/** What a station says, with its name and count: `In flight3, 3 running or holding tasks`. */
+const station = (id: string) => slot('station-bar')!.querySelector(`[data-station="${id}"]`)?.textContent
+const openGround = async () => {
+  fireEvent.keyDown(slot('ground-button')!, { key: 'Enter' })
+  return within(await screen.findByRole('menu'))
+}
+const openSwitch = async () => {
+  await waitFor(() => expect(barProject()).toBeDefined())
+  fireEvent.click(slot('station-bar')!.querySelector('[data-slot="project-switch-button"]')!)
+  await waitFor(() => expect(slot('project-switch-panel')).not.toBeNull())
+}
+const switchRow = (id: string) => slot('project-switch-panel')!.querySelector<HTMLElement>(`[data-project-id="${id}"]`)!
+/** The task list beside a thread is closed at the width these tests have. */
+const showTaskList = () => localStorage.setItem(THREAD_TASK_LIST_STORAGE_KEY, 'open')
+const taskList = () => within(slot('thread-task-list')!)
+const listed = () => [...slot('thread-task-list')!.querySelectorAll('[data-run-id]')].map((row) => row.getAttribute('data-run-id'))
 
 describe('repoChipOf', () => {
   it.each([
@@ -179,15 +199,17 @@ describe('repoChipOf', () => {
   })
 })
 
-describe('sidebar wiring', () => {
-  it('renders the repo and version chips from /api/v1/health', async () => {
-    serve({ '/api/v1/health': HEALTH })
-    renderShell()
-
-    await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
-    // Basename of the root, then the branch — not the whole path.
-    expect(repoChip()?.textContent).toBe('cezar')
-    expect(versionChip()?.textContent).toBe('v0.1.3')
+describe('shell wiring', () => {
+  it('names the project in the bar and the version in the Ground menu, inside and outside a git repo', async () => {
+    for (const [health, name] of [[HEALTH, 'cezar'], [{ ...HEALTH, repo: null }, 'default']] as const) {
+      serve({ '/api/v1/health': health })
+      renderShell('/p/default/working')
+      // Basename of the root, not the whole path.
+      await waitFor(() => expect(barProject()).toBe(`Switch project: ${name}`))
+      await openGround()
+      expect(slot('version-chip')?.textContent).toBe('v0.1.3')
+      cleanup()
+    }
   })
 
   // #471 — the global inbox is opt-in; the shell must not offer what the server cannot fill.
@@ -198,52 +220,52 @@ describe('sidebar wiring', () => {
   const WITH_FORGE = { ...HEALTH, forge: { kind: 'github' as const, available: true } }
   const GITHUB_PROJECTS = { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' }
 
-  it('drops the Automations nav item when the server has automations off', async () => {
+  it('drops Automations from the Ground menu when the server has automations off', async () => {
     serve({ '/api/v1/health': WITH_FORGE, '/api/v1/projects': GITHUB_PROJECTS })
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    expect(screen.queryByRole('link', { name: /Automations/ })).toBeNull()
     // The gate owns exactly one item — GitHub is forge-gated, not automations-gated.
-    await waitFor(() => expect(inSidebar().getByRole('link', { name: /GitHub/ })).toBeTruthy())
+    await waitFor(() => expect(stations()).toContain('github'))
+    const menu = await openGround()
+    expect(menu.getByRole('menuitem', { name: 'Skills' })).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: 'Automations' })).toBeNull()
   })
 
-  it('hides the GitHub nav item for a project on another forge, whatever health reports', async () => {
+  it('hides Intake for a project on another forge, whatever health reports', async () => {
     serve({
       '/api/v1/health': { ...HEALTH, forge: { kind: 'forgejo', available: true } },
       '/api/v1/projects': { ...GITHUB_PROJECTS, projects: [{ ...PROJECT, forge: 'forgejo' }] },
     })
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    await waitFor(() => expect(inSidebar().queryByRole('link', { name: /GitHub/ })).toBeNull())
+    await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished']))
   })
 
   // hearsay-tools/squawk#4516: a server started in a task worktree serves its repo without
-  // registering it. Health describes that boot project; the GitHub item follows it.
-  it('shows the GitHub nav item for an unregistered boot project on GitHub', async () => {
+  // registering it. Health describes that boot project; Intake follows it.
+  it('shows Intake for an unregistered boot project on GitHub', async () => {
     serve({
       '/api/v1/health': { ...WITH_FORGE, bootProject: 'cezar' },
       '/api/v1/projects': { projects: [], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
     })
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    await waitFor(() => expect(inSidebar().getByRole('link', { name: /GitHub/ })).toBeTruthy())
+    await waitFor(() => expect(stations()).toContain('github'))
   })
 
-  it('shows the Automations nav item once health reports the capability', async () => {
+  it.each([1, 2])('shows Automations of the open project once health reports the capability, with %i registered projects', async (count) => {
     serve({
       '/api/v1/health': { ...WITH_FORGE, navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
-      '/api/v1/projects': GITHUB_PROJECTS,
+      '/api/v1/projects': { ...GITHUB_PROJECTS, projects: [...GITHUB_PROJECTS.projects, { ...PROJECT, id: 'shop', name: 'shop' }].slice(0, count) },
     })
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    expect(await mainNav().findByRole('link', { name: 'Automations' })).toBeTruthy()
+    await waitFor(() => expect(barProject()).toBe('Switch project: cezar'))
+    await openGround()
+    expect((await screen.findByRole('menuitem', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
 
-  it('hides Reports from the view tabs and titles /reports as Not found when capabilities.reports is absent', async () => {
+  it('hides Reports from the Ground menu and titles /reports as Not found when capabilities.reports is absent', async () => {
     const { reports: _omitted, ...capabilitiesWithoutReports } = HEALTH.capabilities
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation({ automations: false, reports: false }), capabilities: capabilitiesWithoutReports },
@@ -252,12 +274,10 @@ describe('sidebar wiring', () => {
     })
     renderShell('/p/cezar/reports')
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Not found'))
-    expect(document.title).toBe('cezar · Squawk')
-    // Without forge, automations or reports, the six remaining views are rows and Reports is gone.
-    expect(inSidebar().getByRole('link', { name: 'Workflows' })).toBeTruthy()
-    expect(inSidebar().queryByRole('link', { name: 'Reports' })).toBeNull()
+    await waitFor(() => expect(document.title).toBe('cezar · Squawk'))
+    const menu = await openGround()
+    expect(menu.getByRole('menuitem', { name: 'Workflows' })).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: 'Reports' })).toBeNull()
   })
 
   it('waits for health before naming the Reports page', () => {
@@ -265,102 +285,28 @@ describe('sidebar wiring', () => {
     renderShell('/p/cezar/reports')
 
     expect(document.title).not.toContain('Reports')
-    expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('Loading…')
   })
 
-  it('shows no chips at all while health has not answered', () => {
+  it('shows the page under a bar with no station while no answer has come', () => {
     // A never-resolving fetch: the pending state, held.
     fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    expect(repoChip()?.textContent).toMatch(/Loading project|Project unavailable/)
-    expect(versionChip()).toBeNull()
-    // …and the app itself is up. The chips being empty is not a loading screen.
+    expect(barProject()).toBe('Switch project: cezar')
+    expect(stations()).toEqual([])
     expect(screen.getByText('route content')).toBeTruthy()
-    expect(document.querySelector('[data-slot="sidebar"]')).not.toBeNull()
   })
 
-  it('shows no chips when the server is unreachable, and still renders the app', async () => {
+  it('has its stations and no version when the server is unreachable, and still renders the app', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
-    renderShell()
+    renderShell('/p/cezar/working')
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-    // The honest empty state: Squawk cannot answer what repo it is on, so it says nothing.
-    // It does not invent one, and it does not take the whole cockpit down with it.
-    expect(repoChip()?.textContent).toMatch(/Loading project|Project unavailable/)
-    expect(versionChip()).toBeNull()
+    await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished']))
+    // Squawk cannot answer what repo it is on, so it invents no name: the address has one.
+    expect(barProject()).toBe('Switch project: cezar')
+    await openGround()
+    expect(slot('version-chip')).toBeNull()
     expect(screen.getByText('route content')).toBeTruthy()
-  })
-
-  // A one-row registry: flat nav, one quick-list, repo chip, no group headers.
-  it('uses a project card when the registry holds only the boot project', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/run-summaries': [],
-    })
-    renderShell()
-
-    await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy()
-    expect(document.querySelectorAll('[data-slot="project-header"]')).toHaveLength(1)
-  })
-
-  it('renders one current-project sidebar with both projects on the rail', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': {
-        projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop', lastOpenedAt: '2026-07-19T00:00:00.000Z' }],
-        bootProject: 'cezar',
-        projectsDir: '/home/me/cezar/projects',
-      },
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/p/cezar/run-summaries': [],
-    })
-    renderShell()
-
-    await waitFor(() => expect(document.querySelectorAll('[data-slot="rail-project"]')).toHaveLength(2))
-    expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy()
-    expect(document.querySelector('[data-slot="task-quick-list"]')).not.toBeNull()
-    expect(repoChip()?.textContent).toBe('cezar')
-  })
-
-  it('scopes optional views to the only project', async () => {
-    serve({
-      '/api/v1/health': {
-        ...HEALTH,
-        navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true },
-      },
-      '/api/v1/projects': { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/run-summaries': [],
-    })
-    renderShell('/p/cezar/')
-    await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
-    expect(screen.queryByRole('navigation', { name: 'Workspace' })).toBeNull()
-    expect((await mainNav().findByRole('link', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
-  })
-
-  it('scopes optional views to the current project in a workspace', async () => {
-    serve({
-      '/api/v1/health': {
-        ...HEALTH,
-        navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true },
-      },
-      '/api/v1/projects': {
-        projects: [
-          { ...PROJECT, forge: 'github' },
-          { ...PROJECT, id: 'shop', name: 'shop', lastOpenedAt: '2026-07-19T00:00:00.000Z', forge: 'github' },
-        ],
-        bootProject: 'cezar',
-        projectsDir: '/home/me/cezar/projects',
-      },
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/p/cezar/run-summaries': [],
-    })
-    renderShell('/p/cezar/')
-    await waitFor(() => expect(repoChip()?.textContent).toBe('cezar'))
-    expect(screen.queryByRole('navigation', { name: 'Workspace' })).toBeNull()
-    expect((await mainNav().findByRole('link', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
 
   it('reuses workspace health on project switch and keeps confirmed optional-view capabilities while refetching', async () => {
@@ -389,7 +335,9 @@ describe('sidebar wiring', () => {
       </QueryClientProvider>
     )
     const { rerender } = render(tree(null))
-    await waitFor(() => expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations'))
+    const automations = () => screen.queryByRole('menuitem', { name: 'Automations' })?.getAttribute('href')
+    await openGround()
+    await waitFor(() => expect(automations()).toBe('/p/shop/automations'))
 
     // Health is workspace-led, so switching project scope reuses the cached entry without refetching.
     const originalFetch = fetchMock.getMockImplementation()!
@@ -406,13 +354,13 @@ describe('sidebar wiring', () => {
     expect(healthFetchesAfterSwitch).toBe(0)
     expect(client.getQueryData(['shop', 'health'])).toBeUndefined()
     expect(client.getQueryData(workspaceQueryKeys.health)).toEqual(health)
-    expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations')
+    expect(automations()).toBe('/p/shop/automations')
 
     // When workspace health is reset and refetched, useHostHealth keeps confirmed capabilities while pending.
     act(() => { void client.resetQueries({ queryKey: workspaceQueryKeys.health }) })
     await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.health)?.fetchStatus).toBe('fetching'))
     expect(client.getQueryData(workspaceQueryKeys.health)).toBeUndefined()
-    expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations')
+    expect(automations()).toBe('/p/shop/automations')
 
     // A new authoritative response still wins, including explicit capability removal.
     await act(async () => {
@@ -420,10 +368,10 @@ describe('sidebar wiring', () => {
         ...health.capabilities, automations: false,
       } })))
     })
-    await waitFor(() => expect(mainNav().queryByRole('link', { name: 'Automations' })).toBeNull())
+    await waitFor(() => expect(automations()).toBeUndefined())
   })
 
-  it('keeps the origin filter beside the current project tasks', async () => {
+  it('keeps the origin filter in the task list of a thread', async () => {
     const active = run({ id: 'active-session', titleSummary: 'Current session', pinned: true })
     const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] }
     serve({
@@ -442,11 +390,11 @@ describe('sidebar wiring', () => {
       '/api/v1/p/cezar/run-summaries': [active, archived],
       '/api/v1/workspace/ui-state': {},
     })
-    renderShell('/p/cezar/new')
+    showTaskList()
+    renderShell('/p/cezar/tasks/active-session')
     await screen.findByRole('link', { name: /Current session/ })
     const filter = await screen.findByRole('button', { name: 'Task origin: All' })
-    const tree = document.querySelector('[data-slot="project-task-navigation"]')!
-    expect(tree.contains(filter)).toBe(true)
+    expect(slot('thread-task-list')!.contains(filter)).toBe(true)
     expect(document.querySelector('[data-run-id="archived-session"]')).not.toBeNull()
     fireEvent.keyDown(filter, { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitemradio', { name: /^Automations/ }))
@@ -455,7 +403,6 @@ describe('sidebar wiring', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Task origin: Automations' }), { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitemradio', { name: /^All/ }))
     await waitFor(() => expect(document.querySelector('[data-run-id="active-session"]')).not.toBeNull())
-    localStorage.removeItem('cez-sidebar-origin')
   })
 
   it('hides every Automations entry, and lists automation tasks in Active, while automations are off (hearsay-tools/squawk#1401)', async () => {
@@ -468,26 +415,27 @@ describe('sidebar wiring', () => {
       '/api/v1/p/cezar/run-summaries': [active, scheduled],
       '/api/v1/workspace/ui-state': {},
     })
-    renderShell('/p/cezar/new')
+    showTaskList()
+    renderShell('/p/cezar/tasks/active-session')
     await screen.findByRole('link', { name: /Current session/ })
     await waitFor(() => expect(document.querySelector('[data-run-id="scheduled-session"]')).not.toBeNull())
     expect(screen.queryByRole('button', { name: /^Automations/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Automations' })).toBeNull()
+    expect(taskList().queryByRole('button', { name: /^Task origin/ })).toBeNull()
+    expect((await openGround()).queryByRole('menuitem', { name: 'Automations' })).toBeNull()
   })
 
   it.each([
-    { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
-    { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5211' },
-  ])('holds the list below the views until $held answers last ($issue)', async ({ held, route, below }) => {
-    const boot = run({ id: 'boot-task', titleSummary: 'Boot task', pinned: true })
+    { held: '/api/v1/health', first: ['needs-you', 'working', 'finished', 'github'] },
+    { held: '/api/v1/projects', first: [] },
+  ])('has the same stations from the first one on while $held answers last (hearsay-tools/squawk#5177, hearsay-tools/squawk#5211)', async ({ held, first }) => {
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     let release!: () => void
     const answer = new Promise<void>(resolve => { release = resolve })
     const bodies: Record<string, unknown> = {
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
       '/api/v1/projects': { projects: [{ ...PROJECT, forge: 'github' }], bootProject: 'cezar', projectsDir: '/projects' },
-      '/api/v1/run-summaries': [boot],
-      '/api/v1/p/cezar/run-summaries': [boot],
+      '/api/v1/run-summaries': [],
+      '/api/v1/p/cezar/run-summaries': [],
       '/api/v1/providers/status': PROVIDERS,
       '/api/v1/workspace/ui-state': {},
       [RUNNERS_PATH]: RUNNERS_RESPONSE,
@@ -497,77 +445,29 @@ describe('sidebar wiring', () => {
       if (path === held) await answer
       return path in bodies ? json(bodies[path]) : new Response(JSON.stringify({ error: 'not found' }), { status: 404 })
     })
-    // The registry decides project scope and forge. Health can add plugin rows, but those
-    // rows must arrive before the list below becomes clickable.
+    // The registry decides the project's scope and forge, so no station shows before it answers and
+    // none moves after. Health adds plugin rows to the Ground menu only.
     const seen = new Set<string>()
-    const record = () => {
-      const nav = document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]')
-      if (nav) seen.add([...nav.querySelectorAll('[data-view-tab]')].map(row => row.getAttribute('aria-label')).join(','))
-    }
-    const observer = new MutationObserver(record)
+    const observer = new MutationObserver(() => { if (slot('station-bar') && stations().length) seen.add(stations().join(',')) })
+    const { client } = renderShell('/p/cezar/settings/agent-defaults')
     observer.observe(document.body, { childList: true, subtree: true })
-    const { client } = renderShell(route)
-    // The other answer is in: without the gate, the rows it chooses would now be on screen.
+    // The other answer is in: without the gate, the stations it chooses would now be on screen.
     const other = held === '/api/v1/health' ? 'projects' : 'health'
     await waitFor(() => expect(client.getQueryCache().findAll().some(query =>
       query.queryKey.includes(other) && query.state.data !== undefined)).toBe(true))
-    const core = 'Needs you,Working,Finished,Git,GitHub,Skills,Workflows,Settings'
     const tabs = () => [...document.querySelectorAll('[data-slot="mobile-tab-bar"] [data-tab]')].map(tab => tab.getAttribute('data-tab'))
-    if (held === '/api/v1/health') {
-      await screen.findByRole('navigation', { name: 'Main' })
-      record()
-      expect([...seen]).toEqual([core])
-      expect(tabs()).toEqual(['/needs-you', '/working', '/finished', '/github', 'ground'])
-    } else {
-      expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull()
-      expect(tabs()).toEqual([])
-    }
-    expect(document.querySelector(below)).toBeNull()
+    const phoneTabs = ['/needs-you', '/working', '/finished', '/github', 'ground']
+    await waitFor(() => expect(stations()).toEqual(first))
+    expect(tabs()).toEqual(first.length ? phoneTabs : [])
 
     await act(async () => { release() })
-    await waitFor(() => expect(document.querySelector(below)).not.toBeNull())
-    record()
+    await waitFor(() => expect(client.getQueryData(workspaceQueryKeys.health)).toBeDefined())
+    await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished', 'github']))
     observer.disconnect()
-    const full = 'Needs you,Working,Finished,Git,GitHub,Automations,Skills,Workflows,Reports,Settings'
-    expect([...seen]).toEqual(held === '/api/v1/health' ? [core, full] : [full])
-    expect(tabs()).toEqual(['/needs-you', '/working', '/finished', '/github', 'ground'])
-  })
-
-  it('counts only current-project sessions in the task list header', async () => {
-    localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ shop: false }))
-    const bootActive = run({ id: 'boot-active', titleSummary: 'Boot active', pinned: true })
-    const shopWaiting = run({ id: 'shop-wait', titleSummary: 'Shop waiting', status: RUN_STATUS.waiting })
-    serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
-      '/api/v1/projects': {
-        projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop', lastOpenedAt: '2026-07-19T00:00:00.000Z' }],
-        bootProject: 'cezar',
-        projectsDir: '/projects',
-      },
-      '/api/v1/run-summaries': [bootActive],
-      '/api/v1/p/cezar/run-summaries': [bootActive],
-      '/api/v1/p/shop/run-summaries': [shopWaiting],
-      '/api/v1/workspace/ui-state': {},
-    })
-    renderShell('/p/cezar/new')
-    await screen.findByRole('link', { name: /Boot active/ })
-    expect(screen.queryByRole('link', { name: /Shop waiting/ })).toBeNull()
-    const list = within(document.querySelector('[data-slot="quick-list"]') as HTMLElement)
-    expect((document.querySelector('[data-slot="quick-list-count"]') as HTMLElement).textContent).toBe('1')
-    // No automation task in the list: no filter control.
-    expect(list.queryByRole('button', { name: /^Task origin/ })).toBeNull()
-    localStorage.removeItem('cez-sidebar-collapsed')
-  })
-
-  it('shows the version chip even outside a git repo', async () => {
-    serve({ '/api/v1/health': { ...HEALTH, repo: null } })
-    renderShell()
-
-    // Running Squawk outside a repo is supported: no repo chip, but the rest of the chrome is
-    // real and must not vanish with it.
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    expect(versionChip()?.textContent).toBe('v0.1.3')
-    expect(repoChip()?.textContent).toMatch(/Loading project|Project unavailable/)
+    expect([...seen]).toEqual(['needs-you,working,finished,github'])
+    expect(tabs()).toEqual(phoneTabs)
+    await openGround()
+    expect(await screen.findByRole('menuitem', { name: 'Automations' })).toBeTruthy()
   })
 
   it('wires the provider query into the AppShell banner slot', async () => {
@@ -583,7 +483,7 @@ describe('sidebar wiring', () => {
     })
     renderShell('/p/cezar/')
 
-    const banner = await screen.findByRole('status')
+    const banner = await within(slot('banner-slot')!).findByRole('status')
     expect(banner.textContent).toContain('No agent provider credentials were found.')
     expect(document.querySelector('[data-slot="banner-slot"]')?.contains(banner)).toBe(true)
   })
@@ -624,7 +524,7 @@ describe('sidebar wiring', () => {
     )
     expect(screen.getByText('route content')).toBeTruthy()
     expect(document.querySelector('[data-slot="app-shell"]')).not.toBeNull()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(slot('banner-slot')?.querySelector('[role="status"]')).toBeNull()
   })
 
   it('keeps the shell and route content when a successful provider response is malformed', async () => {
@@ -644,7 +544,7 @@ describe('sidebar wiring', () => {
     )
     expect(screen.getByText('route content')).toBeTruthy()
     expect(document.querySelector('[data-slot="app-shell"]')).not.toBeNull()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(slot('banner-slot')?.querySelector('[role="status"]')).toBeNull()
     expect(screen.queryByText(secret)).toBeNull()
   })
 })
@@ -676,7 +576,8 @@ describe('document title wiring', () => {
   it.each(['/settings', '/tasks/run-1/commits'])('does not open a project view for %s', async path => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
     renderShell(path)
-    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('Workspace/Not found'))
+    await waitFor(() => expect(barProject()).toBe('Switch project: All projects'))
+    expect(document.title).toBe('Squawk')
     expect(document.querySelector('[data-slot="settings-nav"]')).toBeNull()
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/runs/run-1'))).toBe(false)
   })
@@ -703,31 +604,31 @@ describe('document title wiring', () => {
   })
 
   it.each([
-    ['/needs-you', 'Workspace/Needs you'],
-    ['/working', 'Workspace/Working'],
-    ['/finished', 'Workspace/Finished'],
-    ['/tools', 'Workspace/Tools'],
-    ['/tools/', 'Workspace/Tools'],
-    ['/settings/global/projects', 'Workspace/Settings / Projects'],
-  ])('names the workspace on %s as %s, with no project and no branch', async (entry, text) => {
+    ['/needs-you', 'Needs you · Squawk'],
+    ['/working', 'Working · Squawk'],
+    ['/finished', 'Finished · Squawk'],
+    ['/tools', 'Workspace tools · Squawk'],
+    ['/tools/', 'Workspace tools · Squawk'],
+    ['/settings/global/projects', 'Settings / Projects · Squawk'],
+  ])('names the workspace on %s, with no project and no branch', async (entry, title) => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
     renderShell(entry)
 
-    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toBe(text))
+    await waitFor(() => expect(document.title).toBe(title))
+    await waitFor(() => expect(stations()).toHaveLength(3))
+    expect(barProject()).toBe('Switch project: All projects')
+    expect(slot('station-bar')!.textContent).not.toMatch(/cezar|feat\/cockpit/)
   })
 
-  it('names the active project settings section after Settings', async () => {
+  it.each([
+    ['names the active project settings section after Settings', 'settings/agent-defaults', 'cezar — Settings / Agent defaults · Squawk'],
+    ['gives an unknown project route the project name alone', 'no-such-page', 'cezar · Squawk'],
+  ])('%s', async (_, page, title) => {
     serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
-    renderShell('/p/cezar/settings/agent-defaults')
+    renderShell(`/p/cezar/${page}`)
 
-    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Settings / Agent defaults'))
-  })
-
-  it('names an unknown project route Not found', async () => {
-    serve({ '/api/v1/health': HEALTH_WITH_BOOT, '/api/v1/projects': REGISTRY, '/api/v1/run-summaries': [] })
-    renderShell('/p/cezar/no-such-page')
-
-    await waitFor(() => expect(document.querySelector('[data-slot="desktop-breadcrumb"]')?.textContent).toContain('cezar/Not found'))
+    await waitFor(() => expect(document.title).toBe(title))
+    expect(barProject()).toBe('Switch project: cezar')
   })
 
   it('keeps global settings and a no-repo task route free of invented project context', async () => {
@@ -754,7 +655,7 @@ describe('document title wiring', () => {
     renderShell('/p/cezar/')
 
     await waitFor(() => expect(document.title).toBe(`cezar — Needs you · Squawk`))
-    fireEvent.click(inSidebar().getByRole('link', { name: 'Working' }))
+    fireEvent.click(await bar().findByRole('link', { name: /^In flight/ }))
     await waitFor(() => expect(document.title).toBe(`cezar — Working · Squawk`))
   })
 
@@ -791,8 +692,8 @@ describe('document title wiring', () => {
   })
 })
 
-// #618 — the project rail, wired to the registry, health and the SSE-patched runs index.
-describe('project rail wiring', () => {
+// The project switch and the counts, wired to the registry, health and the live runs index.
+describe('project switch wiring', () => {
   const indexRow = (overrides: Record<string, unknown>) => ({
     projectId: 'cezar',
     id: 'r1',
@@ -818,321 +719,195 @@ describe('project rail wiring', () => {
     bootProject: 'cezar',
     projectsDir: '/home/me/cezar/projects',
   }
-  const rail = () => screen.findByRole('navigation', { name: 'Projects' })
-  const railMark = (id: string) => document.querySelector(`[data-slot="rail-project"][data-project-id="${id}"]`) as HTMLElement
+  /** The answers of a workspace: `runs` is its index, and the open project's own list. */
+  const workspace = (routes: Record<string, unknown> = {}, projects: unknown = TWO_PROJECTS) => serve({
+    '/api/v1/health': HEALTH,
+    '/api/v1/projects': projects,
+    '/api/v1/workspace/ui-state': {},
+    '/api/v1/workspace/runs-index': railIndex([]),
+    '/api/v1/run-summaries': [],
+    '/api/v1/p/cezar/run-summaries': [],
+    '/api/v1/p/shop/run-summaries': [],
+    ...routes,
+  })
+  const phoneRow = (id: string) => document.querySelector(`[data-slot="project-switch-sheet"] [data-project-id="${id}"]`) as HTMLElement
 
-  it('rail activation opens only that project, including repeated current-project clicks', async () => {
-    localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ cezar: false, shop: true, third: false }))
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': { ...TWO_PROJECTS, projects: [...TWO_PROJECTS.projects, { ...PROJECT, id: 'third', name: 'third' }] },
-      '/api/v1/workspace/runs-index': railIndex([]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-      '/api/v1/p/third/run-summaries': [],
-    })
+  it('opens only the project the user chooses', async () => {
+    workspace()
     renderShell('/p/cezar/')
-    await rail()
-    const selectShop = () => fireEvent.click(within(railMark('shop')).getByRole('link'))
-    selectShop()
-    await waitFor(() => expect(repoChip()?.textContent).toBe('shop'))
-    expect(within(railMark('shop')).getByRole('link').getAttribute('aria-current')).toBe('page')
-    expect(document.querySelectorAll('[data-slot="project-header"]')).toHaveLength(1)
-    selectShop()
-    expect(repoChip()?.textContent).toBe('shop')
-    localStorage.removeItem('cez-sidebar-collapsed')
+    await openSwitch()
+    expect(within(switchRow('cezar')).getByRole('link').getAttribute('aria-current')).toBe('page')
+    fireEvent.click(within(switchRow('shop')).getByRole('link'))
+    await waitFor(() => expect(barProject()).toBe('Switch project: shop'))
+    expect(slot('project-switch-panel')).toBeNull()
   })
 
   it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }])(
-    'modified rail clicks leave this window’s groups alone (%j)', async (modifier) => {
-      localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ cezar: false, shop: true }))
-      serve({
-        '/api/v1/health': HEALTH,
-        '/api/v1/projects': TWO_PROJECTS,
-        '/api/v1/workspace/runs-index': railIndex([]),
-        '/api/v1/run-summaries': [],
-        '/api/v1/p/cezar/run-summaries': [],
-      })
+    'leaves this window on its project after a modified click (%j)', async (modifier) => {
+      workspace()
       renderShell('/p/cezar/')
-      await rail()
-      try {
-        fireEvent.click(within(railMark('shop')).getByRole('link'), modifier)
-        expect(JSON.parse(localStorage.getItem('cez-sidebar-collapsed')!)).toEqual({ cezar: false, shop: true })
-        expect(repoChip()?.textContent).toBe('cezar')
-      } finally {
-        localStorage.removeItem('cez-sidebar-collapsed')
-      }
+      await openSwitch()
+      fireEvent.click(within(switchRow('shop')).getByRole('link'), modifier)
+      expect(barProject()).toBe('Switch project: cezar')
     },
   )
 
-  it('lights the top pill of a non-current project that has a run waiting on you', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([indexRow({ projectId: 'shop', id: 's1', status: RUN_STATUS.waiting })]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+  it('says which other project has a task that waits, and never that its runs are capped (#864)', async () => {
+    workspace({ '/api/v1/workspace/runs-index': railIndex([indexRow({ projectId: 'shop', id: 's1', status: RUN_STATUS.waiting })], ['cezar']) })
     renderShell('/p/cezar/')
 
-    await rail()
-    await waitFor(() => expect(railMark('shop').querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')).not.toBeNull())
-    // The current project reads the same index and has nothing to say.
-    expect(railMark('cezar').querySelector('[data-slot="attention-count"]')).toBeNull()
-    expect(within(railMark('shop')).getByRole('link').getAttribute('aria-label')).toBe('shop · 1 needs you')
+    expect(await bar().findByRole('button', { name: '1 task in other projects needs you' })).toBeTruthy()
+    await openSwitch()
+    expect(switchRow('shop').textContent).toContain('1 task needs you')
+    expect(switchRow('cezar').textContent).toContain('idle')
   })
 
-  it('drops the badge when the index says the run was opened, with no reload', async () => {
+  it('drops the unread result when the index says the run was opened, with no reload', async () => {
     const done = indexRow({ id: 'd1', status: RUN_STATUS.done, finishedAt: '2026-07-21T13:00:00.000Z' })
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([done]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+    workspace({ '/api/v1/workspace/runs-index': railIndex([done]) })
     const { client } = renderShell('/p/shop/')
 
-    await waitFor(() => expect(railMark('cezar')?.querySelector('[data-slot="attention-count"][data-signal-tone="green"]')).not.toBeNull())
+    await openSwitch()
+    await waitFor(() => expect(switchRow('cezar').textContent).toContain('1 unread result'))
 
     act(() => {
       client.setQueryData(workspaceQueryKeys.runsIndex, railIndex([{ ...done, seenAt: '2026-07-21T14:00:00.000Z' }]))
     })
 
-    await waitFor(() => expect(railMark('cezar').querySelector('[data-slot="attention-count"]')).toBeNull())
+    await waitFor(() => expect(switchRow('cezar').textContent).toContain('idle'))
   })
 
-  it('never says recent runs only, even for a project whose archived runs the index capped (#864)', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([], ['shop']),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+  it('has its stations once the registry request has failed', async () => {
+    workspace({}, new Response(JSON.stringify({ error: 'boom' }), { status: 500 }))
     renderShell('/p/cezar/')
 
-    await rail()
-    await waitFor(() =>
-      expect(within(railMark('shop')).getByRole('link').getAttribute('aria-label')).toBe('shop · idle'),
-    )
-    expect(within(railMark('cezar')).getByRole('link').getAttribute('aria-label')).toBe('cezar · idle')
-  })
-
-  // #1255: the Tools trigger mounts on the health answer, the rail on the registry's. A rail that
-  // arrived later pushed the sidebar 60px right, and a click aimed at the trigger landed on the
-  // rail's theme toggle. The column is held from the first paint instead.
-  it('holds the rail column while the registry is pending, then swaps in the rail', async () => {
-    let answer: (response: Response) => void = () => {}
-    const pending = new Promise<Response>((resolve) => { answer = resolve })
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-    })
-    const routed = fetchMock.getMockImplementation()!
-    fetchMock.mockImplementation((input, init) => (String(input) === '/api/v1/projects' ? pending : routed(input, init)))
-    renderShell('/p/cezar/')
-
-    await waitFor(() => expect(document.querySelector('[data-slot="tools-menu-trigger"]')).not.toBeNull())
-    const placeholder = document.querySelector('[data-slot="project-rail-placeholder"]') as HTMLElement
-    expect(placeholder.style.width).toBe(`${PROJECT_RAIL_COLLAPSED_WIDTH}px`)
-    expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
-
-    answer(new Response(JSON.stringify(TWO_PROJECTS), { status: 200, headers: { 'content-type': 'application/json' } }))
-    await rail()
-    expect(document.querySelector('[data-slot="project-rail-placeholder"]')).toBeNull()
-  })
-
-  it('holds no rail column once the registry request has failed', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': new Response(JSON.stringify({ error: 'boom' }), { status: 500 }),
-      '/api/v1/run-summaries': [],
-    })
-    renderShell('/p/cezar/')
-
-    await waitFor(() => expect(document.querySelector('[data-slot="project-rail-placeholder"]')).toBeNull())
-    expect(screen.queryByRole('navigation', { name: 'Projects' })).toBeNull()
-  })
-
-  it('says the activity is unknown, not idle, when the runs index request fails', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
-    renderShell('/p/cezar/')
-
-    await rail()
-    await waitFor(() =>
-      expect(within(railMark('shop')).getByRole('link').getAttribute('aria-label')).toBe('shop · activity unknown'),
-    )
+    await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished']))
   })
 
   it('refreshes the runs index when a project is registered, so its mark does not stay blank', async () => {
     const indexCalls = () => fetchMock.mock.calls.filter(([input]) => String(input).replace('?archived=recent', '') === '/api/v1/workspace/runs-index').length
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+    workspace({}, { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' })
     const { client } = renderShell('/p/cezar/')
 
-    await waitFor(() => expect(railMark('cezar')).not.toBeNull())
+    await openSwitch()
     await waitFor(() => expect(indexCalls()).toBe(1))
 
     // A rename or reorder is not a new project: no refetch.
     act(() => {
       client.setQueryData(workspaceQueryKeys.projects, { ...TWO_PROJECTS, projects: [{ ...PROJECT, name: 'renamed' }] })
     })
-    await waitFor(() => expect(railMark('cezar')).not.toBeNull())
+    await waitFor(() => expect(switchRow('cezar').textContent).toContain('renamed'))
     expect(indexCalls()).toBe(1)
 
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([indexRow({ projectId: 'shop', id: 's1', status: RUN_STATUS.waiting })]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+    workspace({ '/api/v1/workspace/runs-index': railIndex([indexRow({ projectId: 'shop', id: 's1', status: RUN_STATUS.waiting })]) })
     act(() => {
       client.setQueryData(workspaceQueryKeys.projects, TWO_PROJECTS)
     })
 
-    await waitFor(() => expect(railMark('shop')?.querySelector('[data-slot="attention-count"][data-signal-tone="amber"]')?.textContent).toBe('1'))
+    await waitFor(() => expect(switchRow('shop')?.textContent).toContain('1 task needs you'))
     expect(indexCalls()).toBe(2)
   })
 
-  // #620: the phone paints the same signal, so the index is read at every width, once.
-  it('reads the runs index once below md, and the switch row, the Tower tab and the elsewhere chip draw from it', async () => {
-    const asked = (id: string, minutes: number, projectId: string) => {
-      return indexRow({ projectId, id, status: RUN_STATUS.waiting, humanWaitSince: new Date(NOW - minutes * 60_000).toISOString() })
-    }
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/runs-index': railIndex([
-        asked('s1', 3, 'shop'), indexRow({ projectId: 'shop', id: 's2' }), asked('c1', 14, 'cezar'), asked('c2', 5, 'cezar'), indexRow({ projectId: 'cezar', id: 'c3' }),
-      ]),
-      '/api/v1/run-summaries': [],
-      // The project's own list lags behind the index: the phone must not mix the two.
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+  // The index is read once, and the bar, the switch and the tabs draw from it.
+  it.each(['phone', 'desktop'])('gives the open project the same count and age in its row and on Tower, from one read of the index (%s)', async (shell) => {
+    if (shell === 'phone') phone()
+    const asked = (id: string, minutes: number, projectId: string) =>
+      indexRow({ projectId, id, status: RUN_STATUS.waiting, humanWaitSince: new Date(NOW - minutes * 60_000).toISOString() })
+    // The project's own list lags behind the index: no part of the shell may mix the two.
+    workspace({ '/api/v1/workspace/runs-index': railIndex([
+      asked('s1', 3, 'shop'), indexRow({ projectId: 'shop', id: 's2' }), asked('c1', 14, 'cezar'), asked('c2', 5, 'cezar'), indexRow({ projectId: 'cezar', id: 'c3' }),
+    ]) })
     renderShell('/p/cezar/')
 
-    const chip = await screen.findByRole('button', { name: '1 task in other projects needs you' })
+    const surface = within(await waitFor(() => slot(shell === 'phone' ? 'mobile-top-bar' : 'station-bar')!))
+    const chip = await surface.findByRole('button', { name: '1 task in other projects needs you' })
     expect(fetchMock.mock.calls.filter(([input]) => String(input).replace('?archived=recent', '') === '/api/v1/workspace/runs-index')).toHaveLength(1)
-    const tower = document.querySelector('[data-tab="/needs-you"]') as HTMLElement
-    expect(tower.getAttribute('aria-label')).toBe('Tower, 2 decisions wait, the oldest for 14 minutes')
+    const tower = document.querySelector(shell === 'phone' ? '[data-tab="/needs-you"]' : '[data-station="needs-you"]') as HTMLElement
+    expect(tower.getAttribute('aria-label') ?? tower.textContent).toMatch(/2 decisions wait, the oldest for 14 minutes$/)
     fireEvent.click(chip)
-    const row = (id: string) => document.querySelector(`[data-slot="project-switch-sheet"] [data-project-id="${id}"]`) as HTMLElement
+    const row = shell === 'phone' ? phoneRow : switchRow
+    await waitFor(() => expect(row('cezar')).toBeTruthy())
     expect(row('cezar').querySelector('a')?.getAttribute('aria-current')).toBe('page')
     expect(row('cezar').textContent).toContain('2 tasks need you')
-    expect(row('cezar').querySelector('[data-slot="switch-age"]')?.textContent).toBe(tower.querySelector('[data-slot="station-age"]')?.textContent?.replace('· ', ''))
-    expect([row('cezar'), row('shop')].map((entry) => entry.querySelector('[data-slot="elsewhere-counts"]')?.textContent)).toEqual(['2', '1'])
+    expect(row('cezar').querySelector('[data-slot="switch-age"]')?.textContent).toBe('14m')
+    expect(tower.querySelector('[data-slot="station-age"]')?.textContent).toBe('· 14m')
+    expect(['cezar', 'shop'].map((id) => row(id).querySelector('[data-slot="elsewhere-counts"]')?.textContent)).toEqual(['2', '1'])
   })
 
   it('counts the boot project under the default address, and every project on All projects', async () => {
     const waiting = (id: string, projectId: string) => indexRow({ projectId, id, status: RUN_STATUS.waiting })
-    serve({
+    workspace({
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-      '/api/v1/projects': TWO_PROJECTS,
       '/api/v1/workspace/runs-index': railIndex([waiting('c1', 'cezar'), waiting('s1', 'shop'), waiting('s2', 'shop')]),
-      '/api/v1/run-summaries': [],
       '/api/v1/p/default/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
     })
-    const count = () => document.querySelector('[data-tab="/needs-you"] [data-slot="station-count"]')?.textContent
     const view = renderShell('/p/default/working')
-    await waitFor(() => expect(count()).toMatch(/^1/))
+    await waitFor(() => expect(station('needs-you')).toMatch(/^Tower1/))
     view.unmount()
     renderShell('/working')
-    await waitFor(() => expect(count()).toMatch(/^3/))
+    await waitFor(() => expect(station('needs-you')).toMatch(/^Tower3/))
+  })
+
+  const unreadIndex = { ...railIndex([]), unread: ['cezar'] }
+  it.each([
+    { when: 'the index does not answer', index: undefined, other: 'counts unknown' },
+    { when: 'the server could not read the project for the index', index: unreadIndex, other: 'idle' },
+  ])('takes the counts from the list of the project while $when, on Tower and in its row', async ({ index, other }) => {
+    workspace({
+      '/api/v1/workspace/runs-index': index,
+      '/api/v1/p/cezar/run-summaries': [run({ id: 'c1' }), { ...run({ id: 'c2', status: RUN_STATUS.waiting }), humanWaitSince: new Date(NOW - 14 * 60_000).toISOString() }],
+    })
+    renderShell('/p/cezar/')
+    await waitFor(() => expect(station('working')).toBe('In flight1, 1 running or holding task'))
+    expect(station('needs-you')).toBe('Tower1· 14m, 1 decision waits, for 14 minutes')
+    await openSwitch()
+    expect(switchRow('cezar').textContent).toContain('1 task needs you')
+    expect(switchRow('cezar').querySelector('[data-slot="switch-age"]')?.textContent).toBe('14m')
+    expect(switchRow('shop').textContent).toContain(other)
+    const all = within(slot('project-switch-panel')!).getByRole('link', { name: /^All projects/ })
+    expect(all.textContent?.includes('counts unknown')).toBe(index === undefined)
   })
 
   it.each([
-    { when: 'the index does not answer', index: {}, row: 'counts unknown', age: undefined },
-    { when: 'the server could not read the project for the index', index: { '/api/v1/workspace/runs-index': { ...railIndex([]), unread: ['cezar'] } }, row: '1 task needs you', age: '14m' },
-  ])('takes the counts from the list of the project while $when', async ({ index, row, age }) => {
-    serve({
-      ...index,
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [run({ id: 'c1' }), { ...run({ id: 'c2', status: RUN_STATUS.waiting }), humanWaitSince: new Date(NOW - 14 * 60_000).toISOString() }],
-      '/api/v1/p/shop/run-summaries': [],
-    })
-    renderShell('/p/cezar/')
-    expect(await screen.findByRole('link', { name: 'In flight, 1 running or holding task' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Tower, 1 decision waits, for 14 minutes' })).toBeTruthy()
-    // The row of the open project agrees, or says that it does not know.
-    fireEvent.click(document.querySelector('[data-slot="mobile-top-bar"] [data-slot="project-switch-button"]')!)
-    const open = document.querySelector('[data-slot="project-switch-sheet"] [data-project-id="cezar"]')!
-    expect(open.textContent).toContain(row)
-    expect(open.querySelector('[data-slot="switch-age"]')?.textContent).toBe(age)
+    { when: 'the index does not answer', index: undefined },
+    { when: 'the server could not read the project for the index', index: unreadIndex },
+  ])('says unknown on the stations and in the row while $when and the list fails too', async ({ index }) => {
+    workspace({ '/api/v1/workspace/runs-index': index, '/api/v1/p/cezar/run-summaries': undefined })
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderShell('/p/cezar/', client)
+    await waitFor(() => expect(['needs-you', 'working', 'finished'].map(station)).toEqual([
+      'Tower?, count unknown', 'In flight?, count unknown', 'Hangar?, count unknown',
+    ]))
+    await openSwitch()
+    expect(switchRow('cezar').textContent).toContain('counts unknown')
   })
 
-  // #621: the amber dot is derived from the same health the desktop ToolsMenu reads.
-  it('feeds the Tools row of the Ground sheet from health', async () => {
-    const health = { ...HEALTH, checks: [{ name: 'claude', available: false, hint: 'install' }] } as unknown as HealthResponse
-    serve({
-      '/api/v1/health': health,
-      '/api/v1/projects': TWO_PROJECTS,
-      '/api/v1/workspace/runs-index': railIndex([]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-      '/api/v1/p/shop/run-summaries': [],
-    })
+  it.each(['phone', 'desktop'])('feeds the Tools row of Ground from health (%s)', async (shell) => {
+    if (shell === 'phone') phone()
+    workspace({ '/api/v1/health': { ...HEALTH, checks: [{ name: 'claude', available: false, hint: 'install' }] } })
     renderShell('/p/cezar/')
-    fireEvent.click(await screen.findByRole('button', { name: 'Ground' }))
-    const row = await screen.findByRole('link', { name: 'Tools, needs setup' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ground' })).toBeTruthy())
+    if (shell === 'phone') fireEvent.click(screen.getByRole('button', { name: 'Ground' }))
+    else await openGround()
+    const row = await screen.findByRole(shell === 'phone' ? 'link' : 'menuitem', { name: 'Tools, needs setup' })
     expect(row.getAttribute('href')).toBe('/tools')
     expect(row.querySelector('[data-slot="ground-tools-dot"]')).not.toBeNull()
   })
 
-  // The capability, not the project count: one registered project in the default multi-project
-  // mode is the zero-config first run, and it must teach where projects live.
-  it('keeps Add project and All projects on the rail with one project and the capability off', async () => {
-    serve({
-      '/api/v1/health': HEALTH,
-      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/workspace/ui-state': {},
-      '/api/v1/workspace/runs-index': railIndex([]),
-      '/api/v1/run-summaries': [],
-      '/api/v1/p/cezar/run-summaries': [],
-    })
+  // One registered project is the zero-config first run, and it must teach where projects live.
+  it('keeps Add project and All projects in the switch with one project', async () => {
+    workspace({}, { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' })
     renderShell('/p/cezar/')
-
-    const nav = await rail()
-    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Needs you' })).toBeTruthy())
-    expect(within(nav).getByRole('link', { name: 'Working' })).toBeTruthy()
-    expect(within(nav).getByRole('link', { name: 'Finished' })).toBeTruthy()
-    expect(within(nav).getByRole('button', { name: 'Add project' })).toBeTruthy()
-    expect(nav.querySelectorAll('[data-slot="rail-project"]')).toHaveLength(1)
+    await openSwitch()
+    const panel = within(slot('project-switch-panel')!)
+    expect(panel.getByRole('link', { name: /^All projects/ }).getAttribute('href')).toBe('/needs-you')
+    expect(panel.getByRole('button', { name: 'Add project' })).toBeTruthy()
+    expect(slot('project-switch-panel')!.querySelectorAll('[data-project-id]')).toHaveLength(1)
   })
 })
 
-it('keeps sidebar data on the URL project when rendered above the route scope provider', async () => {
+it('keeps the task list and the counts on the URL project when rendered above the route scope provider', async () => {
   setApiScope('previous')
   const client = createQueryClient()
   client.setQueryData(['previous', 'runs', 'list'], [run({ id: 'wrong', title: 'Previous project task', titleSummary: undefined })])
@@ -1142,14 +917,19 @@ it('keeps sidebar data on the URL project when rendered above the route scope pr
     '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop' }] },
     '/api/v1/p/shop/run-summaries': [run({ id: 'right', title: 'Selected project task', titleSummary: undefined, status: RUN_STATUS.waiting })],
   })
-  renderShell('/p/shop/new', client)
-  expect(await screen.findByText('Selected project task')).toBeTruthy()
+  showTaskList()
+  // jsdom has no scrollIntoView, and the open task has a row.
+  Element.prototype.scrollIntoView = vi.fn()
+  renderShell('/p/shop/tasks/right', client)
+  await waitFor(() => expect(listed()).toEqual(['right']))
   expect(screen.queryByText('Previous project task')).toBeNull()
-  expect(document.querySelector('[data-view-tab][href="/p/shop/needs-you"] [data-slot="count"]')?.textContent).toBe('1')
-  expect(document.querySelector('[data-slot="task-row"] a')?.getAttribute('href')).toBe('/p/shop/tasks/right')
+  await waitFor(() => expect(station('needs-you')).toMatch(/^Tower1/))
+  expect(taskList().getByRole('link', { name: 'Selected project task' }).getAttribute('href')).toBe('/p/shop/tasks/right')
+  // The thread belongs to the station of its state.
+  expect(slot('station-bar')!.querySelector('[aria-current="page"]')?.getAttribute('data-station')).toBe('needs-you')
 })
 
-it.each(['/needs-you', '/working', '/finished', '/tools'])('keeps sidebar navigation on its displayed boot project from %s', async (entry) => {
+it.each(['/needs-you', '/working', '/finished', '/tools'])('starts a task in the boot project, and lists the pages of every project, on %s', async (entry) => {
   setApiScope('shop')
   serve({
     '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
@@ -1157,60 +937,30 @@ it.each(['/needs-you', '/working', '/finished', '/tools'])('keeps sidebar naviga
     '/api/v1/p/cezar/run-summaries': [run({ id: 'boot-task', title: 'Boot task', titleSummary: undefined })],
     '/api/v1/p/default/run-summaries': [run({ id: 'boot-task', title: 'Boot task', titleSummary: undefined })],
   })
+  showTaskList()
   renderShell(entry)
-  const sidebar = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-  // The boot project resolves once health answers; New task still starts a task there.
-  await waitFor(() => expect(sidebar.getByRole('link', { name: /New task/ }).getAttribute('href')).toBe('/p/cezar/new'))
-  const workspace = sidebar.getByRole('navigation', { name: 'Workspace' })
-  // No one project's view tabs: the rail switches projects (hearsay-tools/squawk#4947).
-  expect(sidebar.queryByRole('navigation', { name: 'Main' })).toBeNull()
-  // The body lists workspace pages, unscoped, and never the boot project's tasks (hearsay-tools/squawk#4913).
-  expect(within(workspace).getByRole('link', { name: 'Working' }).getAttribute('href')).toBe('/working')
-  expect(within(workspace).getByRole('link', { name: 'Finished' }).getAttribute('href')).toBe('/finished')
-  expect(document.querySelector('[data-slot="sidebar"] [data-slot="task-quick-list"]')).toBeNull()
-  expect(sidebar.queryByText('Boot task')).toBeNull()
+  // The boot project resolves once health answers.
+  await waitFor(() => expect(bar().getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/cezar/new'))
+  await waitFor(() => expect([...slot('station-bar')!.querySelectorAll('[data-station]')].map((link) => link.getAttribute('href'))).toEqual(['/needs-you', '/working', '/finished']))
+  expect(slot('thread-task-list')).toBeNull()
+  expect(screen.queryByText('Boot task')).toBeNull()
   // Publishing navigation context must not change the routed view's API scope.
   const { queryScope } = await import('@open-mercato/cezar-api-client/utils/project-scope')
   expect(queryScope()).toBe('shop')
 })
 
-it.each(['/tools', '/tools/'])('lights Tools, and only Tools, in the workspace nav on %s (hearsay-tools/squawk#5006)', async (entry) => {
-  serve({
-    '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT] },
-  })
-  renderShell(entry)
-  const workspace = await screen.findByRole('navigation', { name: 'Workspace' })
-  expect(within(workspace).getByRole('link', { name: 'Tools' }).getAttribute('aria-current')).toBe('page')
-  expect(workspace.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+it.each(['/tools', '/tools/'])('marks Tools, and only Tools, in the Ground menu on %s, with and without a project (hearsay-tools/squawk#5006, hearsay-tools/squawk#4934)', async (entry) => {
+  for (const [projects, bootProject] of [[[PROJECT], 'cezar'], [[], null]] as const) {
+    serve({ '/api/v1/health': { ...HEALTH, bootProject }, '/api/v1/projects': { bootProject, projects } })
+    renderShell(entry)
+    await waitFor(() => expect(stations()).toHaveLength(3))
+    const current = (await openGround()).getAllByRole('menuitem').filter((row) => row.getAttribute('aria-current') === 'page')
+    expect(current.map((row) => row.getAttribute('href'))).toEqual(['/tools'])
+    cleanup()
+  }
 })
 
-it.each(['git', 'github/prs?filter=review', 'settings/agent-defaults'])('keeps the URL project\'s task list on /p/shop/%s: the page draws its own section list (hearsay-tools/squawk#5570)', async (page) => {
-  setApiScope('previous')
-  serve({
-    '/api/v1/health': { ...HEALTH, forge: { kind: 'github', available: true } },
-    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'Shop', forge: 'github' }] },
-    '/api/v1/p/shop/run-summaries': [run({ id: 'right', title: 'Selected project task', titleSummary: undefined, status: RUN_STATUS.waiting })],
-  })
-  renderShell(`/p/shop/${page}`)
-  const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
-  expect(await within(sidebar).findByText('Selected project task')).toBeTruthy()
-  expect(sidebar.querySelector('[data-slot="git-sidebar"], [data-slot="github-sidebar"], [data-slot="settings-sidebar"]')).toBeNull()
-})
-
-it('lists the workspace pages in the sidebar on a global settings page', async () => {
-  serve({
-    '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-    '/api/v1/projects': { bootProject: 'cezar', projects: [PROJECT] },
-  })
-  renderShell('/settings/global/appearance')
-  const sidebar = within(document.querySelector('[data-slot="sidebar"]') as HTMLElement)
-  const workspace = await sidebar.findByRole('navigation', { name: 'Workspace' })
-  expect(within(workspace).getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/settings/global/appearance')
-  expect(sidebar.queryByRole('navigation', { name: 'Global · every project' })).toBeNull()
-})
-
-it('counts a finished task with a live worker on Working in the project navigation (hearsay-tools/squawk#5862)', async () => {
+it('counts a finished task with a live worker in In flight (hearsay-tools/squawk#5862)', async () => {
   const [liveParent, reviewParent, settledParent] = [1, 2, 3].map((n) => `00000000-0000-4000-8000-00000000000${n}`) as [string, string, string]
   const child = (id: string, parentRunId: string, status: RunRecord['status']) => ({
     ...run({ id, title: id, status }), delegation: { role: 'worker' as const, parentRunId },
@@ -1232,8 +982,8 @@ it('counts a finished task with a live worker on Working in the project navigati
     '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
   })
   renderShell('/p/cezar/working')
-  await waitFor(() => expect(mainNav().getByRole('link', { name: 'Working' }).getAttribute('aria-description')).toBe('3 working'))
-  // The index has no workers, so the tab of the phone needs the list too.
+  // The index has no workers, so the station needs the list too.
+  await waitFor(() => expect(station('working')).toBe('In flight3, 3 running or holding tasks'))
   expect(document.querySelector('[data-tab="/working"]')?.getAttribute('aria-label')).toBe('In flight, 3 running or holding tasks')
 })
 
@@ -1270,7 +1020,7 @@ it('does not render shell chrome for unrelated token ticks or active-task usage'
 })
 
 describe('AppShellContainer with no boot project and zero projects (hearsay-tools/squawk#4538)', () => {
-  it('hides project chrome, renders the empty sidebar state, and avoids unscoped run fetches', async () => {
+  it('has the pages of the workspace, no New task and no task list, and avoids unscoped run fetches', async () => {
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
       '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
@@ -1279,32 +1029,14 @@ describe('AppShellContainer with no boot project and zero projects (hearsay-tool
     })
     renderShell('/')
 
-    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-empty-projects"]')).not.toBeNull())
-    expect(document.querySelector('[data-sidebar-item="new-task"]')).toBeNull()
-    expect(document.querySelector('[data-slot="task-quick-list"]')).toBeNull()
+    await waitFor(() => expect(stations()).toEqual(['needs-you', 'working', 'finished']))
+    await waitFor(() => expect(bar().queryByRole('link', { name: 'New task' })).toBeNull())
+    expect(slot('thread-task-list')).toBeNull()
     expect(
       fetchMock.mock.calls
         .map(([url]) => String(url))
         .filter((url) => url.includes('/run-summaries') || url.endsWith('/runs')),
     ).toEqual([])
-  })
-
-  it.each(['/tools', '/tools/'])('keeps the footer Tools trigger, marked current, on %s when no workspace nav renders (hearsay-tools/squawk#4934)', async (entry) => {
-    serve({
-      '/api/v1/health': { ...HEALTH, bootProject: null, repoRoot: null, repo: null, projects: [] },
-      '/api/v1/projects': { projects: [], bootProject: null, projectsDir: '/home/me/cezar/projects' },
-      '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
-      '/api/v1/workspace/ui-state': {},
-    })
-    renderShell(entry)
-
-    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-empty-projects"]')).not.toBeNull())
-    const trigger = await waitFor(() => {
-      const found = document.querySelector('[data-slot="sidebar"] [data-slot="tools-menu-trigger"]')
-      expect(found).not.toBeNull()
-      return found!
-    })
-    expect(trigger.getAttribute('aria-current')).toBe('page')
   })
 })
 
@@ -1316,9 +1048,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
   }
   const HEALTH_WITH_BOOT = { ...HEALTH, bootProject: 'cezar' }
 
-  beforeEach(() => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
-  })
+  beforeEach(phone)
 
   it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])('shows workspace scope and opens the project switch on global route %s', async (entry) => {
     serve({
@@ -1331,25 +1061,12 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     })
     renderShell(entry)
 
-    await waitFor(() => expect(versionChip()).not.toBeNull())
-    const bar = document.querySelector('[data-slot="mobile-top-bar"]') as HTMLElement
-    const picker = within(bar).getByRole('button', { name: 'Switch project: All projects' })
-    expect(bar.textContent).not.toContain('cezar')
-    expect(bar.textContent).not.toContain('feat/cockpit')
-
-    // The desktop sidebar names the workspace, with no branch (hearsay-tools/squawk#4881), and
-    // shows no project's views: the rail switches projects (hearsay-tools/squawk#4947).
-    const sidebar = document.querySelector('[data-slot="sidebar"]') as HTMLElement
-    expect(repoChip()).toBeNull()
-    expect(sidebar.querySelector('[data-slot="workspace-header"]')?.textContent).toBe('WorkspaceAll projects')
-    expect(sidebar.textContent).not.toContain('feat/cockpit')
-    expect(sidebar.querySelector('[data-slot="sidebar-project-shortcuts"]')).toBeNull()
-    expect(sidebar.querySelector('[data-slot="view-tabs"]')).toBeNull()
-    // Tools is one row in the workspace nav; the footer does not repeat it (hearsay-tools/squawk#4934).
-    expect(sidebar.querySelector('[data-slot="tools-menu-trigger"]')).toBeNull()
-    const toolsRows = within(sidebar).getAllByRole('link', { name: 'Tools' })
-    expect(toolsRows).toHaveLength(1)
-    expect(toolsRows[0]?.getAttribute('aria-current')).toBe(entry === '/tools' ? 'page' : null)
+    await waitFor(() => expect(slot('mobile-tab-bar')).not.toBeNull())
+    const top = slot('mobile-top-bar')!
+    const picker = within(top).getByRole('button', { name: 'Switch project: All projects' })
+    expect(top.textContent).not.toContain('cezar')
+    expect(top.textContent).not.toContain('feat/cockpit')
+    expect(slot('station-bar')).toBeNull()
 
     fireEvent.click(picker)
     const sheet = document.querySelector('[data-slot="project-switch-sheet"]') as HTMLElement
@@ -1370,7 +1087,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(await screen.findByRole('button', { name: 'Switch project: cezar' })).toBeTruthy()
   })
 
-  it('points to Finished for unread failures even without decisions and scopes the counts to the route', async () => {
+  it('points to Hangar for unread failures even without decisions and scopes the counts to the route', async () => {
     const finishedAt = run().createdAt
     const failed = run({ id: 'one', status: RUN_STATUS.failed, finishedAt })
     const runs = [failed, { ...failed, id: 'two' }, { ...failed, id: 'read', seenAt: finishedAt }, run()]
@@ -1385,16 +1102,18 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
       '/api/v1/run-summaries': runs,
       '/api/v1/p/cezar/run-summaries': runs,
     })
-    renderShell('/p/cezar/working')
-    const badge = (page: string) => document.querySelector(`[data-view-tab][href="/p/cezar/${page}"] [data-slot="count"]`)
-    await waitFor(() => expect(badge('finished')?.textContent).toBe('2'))
-    expect(badge('finished')?.className).toContain('text-semantic-red')
-    expect(badge('working')?.textContent).toBe('1')
-    expect(badge('needs-you')).toBeNull()
-    await waitFor(() => expect(document.querySelector('[data-slot="rail-all-finished"]')?.getAttribute('aria-description')).toBe('3 unread, 2 failed'))
+    const tab = (page: string) => document.querySelector(`[data-tab="/${page}"]`)?.getAttribute('aria-label')
+    const first = renderShell('/p/cezar/working')
+    await waitFor(() => expect(tab('finished')).toBe('Hangar, 2 failed results unread'))
+    expect(tab('working')).toBe('In flight, 1 running or holding task')
+    // Nothing waits: Tower has its name and no count.
+    expect(document.querySelector('[data-tab="/needs-you"]')?.textContent).toBe('Tower')
+    first.unmount()
+    renderShell('/working')
+    await waitFor(() => expect(tab('finished')).toBe('Hangar, 2 failed results unread'))
   })
 
-  it('badges the Needs you nav item with total decisions/cards on project and workspace routes', async () => {
+  it('counts every decision and card on Tower, on project and workspace routes, at every width', async () => {
     const open = cardOpenPhaseSchema.enum.open
     const startA = {
       id: '00000000-0000-4000-8000-000000000021',
@@ -1433,19 +1152,22 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
       '/api/v1/p/shop/run-summaries': [shopWaiting],
     }
 
-    // Project route: 2 cards on multi + 1 waiting = 3 decisions (cardless failure excluded)
+    const tab = (path: string) => document.querySelector(`[data-tab="${path}"] [data-slot="station-count"]`)?.textContent
     serve(routes)
-    const first = renderShell('/p/cezar/')
-    await waitFor(() => expect(document.querySelector('[data-view-tab][href="/p/cezar/needs-you"] [data-slot="count"]')?.textContent).toBe('3'))
-    expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="station-count"]')?.textContent).toMatch(/^3\b/)
-    await waitFor(() => expect(document.querySelector('[data-slot="rail-all-needs-you"] [data-slot="count"]')?.textContent).toBe('4'))
-    expect(document.querySelector('[data-view-tab][href="/p/cezar/working"] [data-slot="count"]')?.textContent).toBe('1')
-    first.unmount()
-
-    // Workspace route: 3 decisions in cezar + 1 in shop = 4 decisions
-    renderShell('/needs-you')
-    await waitFor(() => expect(document.querySelector('[data-slot="sidebar-workspace-nav"] [data-slot="count"]')?.textContent).toBe('4'))
-    expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="station-count"]')?.textContent).toMatch(/^4\b/)
+    // Project route: 2 cards on multi + 1 waiting = 3 decisions (cardless failure excluded).
+    // Workspace route: 1 more in shop.
+    for (const [entry, count] of [['/p/cezar/', 3], ['/needs-you', 4]] as const) {
+      phone()
+      renderShell(entry)
+      await waitFor(() => expect(tab('/needs-you')).toMatch(new RegExp(`^${count}\\b`)))
+      expect(tab('/working')).toBe('1')
+      cleanup()
+      desktop()
+      renderShell(entry)
+      await waitFor(() => expect(station('needs-you')).toContain(`Tower${count}`))
+      expect(station('working')).toContain('In flight1')
+      cleanup()
+    }
   })
 
   it('shows skipped plugins in the shell banner when health reports failures, and hides it when none failed', async () => {

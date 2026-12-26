@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/toaster'
 import { useActiveProjectId } from '@/lib/project-router'
 
 import type { PreviewPaneProps } from './preview-pane'
-import { PREVIEW_PHONE_QUERY, useMediaQuery } from './use-media-query'
+import { PREVIEW_PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import type { PreviewStateActions } from './preview-states'
 import type { PreviewStageHandle, StageSize } from './preview-stage'
 import { readStoredPreviewQuality, writeStoredPreviewQuality } from './preview-quality'

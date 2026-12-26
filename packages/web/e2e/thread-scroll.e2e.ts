@@ -13,6 +13,7 @@ import { assistantWidthExpression } from './transcript-measurements'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
+import { station } from './desktop-bar.testkit'
 import { expectedRowCount, largeThreadEvents, LARGE_THREAD_TAIL } from './fixtures/make-large-thread'
 import recordJson from './fixtures/thread-run.record.json'
 // fixture-server starts: 1
@@ -323,11 +324,11 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     const maxTop = Number(waitForSettledSample(browser, `${MAIN}.scrollHeight - ${MAIN}.clientHeight`))
     expect(maxTop - parked).toBeGreaterThan(1000) // genuinely mid-thread, not a near-tail park
 
-    // …leave through the sidebar (a client-side <Link> — a reload would drop the caches)…
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/needs-you')}"]`)
+    // …leave through a station (a client-side <Link> — a reload would drop the caches)…
+    browser.click(station('finished'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') === null`)
 
-    // …and come back through the quick list.
+    // …and come back through the task's row on that page.
     browser.click(`a[href="${scoped(`/tasks/${RUN_ID}`)}"]`)
     browser.waitForFunction(`document.querySelector('[data-slot="thread-rows"]') !== null`)
     // The replay re-grows the thread; the cached offset is re-applied until reachable.
@@ -357,7 +358,7 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     // Hold actual ordered worker-delivered frames after a real prefix. No DOM rewrite.
     browser.evaluate(`window.__heldReplay = { queue: [], lastSeq: 0, released: false }`)
     try {
-      browser.click(`[data-slot="sidebar"] a[href="${scoped('/needs-you')}"]`)
+      browser.click(station('finished'))
       browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') === null`)
       browser.click(`a[href="${scoped(`/tasks/${REPLAY_ID}`)}"]`)
       browser.waitForFunction(`window.__heldReplay?.queue.length > 0 && document.querySelector('[data-slot="thread-rows"]')?.dataset.virtualized === 'true'`)

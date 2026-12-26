@@ -12,7 +12,7 @@ import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
-import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
+import { scopeTo, useActiveProjectId, useIsOpen, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
@@ -39,7 +39,8 @@ import { isUnread } from '@/lib/read-state'
 import { isStation, STATION_NAMES } from '@/lib/station-model'
 import { orderSkillsByUsage } from '@/lib/skills'
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
-import { useCommandShortcut, useKeyShortcut } from '@/lib/use-command-shortcut'
+import { useBareKeys } from '@/lib/bare-keys'
+import { useCommandShortcut } from '@/lib/use-command-shortcut'
 import { useProjectOrder } from '@/lib/use-project-order'
 
 /**
@@ -342,7 +343,8 @@ export function CommandPalette({
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
   useCommandShortcut('n', newTask)
-  useKeyShortcut('c', newTask)
+  const isOpen = useIsOpen()
+  useBareKeys({ 'new-task': canCreateTask && !isOpen('/new') ? newTask : undefined })
 
   React.useEffect(() => {
     const onOpen = () => setOpen(true)

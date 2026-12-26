@@ -10,6 +10,7 @@ import { initFixtureGitRepo, waitForHostState, writeFakeSshBinary } from './mult
 import { pollFor, pollJson } from './poll'
 import { waitForSettledSample } from './visual-ready'
 import { pathShown } from './route-shown'
+import { BAR, closeSwitchPanel, openSwitchPanel, SWITCH_PANEL, switchRow } from './desktop-bar.testkit'
 // fixture-server starts: 2
 
 let root: string
@@ -118,9 +119,9 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
 
     // 1. Palette search finds both local and remote tasks and opens the remote task under /h/remote-b/.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
-    browser.waitForFunction(`document.querySelector('[data-slot="rail-host-group"][data-host-id="remote-b"]') !== null`)
-    browser.click('[data-slot="rail-expand-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="project-rail"][data-expanded="true"]') !== null`)
+    openSwitchPanel(browser)
+    browser.waitForFunction(`document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="remote-b"]') !== null`)
+    closeSwitchPanel(browser)
 
     openPaletteAndType('Needle')
     browser.waitForFunction(`document.querySelector('[data-slot="palette-task"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
@@ -132,29 +133,30 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     browser.click(`[data-slot="palette-task"][data-host-id="remote-b"][data-run-id="${remoteRunId}"] a`)
     pathShown(browser, `/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`)
 
-    // 1b. Under /h/remote-b/, "This server" still shows its project counts in the rail.
+    // 1b. Under /h/remote-b/, "This server" still shows its project counts in the switch.
+    openSwitchPanel(browser)
     browser.waitForFunction(
-      `/1 needs you|1 finished/.test(document.querySelector('[data-slot="rail-project"][data-host-id="local"][data-project-id="${mainProjectId}"] [data-slot="rail-project-state"]')?.textContent ?? '')`,
+      `/1 task needs you|1 unread result/.test(document.querySelector('${switchRow(mainProjectId)}')?.textContent ?? '')`,
     )
 
-    // 2. Needs-you count rises live on desktop rail and the phone's elsewhere chip when a remote task asks a question, then falls on answer.
+    // 2. Needs-you count rises live in the desktop switch and the phone's elsewhere chip when a remote task asks a question, then falls on answer.
     browser.goto(`${mainOrigin}/p/${mainProjectId}/`)
-    browser.waitForFunction(`document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"]') !== null`)
+    openSwitchPanel(browser)
+    const remoteRow = switchRow(remoteProjectId, 'remote-b')
+    browser.waitForFunction(`document.querySelector('${remoteRow}') !== null`)
     const askRunId = await startRun(remoteOrigin, remoteProjectId, 'mock:cezar-ask mock:resume-cezar-done Remote question')
     await waitForRunStatus(remoteOrigin, remoteProjectId, askRunId, ['waiting'])
 
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="attention-count"][data-signal-tone="amber"]')?.textContent === '1'`,
-    )
+    browser.waitForFunction(`document.querySelector('${remoteRow}')?.textContent?.includes('1 task needs you') === true`)
+    closeSwitchPanel(browser)
     browser.setViewport(390, 844)
     browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="elsewhere-chip"]')?.getAttribute('aria-label')?.startsWith('1 task in other projects needs you') === true`)
     browser.setViewport(1440, 900)
+    openSwitchPanel(browser)
 
     await answerRemoteAsk(remoteProjectId, askRunId)
     await waitForRunStatus(remoteOrigin, remoteProjectId, askRunId, ['done', 'review'])
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="rail-project"][data-host-id="remote-b"][data-project-id="${remoteProjectId}"] [data-slot="attention-count"][data-signal-tone="amber"]') === null`,
-    )
+    browser.waitForFunction(`document.querySelector('${remoteRow}')?.textContent?.includes('needs you') === false`)
 
     // 3. Stopped host is named as not answering in both CommandPalette and /tasks search.
     writeFileSync(downFile, 'down', 'utf8')
@@ -173,21 +175,25 @@ describe('multi-host search, needs-you counts, and S4b fixes (hearsay-tools/squa
     )
     expect(centerDelta).toBeLessThan(24)
 
-    // 4b & 4c. Open host rail pill matches offline banner and composer error clears on reconnect.
+    // 4b & 4c. Open host pill in the switch matches offline banner and composer error clears on reconnect.
     rmSync(downFile, { force: true })
     await waitForHostState(mainOrigin, 'remote-b', 'connected')
     browser.goto(`${mainOrigin}/h/remote-b/p/${remoteProjectId}/tasks/${remoteRunId}`)
     browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null`)
+    openSwitchPanel(browser)
     writeFileSync(downFile, 'down', 'utf8')
     // The supervisor retries a dropped tunnel and shows `connecting` during each attempt, so the
     // state, the label and the banner must be read in one snapshot (hearsay-tools/squawk#5051).
     browser.waitForFunction(`(() => {
-      const header = document.querySelector('[data-slot="rail-host-header"][data-host-id="remote-b"]');
+      const header = document.querySelector('${SWITCH_PANEL} [data-slot="switch-host"][data-host-id="remote-b"] [data-slot="host-state-pill"]');
+      const chip = document.querySelector('${BAR} [data-slot="host-chip"]');
       const banner = document.querySelector('[data-slot="host-offline-banner"]');
       return header?.getAttribute('data-host-state') === 'unreachable'
         && (header.textContent ?? '').includes('Offline')
+        && chip?.getAttribute('data-health') === 'offline'
         && banner?.getAttribute('data-host-state') === 'unreachable';
     })()`)
+    closeSwitchPanel(browser)
 
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', 'Ping while offline')

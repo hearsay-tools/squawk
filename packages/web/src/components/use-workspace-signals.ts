@@ -17,6 +17,8 @@ export type WorkspaceSignals = {
   projects: readonly ProjectListEntry[]
   /** Null while the runs index has not loaded: activity is then unknown, not idle. */
   signals: ReadonlyMap<string, ProjectSignal> | null
+  /** The projects the server could not read for the index: their counts are unknown, not zero. */
+  unread?: readonly string[] | undefined
   /**
    * Connected, loaded, non-stale remote host signals at the root cockpit.
    * `undefined` when zero hosts are saved or under a host prefix; `null` while the host index loads.
@@ -28,6 +30,8 @@ export type WorkspaceSignals = {
   /** Persist a full order (every id on screen, in its new order). */
   onReorder: (ids: readonly string[]) => void
 }
+
+const selectUnread = (index: RunsIndexResponse) => index.unread?.join('\n') ?? ''
 
 /**
  * The registry plus every project's four counts, read once for the whole shell. The desktop rail
@@ -62,6 +66,8 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
     }
   }, [])
   const signals = useRunsIndex(true, undefined, selectSignals).data ?? null
+  // Joined, so an unrelated live event gives an equal value.
+  const unreadIds = useRunsIndex(true, undefined, selectUnread).data
 
   const mainHostsProjects = useMainHostsProjects({ enabled: !hostPrefixed })
   const hasRemoteHosts = !hostPrefixed && (mainHostsProjects.data?.hosts.length ?? 0) > 0
@@ -105,7 +111,7 @@ export function useWorkspaceSignals(): WorkspaceSignals | null {
   }, [queryClient, registry])
 
   return React.useMemo(
-    () => (projects ? { projects, signals, ...(hostSignals !== undefined ? { hostSignals } : {}), canReorder, onReorder: setOrder } : null),
-    [projects, signals, hostSignals, canReorder, setOrder],
+    () => (projects ? { projects, signals, ...(unreadIds ? { unread: unreadIds.split('\n') } : {}), ...(hostSignals !== undefined ? { hostSignals } : {}), canReorder, onReorder: setOrder } : null),
+    [projects, signals, unreadIds, hostSignals, canReorder, setOrder],
   )
 }

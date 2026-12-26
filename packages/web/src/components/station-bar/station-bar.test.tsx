@@ -30,7 +30,7 @@ const ask = (key: string, minutes: number): TowerDecision => {
 }
 const NONE = { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 }
 const PROJECT: StationBarProps = {
-  project: { id: 'x', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working', counts: NONE, decisions: [],
+  project: { id: 'x', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working', onTower: false, counts: NONE, decisions: [],
   elsewhere: null, openPanel: null, onOpenPanel: () => {},
 }
 const WORKSPACE: StationBarProps = { ...PROJECT, project: null, items: workspaceNavItems(undefined), place: 'ground' }
@@ -39,6 +39,8 @@ const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="
 const stationNames = () => within(screen.getByRole('navigation', { name: 'Stations' })).getAllByRole('link').map((link) => link.textContent)
 /** What the user sees of the arrival: the line, the glow and the title in the note. */
 const signals = () => ({ line: slot('tower-edge') !== null, glow: slot('tower-glow') !== null, note: slot('arrival-note')?.textContent ?? null })
+/** The count of the Tower station, as it is drawn. */
+const pill = () => document.querySelector('[data-station="needs-you"] [data-slot="station-count"]')?.textContent ?? null
 const note = (title: string, words: string) => `New decision${title}QuestionOpen in Tower${words}`
 const LINE_ONLY = { line: true, glow: false, note: null }
 const NOTHING = { line: false, glow: false, note: null }
@@ -113,11 +115,11 @@ describe('the stations', () => {
     expect(screen.getByRole('tooltip').textContent).toBe('Finished 3')
   })
 
-  it.each([...STATION_IDS, 'ground', null] as const)('marks only the place of the user: %s', (place) => {
+  it.each([...STATION_IDS, 'ground', null] as const)('marks only the place of the user, which does not decide the line: %s', (place) => {
     show({ place, decisions: [ask('a', 1)] })
     const marked = [...document.querySelectorAll<HTMLElement>('[aria-current="page"]')].map((element) => element.dataset.station ?? element.dataset.slot)
     expect(marked).toEqual(place === null ? [] : [place === 'ground' ? 'ground-button' : place])
-    expect(signals().line).toBe(place !== 'needs-you')
+    expect(signals().line).toBe(true)
   })
 })
 
@@ -128,6 +130,7 @@ describe('an arrival', () => {
     const bar = show({ decisions: [a] })
     bar.see({ decisions: [a, b] })
     expect(signals()).toEqual({ line: true, glow: true, note: note('Decide b', '2 decisions wait') })
+    expect(pill()).toBe('2· 9m')
     expect(within(slot('arrival-note')!).getByRole('link', { name: 'Open in Tower' }).getAttribute('href')).toBe('/p/x/needs-you')
     act(() => { vi.advanceTimersByTime(GLOW_MS) })
     expect(signals()).toMatchObject({ line: true, glow: false, note: note('Decide b', '2 decisions wait') })
@@ -138,7 +141,8 @@ describe('an arrival', () => {
   it('shows one note for the newest of several, with the total', () => {
     const bar = show({ decisions: [a] })
     bar.see({ decisions: [c, a, b] })
-    expect(signals().note).toBe(note('Decide c', '3 decisions wait'))
+    expect(signals()).toEqual({ line: true, glow: true, note: note('Decide c', '3 decisions wait') })
+    expect(pill()).toBe('3· 9m')
   })
 
   it('changes the note on the next arrival', () => {
@@ -146,28 +150,29 @@ describe('an arrival', () => {
     bar.see({ decisions: [a, b] })
     bar.see({ decisions: [a, b, c] })
     expect(signals()).toEqual({ line: true, glow: true, note: note('Decide c', '3 decisions wait') })
+    expect(pill()).toBe('3· 9m')
   })
 
   it('shows neither note nor glow on Tower', () => {
-    const bar = show({ place: 'needs-you', decisions: [a] })
-    bar.see({ place: 'needs-you', decisions: [a, b] })
-    expect(signals()).toEqual(NOTHING)
+    const bar = show({ place: 'needs-you', onTower: true, decisions: [a] })
+    bar.see({ place: 'needs-you', onTower: true, decisions: [a, b] })
+    expect([pill(), signals()]).toEqual(['2· 9m', NOTHING])
   })
 
   it('shows neither when the count falls, and no line at zero', () => {
     const bar = show({ decisions: [a, b] })
     bar.see({ decisions: [a] })
-    expect(signals()).toEqual(LINE_ONLY)
+    expect([pill(), signals()]).toEqual(['1· 9m', LINE_ONLY])
     bar.see({ decisions: [] })
-    expect(signals()).toEqual(NOTHING)
+    expect([pill(), signals()]).toEqual([null, NOTHING])
   })
 
   it('shows neither when the user changes the project or the scope', () => {
     const bar = show({ decisions: [a] })
     bar.see({ project: { id: 'y', name: 'other' }, decisions: [a, b] })
-    expect(signals()).toEqual(LINE_ONLY)
+    expect([pill(), signals()]).toEqual(['2· 9m', LINE_ONLY])
     bar.see({ project: null, decisions: [a, b, c] })
-    expect(signals()).toEqual(LINE_ONLY)
+    expect([pill(), signals()]).toEqual(['3· 9m', LINE_ONLY])
   })
 
   it('shows the line and the note without a glow with prefers-reduced-motion', () => {
@@ -175,6 +180,7 @@ describe('an arrival', () => {
     const bar = show({ decisions: [a] })
     bar.see({ decisions: [a, b] })
     expect(signals()).toEqual({ line: true, glow: false, note: note('Decide b', '2 decisions wait') })
+    expect(pill()).toBe('2· 9m')
   })
 
   it('leaves the focus in the field, and announces the note in a region that was there before', () => {
@@ -184,6 +190,7 @@ describe('an arrival', () => {
     bar.see({ decisions: [a, b] })
     expect(document.activeElement).toBe(screen.getByRole('textbox'))
     expect(region.contains(slot('arrival-note'))).toBe(true)
+    expect(signals().glow).toBe(true)
   })
 })
 
@@ -226,18 +233,19 @@ describe('the host chip', () => {
 })
 
 describe('the controls', () => {
-  it('ask for their panel, and close the panel that is open', () => {
+  it('ask for their panel, close the panel that is open, and say which control asked', () => {
     const onOpenPanel = vi.fn()
     const props = { onOpenPanel, elsewhere: { needsYou: 1, failedUnread: 0 }, host: { name: 'alpha', health: 'offline' } } as const
     const bar = show(props)
-    const press = () => { for (const name of ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']) fireEvent.click(slot(name)!) }
+    const controls = ['project-switch-button', 'elsewhere-chip', 'host-chip', 'ground-button']
+    const press = () => { for (const name of controls) fireEvent.click(slot(name)!) }
     press()
-    expect(onOpenPanel.mock.calls.flat()).toEqual(['projects', 'projects', 'hosts', 'ground'])
+    expect(onOpenPanel.mock.calls).toEqual([['projects', slot('project-switch-button')], ['projects', slot('elsewhere-chip')], ['hosts', slot('host-chip')], ['ground', slot('ground-button')]])
     onOpenPanel.mockClear()
     bar.see({ ...props, openPanel: 'projects' })
     expect(slot('project-switch-button')?.getAttribute('aria-expanded')).toBe('true')
     press()
-    expect(onOpenPanel.mock.calls.flat()).toEqual([null, null, 'hosts', 'ground'])
+    expect(onOpenPanel.mock.calls.map(([panel]) => panel)).toEqual([null, null, 'hosts', 'ground'])
   })
 
   it('open the command palette and the New task page', () => {

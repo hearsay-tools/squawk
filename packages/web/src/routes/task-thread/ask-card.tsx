@@ -581,6 +581,7 @@ function PendingAskContent({
   return (
     <div
       ref={cardRef}
+      data-persisted-draft=""
       data-slot="ask-card"
       data-resolved="false"
       data-ask-id={ask.id}

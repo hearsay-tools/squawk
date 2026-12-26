@@ -75,7 +75,7 @@ function SkillPicker({
 }) {
   return (
     <>
-      <Input aria-label="Filter skills" placeholder="Filter skills…" value={query} onChange={(event) => onQueryChange(event.target.value)} />
+      <Input data-search-field="" aria-label="Filter skills" placeholder="Filter skills…" value={query} onChange={(event) => onQueryChange(event.target.value)} />
       {error !== null ? <p role="alert" className="text-sm text-danger">Could not load skills: {error}</p> : (
         <div role="radiogroup" aria-label="Available skills" className="grid max-h-80 gap-2 overflow-y-auto">
           {matches.map((skill) => (

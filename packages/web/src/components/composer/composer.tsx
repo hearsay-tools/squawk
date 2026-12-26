@@ -138,7 +138,8 @@ export interface ComposerProps {
   onValueChange?: (text: string) => void
   /**
    * Controlled attachments (pass BOTH or neither), as `value` is for the text: the task thread
-   * keeps them in the run's composer draft, so they outlive Session's mount.
+   * keeps them in the run's composer draft, so they outlive Session's mount. The host also holds
+   * the reload on upgrade for them: the composer reports only attachments of its own.
    */
   attachments?: PendingAttachment[] | undefined
   onAttachmentsValueChange?: ((attachments: PendingAttachment[]) => void) | undefined
@@ -240,7 +241,7 @@ function defined<T>(value: T | undefined, fallback: T): T {
   return value === undefined ? fallback : value
 }
 
-/** What a reload would lose: unsent text no host stores, any attachment, a dictation in progress. */
+/** What goes with the composer: text and attachments that no host stores, a dictation in progress. */
 export function composerHoldsUnsentInput(text: string, attachments: number, dictating: boolean, textPersisted: boolean): boolean {
   return attachments > 0 || dictating || (!textPersisted && text.trim() !== '')
 }
@@ -367,7 +368,7 @@ function useComposerImages(
     setInternalImages(resolved)
     onValueChangeRef.current?.(resolved)
   }, [])
-  return { images, imagesRef, setImages }
+  return { images, imagesRef, setImages, unstored: value ? 0 : images.length }
 }
 
 function useComposerText(value: string | undefined, onValueChange: ((text: string) => void) | undefined) {
@@ -396,7 +397,7 @@ export function Composer(props: ComposerProps) {
     draftPersisted, attachments, onAttachmentsValueChange, allowAttachments, showSend,
   } = composerInput(props)
   const { text, textRef, setText } = useComposerText(value, onValueChange)
-  const { images, imagesRef, setImages } = useComposerImages(attachments, onAttachmentsValueChange)
+  const { images, imagesRef, setImages, unstored } = useComposerImages(attachments, onAttachmentsValueChange)
   const onAttachmentsChangeRef = useRef(onAttachmentsChange)
   onAttachmentsChangeRef.current = onAttachmentsChange
   useEffect(() => {
@@ -799,7 +800,7 @@ export function Composer(props: ComposerProps) {
   const effectiveError = submissionError ?? (externalError || null)
   const hasCompactFeedback = composerHasCompactFeedback(stopPending, busy, effectiveError, idleFeedback)
   const atRest = composerAtRest(phoneRest && !engaged, text !== '' || images.length > 0, recording !== null, hasCompactFeedback)
-  useUnsentDraft(composerHoldsUnsentInput(text, images.length, recording !== null, draftPersisted === true))
+  useUnsentDraft(composerHoldsUnsentInput(text, unstored, recording !== null, draftPersisted === true))
   const dictationButton = dictation.supported ? <ComposerDictationButton mode={mode} onStart={() => { if (!editsBlocked()) dictation.start() }} /> : null
   const finishControl = mode.primaryFinish ? <ComposerFinishButton mode={mode} onFinish={() => void onFinish?.()} /> : null
   const stopControl = mode.showStop ? <ComposerStopButton mode={mode} onStop={() => void stop()} /> : null

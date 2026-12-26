@@ -366,6 +366,7 @@ function TaskSearchInput({
       />
       <input
         type="text"
+        data-search-field=""
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         placeholder={placeholder}

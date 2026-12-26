@@ -40,21 +40,18 @@ export function expectSectionPage(browser: AgentBrowser, { url, ready, list, pic
   browser.waitForFunction(`document.querySelector(${JSON.stringify(ready)}) !== null`)
   const wide = sample()
   expect(wide).toMatchObject({ list: true, picker: false, overflow: false })
-  // The rail and the sidebar take the rest of the window.
-  const chrome = 1440 - wide.page
+  // No column of the shell stands beside the page.
+  expect(wide.page).toBe(1440)
 
   // The page's own width decides: the picker stays one pixel below the limit, on a desktop window.
-  browser.setViewport(LIST_FROM + chrome, 900)
+  browser.setViewport(LIST_FROM, 900)
   expect(sample()).toMatchObject({ page: LIST_FROM, list: true, picker: false, overflow: false })
-  browser.setViewport(LIST_FROM + chrome - 1, 900)
+  browser.setViewport(LIST_FROM - 1, 900)
   expect(sample()).toMatchObject({ page: LIST_FROM - 1, list: false, picker: true, overflow: false })
 
-  // With the rail and the sidebar beside it, a narrow page keeps its full content width.
-  for (const width of [1024, 768]) {
-    browser.setViewport(width, 900)
-    const page = width - chrome
-    expect(sample(), `${width}px window`).toEqual({ page, content: page - PAGE_GUTTERS, list: false, picker: true, overflow: false })
-  }
+  // A narrow desktop page keeps its full content width.
+  browser.setViewport(768, 900)
+  expect(sample()).toEqual({ page: 768, content: 768 - PAGE_GUTTERS, list: false, picker: true, overflow: false })
 
   for (const theme of ['light', 'dark'] as const) {
     browser.evaluate(`document.documentElement.classList.remove('light', 'dark'); document.documentElement.classList.add('${theme}')`)

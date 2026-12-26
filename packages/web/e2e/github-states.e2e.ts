@@ -36,7 +36,7 @@ it.each(['loading', 'empty', 'error'].flatMap(state => ['light', 'dark'].map(the
     await rememberGithubView('issues')
     stateBrowser.setViewport(402, 900)
     stateBrowser.goto(`${baseUrl}${scoped('/')}`)
-    stateBrowser.waitForFunction(`document.querySelector('a[href="${scoped('/github')}"]') !== null`)
+    stateBrowser.waitForFunction(`document.querySelector('[data-slot="mobile-tab-bar"] a[href="${scoped('/github')}"]') !== null`)
     stateBrowser.evaluate(`(() => {
       const nativeFetch = window.fetch;
       window.fetch = (input, init) => {

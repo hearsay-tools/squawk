@@ -239,12 +239,14 @@ function settleNamedHistoryAnchor(key: string): HistoryAnchor {
 
 type ArrivalSample = { top: number; maxTop: number }
 
-/** Capture every destination-transcript animation frame around a client-side task switch. */
-function navigateAndSampleArrival(runId: string): ArrivalSample[] {
+/** Capture every destination-transcript animation frame around a client-side task switch. The
+ *  switch is a click on the row of the task list, or, on a phone, which has no list, a history
+ *  entry that the router follows. */
+function navigateAndSampleArrival(runId: string, via: 'list' | 'history' = 'list'): ArrivalSample[] {
   const href = `/p/${bootProject}/tasks/${runId}`
   browser.evaluate(`(() => {
-    const link = document.querySelector(${JSON.stringify(`a[href="${href}"]`)})
-    if (!link) throw new Error('missing task navigation link: ${href}')
+    const link = document.querySelector(${JSON.stringify(`[data-slot="thread-task-list"] a[href="${href}"]`)})
+    if (${via === 'list'} && !link) throw new Error('missing task navigation link: ${href}')
     const samples = []
     let attempts = 0
     const sample = () => {
@@ -265,7 +267,11 @@ function navigateAndSampleArrival(runId: string): ArrivalSample[] {
     }
     delete document.documentElement.dataset.e2eArrival
     requestAnimationFrame(sample)
-    link.click()
+    if (${via === 'list'}) link.click()
+    else {
+      history.pushState({}, '', ${JSON.stringify(href)})
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }
   })()`)
   const packed = browser.waitForValue(
     `document.documentElement.dataset.e2eArrival || null`,
@@ -531,7 +537,7 @@ describe('progressive long-session history', () => {
     browser.screenshot(join(artifactsDir, 'progressive-history-thread-switch.png'), { viewport: true })
 
     browser.setViewport(390, 844)
-    const mobileTailArrival = navigateAndSampleArrival(RUN_ID)
+    const mobileTailArrival = navigateAndSampleArrival(RUN_ID, 'history')
     expect(Math.min(...mobileTailArrival.map(({ top }) => top))).toBeGreaterThan(40)
     expect(mobileTailArrival.at(-1)!.maxTop - mobileTailArrival.at(-1)!.top).toBeLessThan(80)
     browser.screenshot(join(artifactsDir, 'progressive-history-thread-switch-mobile.png'), {

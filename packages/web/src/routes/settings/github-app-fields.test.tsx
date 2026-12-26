@@ -6,6 +6,7 @@ import { deleteGithubApp, finishGithubApp, getGithubAppPermissions, getGithubLog
 import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
+import { hasUnsavedPageInput } from '@/lib/version-reload'
 import { chooseOption, openOptions } from '@/test/option-select.testkit'
 import { GithubLoginSection } from './github-login-section'
 
@@ -153,11 +154,16 @@ describe('the level of a GitHub App', () => {
     const options = await screen.findAllByRole('option')
     expect(options.map(option => option.textContent)).toEqual(['No access', 'Read'])
     fireEvent.click(options[1]!)
+    expect(hasUnsavedPageInput()).toBe(true)
+    await chooseOption(screen.getByRole('combobox', { name: 'Administration' }), 'No access')
+    expect(hasUnsavedPageInput()).toBe(false)
+    await chooseOption(screen.getByRole('combobox', { name: 'Administration' }), 'Read')
     await chooseOption(contents, 'Write')
     expect(screen.getByText(RULE)).toBeTruthy()
     vi.mocked(putGithubLogin).mockResolvedValue(using('custom', { contents: 'write', administration: 'read' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save the list' }))
     expect(await screen.findByText('Administration (read), Contents (write)')).toBeTruthy()
+    expect(hasUnsavedPageInput()).toBe(false)
     expect(sent()).toEqual([{ setting: 'cockpit', loginId: 'app-123', level: 'custom', permissions: { administration: 'read', contents: 'write' } }])
     fireEvent.click(screen.getByRole('button', { name: 'Change the list' }))
     await waitFor(() => expect(getGithubAppPermissions).toHaveBeenCalledTimes(2))
@@ -185,6 +191,15 @@ describe('Add an existing GitHub App', () => {
     expect(key()).toBe('')
     await waitFor(() => expect(JSON.stringify(client.getMutationCache().getAll().map(mutation => mutation.state))).not.toContain('MIIEtestkey'))
     expect(document.body.innerHTML).not.toContain('MIIEtestkey')
+  })
+
+  it.each([['an App ID', '123', ''], ['a key', '', KEY]])('reports %s as unsaved until the field is empty', async (_name, appId, privateKey) => {
+    await show(HOST_ONLY)
+    expect(hasUnsavedPageInput()).toBe(false)
+    fill(appId, privateKey)
+    expect(hasUnsavedPageInput()).toBe(true)
+    fill('', '')
+    expect(hasUnsavedPageInput()).toBe(false)
   })
 
   it('reads the key from a file', async () => {

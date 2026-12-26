@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { BAR, closeGroundMenu, GROUND_MENU, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 let root: string
@@ -34,7 +35,11 @@ it('hides automations and refuses its API only with the explicit opt-out', async
   browser.goto(`${base}/p/${project}/automations`)
   browser.waitForFunction(`document.body.textContent.includes('Automations are off')`)
   expect(browser.text('main')).toContain('Unset HSQ_AUTOMATIONS')
-  expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
+  waitForHealth(browser)
+  expect(browser.count(`${BAR} a[href$="/automations"]`)).toBe(0)
+  openGroundMenu(browser)
+  expect(browser.count(`${GROUND_MENU} a[href$="/automations"]`)).toBe(0)
+  closeGroundMenu(browser)
   const refused = await fetch(`${base}/api/v1/automations`)
   expect(refused.status).toBe(409)
   expect(((await refused.json()) as { error: string }).error).toContain('unset HSQ_AUTOMATIONS')

@@ -4,6 +4,7 @@ import { clickInView, waitForSettledSample } from './visual-ready'
 import { artifactsDir, createGitHubFixture, DESKTOP, openWorkflowMenu, waitForThread } from './github-fixture'
 import type { GitHubFixture, GithubPayload } from './github-fixture'
 import { pathShown } from './route-shown'
+import { station, waitForBar } from './desktop-bar.testkit'
 
 /**
  * The GitHub tab (R6 Step 1.1) end-to-end against the shared dry-run environment.
@@ -54,9 +55,9 @@ describe('the GitHub tab against the live dry-run server', () => {
   it('the nav shows the GitHub item when the live forge payload reports the driver available', () => {
     expect(forgeAvailable).toBe(true)
     browser.goto(`${baseUrl}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav') !== null`)
+    waitForBar(browser)
     // The item waits on the health answer — poll rather than sample.
-    browser.waitForFunction(`document.querySelector('nav a[href="${scoped('/github')}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${station('github')}[href="${scoped('/github')}"]') !== null`)
   })
 
   it('/github lists the real issues and PRs with honest counts', async () => {
@@ -82,7 +83,7 @@ describe('the GitHub tab against the live dry-run server', () => {
 
     // Health answers after the github payload on this box — settle the forge-gated nav item
     // (an assertion of the gate on the tab's own page, and an honest screenshot).
-    browser.waitForFunction(`document.querySelector('nav a[href="${scoped('/github')}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${station('github')}[href="${scoped('/github')}"]') !== null`)
     browser.screenshot(`${artifactsDir}/github-desktop.png`)
   })
 
@@ -129,7 +130,7 @@ describe('the GitHub tab against the live dry-run server', () => {
     )
 
     // Same settle rule as above: the screenshot must show the whole truth, nav item included.
-    browser.waitForFunction(`document.querySelector('nav a[href="${scoped('/github')}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${station('github')}[href="${scoped('/github')}"]') !== null`)
     browser.screenshot(`${artifactsDir}/github-detail.png`)
     browser.press('Escape')
   })
@@ -180,7 +181,7 @@ describe('the GitHub tab against the live dry-run server', () => {
       `document.querySelector('[data-slot="gh-event-row"][data-kind="labeled"]') !== null`,
     )
 
-    browser.waitForFunction(`document.querySelector('nav a[href="${scoped('/github')}"]') !== null`)
+    browser.waitForFunction(`document.querySelector('${station('github')}[href="${scoped('/github')}"]') !== null`)
     browser.screenshot(`${artifactsDir}/github-thread-timeline.png`)
   })
 

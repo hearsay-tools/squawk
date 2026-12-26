@@ -9,7 +9,8 @@ import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture 
 import { waitForSettledSample } from './visual-ready'
 
 // The four stations bar (.ai/specs/2026-12-18-four-stations-shell.md §1, §2) with real layout and
-// the real stylesheet. The shell does not mount the bar yet, so a private page renders it.
+// the real stylesheet. A private page renders it, to give it every state; `desktop-shell.e2e.ts` has
+// the bar in the shell.
 const fixtureName = 'station-bar'
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/station-bar')
 let browser: AgentBrowser
@@ -33,7 +34,7 @@ beforeAll(async () => {
     const decision = (key, minutes) => ({ key, title: 'Fix the flaky address validator test', kind: 'Permission', since: since(minutes), askedAt: since(minutes) });
     const waiting = [decision('a', 14), decision('b', 6), decision('c', 2)];
     const base = { project: { id: 'parcel-pilot', name: 'parcel-pilot' }, items: visibleNavItems({ forge: true }), place: 'working',
-      counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0 }, host: null };
+      counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 3 }, decisions: waiting, elsewhere: { needsYou: 2, failedUnread: 0 }, host: null, onTower: false };
     const failed = { counts: { needsYou: 0, inMotion: 9, failedUnread: 1, finishedUnread: 3 } };
     const states = {
       decisions: base,

@@ -8,7 +8,7 @@ import { usePreviewPaneTransport } from './use-preview-pane-transport'
 
 // The real socket and the real page-activity store under the hook (hearsay-tools/squawk#4354).
 vi.mock('@/lib/project-router', () => ({ useActiveProjectId: () => undefined }))
-vi.mock('./use-media-query', () => ({ PREVIEW_PHONE_QUERY: 'phone', useMediaQuery: () => false }))
+vi.mock('@/lib/use-media-query', () => ({ PREVIEW_PHONE_QUERY: 'phone', useMediaQuery: () => false }))
 vi.mock('@/components/ui/toaster', () => ({ toast: vi.fn() }))
 
 const server: PreviewServer = { port: 5173, command: 'npm run dev', cwd: '.', label: 'web', registeredAt: '2026-10-01T00:00:00Z', answeredAtRegistration: false }

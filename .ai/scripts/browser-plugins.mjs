@@ -32,13 +32,13 @@ const groups = [
   [['pull-requests', 'preview'], 'task-changes task-files task-tab-row-fold'],
   [['pull-requests', 'automations'], 'github-sidebar'],
   [['pull-requests', 'automations', 'hosts'], 'task-views-layout'],
-  [['pull-requests', 'reports'], 'sidebar-ellipsis-click new-task'],
+  [['pull-requests', 'reports'], 'new-task'],
   [['reports'], 'phone-shell-gestures'],
   [['github', 'preview'], 'git-sidebar'],
   [['activity', 'workers'], 'pending-question'],
   [['activity', 'preview'], 'task-thread-session'],
   [null, `activity-preview-absent agents-settings-mobile automations cockpit-items command-palette
-    completion-strip component-places create-project embedded-cockpit-places github-core
+    completion-strip component-places create-project desktop-shell embedded-cockpit-places github-core
     github-layout github-paging github-pr-review github-states home-recovery index-workload
     ios-sweep issue-linked-tasks mobile-projects mobile-tab-bar multi-question-cards needs-you-page
     no-boot-project page-headings page-shell phone-ask-card plugin-changes plugin-marketplace plugin-screens project-order

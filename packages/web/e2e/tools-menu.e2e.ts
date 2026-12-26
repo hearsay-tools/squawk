@@ -4,11 +4,12 @@ import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/ru
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { pathShown } from './route-shown'
+import { closeGroundMenu, goToGround, GROUND_MENU, groundItem, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 
 /**
- * The Tools dropdown (Step 4.2) against the shared dev env — a real `/api/v1/health` probing this
+ * The Tools row of Ground and the Tools page (Step 4.2) against the shared dev env — a real `/api/v1/health` probing this
  * machine's actual toolchain. Nothing here hardcodes a tool name: the suite fetches the health
- * answer from Node (as smoke.e2e.ts does — `eval` cannot await) and asserts the menu renders
+ * answer from Node (as smoke.e2e.ts does — `eval` cannot await) and asserts the page renders
  * exactly that, whatever this machine happens to have installed.
  */
 
@@ -34,7 +35,7 @@ function expectedRecovery(name: string): string | null {
   return null
 }
 
-/** What (if anything) keeps the aggregate dot from green, derived from the live health answer the
+/** What (if anything) puts the warning dot on the Tools row, derived from the live health answer the
  *  same way `toolsBlocker()` derives it: the dot is amber only when cez cannot start a task at all,
  *  not merely because an optional tool is absent. */
 function blockerFor(health: Health): string | null {
@@ -56,8 +57,7 @@ let bootProject: string
  *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
-const TRIGGER = '[data-slot="tools-menu-trigger"]'
-const MENU = '[data-slot="tools-menu-content"]'
+const PAGE = '[data-route="workspace-tools"]'
 
 beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
@@ -73,48 +73,48 @@ afterAll(() => {
   browser?.close()
 })
 
-describe('tools menu', () => {
+describe('tools', () => {
   beforeAll(() => {
     browser.goto(baseUrl + scoped('/'))
-    // The trigger is data-driven: it exists only once the health query has answered.
-    browser.waitForFunction(`document.querySelector('${TRIGGER}') !== null`)
+    // The warning dot and the version are data-driven: they wait for the health answer.
+    waitForHealth(browser)
   })
 
-  it('summarizes the health answer on the closed trigger', async () => {
+  it('summarizes the health answer on the Tools row of Ground', async () => {
     // Read health at assertion time: an earlier spec may have mutated defaultRunner in memory.
     const live = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as Health
     expect(live.checks.length).toBeGreaterThan(0)
 
     const blocker = blockerFor(live)
-    const missing = live.checks.filter((c) => !c.available).map((c) => c.name)
-    let expectedTitle = `Squawk v${live.version}`
-    if (blocker) expectedTitle += ` · ${blocker}`
-    else if (missing.length > 0) expectedTitle += ` · optional: ${missing.join(', ')} not installed`
-    expect(browser.evaluate(`document.querySelector('${TRIGGER}').getAttribute('title')`)).toBe(expectedTitle)
-
-    // The approved icon-only trigger adds a dot only for a task-blocking condition.
-    // Optional-tool details remain available in its tooltip and menu.
-    expect(
-      browser.evaluate(`document.querySelector('${TRIGGER} [data-slot="status-dot"]')?.dataset.tone ?? null`)
-    ).toBe(blocker ? 'pending' : null)
+    openGroundMenu(browser)
+    expect(browser.text(`${GROUND_MENU} [data-slot="version-chip"]`)).toBe(`v${live.version}`)
+    const row = browser.evaluate(`(() => {
+      const row = document.querySelector('${groundItem('/tools')}')
+      return { title: row.getAttribute('title'), tone: row.querySelector('[data-slot="ground-tools-dot"]')?.dataset.tone ?? null }
+    })()`)
+    // The dot shows only for a task-blocking condition. A missing optional tool does not set it.
+    expect(row).toEqual({ title: blocker, tone: blocker ? 'pending' : null })
+    closeGroundMenu(browser)
   })
 
-  it('opens a menu listing exactly the tools /api/v1/health reports', () => {
-    browser.click(TRIGGER)
-    browser.waitForFunction(`document.querySelector('${MENU}') !== null`)
+  it('opens a page listing exactly the tools /api/v1/health reports', () => {
+    goToGround(browser, '/tools')
+    browser.waitForFunction(`document.querySelectorAll('${PAGE} [data-slot="tool-row"]').length === ${health.checks.length}`)
 
-    const rows = browser.evaluate(`[...document.querySelectorAll('${MENU} [data-slot="tool-row"]')].map((row) => ({
+    const rows = browser.evaluate(`[...document.querySelectorAll('${PAGE} [data-slot="tool-row"]')].map((row) => ({
       name: row.dataset.tool,
       available: row.dataset.available,
-      version: row.querySelector('[data-slot="tool-version"]')?.textContent ?? null,
+      state: row.querySelector('dd > span')?.textContent ?? null,
+      line: row.querySelector('dd')?.textContent ?? null,
       dryRun: row.querySelector('[data-slot="tool-dry-run"]')?.textContent ?? null,
       dryRunTitle: row.querySelector('[data-slot="tool-dry-run"]')?.getAttribute('title') ?? null,
       hint: row.querySelector('[data-slot="tool-hint"]')?.textContent ?? null,
-      setupHref: (row.closest('a') ?? row.querySelector('a'))?.getAttribute('href') ?? null,
+      setupHref: row.querySelector('[data-slot="tool-setup"]')?.getAttribute('href') ?? null,
     }))`) as Array<{
       name: string
       available: string
-      version: string | null
+      state: string | null
+      line: string | null
       dryRun: string | null
       dryRunTitle: string | null
       hint: string | null
@@ -132,30 +132,28 @@ describe('tools menu', () => {
           expect(row?.dryRun).toBe('Dry run')
           expect(row?.dryRunTitle).toBe(check.version)
         } else {
-          expect(row?.version).toBe(check.version ?? 'Installed')
+          expect(row?.line).toBe(check.version ? `Installed· ${check.version}` : 'Installed')
         }
         expect(row?.setupHref).toBeNull()
       } else {
-        expect(row?.version).toBe('Not installed')
-        if (check.hint) expect(row?.hint).toBe(check.hint)
+        expect(row?.state).toBe('Not installed')
+        // The page draws backticked commands as code and capitalizes "install".
+        if (check.hint) expect(row?.hint?.toLowerCase()).toBe(check.hint.replaceAll('`', '').toLowerCase())
         expect(row?.setupHref).toBe(expectedRecovery(check.name))
       }
     }
 
-    browser.screenshot(`${artifactsDir}/tools-menu-open.png`)
+    browser.screenshot(`${artifactsDir}/tools-page.png`)
   })
 
-  it('routes the cog row to global Settings → Agents and closes the menu', () => {
-    browser.click(TRIGGER)
-    browser.waitForFunction(`document.querySelector('${MENU}') !== null`)
-    expect(
-      browser.evaluate(`document.querySelector('${MENU} [data-slot="tools-settings"]').getAttribute('href')`)
-    ).toBe('/settings/global/agents')
+  it('routes the Tool settings link of the Tools page to global Settings → Agents', () => {
+    goToGround(browser, '/tools')
+    const link = `${PAGE} [data-slot="tools-settings"]`
+    browser.waitForFunction(`document.querySelector('${link}') !== null`)
+    expect(browser.evaluate(`document.querySelector('${link}').getAttribute('href')`)).toBe('/settings/global/agents')
 
-    browser.click(`${MENU} [data-slot="tools-settings"]`)
+    browser.click(link)
     pathShown(browser, `/settings/global/agents`)
-    browser.waitForFunction(`document.querySelector('${MENU}') === null`)
-    expect(browser.count(MENU)).toBe(0)
-    expect(browser.url()).toContain('/settings/global/agents')
+    browser.waitForFunction(`document.querySelector('[data-route="settings-global-agents"]') !== null`)
   })
 })

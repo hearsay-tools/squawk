@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   RELOADED_FOR_KEY,
   alreadyReloadedFor,
+  hasUnsavedPageInput,
   hasUnsentInput,
+  holdUnsentDraft,
   observeServerVersion,
   reloadForVersion,
   trackTyping,
@@ -104,6 +106,19 @@ describe('hasUnsentInput', () => {
     first.unmount()
   })
 
+  it('is lost with the page only while a component or a field holds it, not a store', () => {
+    const release = holdUnsentDraft()
+    expect([hasUnsentInput(), hasUnsavedPageInput()]).toEqual([true, false])
+    release()
+    const form = renderHook(({ unsent }) => useUnsentDraft(unsent), { initialProps: { unsent: true } })
+    expect(hasUnsavedPageInput()).toBe(true)
+    form.rerender({ unsent: false })
+    expect(hasUnsavedPageInput()).toBe(false)
+    document.body.innerHTML = '<input>'
+    type(document.querySelector('input')!, 'typed')
+    expect(hasUnsavedPageInput()).toBe(true)
+  })
+
   it('counts a cleared saved value, and not a field typed back to what it showed', () => {
     document.body.innerHTML = '<textarea>saved prompt</textarea><input value="14">'
     const [prompt, days] = document.body.children as unknown as [HTMLTextAreaElement, HTMLInputElement]
@@ -120,6 +135,12 @@ describe('hasUnsentInput', () => {
   it('ignores text a draft store keeps', () => {
     document.body.innerHTML = '<div data-persisted-draft><textarea></textarea></div>'
     type(document.querySelector('textarea')!, 'kept in localStorage')
+    expect(hasUnsentInput()).toBe(false)
+  })
+
+  it('ignores a field that finds something in the page', () => {
+    document.body.innerHTML = '<input data-search-field>'
+    type(document.querySelector('input')!, 'flaky')
     expect(hasUnsentInput()).toBe(false)
   })
 

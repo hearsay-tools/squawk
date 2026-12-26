@@ -7,9 +7,10 @@ import type { ProviderStatusResponse, Runner, WorkflowsResponse } from '@open-me
 import { resetToasts } from '@/components/ui/toaster'
 
 import { githubTaskRef } from '@/lib/github-task'
+import { hasUnsavedPageInput, hasUnsentInput, trackTyping } from '@/lib/version-reload'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
-import { readFollowupPrompt, readFollowupSelection, writeFollowupSelection } from './hand-to-agent-draft'
+import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from './hand-to-agent-draft'
 
 beforeAll(() => {
   // cmdk scrolls the selected item into view; jsdom has no scrollIntoView.
@@ -967,6 +968,59 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
     await openDetail()
     // Spent → back to the untouched pre-fill, not to an empty box.
     expect(promptValue()).toBe(BASE)
+  })
+})
+
+describe('the box holds the page once the user wrote in it, whatever the browser keeps', () => {
+  const refuse = () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new DOMException('refused', 'QuotaExceededError') })
+    }
+  }
+  const type = (value: string) => {
+    fireEvent.focusIn(promptField())
+    fireEvent.input(promptField(), { target: { value } })
+  }
+  let stop = () => {}
+  beforeEach(() => { stop = trackTyping() })
+  afterEach(() => { stop(); vi.restoreAllMocks() })
+
+  it('holds a new text, and the first text again', async () => {
+    writeFollowupPrompt(ISSUE_142.url, 'first')
+    stubFetch()
+    await openDetail()
+    expect(hasUnsavedPageInput()).toBe(false)
+    type('second')
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
+    type('first')
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
+  })
+
+  it.each([['an empty box', ''], ['the pre-fill', BASE]])('holds %s when the browser refuses each read and delete', async (_name, value) => {
+    writeFollowupPrompt(ISSUE_142.url, 'old')
+    stubFetch()
+    await openDetail()
+    refuse()
+    type(value)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
+  })
+
+  it('holds nothing before the user writes, with the storage blocked', async () => {
+    refuse()
+    stubFetch()
+    await openDetail()
+    expect(promptValue()).toBe(BASE)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([false, false])
+  })
+
+  it('holds nothing after a run took the text', async () => {
+    stubFetch()
+    await openDetail()
+    type('spend me')
+    refuse()
+    fireEvent.click(screen.getByRole('button', { name: /Run agent on this issue/ }))
+    await waitFor(() => expect(promptValue()).toBe(BASE))
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([false, false])
   })
 })
 

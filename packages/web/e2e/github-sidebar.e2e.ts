@@ -14,6 +14,7 @@ import { artifactsDir } from './github-fixture'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { SHOWN_URL, searchShown } from './route-shown'
 import { expectSectionPage } from './section-page.testkit'
+import { station, TASK_LIST } from './desktop-bar.testkit'
 // fixture-server starts: 1
 
 /**
@@ -389,42 +390,6 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     }
   }, 90_000)
 
-  it('keeps every labeled view row inside the narrowest sidebar, with no More menu (hearsay-tools/squawk#5162)', () => {
-    browser.setViewport(DESKTOP.width, DESKTOP.height)
-    // A page early in the list (Settings sits last) and one the old strip hid behind More (Git).
-    for (const { path, active } of [
-      { path: scoped('/settings'), active: 'Settings' },
-      { path: scoped('/git'), active: 'Git' },
-    ]) {
-      browser.goto(`${base}${path}`)
-      // GitHub mounts only after health or the project registry confirms forge availability.
-      browser.waitForFunction(`document.querySelector('[data-slot="view-tabs"] a[aria-label="GitHub"]') !== null && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"][aria-label="${active}"]') !== null`)
-      const fit = waitForSettledSample(browser, `(() => {
-        const nav = document.querySelector('[data-slot="view-tabs"]');
-        const inner = nav.getBoundingClientRect().right - parseFloat(getComputedStyle(nav).paddingRight);
-        const rows = [...nav.querySelectorAll('[data-view-tab]')];
-        const label = (row) => row.querySelector(':scope > span:not([data-slot="count"])');
-        return {
-          sidebar: Math.round(nav.getBoundingClientRect().width),
-          overflow: rows.map((row) => Math.round(row.getBoundingClientRect().right - inner)).filter((over) => over > 0),
-          heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))],
-          unlabeled: rows.filter((row) => {
-            const text = label(row);
-            return !text?.clientWidth || text.scrollWidth > text.clientWidth || text.innerText.trim() !== row.getAttribute('aria-label');
-          }).length,
-          current: label(nav.querySelector('[data-view-tab][aria-current="page"]')).innerText.trim(),
-          buttons: nav.querySelectorAll('button').length,
-        };
-      })()`) as { sidebar: number; overflow: number[]; heights: number[]; unlabeled: number; current: string; buttons: number }
-      expect(fit.sidebar, path).toBeLessThanOrEqual(264) // the default, narrowest column (its 1px border sits outside the nav)
-      expect(fit.overflow, path).toEqual([])
-      expect(fit.heights, path).toEqual([28])
-      expect(fit.unlabeled, path).toBe(0)
-      expect(fit.current, path).toBe(active)
-      expect(fit.buttons, path).toBe(0)
-    }
-  })
-
   it('shows the list on a wide page and the pills on a narrow one, never both (hearsay-tools/squawk#5570)', async () => {
     await remember('issues')
     expectSectionPage(browser, {
@@ -433,20 +398,20 @@ describe('GitHub filter list (#622), the first column of the page (hearsay-tools
     })
   }, 90_000)
 
-  it('keeps the task list in the shell on every view, and the GitHub filters on the GitHub page only', async () => {
+  it('draws no task list outside a thread, and the GitHub filters on the GitHub page only', async () => {
     browser.setViewport(DESKTOP.width, DESKTOP.height)
     browser.goto(`${base}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null`)
+    expect(browser.count(TASK_LIST)).toBe(0)
     expect(browser.count(SIDEBAR)).toBe(0)
 
     browser.goto(`${base}${scoped('/github?filter=all')}`)
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
     expect(browser.count(`[data-slot="section-page-list"] ${SIDEBAR}`)).toBe(1)
-    browser.waitForFunction(`document.querySelectorAll('[data-slot="task-quick-list"]').length === 1`)
-    expect(browser.count('[data-slot="section-page"] [data-slot="task-quick-list"]')).toBe(0)
+    expect(browser.count(TASK_LIST)).toBe(0)
 
-    browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
+    browser.click(station('needs-you'))
+    browser.waitForFunction(`document.querySelector('[data-route="needs-you"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
 
     browser.goto(`${base}/p/default/settings/agent-defaults`)
     browser.waitForFunction(`document.querySelector('[data-slot="settings-sidebar"] [data-section="agent-defaults"][aria-current="page"]') !== null`)

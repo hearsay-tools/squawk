@@ -3,7 +3,9 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { mergeStationData, otherWaitingTasks, stableStationData, stationData } from '@/lib/station-data'
+import { mergeStationData, otherWaitingTasks, stableStationData, stationData, withOpenSignal } from '@/lib/station-data'
+import { makeProject } from '@/test/multi-host.testkit'
+import { switchNav, waits } from '@/test/project-switch.testkit'
 import { summaryOf } from '@/test/run-summary-fixture'
 
 const NOW = Date.UTC(2026, 11, 25, 12)
@@ -36,6 +38,26 @@ it('takes In flight from the list, which has the workers, and every other count 
   const [index, list] = [stationData(RUNS), stationData([run('works'), run('works-too')])]
   expect(mergeStationData(index, list)).toEqual({ ...index, counts: { ...index.counts, inMotion: 2 } })
   expect([mergeStationData(index, undefined), mergeStationData(undefined, list)]).toEqual([index, list])
+})
+
+describe('withOpenSignal', () => {
+  const projects = [makeProject('a'), makeProject('b')]
+  const data = stationData(RUNS)
+
+  it('gives the row of the open project what Tower counts, and leaves the other rows', () => {
+    const nav = withOpenSignal({ ...switchNav({ projects, signals: { a: waits(1), b: waits(2) } }), unread: ['a'] }, 'a', data)
+    expect([nav.signals?.get('a'), nav.signals?.get('b'), nav.unread]).toEqual([data.signal, waits(2), []])
+  })
+
+  it('knows only that row while the index has not answered', () => {
+    const nav = withOpenSignal(switchNav({ projects, signals: null }), 'a', data)
+    expect([[...nav.signals!.keys()], nav.unread]).toEqual([['a'], ['b']])
+  })
+
+  it.each([{ project: null, counts: data }, { project: 'a', counts: undefined }])('changes nothing without a project or its tasks', ({ project, counts }) => {
+    const nav = switchNav({ projects, signals: null })
+    expect(withOpenSignal(nav, project, counts)).toBe(nav)
+  })
 })
 
 it('keeps the object while an unrelated event changes nothing in it', () => {

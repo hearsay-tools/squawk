@@ -9,6 +9,7 @@ import { DiamondGlyph } from '@/components/station-bar/station-glyph'
 import { Button } from '@/components/ui/button'
 import { Link, useNavigate } from '@/lib/project-router'
 import type { ElsewhereSignal } from '@/lib/station-model'
+import type { OpenBarPanel } from '@/lib/use-bar-panels'
 import { cn } from '@/lib/utils'
 
 const BAR_CLASS = 'row-start-1 min-w-0 border-b border-border bg-card pt-[env(safe-area-inset-top)] md:hidden'
@@ -20,7 +21,7 @@ export function MobileTopBar({ project, elsewhere, openPanel, onOpenPanel, canCr
   project: { name: string } | null | undefined
   elsewhere: ElsewhereSignal | null
   openPanel: BarPanel | null
-  onOpenPanel: (panel: BarPanel | null) => void
+  onOpenPanel: OpenBarPanel
   canCreateTask: boolean
   creatingTask: boolean
 }) {
@@ -28,7 +29,7 @@ export function MobileTopBar({ project, elsewhere, openPanel, onOpenPanel, canCr
     <header data-slot="mobile-top-bar" className={BAR_CLASS}>
       <div data-drop="search detail new-task" className="group/bar flex h-[56px] min-w-0 items-center gap-2 px-2">
         {project === undefined ? null : (
-          <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects'} onClick={() => onOpenPanel('projects')} className="min-w-0 shrink" />
+          <ProjectSwitch project={project} elsewhere={elsewhere} open={openPanel === 'projects'} onClick={(event) => onOpenPanel('projects', event.currentTarget)} className="min-w-0 shrink" />
         )}
         <div className="flex-1" />
         <SearchField />

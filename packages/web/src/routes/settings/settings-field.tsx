@@ -59,7 +59,7 @@ export function SettingsField({
   saved?: boolean | undefined
   /** Keep the controls under the title at full width instead of in the right column. */
   wide?: boolean
-  /** Mark the field for the version-reload guard's typed-input scan. */
+  /** The caller reports this field's unsaved input itself (`useSettingsDraft` or `useUnsentDraft`), so the typed-input scan skips it. */
   reportsDirty?: boolean
   /** The id of the field's one control: the title becomes its `<label>`. */
   controlId?: string | undefined

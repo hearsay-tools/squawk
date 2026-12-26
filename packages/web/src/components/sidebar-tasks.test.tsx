@@ -1,7 +1,7 @@
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { runAddress } from '@/api/run-address'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -20,7 +20,9 @@ vi.mock('@/api/client', async (original) => ({ ...(await original<typeof import(
 const NOW = new Date('2026-07-01T01:00:00Z')
 
 beforeEach(() => {
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  Element.prototype.scrollIntoView = vi.fn()
+  // A touch screen at desktop width: the shell draws the task list, and its rows swipe.
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
   setApiTransport(() => new Promise(() => {}))
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -31,7 +33,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); resetToasts(); resetSwipeStore(
 
 function Location() { return <output data-testid="location">{useLocation().pathname}</output> }
 
-function renderSidebar(route: string) {
+function renderThread(route: string) {
   const createdAt = '2026-07-01T00:00:00Z'
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: {} })
@@ -41,32 +43,17 @@ function renderSidebar(route: string) {
     { id: 'unpinned-finished', title: 'Unpinned finished task', task: 't', workflow: 'w', status: RUN_STATUS.done, createdAt, tokensUsed: 0, archived: false, steps: [] },
   ])
   render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[route]}><SidebarOriginProvider>
-    <AppShell sidebarProjectId="boot" taskQuickList={<TaskQuickListContainer projectId="boot" />}><Location /></AppShell>
+    <AppShell taskList={<TaskQuickListContainer projectId="boot" />}><Location /></AppShell>
     <Toaster />
   </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
-  return document.querySelector<HTMLElement>('[data-slot="sidebar"]')!
+  return document.querySelector<HTMLElement>('[data-slot="thread-task-list"]')!
 }
 
-describe('sidebar tasks (#811)', () => {
-  it('omits the obsolete header All link and Archive all button, and folds Finished rows', () => {
-    const sidebar = renderSidebar('/p/boot/finished')
-    const quickList = within(sidebar.querySelector('[data-slot="quick-list"]') as HTMLElement)
-    expect(quickList.queryByRole('link', { name: 'All' })).toBeNull()
-    expect(quickList.queryByRole('button', { name: 'Archive all' })).toBeNull()
-    expect(sidebar.querySelector('[data-run-id="finished"]')).not.toBeNull()
-    expect(sidebar.querySelector('[data-run-id="unpinned-finished"]')).not.toBeNull()
-    const toggle = quickList.getByRole('button', { name: /Finished 2/ })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(sidebar.querySelector('[data-run-id="finished"]')).toBeNull()
-    expect(screen.getByTestId('location').textContent).toBe('/p/boot/finished')
-  })
-
+describe('thread task list in the shell (#811)', () => {
   it('keeps swipe Undo on a pinned Finished row exposed and keyboard reachable, and Undo restores the pin', async () => {
-    const sidebar = renderSidebar('/p/boot/finished')
+    const list = renderThread('/p/boot/tasks/unpinned-finished')
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 47 } as DOMRect)
-    const row = sidebar.querySelector('[data-run-id="finished"]')!
+    const row = list.querySelector('[data-run-id="finished"]')!
     fireEvent.pointerDown(row, { pointerId: 1, clientX: 300, clientY: 20, button: 0 })
     fireEvent.pointerMove(row, { pointerId: 1, clientX: 280, clientY: 20 })
     fireEvent.pointerMove(row, { pointerId: 1, clientX: 40, clientY: 20 })
