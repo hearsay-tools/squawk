@@ -153,6 +153,18 @@ interface CanonicalScan {
   requestOutcomes: Array<{ key: string; event: RunEvent }>;
 }
 
+function createCanonicalScan(): CanonicalScan {
+  return {
+    items: new Map(),
+    turn: 0,
+    turnHasV2: false,
+    v1Tools: [],
+    v1Texts: [],
+    v2Texts: [],
+    requestOutcomes: [],
+  };
+}
+
 function upsertCanonicalItem(items: Map<string, CanonicalItem>, key: string, event: RunEvent): void {
   const existing = items.get(key);
   if (existing) {
@@ -163,7 +175,7 @@ function upsertCanonicalItem(items: Map<string, CanonicalItem>, key: string, eve
   }
 }
 
-function flushCanonicalTurn(scan: CanonicalScan): void {
+function projectCanonicalTurn(scan: CanonicalScan): void {
   if (!scan.turnHasV2) {
     for (const { key, call, result } of scan.v1Tools) {
       upsertCanonicalItem(scan.items, key, call);
@@ -209,6 +221,10 @@ function flushCanonicalTurn(scan: CanonicalScan): void {
   } else {
     for (const event of scan.v1Texts) upsertCanonicalItem(scan.items, `v1-text:${scan.turn}:${event.seq}`, event);
   }
+}
+
+function flushCanonicalTurn(scan: CanonicalScan): void {
+  projectCanonicalTurn(scan);
   scan.v1Tools.length = 0;
   scan.v1Texts.length = 0;
   scan.v2Texts.length = 0;
@@ -297,15 +313,7 @@ function observeCanonicalEvent(scan: CanonicalScan, event: RunEvent, standalone?
  * tool twins; lifecycle snapshots sharing a step/item identity collapse to one item.
  */
 export function canonicalSessionItems(events: readonly RunEvent[], standalone?: Standalone): CanonicalItem[] {
-  const scan: CanonicalScan = {
-    items: new Map(),
-    turn: 0,
-    turnHasV2: false,
-    v1Tools: [],
-    v1Texts: [],
-    v2Texts: [],
-    requestOutcomes: [],
-  };
+  const scan = createCanonicalScan();
   for (const event of events) observeCanonicalEvent(scan, event, standalone);
   flushCanonicalTurn(scan);
   // Keep the projection in the returned event slice for attachment after an older page loads,
@@ -520,6 +528,18 @@ async function readFileTail(source: HistorySource): Promise<{ fileSize: number; 
   };
 }
 
+// Outcomes only extend existing items. Pending v1 keys belong to this turn alone,
+// so a temporary flush needs neither the committed map nor a copy of the events.
+function hasEnoughForwardItems(scan: CanonicalScan, target: number): boolean {
+  const missing = target - scan.items.size;
+  if (missing <= 0) return true;
+  const possibleTools = scan.turnHasV2 ? 0 : scan.v1Tools.length;
+  if (possibleTools + scan.v1Texts.length < missing) return false;
+  const pending = { ...scan, items: new Map<string, CanonicalItem>() };
+  projectCanonicalTurn(pending);
+  return pending.items.size >= missing;
+}
+
 async function forwardEventsUntil(
   source: HistorySource,
   afterSeq: number,
@@ -527,6 +547,7 @@ async function forwardEventsUntil(
   standalone?: Standalone,
 ): Promise<{ events: RunHistoryEvent[]; reachedEnd: boolean; bytesRead: number }> {
   const events: RunHistoryEvent[] = [];
+  const scan = createCanonicalScan();
   let previousOpening: RunHistoryEvent[] = [];
   let previous: RunHistoryEvent | undefined;
   let reachedEnd = true;
@@ -542,9 +563,13 @@ async function forwardEventsUntil(
         previous = event;
         continue;
       }
-      if (events.length === 0) events.push(...previousOpening);
+      if (events.length === 0) {
+        events.push(...previousOpening);
+        for (const opening of previousOpening) observeCanonicalEvent(scan, opening, standalone);
+      }
       events.push(event);
-      if (canonicalSessionItems(events, standalone).length >= wantedItems + 1) {
+      observeCanonicalEvent(scan, event, standalone);
+      if (hasEnoughForwardItems(scan, wantedItems + 1)) {
         reachedEnd = false;
         break;
       }

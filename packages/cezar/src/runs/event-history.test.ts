@@ -15,6 +15,8 @@ import type { RunEvent } from '@open-mercato/cezar-contract';
 import {
   HistoryCursorError,
   canonicalSessionItems,
+  decodePageCursor,
+  transcriptFor,
   deriveRunContextEvents,
   readEventsAfterLiveCursor,
   readRunHistoryPage,
@@ -184,6 +186,70 @@ describe('readRunHistoryPage', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+
+  it('keeps forward paging exact for snapshot-heavy v2 turns', async () => {
+    const events: Array<Partial<RunEvent> & Pick<RunEvent, 'seq' | 'type'>> = [
+      { seq: 1, type: 'turn.started', turnId: 'snapshot-heavy' },
+    ];
+    let seq = 2;
+    for (let item = 0; item < 200; item += 1) {
+      for (let snapshot = 0; snapshot < 30; snapshot += 1) {
+        events.push({
+          seq,
+          type: snapshot === 29 ? 'item.completed' : 'item.updated',
+          stepId: 'step-1',
+          item: {
+            kind: 'tool',
+            id: `tool-${item}`,
+            name: 'commandExecution',
+            toolKind: 'execute',
+            title: 'Ran',
+            status: snapshot === 29 ? TOOL_STATUS.completed : TOOL_STATUS.running,
+            input: { command: 'git status' },
+            output: 'line'.repeat(snapshot + 1),
+          },
+        });
+        seq += 1;
+      }
+    }
+    const { dataDir, id } = fixture(events);
+    const newest = await readRunHistoryPage(dataDir, id);
+    const older = await readRunHistoryPage(dataDir, id, newest.olderCursor);
+    const projection = transcriptFor(() => dataDir);
+    const classify = vi.spyOn(projection, 'standalone');
+    const newer = await readRunHistoryPage(dataDir, id, older.newerCursor, undefined, projection);
+
+    // The opening turn should be classified once per pass, not once per snapshot.
+    expect(classify.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(newer.events).toEqual(newest.events);
+    expect(newest.itemCount).toBe(100);
+    expect(older.itemCount).toBe(100);
+    expect(newer.itemCount).toBe(100);
+    expect(canonicalSessionItems(newer.events)).toHaveLength(100);
+    expect(newer.events.at(-1)?.seq).toBe(events.at(-1)?.seq);
+  });
+
+  it('stops at the first extra item even if a later v2 message would suppress v1 text', async () => {
+    const { dataDir, id } = fixture([
+      ...Array.from({ length: 98 }, (_, index) => ({ seq: index + 1, type: 'note' })),
+      { seq: 99, type: 'tool-call', id: 'tool' },
+      { seq: 100, type: 'tool-call', id: 'tool' },
+      { seq: 101, type: 'text', text: 'one' },
+      { seq: 102, type: 'item.started', item: { kind: 'tool', id: 'tool' } },
+      { seq: 103, type: 'tool-result', toolCallId: 'tool' },
+      { seq: 104, type: 'text', text: 'two' },
+      { seq: 105, type: 'item.completed', item: { kind: 'message', id: 'm', text: 'one two' } },
+    ]);
+    const cursor = Buffer.from(JSON.stringify({
+      v: 1, kind: 'page', direction: 'newer', boundarySeq: 0, fileSize: 0,
+    })).toString('base64url');
+    let retained = 0;
+    const page = await readRunHistoryPage(dataDir, id, cursor, read => { retained = read.retainedEvents; });
+    expect(retained).toBe(104);
+    expect(page.itemCount).toBe(100);
+    expect(page.events.at(-1)?.seq).toBe(102);
+    expect(decodePageCursor(page.newerCursor!).boundarySeq).toBe(102);
   });
 
   it('walks both directions through a single turn larger than five pages', async () => {
