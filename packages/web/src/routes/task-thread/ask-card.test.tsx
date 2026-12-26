@@ -321,7 +321,7 @@ describe('AskCard', () => {
     renderAsk(multiAsk)
     const list = screen.getByRole('listbox', { name: /Which settings sections/ })
     const first = within(list).getByRole('option', { name: /Profile/ })
-    const second = within(list).getByRole('option', { name: /Billing/ })
+    const second = within(list).getByRole('option', { name: /Appearance/ })
     const repeated = createEvent.keyDown(list, { key: 'ArrowDown', repeat: true })
     fireEvent(list, repeated)
     expect(repeated.defaultPrevented).toBe(true)
@@ -334,10 +334,10 @@ describe('AskCard', () => {
     cleanup()
     const { id: _id, ...multiAskWithoutId } = multiAsk
     const sameCopy = { ...multiAskWithoutId, askSeq: 2, questions: multiAsk.questions.map((question) => ({ ...question })) }
-    const view = renderAsk({ ...multiAskWithoutId, askSeq: 1 })
+    const view = renderAsk({ ...multiAskWithoutId, askSeq: 1 } as ThreadAsk)
     const oldList = screen.getByRole('listbox', { name: /Which settings sections/ })
     fireEvent.keyDown(oldList, { key: 'ArrowDown' })
-    view.rerender(withRunners(<MemoryRouter><AskCard ask={sameCopy} run={activeRun} /></MemoryRouter>))
+    view.rerender(withRunners(<MemoryRouter><AskCard ask={sameCopy as ThreadAsk} run={activeRun} /></MemoryRouter>))
     expect(screen.getByRole('listbox', { name: /Which settings sections/ }).hasAttribute('aria-activedescendant')).toBe(false)
   })
 
