@@ -1,55 +1,40 @@
-import { SquawkCode } from '@/components/squawk-code'
-import { projectAddress } from '@/api/run-address'
 import * as React from 'react'
-import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
+
+import { projectAddress } from '@/api/run-address'
+import { usePinRun, useProjectRuns } from '@/api/queries'
+import { cockpitIcon } from '@/components/nav-items'
+import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
+import { useSidebarArchive } from '@/components/sidebar-archive'
+import { SidebarOriginFilter, useSidebarOrigin } from '@/components/sidebar-origin-filter'
+import { CheckGlyph, CrossGlyph, DiamondGlyph } from '@/components/station-bar/station-glyph'
+import { StatusDot } from '@/components/status-dot'
+import { TaskSectionHeading } from '@/components/task-section-card'
+import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
+import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
+import { deriveAttention, type Attention, type AttentionRung } from '@/lib/attention'
+import { useBareKeys } from '@/lib/bare-keys'
+import { Link, useNavigate, useProjectMatch } from '@/lib/project-router'
+import { isUnread } from '@/lib/read-state'
+import { runRowFact } from '@/lib/run-row-meta'
+import { sidebarBuckets, sidebarHidesRun } from '@/lib/sidebar-origin'
+import { runStatusPresentation } from '@/lib/status-semantics'
+import { runTitle, sidebarActiveRunId, type BucketLabel, type QuickListBucket, type QuickListRow } from '@/lib/task-groups'
+import { groupTone, originCounts, originEmptyText, type TaskOrigin } from '@/lib/task-origin'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { useNoHover } from '@/lib/use-no-hover'
+import { useNow } from '@/lib/use-now'
+import { cn } from '@/lib/utils'
+import type { CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary } from '@open-mercato/cezar-api-client'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { cockpitIcon } from '@/components/nav-items'
-import { useSidebarArchive } from '@/components/sidebar-archive'
-import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { useHealth, usePinRun, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
-import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
-import type { CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary } from '@open-mercato/cezar-api-client'
-import { DiffStatLabel } from '@/components/diff-stat'
-import { ReferenceList } from '@/components/reference-overflow'
-import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
-import { RunRowActions, RunRowSwipeFrame, RunRowTouchSlot } from '@/components/run-row-actions'
-import { SidebarOriginFilter, useSidebarOrigin } from '@/components/sidebar-origin-filter'
-import { StatusDot } from '@/components/status-dot'
-import { TaskCardBadge } from '@/components/task-card-badge'
-import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
-import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
-import { deriveAttention } from '@/lib/attention'
-import { runStatusPresentation } from '@/lib/status-semantics'
-import { ELLIPSIS_HIDDEN_CLASS, useEllipsisHiddenChildren } from '@/lib/ellipsis-hidden'
-import { useAgeDropped } from '@/lib/use-age-dropped'
-import { useNoHover } from '@/lib/use-no-hover'
-import { useIsDesktop } from '@/lib/use-desktop'
-import { isUnread } from '@/lib/read-state'
-import { runRowMeta, runRowTitle, type RunRowMeta } from '@/lib/run-row-meta'
-import { sidebarBuckets, sidebarHidesRun } from '@/lib/sidebar-origin'
-import {
-  sidebarActiveRunId,
-  type BucketLabel,
-  type SidebarSection,
-  type QuickListBucket,
-  type QuickListRow,
-} from '@/lib/task-groups'
-import { groupTone, originCounts, originEmptyText, type TaskOrigin } from '@/lib/task-origin'
-import { isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
-import { useNow } from '@/lib/use-now'
-import { useSidebarSections } from '@/lib/use-sidebar-sections'
-import { cn } from '@/lib/utils'
 
 /**
- * The sidebar's task quick-list (spec, "App shell & navigation", D8): the header with the origin
- * filter, then every Needs you task (uncapped, any origin), all Working tasks and every
- * Finished task until it is archived. The filter narrows only Working and Finished.
+ * The task list beside a thread (`.ai/specs/2026-12-18-four-stations-shell.md` §6): every Needs you
+ * task (uncapped, any origin), all Working tasks and every Finished task until it is archived. The
+ * filter at its top narrows only Working and Finished.
  *
- * Presentational — every decision it paints (which bucket, which order, which dot) is made by
- * `lib/task-groups.ts`, `lib/sidebar-origin.ts` and `lib/attention.ts`, which are pure and
- * table-tested. What is left here is markup, the router, section folding and keyboard focus
- * recovery.
+ * Presentational: `lib/task-groups.ts`, `lib/sidebar-origin.ts` and `lib/attention.ts` decide which
+ * group, order and state a row has. Here are the markup, the router and the keyboard focus.
  */
 export function TaskQuickList({
   runs,
@@ -60,8 +45,6 @@ export function TaskQuickList({
   now = Date.now(),
   onTogglePin,
   onArchiveRun,
-  showViewControls = true,
-  projectId = null,
 }: {
   runs: RunSummary[]
   /** The origin filter (`useSidebarOrigin`): All while no task filter is active. */
@@ -73,40 +56,32 @@ export function TaskQuickList({
   currentRunId?: string | null
   /** Injected so the ages are not racing the clock in tests. */
   now?: number
-  /** Pin/unpin one row (#935). The container owns the mutation, because WHICH project a row
-   *  belongs to is a container's question — this list is painted for other projects too. */
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  /** Archive one finished row (#780). Like the pin, the container owns the mutation. */
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-  showViewControls?: boolean
-  /** Canonical project id for browser-local section folding; null while discovery is pending. */
-  projectId?: string | null | undefined
 }) {
   const counts = originCounts(runs, 'active', taskFilters)
   const buckets = sidebarBuckets(runs, origin)
   // The filter has a use only when at least one unarchived task matches a registered plugin filter.
   // A filter that is on keeps its control, so the user can always read it and clear it.
   const hasFilteredTask = taskFilters.some((filter) => (counts[filter.id] ?? 0) > 0)
-  const showFilter = showViewControls && taskFilters.length > 0 && (hasFilteredTask || origin !== 'all')
+  const showFilter = taskFilters.length > 0 && (hasFilteredTask || origin !== 'all')
   const focusRecovery = useQuickListFocusRecovery(runs, buckets, origin)
+  const activeRunId = sidebarActiveRunId(currentRunId, runs)
+  useTaskKeys(buckets, activeRunId)
 
   return (
     <div data-slot="quick-list" {...focusRecovery}>
-      {/* Sticky, not scrolled away: the header names a filter that is on, and a long list must not
-          hide that Working and Finished are filtered. The count is every unarchived task in the
-          project, whatever the filter. */}
-      <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
-        <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
-        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
-        {showFilter ? (
-          <span className="ml-auto flex items-center gap-2">
-            <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} />
-          </span>
-        ) : null}
-      </div>
+      {/* Sticky: the control names a filter that is on, and a long list must not hide that Working
+          and Finished are filtered. */}
+      {showFilter ? (
+        <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-[34px] items-center justify-between bg-sidebar px-2 text-xs text-soft-foreground">
+          <span data-slot="quick-list-count">{counts.all ?? 0} {counts.all === 1 ? 'task' : 'tasks'}</span>
+          <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} />
+        </div>
+      ) : null}
 
       {buckets.length === 0 ? (
-        <p className="px-3 py-3.5 text-xs text-soft-foreground">
+        <p className="px-2 py-3.5 text-xs text-soft-foreground">
           {origin === 'all'
             ? 'No tasks yet — describe one.'
             : origin === 'direct'
@@ -114,17 +89,22 @@ export function TaskQuickList({
               : originEmptyText(origin, taskFilters)}
         </p>
       ) : (
-        <QuickListBuckets
-          buckets={buckets}
-          sectionProjectId={projectId}
-          currentRunId={sidebarActiveRunId(currentRunId, runs)}
-          now={now}
-          onTogglePin={onTogglePin}
-          onArchiveRun={onArchiveRun}
-        />
+        <QuickListBuckets buckets={buckets} currentRunId={activeRunId} now={now} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
       )}
     </div>
   )
+}
+
+/** `J` and `K` open the next and the previous task of the list. With the open task not in the list
+ *  (archived, or filtered out), `J` opens the first one. */
+function useTaskKeys(buckets: readonly QuickListBucket[], currentRunId: string | null): void {
+  const navigate = useNavigate()
+  const move = (step: 1 | -1) => () => {
+    const ids = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
+    const id = ids[(currentRunId === null ? -1 : ids.indexOf(currentRunId)) + step]
+    if (id !== undefined) void navigate(`/tasks/${id}`)
+  }
+  useBareKeys({ 'next-item': move(1), 'previous-item': move(-1) })
 }
 
 /** Which task row holds keyboard focus inside the element that takes `handlers`. */
@@ -156,9 +136,9 @@ function findRowLink(container: ParentNode | null | undefined, runId: string): H
 }
 
 /**
- * Keeps keyboard focus inside the sidebar list when a focused row moves or leaves without being
+ * Keeps keyboard focus inside the task list when a focused row moves or leaves without being
  * archived/removed:
- *  1. Status move within the sidebar -> the moved row's link, or its folded section toggle.
+ *  1. Status move within the list -> the moved row's link.
  *  2. Run hidden by the active origin filter -> the origin filter control.
  *  3. Archived or deleted runs -> left to `useSidebarArchive` or the caller.
  */
@@ -182,10 +162,7 @@ function useQuickListFocusRecovery(
 
     const destination = buckets.find((bucket) => bucket.rows.some((row) => row.run.id === previous.id))
     if (destination) {
-      const bucketEl = findBucketElement(root, destination.label)
-      const rowTarget = findRowLink(bucketEl, previous.id)
-      const target = rowTarget ?? bucketEl?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
-      target?.focus({ preventScroll: true })
+      findRowLink(findBucketElement(root, destination.label), previous.id)?.focus({ preventScroll: true })
       return
     }
 
@@ -197,112 +174,37 @@ function useQuickListFocusRecovery(
   return { ref, ...handlers }
 }
 
+type RowActions = {
+  onTogglePin: ((run: RunSummary, pinned: boolean) => void) | undefined
+  /** Archive a finished row (#780). A promise that resolves `false` says the archive failed, and a
+   *  swiped row snaps back. */
+  onArchiveRun: ((run: RunSummary) => void | Promise<unknown>) | undefined
+}
 
-/**
- * The bucketed rows alone — the piece the multi-project sidebar reuses per project group
- * (step 3.3), without the header and origin filter that belong to the boot list's framing.
- *
- * `scope` prefixes every row target with an EXPLICIT `/p/<id>` (a non-active project's rows
- * must land in that project); `null` keeps the wrapper-Link default — the active scope.
- */
-export function QuickListBuckets({
-  buckets,
-  currentRunId = null,
-  now = Date.now(),
-  scope = null,
-  onTogglePin,
-  onArchiveRun,
-  sectionProjectId = scope,
-}: {
-  buckets: QuickListBucket[]
-  sectionProjectId?: string | null
-  currentRunId?: string | null
-  now?: number
-  scope?: string | null
-  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
+function QuickListBuckets({ buckets, currentRunId, now, ...actions }: RowActions & {
+  buckets: readonly QuickListBucket[]
+  currentRunId: string | null
+  now: number
 }) {
   const headingId = React.useId()
-  const sections = useSidebarSections(sectionProjectId)
-  const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
-
   return (
     <div className="flex flex-col gap-3">
       {buckets.map((bucket) => {
-        const collapsed = sections.isCollapsed(bucket.label)
         const id = `${headingId}-${bucket.label.replaceAll(' ', '-')}`
         return (
-        // -mx-px: the card's border sits outside the list's width, so a row is as wide as before.
-        <TaskSectionCard as="div" key={bucket.label} data-slot="quick-list-bucket" data-bucket={bucket.label} className="-mx-px">
-          <TaskSectionStrip open={!collapsed} className="justify-between pr-[6px]">
-            <SectionHeading id={id} bucket={bucket} collapsed={collapsed} onToggle={sections.toggle} />
-          </TaskSectionStrip>
-          {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
-              a row's hover and the open task take the neutral fills' steps in that amber
-              (`--sidebar-row-*-pending`). On the tint the meta line steps up one ink, as it does
-              on the selected fill, to keep 4.5:1. In the dark theme the open task's blue dot (Needs
-              review, Needs permission) holds still: a pulsing dot fades to half strength, and over
-              the dark amber fill a half-strength blue reads as amber. Other tones keep their pulse,
-              and the light fill keeps the blue, so light still pulses. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
-          {!collapsed && bucket.rows.map((row) => (
-            <div key={row.run.id}>
-              {renderRow(row, bucket.label === 'Working')}
-            </div>
-          ))}
-          </div>
-        </TaskSectionCard>
-      )})}
+          <section key={bucket.label} aria-labelledby={id} data-slot="quick-list-bucket" data-bucket={bucket.label}>
+            <TaskSectionHeading id={id} label={bucket.label} count={bucket.rows.length} tone={groupTone(bucket.label, bucket.rows.map((row) => row.run))} className="min-h-[28px] px-2" />
+            {bucket.rows.map((row) => (
+              <RunRow key={row.run.id} row={row} isActive={row.run.id === currentRunId} now={now} {...actions} />
+            ))}
+          </section>
+        )
+      })}
     </div>
   )
 }
 
-/** The dark theme's open Needs you row keeps a blue dot at full strength (see the rows block). */
-const ACTIVE_ROW_CLASS = 'bg-sidebar-row-selected shadow-[inset_2px_0_0_var(--accent-text),inset_0_0_0_1px_var(--border)] hover:bg-sidebar-row-selected'
-const NEEDS_YOU_OPEN_DOT_STILL = '[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot][data-tone=info]]:animate-none'
-
-/** A section's heading: Archived is a plain label; a status section is its fold toggle. */
-function SectionHeading({ id, bucket, collapsed, onToggle }: {
-  id: string
-  bucket: QuickListBucket
-  collapsed: boolean
-  onToggle: (label: SidebarSection) => void
-}) {
-  const label = bucket.label
-  const members = bucket.rows.map(row => row.run)
-  const tone = groupTone(label, members)
-  if (label === 'Archived') {
-    return <TaskSectionHeading id={id} label={label} count={members.length} tone={tone} className="min-h-[32px] flex-1 px-[10px]" />
-  }
-  return (
-    <TaskSectionHeading
-      id={id}
-      label={label}
-      count={members.length}
-      tone={tone}
-      unread={collapsed && members.some(isUnread)}
-      className="flex-1"
-      toggle={{
-        slot: 'section-toggle',
-        collapsed,
-        controls: `${id}-rows`,
-        onToggle: () => onToggle(label),
-        className: 'min-h-[44px] px-[10px] md:min-h-[32px] no-hover:min-h-[44px]',
-      }}
-    />
-  )
-}
-
-/**
- * Whether a list row's references render as inert text (#617 01b): on a device that cannot hover,
- * and in the mobile shell, where the row itself is the tap target. One condition for every task
- * row, so a reference is never a link in one and text in its neighbour.
- */
-function useRowReferencesInert(): boolean {
-  const noHover = useNoHover()
-  const desktop = useIsDesktop()
-  return noHover || !desktop
-}
+const ACTIVE_ROW_CLASS = 'bg-sidebar-row-selected inset-ring inset-ring-border hover:bg-sidebar-row-selected'
 
 /** Plugin-contributed task-row mark rendered at the lead of the sidebar meta line. */
 function RowLabelMark({ label }: { label: CockpitTaskRowLabel }) {
@@ -321,411 +223,141 @@ function RowLabelMark({ label }: { label: CockpitTaskRowLabel }) {
   )
 }
 
-function MetaSeparator() {
-  return <span aria-hidden="true">{' · '}</span>
+/** What each state draws before the title: the glyph its station has in the bar, in the colour of
+ *  that station's count. A task that works or waits has its status dot. */
+const STATE_GLYPH: Partial<Record<AttentionRung, { Glyph: typeof DiamondGlyph; ink: string }>> = {
+  'needs-permission': { Glyph: DiamondGlyph, ink: 'text-semantic-amber' },
+  'needs-you': { Glyph: DiamondGlyph, ink: 'text-semantic-amber' },
+  'needs-review': { Glyph: DiamondGlyph, ink: 'text-semantic-amber' },
+  failed: { Glyph: CrossGlyph, ink: 'text-semantic-red' },
+  done: { Glyph: CheckGlyph, ink: 'text-semantic-green' },
 }
 
-/**
- * One run — a title of one or two lines, then one meta line:
- *
- *   [code] [title .................] [unread] [pin][archive]
- *          [title, second line ....]
- *   [dot]  [state word · references · age] [+N] [diff]
- *
- * The first line is the task's identity: its Squawk code and its title. The last line is its
- * status: the indicator, then the state word. The code's numbers and the references' numbers are
- * never on one line.
- *
- * The controls a person clicks row after row (pin, archive) sit on the FIRST line, so they are at
- * the same offset from the row's top whatever the title's length: when a row leaves the list, the
- * next row's control is under the pointer. What a row may or may not have (the reference overflow,
- * the diff numbers) ends the LAST line, where a missing piece moves nothing.
- *
- * On a device that cannot hover, and in the mobile shell, the action group gives way to a 44px
- * slot at the row's end that holds the pin, at the row's top for the same reason; archive is a
- * swipe there.
- *
- * The whole row opens `/tasks/:id` — empty space and the status dot included — but a click that
- * lands on any nested anchor or button (a reference, the title's real `<Link>`, the pin) belongs
- * to that control. The title stays a true `<Link>` so keyboards and middle-clicks work. The
- * references and the pin are SIBLINGS of that link, never its children: an anchor inside an
- * anchor is invalid.
- *
- * WIDTH-PRIORITY RULE (#788, option C) — read this before adding anything to this row.
- * The column is 264px by default (`DEFAULT_SIDEBAR_WIDTH`, `lib/sidebar-width.ts`) and the title is
- * the ONLY thing here a person scans for, so:
- *
- *  1. The title is the only element on its line allowed to GROW (`flex-1`) and it has a floor
- *     (`min-w-[7rem]`) that no other element may push it below. The action group beside it is
- *     one 18px button per action the row has: 18px on a row that only pins, 36px on one that
- *     also archives.
- *  2. Every other element is metadata and must be DROPPABLE beneath that floor. The mechanism is
- *     the `@container/sidebar` the app shell declares: metadata that does not fit a narrow column
- *     is hidden by a container query and comes back when the user drags the column wider. The
- *     meta line itself truncates rather than wrapping. The title wraps to two lines at most
- *     (hearsay-tools/squawk#4883), so a row is two or three lines.
- *  3. Anything a dropped element was the only carrier of has to survive somewhere reachable —
- *     the diff numbers keep their `title` tooltip, and the full title is the link's `title`.
- */
-function RunRow({
-  run,
-  queuePosition,
-  currentRunId,
-  now,
-  scope,
-  inWorkingGroup = false,
-  onTogglePin,
-  onArchiveRun,
-}: {
-  run: RunSummary
-  queuePosition: number | null
-  currentRunId: string | null
-  now: number
-  /** Explicit `/p/<id>` link scope for a non-active project's row; null = the active scope. */
-  scope: string | null
-  inWorkingGroup?: boolean
-  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  /** Archive this row (#780). Where references are inert (touch, the mobile shell) the swipe
-   *  replaces the button, so it only renders on a device that can hover. A promise that
-   *  resolves `false` says the archive failed, and a swiped row snaps back. */
-  onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-}) {
-  const navigate = useNavigate()
-  // On a device that cannot hover, or in the mobile shell, the references are plain text and the
-  // whole row is the tap target (#617 01b); the task header keeps them as 44px links.
-  const inertReferences = useRowReferencesInert()
-  // Touch and the mobile shell swipe instead (#780 §7): the same rows the button serves elsewhere.
-  const swipeable = Boolean(onArchiveRun) && inertReferences && isSweepable(run)
-  const swipe = useSwipeToArchive({ id: run.id, enabled: swipeable, onArchive: () => onArchiveRun?.(run) })
-  const to = scopeTo(scope, `/tasks/${run.id}`)
-  const attention = deriveAttention(run)
-  const isActive = run.id === currentRunId
-  const { title, displayTitle } = runRowTitle(run)
-  // Read/unread (#unread-done-items): an unread done item is promoted (bright + semibold) and
-  // wears the unread dot (`unread-mark.tsx`); a read one stays muted so the history steps back.
-  const unread = isUnread(run)
-  const meta = runRowMeta({ run, attention, queuePosition, inWorkingGroup, scope, now })
-  // The sibling slot below and the meta line's reference list meet through this element.
-  const [overflowContainer, setOverflowContainer] = React.useState<HTMLSpanElement | null>(null)
-
+function RowGlyph({ run, attention }: { run: RunSummary; attention: Attention }) {
+  const { label } = runStatusPresentation(run, attention)
+  const state = STATE_GLYPH[attention.rung]
   return (
-    <RunRowSwipeFrame
-      inertReferences={inertReferences}
-      swipeable={swipeable}
-      swipe={swipe}
-      title={title}
-      onArchive={() => onArchiveRun?.(run)}
-    >
-      <div
-        data-slot="task-row"
-        data-run-id={run.id}
-        // The row's highlight is a wrapper concern (the dot and the references sit outside the
-        // Link), so the active state has to be readable here rather than only from the Link's
-        // `aria-current`.
-        data-active={isActive ? 'true' : undefined}
-        onClick={(event) => {
-          // The reference-status card is a Radix portal on document.body. React still bubbles
-          // that click through this row; ignore targets that are not DOM descendants.
-          if (!event.currentTarget.contains(event.target as Node)) return
-          if ((event.target as Element).closest('a, button, input')) return
-          navigate(to)
-        }}
-        {...(swipeable ? swipe.bind : {})}
-        style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
-        className={cn(
-          'selection-row group/task-row flex cursor-pointer items-start gap-[6px] py-1.5 pr-2 pl-[6px] hover:bg-sidebar-row-hover',
-          // No native text selection mid-swipe (a mouse in the narrow shell would select instead).
-          swipeable && 'select-none',
-          // The finger moves the row 1:1; only the snap back or out animates, and only for users who
-          // have not asked for reduced motion (then it is an instant snap).
-          swipeable && swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
-          // The selected fill is a neutral surface step (#617) and holds under the pointer. A 2px
-          // teal bar and a hairline inset frame mark the open task in every group and theme, so an
-          // open Working or Finished row reads as clearly as an open Needs you row. Only the open
-          // task wears a left bar; an unread row wears a dot after its title.
-          isActive && ACTIVE_ROW_CLASS,
-          unread && UNREAD_ROW_CLASS,
-        )}
-      >
-        {/* Line boxes and slots are fixed px, not spacing units: `ultra` density shrinks
-            `--spacing`, which would clip the 16px meta line and squeeze the 12px robot.
-            The status column is 28px wide: four 12px code digits, so every title starts at the
-            same x. The Squawk code is the task's identity and centres on the title's first 19px
-            line. The row's left padding and gap are 6px to give that width back to the title. The
-            status indicator centres on the 16px meta line, before the state word. Not a control:
-            a click on it is a row click. */}
-        <span data-slot="task-row-dot" className="flex w-[28px] shrink-0 flex-col items-center self-stretch">
-          <SquawkCode code={run.squawkCode} tone={attention.tone} stacked className="min-h-[19px] items-center" />
-          <span className="mt-auto flex h-[16px] items-center justify-center">
-            <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
-          </span>
-        </span>
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {/* Line 1: the title, then the action group where a pointer can hover. */}
-          <div className="flex min-w-0 items-start gap-1">
-            <RunRowTitleLink
-              to={to}
-              title={title}
-              displayTitle={displayTitle}
-              isActive={isActive}
-              unread={unread}
-              swipeable={swipeable}
-            />
-            <RunRowTitleEnd run={run} title={title} inertReferences={inertReferences} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
-          </div>
-          {/* The meta line, then the optional pieces: the reference overflow (where a pointer can
-              hover; elsewhere it sits beside the row's 44px slot) and the diff numbers. */}
-          <div className="flex min-w-0 items-center gap-1">
-            <RunRowMetaLine
-              run={run}
-              meta={meta}
-              title={title}
-              scope={scope}
-              isActive={isActive}
-              inertReferences={inertReferences}
-              overflowContainer={overflowContainer}
-            />
-            <RunRowMetaEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} />
-          </div>
-        </div>
-        {run.delegation?.role === 'worker' ? <span className="sr-only">Worker · {runStatusPresentation(run, attention).label}</span> : null}
-        <RunRowEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} onTogglePin={onTogglePin} />
-      </div>
-    </RunRowSwipeFrame>
+    <span data-slot="task-row-dot" data-rung={attention.rung} role="img" aria-label={label} title={label} className={cn('flex h-[19px] w-3.5 shrink-0 items-center justify-center', state?.ink)}>
+      {state ? <state.Glyph /> : <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-hidden="true" />}
+    </span>
   )
 }
 
-/** What ends the title line where a pointer can hover: the action group. Elsewhere nothing: the
- *  row's 44px slot holds the pin. */
-function RunRowTitleEnd({ run, title, inertReferences, onTogglePin, onArchiveRun }: {
-  run: RunSummary
-  title: string
-  inertReferences: boolean
-  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-}) {
-  if (inertReferences) return null
-  return <RunRowActions run={run} title={title} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
-}
-
-/**
- * What ends the meta line: the reference overflow where a pointer can hover, then the diff
- * numbers, once a turn has changed a line (R2 #389). Nothing before that: a sidebar row has no
- * column to hold an em dash open for.
- *
- * The diff numbers are droppable metadata, per the width-priority rule: `+59,514 −12,160` is
- * ~82px, which the meta line of the default 264px column cannot spend and still show its
- * references and age. The exact numbers stay in the `title` tooltip and in the Tasks table's ±
- * column either way. The 23rem threshold dates from when the pair sat on the title line (#788);
- * it has not been re-derived for the meta line.
- */
-function RunRowMetaEnd({ run, inertReferences, overflowRef }: {
-  run: RunSummary
-  inertReferences: boolean
-  /** Present when the row has references: binds the overflow slot. */
-  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
-}) {
-  const stat = run.diffStat
-  return (
-    <>
-      {overflowRef && !inertReferences ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="shrink-0 empty:hidden" /> : null}
-      {stat && stat.adds + stat.dels > 0 ? (
-        <DiffStatLabel stat={stat} className="ml-1 hidden shrink-0 leading-[16px] @min-[23rem]/sidebar:inline" />
-      ) : null}
-    </>
-  )
-}
-
-/**
- * What ends the row beside the title column on a device that cannot hover, and in the mobile
- * shell: the reference overflow and the 44px slot that holds the pin. Where a pointer can hover,
- * nothing: the column holds the action group itself.
- */
-function RunRowEnd({ run, inertReferences, overflowRef, onTogglePin }: {
-  run: RunSummary
-  inertReferences: boolean
-  /** Present when the row has references: binds the overflow slot of the mobile layout. */
-  overflowRef: ((element: HTMLSpanElement | null) => void) | undefined
-  onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-}) {
-  if (!inertReferences) return null
-  return (
-    <>
-      {/* At the row's top, like the pin beside it. */}
-      {overflowRef ? <span ref={overflowRef} data-slot="protected-reference-overflow" className="-my-1.5 shrink-0 self-start empty:hidden" /> : null}
-      <RunRowTouchSlot run={run} onTogglePin={onTogglePin} />
-    </>
-  )
-}
-
-/** The row's title as a true `<Link>`, then the unread dot. */
-function RunRowTitleLink({
-  to,
-  title,
-  displayTitle,
-  isActive,
-  unread,
-  swipeable,
-}: {
-  to: React.ComponentProps<typeof Link>['to']
-  /** The FULL stored title, for the link's tooltip. */
-  title: string
-  /** The title as painted: without the `NNN: ` prefix the meta line's reference replaces. */
-  displayTitle: string
-  isActive: boolean
-  unread: boolean
-  swipeable: boolean
-}) {
+function RowTitleLink({ to, title, unread, isActive, draggable }: { to: string; title: string; unread: boolean; isActive: boolean; draggable: boolean | undefined }) {
   return (
     <Link
       to={to}
-      // `title` carries the FULL stored title — including a `NNN: ` prefix the reference let
-      // the visible text drop — so hover always gives back everything the column could not show.
       title={title}
       aria-current={isActive ? 'page' : undefined}
-      // A mouse drag on a swipeable row is the swipe, not a native link drag.
-      draggable={swipeable ? false : undefined}
-      className="flex min-h-[19px] min-w-0 flex-1 items-start gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
+      draggable={draggable}
+      className="flex h-[19px] min-w-0 flex-1 items-center gap-2 rounded-[2px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
     >
-      <span
-        data-slot="task-row-title"
-        className={cn(
-          // `min-w-[7rem]`: the floor of the width-priority rule above. The title never gives
-          // way past ~17 characters. Two lines before the ellipsis
-          // (hearsay-tools/squawk#4883); `break-words` splits a long unbroken word, such as a path.
-          'line-clamp-2 min-w-[7rem] flex-1 text-[13px] leading-[1.45] font-medium break-words text-muted-foreground',
-          unread && 'font-semibold text-foreground',
-          // A read finished row keeps the muted base colour — the history stays stepped back.
-          isActive && 'text-foreground',
-        )}
-      >
-        {displayTitle}
-      </span>
-      {/* The unread dot sits after the title, centred on its first 19px line. */}
-      {unread ? <UnreadMark className="mt-[6.5px]" /> : null}
+      <span data-slot="task-row-title" className={cn('min-w-0 truncate text-[13px] leading-[19px] font-medium text-muted-foreground', unread && 'font-semibold text-foreground', isActive && 'text-foreground')}>{title}</span>
+      {unread ? <UnreadMark /> : null}
     </Link>
   )
 }
 
 /**
- * The row's meta line: one line, truncated, never wrapped. References are plain muted links
- * here (#617) — no chip border, no teal — but keep their status panel and their name.
+ * One task, in two lines:
  *
- * It owns the state that follows the line's width — whether the age has been dropped — so that
- * state re-renders this line alone, and nothing else in the row reads it.
+ *   [glyph] [title ..............] [unread] [pin][archive]
+ *           [marks] [one fact ............] [code]
+ *
+ * The title leads, on one line; its tooltip has all of it. The fact is the wait word, else the time
+ * since the task started or finished. The code is the secondary text at the end.
+ *
+ * The whole row opens `/tasks/:id`, but a click on a nested control (the title's real `<Link>`, the
+ * pin, archive) belongs to that control. The pin and archive are siblings of the link, never its
+ * children. On a device that cannot hover they give way to a 44px slot at the row's end that holds
+ * the pin; archive is a swipe there.
  */
-function RunRowMetaLine({
-  run,
-  meta,
-  title,
-  scope,
-  isActive,
-  inertReferences,
-  overflowContainer,
-}: {
-  run: RunSummary
-  meta: RunRowMeta
-  /** The FULL stored title, which a reference's status card names the task by. */
-  title: string
-  scope: string | null
+function RunRow({ row: { run, queuePosition }, isActive, now, onTogglePin, onArchiveRun }: RowActions & {
+  row: QuickListRow
   isActive: boolean
-  inertReferences: boolean
-  overflowContainer: HTMLSpanElement | null
+  now: number
 }) {
-  const { stateWord, references, age, key } = meta
-  const sidebarMarks = (run.cockpitRowLabels ?? []).filter((label) => label.sidebarMark === true)
-  const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, openCards.length].join('|')
-  const referenceScope = useReferenceScope()
-  // Width priority on the meta line, every row (#729): the age is the least important item and
-  // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
-  // never goes: it leads the line, and the line truncates at its end.
-  const metaRef = React.useRef<HTMLDivElement | null>(null)
-  const ageDropped = useAgeDropped(metaRef, Boolean(age), metaKey)
-  // A reference the line's ellipsis hid must not take the click meant for the row.
-  useEllipsisHiddenChildren(metaRef, !inertReferences && references.length > 0, `${metaKey}|${ageDropped ? 1 : 0}`)
-
-  const parts: React.ReactNode[] = []
-  if (openCards.length > 0) parts.push(<TaskCardBadge key="cards" compact count={openCards.length} leadTitle={openCards[0]?.title} />)
-  if (stateWord) parts.push(<span key="state" data-slot="task-row-state">{stateWord}</span>)
-  if (references.length) parts.push(<ReferenceList key="references" references={references} maxVisible={2}
-    taskTitle={title} projectId={scope ?? referenceScope.projectId} repoBase={referenceScope.repoBase} runId={run.id}
-    plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
-  if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
-
-  const hasLead = sidebarMarks.length > 0
-
+  const navigate = useNavigate()
+  const noHover = useNoHover()
+  const touchRow = !useIsDesktop() || noHover
+  const swipeable = Boolean(onArchiveRun) && touchRow && isSweepable(run)
+  const swipe = useSwipeToArchive({ id: run.id, enabled: swipeable, onArchive: () => onArchiveRun?.(run) })
+  const to = `/tasks/${run.id}`
+  const attention = deriveAttention(run)
+  const title = runTitle(run)
+  const unread = isUnread(run)
   return (
-    <div
-      ref={metaRef}
-      data-slot="task-row-meta"
-      className={cn(
-        'h-[16px] min-w-0 flex-1 truncate text-xs leading-[1.4] font-normal text-soft-foreground',
-        ELLIPSIS_HIDDEN_CLASS,
-        // On the selected fill `--soft-foreground` is 4.45:1 (dark) / 4.25:1 (light), under
-        // the 4.5:1 an 11.5px line needs; it steps up one ink, as the title steps to
-        // `--foreground`.
-        isActive && 'text-muted-foreground',
-      )}
-    >
-      {sidebarMarks.map((label) => <RowLabelMark key={label.id} label={label} />)}
-      {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : hasLead ? null : ' '}
-    </div>
+    <RunRowSwipeFrame inertReferences={touchRow} swipeable={swipeable} swipe={swipe} title={title} onArchive={() => onArchiveRun?.(run)}>
+      <div
+        data-slot="task-row"
+        data-run-id={run.id}
+        data-active={isActive ? 'true' : undefined}
+        onClick={(event) => {
+          // React bubbles a click in a portal (a menu, a tooltip) through this row.
+          if (!event.currentTarget.contains(event.target as Node)) return
+          if ((event.target as Element).closest('a, button, input')) return
+          void navigate(to)
+        }}
+        {...(swipeable ? swipe.bind : {})}
+        style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+        className={cn(
+          'group/task-row flex cursor-pointer scroll-my-9 items-start gap-2 rounded-md px-2 py-1.5 hover:bg-sidebar-row-hover',
+          // No native text selection mid-swipe (a mouse in the narrow shell would select instead).
+          swipeable && 'select-none',
+          // The finger moves the row 1:1; only the snap back or out animates.
+          swipeable && swipe.phase !== 'dragging' && 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
+          isActive && ACTIVE_ROW_CLASS,
+          unread && UNREAD_ROW_CLASS,
+        )}
+      >
+        <RowGlyph run={run} attention={attention} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 items-center gap-1">
+            {/* A mouse drag on a swipeable row is the swipe, not a native link drag. */}
+            <RowTitleLink to={to} title={title} unread={unread} isActive={isActive} draggable={swipeable ? false : undefined} />
+            {touchRow ? null : <RunRowActions run={run} title={title} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />}
+          </div>
+          {/* On the selected fill `--soft-foreground` is under 4.5:1; the line steps up one ink. */}
+          <div data-slot="task-row-meta" className={cn('flex h-[16px] min-w-0 items-center gap-2 text-xs leading-[16px] text-soft-foreground', isActive && 'text-muted-foreground')}>
+            <span className="min-w-0 flex-1 truncate">
+              {run.cockpitRowLabels?.filter((label) => label.sidebarMark === true).map((label) => <RowLabelMark key={label.id} label={label} />)}
+              <span data-slot="task-row-fact" className="tabular-nums">{runRowFact({ run, attention, queuePosition, now })}</span>
+            </span>
+            {run.squawkCode ? <span data-slot="task-row-code" className="shrink-0 font-mono">@{run.squawkCode}</span> : null}
+          </div>
+        </div>
+        {touchRow ? <RunRowTouchSlot run={run} onTogglePin={onTogglePin} /> : null}
+      </div>
+    </RunRowSwipeFrame>
   )
 }
 
-/**
- * The quick-list wired to live data: `useRuns()` for the list (kept fresh by the global SSE
- * stream, Step 3.2), the router for which row is open, and the sidebar's origin filter —
- * independent of the Tasks table's own origin.
- */
-export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; enabled?: boolean }) {
-  const scope = explicitProjectId ?? queryScope()
+/** The task list of one project, wired to live data, the router and the stored filter. */
+export function TaskQuickListContainer({ projectId, enabled = true }: { projectId?: string | undefined; enabled?: boolean }) {
+  const scope = projectId ?? queryScope()
   const runs = useProjectRuns(scope, enabled)
   const pin = usePinRun(projectAddress({ projectId: scope }))
   const archive = useSidebarArchive(projectAddress({ projectId: scope }))
-  const health = useHealth()
   const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
   const exact = useProjectMatch('/tasks/:id')
   const now = useNow(30_000)
-  // The sidebar's chips are the same chips as the tables', so they get their status the same way:
-  // one batched request for the whole list, mounted here where the list is.
-  const referenceProjectId = useReferenceProjectId()
-  const projectId = explicitProjectId ?? referenceProjectId
-  const repoBase = useProjectRepoBase(projectId)
-  const buckets = sidebarBuckets(runs.data ?? [], origin)
-  const referenceRequests = projectId === undefined ? [] : buckets.flatMap(bucket =>
-    bucket.rows.flatMap(({ run }) =>
-      taskReferences(run, repoBase).filter(ref => isOwnRepoReference(ref, repoBase)).map(
-        reference => ({ projectId, kind: reference.kind, number: reference.number }),
-      ),
-    ),
-  )
 
   // Nothing at all until the list has answered: a skeleton here would be inventing rows, and an
   // empty state would claim "No tasks yet" before we know whether there are any.
   if (!runs.data) return null
 
   return (
-    <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
-      <TaskQuickList
-        showViewControls={showViewControls}
-        projectId={projectId === 'default' ? health.data?.bootProject ?? null : projectId ?? null}
-        runs={runs.data}
-        origin={origin}
-        taskFilters={taskFilters}
-        onOriginChange={setOrigin}
-        // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
-        currentRunId={match?.params.id ?? exact?.params.id ?? null}
-        now={now}
-        // Bind the mutation to the same explicit project and cache as this list.
-        onTogglePin={(run, pinned) =>
-          pin.mutate({ id: run.id, pinned })
-        }
-        onArchiveRun={archive.archiveOne}
-      />
-    </ReferenceStatusProvider>
+    <TaskQuickList
+      runs={runs.data}
+      origin={origin}
+      taskFilters={taskFilters}
+      onOriginChange={setOrigin}
+      currentRunId={match?.params.id ?? exact?.params.id ?? null}
+      now={now}
+      onTogglePin={(run, pinned) => pin.mutate({ id: run.id, pinned })}
+      onArchiveRun={archive.archiveOne}
+    />
   )
 }

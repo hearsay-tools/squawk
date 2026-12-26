@@ -2,17 +2,14 @@ import { summaryOf } from '@/test/run-summary-fixture'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
 import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
-import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
 import { TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
-import type { StatusDotTone } from '@/components/status-dot'
-import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 import {
@@ -80,31 +77,13 @@ function LocationProbe() {
   return <output data-testid="location">{pathname}</output>
 }
 
-function renderList(
-  props: Partial<Parameters<typeof TaskQuickList>[0]> = {},
-  route = '/',
-  repo?: { projectId: string; repoBase: string },
-) {
+function renderList(props: Partial<Parameters<typeof TaskQuickList>[0]> = {}, route = '/') {
   const onOriginChange = props.onOriginChange ?? vi.fn()
-  const list = <TaskQuickList runs={[]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} projectId="test-project" {...props} onOriginChange={onOriginChange} />
   const utils = render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[route]}>
         <LocationProbe />
-        <Routes>
-          <Route
-            path="*"
-            element={
-              repo ? (
-                <ReferenceStatusProvider projectId={repo.projectId} repoBase={repo.repoBase} requests={[]}>
-                  {list}
-                </ReferenceStatusProvider>
-              ) : (
-                list
-              )
-            }
-          />
-        </Routes>
+        <TaskQuickList runs={[]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} {...props} onOriginChange={onOriginChange} />
       </MemoryRouter>
     </QueryClientProvider>
   )
@@ -120,20 +99,15 @@ const bucket = (label: string): HTMLElement => {
 }
 
 const row = (id: string) => document.querySelector(`[data-run-id="${id}"]`)
+const stateOf = (id: string) => row(id)?.querySelector<HTMLElement>('[data-slot="task-row-dot"]') ?? null
 const dotOf = (id: string) => document.querySelector(`[data-run-id="${id}"] [data-slot="status-dot"]`)
-
-/** Existing metadata assertions exclude the separate session role/status line. */
-function metadataText(element: Element | null | undefined): string {
-  const copy = element?.cloneNode(true) as Element | undefined
-  copy?.querySelectorAll('[data-slot="session-role-status"]').forEach(node => node.remove())
-  return copy?.textContent ?? ''
-}
+const factOf = (id: string) => row(id)?.querySelector('[data-slot="task-row-fact"]')?.textContent
 
 /** The rendered text of each row under one bucket header, in order. */
 const rowsIn = (label: string): string[] =>
-  [...bucket(label).querySelectorAll('[data-slot="task-row"]')].map((el) =>
-    metadataText(el).trim()
-  )
+  [...bucket(label).querySelectorAll('[data-slot="task-row"]')].map((el) => (el.textContent ?? '').trim())
+
+const headings = () => [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
 
 afterEach(async () => {
   cleanup()
@@ -142,162 +116,101 @@ afterEach(async () => {
   await act(() => new Promise<void>(resolve => setTimeout(resolve, 0)))
 })
 
-describe('status section folding (#811)', () => {
-  beforeEach(() => localStorage.clear())
-  afterEach(() => localStorage.clear())
+describe('focus across live status moves', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const working = () => [run({ id: 'work', status: RUN_STATUS.running })]
+  const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
+    <button type="button">Outside navigation</button>
+    <TaskQuickList runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} />
+  </MemoryRouter></QueryClientProvider>
+  const control = (selector: string) => {
+    const element = document.querySelector<HTMLElement>(selector)
+    expect(element).not.toBeNull()
+    return element!
+  }
 
-  describe('focus across live status moves', () => {
-    afterEach(() => vi.unstubAllGlobals())
-    const working = () => [run({ id: 'work', status: RUN_STATUS.running })]
-    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
-      <button type="button">Outside navigation</button>
-      <TaskQuickList projectId="focus" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} />
-    </MemoryRouter></QueryClientProvider>
-    const control = (selector: string) => {
-      const element = document.querySelector<HTMLElement>(selector)
-      expect(element).not.toBeNull()
-      return element!
+  it('retains an individual run link across a status move', () => {
+    const working = run({ id: 'work', status: RUN_STATUS.running })
+    const { rerender } = render(tree([working]))
+    act(() => control('[data-run-id="work"] a').focus())
+    rerender(tree([{ ...working, status: RUN_STATUS.done }]))
+    expect(document.activeElement).toBe(control('[data-run-id="work"] a'))
+  })
+
+  it.each([false, true])('does not steal focus after outside navigation, blurred=%s', blurred => {
+    const runs = working()
+    const { rerender } = render(tree(runs))
+    act(() => control('[data-run-id="work"] a').focus())
+    const outside = screen.getByRole('button', { name: 'Outside navigation' })
+    act(() => outside.focus())
+    if (blurred) act(() => outside.blur())
+    rerender(tree(runs.map(member => ({ ...member, status: RUN_STATUS.done }))))
+    expect(document.activeElement).toBe(blurred ? document.body : outside)
+  })
+
+  it.each(['before return', 'after return'])('forgets removed row focus when outside navigation blurs %s', when => {
+    const runs = working()
+    const other = run({ id: 'other' })
+    const { rerender } = render(tree([other, ...runs]))
+    act(() => control('[data-run-id="work"] a').focus())
+    rerender(tree([other]))
+    expect(document.activeElement).toBe(document.body)
+    const outside = screen.getByRole('button', { name: 'Outside navigation' })
+    act(() => outside.focus())
+    if (when === 'before return') act(() => outside.blur())
+    rerender(tree([other, ...runs]))
+    if (when === 'after return') {
+      expect(document.activeElement).toBe(outside)
+      act(() => outside.blur())
+      rerender(tree([{ ...other, title: 'Unrelated title update' }, ...runs]))
     }
+    expect(document.activeElement).toBe(document.body)
+  })
+  it('keeps focus on a row that is unpinned or changes group', () => {
+    const n1 = run({ id: 'n1', status: RUN_STATUS.waiting, pinned: false })
+    const w1 = run({ id: 'w1', status: RUN_STATUS.running, pinned: true, createdAt: ago(120_000) })
+    const w2 = run({ id: 'w2', status: RUN_STATUS.running, pinned: true, createdAt: ago(60_000) })
+    const f1 = run({ id: 'f1', status: RUN_STATUS.done, pinned: true })
+    const list = (runs: RunSummary[]) => (
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <TaskQuickList runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} onTogglePin={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
 
-    it('retains an individual run link across an unfolded status move', () => {
-      const working = run({ id: 'work', status: RUN_STATUS.running })
-      const { rerender } = render(tree([working]))
-      act(() => control('[data-run-id="work"] a').focus())
-      rerender(tree([{ ...working, status: RUN_STATUS.done }]))
-      expect(document.activeElement).toBe(control('[data-run-id="work"] a'))
-    })
+    const { rerender } = render(list([n1, w1, w2, f1]))
+    const pin = control('[data-run-id="w2"] [data-slot="pin-toggle"]')
+    act(() => pin.focus())
+    rerender(list([n1, w1, { ...w2, pinned: false }, f1]))
+    expect(document.activeElement).toBe(pin)
+    expect(pin.getAttribute('aria-pressed')).toBe('false')
 
-    it.each([false, true])('does not steal focus after outside navigation, blurred=%s', blurred => {
-      const runs = working()
-      const { rerender } = render(tree(runs))
-      act(() => control('[data-run-id="work"] a').focus())
-      const outside = screen.getByRole('button', { name: 'Outside navigation' })
-      act(() => outside.focus())
-      if (blurred) act(() => outside.blur())
-      rerender(tree(runs.map(member => ({ ...member, status: RUN_STATUS.done }))))
-      expect(document.activeElement).toBe(blurred ? document.body : outside)
-    })
+    // The last Working task finishes: focus follows it to Finished.
+    act(() => control('[data-run-id="w1"] a').focus())
+    rerender(list([n1, { ...w1, status: RUN_STATUS.done, pinned: false }, f1]))
+    expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
+    expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-run-id="w1"] a'))
 
-    it.each(['before return', 'after return'])('forgets removed row focus when outside navigation blurs %s', when => {
-      const runs = working()
-      const other = run({ id: 'other' })
-      const { rerender } = render(tree([other, ...runs]))
-      act(() => control('[data-run-id="work"] a').focus())
-      rerender(tree([other]))
-      expect(document.activeElement).toBe(document.body)
-      const outside = screen.getByRole('button', { name: 'Outside navigation' })
-      act(() => outside.focus())
-      if (when === 'before return') act(() => outside.blur())
-      rerender(tree([other, ...runs]))
-      if (when === 'after return') {
-        expect(document.activeElement).toBe(outside)
-        act(() => outside.blur())
-        rerender(tree([{ ...other, title: 'Unrelated title update' }, ...runs]))
-      }
-      expect(document.activeElement).toBe(document.body)
-    })
-    it('keeps focus on a row that is unpinned or changes section', () => {
-      const n1 = run({ id: 'n1', status: RUN_STATUS.waiting, pinned: false })
-      const w1 = run({ id: 'w1', status: RUN_STATUS.running, pinned: true, createdAt: ago(120_000) })
-      const w2 = run({ id: 'w2', status: RUN_STATUS.running, pinned: true, createdAt: ago(60_000) })
-      const f1 = run({ id: 'f1', status: RUN_STATUS.done, pinned: true })
-      const list = (runs: RunSummary[]) => (
-        <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter>
-            <TaskQuickList projectId="unpin-focus" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} onTogglePin={() => {}} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      )
-
-      const { rerender } = render(list([n1, w1, w2, f1]))
-      const pin = control('[data-run-id="w2"] [data-slot="pin-toggle"]')
-      act(() => pin.focus())
-      rerender(list([n1, w1, { ...w2, pinned: false }, f1]))
-      expect(document.activeElement).toBe(pin)
-      expect(pin.getAttribute('aria-pressed')).toBe('false')
-
-      // The last Working task finishes: focus follows it to Finished.
-      act(() => control('[data-run-id="w1"] a').focus())
-      rerender(list([n1, { ...w1, status: RUN_STATUS.done, pinned: false }, f1]))
-      expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
-      expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-run-id="w1"] a'))
-
-      // Unpinning a Finished row keeps the row and its focused control.
-      const finishedPin = control('[data-run-id="f1"] [data-slot="pin-toggle"]')
-      act(() => finishedPin.focus())
-      rerender(list([n1, { ...f1, pinned: false }]))
-      expect(document.activeElement).toBe(finishedPin)
-    })
+    // Unpinning a Finished row keeps the row and its focused control.
+    const finishedPin = control('[data-run-id="f1"] [data-slot="pin-toggle"]')
+    act(() => finishedPin.focus())
+    rerender(list([n1, { ...f1, pinned: false }]))
+    expect(document.activeElement).toBe(finishedPin)
   })
 
-  it('starts expanded, folds independently, and remembers each section after remount', () => {
-    const runs = [run({ id: 'ask', status: RUN_STATUS.waiting, pinned: false }), run({ id: 'done', pinned: true }), run({ id: 'work', status: RUN_STATUS.running, pinned: true })]
-    renderList({ runs })
-    const toggle = screen.getByRole('button', { name: 'Finished 1' })
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    expect(row('done')).toBeNull()
-    expect(row('ask')).not.toBeNull()
-    expect(row('work')).not.toBeNull()
-    cleanup()
-    renderList({ runs })
-    expect(screen.getByRole('button', { name: 'Finished 1' }).getAttribute('aria-expanded')).toBe('false')
-    expect(row('done')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
-    expect(row('done')).not.toBeNull()
-  })
-
-  it('shows full uncapped counts and live attention for folded sections without cut links or Archive all', () => {
-    const runs = [
-      ...Array.from({ length: 12 }, (_, i) => run({ id: `need-${i}`, status: RUN_STATUS.waiting, pinned: false, createdAt: ago(60_000 + i) })),
-      run({ id: 'pin-done', pinned: true }),
-    ]
-    renderList({ runs })
-    expect(document.querySelectorAll('[data-bucket="Needs you"] [data-slot="task-row"]')).toHaveLength(12)
-    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
-    expect(document.querySelector('[data-action="archive-group"]')).toBeNull()
-    const toggle = screen.getByRole('button', { name: 'Needs you 12' })
-    fireEvent.click(toggle)
-    expect(toggle.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('pending')
-    expect(screen.getByRole('button', { name: 'Finished 1' })).toBeTruthy()
-    cleanup()
-    renderList({ runs: [...runs, run({ id: 'new', status: RUN_STATUS.review, pinned: false })] })
-    expect(screen.getByRole('button', { name: 'Needs you 13' }).getAttribute('aria-expanded')).toBe('false')
-    expect(row('need-0')).toBeNull()
-  })
-
-  it('moves live updates into saved folded sections without duplication, retaining attention and focus', () => {
+  it('moves a live update to its group without a copy, keeping focus', () => {
     const done = run({ id: 'done', status: RUN_STATUS.done, finishedAt: ago(1000) })
-    const working = run({ id: 'move', status: RUN_STATUS.running })
-    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter><TaskQuickList projectId="live" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} /></MemoryRouter></QueryClientProvider>
-    const { rerender } = render(tree([done, working]))
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
-    act(() => (row('move')!.querySelector('a') as HTMLElement).focus())
-    rerender(tree([done, { ...working, status: RUN_STATUS.failed, finishedAt: ago(500) }]))
-    const folded = screen.getByRole('button', { name: 'Finished 2, contains failed tasks, unread tasks' })
-    expect(folded.getAttribute('aria-expanded')).toBe('false')
-    expect(document.activeElement).toBe(folded)
-    expect(within(folded).getByRole('img', { name: 'contains failed tasks' })).toBeTruthy()
-    expect(within(folded).getByRole('img', { name: 'unread' })).toBeTruthy()
-    expect(row('move')).toBeNull()
-    fireEvent.click(folded)
+    const moving = run({ id: 'move', status: RUN_STATUS.running })
+    const { rerender } = render(tree([done, moving]))
+    act(() => control('[data-run-id="move"] a').focus())
+    rerender(tree([done, { ...moving, status: RUN_STATUS.failed, finishedAt: ago(500) }]))
     expect(document.querySelectorAll('[data-run-id="move"]')).toHaveLength(1)
     expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
-  })
-
-  it('shares section state between mounted copies, handles corrupt storage and stays usable when writes fail', () => {
-    localStorage.setItem('cez-sidebar-sections-collapsed', '{broken')
-    const runs = [run()]
-    const first = renderList({ runs, projectId: 'same' })
-    const second = renderList({ runs, projectId: 'same' })
-    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    try {
-      fireEvent.click(within(first.container).getByRole('button', { name: 'Finished 1' }))
-      expect(within(second.container).getByRole('button', { name: 'Finished 1' }).getAttribute('aria-expanded')).toBe('false')
-      fireEvent.click(within(second.container).getByRole('button', { name: 'Finished 1' }))
-      expect(within(first.container).getByRole('button', { name: 'Finished 1' }).getAttribute('aria-expanded')).toBe('true')
-    } finally { write.mockRestore() }
+    expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-run-id="move"] a'))
+    expect(stateOf('move')?.getAttribute('aria-label')).toBe('Failed')
+    expect(row('move')?.querySelector('[data-slot="unread-marker"]')).not.toBeNull()
+    expect(within(bucket('Finished')).getByRole('img', { name: 'contains failed tasks' })).toBeTruthy()
   })
 })
 
@@ -314,69 +227,66 @@ describe('TaskQuickList', () => {
       ],
     })
 
-    const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers).toEqual(['Needs you 2', 'Working 2', 'Finished 2'])
-    expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m', 'Unpinned needs you1m'])
+    expect(headings()).toEqual(['Needs you 2', 'Working 2', 'Finished 2'])
+    expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review', 'Unpinned needs you1m'])
     expect(rowsIn('Working')).toEqual(['Pinned working1m', 'Normalize agent-event protocol1m'])
     expect(rowsIn('Finished')).toEqual(['Kept1m', 'README parallel-agents tagline1m'])
     expect(document.querySelectorAll('[data-run-id="a"]')).toHaveLength(1)
+    // Every group is open: its heading is not a control.
+    expect(document.querySelector('[data-slot="quick-list-bucket"] h2 button')).toBeNull()
   })
 
-  it('puts the code in the status column above the indicator, in the status ink, and out of the metadata line', () => {
-    renderList({
-      runs: [run({
-        title: 'Review changes',
-        squawkCode: '0814',
-        pullRequestUrl: 'https://github.com/o/r/pull/7',
-        referencedPullRequestUrl: 'https://github.com/o/r/pull/8',
-        referencedIssueUrl: 'https://github.com/o/r/issues/9',
-        status: RUN_STATUS.running,
-      })],
-    })
-    const column = document.querySelector('[data-slot="task-row-dot"]') as HTMLElement
-    const code = column.querySelector('[data-slot="squawk-code"]') as HTMLElement
-    const dot = column.querySelector('[data-slot="status-dot"]') as HTMLElement
-    expect(code.textContent).toBe('0814')
-    expect(code.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(code.parentElement?.className).toContain(SEMANTIC_TEXT_CLASS[dot.dataset.tone as StatusDotTone])
-    expect(document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')).toBeNull()
-    expect(document.querySelector('[data-slot="task-row-meta"]')?.textContent).not.toContain('0814')
-    expect(document.querySelector('[data-slot="reference-overflow"]')?.textContent).toBe('+1')
+  it('shows every row and its full count, without cut links or Archive all', () => {
+    const runs = [
+      ...Array.from({ length: 12 }, (_, i) => run({ id: `need-${i}`, status: RUN_STATUS.waiting, pinned: false, createdAt: ago(60_000 + i) })),
+      run({ id: 'pin-done', pinned: true }),
+    ]
+    renderList({ runs, onArchiveRun: vi.fn() })
+    expect(bucket('Needs you').querySelectorAll('[data-slot="task-row"]')).toHaveLength(12)
+    expect(headings()).toEqual(['Needs you 12', 'Finished 1'])
+    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
+    expect(document.querySelector('[data-action="archive-group"]')).toBeNull()
   })
 
-  it('keeps the indicator on the metadata line of a row without a code', () => {
-    renderList({ runs: [run({})] })
-    const column = document.querySelector('[data-slot="task-row-dot"]') as HTMLElement
-    expect(column.querySelector('[data-slot="squawk-code"]')).toBeNull()
-    expect(column.querySelector('[data-slot="status-dot"]')?.parentElement?.className).toContain('mt-auto')
+  it('shows one fact and the squawk code as secondary text', () => {
+    renderList({ runs: [run({ id: 'coded', squawkCode: '0814', status: RUN_STATUS.running }), run({ id: 'plain', status: RUN_STATUS.running })] })
+    const meta = row('coded')!.querySelector('[data-slot="task-row-meta"]') as HTMLElement
+    expect(meta.querySelectorAll('[data-slot="task-row-fact"]')).toHaveLength(1)
+    expect(factOf('coded')).toBe('1m')
+    expect(meta.querySelector('[data-slot="task-row-code"]')?.textContent).toBe('@0814')
+    expect(row('plain')?.querySelector('[data-slot="task-row-code"]')).toBeNull()
   })
 
-  it('wraps a title to two lines before the ellipsis, beside the actions on its first line', () => {
-    renderList({ runs: [run({ id: 'long', title: 'Add 5s grace window to refresh rotation for every token family', pinned: true })], onTogglePin: vi.fn() })
+  it('keeps the title on one line, with all of it in the tooltip, beside the actions', () => {
+    const long = 'Add 5s grace window to refresh rotation for every token family'
+    renderList({ runs: [run({ id: 'long', title: long, pinned: true })], onTogglePin: vi.fn() })
 
-    const title = document.querySelector('[data-run-id="long"] [data-slot="task-row-title"]') as HTMLElement
-    expect(title.className).toContain('line-clamp-2')
-    expect(title.className).toContain('break-words')
-    expect(title.className).not.toMatch(/\btruncate\b/)
-    // The link grows with the second line instead of clipping it, and keeps line 1 on the code.
+    const title = row('long')!.querySelector('[data-slot="task-row-title"]') as HTMLElement
+    expect(title.className).toContain('truncate')
     const link = title.closest('a') as HTMLElement
-    expect(link.className).toContain('min-h-[19px]')
-    expect(link.className).toContain('items-start')
-    expect(link.className).not.toMatch(/(^|\s)h-\[19px\]/)
-    // The pin sits in the action group at the end of the title's first line, not on the meta
-    // line: its offset from the row's top does not depend on the title's length.
-    const actions = document.querySelector('[data-run-id="long"] [data-slot="task-row-actions"]') as HTMLElement
+    expect(link.getAttribute('title')).toBe(long)
+    const actions = row('long')!.querySelector('[data-slot="task-row-actions"]') as HTMLElement
     expect(actions.className).toContain('shrink-0')
     expect(actions.contains(title)).toBe(false)
     expect(actions.querySelector('button')).not.toBeNull()
     expect(actions.parentElement).toBe(link.parentElement)
-    expect(actions.parentElement?.className).toContain('items-start')
     expect(actions.parentElement?.querySelector('[data-slot="task-row-meta"]')).toBeNull()
-    expect(document.querySelector('[data-run-id="long"] [data-slot="task-row-trailing"]')).toBeNull()
-    // The meta line stays one truncated line below the title.
-    const meta = document.querySelector('[data-run-id="long"] [data-slot="task-row-meta"]') as HTMLElement
-    expect(meta.className).toContain('truncate')
-    expect(title.compareDocumentPosition(meta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(row('long')!.querySelector('[data-slot="task-row-trailing"]')).toBeNull()
+  })
+
+  it('draws no reference or diff numbers, and keeps a leading number in the title', () => {
+    renderList({
+      runs: [run({
+        id: 'refs',
+        title: '775: implementing comment threads',
+        status: RUN_STATUS.review,
+        pullRequestUrl: 'https://github.com/o/r/pull/775',
+        referencedIssueUrl: 'https://github.com/o/r/issues/9',
+        diffStat: { adds: 42, dels: 7, files: 3 },
+      })],
+    })
+    expect(row('refs')?.textContent).toBe('775: implementing comment threadsNeeds review')
+    expect(within(row('refs') as HTMLElement).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/tasks/refs'])
   })
 
   it('links every row to its task', () => {
@@ -384,42 +294,15 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: /Bump zod to v4/ }).getAttribute('href')).toBe('/tasks/abc123')
   })
 
-  it('links the PR chip out without hijacking it, while a row click opens the task', () => {
+  it('keeps the pin apart from the row, while a row click opens the task', () => {
     const onTogglePin = vi.fn()
-    renderList({
-      runs: [
-        run({
-          id: 'pr1',
-          title: 'Has a PR',
-          status: RUN_STATUS.review,
-          pinned: false,
-          pullRequestUrl: 'https://github.com/o/r/pull/7',
-        }),
-      ],
-      onTogglePin,
-    })
-
-    const title = row('pr1')?.querySelector('a[href="/tasks/pr1"]') as HTMLElement
-    expect(title).not.toBeNull()
-
-    const chip = within(row('pr1') as HTMLElement).getByRole('link', {
-      name: 'Open the pull request #7 for Has a PR',
-    })
-    expect(chip.getAttribute('href')).toBe('https://github.com/o/r/pull/7')
-    expect(chip.getAttribute('target')).toBe('_blank')
-    expect(chip.getAttribute('rel')).toBe('noopener noreferrer')
-
-    const stopJsdomNav = (event: Event) => event.preventDefault()
-    document.addEventListener('click', stopJsdomNav)
-    fireEvent.click(chip)
-    document.removeEventListener('click', stopJsdomNav)
-    expect(location()).toBe('/')
+    renderList({ runs: [run({ id: 'pr1', status: RUN_STATUS.review, pinned: false })], onTogglePin })
 
     fireEvent.click(within(row('pr1') as HTMLElement).getByRole('button', { name: 'Pin task' }))
     expect(onTogglePin).toHaveBeenCalledOnce()
     expect(location()).toBe('/')
 
-    fireEvent.click(dotOf('pr1') as HTMLElement)
+    fireEvent.click(stateOf('pr1') as HTMLElement)
     expect(location()).toBe('/tasks/pr1')
   })
 
@@ -430,8 +313,7 @@ describe('TaskQuickList', () => {
   })
 
   it('does not open the task from a click whose target is outside the row', () => {
-    // The reference-status card is a Radix portal on document.body. React still bubbles that
-    // click through RunRow; the target is not a descendant, so the row must not navigate.
+    // React bubbles a click in a portal through the row; the target is not a descendant, so the row must not navigate.
     renderList({ runs: [run({ id: 'pad', title: 'Padded row' })] })
     const rowEl = row('pad') as HTMLElement
     const outside = document.createElement('div')
@@ -442,16 +324,10 @@ describe('TaskQuickList', () => {
     expect(location()).toBe('/')
   })
 
-  it('names a row by its auto-summary once one exists — the title, the tooltip and the PR chip agree', () => {
+  it('names a row by its auto-summary once one exists — the title and the tooltip agree', () => {
     renderList({
       runs: [
-        run({
-          id: 'sum',
-          title: 'fix the login bug plz',
-          titleSummary: 'Catch AuthError in the login handler',
-          status: RUN_STATUS.review,
-          pullRequestUrl: 'https://github.com/o/r/pull/9',
-        }),
+        run({ id: 'sum', title: 'fix the login bug plz', titleSummary: 'Catch AuthError in the login handler', status: RUN_STATUS.review }),
         run({ id: 'raw', title: 'fix the search crash' }),
       ],
     })
@@ -459,48 +335,8 @@ describe('TaskQuickList', () => {
     const link = row('sum')?.querySelector('a[href="/tasks/sum"]') as HTMLElement
     expect(link.textContent).toContain('Catch AuthError in the login handler')
     expect(link.getAttribute('title')).toBe('Catch AuthError in the login handler')
-    expect(metadataText(row('sum'))).not.toContain('fix the login bug plz')
-    expect(
-      within(row('sum') as HTMLElement).getByRole('link', {
-        name: 'Open the pull request #9 for Catch AuthError in the login handler',
-      })
-    ).not.toBeNull()
-    // No summary yet (or a pre-R2 record) → the raw title, honestly.
-    expect(within(row('raw') as HTMLElement).getByRole('link', { name: /fix the search crash/ })).not.toBeNull()
-  })
-
-  it('shows the diff pair when a turn recorded one, and nothing when none exists', () => {
-    renderList({
-      runs: [
-        run({ id: 'diffed', title: 'Has a diff', status: RUN_STATUS.review, diffStat: { adds: 42, dels: 7, files: 3 } }),
-        run({ id: 'plain', title: 'No diff yet', status: RUN_STATUS.review }),
-      ],
-    })
-
-    const pair = row('diffed')?.querySelector('[data-slot="diff-stat"]')
-    expect(pair?.textContent).toBe('+42 −7')
-    // An optional piece: it ends the meta line, outside the title's link.
-    expect(pair?.previousElementSibling?.getAttribute('data-slot')).toBe('task-row-meta')
-    expect(pair?.closest('a')).toBeNull()
-    // A sidebar row has no ± column to hold an em dash open for — absence is just absence.
-    expect(row('plain')?.querySelector('[data-slot="diff-stat"]')).toBeNull()
-    expect(metadataText(row('plain'))).not.toContain('—')
-  })
-
-  it('flags a repointed-worktree diff so the sidebar number explains itself (#751)', () => {
-    renderList({
-      runs: [
-        run({ id: 'review', title: 'Review PR 694', status: RUN_STATUS.review, diffStat: { adds: 1, dels: 0, files: 1, repointed: true } }),
-        run({ id: 'own', title: 'Own work', status: RUN_STATUS.review, diffStat: { adds: 42, dels: 7, files: 3 } }),
-      ],
-    })
-
-    const narrowed = row('review')?.querySelector('[data-slot="diff-stat"]')
-    expect(narrowed?.textContent).toBe('+1')
-    expect(narrowed?.getAttribute('data-repointed')).toBe('true')
-    expect(narrowed?.getAttribute('title')).toContain('as this task found it')
-    // A task working on its own branch is untouched by the annotation.
-    expect(row('own')?.querySelector('[data-slot="diff-stat"]')?.getAttribute('data-repointed')).toBeNull()
+    expect(row('sum')?.textContent).not.toContain('fix the login bug plz')
+    expect(row('raw')?.querySelector('a')?.getAttribute('title')).toBe('fix the search crash')
   })
 
   it('marks the row for the open task active, from the route', () => {
@@ -512,281 +348,166 @@ describe('TaskQuickList', () => {
     expect(active[0]?.getAttribute('href')).toBe('/tasks/open')
     expect(row('open')?.getAttribute('data-active')).toBe('true')
     expect(row('other')?.getAttribute('data-active')).toBeNull()
-    // The open row wears a teal start bar and a hairline frame, not only the fill (hearsay-tools/squawk#5143).
-    expect(row('open')?.className).toContain('shadow-[inset_2px_0_0_var(--accent-text),inset_0_0_0_1px_var(--border)]')
-    expect(row('other')?.className).not.toContain('inset_2px_0_0')
+    expect(row('open')?.className).toContain('bg-sidebar-row-selected')
+    expect(row('open')?.className).toContain('inset-ring')
+    expect(row('other')?.className).not.toContain('inset-ring')
   })
 
-  describe('status dots', () => {
-    it('paints one dot per row, from deriveAttention', () => {
-      renderList({
-        runs: [
-          run({ id: 'w', status: RUN_STATUS.waiting }),
-          run({ id: 'v', status: RUN_STATUS.review }),
-          run({ id: 'r', status: RUN_STATUS.running }),
-          run({ id: 'd', status: RUN_STATUS.done }),
-          run({ id: 'f', status: RUN_STATUS.failed }),
-        ],
-      })
-      expect(dotOf('w')?.getAttribute('data-tone')).toBe('pending')
-      expect(dotOf('v')?.getAttribute('data-tone')).toBe('info')
+  it('marks an unread row with a named dot after its title, never a left bar or a second state glyph', () => {
+    renderList({
+      runs: [
+        run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
+        run({ id: 'f', status: RUN_STATUS.failed, finishedAt: ago(1_000) }),
+      ],
+      onTogglePin: vi.fn(),
+    })
+    const marker = (id: string) => row(id)?.querySelector('[data-slot="unread-marker"]') as HTMLElement
+    for (const id of ['d', 'f']) {
+      expect(marker(id).getAttribute('aria-label')).toBe('unread')
+      expect(marker(id).className).not.toContain('sr-only')
+      expect(marker(id).previousElementSibling?.getAttribute('data-slot')).toBe('task-row-title')
+      expect(row(id)!.className).toContain(UNREAD_ROW_CLASS)
+      expect(row(id)!.getAttribute('data-active')).toBeNull()
+      expect(row(id)!.querySelectorAll('[data-slot="task-row-dot"]')).toHaveLength(1)
+    }
+  })
+
+  const parked = (id: string, workers = 2) => run({
+    id,
+    title: 'Assessing reviewer agent',
+    status: RUN_STATUS.waiting,
+    delegation: { role: 'root', permissions: [], receipts: [] },
+    waits: [workerWait({ workerIds: Array.from({ length: workers }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`) })],
+  } as Partial<RunRecord>)
+
+  describe('the state glyph', () => {
+    it.each([
+      { name: 'a pending permission', over: { status: RUN_STATUS.running, hasPendingPermission: true }, rung: 'needs-permission', label: 'Needs permission', glyph: 'diamond', ink: 'text-semantic-amber' },
+      { name: 'a waiting task', over: { status: RUN_STATUS.waiting }, rung: 'needs-you', label: 'Needs you', glyph: 'diamond', ink: 'text-semantic-amber' },
+      { name: 'a review', over: { status: RUN_STATUS.review }, rung: 'needs-review', label: 'Needs review', glyph: 'diamond', ink: 'text-semantic-amber' },
+      { name: 'a failure', over: { status: RUN_STATUS.failed }, rung: 'failed', label: 'Failed', glyph: 'cross', ink: 'text-semantic-red' },
+      { name: 'a finished task', over: { status: RUN_STATUS.done }, rung: 'done', label: 'Done', glyph: 'check', ink: 'text-semantic-green' },
+    ])('draws the $glyph of its station for $name', ({ over, rung, label, glyph, ink }) => {
+      renderList({ runs: [run({ id: 't', ...over })] })
+      const state = stateOf('t')!
+      expect(state.getAttribute('data-rung')).toBe(rung)
+      expect(state.getAttribute('role')).toBe('img')
+      expect(state.getAttribute('aria-label')).toBe(label)
+      expect(state.className).toContain(ink)
+      expect(state.querySelector('[data-glyph]')?.getAttribute('data-glyph')).toBe(glyph)
+      expect(dotOf('t')).toBeNull()
+    })
+
+    it('draws a status dot for a task that works or waits, pulsing on the transitioning rows only', () => {
+      renderList({ runs: [run({ id: 'r', status: RUN_STATUS.running }), run({ id: 'c', status: RUN_STATUS.cancelled })] })
       expect(dotOf('r')?.getAttribute('data-tone')).toBe('running')
-      expect(dotOf('d')?.getAttribute('data-tone')).toBe('success')
-      expect(dotOf('f')?.getAttribute('data-tone')).toBe('danger')
-
-      // Exactly one dot per row — the design system's "a single 7px dot per row" rule.
-      expect(document.querySelectorAll('[data-run-id="w"] [data-slot="status-dot"]')).toHaveLength(1)
-      expect(dotOf('w')?.getAttribute('aria-label')).toBe('Needs you')
-    })
-
-    it('pulses the transitioning rows only', () => {
-      renderList({ runs: [run({ id: 'r', status: RUN_STATUS.running }), run({ id: 'd', status: RUN_STATUS.done })] })
       expect(dotOf('r')?.getAttribute('data-pulse')).toBe('true')
-      expect(dotOf('d')?.getAttribute('data-pulse')).toBeNull()
+      expect(dotOf('c')?.getAttribute('data-pulse')).toBeNull()
+      expect(stateOf('r')?.getAttribute('aria-label')).toBe('Running')
+      expect(document.querySelector('[data-glyph]')).toBeNull()
+    })
+
+    it('shows the workers glyph for a parent waiting on its workers, with a counted label', () => {
+      renderList({ runs: [parked('p'), run({ id: 'r', status: RUN_STATUS.running })] })
+      const dot = dotOf('p') as HTMLElement
+      expect(dot.getAttribute('data-shape')).toBe('workers')
+      expect(dot.getAttribute('data-tone')).toBe('running')
+      expect(stateOf('p')?.getAttribute('aria-label')).toBe('Waiting for 2 workers')
+      expect(factOf('p')).toBe('Waiting for 2 workers')
+    })
+
+    it('paints the monitoring ring and the queued ring apart from running and cancelled', () => {
+      renderList({ runs: [
+        run({ id: 'm', status: RUN_STATUS.waiting, waits: [timerWait()] } as Partial<RunRecord>),
+        run({ id: 'q', status: RUN_STATUS.queued }),
+        run({ id: 'c', status: RUN_STATUS.cancelled }),
+      ] })
+      expect(dotOf('m')?.getAttribute('data-shape')).toBe('ring')
+      expect(dotOf('q')?.getAttribute('data-shape')).toBe('ring')
+      expect(dotOf('c')?.getAttribute('data-shape')).toBe('filled')
+      expect(factOf('m')).toMatch(/^Monitoring, next check /)
     })
   })
 
-  describe('the PR chip', () => {
-    it('appears only when the run has a pullRequestUrl, and opens it', () => {
-      renderList({
-        runs: [
-          run({ id: 'with', title: 'Has a PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/o/r/pull/7' }),
-          run({ id: 'without', title: 'No PR', status: RUN_STATUS.review }),
-        ],
-      })
+  describe('the one fact of a row', () => {
+    const workers = { role: 'root', permissions: [], receipts: [] }
 
-      const chip = within(row('with') as HTMLElement).getByRole('link', {
-        name: 'Open the pull request #7 for Has a PR',
-      })
-      expect(chip.getAttribute('href')).toBe('https://github.com/o/r/pull/7')
-      expect(chip.getAttribute('target')).toBe('_blank')
-      expect(chip.getAttribute('rel')).toBe('noopener noreferrer')
-
-      expect(document.querySelector('[data-run-id="without"] [data-slot="pr-chip"]')).toBeNull()
+    it('is the age where the glyph already says the state', () => {
+      renderList({ runs: [
+        run({ id: 'you', status: RUN_STATUS.waiting }),
+        run({ id: 'run', status: RUN_STATUS.running }),
+        run({ id: 'done', status: RUN_STATUS.done }),
+        run({ id: 'gone', status: RUN_STATUS.cancelled }),
+        run({ id: 'fail', status: RUN_STATUS.failed }),
+      ] })
+      for (const id of ['you', 'run', 'done', 'gone', 'fail']) expect(factOf(id), id).toBe('1m')
     })
 
-    it('also appears for a referenced PR — the task worked ON it (#407)', () => {
-      renderList({
-        runs: [
-          run({
-            id: 'ref',
-            title: 'Review task',
-            status: RUN_STATUS.review,
-            referencedPullRequestUrl: 'https://github.com/o/r/pull/4170',
-          }),
-        ],
-      })
-      const chip = within(row('ref') as HTMLElement).getByRole('link', {
-        name: 'Open the pull request #4170 for Review task',
-      })
-      expect(chip.getAttribute('href')).toBe('https://github.com/o/r/pull/4170')
+    it('is the wait word where the glyph cannot say it', () => {
+      renderList({ runs: [
+        run({ id: 'mon', status: RUN_STATUS.waiting, waits: [timerWait()] } as Partial<RunRecord>),
+        run({ id: 'rev', status: RUN_STATUS.review }),
+        // Already due: no time left to name, so the word is `usage limit` alone.
+        run({ id: 'sched', status: RUN_STATUS.waiting, autoResumeAt: ago(60_000) }),
+        run({ id: 'wk', status: RUN_STATUS.waiting, delegation: workers, waits: [workerWait({ workerIds: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'] })] } as Partial<RunRecord>),
+        run({ id: 'rep', status: RUN_STATUS.waiting, delegation: workers, waits: [workerWait({ workerIds: [], requestIds: ['00000000-0000-4000-8000-000000000009'] })] } as Partial<RunRecord>),
+      ] })
+      expect(factOf('mon')).toMatch(/^Monitoring, next check /)
+      expect(factOf('rev')).toBe('Needs review')
+      expect(factOf('sched')).toBe('Usage limit')
+      expect(factOf('wk')).toBe('Waiting for 2 workers')
+      expect(factOf('rep')).toBe('Waiting for worker replies')
     })
 
-    it('is a sibling of the row link, not nested inside it', () => {
-      // Two independent targets: the row opens the task, the chip opens the PR. An anchor inside
-      // an anchor is invalid HTML, and only one of them would ever fire.
-      renderList({ runs: [run({ id: 'x', pullRequestUrl: 'https://github.com/o/r/pull/7' })] })
-      const chip = document.querySelector('[data-slot="pr-chip"]') as HTMLElement
-      expect(chip.closest('a[href^="/tasks/"]')).toBeNull()
-      expect(chip.closest('[data-slot="task-row"]')).toBe(row('x'))
+    it('names the pull request a running task watches', () => {
+      renderList({ runs: [{ ...run({ id: 'w', status: RUN_STATUS.running }), watchingPrNumber: 594 }] })
+      expect(factOf('w')).toBe('Watching PR #594')
     })
 
-    it('carries the issue when no PR exists yet — the number the title prefix was about', () => {
-      renderList({
-        runs: [
-          run({
-            id: 'iss',
-            title: '788: implementing readable task names',
-            status: RUN_STATUS.running,
-            referencedIssueUrl: 'https://github.com/o/r/issues/788',
-          }),
-        ],
-      })
-      const chip = within(row('iss') as HTMLElement).getByRole('link', {
-        name: 'Open the issue #788 for 788: implementing readable task names',
-      })
-      expect(chip.getAttribute('href')).toBe('https://github.com/o/r/issues/788')
-      // `#788`, not `Issue #788`: in this column the word costs six glyphs the name needs.
-      expect(chip.textContent).toBe('#788')
-    })
-
-    it('still paints a number it cannot link — an inert chip beats losing the reference', () => {
-      // A record that knows its PR number but has no URL (or a non-http one, #431). The title's
-      // prefix is dropped in favour of the chip, so the chip has to exist or the number is gone.
-      renderList({ runs: [run({ id: 'noturl', title: '402: no url for this one', prNumber: 402 })] })
-      const chip = document.querySelector('[data-run-id="noturl"] [data-slot="pr-chip"]') as HTMLElement
-      expect(chip.closest('a, [role="link"]')).toBeNull()
-      expect(chip.textContent).toBe('#402')
-    })
-  })
-
-  describe('the title vs. its metadata (#788, option C)', () => {
-    it('drops the NNN: prefix the chip is already showing, and keeps the full title on hover', () => {
-      renderList({
-        runs: [
-          run({
-            id: 'dedup',
-            title: '775: implementing comment threads',
-            status: RUN_STATUS.review,
-            pullRequestUrl: 'https://github.com/o/r/pull/775',
-          }),
-        ],
-      })
-
-      const title = document.querySelector('[data-run-id="dedup"] [data-slot="task-row-title"]')
-      expect(title?.textContent).toBe('implementing comment threads')
-      // Nothing is lost: the number is a chip, and the stored title is still the row's tooltip.
-      expect(document.querySelector('[data-run-id="dedup"] [data-slot="pr-chip"]')?.textContent).toBe('#775')
-      expect(
-        document.querySelector('[data-run-id="dedup"] a[href="/tasks/dedup"]')?.getAttribute('title')
-      ).toBe('775: implementing comment threads')
-    })
-
-    it('keeps the prefix when it is a DIFFERENT number from the chip — two facts, not one', () => {
-      // Opened on issue #788, shipped as #790. Stripping `788: ` here would delete the only
-      // place the issue number appears.
-      renderList({
-        runs: [
-          run({
-            id: 'two',
-            title: '788: implementing readable task names',
-            status: RUN_STATUS.review,
-            pullRequestUrl: 'https://github.com/o/r/pull/790',
-            referencedIssueUrl: 'https://github.com/o/r/issues/788',
-          }),
-        ],
-      })
-      expect(document.querySelector('[data-run-id="two"] [data-slot="task-row-title"]')?.textContent).toBe(
-        '788: implementing readable task names'
-      )
-      expect(document.querySelector('[data-run-id="two"] [data-slot="pr-chip"]')?.textContent).toBe('#790')
-    })
-
-    it('keeps a leading number that is not a reference at all', () => {
-      renderList({ runs: [run({ id: 'year', title: '2026: the year in review' })] })
-      expect(document.querySelector('[data-run-id="year"] [data-slot="task-row-title"]')?.textContent).toBe(
-        '2026: the year in review'
-      )
-    })
-
-    it('keeps the name on line one and the droppable diff pair on the meta line', () => {
-      // The worst case from the issue: a long title, a 5-digit diff pair, a PR chip and the
-      // unread dot all at once. The diff pair is off the title's line; it ends the meta line.
-      renderList({
-        runs: [
-          run({
-            id: 'worst',
-            title: '775: implementing comment threads across the whole thread view',
-            status: RUN_STATUS.done,
-            finishedAt: ago(60_000),
-            diffStat: { adds: 59_514, dels: 12_160, files: 208 },
-            pullRequestUrl: 'https://github.com/o/r/pull/775',
-          }),
-        ],
-      })
-
-      const rowEl = row('worst') as HTMLElement
-      const title = rowEl.querySelector('[data-slot="task-row-title"]') as HTMLElement
-      expect(title.textContent).toBe('implementing comment threads across the whole thread view')
-
-      const diff = rowEl.querySelector('[data-slot="diff-stat"]') as HTMLElement
-      // Dropped from view, never from reach — the exact numbers stay in its tooltip.
-      expect(diff.getAttribute('title')).toBe('+59514 −12160 across 208 files')
-
-      // Everything the row paints, in reading order: the name on line one; reference, age and
-      // diff on the meta line (a done row has no state word — its green dot says it).
-      expect(rowsIn('Finished')).toEqual(['implementing comment threads across the whole thread view#775 · 1m+59,514 −12,160'])
-    })
-
-  })
-
-  describe('ages and queue positions', () => {
     it('shows a compact age, from finishedAt once the run is over', () => {
       renderList({
         runs: [
-          run({
-            id: 'old',
-            title: 'Old',
-            status: RUN_STATUS.done,
-            createdAt: ago(9 * 3_600_000),
-            finishedAt: ago(2 * 3_600_000),
-          }),
-          run({ id: 'new', title: 'New', status: RUN_STATUS.running, createdAt: ago(4 * 60_000) }),
+          run({ id: 'old', status: RUN_STATUS.done, createdAt: ago(9 * 3_600_000), finishedAt: ago(2 * 3_600_000) }),
+          run({ id: 'new', status: RUN_STATUS.running, createdAt: ago(4 * 60_000) }),
         ],
       })
-      expect(metadataText(row('old'))).toBe('Old2h')
-      const age = row('old')!.querySelector('[data-slot="task-row-age"]') as HTMLElement
-      expect(age.textContent).toBe('2h')
-      expect(metadataText(row('new'))).toBe('New4m')
+      expect(factOf('old')).toBe('2h')
+      expect(factOf('new')).toBe('4m')
     })
 
     it('shows the queue position instead of an age for queued runs', () => {
       renderList({
         runs: [
-          run({ id: 'q1', title: 'First', status: RUN_STATUS.queued, createdAt: ago(120_000) }),
-          run({ id: 'q2', title: 'Second', status: RUN_STATUS.queued, createdAt: ago(60_000) }),
+          run({ id: 'q1', status: RUN_STATUS.queued, createdAt: ago(120_000) }),
+          run({ id: 'q2', status: RUN_STATUS.queued, createdAt: ago(60_000) }),
         ],
       })
-      // The position rides in the state word (`Queued #2`), in place of an age.
-      expect(metadataText(row('q1'))).toBe('FirstQueued #1')
-      expect(metadataText(row('q2'))).toBe('SecondQueued #2')
+      expect(factOf('q1')).toBe('Queued #1')
+      expect(factOf('q2')).toBe('Queued #2')
     })
 
-    it('keeps the queue position even when the row has a reference chip', () => {
-      // The chip takes the AGE's slot, never the queue position's: `#1` is where the engine will
-      // pick this run up, it is carried nowhere else in the row, and an issue-driven queued run —
-      // an issue reference, no PR yet — is exactly the shape that would have silently lost it.
-      renderList({
-        runs: [
-          run({
-            id: 'qref',
-            title: '788: queued on an issue',
-            status: RUN_STATUS.queued,
-            createdAt: ago(120_000),
-            referencedIssueUrl: 'https://github.com/o/r/issues/788',
-          }),
-        ],
-      })
-      expect(metadataText(row('qref'))).toBe('queued on an issueQueued #1 · #788')
-    })
-
-    it('keeps the age beside the reference on the meta line — there is room for both now (#617)', () => {
-      renderList({
-        runs: [
-          run({
-            id: 'aged',
-            title: 'Finished with a PR',
-            status: RUN_STATUS.done,
-            finishedAt: ago(2 * 3_600_000),
-            pullRequestUrl: 'https://github.com/o/r/pull/9',
-          }),
-        ],
-      })
-      expect(metadataText(row('aged'))).toBe('Finished with a PR#9 · 2h')
-    })
+  it('says when a usage-limited run resumes', () => {
+    renderList({ runs: [run({ id: 's', status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 12 * 60_000).toISOString() })] })
+    expect(factOf('s')).toBe('Usage limit, resumes in 12m')
   })
-
-  describe('item links (#692)', () => {
-    const REPO = { projectId: 'api', repoBase: 'https://github.com/o/r' }
-
-    it('opens the task item tab from an own-repo chip and keeps GitHub for a foreign one', () => {
-      renderList(
-        {
-          runs: [
-            run({ id: 'own', title: 'Own PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/o/r/pull/7' }),
-            run({ id: 'foreign', title: 'Foreign PR', status: RUN_STATUS.review, pullRequestUrl: 'https://github.com/x/y/pull/8' }),
-          ],
-        },
-        '/',
-        REPO,
-      )
-      const own = within(row('own') as HTMLElement).getByRole('link', { name: 'Open the pull request #7 for Own PR' })
-      expect(own.getAttribute('href')).toBe('/p/api/tasks/own/pr/7')
-      expect(own.getAttribute('target')).toBeNull()
-      const foreign = within(row('foreign') as HTMLElement).getByRole('link', { name: 'Open the pull request #8 for Foreign PR' })
-      expect(foreign.getAttribute('href')).toBe('https://github.com/x/y/pull/8')
-    })
-
+  it('says when a timer park checks next', () => {
+    const at = new Date(NOW + 5 * 60_000).toISOString()
+    renderList({ runs: [run({ id: 'm', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+      registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 300 }] })] })
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
+    const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()
+    const text = sameDay ? time : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
+    expect(factOf('m')).toBe(`Monitoring, next check ${text}`)
+  })
+  it('says until when a process wait waits', () => {
+    const at = new Date(NOW + 30 * 60_000).toISOString()
+    renderList({ runs: [run({ id: 'p', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.process, id: '00000000-0000-4000-8000-0000000000d2', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
+      registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 1800, pid: 4242 }] })] })
+    const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
+    const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()
+    const text = sameDay ? time : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
+    expect(factOf('p')).toBe(`Waiting for command, until ${text}`)
+  })
   })
 
   describe('the pin (#935)', () => {
@@ -798,8 +519,7 @@ describe('TaskQuickList', () => {
         ],
         onTogglePin: vi.fn(),
       })
-      const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-      expect(headers).toEqual(['Needs you 1', 'Finished 1'])
+      expect(headings()).toEqual(['Needs you 1', 'Finished 1'])
       expect(rowsIn('Finished')).toHaveLength(1)
       expect(bucket('Finished').querySelector('[data-run-id="kept"]')).not.toBeNull()
       expect(bucket('Needs you').querySelector('[data-run-id="kept"]')).toBeNull()
@@ -870,9 +590,9 @@ describe('TaskQuickList', () => {
       expect(row('nightly')?.querySelector('[data-slot="pin-toggle"]')).not.toBeNull()
     })
 
-    it('keeps the status dot on a pinned row', () => {
+    it('keeps the state glyph on a pinned row', () => {
       renderList({ runs: [run({ id: 'kept', status: RUN_STATUS.waiting, pinned: true })], onTogglePin: vi.fn() })
-      expect(dotOf('kept')?.getAttribute('data-tone')).toBe('pending')
+      expect(stateOf('kept')?.querySelector('[data-glyph="diamond"]')).not.toBeNull()
     })
   })
 
@@ -894,7 +614,7 @@ describe('TaskQuickList', () => {
       expect(row('n')).not.toBeNull()
       expect(row('c')).toBeNull()
       expect(row('gone')).toBeNull()
-      expect(count()).toBe('3')
+      expect(count()).toBe('3 tasks')
       expect(filter()?.getAttribute('aria-label')).toBe('Task origin: All')
       // Off, the control is the icon alone.
       expect(filter()?.textContent).toBe('')
@@ -934,7 +654,7 @@ describe('TaskQuickList', () => {
 
     describe('a focused row the filter hides', () => {
       const tree = (list: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
-        <TaskQuickList projectId="focus" runs={list} origin="direct" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={() => {}} />
+        <TaskQuickList runs={list} origin="direct" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={() => {}} />
       </MemoryRouter></QueryClientProvider>
       const asks = () => auto({ id: 'asks', status: RUN_STATUS.waiting })
       const focusAsks = () => act(() => (row('asks') as HTMLElement).querySelector('a')!.focus())
@@ -981,7 +701,7 @@ describe('TaskQuickList', () => {
       expect(row('busy')).toBeNull()
       expect(row('n')).toBeNull()
       // The header keeps the count of every task and names the filter that is on.
-      expect(count()).toBe('5')
+      expect(count()).toBe('5 tasks')
       expect(filter()?.textContent).toBe('Direct')
       expect(filter()?.getAttribute('aria-label')).toBe('Task origin: Direct')
       unmount()
@@ -1004,15 +724,17 @@ describe('TaskQuickList', () => {
     it('shows no control while the list holds no automation task, unless a filter is on', () => {
       const { unmount } = renderList({ runs: [run({ status: RUN_STATUS.running })] })
       expect(filter()).toBeNull()
+      expect(document.querySelector('[data-slot="quick-list-header"]')).toBeNull()
       unmount()
       renderList({ runs: [run({ status: RUN_STATUS.running })], origin: 'automations' })
       expect(filter()?.textContent).toBe('Automations')
+      expect(count()).toBe('1 task')
     })
 
     it('shows no control when no plugin filters are registered (hearsay-tools/squawk#5459)', () => {
       renderList({ runs: runs(), taskFilters: [] })
       expect(filter()).toBeNull()
-      expect(count()).toBe('3')
+      expect(document.querySelector('[data-slot="quick-list-header"]')).toBeNull()
       expect(row('a')).not.toBeNull()
       expect(row('n')).not.toBeNull()
       expect(row('gone')).toBeNull()
@@ -1047,6 +769,142 @@ describe('TaskQuickList', () => {
     it('says there are no direct tasks', () => {
       renderList({ runs: [auto({ status: RUN_STATUS.done })], origin: 'direct' })
       expect(screen.getByText('No direct tasks.')).not.toBeNull()
+    })
+  })
+
+  describe('plugin mark on the meta line', () => {
+    const metaEl = (id: string) => row(id)?.querySelector('[data-slot="task-row-meta"]') as HTMLElement
+    const glyph = (id: string) => metaEl(id)?.querySelector('[data-slot="task-row-watch"]') as HTMLElement | null
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('shows the glyph of the mark on the meta line of a run that carries it — and only then', () => {
+      renderList({ runs: [
+        run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } }),
+        run({ id: 'off', status: RUN_STATUS.running, pluginOptions: { watch: false } }),
+        run({ id: 'unset', status: RUN_STATUS.running }),
+      ] })
+      const on = glyph('on')
+      expect(on).not.toBeNull()
+      // No separator after it: the text is what it was without the glyph.
+      expect(metaEl('on').textContent).toBe('1m')
+      expect(on?.getAttribute('role')).toBe('img')
+      expect(on?.getAttribute('aria-label')).toBe('Watched task')
+      // Its ink is the meta line's own (selection-states.e2e.ts compares the resolved stroke).
+      expect(on?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+      expect(glyph('off')).toBeNull()
+      expect(glyph('unset')).toBeNull()
+    })
+
+    it('shows on a row with no other meta, and on a worker row', () => {
+      renderList({ runs: [
+        run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }),
+        run({ id: 'w', status: RUN_STATUS.running, pluginOptions: { watch: true }, delegation: { role: 'worker', permissions: [], receipts: [] } as never }),
+      ] })
+      expect(glyph('solo')).not.toBeNull()
+      expect(glyph('w')).not.toBeNull()
+    })
+
+    it('renders the same glyph on a device that cannot hover', () => {
+      stubMedia({ noHover: true, desktop: true })
+      renderList({ runs: [run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } })] })
+      expect(glyph('on')).not.toBeNull()
+      expect(metaEl('on').textContent).toBe('1m')
+    })
+
+    it('hides the glyph without a projected mark and keeps row meta intact', () => {
+      renderList({
+        runs: [
+          { ...run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
+          { ...run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
+        ],
+      })
+      expect(glyph('on')).toBeNull()
+      expect(glyph('solo')).toBeNull()
+      expect(metaEl('on').textContent).toBe('1m')
+      expect(metaEl('solo').textContent).toBe('Queued #1')
+    })
+
+    it('gates the glyph in TaskQuickListContainer on the projected mark, keeping it visible while health loads', async () => {
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+      const mountContainer = (health?: unknown, marked = true) => {
+        const client = createQueryClient()
+        if (health !== undefined) client.setQueryData(queryKeys.health, health)
+        client.setQueryData(queryKeys.runs.list('demo'), [{ ...run({ id: 'live', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: marked ? [watchMark] : [] }])
+        client.setQueryData(['demo', 'ui-state'], {})
+        return render(
+          <QueryClientProvider client={client}>
+            <SidebarOriginProvider>
+              <MemoryRouter initialEntries={['/p/demo/']}>
+                <TaskQuickListContainer projectId="demo" />
+              </MemoryRouter>
+            </SidebarOriginProvider>
+          </QueryClientProvider>,
+        )
+      }
+
+      const loading = mountContainer()
+      expect(glyph('live')).not.toBeNull()
+      loading.unmount()
+
+      const absent = mountContainer({ capabilities: {} }, false)
+      expect(glyph('live')).toBeNull()
+      absent.unmount()
+
+      const available = mountContainer({ capabilities: {} })
+      expect(glyph('live')).not.toBeNull()
+      available.unmount()
+    })
+  })
+
+  describe('J and K', () => {
+    afterEach(() => document.querySelectorAll('[data-testid="outside"]').forEach((node) => node.remove()))
+    const runs = () => [
+      run({ id: 'ask', status: RUN_STATUS.waiting }),
+      run({ id: 'work', status: RUN_STATUS.running }),
+      run({ id: 'done', status: RUN_STATUS.done }),
+    ]
+    const press = (key: string, target: Element = document.body) => fireEvent.keyDown(target, { key })
+
+    it.each([
+      { key: 'j', from: 'ask', to: 'work' },
+      { key: 'j', from: 'work', to: 'done' },
+      { key: 'k', from: 'done', to: 'work' },
+      { key: 'k', from: 'work', to: 'ask' },
+    ])('$key opens $to from $from, across the groups', ({ key, from, to }) => {
+      renderList({ runs: runs(), currentRunId: from })
+      press(key)
+      expect(location()).toBe(`/tasks/${to}`)
+    })
+
+    it.each([{ key: 'j', from: 'done' }, { key: 'k', from: 'ask' }])('$key does nothing past the end of the list, at $from', ({ key, from }) => {
+      renderList({ runs: runs(), currentRunId: from })
+      press(key)
+      expect(location()).toBe('/')
+    })
+
+    it.each([
+      { name: 'archived', runs: () => [...runs(), run({ id: 'gone', archived: true })], origin: 'all' },
+      { name: 'filtered out', runs: () => [...runs(), auto({ id: 'gone', status: RUN_STATUS.done })], origin: 'direct' },
+    ])('J opens the first task when the open one is $name, and K does nothing', ({ runs: list, origin }) => {
+      renderList({ runs: list(), origin, currentRunId: 'gone' })
+      press('k')
+      expect(location()).toBe('/')
+      press('j')
+      expect(location()).toBe('/tasks/ask')
+    })
+
+    it.each([
+      { name: 'a field has focus', html: '<input />' },
+      { name: 'a dialog is open', html: '<div role="dialog" data-state="open"></div>' },
+    ])('does nothing while $name', ({ html }) => {
+      renderList({ runs: runs(), currentRunId: 'work' })
+      const outside = document.createElement('div')
+      outside.dataset.testid = 'outside'
+      outside.innerHTML = html
+      document.body.appendChild(outside)
+      press('j', outside.firstElementChild!)
+      press('k', outside.firstElementChild!)
+      expect(location()).toBe('/')
     })
   })
 })
@@ -1084,29 +942,19 @@ describe('TaskQuickListContainer', () => {
     return render(<TaskQuickListContainer />, { wrapper })
   }
 
-  it('asks for collection references on every row', async () => {
-    const records = [812, 813].map((number, index) => run({ id: `task-${index}`, title: 'Collected',
-      pullRequests: [{ number, source: 'declared' }] }));
-    const requested: string[] = [];
-    fetchMock.mockImplementation(async (input) => {
-      const path = String(input);
-      if (path.includes('ref-status')) {
-        requested.push(path);
-        return new Response(JSON.stringify({ available: true, recheckAfterMs: null, prs: {}, issues: {} }));
-      }
-      return new Response(JSON.stringify(path.includes('run-summaries') ? records : {}));
-    });
-    render(<QueryClientProvider client={healthClient()}><MemoryRouter><SidebarOriginProvider>
-      <TaskQuickListContainer projectId="p" />
-    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>);
-    await waitFor(() => expect(requested.some(path => path.includes('prs=812%2C813'))).toBe(true));
-  });
-
   it('renders nothing until /api/v1/runs answers — no invented rows, no premature empty state', () => {
     fetchMock.mockImplementation(() => new Promise(() => {}))
     renderContainer([])
     expect(screen.queryByText('No tasks yet — describe one.')).toBeNull()
     expect(document.querySelector('[data-slot="quick-list"]')).toBeNull()
+  })
+
+  it('asks for nothing while it is not enabled', () => {
+    render(<QueryClientProvider client={healthClient()}><MemoryRouter><SidebarOriginProvider>
+      <TaskQuickListContainer projectId="p" enabled={false} />
+    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
+    expect(document.querySelector('[data-slot="quick-list"]')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('renders the live run list', async () => {
@@ -1207,7 +1055,6 @@ describe('TaskQuickListContainer', () => {
 it('hides owned worker rows without changing ordinary titles', () => {
   renderList({ runs: [run({ id: 'worker', title: 'Investigate', delegation: { role: 'worker' as const, permissions: [], parentRunId: 'parent', workspace: { ownerRunId: 'worker', resourceId: 'worker', kind: 'owned-isolated' as const, path: '/worker', branch: 'cez/worker', baselineSha: 'a'.repeat(40) } } }), run({ id: 'ordinary', title: 'Ordinary' })] })
   expect(row('worker')).toBeNull()
-  expect(document.querySelector('[data-slot="session-workers"]')).toBeNull()
   expect(screen.getAllByRole('link', { name: /Ordinary/ }).length).toBeGreaterThan(0)
 })
 
@@ -1216,7 +1063,6 @@ it('does not nest a worker under its parent even when their statuses put them in
   renderList({ runs: [child, run({ id: 'parent', title: 'Build feature' })] })
   expect(row('child')).toBeNull()
   expect(row('parent')).not.toBeNull()
-  expect(document.querySelector('[data-slot="session-workers"]')).toBeNull()
 })
 
 it('does not keep an independently pinned worker in Pinned when its parent is recent', () => {
@@ -1252,204 +1098,12 @@ it('marks the parent row active when currentRunId is the worker', () => {
   expect(row('parent')?.getAttribute('data-active')).toBe('true')
 })
 
-it('shows both tracker references on the row', () => {
-  renderList({ runs: [run({ id: 'both', pullRequestUrl: 'https://github.com/o/r/pull/217', referencedIssueUrl: 'https://github.com/o/r/issues/214' })] })
-  expect(row('both')?.querySelector('[data-slot="pr-chip"]')?.textContent).toBe('#217')
-  expect(row('both')?.querySelector('[data-slot="issue-chip"]')?.textContent).toBe('#214')
-  expect(row('both')?.querySelector('a a')).toBeNull()
-})
-
-describe('the calmer row (#617)', () => {
-  const parked = (id: string, workers = 2) => run({
-    id,
-    title: 'Assessing reviewer agent',
-    status: RUN_STATUS.waiting,
-    delegation: { role: 'root', permissions: [], receipts: [] },
-    waits: [workerWait({ workerIds: Array.from({ length: workers }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`) })],
-  } as Partial<RunRecord>)
-
-  it('draws rows square and edge to edge, and gives the open task in Needs you an amber fill', () => {
-    renderList({
-      runs: [
-        run({ id: 'ask', status: RUN_STATUS.review }),
-        run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
-      ],
-      currentRunId: 'ask',
-    }, '/tasks/ask')
-    for (const id of ['ask', 'd']) expect(row(id)!.className).not.toMatch(/\brounded/)
-    const rows = (bucket: string) => document.querySelector(`[data-bucket="${bucket}"] [id$="-rows"]`)!.className
-    // The warm block owns the open task's fill; no other section restyles its rows.
-    expect(rows('Needs you')).toContain('[&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending')
-    expect(rows('Finished')).toBe('')
-    expect(row('ask')!.getAttribute('data-active')).toBe('true')
-  })
-
-  it('holds the open Needs you dot still in the dark theme only, so Needs review stays blue on the amber fill (hearsay-tools/squawk#5109)', () => {
-    renderList({ runs: [run({ id: 'ask', status: RUN_STATUS.review })], currentRunId: 'ask' }, '/tasks/ask')
-    const rows = document.querySelector('[data-bucket="Needs you"] [id$="-rows"]')!.className
-    // A pulsing dot fades to half strength; over the dark amber fill the blue then reads amber.
-    expect(rows).toContain('[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot][data-tone=info]]:animate-none')
-    const dot = dotOf('ask') as HTMLElement
-    expect(dot.getAttribute('data-tone')).toBe('info')
-    expect(dot.className).toContain('bg-info')
-  })
-
-  it('keeps a running dot pulsing on the open dark Needs you row (hearsay-tools/squawk#5109)', () => {
-    renderList({ runs: [run({ id: 'ask', status: RUN_STATUS.review })], currentRunId: 'ask' }, '/tasks/ask')
-    const rows = document.querySelector('[data-bucket="Needs you"] [id$="-rows"]')!.className
-    // The still rule names the blue tone only: a running (violet) dot keeps the transitioning pulse.
-    expect(rows).not.toMatch(/\[data-slot=status-dot\]\]:animate-none/)
-    expect(rows).toMatch(/\[data-slot=status-dot\]\[data-tone=info\]\]:animate-none/)
-  })
-
-  it('marks an unread row with a named dot after its title, never a left bar or a second status dot', () => {
-    renderList({
-      runs: [
-        run({ id: 'd', status: RUN_STATUS.done, finishedAt: ago(1_000) }),
-        run({ id: 'f', status: RUN_STATUS.failed, finishedAt: ago(1_000) }),
-      ],
-      onTogglePin: vi.fn(),
-    })
-    const marker = (id: string) => row(id)?.querySelector('[data-slot="unread-marker"]') as HTMLElement
-    for (const id of ['d', 'f']) {
-      expect(marker(id).getAttribute('aria-label')).toBe('unread')
-      expect(marker(id).className).not.toContain('sr-only')
-      expect(marker(id).previousElementSibling?.getAttribute('data-slot')).toBe('task-row-title')
-      expect(row(id)!.className).toContain(UNREAD_ROW_CLASS)
-      expect(row(id)!.getAttribute('data-active')).toBeNull()
-      expect(row(id)!.querySelectorAll('[data-slot="status-dot"]')).toHaveLength(1)
-    }
-  })
-
-  it('shows the workers glyph for a parent waiting on its workers, with a counted label', () => {
-    renderList({ runs: [parked('p'), run({ id: 'r', status: RUN_STATUS.running })] })
-    const dot = dotOf('p') as HTMLElement
-    expect(dot.getAttribute('data-shape')).toBe('workers')
-    expect(dot.getAttribute('data-tone')).toBe('running')
-    expect(dot.getAttribute('aria-label')).toBe('Waiting for 2 workers')
-    expect(row('p')?.querySelector('[data-slot="task-row-meta"]')?.textContent).toBe('Waiting for 2 workers · 1m')
-  })
-
-  it('paints the monitoring ring and the queued ring apart from running and cancelled', () => {
-    renderList({ runs: [
-      run({ id: 'm', status: RUN_STATUS.waiting, waits: [timerWait()] } as Partial<RunRecord>),
-      run({ id: 'q', status: RUN_STATUS.queued }),
-      run({ id: 'c', status: RUN_STATUS.cancelled }),
-    ] })
-    expect(dotOf('m')?.getAttribute('data-shape')).toBe('ring')
-    expect(dotOf('q')?.getAttribute('data-shape')).toBe('ring')
-    expect(dotOf('c')?.getAttribute('data-shape')).toBe('filled')
-    expect(row('m')?.querySelector('[data-slot="task-row-state"]')?.textContent).toMatch(/^Monitoring, next check /)
-  })
-
-  it('makes references keyboard-reachable links on the meta line', () => {
-    renderList({ runs: [run({ id: 'x', title: 'Has refs', pullRequestUrl: 'https://github.com/o/r/pull/594', referencedIssueUrl: 'https://github.com/o/r/issues/451' })] })
-    const links = within(row('x') as HTMLElement).getAllByRole('link').filter(a => a.getAttribute('href')?.startsWith('https://'))
-    expect(links.map(a => a.textContent)).toEqual(['#594', '#451'])
-    for (const link of links) {
-      expect(link.getAttribute('tabindex')).not.toBe('-1')
-      expect(link.closest('a[href^="/tasks/"]')).toBeNull()
-    }
-  })
-
-})
-
-describe('meta-line state words (#617, the issue\'s list exactly)', () => {
-  const ref = { pullRequestUrl: 'https://github.com/o/r/pull/594' }
-  const stateOf = (id: string) => row(id)?.querySelector('[data-slot="task-row-state"]')?.textContent ?? null
-  const metaOf = (id: string) => row(id)?.querySelector('[data-slot="task-row-meta"]')?.textContent
-
-  it('omits the state word where the dot already says it — needs you, done, cancelled — and keeps references and age', () => {
-    renderList({ runs: [
-      run({ id: 'you', status: RUN_STATUS.waiting, ...ref }),
-      run({ id: 'done', status: RUN_STATUS.done, ...ref }),
-      run({ id: 'gone', status: RUN_STATUS.cancelled, ...ref }),
-    ] })
-    for (const id of ['you', 'done', 'gone']) {
-      expect(stateOf(id), id).toBeNull()
-      expect(metaOf(id), id).toBe('#594 · 1m')
-    }
-  })
-
-  it('says it for every state the issue lists', () => {
-    const workers = { role: 'root', permissions: [], receipts: [] }
-    renderList({ runs: [
-      run({ id: 'mon', status: RUN_STATUS.waiting, waits: [timerWait()] } as Partial<RunRecord>),
-      run({ id: 'run', status: RUN_STATUS.running }),
-      run({ id: 'rev', status: RUN_STATUS.review }),
-      run({ id: 'fail', status: RUN_STATUS.failed }),
-      // Already due: no time left to name, so the word is `usage limit` alone.
-      run({ id: 'sched', status: RUN_STATUS.waiting, autoResumeAt: ago(60_000) }),
-      run({ id: 'q', status: RUN_STATUS.queued }),
-      run({ id: 'wk', status: RUN_STATUS.waiting, delegation: workers, waits: [workerWait({ workerIds: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'] })] } as Partial<RunRecord>),
-      run({ id: 'rep', status: RUN_STATUS.waiting, delegation: workers, waits: [workerWait({ workerIds: [], requestIds: ['00000000-0000-4000-8000-000000000009'] })] } as Partial<RunRecord>),
-    ] })
-    expect(stateOf('mon')).toMatch(/^Monitoring, next check /)
-    expect(stateOf('run')).toBeNull()
-    expect(stateOf('rev')).toBe('Needs review')
-    expect(stateOf('fail')).toBe('Failed')
-    expect(stateOf('sched')).toBe('Usage limit')
-    expect(stateOf('q')).toBe('Queued #1')
-    expect(stateOf('wk')).toBe('Waiting for 2 workers')
-    expect(stateOf('rep')).toBe('Waiting for worker replies')
-  })
-})
-
-describe('references on a device that cannot hover (#617 01b)', () => {
-  const stubHover = (none: boolean, desktop = true) => stubMedia({ noHover: none, desktop })
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('renders them as plain text, not links, so the whole row is the tap target', () => {
-    stubHover(true)
-    renderList({ runs: [run({ id: 't', title: 'Touch', pullRequestUrl: 'https://github.com/o/r/pull/594', referencedIssueUrl: 'https://github.com/o/r/issues/451' })] })
-    const meta = row('t')?.querySelector('[data-slot="task-row-meta"]') as HTMLElement
-    expect(meta.textContent).toBe('#594#451 · 1m')
-    expect(meta.querySelector('a')).toBeNull()
-    expect(meta.querySelector('[tabindex]')).toBeNull()
-    fireEvent.click(meta.querySelector('[data-slot="pr-chip"]') as HTMLElement)
-    expect(location()).toBe('/tasks/t')
-  })
-
-  it('keeps them links with a pointer', () => {
-    stubHover(false)
-    renderList({ runs: [run({ id: 't', pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
-    expect(row('t')?.querySelector('[data-slot="task-row-meta"] a[href="https://github.com/o/r/pull/594"]')).not.toBeNull()
-  })
-
-  it('renders them as plain text in the mobile shell, even with a pointer', () => {
-    stubHover(false, false)
-    renderList({ runs: [run({ id: 't', pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
-    const meta = row('t')?.querySelector('[data-slot="task-row-meta"]') as HTMLElement
-    expect(meta.querySelector('a')).toBeNull()
-    expect(meta.querySelector('[data-slot="pr-chip"]')?.getAttribute('data-inert')).toBe('true')
-  })
-})
-
-it('says when a usage-limited run resumes, in the meta line (#617 01b)', () => {
-  renderList({ runs: [run({ id: 's', status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 12 * 60_000).toISOString() })] })
-  expect(row('s')?.querySelector('[data-slot="task-row-state"]')?.textContent).toBe('Usage limit, resumes in 12m')
-})
-
-// Phase 4b (hearsay-tools/cezarion#1236): the label stays `Monitoring`; the meta line says when.
-it('says when a timer park checks next, in the meta line', () => {
-  const at = new Date(NOW + 5 * 60_000).toISOString()
-  renderList({ runs: [run({ id: 'm', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.timer, id: '00000000-0000-4000-8000-0000000000d1', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
-    registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 300 }] })] })
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
-  const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()
-  const text = sameDay ? time : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
-  expect(row('m')?.querySelector('[data-slot="task-row-state"]')?.textContent).toBe(`Monitoring, next check ${text}`)
-})
-
-// hearsay-tools/cezarion#1446: a process wait says when it gives up, in the meta line.
-it('says until when a process wait waits, in the meta line', () => {
-  const at = new Date(NOW + 30 * 60_000).toISOString()
-  renderList({ runs: [run({ id: 'p', status: RUN_STATUS.waiting, waits: [{ kind: WAIT_KIND.process, id: '00000000-0000-4000-8000-0000000000d2', source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait,
-    registeredAt: new Date(NOW).toISOString(), deadline: at, phase: WAIT_PHASE.open, turnId: 'turn-1', timeoutSeconds: 1800, pid: 4242 }] })] })
-  const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
-  const sameDay = new Date(at).toDateString() === new Date(NOW).toDateString()
-  const text = sameDay ? time : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(at))
-  expect(row('p')?.querySelector('[data-slot="task-row-state"]')?.textContent).toBe(`Waiting for command, until ${text}`)
+it('shows the count of every task and the filter that is on in the header, without an All link', () => {
+  renderList({ runs: [run(), auto(), auto(), auto({ archived: true })], origin: 'automations' }, '/p/project/tasks/task')
+  const header = document.querySelector('[data-slot="quick-list-header"]') as HTMLElement
+  expect(header).not.toBeNull()
+  expect(header.textContent).toBe('3 tasksAutomations')
+  expect(within(header).queryByRole('link', { name: 'All' })).toBeNull()
 })
 
 function stubMedia({ noHover, desktop }: { noHover: boolean; desktop: boolean }) {
@@ -1460,371 +1114,11 @@ function stubMedia({ noHover, desktop }: { noHover: boolean; desktop: boolean })
   }))
 }
 
-it('shows the count of every task and the filter that is on in the header, without an All link', () => {
-  renderList({ runs: [run(), auto(), auto(), auto({ archived: true })], origin: 'automations' }, '/p/project/tasks/task')
-  const header = document.querySelector('[data-slot="quick-list-header"]') as HTMLElement
-  expect(header).not.toBeNull()
-  expect(header.textContent).toBe('Tasks3Automations')
-  expect(within(header).queryByRole('link', { name: 'All' })).toBeNull()
-})
-
-describe('plugin mark and age-first overflow on the meta line (#729)', () => {
-  const metaEl = (id: string) => row(id)?.querySelector('[data-slot="task-row-meta"]') as HTMLElement
-  const glyph = (id: string) => metaEl(id)?.querySelector('[data-slot="task-row-watch"]') as HTMLElement | null
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('shows the glyph of the mark on the meta line of a run that carries it — and only then', () => {
-    renderList({ runs: [
-      run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' }),
-      run({ id: 'off', status: RUN_STATUS.running, pluginOptions: { watch: false } }),
-      run({ id: 'unset', status: RUN_STATUS.running }),
-    ] })
-    const on = glyph('on')
-    expect(on).not.toBeNull()
-    // No separator after it: the text is what it was without the glyph.
-    expect(metaEl('on').textContent).toBe('#594 · 1m')
-    expect(on?.getAttribute('role')).toBe('img')
-    expect(on?.getAttribute('aria-label')).toBe('Watched task')
-    // Its ink is the meta line's own (selection-states.e2e.ts compares the resolved stroke).
-    expect(on?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
-    expect(glyph('off')).toBeNull()
-    expect(glyph('unset')).toBeNull()
-  })
-
-  it('shows on a row with no other meta, and on a worker row', () => {
-    renderList({ runs: [
-      run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }),
-      run({ id: 'w', status: RUN_STATUS.running, pluginOptions: { watch: true }, delegation: { role: 'worker', permissions: [], receipts: [] } as never }),
-    ] })
-    expect(glyph('solo')).not.toBeNull()
-    expect(glyph('w')).not.toBeNull()
-  })
-
-  it('renders the same glyph on a device that cannot hover', () => {
-    stubMedia({ noHover: true, desktop: true })
-    renderList({ runs: [run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } })] })
-    expect(glyph('on')).not.toBeNull()
-    expect(metaEl('on').textContent).toBe('1m')
-  })
-
-  it('hides the glyph without a projected mark and keeps row meta intact', () => {
-    renderList({
-      runs: [
-        { ...run({ id: 'on', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
-        { ...run({ id: 'solo', status: RUN_STATUS.queued, pluginOptions: { watch: true } }), cockpitRowLabels: [] },
-      ],
-    })
-    expect(glyph('on')).toBeNull()
-    expect(glyph('solo')).toBeNull()
-    expect(metaEl('on').textContent).toBe('1m')
-    expect(metaEl('solo').textContent).toBe('Queued #1')
-  })
-
-  it('gates the glyph in TaskQuickListContainer on the projected mark, keeping it visible while health loads', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
-    const mountContainer = (health?: unknown, marked = true) => {
-      const client = createQueryClient()
-      if (health !== undefined) client.setQueryData(queryKeys.health, health)
-      client.setQueryData(queryKeys.runs.list('demo'), [{ ...run({ id: 'live', status: RUN_STATUS.running, pluginOptions: { watch: true } }), cockpitRowLabels: marked ? [watchMark] : [] }])
-      client.setQueryData(['demo', 'ui-state'], {})
-      return render(
-        <QueryClientProvider client={client}>
-          <SidebarOriginProvider>
-            <MemoryRouter initialEntries={['/p/demo/']}>
-              <TaskQuickListContainer projectId="demo" />
-            </MemoryRouter>
-          </SidebarOriginProvider>
-        </QueryClientProvider>,
-      )
-    }
-
-    const loading = mountContainer()
-    expect(glyph('live')).not.toBeNull()
-    loading.unmount()
-
-    const absent = mountContainer({ capabilities: {} }, false)
-    expect(glyph('live')).toBeNull()
-    absent.unmount()
-
-    const available = mountContainer({ capabilities: {} })
-    expect(glyph('live')).not.toBeNull()
-    available.unmount()
-  })
-
-  describe('width priority: the age drops first, whole', () => {
-    let needsAge = 120
-    let needsBare = 80
-    let client = 100
-    let observers: Array<() => void> = []
-    beforeEach(() => {
-      needsAge = 120
-      needsBare = 80
-      client = 100
-      observers = []
-      vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observers.push(cb) } observe() {} unobserve() {} disconnect() {} })
-      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
-        if (this.dataset.slot !== 'task-row-meta') return 0
-        return this.querySelector('[data-slot="task-row-age"]') ? needsAge : needsBare
-      })
-      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.dataset.slot === 'task-row-meta' ? client : 0
-      })
-    })
-    afterEach(() => vi.restoreAllMocks())
-    const resize = () => act(() => observers.forEach((cb) => cb()))
-    const age = (id: string) => metaEl(id).querySelector('[data-slot="task-row-age"]')
-
-    it('takes the age off together with its separator, never ellipsizing it', () => {
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running, pluginOptions: { watch: true }, pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
-      expect(age('t')).toBeNull()
-      expect(metaEl('t').textContent).toBe('#594')
-      expect(glyph('t')).not.toBeNull()
-    })
-
-    it('does the same for a row without a mark', () => {
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
-      expect(age('t')).toBeNull()
-      expect(metaEl('t').textContent).toBe('\u00a0')
-    })
-
-    it('keeps the age while the line fits, and restores it when the column grows', () => {
-      client = 130
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
-      expect(age('t')?.textContent).toBe('1m')
-      client = 100
-      resize()
-      expect(age('t')).toBeNull()
-      client = 130
-      resize()
-      expect(age('t')?.textContent).toBe('1m')
-    })
-
-    it('does not flicker at the boundary: the decision uses the width WITH the age, not the line it just shortened', () => {
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
-      expect(age('t')).toBeNull()
-      // The bare line (80) fits in 100, but the age line (120) does not — repeated observer
-      // callbacks must keep the age off instead of toggling it every frame.
-      for (let i = 0; i < 4; i += 1) {
-        resize()
-        expect(age('t')).toBeNull()
-      }
-      client = 120
-      resize()
-      expect(age('t')).not.toBeNull()
-      resize()
-      expect(age('t')).not.toBeNull()
-    })
-
-    it('measures the content, not the box: scrollWidth floors at the box width when the line fits', () => {
-      const range = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect')
-      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
-        configurable: true,
-        value(this: Range) {
-          const el = this.commonAncestorContainer as HTMLElement
-          return { width: el.querySelector('[data-slot="task-row-age"]') ? 120 : 80 }
-        },
-      })
-      // A fitting line reports its box (130), never its content (120).
-      vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.dataset.slot === 'task-row-meta' ? client : 0
-      })
-      try {
-        client = 130
-        renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
-        expect(age('t')).not.toBeNull()
-        client = 125 // still fits 120: a box-measured width (130) would drop the age here
-        resize()
-        expect(age('t')).not.toBeNull()
-        client = 110
-        resize()
-        expect(age('t')).toBeNull()
-      } finally {
-        if (range) Object.defineProperty(Range.prototype, 'getBoundingClientRect', range)
-        else delete (Range.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
-      }
-    })
-
-    it('does not loop when web fonts have already resolved', async () => {
-      Object.defineProperty(document, 'fonts', { configurable: true, value: { status: 'loading', ready: Promise.resolve() } })
-      try {
-        renderList({ runs: [run({ id: 't', status: RUN_STATUS.running })] })
-        await act(async () => { await Promise.resolve(); await Promise.resolve() })
-        expect(age('t')).toBeNull()
-        for (let i = 0; i < 3; i += 1) {
-          await act(async () => { await Promise.resolve(); resize() })
-          expect(age('t')).toBeNull()
-        }
-      } finally {
-        Reflect.deleteProperty(document, 'fonts')
-      }
-    })
-
-    it('re-measures when a reference changes width with the same identity (status hydrates, conflict weight)', () => {
-      // A second observer class that remembers what it watches, so the test can resize one child.
-      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Element[] }> = []
-      vi.stubGlobal('ResizeObserver', class {
-        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: [] as Element[] }
-        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
-        observe(target: Element) { this.w.targets.push(target) }
-        unobserve() {}
-        disconnect() {}
-      })
-      const resizeChip = (chip: Element, width: number) =>
-        act(() => watchers.filter((w) => w.targets.includes(chip)).forEach((w) => w.cb([{ target: chip, contentRect: { width } }])))
-      client = 130
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })] })
-      expect(age('t')).not.toBeNull()
-      const chip = metaEl('t').querySelector('[data-slot="pr-chip"]') as Element
-      expect(watchers.some((w) => w.targets.includes(chip))).toBe(true)
-      resizeChip(chip, 40) // baseline report on observe: not a change
-      expect(age('t')).not.toBeNull()
-      // The status glyph lands: the chip is wider, the line now needs 150 in a 130 box.
-      needsAge = 150
-      resizeChip(chip, 62)
-      expect(age('t')).toBeNull()
-      // Repeated reports at the same width are not changes: no loop, no flicker.
-      for (let i = 0; i < 3; i += 1) {
-        resizeChip(chip, 62)
-        expect(age('t')).toBeNull()
-      }
-      // The status settles back narrower: the line fits again and the age returns.
-      needsAge = 120
-      resizeChip(chip, 40)
-      expect(age('t')).not.toBeNull()
-    })
-
-    it('takes a zero-size report for an inline child (the state word) as no change: no re-measure loop', async () => {
-      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Element[] }> = []
-      vi.stubGlobal('ResizeObserver', class {
-        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: [] as Element[] }
-        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
-        observe(target: Element) { this.w.targets.push(target) }
-        unobserve() {}
-        disconnect() {}
-      })
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-        return { width: this.dataset.slot === 'task-row-state' ? 36 : 0 } as DOMRect
-      })
-      renderList({ runs: [run({ id: 't', status: RUN_STATUS.failed })] })
-      expect(age('t')).toBeNull()
-      const state = metaEl('t').querySelector('[data-slot="task-row-state"]') as Element
-      expect(watchers.some((w) => w.targets.includes(state))).toBe(true)
-      let restored = 0
-      const mutations = new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
-        if (n instanceof Element && n.matches('[data-slot="task-row-age"]')) restored += 1
-      })))
-      mutations.observe(metaEl('t'), { childList: true })
-      // What a browser delivers first for an inline element: no box of its own.
-      act(() => watchers.filter((w) => w.targets.includes(state)).forEach((w) => w.cb([{ target: state, borderBoxSize: [{ inlineSize: 0 }], contentRect: { width: 0 } }])))
-      await act(async () => { await Promise.resolve() })
-      mutations.disconnect()
-      expect(restored).toBe(0)
-      expect(age('t')).toBeNull()
-    })
-
-    it('follows a chip the real registry replaces while it hydrates (idle anchor → hover card), not the detached first one', async () => {
-      // Live watchers only: a disconnected observer, or one on a detached node, reports nothing.
-      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Set<Element>; live: boolean }> = []
-      vi.stubGlobal('ResizeObserver', class {
-        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: new Set<Element>(), live: true }
-        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
-        observe(target: Element) { this.w.targets.add(target) }
-        unobserve(target: Element) { this.w.targets.delete(target) }
-        disconnect() { this.w.live = false }
-      })
-      const report = (el: Element, width: number) => act(() => watchers
-        .filter((w) => w.live && w.targets.has(el) && el.isConnected)
-        .forEach((w) => w.cb([{ target: el, contentRect: { width } }])))
-      const requests: Array<() => void> = []
-      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
-        requests.push(() => resolve(new Response(JSON.stringify({ available: true, recheckAfterMs: null, prs: { 594: 'merged' }, issues: {} }), { status: 200, headers: { 'content-type': 'application/json' } })))
-      })))
-      client = 130
-      // The idle anchor is mounted and unmounted inside render()'s own act: catch the removal.
-      const removed: Element[] = []
-      const mutations = new MutationObserver((records) => records.forEach((r) => r.removedNodes.forEach((n) => { if (n instanceof Element) removed.push(n) })))
-      mutations.observe(document.body, { childList: true, subtree: true })
-      render(
-        <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter>
-            <ReferenceStatusRegistry>
-              <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={vi.fn()} />
-              </ReferenceStatusProvider>
-            </ReferenceStatusRegistry>
-          </MemoryRouter>
-        </QueryClientProvider>,
-      )
-      const direct = () => Array.from(metaEl('t').children).find((c) => c.matches('[data-slot="pr-chip"], [data-slot="reference-status-trigger"]') || c.querySelector('[data-slot="pr-chip"]')) as Element
-      expect(age('t')).not.toBeNull()
-      // The request starts: the idle anchor is swapped for the hover-card subtree (a new node).
-      await waitFor(() => expect(requests.length).toBeGreaterThan(0))
-      await act(async () => { await Promise.resolve() })
-      expect(removed.some((n) => n.matches('[data-slot="pr-chip"]') || n.querySelector('[data-slot="pr-chip"]'))).toBe(true)
-      mutations.disconnect()
-      const replacement = direct()
-      report(replacement, 40) // baseline
-      expect(age('t')).not.toBeNull()
-      // The answer lands and the status glyph widens the REPLACEMENT: the line now needs 150.
-      needsAge = 150
-      await act(async () => { requests.forEach((answer) => answer()); await new Promise((r) => setTimeout(r, 0)) })
-      report(direct(), 62)
-      await waitFor(() => expect(age('t')).toBeNull())
-    })
-
-    it('catches a status that hydrates after the full-age measure but before the first observer report', async () => {
-      const watchers: Array<{ cb: (entries?: unknown[]) => void; targets: Set<Element>; live: boolean }> = []
-      vi.stubGlobal('ResizeObserver', class {
-        private w = { cb: undefined as unknown as (entries?: unknown[]) => void, targets: new Set<Element>(), live: true }
-        constructor(cb: (entries?: unknown[]) => void) { this.w.cb = cb; watchers.push(this.w); observers.push(() => cb()) }
-        observe(target: Element) { this.w.targets.add(target) }
-        unobserve(target: Element) { this.w.targets.delete(target) }
-        disconnect() { this.w.live = false }
-      })
-      // The chip's border box as the browser would report it right now (jsdom has no layout).
-      let chipWidth = 40
-      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-        const inMeta = this.parentElement?.dataset.slot === 'task-row-meta' && this.dataset.slot !== 'task-row-age'
-        return { width: inMeta ? chipWidth : 0 } as DOMRect
-      })
-      const requests: Array<() => void> = []
-      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
-        requests.push(() => resolve(new Response(JSON.stringify({ available: true, recheckAfterMs: null, prs: { 594: 'merged' }, issues: {} }), { status: 200, headers: { 'content-type': 'application/json' } })))
-      })))
-      client = 130
-      render(
-        <QueryClientProvider client={createQueryClient()}>
-          <MemoryRouter>
-            <ReferenceStatusRegistry>
-              <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={vi.fn()} />
-              </ReferenceStatusProvider>
-            </ReferenceStatusRegistry>
-          </MemoryRouter>
-        </QueryClientProvider>,
-      )
-      await waitFor(() => expect(requests.length).toBeGreaterThan(0))
-      await act(async () => { await Promise.resolve() })
-      expect(age('t')).not.toBeNull()
-      // The answer lands and the glyph widens the chip BEFORE any observer has reported on it.
-      chipWidth = 62
-      needsAge = 150
-      await act(async () => { requests.forEach((answer) => answer()); await new Promise((r) => setTimeout(r, 0)) })
-      // Only now does the observer deliver its FIRST report for the chip — it is a change from the
-      // width seen at bind time, not a baseline.
-      const chip = Array.from(metaEl('t').children).find((c) => c.matches('[data-slot="pr-chip"]') || c.querySelector('[data-slot="pr-chip"]')) as Element
-      act(() => watchers.filter((w) => w.live && w.targets.has(chip)).forEach((w) => w.cb([{ target: chip, contentRect: { width: 62 } }])))
-      await waitFor(() => expect(age('t')).toBeNull())
-    })
-
-  })
-})
-
-describe('sidebar archive (#780)', () => {
+describe('row archive (#780)', () => {
   afterEach(() => vi.unstubAllGlobals())
   const archiveButtons = () => Array.from(document.querySelectorAll<HTMLElement>('[data-action="archive-run"]'))
 
-  it('puts the archive button on finished rows only, and renders no sidebar Archive all sweep button', () => {
+  it('puts the archive button on finished rows only, and renders no Archive all sweep button', () => {
     renderList({
       runs: [
         run({ id: 'fin', title: 'Done one', status: RUN_STATUS.done, pinned: true }),
@@ -2015,22 +1309,5 @@ describe('swipe to archive on touch (#780 §7)', () => {
     expect(action('a')).toBeNull()
     expect(layer('a').style.transform).toBe('')
     expect(action('b')).not.toBeNull()
-  })
-})
-
-describe('complete compact sidebar references', () => {
-  it('shows two references plus overflow without navigating or nesting a group button', async () => {
-    const collection = [812, 813, 814, 815, 816].map(number => ({ number, source: 'declared' as const }))
-    const task = run({ title: 'Split work', pullRequests: collection })
-    const { container } = renderList({ runs: [task] }, '/', { projectId: 'test-project', repoBase: 'https://github.com/o/r' })
-    const row = container.querySelector('[data-slot="task-row"]')!
-    expect(row.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(2)
-    expect(row.querySelector('[data-slot="pr-chip"]')?.textContent).toBe('#812')
-    const trigger = within(row as HTMLElement).getByRole('button', { name: 'Show all 5 references for Split work' })
-    expect(trigger.textContent).toBe('+3')
-    fireEvent.click(trigger)
-    await waitFor(() => expect(document.querySelector('[data-slot="reference-overflow-list"]')).not.toBeNull())
-    expect(screen.getByTestId('location').textContent).toBe('/')
-    expect(trigger.closest('a')).toBeNull()
   })
 })
