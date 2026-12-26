@@ -279,7 +279,10 @@ function waitBudget(io, paths, waitMs, ignore) {
 }
 
 async function nextSnapshot(io, budget, signal) {
-  await (io.delay ?? delay)(Math.min(5000, budget.remaining()), undefined, { signal });
+  // Reserve time for a fresh read instead of sleeping through the last interval.
+  // With fast reads the intervals halve down to the clock's millisecond precision.
+  const interval = Math.min(5000, Math.ceil(budget.remaining() / 2));
+  await (io.delay ?? delay)(interval, undefined, { signal });
   const left = budget.remaining();
   if (!left) return { expired: true };
   return { snapshot: await squealStatus(budget.paths, 0, io, left, signal) };

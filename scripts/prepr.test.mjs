@@ -1547,6 +1547,22 @@ for (const mode of ['all', 'tests']) {
     }
   });
 
+  test(`${mode}: a late result outside a blocked batch counts before expiry, never after`, async () => {
+    for (const arrival of [117_000, 119_999, 120_000]) {
+      const io = progressIo(now => now >= arrival ? [17] : []);
+      const r = await prepr({ io, mode });
+      assert.equal(r.failed, true);
+      assert.equal(io.waits.length, 1, 'one promoted wait, with no timeout loop');
+      if (arrival < 120_000) {
+        assert.ok(io.now() >= arrival + 120_000 && io.now() < 240_000, `ended at ${io.now()}`);
+        assert.doesNotMatch(r.report, /--wait 60000 .*f17.test.ts/);
+      } else {
+        assert.equal(io.now(), 120_000);
+        assert.match(r.report, /--wait 60000 .*f17.test.ts/);
+      }
+    }
+  });
+
   test(`${mode}: baseline, repeated and optional results cannot extend inactivity; a different file can`, async () => {
     const io = progressIo(now => now >= 90_000 ? [1, 18] : now >= 60_000 ? [1] : [0], { baselineMs: 10_000 });
     const r = await prepr({ io, mode });
