@@ -123,7 +123,7 @@ describe('firstAnswerControl (#1495)', () => {
   it('falls back to the card when the listbox is inert', () => {
     renderCard(ask())
     const listbox = screen.getByRole('listbox', { name: /Which/ })
-    listbox.inert = true
+    listbox.setAttribute('inert', '')
     expect(firstAnswerControl(card())).toBe(card())
   })
 

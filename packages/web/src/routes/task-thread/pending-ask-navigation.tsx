@@ -11,8 +11,6 @@ export const PENDING_ASK_SECTION_ID = 'pending-ask'
  */
 
 /** The first answer control of an ask card: a chip, Other, or an open question's textarea.
- *  A card with none (a question routed to the parent task) takes focus itself. */
-/** The first answer control of an ask card: a chip, Other, or an open question's textarea.
  * A card with none (a question routed to the parent task) takes focus itself. */
 function isUsableControl(element: HTMLElement): boolean {
   return !element.matches(':disabled')
