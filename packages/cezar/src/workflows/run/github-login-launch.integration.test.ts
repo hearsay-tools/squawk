@@ -70,7 +70,7 @@ describe('a launch with an Agents login', () => {
     expect(classifyProviderError(`step "task" failed: ${launched.refusal}`)).toBeNull();
     // The host login repairs the setting, as the settings page saves it.
     writeFileSync(f.home.githubLogins, JSON.stringify({ version: 1, logins: [], projects: { [f.repo]: { agents: {} } } }));
-    expect((await preamble()).launched).toMatchObject({ stale: false, refusal: undefined });
+    expect((await launch()).env).toEqual(part);
   });
 
   it('fails the step with the reason, not as a crash', async () => {

@@ -7,6 +7,7 @@ import { ALL_PERMISSIONS, APP, APP_BOT, APP_ID, APP_KEYS, githubAppServer, INSTA
 import { BOT, githubLoginFixture } from '../core/github-login.testkit.ts';
 import { resolveGithubCockpitGitEnv } from '../core/github-login-runtime.ts';
 import { resolveCapabilities } from './capabilities.ts';
+import { Home } from '../home/home.ts';
 import { createGithubLoginRoutes } from './github-login-routes.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 
@@ -214,7 +215,7 @@ describe('finishing and deleting a GitHub App', () => {
   it('keeps the key of a lost login that a setting names, and Finish makes the setting work again', async () => {
     await add();
     await choose('review');
-    writeFileSync(f.home.githubLogins, JSON.stringify({ ...store(), logins: [] }));
+    Home.seed(f.home, f.home.githubLogins, { ...store(), logins: [] });
     const lost = { id: LOGIN_ID, unusable: `'${LOGIN_ID}' is missing from the saved logins` };
     expect((await send('GET', '')).body).toEqual({ cockpit: lost, agents: null, logins: [], unfinishedApps: [{ appId: APP_ID }] });
     expect((await send('DELETE', `/apps/${APP_ID}`)).body.error).toContain('in use. Choose another login first');
