@@ -8,7 +8,7 @@ import { APP_KEYS, OTHER_KEYS, pem } from '../features/github/github-app.testkit
 import { Home } from '../home/home.ts';
 import { childEnv, cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
 import { listBackups } from '../workspace/backups.ts';
-import { deleteGithubApp, GithubAppError, githubAppState, parseGithubAppKey, saveGithubApp, sweepGithubApps, unfinishedGithubApps } from './github-app-store.ts';
+import { deleteGithubApp, GithubAppError, githubAppState, parseGithubAppKey, saveGithubApp, saveNewGithubAppKey, sweepGithubApps, unfinishedGithubApps } from './github-app-store.ts';
 import type { CrashStep } from './github-app-process.fixture.testkit.ts';
 import { githubLoginStoreSchema, loadGithubLogins, mergeWriteGithubLogins } from './github-logins.ts';
 
@@ -37,7 +37,7 @@ const makeOld = (path: string): void => { const time = new Date(Date.now() - 2 *
 
 const fixture = fileURLToPath(new URL('./github-app-process.fixture.testkit.ts', import.meta.url));
 /** Another process does the operation, and stops before the step. */
-function run(operation: 'save' | 'delete' | 'token', step: CrashStep = 'none'): string {
+function run(operation: 'create' | 'save' | 'delete' | 'token', step: CrashStep = 'none'): string {
   const result = spawnSync(process.execPath, ['--import', 'tsx', fixture, root, operation, step], { env: childEnv(), encoding: 'utf8', input: KEY });
   expect(result.signal, result.stderr).toBe(step === 'none' ? null : 'SIGKILL');
   if (step === 'none') expect(result.stderr).toBe('');
@@ -68,6 +68,14 @@ describe('the private key of a GitHub App', () => {
       expect(error).toEqual(new GithubAppError('The private key is not valid. Use the .pem file that GitHub gave for this App: an RSA private key without a passphrase'));
       expect((error as Error).cause).toBeUndefined();
     }
+  });
+
+  it('of a new App is saved before its login, twice at once, and never in place of another key', () => {
+    saveNewGithubAppKey(home, 1, KEY);
+    saveNewGithubAppKey(home, 1, KEY);
+    expect([logins(), unfinishedGithubApps(home), statSync(keyFile()).mode & 0o777]).toEqual([[], [1], 0o600]);
+    expect(() => saveNewGithubAppKey(home, 1, NEW_KEY)).toThrow(/already has another key on this host/);
+    expect(readFileSync(keyFile(), 'utf8')).toBe(KEY);
   });
 
   it('does not change when the App changed after the check began', () => {
@@ -110,8 +118,8 @@ describe('the deletion of a GitHub App', () => {
 });
 
 describe('a stop of the process', () => {
-  it('before the key has its name leaves no App, and the start removes the old temporary key', () => {
-    run('save', 'rename app-1.pem');
+  it.each(['save', 'create'] as const)('of a %s before the key has its name leaves no App, and the start removes the old temporary key', operation => {
+    run(operation, 'rename app-1.pem');
     expect([logins(), unfinishedGithubApps(home)]).toEqual([[], []]);
     const [temporary] = keys();
     expect(keys()).toEqual([expect.stringMatching(/^app-1\.pem\..+\.tmp$/)]);
@@ -126,8 +134,8 @@ describe('a stop of the process', () => {
     expect(logins()).toEqual(['app-1']);
   });
 
-  it('after the key and before the login leaves an unfinished App, which Finish or Delete ends', () => {
-    run('save', 'rename github-logins.json');
+  it.each(['save', 'create'] as const)('of a %s after the key and before the login leaves an unfinished App, which Finish or Delete ends', operation => {
+    run(operation, 'rename github-logins.json');
     expect([logins(), keys(), unfinishedGithubApps(home)]).toEqual([[], ['app-1.pem'], [1]]);
     sweepGithubApps(home);
     expect(unfinishedGithubApps(home)).toEqual([1]);
@@ -136,7 +144,7 @@ describe('a stop of the process', () => {
     expect([logins(), unfinishedGithubApps(home)]).toEqual([['app-1'], []]);
     rmSync(root, { recursive: true });
     home = Home.sandbox(root);
-    run('save', 'rename github-logins.json');
+    run(operation, 'rename github-logins.json');
     deleteGithubApp(home, 1);
     expect([logins(), keys()]).toEqual([[], []]);
   });

@@ -93,6 +93,19 @@ export function saveGithubApp(home: Home, app: { appId: number; privateKey: stri
   });
 }
 
+/**
+ * Save the key of a new App before anything else, because GitHub gives it once. The App is then
+ * unfinished until its login is saved. It never replaces another key.
+ */
+export function saveNewGithubAppKey(home: Home, appId: number, privateKey: string): void {
+  githubLoginTransaction(home, () => {
+    const saved = savedKey(home, appId);
+    if (saved === privateKey) return;
+    if (saved !== undefined) throw new GithubAppError(`The GitHub App ${appId} already has another key on this host`);
+    replacePrivate(keyPath(home, appId), privateKey);
+  });
+}
+
 /** The `hosts.yml` of a token folder. */
 export function githubAppHostsFile(host: string, user: string, token: string): string {
   return `${host}:\n    user: ${user}\n    oauth_token: ${token}\n    git_protocol: https\n`;

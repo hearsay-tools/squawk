@@ -3,7 +3,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveHome } from '../home/resolve.ts'; // test-home-read: uses only the injected sandbox HSQ_HOME.
-import { deleteGithubApp, githubAppState, saveGithubApp } from './github-app-store.ts';
+import { deleteGithubApp, githubAppState, saveGithubApp, saveNewGithubAppKey } from './github-app-store.ts';
 import { validLoginFolder } from './github-login-folder.ts';
 import { githubLoginChoice, loadGithubLogins } from './github-logins.ts';
 
@@ -22,10 +22,14 @@ function stopBefore(step: string): void {
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
-  const [root, operation, step] = process.argv.slice(2) as [string, 'save' | 'delete' | 'token', CrashStep];
+  const [root, operation, step] = process.argv.slice(2) as [string, 'create' | 'save' | 'delete' | 'token', CrashStep];
   const home = resolveHome({ purpose: 'cli', env: { HSQ_HOME: root }, layout: 'split' }); // test-home-read: injected sandbox.
   stopBefore(step);
-  if (operation === 'save') saveGithubApp(home, { appId: 1, privateKey: fs.readFileSync(0, 'utf8'), account: ACCOUNT }, githubAppState(home, 1));
+  if (operation === 'create') {
+    const privateKey = fs.readFileSync(0, 'utf8');
+    saveNewGithubAppKey(home, 1, privateKey);
+    saveGithubApp(home, { appId: 1, privateKey, account: ACCOUNT }, githubAppState(home, 1));
+  } else if (operation === 'save') saveGithubApp(home, { appId: 1, privateKey: fs.readFileSync(0, 'utf8'), account: ACCOUNT }, githubAppState(home, 1));
   else if (operation === 'delete') deleteGithubApp(home, 1);
   else {
     const repository = { host: 'github.com', owner: 'acme', repo: 'demo' };

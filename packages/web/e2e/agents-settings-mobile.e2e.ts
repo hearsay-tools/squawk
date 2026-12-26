@@ -192,4 +192,52 @@ describe('runner setup at 360 px', () => {
       browser.setViewport(PHONE.width, PHONE.height)
     }
   }, 120_000)
+
+  it('creates a GitHub App: the form, the way to GitHub and the return, at phone and desktop width', () => {
+    const page = `/p/${project}/settings/github-login`
+    const app = { id: 'app-123456', account: { login: 'squawk-acme-demo[bot]', id: 987 }, appId: 123456 }
+    const saved = `JSON.stringify([location.href, history.state, { ...localStorage }, { ...sessionStorage }])`
+    // A page of our own in place of GitHub, so no request leaves the browser.
+    browser.routeJson('https://github.com/*', { github: true })
+    browser.routeJson('*/github/login/app-registrations', { owner: 'acme', repository: 'acme/demo', ownerType: 'organization' })
+    browser.routeJson('*/github/login/app-registrations/finish', { appId: app.appId, login: app.account.login, owner: 'someone', repository: 'acme/demo' })
+    try {
+      for (const theme of ['light', 'dark'] as const) {
+        for (const { name, width, height } of [{ name: 'phone', ...PHONE }, { name: 'desktop', width: 1280, height: 800 }]) {
+          browser.setViewport(width, height)
+          browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [] })
+          browser.goto(`${baseUrl}${page}`)
+          browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
+          browser.goto(`${baseUrl}${page}`)
+          browser.waitForFunction(`document.documentElement.classList.contains('light') === ${theme === 'light'} && document.querySelector('[data-slot="github-app-create"] button') !== null`)
+          browser.click('[data-slot="github-app-create"] button')
+          browser.waitForFunction(`document.querySelector('[data-slot="github-app-organization"]')?.value === 'acme'`)
+          browser.evaluate(`document.querySelector('[data-slot="github-app-create"]').scrollIntoView()`)
+          fitsPhone(`github-app-create-${theme}-${name}`, '[data-slot="github-app-most"]')
+
+          browser.routeJson('*/github/login', { cockpit: null, agents: null, logins: [app] })
+          browser.goto(`${baseUrl}${page}?code=c0de-secret&state=st4te-secret`)
+          browser.waitForFunction(`document.querySelector('[data-slot="github-app-return"]')?.textContent?.includes('Now install it on acme/demo')`)
+          expect(browser.evaluate('location.pathname + location.search')).toBe(page)
+          expect(browser.evaluate(saved)).not.toContain('secret')
+          fitsPhone(`github-app-return-${theme}-${name}`, '[data-slot="github-app-return"] a')
+          browser.evaluate(`document.querySelector('[data-slot="github-apps"]').scrollIntoView()`)
+          fitsPhone(`github-app-installable-${theme}-${name}`, '[data-slot="github-apps"] a')
+          expect(browser.evaluate(`document.querySelector('[data-slot="github-apps"] a').textContent`)).toBe('Choose repositories')
+        }
+      }
+
+      // The same route answers the form now, so the owner of the repository must be known before.
+      browser.goto(`${baseUrl}${page}`)
+      browser.click('[data-slot="github-app-create"] button')
+      browser.waitForFunction(`document.querySelector('[data-slot="github-app-organization"]') !== null`)
+      browser.routeJson('*/github/login/app-registrations', { action: 'https://github.com/organizations/acme/settings/apps/new?state=st4te', manifest: { name: 'demo' } })
+      browser.click('[data-slot="github-app-create"] button[type="submit"]')
+      browser.waitForFunction(`document.body?.textContent?.includes('"github"')`)
+      expect(browser.evaluate('location.href')).toBe('https://github.com/organizations/acme/settings/apps/new?state=st4te')
+    } finally {
+      for (const route of ['https://github.com/*', '*/github/login', '*/github/login/app-registrations', '*/github/login/app-registrations/finish']) browser.unroute(route)
+      browser.setViewport(PHONE.width, PHONE.height)
+    }
+  }, 180_000)
 })

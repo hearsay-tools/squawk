@@ -212,8 +212,8 @@ GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR=~/.config/gh-agent gh auth login --insecur
 
 A login can also be a GitHub App, for the cockpit, for the agents or for both. Squawk gets a token for one hour from GitHub, for the repository of `origin` only, and gets the next one before an action needs it. While a session runs, Squawk also replaces its token ten minutes before the end.
 
-1. On GitHub, create an App with the repository permissions that it needs, install it on the repository, and generate a private key.
-2. In **Settings → GitHub login → Add a GitHub App**, enter the App ID and the `.pem` file. Squawk asks GitHub whether they belong together before it saves the key. Add the same App again to replace its key.
+1. In **Settings → GitHub login → Create a GitHub App**, choose a name, the owner and the most that the App may do. **Continue on GitHub** opens GitHub with the prepared App. Click **Create** there. GitHub sends you back to the settings, and Squawk gets the App ID and the key.
+2. Click **Install on GitHub** and choose the repository. When you come back to the page, it says whether the App is installed. **Choose repositories** in the list of Apps opens the same page of GitHub later.
 3. Choose the App as the Cockpit login or the Agents login, then choose its level. Each of the two settings has a level of its own, so agents can have fewer rights than the cockpit.
 
 | Level | What the cockpit or an agent can do |
@@ -224,6 +224,10 @@ A login can also be a GitHub App, for the cockpit, for the agents or for both. S
 | **Contribute and workflows** | As Contribute, and a push can change workflow files. A workflow can use the secrets of the repository. |
 | **Own list** | Only the permissions that you choose from those that the App has. |
 
+- **Owner.** Squawk creates a private App. It works only in repositories of the account that owns it, so choose the owner of the repository. For an organization, you must be an owner or a GitHub App manager of it.
+- **What GitHub gets.** GitHub needs the address of your cockpit to send you back. It does not connect to it: the App has no webhook.
+- **When the return fails.** You have one hour to finish on GitHub. When Squawk restarts in that time, or GitHub refuses the return, the page says so. Delete the new App on GitHub and create another one, or make a private key for it there and add it as an existing App. **Try again** shows when Squawk got no answer from GitHub.
+- **An App that exists.** In **Add an existing GitHub App**, enter the App ID and the `.pem` file of an App that you made on GitHub. Squawk asks GitHub whether they belong together before it saves the key. Add the same App again to replace its key.
 - **Merge.** GitHub has no permission to push without the right to merge. To stop the App from merging, add a branch rule on GitHub.
 - **Classic branch protection.** Squawk reads it before a merge, which needs the permission Administration (read). No level has it, so the merge error names it. Use rulesets, or add the permission with an own list.
 - **Permissions.** Squawk refuses a level when the App lacks one of its permissions in this repository, and names it. The page then keeps the App selected as **Not saved**, so that you can choose another level or an own list. When you remove a permission on GitHub later, the next token has the rest and the settings show what is missing.

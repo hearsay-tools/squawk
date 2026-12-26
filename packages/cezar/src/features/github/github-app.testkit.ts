@@ -21,6 +21,10 @@ function der(tag: number, ...parts: Buffer[]): Buffer {
 }
 const hex = (tag: number, value: string): Buffer => der(tag, Buffer.from(value, 'hex'));
 
+/** What GitHub returns with for a new App, and the secrets of its answer that Squawk must not keep. */
+export const APP_CODE = 'a180b1a3d263c81bc6441d7b990bae27d4c10679';
+export const APP_SECRETS = { client_secret: 'made-up-client-secret-0001', webhook_secret: 'made-up-webhook-secret-0002' };
+
 /** A certificate for 127.0.0.1, which the client under test gets as its `ca`. No program and no key in the repository is needed. */
 function certificate({ publicKey, privateKey }: ReturnType<typeof rsa>): string {
   const algorithm = der(0x30, hex(0x06, '2a864886f70d01010b'), der(0x05));
@@ -61,6 +65,11 @@ if (!forgesSealed()) {
     identify: app => server().identify(app),
     installation: (app, repository) => server().installation(app, repository),
     token: (...args) => server().token(...args),
+    registration: {
+      form: input => server().registration!.form(input),
+      exchange: code => server().registration!.exchange(code),
+      accountType: name => server().registration!.accountType(name),
+    },
   }));
   sealForges();
 }
@@ -77,6 +86,9 @@ export async function githubAppServer(f: ReturnType<typeof githubLoginFixture>) 
     permissions: { ...ALL_PERMISSIONS } as Permissions,
     lifetimeMs: 60 * 60 * 1000,
     account: APP_BOT,
+    owner: 'acme',
+    /** The codes that still work. Each one works once. */
+    codes: [APP_CODE],
     /** The last JWT claims that the server accepted. */
     claims: undefined as { iat: number; exp: number; iss: string } | undefined,
   };
@@ -106,10 +118,19 @@ export async function githubAppServer(f: ReturnType<typeof githubLoginFixture>) 
     return { status: 201, body: { token: value, expires_at: new Date(Date.now() + github.lifetimeMs).toISOString(), permissions: asked } };
   }
 
+  function conversion(code: string): FixedReply {
+    if (!github.codes.includes(code)) return { status: 404, body: { message: `No App for ${code}` } };
+    github.codes = github.codes.filter(entry => entry !== code);
+    return { status: 201, body: { id: APP_ID, slug: 'acme', client_id: 'Iv1.x', ...APP_SECRETS, owner: { login: github.owner }, pem: pem(APP_KEYS.privateKey) } };
+  }
+
   function answer({ method, path, body }: AppRequest, authorization: string | undefined): FixedReply {
     const set = fixed.get(`${method} ${path}`);
     if (set) return set;
     if (path === `/users/${encodeURIComponent('acme[bot]')}`) return { status: 200, body: { ...github.account, type: 'Bot' } };
+    if (path === '/users/acme') return { status: 200, body: { login: 'acme', id: 5, type: 'Organization' } };
+    const code = /^\/app-manifests\/([^/]+)\/conversions$/.exec(path)?.[1];
+    if (method === 'POST' && code !== undefined) return conversion(code);
     const refused = jwtRefusal(authorization);
     if (refused) return { status: refused === 'Integration not found' ? 404 : 401, body: { message: refused } };
     if (path === '/app') return { status: 200, body: { id: APP_ID, slug: 'acme', permissions: github.permissions } };
@@ -157,3 +178,4 @@ export type GithubAppServer = Awaited<ReturnType<typeof githubAppServer>>;
 export const INSTALLATION = 'GET /repos/acme/demo/installation';
 export const TOKEN = 'POST /app/installations/55/access_tokens';
 export const APP = 'GET /app';
+export const CONVERSION = `POST /app-manifests/${APP_CODE}/conversions`;

@@ -8,6 +8,7 @@ import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
+import { CreateGithubAppField, GithubAppReturnField } from './github-app-create'
 import { AddGithubAppField, GithubAppLevelField, GithubAppsField } from './github-app-fields'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
@@ -20,19 +21,21 @@ const EXAMPLE_FOLDER = '~/.config/gh-agent'
 /** Project settings → GitHub login: the logins that the cockpit and the project's agents use (spec 2026-12-23-github-logins). */
 export function GithubLoginSection() {
   const logins = useGithubLogin()
-  if (logins.isPending) {
-    return <p data-slot="github-login-loading" className="p-4 text-[13px] text-soft-foreground md:p-6">Loading GitHub login…</p>
-  }
-  if (logins.isError) {
-    return <CenteredState icon={<KeyRoundIcon />} tone="danger" title="GitHub login did not load" subtitle={logins.error.message} heading="h2" />
-  }
-  return <GithubLoginForm data={logins.data} />
-}
-
-function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
   const admin = useHealth().data?.capabilities?.settingsAdmin === true
   return (
     <div data-slot="github-login-section" className="mx-auto flex w-full max-w-2xl flex-col gap-7 p-4 pb-6 md:p-6">
+      {/* The return holds a code that works once, so it stays while the list loads or fails. */}
+      {admin ? <GithubAppReturnField /> : null}
+      {logins.isPending ? <p data-slot="github-login-loading" className="text-[13px] text-soft-foreground">Loading GitHub login…</p> : null}
+      {logins.isError ? <CenteredState icon={<KeyRoundIcon />} tone="danger" title="GitHub login did not load" subtitle={logins.error.message} heading="h2" /> : null}
+      {logins.isSuccess ? <GithubLoginForm data={logins.data} admin={admin} /> : null}
+    </div>
+  )
+}
+
+function GithubLoginForm({ data, admin }: { data: GithubLoginResponse; admin: boolean }) {
+  return (
+    <>
       <LoginField
         setting="cockpit"
         title="Cockpit login"
@@ -54,9 +57,9 @@ function GithubLoginForm({ data }: { data: GithubLoginResponse }) {
         admin={admin}
       />
       {admin
-        ? <><AddLoginField /><AddGithubAppField /><GithubAppsField data={data} /></>
+        ? <><AddLoginField /><CreateGithubAppField /><AddGithubAppField /><GithubAppsField data={data} /></>
         : <p className="text-[13px] text-muted-foreground">You can change these logins only on the host, or with settings access to it.</p>}
-    </div>
+    </>
   )
 }
 

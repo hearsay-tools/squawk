@@ -1,12 +1,16 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { resolveBuildApiBase } from './lib/build-env'
+import { captureGithubAppReturn } from './lib/github-app-return'
 import { initHostContext } from './lib/host-context'
 import { App } from './app'
 import './styles/index.css'
 // Import-map consumers load only the kit JavaScript. Link its extracted CSS from the shell.
 import './plugin-kit/list-detail-screen.css'
 import './styles/accessibility.css'
+
+// First of all: nothing may read or save an address that has the code of a new GitHub App.
+captureGithubAppReturn()
 
 /**
  * Where the API lives, resolved before anything can fetch.
