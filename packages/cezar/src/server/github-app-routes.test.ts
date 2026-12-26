@@ -174,7 +174,7 @@ describe('the level of a GitHub App', () => {
     f.git(['remote', 'set-url', 'origin', 'https://github.com/acme/second.git']);
     vi.stubEnv('PATH', '');
     const { status, body } = await send('GET', '');
-    expect([status, body.cockpit?.level, body.cockpit?.missing]).toEqual([200, 'review', undefined]);
+    expect({ status, cockpit: body.cockpit }).toEqual({ status: 200, cockpit: { ...ENTRY, level: 'review', permissions: { ...READ, pull_requests: 'write', issues: 'write' } } });
   });
 
   it('is not saved for a login that another tab removed during the check', async () => {
@@ -209,6 +209,17 @@ describe('finishing and deleting a GitHub App', () => {
     expect((await send('DELETE', `/apps/${APP_ID}`)).body.error).toContain(`in use. Choose another login first in: ${f.repo}`);
     await send('PUT', '', { setting: 'cockpit', loginId: null });
     for (let n = 0; n < 2; n += 1) expect(await send('DELETE', `/apps/${APP_ID}`)).toEqual({ status: 200, body: { cockpit: null, agents: null, logins: [] } });
+  });
+
+  it('keeps the key of a lost login that a setting names, and Finish makes the setting work again', async () => {
+    await add();
+    await choose('review');
+    writeFileSync(f.home.githubLogins, JSON.stringify({ ...store(), logins: [] }));
+    const lost = { id: LOGIN_ID, unusable: `'${LOGIN_ID}' is missing from the saved logins` };
+    expect((await send('GET', '')).body).toEqual({ cockpit: lost, agents: null, logins: [], unfinishedApps: [{ appId: APP_ID }] });
+    expect((await send('DELETE', `/apps/${APP_ID}`)).body.error).toContain('in use. Choose another login first');
+    expect(savedKey()).toBe(KEY);
+    expect(await send('POST', `/apps/${APP_ID}/finish`)).toMatchObject({ status: 200, body: { cockpit: { ...ENTRY, level: 'review' }, logins: [ENTRY] } });
   });
 
   it('shows a login whose key is gone', async () => {

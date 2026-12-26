@@ -65,6 +65,11 @@ export class GithubLoginStoreError extends Error {
   constructor(message: string, options?: ErrorOptions) { super(message, options); this.name = 'GithubLoginStoreError'; }
 }
 
+/** The store is good, but one setting names a login that Squawk cannot use. The message is the end of a sentence, without a path. */
+export class GithubLoginSettingError extends GithubLoginStoreError {
+  constructor(readonly loginId: string, reason: string) { super(`'${loginId}' ${reason}`); this.name = 'GithubLoginSettingError'; }
+}
+
 export function defaultGithubLoginStore(): GithubLoginStore { return githubLoginStoreSchema.parse({}); }
 
 /** Read the login store. Unlike the older agent-account store, corruption is actionable. Only a file
@@ -112,30 +117,29 @@ export async function mergeWriteGithubLogins(
 /** A login with a level, as one setting uses it. An App without a level never means "all permissions". */
 export function githubLoginChoice(login: GithubLogin, level: GithubAppLevel | undefined, permissions: GithubAppPermissions | undefined): GithubLoginChoice {
   if (login.kind === 'folder') {
-    if (level !== undefined || permissions !== undefined) throw new GithubLoginStoreError(`The GitHub login '${login.id}' is a folder, which cannot have a level`);
+    if (level !== undefined || permissions !== undefined) throw new GithubLoginSettingError(login.id, 'is a folder login, which cannot have a level');
     return { kind: 'folder', login };
   }
-  if (level === undefined) throw new GithubLoginStoreError(`The GitHub App '${login.id}' needs a level`);
-  if ((level === 'custom') !== (permissions !== undefined)) throw new GithubLoginStoreError(`Only the level 'custom' of the GitHub App '${login.id}' has a permission list, and it needs one`);
+  if (level === undefined) throw new GithubLoginSettingError(login.id, 'is a GitHub App, which needs a level');
+  if ((level === 'custom') !== (permissions !== undefined)) throw new GithubLoginSettingError(login.id, 'needs a permission list with the level custom, and only with it');
   return { kind: 'github-app', login, level, permissions: githubAppLevelPermissions(level, permissions) };
 }
 
 /** The login that a project's setting names; undefined for the host login. A missing login is an error. */
-function selectedLogin(home: Home, projectRoot: string, setting: GithubLoginSetting): GithubLoginChoice | undefined {
-  const store = loadGithubLogins(home);
+function selectedLogin(store: GithubLoginStore, projectRoot: string, setting: GithubLoginSetting): GithubLoginChoice | undefined {
   const { login: selected, level, permissions } = store.projects[resolve(projectRoot)]?.[setting] ?? {};
   if (selected === undefined) return undefined;
   const login = store.logins.find(entry => entry.id === selected);
-  if (!login) throw new GithubLoginStoreError(`GitHub ${setting === 'agents' ? 'Agents' : 'Cockpit'} login '${selected}' is missing from ${home.githubLogins}`);
+  if (!login) throw new GithubLoginSettingError(selected, 'is missing from the saved logins');
   return githubLoginChoice(login, level, permissions);
 }
 
-export function githubAgentsLogin(home: Home, projectRoot: string): GithubLoginChoice | undefined {
-  return selectedLogin(home, projectRoot, 'agents');
+export function githubAgentsLogin(home: Home, projectRoot: string, store = loadGithubLogins(home)): GithubLoginChoice | undefined {
+  return selectedLogin(store, projectRoot, 'agents');
 }
 
-export function githubCockpitLogin(home: Home, projectRoot: string): GithubLoginChoice | undefined {
-  return selectedLogin(home, projectRoot, 'cockpit');
+export function githubCockpitLogin(home: Home, projectRoot: string, store = loadGithubLogins(home)): GithubLoginChoice | undefined {
+  return selectedLogin(store, projectRoot, 'cockpit');
 }
 
 export function githubLoginPath(login: GithubFolderLogin): string {

@@ -199,6 +199,14 @@ describe('the return from GitHub', () => {
     expect(screen.getByText('GitHub login did not load')).toBeTruthy()
   })
 
+  it('stays above a setting that names a login Squawk cannot use', async () => {
+    vi.mocked(getGithubLogin).mockResolvedValue({ ...ADDED, cockpit: { id: 'gone', unusable: "'gone' is missing from the saved logins" } })
+    vi.mocked(finishGithubAppRegistration).mockResolvedValue({ appId: 123, login: 'acme[bot]', repository: 'acme/demo' })
+    show(RETURN)
+    expect(await screen.findByText(/^Squawk added acme\[bot\]/)).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toContain("Squawk cannot use this login: 'gone' is missing")
+  })
+
   it('stays when the list of logins fails after it was there', async () => {
     vi.mocked(getGithubLogin).mockResolvedValueOnce(NONE).mockRejectedValue(new ApiError(400, 'no list'))
     vi.mocked(finishGithubAppRegistration).mockRejectedValue(new ApiError(503, 'no answer'))

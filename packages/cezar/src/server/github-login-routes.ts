@@ -1,10 +1,10 @@
 import { isAbsolute } from 'node:path';
 import { Hono } from 'hono';
-import { finishGithubAppRegistrationSchema, githubAppParamSchema, setGithubLoginSchema, startGithubAppSchema, type GithubAppPermissionsResponse, type GithubLoginChoiceEntry, type GithubLoginEntry, type GithubLoginResponse, type SetGithubLoginInput } from '@open-mercato/cezar-contract/github-login-requests';
+import { finishGithubAppRegistrationSchema, githubAppParamSchema, setGithubLoginSchema, startGithubAppSchema, type GithubAppPermissionsResponse, type GithubLoginChoiceEntry, type GithubLoginEntry, type GithubLoginResponse, type GithubLoginSetting, type SetGithubLoginInput } from '@open-mercato/cezar-contract/github-login-requests';
 import { deleteGithubApp, githubAppKeyMissing, githubAppState, parseGithubAppKey, readGithubAppKey, saveGithubApp, unfinishedGithubApps } from '../core/github-app-store.ts';
 import { githubAppInstallationPermissions, githubAppMissingPermissions, identifyGithubApp } from '../core/github-login-folder.ts';
 import { checkGithubAppChoice, identifyGithubLoginFolder, projectForgeLogin } from '../core/github-login-runtime.ts';
-import { githubAgentsLogin, githubCockpitLogin, githubLoginChoice, githubLoginPath, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginChoice, type GithubLoginStore } from '../core/github-logins.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginChoice, githubLoginPath, GithubLoginSettingError, loadGithubLogins, mergeWriteGithubLogins, type GithubLogin, type GithubLoginChoice, type GithubLoginStore } from '../core/github-logins.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
@@ -14,10 +14,12 @@ import type { ProjectApiEnv, ServerCapabilitiesFn } from './server-types.ts';
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
-/** An id for a new login: its GitHub name, with a number when another folder has that id. */
+/** An id for a new login: its GitHub name, with a number when that id is taken. An id that a setting still names after
+ *  its login is gone is taken too, so a project never uses a new folder that nobody chose. */
 function newLoginId(store: GithubLoginStore, account: string): string {
   const base = account.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 58) || 'login';
-  const taken = new Set(store.logins.map(login => login.id));
+  const named = Object.values(store.projects).flatMap(({ cockpit, agents }) => [cockpit.login, agents.login]);
+  const taken = new Set([...store.logins.map(login => login.id), ...named]);
   for (let n = 1; ; n += 1) {
     const id = n === 1 ? base : `${base}-${n}`;
     // `app-<number>` is the id of a GitHub App.
@@ -99,14 +101,22 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
     const missing = githubAppMissingPermissions(home, choice, root);
     return { ...entry(choice.login), level: choice.level, permissions: choice.permissions, ...(Object.keys(missing).length ? { missing } : {}) };
   };
+  /** One setting. A login that cannot be used is the state of this setting only. Any other error is one of the full store. */
+  const setting = (root: string, store: GithubLoginStore, read: typeof githubCockpitLogin): GithubLoginResponse[GithubLoginSetting] => {
+    try {
+      const choice = read(home, root, store);
+      return choice ? chosen(root, choice) : null;
+    } catch (error) {
+      if (error instanceof GithubLoginSettingError) return { id: error.loginId, unusable: error.message };
+      throw error;
+    }
+  };
   const response = (root: string): GithubLoginResponse => {
-    const cockpit = githubCockpitLogin(home, root);
-    const agents = githubAgentsLogin(home, root);
     const store = loadGithubLogins(home);
     const unfinished = capabilities().settingsAdmin ? unfinishedGithubApps(home, store) : [];
     return {
-      cockpit: cockpit ? chosen(root, cockpit) : null,
-      agents: agents ? chosen(root, agents) : null,
+      cockpit: setting(root, store, githubCockpitLogin),
+      agents: setting(root, store, githubAgentsLogin),
       logins: store.logins.map(entry),
       ...(unfinished.length ? { unfinishedApps: unfinished.map(appId => ({ appId })) } : {}),
     };
