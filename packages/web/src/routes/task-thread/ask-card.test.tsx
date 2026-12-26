@@ -293,6 +293,19 @@ describe('AskCard', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
   })
 
+  it('shows one focus frame at a time for the list and marked row', () => {
+    renderAsk(singleAsk)
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
+    expect(list.className).toContain('focus-visible:rounded-md')
+    expect(list.className).toContain('focus-visible:outline-offset-2')
+
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+
+    expect(list.className).not.toContain('focus-visible:rounded-md')
+    expect(list.className).not.toContain('focus-visible:outline-offset-2')
+    expect(within(list).getByRole('option', { name: /date-fns/ }).className).toContain('ring-2')
+  })
+
   it('clears the marked row after delivery settles, and ignores repeated or modified Enter', async () => {
     renderAsk(singleAsk)
     const list = screen.getByRole('listbox', { name: /Which date library/ })

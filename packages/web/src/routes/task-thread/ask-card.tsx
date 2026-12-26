@@ -1030,7 +1030,7 @@ function AskQuestionBlock({
             aria-multiselectable={multiSelect ? true : undefined}
             aria-activedescendant={markedIndex === null ? undefined : `${listId}-row-${markedIndex}`}
             tabIndex={disabled ? -1 : 0}
-            className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+            className={cn('flex flex-col gap-1.5', markedIndex === null && 'focus-visible:rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring')}
           >
             {rows.map((row, index) => (
               <AskOptionRow
