@@ -132,8 +132,9 @@ export const PARITY_FAMILIES = {
     R6: NATIVE_ASK_SCENARIO, R7: NATIVE_ASK_SCENARIO, R9: NATIVE_ASK_SCENARIO,
     R131: 'each runner\'s own discardQueuedMessages decides whether it signals input readiness inside the turn end',
   }),
-  ...Object.fromEntries(['continue', 'restart', 'adopt', 'stop', 'cleanup', 'multi-continue', 'superseded', 'disposal']
+  ...Object.fromEntries(['continue', 'restart', 'adopt', 'stop', 'multi-continue', 'superseded', 'disposal']
     .map(group => [`harness:${group}`, shared(SETTLEMENT_RULES)])),
+  'harness:cleanup': shared(SETTLEMENT_RULES, { R132: 'each runner reports its provider failure and shutdown in its own order' }),
   'harness:scratch': shared(SETTLEMENT_RULES, { R23: `R23 ${NATIVE_ASK_SCENARIO}`, R129: `R129 ${NATIVE_ASK_SCENARIO}` }),
   // Waits.
   waits: shared('the wait list, its wakes and its refusals are Squawk\'s; steer or boundary and the acknowledgement are turn-path facts', {

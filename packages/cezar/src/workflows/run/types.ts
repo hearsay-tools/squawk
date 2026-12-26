@@ -137,6 +137,12 @@ export type SessionTurn = {
   scheduleWakeup: number | null | undefined;
   /** The fault that ended the session; an agent input error recorded before it wins. */
   sessionError: string | undefined;
+  /** Faults held until the session result and input receipts settle. */
+  runnerErrors?: Set<string>;
+  mapperErrors?: import('../../core/ui-events.ts').UiSessionErrorEvent[];
+  callbackFailed?: boolean;
+  closed?: boolean;
+  acknowledgeClose?: () => boolean;
 };
 
 /** The CI tools one launch provisioned. */

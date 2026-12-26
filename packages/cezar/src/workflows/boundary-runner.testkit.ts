@@ -7,6 +7,7 @@ import { runnerHook } from './run-fixture.testkit.ts';
 /** A fixture-owned runner sends callbacks through the normal session wiring. No provider starts. */
 export function useBoundaryRunner(log: string[] = []) {
   const sessions: AgentSession[] = [];
+  let crash!: (error: Error) => void;
   let emitUi: (event: UiEvent) => void = () => { throw new Error('No live runner'); };
   let emitAgent: (event: AgentEvent) => void = () => { throw new Error('No live runner'); };
   beforeEach(() => {
@@ -18,7 +19,7 @@ export function useBoundaryRunner(log: string[] = []) {
         log.push('launch');
         let open = true;
         let finish!: (result: AgentRunResult) => void;
-        const result = new Promise<AgentRunResult>(resolve => { finish = resolve; });
+        const result = new Promise<AgentRunResult>((resolve, reject) => { finish = resolve; crash = error => { open = false; reject(error); }; });
         const close = () => { log.push('close'); open = false; finish({ text: 'Complete', toolCalls: [], tokensUsed: 0 }); };
         emitUi = event => options?.onUiEvent?.(event);
         emitAgent = event => onEvent?.(event);
@@ -30,5 +31,5 @@ export function useBoundaryRunner(log: string[] = []) {
       },
     };
   });
-  return { sessions, emitUi: (event: UiEvent) => emitUi(event), emitAgent: (event: AgentEvent) => emitAgent(event) };
+  return { sessions, crash: (error: Error) => crash(error), emitUi: (event: UiEvent) => emitUi(event), emitAgent: (event: AgentEvent) => emitAgent(event) };
 }

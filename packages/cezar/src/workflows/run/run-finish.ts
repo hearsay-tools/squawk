@@ -95,7 +95,7 @@ export interface RunFinishPeers {
   readonly autoResumeScheduler: Pick<AutoResumeScheduler, 'holdFailure' | 'armHeldResume'>;
   readonly workerExecutions: Pick<TaskExecutions, 'has'>;
   readonly continuationAcceptance: Pick<ContinuationAcceptance, 'generation'>;
-  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'cancelAutomaticAtCap' | 'retireEmptyWake' | 'closingWakeDecision' | 'cleanCloseFailsDelivery' | 'queueWaitWake'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'cancelAutomaticAtCap' | 'retireEmptyWake' | 'closingWakeDecision' | 'cleanCloseFailsDelivery' | 'queueWaitWake' | 'owesWake'>;
   readonly turnSettler: Pick<TurnSettler, 'settleTurn' | 'boundaryTurn'>;
   readonly turnNudges: Pick<TurnNudges, 'queueCompletionRefusal'>;
   readonly questionCards: Pick<QuestionCards, 'closeCardsOnFinish'>;
@@ -289,12 +289,17 @@ export class RunFinish {
     return !!this.context.store.getRun(runId)?.agentInputs?.some(input => !input.deliveredAt && input.purpose === 'completion-refusal');
   }
 
+  private owesDoneWake(runId: string): boolean {
+    const run = this.context.store.getRun(runId);
+    return !!run?.doneAccepted && this.peers.wakeAdmission.owesWake(run);
+  }
+
   /** A closing session leaves the run something to reopen for: an agent wait, or a refusal queued
    *  for it (hearsay-tools/cezarion#1301). A refusal takes a wait's bounded delivery retry, so a
    *  session that keeps closing before it is submitted stops at `MAX_WAKE_DELIVERY_ATTEMPTS`
    *  instead of reaching the success path, which would queue the refusal again. */
   holdsClosingWakes(runId: string): boolean {
-    return this.peers.humanWaits.holdsAgentWaits(runId) || this.owesCompletionRefusal(runId);
+    return this.peers.humanWaits.holdsAgentWaits(runId) || this.owesCompletionRefusal(runId) || this.owesDoneWake(runId);
   }
 
   // ---- squawk_done & operator Finish --------------------------------------
@@ -1005,7 +1010,7 @@ export class RunFinish {
     // refusal queued for the closing session reopens it now (hearsay-tools/cezarion#1301).
     // A queued wake can pump before the usage-limit schedule. This is safe because
     // canQueueWaitWake refuses failed runs, while the schedule only acts on failed runs.
-    if (!this.context.disposed() && (this.context.store.getRun(runId)?.waits?.length || this.owesCompletionRefusal(runId))) this.peers.wakeAdmission.queueWaitWake(runId);
+    if (!this.context.disposed() && (this.context.store.getRun(runId)?.waits?.length || this.owesCompletionRefusal(runId) || this.owesDoneWake(runId))) this.peers.wakeAdmission.queueWaitWake(runId);
     if (!this.peers.workerExecutions.has(runId) && this.context.store.getRun(runId)?.stopping) this.context.store.updateRun(runId, { stopping: undefined });
     this.republishFinishVerdict(runId);
     this.peers.memory.forgetExecution(runId);

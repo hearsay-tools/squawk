@@ -679,7 +679,7 @@ export class InputDelivery {
   }
 
   /** Setup precedes the result wait; close waits for acknowledgement before unread requeue. */
-  sessionResultWithReceipts(runId: string, state: ActiveRun, session: AgentSession, prepared: () => void): AgentSession['result'] {
+  sessionResultWithReceipts(runId: string, state: ActiveRun, session: AgentSession, prepared: () => void): Promise<{ result: Awaited<AgentSession['result']> } | { rejection: unknown }> {
     this.openDeliveryScope(runId, state, session);
     this.peers.queuedInput.flushDeferred(runId);
     this.flushAgentInputs(runId);
@@ -688,7 +688,8 @@ export class InputDelivery {
       this.peers.workerExecutions.recordWorkerProcess(runId, session.pid);
     }
     prepared();
-    return session.result
+    // Only the runner's own rejection is a runner fault. A receipt failure still rejects.
+    return session.result.then(result => ({ result }), (rejection: unknown) => ({ rejection }))
       .finally(() => state.inputState.agentInputFlight?.settled)
       .finally(() => this.requeueUnreadAtClose(runId, state, session));
   }

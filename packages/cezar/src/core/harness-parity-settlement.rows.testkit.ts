@@ -19,6 +19,7 @@ type ApprovalDecision = NonNullable<HarnessAdapter['approvalDecisions']>[number]
 /** The settlement part's cell bodies, which `harness-parity-settlement.cells.testkit.ts` holds, by row id. */
 export type SettlementCells = {
   readonly R20: (backend: string) => CellBody;
+  readonly R132: (backend: string) => CellBody;
   readonly R28: (backend: string) => CellBody;
   readonly R29: (backend: string) => CellBody;
   readonly R30: (backend: string) => CellBody;
@@ -44,6 +45,7 @@ export function settlementGroups(cells: SettlementCells) {
       describeRunners('cleanup', 'harness parity — terminal cleanup reconciliation', () => {
         for (const backend of runners) {
           it(`${backend} R20 cleanup checkpoints read only their family`, cells.R20(backend), 60_000);
+          it(`${backend} R132 keeps accepted done when the provider fails before turn end`, cells.R132(backend), 60_000);
         }
       });
     },
