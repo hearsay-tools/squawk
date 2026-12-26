@@ -332,13 +332,28 @@ describe('AskCard', () => {
     expect(list.getAttribute('aria-activedescendant')).toBe(second.id)
 
     cleanup()
-    const { id: _id, ...multiAskWithoutId } = multiAsk
-    const sameCopy = { ...multiAskWithoutId, askSeq: 2, questions: multiAsk.questions.map((question) => ({ ...question })) }
-    const view = renderAsk({ ...multiAskWithoutId, askSeq: 1 } as ThreadAsk)
+    const sameCopy = { ...multiAsk, id: 'ask-next', askSeq: 2, questions: multiAsk.questions.map((question) => ({ ...question })) }
+    const view = renderAsk({ ...multiAsk, id: 'ask-first', askSeq: 1 })
     const oldList = screen.getByRole('listbox', { name: /Which settings sections/ })
     fireEvent.keyDown(oldList, { key: 'ArrowDown' })
-    view.rerender(withRunners(<MemoryRouter><AskCard ask={sameCopy as ThreadAsk} run={activeRun} /></MemoryRouter>))
+    view.rerender(withRunners(<MemoryRouter><AskCard ask={sameCopy} run={activeRun} /></MemoryRouter>))
     expect(screen.getByRole('listbox', { name: /Which settings sections/ }).hasAttribute('aria-activedescendant')).toBe(false)
+  })
+
+  it('does not consume bare page keys while the list has focus', () => {
+    renderAsk(singleAsk)
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
+    const seen: KeyboardEvent[] = []
+    const onWindowKey = (event: Event) => seen.push(event as KeyboardEvent)
+    window.addEventListener('keydown', onWindowKey)
+    try {
+      const event = createEvent.keyDown(list, { key: '1' })
+      fireEvent(list, event)
+      expect(seen.at(-1)?.key).toBe('1')
+      expect(event.defaultPrevented).toBe(false)
+    } finally {
+      window.removeEventListener('keydown', onWindowKey)
+    }
   })
 
   it('marks a choice with the comment open and Enter does not send', () => {

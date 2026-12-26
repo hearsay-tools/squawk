@@ -321,12 +321,14 @@ function chooseInSession() {
   browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
   browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, COMMENT)
   const option = `${PINNED} [data-slot="ask-options"] > [role="option"]:nth-of-type(2)`
+  const clickedLabel = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
   browser.click(option)
+  expect(pressedOptions(PINNED)).toEqual([clickedLabel])
   browser.press('ArrowUp')
   browser.press('Enter')
-  const markedLabel = browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] [role="option"][aria-selected="true"]')?.firstElementChild.textContent.trim()`) as string
-  expect(pressedOptions(PINNED)).toEqual([markedLabel])
-  return markedLabel
+  const expectedLabel = browser.evaluate(`document.querySelector('${PINNED} [data-slot="ask-options"] > [role="option"]:nth-of-type(1)').firstElementChild.textContent.trim()`) as string
+  expect(pressedOptions(PINNED)).toEqual([expectedLabel])
+  return expectedLabel
 }
 
 /** The labels of the pressed options in `scope`'s question, once one is pressed. */
@@ -754,6 +756,20 @@ describe('the Needs you tab', () => {
         typedLineAboveFooter: area.getBoundingClientRect().bottom <= footer.top + 1 };
     })()`, undefined, VIEW)).toEqual({ scrolled: true, footerInView: true, sendShown: true, typedLineAboveFooter: true })
     shootBothThemes('question-reply-390x500')
+  })
+
+  it('keeps the marked last answer visible after arrow navigation in a tall phone list', () => {
+    open(STEPPED, 390, 844, 'off', 'needs-you')
+    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-options"]') !== null`)
+    browser.evaluate(`document.querySelector('${VIEW} [data-slot="ask-options"]')?.focus()`)
+    for (let index = 0; index < 5; index += 1) browser.press('ArrowDown')
+    expect(browser.evaluate(`(() => {
+      const list = document.querySelector('${VIEW} [data-slot="ask-options"]');
+      const marked = list?.querySelector('[data-marked="true"]');
+      if (!list || !marked) return false;
+      const listBox = list.getBoundingClientRect(), rowBox = marked.getBoundingClientRect();
+      return rowBox.top >= listBox.top - 1 && rowBox.bottom <= listBox.bottom + 1;
+    })()`)).toBe(true)
   })
 
   it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {

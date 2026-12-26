@@ -513,11 +513,11 @@ function revealStep(card: HTMLElement | null) {
   card?.querySelector('[data-slot="ask-step-start"]')?.scrollIntoView({ block: 'nearest' })
 }
 
-/** The number of attachments on the question card that records this ask. */
 function askDraftKey(ask: ThreadAsk, draftKey: string | undefined): string {
-  return draftKey ?? ask.id ?? `ask:${ask.askSeq ?? 'unknown'}`
+  return draftKey ?? ask.id
 }
 
+/** The number of attachments on the question card that records this ask. */
 function askAttachmentCount(run: ApiRun, ask: ThreadAsk): number {
   const card = run.cards?.find(({ id, payload }) =>
     id === ask.id || payload.askRequestId === ask.id || (ask.askSeq !== undefined && payload.askSeq === ask.askSeq))
@@ -1030,7 +1030,7 @@ function AskQuestionBlock({
             aria-multiselectable={multiSelect ? true : undefined}
             aria-activedescendant={markedIndex === null ? undefined : `${listId}-row-${markedIndex}`}
             tabIndex={disabled ? -1 : 0}
-                  className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+            className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
           >
             {rows.map((row, index) => (
               <AskOptionRow
