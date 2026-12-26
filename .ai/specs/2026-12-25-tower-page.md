@@ -67,7 +67,7 @@ The sentence on Tower depends on what waits:
 - Nothing that the header shows today is lost. The project name goes beside the station name.
 - On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter.
 - On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
-- The heading "Nothing needs you" also needs a complete read: while a project could not be read and no known decision waits, the heading is "Tower is not complete".
+- While a project could not be read, the heading has no sentence. The notice with Retry stands directly under the heading and takes its place. When no known decision waits, the heading is "Tower is not complete".
 - The parts of the other pages below the heading do not change.
 
 ### 2. The column

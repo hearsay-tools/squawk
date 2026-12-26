@@ -211,6 +211,8 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       tokensUsed: 0,
       steps: [],
     })
+    const archivedPosition = () => browser.evaluate(`(() => { const r = document.querySelector('[data-slot="overview-tab"][data-view="archived"]').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) } })()`) as { x: number; y: number }
+    const heading = () => browser.evaluate(`document.querySelector('[data-slot="page-shell-header-title"]').textContent`) as string
     const setRuns = (runs: ReturnType<typeof run>[]) => {
       browser.routeJson('**/api/v1/workspace/runs-index', {
         projectsDigest: 'page-shell-tabs',
@@ -225,11 +227,21 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       browser.routeJson('*/run-summaries*', runs)
       browser.goto(routeUrl(ROUTES[0], false))
       browser.waitForFunction(`document.querySelector('[data-slot="overview-tab"][data-view="archived"]') !== null`)
-      return browser.evaluate(`(() => { const r = document.querySelector('[data-slot="overview-tab"][data-view="archived"]').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) } })()`) as { x: number; y: number }
+      return archivedPosition()
     }
     try {
+      browser.abortRoute('**/api/v1/workspace/runs-index')
+      browser.abortRoute('*/run-summaries*')
+      browser.goto(routeUrl(ROUTES[0], false))
+      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]') !== null`)
+      expect(heading()).toBe('Finished')
+      const unknown = archivedPosition()
+
       const one = setRuns([run('one')])
+      expect(heading()).toBe('1 unread result')
       const twelve = setRuns(Array.from({ length: 12 }, (_, index) => run(String(index + 1))))
+      expect(heading()).toBe('12 unread results')
+      expect(one).toEqual(unknown)
       expect(twelve).toEqual(one)
     } finally {
       browser.unroute('*/run-summaries*')

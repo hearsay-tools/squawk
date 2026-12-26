@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
 import { HOLDING_SLOTS, RUNNING_SLOTS } from './clear-skies-radar'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
@@ -64,6 +65,38 @@ it('shows missing project names instead of a false empty state', () => {
   expect(screen.getByRole('alert').textContent).toContain('Could not read 1 projects')
   expect(screen.getByRole('alert').textContent).toContain('Alpha')
   expect(screen.queryByText('Clear skies')).toBeNull()
+})
+
+const towerContext = (overrides: Partial<StationPageContextValue>): StationPageContextValue => ({
+  data: undefined,
+  unread: false,
+  incomplete: true,
+  scopeName: 'All projects',
+  otherHosts: null,
+  ...overrides,
+})
+
+it.each([
+  ['no known decision', towerContext({}), 'Tower is not complete', false],
+  ['known decisions', towerContext({ data: {
+    counts: { needsYou: 1, inMotion: 0, failedUnread: 0, finishedUnread: 0 },
+    signal: { needsYou: 1, inMotion: 0, failedUnread: 0, finishedUnread: 0 },
+    decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }],
+    waitingTaskIds: [],
+  } }), '1 decision needs you', true],
+] as const)('keeps one unread-project notice under the Tower heading for %s', (_label, context, heading, withCard) => {
+  const page = withCard ? <NeedsYouPage projects={[{ id: 'one', name: 'First', runs: [review] }]} workspace unread={['Second']} refresh={() => undefined} />
+    : <NeedsYouPage projects={[]} workspace unread={['Missing']} refresh={() => undefined} />
+  render(<StationPageContext.Provider value={context}><MemoryRouter>{page}</MemoryRouter></StationPageContext.Provider>)
+  expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+  expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  const notice = screen.getByRole('alert')
+  expect(notice.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  if (withCard) {
+    const card = screen.getByRole('button', { name: 'Resolve one' })
+    expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
 })
 
 it('links the complete empty workspace and project Needs you pages to Working in the same scope (hearsay-tools/squawk#5453)', () => {

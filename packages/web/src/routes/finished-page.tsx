@@ -128,13 +128,9 @@ function finishedHeader(context: React.ContextType<typeof StationPageContext>, s
     station: 'finished',
     scope: scope.scope,
   })
-  const taskHeader = taskListHeader({ title: typeof heading.title === 'string' ? heading.title : '', scope, status: tabs })
   return {
     ...heading,
-    scope: taskHeader.scope,
-    scopeSlot: taskHeader.scopeSlot,
-    hideScopeOnMobile: taskHeader.hideScopeOnMobile,
-    headerExtra: taskHeader.status,
+    ...taskListHeader({ ready: scope.ready, status: tabs }),
     secondaryActions: <TaskBulkActions surface="desktop" view={view} {...bulk} />,
     primaryAction:
       newTaskTo === null ? undefined : (
