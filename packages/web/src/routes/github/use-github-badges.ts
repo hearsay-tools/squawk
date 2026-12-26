@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import { useQueries } from '@tanstack/react-query'
 import { CHECKS_MAX } from '@open-mercato/cezar-api-client/contract/github'
@@ -11,28 +11,22 @@ import type { GithubPagesQuery } from './github-paging'
 
 export type GithubBadges = ReturnType<typeof useGithubBadges>
 
-/** Keep each page's cache key stable as later pages, filters and search results arrive.
- *  A number that occurs on two pages belongs to the first, just as in flattenGithubPages. */
-function checksGroups(
-  pages: readonly number[][],
-  selectedNumber: number | null,
-  searchHits: readonly GithubItem[],
-  openItems: readonly GithubItem[],
-) {
-  const groups: number[][] = []
-  const seen = new Set<number>()
-  function addGroup(numbers: number[]) {
-    const fresh = numbers.filter(n => {
-      if (seen.has(n)) return false
-      seen.add(n)
-      return true
-    })
+/** Keep a mounted checks query while all its numbers are still needed, even if a
+ *  selected PR or search hit has moved onto a loaded page. Store only the batches:
+ *  React Query still owns every answer, project scope, refresh and poll. */
+function useChecksGroups(pages: number[][], extras: number[]) {
+  const [previous, setPrevious] = useState<number[][]>([])
+  const wanted = new Set([...pages.flat(), ...extras])
+  const groups = previous.filter(group => group.every(n => wanted.has(n)))
+  for (const group of groups) for (const n of group) wanted.delete(n)
+  if (groups.length === previous.length && !wanted.size) return previous
+
+  for (const page of [...pages, extras]) {
+    // The first occurrence claims a number shared by two pages or a search hit.
+    const fresh = page.filter(n => wanted.delete(n))
     for (let i = 0; i < fresh.length; i += CHECKS_MAX) groups.push(fresh.slice(i, i + CHECKS_MAX))
   }
-  for (const page of pages) addGroup(page)
-  const extras = [...searchHits, ...openItems].map(item => item.number)
-  if (selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
-  addGroup(extras)
+  setPrevious(groups)
   return groups
 }
 
@@ -54,7 +48,10 @@ export function useGithubBadges(
       return (view === 'issues' ? page.issues : page.prs).map((item) => item.number)
     })
   }, [list.data, view])
-  const groups = gh?.available && view === 'prs' ? checksGroups(countGroups, selectedNumber, searchHits, openItems) : []
+  const enabled = gh?.available && view === 'prs'
+  const extras = enabled ? [...searchHits, ...openItems].map(item => item.number) : []
+  if (enabled && selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
+  const groups = useChecksGroups(enabled ? countGroups : [], extras)
   const checks = useQueries({ queries: groups.map(group => githubChecksOptions(group)) })
   const checksMap: Record<number, GithubItem['checks']> = {}
   for (const { data } of checks) if (data?.available) Object.assign(checksMap, data.checks)

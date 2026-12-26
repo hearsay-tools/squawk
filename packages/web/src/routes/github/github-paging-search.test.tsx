@@ -401,12 +401,23 @@ describe('cross-state search fallback (#730)', () => {
   })
 
   it('hydrates the selected PR even when no page contains it', async () => {
-    stubFetch({
+    const sent = stubFetch({
       'GET /api/v1/github/items/pr/4507': () => jsonResponse({ available: true, item: MERGED_PR }),
       'GET /api/v1/github/checks?prs=4507': () => jsonResponse({ available: true, checks: { 4507: 'pending' } }),
     })
-    renderAt('/github/prs/4507')
-    await waitFor(() => expect(detail()?.querySelector('[data-slot="gh-checks"]')?.getAttribute('data-checks')).toBe('pending'))
+    const client = renderAt('/github/prs/4507')
+    const badge = () => detail()?.querySelector('[data-slot="gh-checks"]')?.getAttribute('data-checks')
+    await waitFor(() => expect(badge()).toBe('pending'))
+    // A page in flight can catch up with the detail the reader opened from a link.
+    act(() => {
+      client.setQueryData(queryKeys.githubPages(50), {
+        pages: [GITHUB, { ...GITHUB, prs: [MERGED_PR, { ...PR_137, number: 4508 }] }], pageParams: [{}, { prsCursor: 'p2' }],
+      })
+    })
+    const requests = () => sent.filter(r => r.path.startsWith('/api/v1/github/checks?')).map(r => r.path)
+    await waitFor(() => expect(requests().some(path => path.includes('4508'))).toBe(true))
+    expect(requests().filter(path => path.includes('4507'))).toHaveLength(1)
+    expect(badge()).toBe('pending')
   })
 
   it('hydrates searched PR checks within 100 numbers', async () => {
