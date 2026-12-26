@@ -11,7 +11,7 @@ import { CODEX_SPEC_SUPPORT } from './spec-support.ts';
 import { drainsAfterClose, isServerRequest, isStaleTurnOutcome, parseNativeLine, sessionExitEvent, sessionStderrIsUnexpected, startupCrashOwnsFailure, stringField, turnIdOf } from './codex-native-frames.ts';
 import { codexStreamError } from './codex-stream-error.ts';
 import { codexTurnOutcome } from './codex-turn-outcome.ts';
-import { codexNetworkIsRestricted, codexMinimalSandbox, codexPermissionOverrides } from './codex-permissions.ts';
+import { codexNetworkIsRestricted, codexMinimalSandbox, codexPermissionOverrides, codexThreadMayWrite } from './codex-permissions.ts';
 import { codexApproval, isCodexApprovalRequest, type CodexApproval } from './codex-approvals.ts';
 import { codexNotificationImage, sanitizeCodexToolItem } from './codex-generated-image.ts';
 import { codexAskQuestions, userInputAnswers } from './codex-questions.ts';
@@ -650,7 +650,7 @@ class CodexSession implements AgentSession {
       threadResponse = await this.rpc.request('thread/start', clean({ ...overrides, ...(this.spec.minimal ? { ephemeral: true } : {}) }));
       this.assertOpen();
       this.threadId = threadIdOf(threadResponse) ?? this.spec.sessionId;
-      if (login?.waitsForTrust) await this.assertSameLoginConfig(login, trusts);
+      if (login?.waitsForTrust) await this.assertSameLoginConfig(login, codexThreadMayWrite(threadResponse));
     }
     // Named managed profiles may ignore legacy sandbox settings. Do not silently
     // run with network enabled, or replace their filesystem rules to disable it.
@@ -687,11 +687,12 @@ class CodexSession implements AgentSession {
     return login;
   }
 
-  /** Only the started thread shows whether Codex now trusts the project: Squawk can send no sandbox, or not know the reason that Codex gave. */
+  /** Only the started thread shows whether Codex now trusts the project: Squawk can send no sandbox, or not know the reason that Codex
+   *  gave. Codex can also trust the project for this thread only, which its settings do not show. */
   private async assertSameLoginConfig(sent: CodexLoginConfig, trusts: boolean): Promise<void> {
     const now = await this.loginConfig(trusts);
     if (now && !isDeepStrictEqual(now.config, sent.config)) {
-      throw agentsLoginRefusal(this.spec.agentsLogin!.login, 'Codex started to trust this project at this launch, so the shell_environment_policy of the project now applies. Start the task again');
+      throw agentsLoginRefusal(this.spec.agentsLogin!.login, 'Codex started to trust this project at this launch, so the shell_environment_policy of the project now applies. Start the task again. If this repeats, add the project as trusted in the Codex settings');
     }
   }
 

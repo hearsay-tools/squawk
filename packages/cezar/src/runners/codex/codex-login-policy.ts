@@ -21,7 +21,8 @@ const policySchema = z.object({
 type Policy = z.infer<typeof policySchema>;
 const answerSchema = z.object({ layers: z.array(z.object({
   name: z.object({ type: z.string(), file: z.string().optional() }),
-  config: z.object({ [POLICY]: policySchema.nullish() }),
+  // Codex does not check the policy of a disabled layer, so it is parsed only when the layer counts.
+  config: z.object({ [POLICY]: z.unknown().optional() }),
   disabledReason: z.string().nullish(),
 })) });
 
@@ -120,11 +121,14 @@ export interface CodexLoginConfig {
  * policy makes the login impossible. An error names settings, never values.
  */
 export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trusts: boolean): CodexLoginConfig {
-  const parsed = answerSchema.safeParse(answer);
-  if (!parsed.success) throw agentsLoginRefusal(login.login, `this Codex did not return its settings as expected, so Squawk cannot check ${POLICY}. Update Codex`);
+  const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> => {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw agentsLoginRefusal(login.login, `this Codex did not return its settings as expected, so Squawk cannot check ${POLICY}. Update Codex`);
+    return parsed.data;
+  };
   let waitsForTrust = false;
   const layers: Layer[] = [];
-  for (const { name, config, disabledReason } of parsed.data.layers.reverse()) {
+  for (const { name, config, disabledReason } of parse(answerSchema, answer).layers.reverse()) {
     const policy = config[POLICY];
     if (!policy) continue;
     // The text of Codex can change, so a layer that it does not explain waits for the check after the start.
@@ -132,7 +136,7 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
       waitsForTrust = true;
       continue;
     }
-    layers.push({ policy, managed: name.type.startsWith('legacyManaged'), file: name.file });
+    layers.push({ policy: parse(policySchema, policy), managed: name.type.startsWith('legacyManaged'), file: name.file });
   }
   const before = merge(layers);
   refuseUncheckedRoute(login, session, before.set);

@@ -121,6 +121,11 @@ describe('a project that Codex does not trust yet', () => {
     expect(Object.keys(config)).toEqual(['shell_environment_policy.set']);
     expect(waitsForTrust).toBe(true);
   });
+  it('ignores a policy that Codex ignores, also when its form is wrong', () => {
+    const { config } = configOf([project({ set: [] } as never, UNTRUSTED), user({ include_only: ['U*'] })], { trusts: true });
+    expect(config['shell_environment_policy.include_only']).toEqual(expect.arrayContaining(['U*']));
+    expect(() => configOf([user({ set: [] } as never)])).toThrow(/did not return its settings as expected.*Update Codex$/);
+  });
   it('asks for no check when the project has no policy', () => {
     expect(configOf([{ ...project({}, UNKNOWN), config: {} }], { trusts: true }).waitsForTrust).toBe(false);
   });
@@ -234,6 +239,7 @@ describe('a session with the mock app-server', () => {
   });
 
   const waiting = [project({ include_only: ['PATH'] }, NOT_TRUSTED)];
+  const TRUSTED_NOW = /started to trust this project at this launch.*Start the task again\. If this repeats, add the project as trusted in the Codex settings$/;
   it('counts a project that a start with full access makes trusted', async () => {
     expect((await drive({ layers: waiting })).config).toHaveProperty(['shell_environment_policy.include_only']);
   });
@@ -246,12 +252,18 @@ describe('a session with the mock app-server', () => {
   const MANAGED_REQUIREMENTS = { MOCK_CODEX_REQUIREMENTS: '{}' };
   it('stops before the first turn when Codex trusted the project after all', async () => {
     const { failure, methods } = await drive({ layers: waiting, env: { ...MANAGED_REQUIREMENTS, MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
-    expect(failure?.message).toMatch(/started to trust this project at this launch.*Start the task again$/);
+    expect(failure?.message).toMatch(TRUSTED_NOW);
     expect(methods).not.toContain('turn/start');
   });
   it('stops when a start with full access made a project active that Codex disabled for an unknown reason', async () => {
     const { failure, methods } = await drive({ layers: [project({ include_only: ['PATH'] }, UNKNOWN)], env: { MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
-    expect(failure?.message).toMatch(/started to trust this project at this launch.*Start the task again$/);
+    expect(failure?.message).toMatch(TRUSTED_NOW);
+    expect(methods).not.toContain('turn/start');
+  });
+  // Codex then trusts the project for the thread only, so its settings still show the project as not trusted.
+  it('stops when the thread may write and Codex could not save the trust', async () => {
+    const { failure, methods } = await drive({ layers: waiting, env: { MOCK_CODEX_REQUIREMENTS_ERROR: '1' } });
+    expect(failure?.message).toMatch(TRUSTED_NOW);
     expect(methods).not.toContain('turn/start');
   });
   it('starts when the settings after the start are the same', async () => {

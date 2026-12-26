@@ -33,6 +33,13 @@ const restrictedNetworkSchema = z.object({ sandbox: z.discriminatedUnion('type',
   z.object({ type: z.literal('externalSandbox'), networkAccess: z.literal('restricted') }),
 ]) });
 
+const readOnlySchema = z.object({ sandbox: z.object({ type: z.literal('readOnly') }) });
+
+/** Codex trusts a new project when the started thread may write, also when it cannot save that trust. */
+export function codexThreadMayWrite(response: Record<string, unknown>): boolean {
+  return !readOnlySchema.safeParse(response).success;
+}
+
 export function codexNetworkIsRestricted(response: Record<string, unknown>): boolean {
   return restrictedNetworkSchema.safeParse(response).success;
 }
