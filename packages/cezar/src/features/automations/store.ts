@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent } from './background.ts';
 import { dataWriteDir } from '../../project-paths.ts';
 import {
   closeSync,
@@ -385,15 +386,22 @@ export class AutomationStore {
     const key = resolve(this.dataDir);
     const pending = inFlightReservations.get(key) ?? new Set<string>();
     try {
+      assertBackgroundCurrent();
       this.appendNdjson(RECEIPTS, redactDeep(automationReceiptSchema.parse(receipt), this.secrets));
       if (receipt.status === 'reserved') pending.add(receipt.receiptId);
     } finally {
       // A settling write ends the launch even when it fails: the reservation it leaves on disk
       // is then a crash leftover, which reconciliation settles from the run store.
-      if (receipt.status !== 'reserved') pending.delete(receipt.receiptId);
-      if (pending.size) inFlightReservations.set(key, pending);
-      else inFlightReservations.delete(key);
+      if (receipt.status !== 'reserved') this.endReservation(receipt.receiptId);
+      else if (pending.size) inFlightReservations.set(key, pending);
     }
+  }
+
+  /** A stopped launch leaves the original reservation for normal reconciliation. */
+  endReservation(receiptId: string): void {
+    const key = resolve(this.dataDir);
+    const pending = inFlightReservations.get(key);
+    if (pending?.delete(receiptId) && !pending.size) inFlightReservations.delete(key);
   }
 
   /** This process reserved the receipt and its launch has not settled (see `inFlightReservations`). */
@@ -487,6 +495,7 @@ export class AutomationStore {
       if (issue !== undefined) issues.add(issue);
       return firstIssue || Date.parse(row.updatedAt) >= cutoff;
     });
+    assertBackgroundCurrent();
     this.rewriteNdjson(RECEIPTS, latest);
     await this.withLogLease(() => {
       const logs = this.readNdjson(LOG, automationLogRecordSchema);
@@ -524,6 +533,7 @@ export class AutomationStore {
   }
 
   private async withLogLease<T>(operation: () => T): Promise<T> {
+    assertBackgroundCurrent();
     // Under a migration fence no lock is taken (no directory is recreated); every write inside skips.
     if (projectWriteRefused(this.dataDir)) return operation();
     mkdirSync(this.dataDir, { recursive: true });
@@ -532,13 +542,17 @@ export class AutomationStore {
     const deadline = Date.now() + 15_000;
     let lease: AutomationLease | undefined;
     while (!lease && Date.now() < deadline) {
+      assertBackgroundCurrent();
       // A fence taken while this waited: no lock, no guard, and every write inside skips.
       if (projectWriteRefused(this.dataDir)) return operation();
       lease = this.tryAcquireLease(path, guardPath, 10 * 60_000, 0, false);
       if (!lease) await new Promise<void>((resolve) => setTimeout(resolve, 10));
     }
-    if (!lease) throw new Error('automation log lock is busy; retry shortly');
-    try { return operation(); }
+    if (!lease) {
+      assertBackgroundCurrent();
+      throw new Error('automation log lock is busy; retry shortly');
+    }
+    try { assertBackgroundCurrent(); return operation(); }
     finally { lease.release(); }
   }
 
@@ -563,7 +577,7 @@ export class AutomationStore {
       lease = this.tryAcquireLease(path, guardPath, WRITE_LOCK_STALE_MS, 0, false);
     }
     if (!lease) throw new Error(`automation ${lockName} is busy; retry shortly`);
-    try { return operation(); }
+    try { assertBackgroundCurrent(); return operation(); }
     finally { lease.release(); }
   }
 

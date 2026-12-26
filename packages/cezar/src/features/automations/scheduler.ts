@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent, BackgroundWorkEnded, inBackground } from './background.ts';
 import { AUTOMATION_LAST_ERROR_MAX } from '@hearsay-tools/squawk/plugin/contract/automations';
 import { githubBaselineState } from './github-baseline.ts';
 import type { AutomationCoordinator } from './coordinator.ts';
@@ -88,6 +89,7 @@ export class ProjectAutomationScheduler {
       }
       const { baseline, overlapSince } = pollWindow(definition, state, mode);
       const { result, duplicates } = await githubRequests.run(() => readUnderCanonicalName(github, async ({ owner, repo }) => {
+        assertBackgroundCurrent();
         signal?.throwIfAborted();
         // Each attempt starts clean: a retry under a new name must not see the failed one's matches as handled.
         const found: GithubCandidate[] = [];
@@ -109,6 +111,7 @@ export class ProjectAutomationScheduler {
         : { result: 'no-match', reason: 'Scheduled check completed.' };
       return { ...result, candidates: eligible };
     } catch (error) {
+      assertBackgroundCurrent();
       return await this.handleCheckError(definition, mode, error);
     } finally {
       try {
@@ -206,6 +209,7 @@ export class ProjectAutomationScheduler {
   }
 
   private assertCurrent(definition: GithubAutomationDefinition): void {
+    assertBackgroundCurrent();
     this.handle.store.reloadIfChanged();
     const stateRevision = this.handle.store.state(definition.id)?.revision;
     if (this.handle.store.get(definition.id)?.revision !== definition.revision
@@ -407,6 +411,7 @@ export interface WorkspaceAutomationSchedulerOptions {
 export class WorkspaceAutomationScheduler {
   private timer?: ReturnType<typeof setTimeout> | undefined;
   private stopped = true;
+  private lifetime = 0;
   private scheduleGeneration = 0;
   private readonly retryAfter = new Map<string, number>();
   private readonly options: WorkspaceAutomationSchedulerOptions;
@@ -438,6 +443,7 @@ export class WorkspaceAutomationScheduler {
 
   stop(): void {
     this.stopped = true;
+    this.lifetime++;
     this.scheduleGeneration += 1;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
@@ -470,7 +476,7 @@ export class WorkspaceAutomationScheduler {
         () => { this.retryAfter.delete(next.key); },
         // A rate-limit pause already moved the check to the pause's end; no retry floor on top.
         (error: unknown) => {
-          if (error instanceof GithubRateLimitedError) this.retryAfter.delete(next.key);
+          if (error instanceof BackgroundWorkEnded || error instanceof GithubRateLimitedError) this.retryAfter.delete(next.key);
           else this.retryAfter.set(next.key, clock() + next.retryAfterMs);
         },
       ).finally(() => this.reschedule());
@@ -483,10 +489,17 @@ export class WorkspaceAutomationScheduler {
     if (!store) return [];
     const handle = this.options.handle(projectId, store);
     if (!handle) return [];
+    const lifetime = this.lifetime;
+    const current = () => lifetime === this.lifetime && !this.stopped && this.options.coordinator.isCurrent(projectId, store);
+    if (!current()) return [];
     const enabled = store.list().filter((item) => item.enabled);
     const due = this.githubDue(projectId, store, handle, enabled, live);
-    due.push(...this.scheduleDue(projectId, store, handle, enabled, live));
-    return due;
+    due.push(...inBackground(current, () => this.scheduleDue(projectId, store, handle, enabled, live)));
+    return due.map(entry => ({ ...entry, fire: () => inBackground(current, async () => {
+      assertBackgroundCurrent();
+      try { return await entry.fire(); }
+      catch (error) { assertBackgroundCurrent(); throw error; }
+    }) }));
   }
 
   /** The project's GitHub polls: each arms at its next check, never before its retry floor. */

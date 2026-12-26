@@ -1,0 +1,170 @@
+import { AutomationCoordinator } from '../features/automations/coordinator.ts';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { ServerPluginContext, ServerStartContext } from '../core/server-hook-registry.ts';
+import { getAutomationsServerRuntime } from '../features/automations/automations-routes.ts';
+import { WorkspaceAutomationScheduler, WORKSPACE_TIMER_CAP_MS } from '../features/automations/scheduler.ts';
+import { AutomationStore } from '../features/automations/store.ts';
+import * as github from '../features/automations/tool-github.ts';
+import * as tasks from '../features/automations/task-template.ts';
+import { WorkspaceEventBus } from './server-types.ts';
+
+const roots: string[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+const at = '2026-09-14T04:00:00.000Z';
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'hsq-ownership-'));
+  roots.push(root);
+  const dataDir = join(root, '.ai/squawk');
+  mkdirSync(dataDir, { recursive: true });
+  const store = AutomationStore.open(dataDir);
+  const task = { prompt: 'Review' };
+  store.create({ name: 'Poll', enabled: true, events: ['issue.opened'], intervalSeconds: 300, task }, 'poll');
+  store.setState('poll', () => ({ nextCheckAt: at, baselineAt: '2026-08-01T04:00:00.000Z' }));
+  store.create({ name: 'Daily', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4 }, task }, 'daily');
+  store.setState('daily', () => ({ nextRunAt: at }));
+  store.create({ name: 'Once', enabled: true, kind: 'schedule', schedule: { type: 'once', at: '2026-09-14T04:00', timeZone: 'UTC' }, task }, 'once');
+  const lock = join(dataDir, 'cockpit.lock');
+  const owner = (pid: number) => writeFileSync(lock, JSON.stringify({ pid, token: randomUUID() }));
+  return { project: { root, id: 'p', status: 'ok' as const }, dataDir, owner, release: () => unlinkSync(lock) };
+}
+
+it.each(['startup', 'added'])('skips foreign state at %s and catches up on the next idle wake', async moment => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner, release } = fixture();
+  owner(process.ppid);
+  const projects = moment === 'startup' ? [project] : [];
+  const events = new WorkspaceEventBus();
+  const target = { ...project, dataDir, store: {}, manager: {} };
+  const poll = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
+  vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
+  const launch = vi.spyOn(tasks, 'launchScheduledRun').mockResolvedValue({ runId: 'scheduled' });
+  const reconcile = vi.spyOn(tasks, 'reconcileAutomationReceipts').mockReturnValue(0);
+  const start = vi.spyOn(WorkspaceAutomationScheduler.prototype, 'start');
+  const runtime = getAutomationsServerRuntime({
+    capabilities: () => ({ automations: true }), workspaceEvents: events, projectLogins: () => undefined,
+    projects: { list: async () => projects, peek: () => target, resolve: async () => target },
+    ensureProjectsReady: async () => projects, ensureProjectReady: async () => {},
+  } as unknown as ServerPluginContext);
+  try {
+    runtime.onServerStart({ projectsReady: Promise.resolve(projects), isListening: () => true, stopped: () => false } as unknown as ServerStartContext);
+    await vi.advanceTimersByTimeAsync(0);
+    if (moment === 'added') {
+      projects.push(project);
+      events.emit('project-added', { project });
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(start.mock.contexts[0]?.hasTimer()).toBe(true);
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(poll).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+    const before = AutomationStore.open(dataDir);
+    expect(before.logs()).toEqual([]);
+    expect(before.latestReceipts().size).toBe(0);
+    expect(before.state('poll')?.nextCheckAt).toBe(at);
+    expect(before.state('once')?.nextRunAt).toBeUndefined();
+    release();
+    await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 10);
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(AutomationStore.open(dataDir).latestReceipts().size).toBe(2);
+  } finally { runtime.onServerStop(); }
+});
+
+it.each(['daily', 'once'])('leaves %s pending if another owner wins during readiness', async id => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner, release } = fixture();
+  const launchSchedule = vi.fn(async () => ({ runId: 'schedule' }));
+  const ready = vi.fn(async () => { owner(process.ppid); });
+  const store = AutomationStore.open(dataDir);
+  const other = store.get(id === 'once' ? 'daily' : 'once')!;
+  store.update(other.id, other.revision, { ...other, enabled: false });
+  const coordinator = new AutomationCoordinator({ listProjects: async () => [project] });
+  const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, current) => ({
+    projectId, store: current, timeZone: 'UTC', launchSchedule, ready,
+  }) });
+  try {
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ready).toHaveBeenCalledOnce();
+    expect(launchSchedule).not.toHaveBeenCalled();
+    const after = AutomationStore.open(dataDir);
+    expect(after.logs()).toEqual([]);
+    expect(after.latestReceipts().size).toBe(0);
+    expect(after.state(id)?.nextRunAt).toBe(at);
+    expect(after.get(id)?.enabled).toBe(true);
+    release();
+    ready.mockImplementation(async () => {});
+    await scheduler.reschedule();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(launchSchedule).toHaveBeenCalledOnce();
+  } finally { scheduler.stop(); }
+});
+
+it('keeps the observing cockpit idle while the owner launches, then takes over without replay', async () => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner, release } = fixture();
+  const workspaces = () => {
+    const coordinator = new AutomationCoordinator({ listProjects: async () => [project] });
+    const poll = vi.fn(async () => ({ candidates: [], truncated: false, pages: 1 }));
+    const launchSchedule = vi.fn(async () => ({ runId: 'schedule' }));
+    const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, store) => ({
+      projectId, store, timeZone: 'UTC', github: { owner: 'acme', repo: 'app', poller: { poll } as never }, launchSchedule,
+    }) });
+    return { scheduler, launchSchedule, poll };
+  };
+  const observer = workspaces();
+  const serving = workspaces();
+  try {
+    // Both timer loops run in this test process. Present the same claim relative to each reader.
+    owner(process.ppid);
+    await observer.scheduler.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(observer.poll).not.toHaveBeenCalled();
+    expect(observer.launchSchedule).not.toHaveBeenCalled();
+    expect(AutomationStore.open(dataDir).logs()).toEqual([]);
+    owner(process.pid);
+    await serving.scheduler.start();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(serving.poll).toHaveBeenCalledOnce();
+    expect(serving.launchSchedule).toHaveBeenCalledTimes(2);
+    serving.scheduler.stop();
+    release();
+    vi.setSystemTime(Date.parse(at) + 360_000);
+    await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 10);
+    expect(observer.poll).toHaveBeenCalledOnce();
+    expect(observer.launchSchedule).not.toHaveBeenCalled();
+    expect(AutomationStore.open(dataDir).receipts()).toHaveLength(4);
+  } finally { serving.scheduler.stop(); observer.scheduler.stop(); }
+});
+
+it.each(['daily', 'once'])('leaves the %s reservation recoverable when a launch fails after handoff', async id => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner } = fixture();
+  const store = AutomationStore.open(dataDir);
+  const other = store.get(id === 'once' ? 'daily' : 'once')!;
+  store.update(other.id, other.revision, { ...other, enabled: false });
+  const coordinator = new AutomationCoordinator({ listProjects: async () => [project] });
+  const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, current) => ({
+    projectId, store: current, timeZone: 'UTC',
+    launchSchedule: async () => { owner(process.ppid); throw new Error('not available'); },
+  }) });
+  try {
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(1);
+    const after = AutomationStore.open(dataDir);
+    expect(after.receipts().map(row => row.status)).toEqual(['reserved']);
+    expect(after.isReservationInFlight(after.receipts()[0]!.receiptId)).toBe(false);
+    expect(after.logs()).toEqual([]);
+    expect(after.get(id)?.enabled).toBe(true);
+    expect(after.state(id)?.nextRunAt).toBe(at);
+    expect(after.state(id)?.consecutiveFailures).toBeUndefined();
+  } finally { scheduler.stop(); }
+});

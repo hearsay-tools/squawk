@@ -1,3 +1,7 @@
+import { markFreshProject } from '../../project-migration/fresh.ts';
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { AutomationStore } from './store.ts';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -81,4 +85,52 @@ describe('AutomationCoordinator', () => {
     await expect(coordinator.refresh()).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('offline'));
   });
+});
+
+it('drops moved handles even if the new root is busy and admits a dead owner alongside a foreign project', async () => {
+  const original = await project();
+  const second = await project();
+  for (const root of [original, second]) {
+    const dir = join(root, '.ai/squawk');
+    await mkdir(dir, { recursive: true });
+    AutomationStore.open(dir).create({ name: 'Daily', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4 }, task: { prompt: 'Check' } }, 'daily');
+  }
+  const lock = join(second, '.ai/squawk/cockpit.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.ppid, token: randomUUID() }));
+  const projects = [{ id: 'moved', root: original, status: 'ok' as const }, { id: 'busy', root: second, status: 'ok' as const }];
+  const coordinator = new AutomationCoordinator({ listProjects: async () => projects });
+  await coordinator.refresh();
+  expect(coordinator.enabledProjectIds()).toEqual(['moved']);
+  const old = coordinator.store('moved');
+  projects.pop();
+  projects[0]!.root = second;
+  await coordinator.refresh();
+  expect(coordinator.enabledProjectIds()).toEqual([]);
+  expect(coordinator.hasProjects()).toBe(true);
+  const child = spawnSync(process.execPath, ['-e', ''], { timeout: 5000 });
+  expect(child.status).toBe(0);
+  await writeFile(lock, JSON.stringify({ pid: child.pid, token: randomUUID() }));
+  await coordinator.refresh();
+  expect(coordinator.enabledProjectIds()).toEqual(['moved']);
+  expect(coordinator.store('moved')).not.toBe(old);
+  expect(coordinator.store('moved')?.dataDir).toBe(join(second, '.ai/squawk'));
+});
+
+it('honours the live owner of the fallback directory', async () => {
+  const root = await project();
+  await mkdir(join(root, '.git'));
+  markFreshProject(root);
+  const dir = join(root, '.ai/squawk');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'automations.json'), '{"version":1,"automations":[]}');
+  const fallback = join(root, '.ai/cezar');
+  await mkdir(fallback, { recursive: true });
+  const lock = join(fallback, 'cockpit.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.ppid, token: randomUUID() }));
+  const coordinator = new AutomationCoordinator({ listProjects: async () => [{ id: 'one', root, status: 'ok' }] });
+  await coordinator.refresh();
+  expect(coordinator.ids()).toEqual([]);
+  await rm(lock);
+  await coordinator.refresh();
+  expect(coordinator.ids()).toEqual(['one']);
 });

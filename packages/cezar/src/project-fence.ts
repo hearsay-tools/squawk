@@ -1,4 +1,4 @@
-import { projectDataDirectory, projectNeedsMigration, projectDestinationAvailable, pathPresent } from './project-paths.ts';
+import { projectLockDirectories, projectDataDirectory, projectNeedsMigration, projectDestinationAvailable, pathPresent } from './project-paths.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -24,6 +24,22 @@ export function alive(owner: Owner): boolean {
   try { process.kill(owner.pid, 0); }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
   return recordedProcessLive(owner);
+}
+
+/** The live cockpit other than this process that owns `dataDir`, if any: its pid and, once it
+ *  listens, its URL. Read-only: nothing is claimed. */
+export function anotherCockpitOwner(dataDir: string): { pid: number; url?: string } | undefined {
+  for (const directory of projectLockDirectories(dataDir)) {
+    const owner = readOwner(join(directory, 'cockpit.lock'));
+    if (owner === undefined || owner.pid === process.pid || !alive(owner)) continue;
+    return { pid: owner.pid, ...(owner.url ? { url: owner.url } : {}) };
+  }
+  return undefined;
+}
+
+/** Whether a live cockpit other than this process owns `dataDir`. Read-only: nothing is claimed. */
+export function ownedByAnotherCockpit(dataDir: string): boolean {
+  return anotherCockpitOwner(dataDir) !== undefined;
 }
 
 /** The migration fence and its journal: beside both directory names, so moving one never moves them. */
