@@ -137,6 +137,8 @@ interface ActiveHostReader {
   refreshAbort: AbortController | undefined;
   refreshInFlight: boolean;
   refreshTrailing: boolean;
+  snapshotTag: string | undefined;
+  streamRevision: number;
   consecutiveMissedFloor: number;
   pendingUsage: Map<string, Readonly<Record<string, ProcessUsage>>>;
   removedProjectsDuringFetch: Set<string>;
@@ -553,6 +555,8 @@ export class HostRunsIndexManager {
       refreshAbort: undefined,
       refreshInFlight: false,
       refreshTrailing: false,
+      snapshotTag: undefined,
+      streamRevision: 0,
       consecutiveMissedFloor: 0,
       pendingUsage: new Map(),
       removedProjectsDuringFetch: new Set(),
@@ -717,6 +721,11 @@ export class HostRunsIndexManager {
 
   private handleSseEvent(tracked: TrackedHostIndex, reader: ActiveHostReader, sse: ParsedSseEvent): void {
     const parsed = parseWorkspaceSseEvent(sse);
+    // The validator describes the installed snapshot, not rows patched by the stream.
+    if (parsed.type !== 'ignore') {
+      reader.snapshotTag = undefined;
+      reader.streamRevision += 1;
+    }
     if (reader.overlay.recordProjectEvent(parsed)) this.events.scheduleProjectsChanged(tracked.id);
     switch (parsed.type) {
       case 'invalid-ready':
@@ -844,12 +853,22 @@ export class HostRunsIndexManager {
         reader.refreshTrailing = false;
         reader.removedProjectsDuringFetch.clear();
         const projectsChanged = reader.overlay.beginProjectSnapshot();
-        const snapshot = await this.fetchHostSnapshot(tracked, reader);
+        const revision = reader.streamRevision;
+        const result = await this.fetchHostSnapshot(tracked, reader);
         if (!this.isCurrentReader(tracked.id, reader.token) || reader.abort.signal.aborted) return;
-        if (!snapshot) {
+        if (!result) {
           this.failReaderRefresh(tracked, reader);
           return;
         }
+        if (result === 'unchanged') {
+          // A stream frame raced the 304. Fetch a full snapshot for the usual overlay replay.
+          if (revision !== reader.streamRevision) continue;
+          this.completeFreshSnapshot(tracked, reader, false);
+          return;
+        }
+        const { snapshot, tag } = result;
+        const untouched = revision === reader.streamRevision && reader.pendingUsage.size === 0
+          && reader.overlay.pendingChangeCount === 0;
         const reconciled = reader.overlay.reconcileSnapshot(tracked.store, snapshot);
         if (reconciled.generationMismatch) {
           this.failReaderRefresh(tracked, reader);
@@ -867,6 +886,7 @@ export class HostRunsIndexManager {
           }
           reader.refreshTrailing = true;
         } else {
+          if (untouched) reader.snapshotTag = tag;
           this.completeFreshSnapshot(tracked, reader, reconciled.changed || postChanged);
         }
         if (!reader.refreshTrailing) return;
@@ -924,19 +944,20 @@ export class HostRunsIndexManager {
   private async fetchHostSnapshot(
     tracked: TrackedHostIndex,
     reader: ActiveHostReader,
-  ): Promise<PreparedHostSnapshot | undefined> {
+  ): Promise<{ snapshot: PreparedHostSnapshot; tag: string | undefined } | 'unchanged' | undefined> {
     const admittedPort = this.checkAdmissionForRequest(tracked, reader.localPort);
     if (admittedPort === undefined) return undefined;
 
     const timed = createTimedAbort(reader.abort.signal, this.opts.snapshotTimeoutMs);
     reader.refreshAbort = timed.controller;
     try {
+      const validator = reader.snapshotTag;
       const res = await this.opts.fetchHost(
         admittedPort,
         '/api/v1/workspace/runs-index',
         {
           signal: timed.controller.signal,
-          headers: { accept: 'application/json' },
+          headers: { accept: 'application/json', ...(validator && { 'if-none-match': validator }) },
           readHeadersTimeoutMs: this.opts.snapshotTimeoutMs,
         },
       );
@@ -944,18 +965,23 @@ export class HostRunsIndexManager {
         await res.body?.cancel().catch(() => undefined);
         return undefined;
       }
+      if (res.status === 304 && validator && res.headers.get('etag') === validator) return 'unchanged';
+      reader.snapshotTag = undefined;
       if (!res.ok) {
         await res.body?.cancel().catch(() => undefined);
         return undefined;
       }
       const text = await readResponseTextBounded(res, this.opts.maxSnapshotBytes);
       if (text === undefined) return undefined;
-      return await parseHostSnapshotInSlices(
+      const snapshot = await parseHostSnapshotInSlices(
         tracked.id,
         text,
         this.opts.snapshotSliceSize,
         () => !this.isCurrentReader(tracked.id, reader.token) || timed.controller.signal.aborted,
       );
+      const rawTag = res.headers.get('etag');
+      const tag = rawTag && /^(?:W\/)?"[a-zA-Z0-9._-]{1,128}"$/.test(rawTag) ? rawTag : undefined;
+      return snapshot && { snapshot, tag };
     } catch {
       return undefined;
     } finally {

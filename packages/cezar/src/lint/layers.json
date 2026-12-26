@@ -83,6 +83,7 @@
       "serve-listener.ts",
       "serve-stop.ts",
       "server-command.ts",
+      "standalone.ts",
       "subcommands.ts"
     ],
     "tooling": [
