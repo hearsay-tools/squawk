@@ -185,10 +185,6 @@ function VirtualRowsSession({
   controls: ThreadScrollControls
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const attachContent = useCallback((el: HTMLDivElement | null) => {
-    containerRef.current = el
-    controls.attachContent(el)
-  }, [controls.attachContent])
   const keepMounted = useRetainedRows(containerRef, controls, rows)
   const previousRows = useRef(rows)
   const firstKey = rows[0]?.key
@@ -296,7 +292,10 @@ function VirtualRowsSession({
 
   return (
     <div
-      ref={attachContent}
+      ref={(el) => {
+        containerRef.current = el
+        controls.attachContent(el)
+      }}
       data-slot="thread-rows"
       data-virtualized="true"
       className="[overflow-anchor:none]"
