@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { processStartToken } from '../core/process-stat.ts';
 import { readOwner, alive, heldFences, migrationFencePaths, projectAdmissionRefusal, ProjectMigrationFencedError, asFenceHolder, type Owner, type ProjectMigrationFence } from '../project-fence.ts';
-export { MIGRATION_FENCE_FILE, MIGRATION_JOURNAL_FILE, migrationFencePaths, ProjectMigrationFencedError, projectAdmissionRefusal, assertProjectAdmitted, projectWriteRefused, admittedWrite, assertProjectWritable, holdsProjectFence, asFenceHolder, withProjectAdmission, type ProjectMigrationFence } from '../project-fence.ts';
+export { anotherCockpitOwner, ownedByAnotherCockpit, MIGRATION_FENCE_FILE, MIGRATION_JOURNAL_FILE, migrationFencePaths, ProjectMigrationFencedError, projectAdmissionRefusal, assertProjectAdmitted, projectWriteRefused, admittedWrite, assertProjectWritable, holdsProjectFence, asFenceHolder, withProjectAdmission, type ProjectMigrationFence } from '../project-fence.ts';
 
 export class CockpitAlreadyRunningError extends Error {
   constructor(dataDir: string, owner?: Owner, unreadableLock?: string) {
@@ -89,22 +89,6 @@ export class ProjectMigrationBusyError extends Error {
     super(`Cannot migrate ${project}: ${tasks.length} task${tasks.length === 1 ? ' is' : 's are'} live. Finish or cancel each one, then retry:${list}`);
     this.name = 'ProjectMigrationBusyError';
   }
-}
-
-/** The live cockpit other than this process that owns `dataDir`, if any: its pid and, once it
- *  listens, its URL. Read-only: nothing is claimed. */
-export function anotherCockpitOwner(dataDir: string): { pid: number; url?: string } | undefined {
-  for (const directory of projectLockDirectories(dataDir)) {
-    const owner = readOwner(join(directory, 'cockpit.lock'));
-    if (owner === undefined || owner.pid === process.pid || !alive(owner)) continue;
-    return { pid: owner.pid, ...(owner.url ? { url: owner.url } : {}) };
-  }
-  return undefined;
-}
-
-/** Whether a live cockpit other than this process owns `dataDir`. Read-only: nothing is claimed. */
-export function ownedByAnotherCockpit(dataDir: string): boolean {
-  return anotherCockpitOwner(dataDir) !== undefined;
 }
 
 /** One owner per cockpit process, shared by boot and lazy project contexts. */

@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent, outsideBackground } from './background.ts';
 import { zonedParts } from '@hearsay-tools/squawk/plugin/contract/zoned-time';
 import { loadWorkflows } from '../../workflows/load.ts';
 import { stepsIssue, type WorkflowDef } from '../../workflows/types.ts';
@@ -132,8 +133,9 @@ function startRun(manager: Pick<RunManager, 'startRun'>, workflow: WorkflowDef, 
  * receipt so Retry cannot duplicate it.
  */
 function startClaimedRun(store: RunStore, receiptId: string, start: () => { id: string }): { runId: string } {
+  assertBackgroundCurrent();
   try {
-    return { runId: start().id };
+    return { runId: outsideBackground(start).id };
   } catch (error) {
     const runId = store.queries.findRunIdsByAutomationReceipt([receiptId]).get(receiptId);
     if (runId) return { runId };

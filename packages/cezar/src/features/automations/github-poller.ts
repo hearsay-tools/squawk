@@ -1,3 +1,4 @@
+import { assertBackgroundCurrent } from './background.ts';
 import { z, type ForgeProjectLogin } from '@hearsay-tools/squawk/plugin';
 import { GITHUB_COMMAND_TIMEOUT_MS, HISTORY_REQUEST_CAP, TIMELINE_PAGE_CAP } from '../../core/github-request-limits.ts';
 import { githubCallLogin, GithubLoginChangedError, HOST_LOGIN, runGh, runGithubRequest, type GithubRequestGate } from '../../core/github-request-gate.ts';
@@ -86,9 +87,11 @@ export class GithubPoller {
     // During a rate-limit pause a check refuses at once; the scheduler moves it to the pause's end.
     const request = (args: readonly string[]) => {
       const own = githubCallLogin(login);
-      return runGithubRequest(gate ? { ...own, gate } : own, (checked) => (run
-        ? run(args)
-        : runGh(checked, args, { cwd: process.cwd(), maxBuffer: 4 * 1024 * 1024, timeout: GITHUB_COMMAND_TIMEOUT_MS })), { whenPaused: 'throw' });
+      return runGithubRequest(gate ? { ...own, gate } : own, (checked) => {
+        assertBackgroundCurrent();
+        return run ? run(args)
+          : runGh(checked, args, { cwd: process.cwd(), maxBuffer: 4 * 1024 * 1024, timeout: GITHUB_COMMAND_TIMEOUT_MS });
+      }, { whenPaused: 'throw' });
     };
     this.run = (args) => request(args).catch((error: unknown) => {
       if (error instanceof GithubLoginChangedError) return request(args);
