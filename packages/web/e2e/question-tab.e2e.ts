@@ -760,17 +760,21 @@ describe('the Needs you tab', () => {
   })
 
   it('keeps the marked last answer visible after arrow navigation in a tall phone list', () => {
-    open(STEPPED, 390, 844, 'off', 'needs-you')
+    open(STEPPED, 390, 500, 'off', 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-options"]') !== null`)
+    const visibleMarkedRow = `(() => {
+      const view = document.querySelector('${VIEW}');
+      const footer = view?.querySelector('[data-slot="ask-footer"]');
+      const marked = view?.querySelector('[data-marked="true"]');
+      if (!view || !footer || !marked) return null;
+      const viewBox = view.getBoundingClientRect(), footerBox = footer.getBoundingClientRect(), rowBox = marked.getBoundingClientRect();
+      const top = Math.max(viewBox.top, 0), bottom = Math.min(viewBox.bottom, innerHeight, footerBox.top);
+      return { inside: rowBox.top >= top - 1 && rowBox.bottom <= bottom + 1, rowBottom: rowBox.bottom, bottom };
+    })()`
+    expect(browser.waitForValue(visibleMarkedRow, value => value?.inside === false)).toMatchObject({ inside: false })
     browser.evaluate(`document.querySelector('${VIEW} [data-slot="ask-options"]')?.focus()`)
     for (let index = 0; index < 5; index += 1) browser.press('ArrowDown')
-    expect(browser.waitForValue(`(() => {
-      const list = document.querySelector('${VIEW} [data-slot="ask-options"]');
-      const marked = list?.querySelector('[data-marked="true"]');
-      if (!list || !marked) return false;
-      const listBox = list.getBoundingClientRect(), rowBox = marked.getBoundingClientRect();
-      return rowBox.top >= listBox.top - 1 && rowBox.bottom <= listBox.bottom + 1;
-    })()`, (value): value is true => value === true)).toBe(true)
+    expect(browser.waitForValue(visibleMarkedRow, value => value?.inside === true)).toMatchObject({ inside: true })
   })
 
   it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {
