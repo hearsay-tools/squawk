@@ -132,16 +132,16 @@ export function HandToAgent({
   // state (#408) — restores whatever was typed for THIS item, so switching away and back (or a
   // page refresh) never loses it. No draft stored → the pre-fill.
   const [prompt, setPrompt] = useState(() => readFollowupPrompt(item.url) || base)
-  const [promptKept, setPromptKept] = useState(true)
-  /** The user wrote in the box since the last run. A pre-fill or the templates of a skill are no input to lose. */
+  /** The user wrote in the box since the last run. This holds the page also when the draft is stored: a browser can
+   *  refuse a write or a delete. A pre-fill or the templates of a skill are no input to lose. */
   const [promptEdited, setPromptEdited] = useState(false)
-  useUnsentDraft(promptEdited && !promptKept)
+  useUnsentDraft(promptEdited)
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const caretRef = useRef<number | null>(null)
   useEffect(() => {
     // An untouched box stores NOTHING — persisting the pre-fill would leave a draft behind for
     // every GitHub item ever opened, which is exactly what the store's "no trace" rule avoids.
-    setPromptKept(writeFollowupPrompt(item.url, prompt === base ? '' : prompt))
+    writeFollowupPrompt(item.url, prompt === base ? '' : prompt)
   }, [item.url, prompt, base])
 
   // Follow-up prompt templates (#413): built-in unless the user has edited them in Settings →

@@ -7,7 +7,7 @@ import type { ProviderStatusResponse, Runner, WorkflowsResponse } from '@open-me
 import { resetToasts } from '@/components/ui/toaster'
 
 import { githubTaskRef } from '@/lib/github-task'
-import { hasUnsavedPageInput, trackTyping } from '@/lib/version-reload'
+import { hasUnsavedPageInput, hasUnsentInput, trackTyping } from '@/lib/version-reload'
 
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { readFollowupPrompt, readFollowupSelection, writeFollowupPrompt, writeFollowupSelection } from './hand-to-agent-draft'
@@ -971,9 +971,9 @@ describe('the follow-up prompt draft (open-mercato/cezar#408 item 4)', () => {
   })
 })
 
-describe('typed instructions hold the page only while the browser does not keep them', () => {
-  const refuse = (...methods: Array<'getItem' | 'setItem' | 'removeItem'>) => {
-    for (const method of methods) {
+describe('the box holds the page once the user wrote in it, whatever the browser keeps', () => {
+  const refuse = () => {
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
       vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new DOMException('refused', 'QuotaExceededError') })
     }
   }
@@ -985,57 +985,42 @@ describe('typed instructions hold the page only while the browser does not keep 
   beforeEach(() => { stop = trackTyping() })
   afterEach(() => { stop(); vi.restoreAllMocks() })
 
-  it('holds a text that a full storage refused, and lets go when a later one is kept', async () => {
-    stubFetch()
-    await openDetail()
-    type('only the parser')
-    expect(readFollowupPrompt(ISSUE_142.url)).toBe('only the parser')
-    expect(hasUnsavedPageInput()).toBe(false)
-    refuse('setItem')
-    type('only the parser and its tests')
-    expect(hasUnsavedPageInput()).toBe(true)
-    vi.restoreAllMocks()
-    type('only the parser and its docs')
-    expect(hasUnsavedPageInput()).toBe(false)
-  })
-
-  it('holds the first text again when the storage keeps the one between', async () => {
+  it('holds a new text, and the first text again', async () => {
     writeFollowupPrompt(ISSUE_142.url, 'first')
     stubFetch()
     await openDetail()
+    expect(hasUnsavedPageInput()).toBe(false)
     type('second')
-    refuse('setItem')
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
     type('first')
-    expect(readFollowupPrompt(ISSUE_142.url)).toBe('second')
-    expect(hasUnsavedPageInput()).toBe(true)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
   })
 
-  it.each([['an empty box', ''], ['the pre-fill', BASE]])('holds %s when the storage keeps the old text', async (_name, value) => {
+  it.each([['an empty box', ''], ['the pre-fill', BASE]])('holds %s when the browser refuses each read and delete', async (_name, value) => {
     writeFollowupPrompt(ISSUE_142.url, 'old')
     stubFetch()
     await openDetail()
-    refuse('removeItem')
+    refuse()
     type(value)
-    expect(hasUnsavedPageInput()).toBe(true)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([true, true])
   })
 
-  it('holds nothing for a box that nobody wrote in, with the storage blocked', async () => {
-    refuse('getItem', 'setItem', 'removeItem')
+  it('holds nothing before the user writes, with the storage blocked', async () => {
+    refuse()
     stubFetch()
     await openDetail()
     expect(promptValue()).toBe(BASE)
-    expect(hasUnsavedPageInput()).toBe(false)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([false, false])
   })
 
-  it('holds nothing after a run took the text, also when the storage keeps it', async () => {
+  it('holds nothing after a run took the text', async () => {
     stubFetch()
     await openDetail()
     type('spend me')
-    refuse('removeItem')
+    refuse()
     fireEvent.click(screen.getByRole('button', { name: /Run agent on this issue/ }))
     await waitFor(() => expect(promptValue()).toBe(BASE))
-    expect(readFollowupPrompt(ISSUE_142.url)).toBe('spend me')
-    expect(hasUnsavedPageInput()).toBe(false)
+    expect([hasUnsavedPageInput(), hasUnsentInput()]).toEqual([false, false])
   })
 })
 
