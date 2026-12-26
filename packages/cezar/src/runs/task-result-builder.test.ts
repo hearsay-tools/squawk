@@ -24,7 +24,7 @@ import type { RunModuleContext } from '../workflows/run/types.ts';
 import { unused } from '../workflows/unused.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
-import { buildTaskResult, readPublicTaskResult, revalidateRetainedTaskResult } from './task-result-builder.ts';
+import { buildTaskResult, finalTaskMessage, readPublicTaskResult, revalidateRetainedTaskResult, taskResultEvent } from './task-result-builder.ts';
 import { unsupervisedSettlement } from '../workflows/run/unsupervised-settlement.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
@@ -130,6 +130,18 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     if (publicResult.artifacts.state === 'available') {
       expect('path' in publicResult.artifacts.items[0]!).toBe(false);
     }
+  });
+
+  it('keeps assistant and image evidence and failure sequence without retaining tool output', async () => {
+    const run = store.createRun({ title: 'result', workflow: 'quick-task', task: 'check', steps: [] });
+    const first = store.eventLog.appendEvent(run.id, { type: 'text', text: 'first' });
+    const last = store.eventLog.appendEvent(run.id, { type: 'item.completed', item: { kind: 'message', role: 'assistant', text: 'last' } });
+    const image = store.eventLog.appendEvent(run.id, { type: 'image', url: `/api/runs/${run.id}/images/shot.png` });
+    const tool = store.eventLog.appendEvent(run.id, { type: 'item.completed', item: { kind: 'tool', output: 'discard' } });
+    const events = await store.eventLog.readEventsAsync(run.id, taskResultEvent);
+    expect(events).toEqual([first, last, image, { seq: tool.seq, ts: tool.ts, type: tool.type }]);
+    expect(finalTaskMessage(run, events)).toMatchObject({ text: 'last', seq: last.seq });
+    expect(finalTaskMessage({ ...run, status: RUN_STATUS.failed, error: 'failed' }, events)).toMatchObject({ source: 'failure', seq: tool.seq });
   });
 
   it('builds a result for a --no-worktree task with project workspace and unsupported diff', async () => {

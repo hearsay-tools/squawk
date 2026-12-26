@@ -10,7 +10,7 @@ import { appendFileSync } from 'node:fs';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
 import type { RunPullRequest } from '@open-mercato/cezar-contract';
 import { defined } from '../core/defined.ts';
-import { hasPlainHistory, historyPaths, readHistoryText, readHistoryTextAsync, restoreHistory } from './history-file.ts';
+import { hasPlainHistory, historyPaths, readHistoryText, readHistoryLines, restoreHistory } from './history-file.ts';
 import type { LiveItemSnapshots } from './live-item-snapshots.ts';
 import { snapshotRun, type RunLifecycle } from './lifecycle.ts';
 import type { RunEventAppendOptions, RunEventLog, RunMarkerRefs } from './ports.ts';
@@ -23,20 +23,14 @@ import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
 import { hasProjectionId, type TranscriptFacts } from './transcript-facts.ts';
 
 /** NDJSON transcript text to events; a damaged line is skipped, never fatal. */
-function parseEvents(raw: string): RunEvent[] {
-  return raw
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      try {
-        return JSON.parse(line) as RunEvent;
-      } catch {
-        return null;
-      }
-    })
-    .filter((e): e is RunEvent => e !== null);
+function parseEvent(line: string): RunEvent | null {
+  if (!line) return null;
+  try {
+    return JSON.parse(line) as RunEvent;
+  } catch {
+    return null;
+  }
 }
-
 
 /** What the topic asks of the store; no import of `store.ts` values. */
 export interface RunEventLogState {
@@ -197,10 +191,14 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
   }
 
   /** `readEvents` off the event loop (async read and async brotli), for collection paths. */
-  async readEventsAsync(runId: string): Promise<RunEvent[]> {
+  async readEventsAsync(runId: string, project?: (event: RunEvent) => RunEvent): Promise<RunEvent[]> {
     try {
-      const raw = await readHistoryTextAsync(this.state.sourceDataDir(runId), runId);
-      return raw === undefined ? [] : parseEvents(raw);
+      const events: RunEvent[] = [];
+      await readHistoryLines(this.state.sourceDataDir(runId), runId, line => {
+        const event = parseEvent(line);
+        if (event !== null) events.push(project ? project(event) : event);
+      });
+      return events;
     } catch {
       return [];
     }
@@ -210,7 +208,7 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     try {
       const raw = readHistoryText(this.state.sourceDataDir(runId), runId);
       if (raw === undefined) return [];
-      return parseEvents(raw);
+      return raw.split('\n').map(parseEvent).filter((event): event is RunEvent => event !== null);
     } catch {
       return [];
     }

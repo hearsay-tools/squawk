@@ -120,6 +120,13 @@ export function topLevelAssistantText(event: RunEvent): string | undefined {
   return typeof text === 'string' ? text : undefined;
 }
 
+/** Result and summary reads need image URLs, assistant text and every sequence number
+ * (including non-message events after the last answer on failure), not tool payloads. */
+export function taskResultEvent(event: RunEvent): RunEvent {
+  if (event.type === 'image' || topLevelAssistantText(event) !== undefined) return event;
+  return { type: event.type, seq: event.seq, ts: event.ts };
+}
+
 /** Count logical wrapped lines identically to `runs/task-summary.ts`. */
 export function summaryLineCount(text: string): number {
   const lines = text.split('\n');
@@ -461,7 +468,7 @@ async function buildWorkerEvidence(
     throw new Error('worker task result requires taskExecutions store port');
   }
   const previous = store.taskResults.read(run.id, { parentId: delegation.parentRunId })?.result;
-  const allEvents = await store.eventLog.readEventsAsync(run.id);
+  const allEvents = await store.eventLog.readEventsAsync(run.id, taskResultEvent);
   const summary = boundedTaskSummary(finalTaskMessage(run, allEvents, { strictScope: true }));
   const destroyed = delegation.destroy?.phase === 'complete';
   const workspaceRemoved = isWorkerWorkspaceRemoved(run, delegation);
@@ -730,7 +737,7 @@ async function buildNonWorkerTaskResult(
   const revision = taskExecutionRevision(run);
   const isActive = options.isActive ?? false;
   const requireLiveDiff = Boolean(options.requireLiveDiff);
-  const allEvents = await store.eventLog.readEventsAsync(run.id);
+  const allEvents = await store.eventLog.readEventsAsync(run.id, taskResultEvent);
   const dataDir = store.claims.sourceDataDir(run.id);
   const hasLiveWorktree = run.worktree !== false && Boolean(run.worktreePath && existsSync(run.worktreePath));
   const previous = store.taskResults.read(run.id);

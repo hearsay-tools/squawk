@@ -19,7 +19,7 @@ import type { TaskActor } from '../core/task-actor-policy.ts';
 import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { historyDeletionPending } from '../runs/task-rights.ts';
-import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision } from '../runs/task-result-builder.ts';
+import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision, taskResultEvent } from '../runs/task-result-builder.ts';
 import { summaryPage } from '../runs/task-summary.ts';
 import { projectLogins } from '../core/project-forge-login.ts';
 import type { Home } from '../home/home.ts';
@@ -42,7 +42,7 @@ export async function readTaskSummaryForRun(
   target: RunRecord,
   query: TaskSummaryQuery,
 ): Promise<TaskSummaryPage | undefined> {
-  const events = await store.eventLog.readEventsAsync(target.id);
+  const events = await store.eventLog.readEventsAsync(target.id, taskResultEvent);
   const message = finalTaskMessage(target, events, { strictScope: target.delegation?.role === 'worker' });
   if (!message) return undefined;
   const page = summaryPage(message.text, query.offset, query.limit);

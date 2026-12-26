@@ -168,19 +168,29 @@ describe('RunStore transcript facts off the request path (#880)', () => {
     expect(reads.counts.decompress).toBe(0);
   });
 
-  it('readEventsAsync reads an archive with the async API', async () => {
+  it('streams plain and archived events across UTF-8 boundaries and discards a broken archive', async () => {
     const { dir, store } = openStore();
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
-    store.eventLog.appendEvent(run.id, { type: 'text', text: 'one' });
-    store.eventLog.appendEvent(run.id, { type: 'text', text: 'two' });
-    const expected = store.eventLog.readEvents(run.id);
     const paths = historyPaths(dir, run.id);
-    writeFileSync(paths.compressed, brotliCompressSync(readFileSync(paths.plain)));
+    const prefix = '{"seq":1,"ts":"x","type":"text","text":"';
+    const text = 'a'.repeat(65_535 - prefix.length) + '🍊' + 'b'.repeat(80_000);
+    const expected = [{ seq: 1, ts: 'x', type: 'text', text }, { seq: 2, ts: 'x', type: 'note' }];
+    const raw = `${prefix}${text}"}\r\nnot json\n\n${JSON.stringify(expected[1])}`;
+    writeFileSync(paths.plain, raw);
+    expect(await store.eventLog.readEventsAsync(run.id)).toEqual(expected);
+    const encoded = brotliCompressSync(Buffer.from(raw));
+    writeFileSync(paths.compressed, encoded);
     rmSync(paths.plain);
     const reads = countTranscriptReads();
     expect(await store.eventLog.readEventsAsync(run.id)).toEqual(expected);
     expect(reads.counts.decompress).toBe(0);
     expect(reads.counts.files).toEqual([]);
+    writeFileSync(paths.compressed, encoded.subarray(0, -1));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await store.eventLog.readEventsAsync(run.id)).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('undecodable compressed transcript'));
+    } finally { warn.mockRestore(); }
   });
 });
 
