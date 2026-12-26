@@ -12,7 +12,7 @@ const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../
 const file = (path, state, verdict) => ({ path, state, ...(verdict ? { verdict } : {}) });
 const status = (testFiles, extra = {}) => ({ selection: { testFiles, verdict: { failures: { tests: 0, testFiles: 0 } } }, lint: { failing: 0, linting: { done: 1, total: 1 } }, ...extra });
 
-test('the Squeal wait bound is 2 minutes', () => assert.equal(SQUEAL_WAIT_MS, 120_000));
+test('the Squeal wait total limit is 10 minutes', () => assert.equal(SQUEAL_WAIT_MS, 600_000));
 
 test('current passing files and clean lint pass', () => {
   assert.equal(judgeSqueal(0, status([file('a.test.ts', 'current', 'pass')])).state, 'pass');
@@ -179,7 +179,7 @@ test('the first status read gets the whole wait as its bound, and later reads th
   let now = 0;
   const io = { ...fakeIo({ responses: { squeal: () => { now += 40_000; return ok(live([file('a.test.ts', 'current', 'pass')], doneLint)); } } }), now: () => now };
   assert.equal((await squealChecks(['a.ts'], 120_000, io)).state, 'pass');
-  assert.deepEqual(io.bounds, [130_000, 90_000]);
+  assert.deepEqual(io.bounds, [120_000, 80_000]);
 });
 
 test('a status read prepr stopped names the signal, the seconds and the command for the same paths', async () => {
@@ -263,7 +263,7 @@ test('squealChecks waits on the direct readers first, then on the selection with
   io.calls.length = 0;
   io.run = async (cmd, args, options) => { if (args.includes('--wait')) now += 130_000; return run(cmd, args, options); };
   await squealChecks(['src/a.ts'], 120_000, io);
-  assert.deepEqual(io.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts'], 'no time left: a snapshot, not a wait');
+  assert.equal(io.calls.length, 2, 'no time left: use the last snapshot without starting a subprocess');
 });
 
 // hearsay-tools/squawk#5304: wait on edited test files before promoting other direct importers in bounded chunks.
@@ -312,11 +312,11 @@ test('squealChecks waits on edited test files before direct importers, and stops
     'status --wait 120000 --json src/edited.test.ts',
     'status --json src/a.ts src/edited.test.ts',
   ]);
-  // hearsay-tools/squawk#4658 + hearsay-tools/squawk#5820: the post-early-stop snapshot keeps the remaining wait plus path-scaled grace as its process bound.
-  assert.deepEqual(failing.bounds, [130_500, 130_000, 125_500]);
+  // hearsay-tools/squawk#4658 + hearsay-tools/squawk#5820: the post-early-stop snapshot can use all remaining time, never an extra grace period.
+  assert.deepEqual(failing.bounds, [120_000, 120_000, 115_000]);
   const missingLine = squealLines(verdict, 120_000).find(l => l.text.includes('src/imp-a.test.ts'));
   assert.ok(missingLine, 'names unpromoted direct readers');
-  assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Get one file's verdict with `squeal run tests <file> --wait 60000`/);
+  assert.match(missingLine.text, /stopped waiting after a failing batch.*src\/imp-a\.test\.ts\. Check them: `squeal status --wait 60000 src\/imp-a\.test\.ts`/);
   assert.doesNotMatch(missingLine.text, /no result within 120 s/);
 });
 
@@ -368,7 +368,7 @@ test('squealChecks promotes direct importers in bounded chunks and stops once th
   await squealChecks(['src/a.ts', ...edited], 120_000, bounded);
   const boundedWaits = bounded.calls.filter(c => c.includes('--wait')).map(c => c.slice(c.indexOf('--json') + 1));
   assert.deepEqual(boundedWaits, [edited, importers.slice(0, DIRECT_WAIT_CHUNK)], 'stops promoting further chunks once the deadline expires');
-  assert.deepEqual(bounded.calls.at(-1).slice(1), ['status', '--json', 'src/a.ts', ...edited]);
+  assert.equal(bounded.calls.length, 3, 'no read after expiry');
 
   for (const outcome of ['timeout', 'on-hold']) {
     const halted = fakeIo({
@@ -391,7 +391,7 @@ test('squealChecks promotes direct importers in bounded chunks and stops once th
       assert.match(line.text, /Squeal validation is on hold.*Run `squeal status` to see what holds it, clear the hold, then run prepr again\./);
       assert.doesNotMatch(line.text, /no result within 120 s|stopped waiting after a failing batch/);
     } else {
-      assert.match(line.text, /had no result within 120 s.*`squeal run tests <file> --wait 60000`/);
+      assert.match(line.text, /had no result within 120 s.*`squeal status --wait 60000 .*`/);
       assert.doesNotMatch(line.text, /stopped waiting after a failing batch/);
     }
   }
@@ -444,7 +444,7 @@ test('the pending line counts unknown load as unknown', () => {
   assert.match(pendingLine([cpuQueued('a.test.ts')]), /1 queued waiting for CPU at load unknown on unknown CPUs/);
 });
 
-// hearsay-tools/squawk#5711: promote near-consumer tests inside the 120 s wait and surface any still pending.
+// hearsay-tools/squawk#5711: promote near-consumer tests inside the shared wait and surface any still pending.
 test('squealChecks promotes near-consumer tests after direct importers and catches a failing consumer test', async () => {
   let now = 0;
   const pending = [cpuQueued('src/edited.test.ts'), cpuQueued('src/direct.test.ts'), cpuQueued('src/consumer.test.tsx'), cpuQueued('src/far.test.ts')];
@@ -646,9 +646,13 @@ test('squealLines words each state', () => {
   const inc = squealLines({ state: 'incomplete', missing, lint: { unfinished: 3 } }, 120_000)[0];
   assert.equal(inc.ok, false);
   assert.match(inc.text, /^- FAIL: Squeal had no result within 120 s for these edited test files or direct readers of a changed file: f0\.test\.ts.*f9\.test\.ts, and 2 more\. /);
-  assert.match(inc.text, /`squeal run tests <file> --wait 60000`/);
-  assert.match(inc.text, /`squeal status --wait 60000 <file> --check '<name>'`/);
-  assert.doesNotMatch(inc.text, /squeal status --wait 60000 <paths>/);
+  assert.ok(inc.text.includes(`\`squeal status --wait 60000 ${missing.join(' ')}\``));
+  const quoted = squealLines({ state: 'incomplete', missing: [...missing, "it's here.test.ts", 'a b.test.ts'] }, 1000)[0];
+  assert.ok(quoted.text.includes("f11.test.ts 'it'\\''s here.test.ts' 'a b.test.ts'`"));
+  const partial = status([cpuQueued('still-missing.test.ts')]);
+  partial.selection.complete = false;
+  const line = squealLines(judgeSqueal(3, partial), 120_000)[0];
+  assert.match(line.text, /test discovery: .*`squeal status --wait 60000 still-missing.test.ts`/);
   assert.doesNotMatch(inc.text, /run-loop/);
   assert.match(squealLines({ state: 'pass', count: 4, failed: [], missing: [], lint }, 1000)[0].text, /4 affected test file\(s\) current and passing; lint clean$/);
   assert.doesNotMatch(squealLines({ state: 'pass', count: 4, failed: [], missing: [], lint: { unfinished: 2 } }, 1000)[0].text, /lint clean/);
@@ -725,7 +729,7 @@ test('squealChecks passes a process timeout to the wait', async () => {
   const run = io.run;
   io.run = async (cmd, args, o) => { if (args.includes('--wait')) options ??= o; return run(cmd, args, o); };
   await squealChecks(['a.ts'], 1000, io);
-  assert.equal(options.timeout, 11_000);
+  assert.equal(options.timeout, 1000);
 });
 
 function fixtureRepo(t, write, seed = () => {}) {
@@ -1479,7 +1483,7 @@ test('prepr refreshes origin/main past a broken refs/remotes/pr ref and refuses 
 });
 
 // hearsay-tools/squawk#5820: scale subsequent and final squealStatus kill grace with path count, capped at 90 s.
-test('squealChecks scales subsequent and final squealStatus kill grace with path count and caps it when remaining hits zero', async () => {
+test('even large selections may use the whole budget but never start a read after expiry', async () => {
   const runCase = async (pathCount, directCount = 1) => {
     let now = 0;
     const paths = Array.from({ length: pathCount }, (_, i) => `src/f${String(i).padStart(4, '0')}.ts`);
@@ -1499,13 +1503,105 @@ test('squealChecks scales subsequent and final squealStatus kill grace with path
     return io.bounds;
   };
 
-  // Single path stays at 10 s grace when remaining hits 0.
-  assert.deepEqual(await runCase(1, 1), [130_000, 130_000, 10_000]);
-  // A full DIRECT_WAIT_CHUNK (16) batch scales above 10 s; 40 paths (4825#16) get 29.5 s grace.
-  assert.deepEqual(await runCase(40, DIRECT_WAIT_CHUNK), [149_500, 137_500, 29_500]);
-  // 120 paths (4725#26) get 69.5 s grace when remaining hits 0 instead of getting SIGTERMed at 10 s.
-  assert.deepEqual(await runCase(120, 1), [189_500, 130_000, 69_500]);
-  // Huge path lists (500 / 2000 paths, covering 5005#7's 333 paths) stay capped at 90 s.
-  assert.deepEqual(await runCase(500, 1), [210_000, 130_000, 90_000]);
-  assert.deepEqual(await runCase(2000, 1), [210_000, 130_000, 90_000]);
+  for (const count of [1, 40, 120, 500, 2000]) {
+    assert.deepEqual(await runCase(count, DIRECT_WAIT_CHUNK), [120_000, 120_000]);
+  }
 });
+
+// A named wait holds for its whole batch. Other required results can arrive meanwhile.
+function progressIo(events, { unlisted = false, baselineMs = 0 } = {}) {
+  let now = 0;
+  const required = Array.from({ length: 18 }, (_, i) => `f${i}.test.ts`);
+  const io = fakeIo({
+    files: 'src/a.ts\0', direct: files => files.filter(p => required.includes(p)),
+    responses: { squeal: args => {
+      if (args.includes('--wait')) now += Number(args[2]);
+      if (!now) now = baselineMs;
+      if (unlisted && !now) return ok(JSON.stringify({ ...JSON.parse(live([], doneLint)), selection: { result: 'none', reason: 'unlisted', testFiles: [] } }));
+      const current = events(now);
+      return ok(live([...required, 'optional.test.ts'].map((p, i) => current.includes(i) ? file(p, 'current', 'pass') : cpuQueued(p)), doneLint));
+    } },
+  });
+  io.now = () => now;
+  const run = io.run;
+  io.run = async (cmd, args, opts) => {
+    if (args.includes('--wait') && opts?.signal) {
+      io.waits.push(args.slice(args.indexOf('--json') + 1));
+      return new Promise(resolve => opts.signal.addEventListener('abort', () => resolve(ok(''))));
+    }
+    return run(cmd, args, opts);
+  };
+  io.waits = [];
+  io.delay = async ms => { now += ms; };
+  return io;
+}
+
+for (const mode of ['all', 'tests']) {
+  test(`${mode}: results outside the first batch extend the wait beyond two minutes, also after late discovery`, async () => {
+    for (const unlisted of [false, true]) {
+      const io = progressIo(now => now >= 160_000 ? Array.from({ length: 18 }, (_, i) => i) : now >= 100_000 ? [17] : [], { unlisted });
+      const r = await prepr({ io, mode });
+      assert.equal(r.failed, false, r.report);
+      assert.equal(io.now(), 280_000, 'optional progress cannot extend the last required result');
+      assert.equal(io.waits.at(-1)[0], 'f0.test.ts', 'promote required files even after discovery');
+    }
+  });
+
+  test(`${mode}: baseline, repeated and optional results cannot extend inactivity; a different file can`, async () => {
+    const io = progressIo(now => now >= 90_000 ? [1, 18] : now >= 60_000 ? [1] : [0], { baselineMs: 10_000 });
+    const r = await prepr({ io, mode });
+    assert.equal(r.failed, true);
+    assert.equal(io.now(), 180_000);
+    assert.match(r.report, /squeal status --wait 60000 f0.test.ts f2.test.ts .* f17.test.ts`/);
+    assert.doesNotMatch(r.report, /--wait 60000 .*optional/);
+  });
+
+  test(`${mode}: ongoing results stop at ten minutes or an earlier explicit total`, async () => {
+    for (const waitMs of [undefined, 175_001, 900_000]) {
+      const io = progressIo(now => [Math.floor(now / 90_000)]);
+      const r = await prepr({ io, mode, waitMs });
+      assert.equal(r.failed, true);
+      assert.equal(io.now(), Math.min(waitMs ?? Infinity, 600_000));
+    }
+  });
+
+  test(`${mode}: holds and failures during a wait stop it and retain the complete command`, async () => {
+    for (const reason of ['on-hold', 'failed']) {
+      const io = progressIo(() => []);
+      const run = io.run;
+      io.run = async (cmd, args, opts) => {
+        if (cmd !== 'squeal' || !io.now()) return run(cmd, args, opts);
+        const result = JSON.parse(live([cpuQueued('f0.test.ts')], doneLint));
+        if (reason === 'on-hold') result.selection.reason = reason;
+        else result.selection.testFiles.push(file('other.test.ts', 'current', 'fail'));
+        return ok(JSON.stringify(result));
+      };
+      const r = await prepr({ io, mode });
+      assert.equal(r.failed, true);
+      assert.match(r.report, reason === 'on-hold' ? /clear the hold/ : /failing test files: other.test.ts/);
+      assert.match(r.report, /`squeal status --wait 60000 f0.test.ts`/);
+      assert.equal(io.now(), 5000);
+    }
+  });
+
+  // A result just before expiry buys a new idle interval, never a new total.
+  test(`${mode}: a batch cannot restart an expired clock`, async () => {
+    for (const arrival of [119_999, 120_000]) {
+      let now = 0;
+      const files = ['a.test.ts', 'b.test.ts'];
+      const io = fakeIo({ files: 'a.test.ts\0src/b.ts\0', responses: { squeal: args => {
+        if (!args.includes('--wait')) return ok(live(files.map(cpuQueued), doneLint));
+        if (!now) {
+          now = arrival;
+          return ok(live([file(files[0], 'current', 'pass')], doneLint));
+        }
+        now += 1;
+        return ok(live(files.map(p => file(p, 'current', 'pass')), doneLint));
+      } } });
+      io.now = () => now;
+      const result = await prepr({ io, mode });
+      assert.equal(result.failed, arrival === 120_000, result.report);
+      assert.equal(now, arrival === 120_000 ? arrival : arrival + 2);
+    }
+  });
+}

@@ -226,7 +226,11 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
 1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, the browser-spec note and the packaged-spec note without waiting on Squeal. The packaged-spec note names the `packages/cezar/test/e2e/*.test.ts` specs the change edits, that import a changed helper beside them, or that load a changed `packages/cezar/src/<path>.ts` as `dist/<path>.js`, with the `npm run test:package -- <specs>` command. It never fails the gate and does not see specs that reach the change only through CLI arguments. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
 2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. With a Squeal daemon running, `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. Without a daemon it fails: run `squeal start` and record the phase again. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop, wait for settlement, collect and destroy a shared-workspace reviewer before editing ([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)). Passing both `--static` and a daemon-backed `--tests-only` on the same head SHA satisfies the local gate.
 
-- The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
+- Both `npm run prepr` and `npm run prepr -- --tests-only` stop waiting after 120 seconds
+  without a new required test result or 10 minutes total, whichever comes first. `--wait-ms`
+  can shorten the total. Both clocks include test discovery.
+  Only a new result for a required file resets the 120 seconds. Results in the first snapshot,
+  repeated results and optional checks do not reset it. The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then promotes pending
   near-consumer test files in chunks within the remaining bound, then waits for the rest of
   Squeal's selection. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
@@ -234,8 +238,9 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   that run every runner, when a runner's `mock.ts` or a mock script changes
   (hearsay-tools/squawk#5891); then symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers
   and companion tests of direct consumer modules. The gate has three outcomes for a test file with
-  no result when the wait ends: an edited or direct test file fails the gate, and the report names it and the command
-  that gets its result; a pending near-consumer test file does not fail the gate, and a
+  no result when the wait ends: an edited or direct test file fails the gate, and the report lists up
+  to 10 missing files and gives one `squeal status --wait 60000` command with every missing
+  required path; a pending near-consumer test file does not fail the gate, and a
   `pending consumers` line names up to 10 files with their causes and a copyable
   `squeal status --wait 60000` command (hearsay-tools/squawk#5711); any other selected test file is
   a `pending` line that gives the count, the host load and Squeal's causes, does not fail the gate,
@@ -245,8 +250,9 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   untracked file at that path (for example after `git rm --cached`) is judged as a changed file. Such a path still
   goes to Squeal, so the tests that read it stay selected, and the report names it in a `note`
   line (hearsay-tools/squawk#5276).
-- Every `squeal status` call in the gate stops at the time left in that wait plus 10 s; the
-  first call, which does not wait, may use the whole wait. A call with no readable result fails
+- The gate reads the whole selection during a batch wait to count progress outside the batch.
+  All calls, including the first and final reads, share the same deadlines. If time runs out,
+  the gate uses the last whole selection. A call with no readable result fails
   the gate. The report names the command and its exit code. When a signal ended the call, it
   names the signal, the seconds and whether prepr sent it, and gives the
   `squeal status --json <paths>` command for the same paths (hearsay-tools/squawk#4658).
@@ -356,8 +362,11 @@ not a final gate. `.ai/agentic.config.json` records CI's complete final command 
 
 **A wait for a verdict has a bound.** Squeal's skill says to wait again when
 `squeal status --wait` returns on timeout. In this repo, do not loop timed-out
-`squeal status --wait` calls. `npm run prepr` waits at most 2 minutes, with the
-two outcomes [§ Before the PR](#before-the-pr) names.
+`squeal status --wait` calls. `npm run prepr` and its `--tests-only` mode stop after 120 seconds
+without a new required test result or 10 minutes total. A shorter `--wait-ms`
+limits the total, not the time between results. Missing required results fail
+[the gate](#before-the-pr). Use the printed command once to request all missing
+required files, even when the report abbreviates the list.
 
 - **Check edited or failing test files before `npm run prepr`.** On a wide
   refactor, verify edited or failing test files first with a targeted
