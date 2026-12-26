@@ -47,19 +47,27 @@ describe('measurePhoneToastPlacement', () => {
   it('returns to the top while a bottom sheet is visible', () => {
     const { doc, win } = fixture()
     const sheet = doc.createElement('div')
-    sheet.dataset.slot = 'ground-sheet'
+    sheet.dataset.slot = 'sheet-content'
     sheet.getBoundingClientRect = () => box(420, 390, 424)
     sheet.dataset.state = 'closed'
     doc.body.append(sheet)
     expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 16 })
 
+    const header = doc.createElement('header')
+    header.dataset.slot = 'mobile-top-bar'
+    header.getBoundingClientRect = () => box(0, 390, 104)
+    doc.body.append(header)
     sheet.dataset.state = 'open'
-    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 66 })
+    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 116 })
   })
 
-  it('uses the visual viewport bottom when no bottom control is mounted', () => {
+  it('stays above the visual viewport when the keyboard covers the bottom controls', () => {
     const { doc, win } = fixture()
     Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 0 } })
+    const dock = doc.createElement('footer')
+    dock.dataset.slot = 'thread-dock'
+    dock.getBoundingClientRect = () => box(600, 390, 180)
+    doc.body.append(dock)
 
     expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-bottom', bottom: 336 })
   })

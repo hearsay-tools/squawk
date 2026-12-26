@@ -9,6 +9,7 @@ const PHONE_BREAKPOINT = 768
 const PHONE_TOP = 66
 const TOAST_GAP = 12
 const BOTTOM_OBSTACLES = '[data-slot="mobile-tab-bar"], [data-slot="thread-dock"], [data-slot="review-strip"]'
+const SHEETS = '[data-slot$="-sheet"], [data-slot="sheet-content"]'
 
 function visibleBox(element: Element): DOMRect | null {
   if (element.getAttribute('data-state') === 'closed' || element.getAttribute('aria-hidden') === 'true') return null
@@ -27,16 +28,21 @@ function visualViewportBottom(win: Window): number {
 export function measurePhoneToastPlacement(doc: Document, win: Window): ToastPlacement {
   if (win.innerWidth >= PHONE_BREAKPOINT) return { kind: 'desktop', top: 64 }
 
-  const sheet = [...doc.querySelectorAll('[data-slot$="-sheet"]')]
+  const sheet = [...doc.querySelectorAll(SHEETS)]
     .map(visibleBox)
     .find((box) => box !== null)
-  if (sheet) return { kind: 'phone-top', top: PHONE_TOP }
+  if (sheet) {
+    const header = [...doc.querySelectorAll('[data-slot="mobile-top-bar"]')]
+      .map(visibleBox)
+      .find((box) => box !== null)
+    return { kind: 'phone-top', top: Math.max(PHONE_TOP, (header?.bottom ?? PHONE_TOP) + TOAST_GAP) }
+  }
 
   const obstacleTop = [...doc.querySelectorAll(BOTTOM_OBSTACLES)]
     .map(visibleBox)
     .filter((box): box is DOMRect => box !== null)
     .reduce((top, box) => Math.min(top, box.top), Number.POSITIVE_INFINITY)
-  const clearEdge = Number.isFinite(obstacleTop) ? obstacleTop : visualViewportBottom(win)
+  const clearEdge = Math.min(obstacleTop, visualViewportBottom(win))
   return { kind: 'phone-bottom', bottom: Math.max(16, win.innerHeight - clearEdge + TOAST_GAP) }
 }
 
