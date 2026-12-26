@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { isOriginatingIssueCurrent, originatingIssue, restoreOriginatingIssue } from './run-references.ts';
+import { isOriginatingIssueCurrent, originatingIssue, restoreOriginatingIssue, scanEventReferences } from './run-references.ts';
 
 it('checks the exact restoration result, including absent and explicit undefined keys', () => {
   for (const task of ['Implement issue 123', 'Compare two tasks']) {
@@ -72,5 +72,27 @@ describe('originatingIssue across automation templates and skill prompt shapes (
   ])('%s → %j', (_label, task, extra, expected) => {
     const run = makeRunRecord({ task, ...extra });
     expect(originatingIssue(run)).toBe(expected);
+  });
+});
+
+describe('scanEventReferences URL gate', () => {
+  it('skips URL-free event fragments, including an undefined JSON input', () => {
+    const run = makeRunRecord({ task: 'unrelated' });
+    let accumulated = 0;
+    let touched = 0;
+    const scan = (event: Record<string, unknown>) => scanEventReferences(
+      run, event as never, null,
+      () => { accumulated++; return true; },
+      () => { touched++; },
+    );
+
+    for (const event of [
+      { type: 'message', text: 'No links here' },
+      { type: 'item.completed', item: { kind: 'tool', input: { toJSON: () => undefined } } },
+      { type: 'item.completed', item: null },
+      { type: 'item.completed', item: 'odd shape' },
+    ]) scan(event);
+
+    expect({ accumulated, touched }).toEqual({ accumulated: 0, touched: 0 });
   });
 });

@@ -465,7 +465,13 @@ export function scanEventReferences(
   accumulatePullRequests: (run: RunRecord, entries: readonly RunPullRequest[]) => boolean,
   touch: (run: RunRecord) => void,
 ): void {
-  const haystack = eventTextFragments(event).join(' ');
+  const fragments = eventTextFragments(event);
+  // Both URL collectors require this literal prefix. Avoid joining large event fragments or
+  // collecting narrower claim/agent views when no collector can match. JSON.stringify(input) can
+  // yield undefined at runtime (for example, a toJSON method may return it); Array#join tolerated
+  // that legacy shape, so keep the gate type-safe as well.
+  if (!fragments.some(fragment => typeof fragment === 'string' && fragment.includes('https://'))) return;
+  const haystack = fragments.join(' ');
   const agentHaystack = eventAgentTextFragments(event).join(' ');
   // The creation CLAIM is read from a narrower source than the URL is
   // (`eventCreationClaimFragments`), which is why the two are searched
