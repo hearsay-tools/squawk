@@ -6,7 +6,7 @@ import { finished } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { parseEffort } from '@hearsay-tools/squawk/plugin/runtime';
+import { parseEffort, SseBlocks } from '@hearsay-tools/squawk/plugin/runtime';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { OPENCODE_FACTS } from './facts.ts';
 import { OPENCODE_MOCK } from './mock.ts';
@@ -1046,15 +1046,11 @@ class OpencodeSession implements AgentSession {
     // StringDecoder under the hood — multi-byte characters split across
     // chunks arrive whole, like the TextDecoder streaming mode did.
     res.setEncoding('utf8');
-    let buffer = '';
+    const blocks = new SseBlocks();
     try {
       for await (const chunk of res) {
         this.opts.onActivity?.(); // Includes SSE heartbeat comments.
-        buffer += chunk as string;
-        let sep: number;
-        while ((sep = buffer.indexOf('\n\n')) >= 0) {
-          const frame = buffer.slice(0, sep);
-          buffer = buffer.slice(sep + 2);
+        for (const frame of blocks.push(chunk as string)) {
           await this.handleFrame(frame);
         }
       }

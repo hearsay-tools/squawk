@@ -18,6 +18,7 @@ import {
   type TaskWaitHttpResponse,
 } from '@open-mercato/cezar-contract/task-wait';
 import { runHistoryPageSchema, type RunHistoryEvent, type RunHistoryPage } from '@open-mercato/cezar-contract/events';
+import { SseBlocks } from '../core/sse-blocks.ts';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
 import { attentionFields, TERMINAL_STATUSES } from './projections.ts';
 
@@ -493,13 +494,9 @@ interface SseFrame { event: string; data: string }
 /** Minimal SSE framing: `event:` / `data:` fields, blank-line separated. */
 async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
   const decoder = new TextDecoder();
-  let buffer = '';
+  const blocks = new SseBlocks();
   for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n');
-    let boundary: number;
-    while ((boundary = buffer.indexOf('\n\n')) >= 0) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
+    for (const block of blocks.push(decoder.decode(chunk, { stream: true }).replace(/\r\n/g, '\n'))) {
       let event = 'message';
       const data: string[] = [];
       for (const line of block.split('\n')) {
