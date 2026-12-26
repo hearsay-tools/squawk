@@ -275,6 +275,83 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect(overlay.beginProjectSnapshot()(original)).toBe(false);
   });
 
+  function taggedReader() {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const fixture = setupIndex({ coalesceMs: 0, backstopMs: HOST_INDEX_BACKSTOP_MS });
+    const { home, transport, manager, supervisor } = fixture;
+    addHost(home, { id: 'box', sshAlias: 'box' });
+    const initial = makeRunsIndexSnapshot({ runs: [makeRunIndexEntry('proj')] });
+    const remote = transport.registerHost(10010, initial);
+    const headers = { etag: 'W/"v1"' };
+    remote.setSnapshotHandler(() => Response.json(initial, { headers }));
+    manager.start();
+    supervisor.setState('box', 'connected', { localPort: 10010 });
+    const tick = async () => {
+      vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
+      await flushMicrotasks();
+    };
+    const validators = () => remote.indexRequests.map((req) => req.headers?.['if-none-match']);
+    return { ...fixture, remote, headers, tick, validators };
+  }
+
+  it('revalidates quiet snapshots, installs silent changes and stops validating untagged peers', async () => {
+    const { remote, headers, workspace, manager, tick, validators } = taggedReader();
+    await flushMicrotasks();
+    workspace.clear();
+    const previous = manager.getSnapshot();
+    remote.setSnapshotHandler(() => new Response(null, { status: 304, headers }));
+    await tick();
+    expect(manager.getSnapshot()).toEqual(previous);
+    expect(workspace.events).toEqual([]);
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot()));
+    await tick();
+    await tick();
+    expect(validators()).toEqual([undefined, headers.etag, headers.etag, undefined]);
+    expect(manager.getSnapshot().runs).toEqual([]);
+    remote.setSnapshotHandler(() => new Response(null, { status: 304, headers }));
+    await tick();
+    expect(manager.getSnapshot().hosts[0]?.stale).toBe(true);
+  });
+
+  it('retries a raced 304 without a validator and reconciles a sequence gap and generation change', async () => {
+    const { remote, headers, manager, tick, validators } = taggedReader();
+    await flushMicrotasks();
+    let resolve!: (response: Response) => void;
+    remote.setSnapshotHandler(() => new Promise<Response>((done) => { resolve = done; }));
+    await tick();
+    const stream = remote.latestStream()!;
+    stream.send('run-deleted', { project: 'proj', seq: 3, id: 'run-1' });
+    await flushMicrotasks();
+    expect(manager.getSnapshot().runs).toEqual([]);
+    const recovered = makeRunsIndexSnapshot({ eventSeq: 3, runs: [makeRunIndexEntry('proj', { id: 'missed' })] });
+    remote.setSnapshotHandler(() => Response.json(recovered, { headers: { etag: '"v2"' } }));
+    resolve(new Response(null, { status: 304, headers }));
+    await flushMicrotasks();
+    expect(validators()).toEqual([undefined, headers.etag, undefined]);
+    expect(manager.getSnapshot().runs[0]?.id).toBe('missed');
+    expect(manager.pendingOverlayCount('box')).toBe(0);
+    await tick();
+    remote.setSnapshotHandler(() => Response.json(makeRunsIndexSnapshot({ generation: 'new' })));
+    stream.send('ready', { generation: 'new', seq: 0 });
+    await flushMicrotasks();
+    expect(validators().at(-1)).toBeUndefined();
+    expect(manager.getSnapshot().runs).toEqual([]);
+  });
+
+  it('never sends a snapshot validator across reconnects or host replacements', async () => {
+    const { home, supervisor, manager, validators } = taggedReader();
+    await flushMicrotasks();
+    supervisor.setState('box', 'unreachable');
+    supervisor.setState('box', 'connected', { localPort: 10010 });
+    await flushMicrotasks();
+    removeHost(home, 'box');
+    supervisor.trackEntry(addHost(home, { id: 'box', sshAlias: 'other' }));
+    manager.reconcile();
+    await flushMicrotasks();
+    expect(validators()).toEqual([undefined, undefined, undefined]);
+    expect(manager.getSnapshot().hosts[0]?.stale).toBe(false);
+  });
+
   it('uses the existing backstop to detect out-of-process project changes without task changes', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const { home, supervisor, workspace, transport, manager } = setupIndex({ coalesceMs: 0, backstopMs: HOST_INDEX_BACKSTOP_MS });
