@@ -11,6 +11,7 @@ interface Flight<T> {
   result: Promise<T>;
   /** Resolves when the flight has run for `lateMs`. One limit per flight, not one per reader. */
   late: Promise<'late'>;
+  overdue: boolean;
   settled: boolean;
   last: T | undefined;
   listeners: Set<LateListener>;
@@ -33,7 +34,9 @@ export function createRootProbeCache<T>({ compute, now, ttlMs, lateMs }: {
     const last = slot.value?.result;
     const listeners = new Set<LateListener>();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<'late'>((yes) => { timer = setTimeout(yes, lateMs, 'late'); });
+    const late = new Promise<'late'>((yes) => {
+      timer = setTimeout(() => { flight.overdue = true; yes('late'); }, lateMs);
+    });
     const settle = (changed: boolean): void => {
       clearTimeout(timer);
       flight.settled = true;
@@ -52,7 +55,7 @@ export function createRootProbeCache<T>({ compute, now, ttlMs, lateMs }: {
     });
     // Late readers have left: a rejection they no longer wait for is not unhandled.
     result.catch(() => undefined);
-    const flight: Flight<T> = { result, late, settled: false, last, listeners };
+    const flight: Flight<T> = { result, late, overdue: false, settled: false, last, listeners };
     return flight;
   };
 
@@ -63,8 +66,11 @@ export function createRootProbeCache<T>({ compute, now, ttlMs, lateMs }: {
       if (!slot) { slot = {}; slots.set(key, slot); }
       if (slot.value && now() - slot.value.at < ttlMs) return { result: slot.value.result };
       const flight = slot.flight ??= takeOff(key, slot);
-      const first = await Promise.race([flight.result.then((result) => ({ result })), flight.late]);
-      if (first !== 'late') return first;
+      // A reader of an overdue flight adds nothing to its promises, which a hung compute keeps for ever.
+      if (!flight.overdue) {
+        const first = await Promise.race([flight.result.then((result) => ({ result })), flight.late]);
+        if (first !== 'late') return first;
+      }
       // It settled in the same moment as the limit: its listeners have been called already.
       if (flight.settled) return { result: await flight.result };
       if (onLate) flight.listeners.add(onLate);

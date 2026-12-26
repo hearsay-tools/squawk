@@ -164,6 +164,7 @@ describe('a flight that passes its limit', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(await read).toEqual({ late: true, last: 'main' });
       flights[1]!.resolve(next);
+      await vi.advanceTimersByTimeAsync(0);
       expect(await answer(cache, 'repo')).toBe(next);
       expect(onLate).toHaveBeenCalledTimes(calls);
     });
