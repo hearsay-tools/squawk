@@ -378,7 +378,7 @@ describe('task thread', () => {
     browser.goto(`${baseUrl}${scoped(`/tasks/${STEP_RUN.id}`)}`)
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-trigger"]') !== null`)
     // 40px steps, not fixed widths per state: the width where a fact leaves follows the font.
-    const widths = Array.from({ length: 13 }, (_, index) => 1920 - index * 40)
+    const widths = Array.from({ length: 14 }, (_, index) => 1920 - index * 40)
     const samples = widths.map(sample)
     const whole = { status: 'Needs review', sameRow: true, switchInTabs: true, overflow: 0 }
     expect(samples[0]).toEqual({ ...whole, titleLines: 1, shown: ['step', 'cost'], hidden: [] })
@@ -389,7 +389,7 @@ describe('task thread', () => {
       if (each.titleLines > 1) expect(each.shown).toEqual([])
     }
     expect(samples.some(each => each.titleLines === 1 && each.hidden.includes('step'))).toBe(true)
-    // At 1440 px every fact has left. The title keeps one line there: the side-pane switch sits at
+    // At 1400 px beside the open list every fact has left. The title keeps one line there: the side-pane switch sits at
     // the end of the tab row, not beside the title (hearsay-tools/squawk#4665, hearsay-tools/squawk#4695).
     expect(samples.at(-1)).toEqual({ ...whole, titleLines: 1, shown: [], hidden: ['step', 'cost'] })
     // A narrower page never shows more facts.
