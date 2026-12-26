@@ -24,7 +24,8 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 async function check(files: Record<string, string>, { env = {}, ...options }: Partial<LoginShellCheck> & { env?: Record<string, string> } = {}): Promise<string | undefined> {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(home, name), `${text}\n`);
   const session = { PATH: process.env.PATH, HOME: home, ...LOGIN_ENV, ...env };
-  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, set: LOGIN_ENV, shell: '/bin/bash', ...options }); } catch (error) {
+  // bound: a busy computer can need more than the 10 s of the snapshot.
+  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, set: LOGIN_ENV, shell: '/bin/bash', snapshotMs: 25_000, ...options }); } catch (error) {
     const { message } = error as Error;
     expect(isAgentsLoginRefusal(message)).toBe(true);
     expect(message).not.toContain('private');
@@ -83,9 +84,9 @@ describe('the file that only the snapshot of Codex reads', () => {
     expect(await check({ '.bashrc': line })).toBeUndefined();
     expect(await check({ '.profile': 'export GH_TOKEN=private', '.bashrc': line })).toBe(changed('GH_TOKEN'));
   });
-  it('uses the login files alone when it is late, as Codex does', async () => {
-    // bound: the first answer has to come before the limit, also on a busy computer.
-    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private; sleep 60' }, { limitMs: 6_000 })).toBeUndefined();
+  it('uses the login files alone when it needs more time than Codex gives its snapshot', async () => {
+    expect(await check({ '.bashrc': 'sleep 3; export HTTPS_PROXY=http://private' }, { snapshotMs: 1_000 })).toBeUndefined();
+    expect(await check({ '.profile': 'sleep 1; export GH_TOKEN=private', '.bashrc': 'export HTTPS_PROXY=http://private' }, { snapshotMs: 1 })).toBe(changed('GH_TOKEN'));
   });
   it('allows a file that returns at once in a shell for commands', async () => {
     expect(await check({ '.bashrc': 'case $- in *i*) ;; *) return ;; esac\nexport HTTPS_PROXY=http://private' })).toBeUndefined();
@@ -146,9 +147,21 @@ describe('a shell that gives no answer', () => {
 });
 
 describe('other shells', () => {
-  it('checks sh, which has no file for the snapshot', async () => {
+  it('checks sh', async () => {
     expect(await check({ '.profile': 'export GH_TOKEN=private' }, { shell: '/bin/sh' })).toBe(changed('GH_TOKEN', '/bin/sh'));
     expect(await check({ '.profile': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
+  });
+
+  it.each(['$HOME/env file', '${HOME}/env file', '~/env file', '${NONE:-$HOME}/env file', './env file'])('checks the file that ENV of sh names with %s', async name => {
+    const profile = `set -u\nexport ENV='${name}'`;
+    expect(await check({ '.profile': profile, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBe(`the file that ENV names changes HTTPS_PROXY. ${ADVICE}`);
+    expect(await check({ '.profile': profile, 'env file': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
+  });
+  it('runs no command that ENV of sh has, as Codex does', async () => {
+    for (const name of ['$(echo > "$HOME/ran")', '`echo > "$HOME/ran"`', '"; echo > "$HOME/ran"; "', '/none']) {
+      expect(await check({ '.profile': `export ENV='${name}'` }, { shell: '/bin/sh' })).toBeUndefined();
+    }
+    expect(existsSync(join(home, 'ran'))).toBe(false);
   });
 
   const zsh = (process.env.PATH ?? '').split(delimiter).map(dir => join(dir, 'zsh')).find(path => existsSync(path));

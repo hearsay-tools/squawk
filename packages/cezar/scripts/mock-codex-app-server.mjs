@@ -434,8 +434,9 @@ function replyWithRequirements(msg) {
 function replyWithConfigLayers(msg) {
   const failure = process.env.MOCK_CODEX_CONFIG_READ;
   if (failure === 'silent') return;
-  if (failure) emit({ id: msg.id, error: { code: -32600, message: failure } });
-  else emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
+  if (failure === 'exit') setTimeout(() => process.exit(3), 500);
+  else if (failure) return void emit({ id: msg.id, error: { code: -32600, message: failure } });
+  emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
 
 async function handleThread(msg) {

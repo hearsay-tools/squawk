@@ -261,6 +261,13 @@ describe('a session with the mock app-server', () => {
   it('starts when the start file leaves the login as it is', async () => {
     expect((await drive({ env: { HOME: startFiles('export OTHER=x') } })).methods).toContain('turn/start');
   });
+  it('ends with the app-server while a start file still runs', async () => {
+    const started = Date.now();
+    const { failure } = await drive({ env: { MOCK_CODEX_CONFIG_READ: 'exit', HOME: startFiles('sleep 60') } });
+    expect(failure?.message).toContain('Codex startup exited (3) while waiting for shell start files');
+    // bound: the time limit of the check is 30 s, and the app-server exits after 500 ms.
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 60_000);
   it('starts no shell without an Agents login', async () => {
     const home = startFiles('export GH_TOKEN=private-value');
     expect((await drive({ host: true, env: { HOME: home } })).methods).toContain('turn/start');

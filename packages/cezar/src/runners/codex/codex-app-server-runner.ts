@@ -240,6 +240,7 @@ class CodexSession implements AgentSession {
       // immediately, then bound pipe draining ONLY after physical termination.
       this.expireApprovals('codex app-server exited', false);
       this.rpc.close('codex app-server exited');
+      this.closed.abort();
       cancelDrain = afterExitDrain(() => this.child.stdout.destroy(), exitDrainBudget(code));
       if (this.stopKillTimer) clearTimeout(this.stopKillTimer);
     });

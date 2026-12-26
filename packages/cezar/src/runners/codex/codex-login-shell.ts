@@ -22,9 +22,12 @@ export interface LoginShellCheck {
   signal?: AbortSignal;
   shell?: string;
   limitMs?: number;
+  snapshotMs?: number;
 }
 
 const LIMIT_MS = 30_000;
+/** The limit of the snapshot of Codex (`SNAPSHOT_TIMEOUT` in 0.179.0), counted from the start of the shell. */
+const SNAPSHOT_MS = 10_000;
 const PROXY = /^(?:HTTPS|ALL|NO)_PROXY$/i;
 /** Variables that decide the login or the route, next to those of the login itself. */
 const DECIDES = /^GIT_CONFIG|^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)$|^(?:HTTPS|ALL|NO)_PROXY$/i;
@@ -43,6 +46,14 @@ function codexShell(): string {
 const SNAPSHOT_FILES: Readonly<Record<string, { name: string; read: string }>> = {
   bash: { name: '~/.bashrc', read: 'if [ -z "${BASH_ENV-}" ] && [ -n "${HOME-}" ] && [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi' },
   zsh: { name: '~/.zshrc', read: 'if [[ -r "${ZDOTDIR:-${HOME-}}/.zshrc" ]]; then . "${ZDOTDIR:-${HOME-}}/.zshrc"; fi' },
+  // Codex replaces variables in the path and runs no command from it. The marks that could start one stop the eval here.
+  sh: {
+    name: 'the file that ENV names',
+    read: [
+      'if [ -n "${ENV-}" ]; then hsq_env=$(set +u; case "$ENV" in (*[\\`\\"\\\\]*|*\\$\\(*) ;; (\\~/*) printf %s "${HOME-}/${ENV#*/}" ;; (*) eval "printf %s \\"$ENV\\"" ;; esac)',
+      'if [ -r "$hsq_env" ] && [ ! -d "$hsq_env" ]; then case "$hsq_env" in (/*) . "$hsq_env" ;; (*) . "./$hsq_env" ;; esac; fi; fi',
+    ].join('\n'),
+  },
 };
 
 type Answer = Record<string, string>;
@@ -67,10 +78,10 @@ function answerReader(mark: string): { answers: Answer[]; read(chunk: string): v
 
 /**
  * The variables after the login files, and again after the file of the snapshot. Only the first answer
- * comes when that file ends the shell or is late. The snapshot of Codex then fails too, and each
- * command uses the login files alone.
+ * counts when that file ends the shell or needs more time than Codex gives its snapshot. The snapshot
+ * then fails too, and each command uses the login files alone.
  */
-function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell: string, env: Env, names: readonly string[]): Promise<Answer[] | 'late' | 'ended'> {
+function readShell({ spec, signal, limitMs = LIMIT_MS, snapshotMs = SNAPSHOT_MS }: LoginShellCheck, shell: string, env: Env, names: readonly string[]): Promise<Answer[] | 'late' | 'ended'> {
   const mark = randomUUID();
   const { answers, read } = answerReader(mark);
   const code = `const names=new Set(${JSON.stringify(names)});process.stdout.write(${JSON.stringify(mark)}+JSON.stringify(Object.entries(process.env).filter(([name])=>names.has(name)||${DECIDES}.test(name)))+${JSON.stringify(mark)})`;
@@ -80,10 +91,12 @@ function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell:
   const script = file ? [report, file.read, report].join('\n') : report;
   return new Promise((resolve, reject) => {
     const child = spawnSessionLeader(shell, ['-lc', script], { cwd: spec.cwd, env: { ...env }, scope: spec.scope, timings: spec.timings });
+    let wanted = file ? 2 : 1;
     let settled = false;
     const release = (): void => {
       settled = true;
       clearTimeout(timer);
+      clearTimeout(snapshotTimer);
       signal?.removeEventListener('abort', ended);
     };
     // The answer is complete or it is too late, so nothing of the start files has to go on.
@@ -92,10 +105,12 @@ function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell:
       release();
       signalSession(child, 'SIGKILL');
       child.stdout.destroy();
-      resolve(answers.length > 0 ? answers : noAnswer);
+      resolve(answers.length > 0 ? answers.slice(0, wanted) : noAnswer);
     };
     const ended = (): void => settle('ended');
+    const settleWhenComplete = (): void => { if (answers.length >= wanted) ended(); };
     const timer = setTimeout(() => settle('late'), limitMs);
+    const snapshotTimer = setTimeout(() => { wanted = 1; settleWhenComplete(); }, snapshotMs);
     signal?.addEventListener('abort', ended, { once: true });
     child.on('error', error => { release(); reject(error); });
     // A program in the background can keep the output open after the shell ended.
@@ -107,7 +122,7 @@ function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell:
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       read(chunk);
-      if (answers.length === (file ? 2 : 1)) settle('ended');
+      settleWhenComplete();
     });
   });
 }
