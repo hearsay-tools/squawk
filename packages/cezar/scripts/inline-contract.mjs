@@ -111,12 +111,14 @@ function markEntries() {
   return count;
 }
 
-rmSync(outdir, { recursive: true, force: true });
 if (referrers.length === 0) {
   const pluginDeclCount = repointPluginDecls();
-  console.log(`inline-contract ok — nothing in dist references the contract, nothing bundled, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
+  console.log(`inline-contract ok — no contract package references, skipping bundling, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
   process.exit(0);
 }
+
+// A previous pass may have rewritten every import to point at this bundle. Only clean it before rebuilding.
+rmSync(outdir, { recursive: true, force: true });
 
 // `zod` stays external: it is a real dependency of this package, so npm resolves it normally and
 // the tarball does not carry a second copy.
