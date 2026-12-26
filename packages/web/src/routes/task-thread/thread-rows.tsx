@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 
 import { jumpLabel } from './pending-ask-navigation'
@@ -116,6 +117,64 @@ function VirtualRows({
   return <VirtualRowsSession key={runId} runId={runId} rows={rows} controls={controls} />
 }
 
+/** Scroll runs before ResizeObserver. Pin just the focused row and mounted rows
+ * that have outgrown virtua's last measurement before it windows the old sizes.
+ * Keep keys, not indexes: loading older history can move the same row. */
+function useRetainedRows(
+  container: RefObject<HTMLElement | null>,
+  { scrollElRef, virtualizerRef }: ThreadScrollControls,
+  rows: ThreadRow[],
+) {
+  const [focused, setFocused] = useState<string | null>(null)
+  const [growing, setGrowing] = useState<string[]>([])
+  useLayoutEffect(() => {
+    const root = container.current
+    if (!root) return
+    const readFocus = () => {
+      const active = document.activeElement
+      return active && root.contains(active) ? active.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey ?? null : null
+    }
+    const onFocus = () => setFocused(readFocus())
+    const onBlur = () => setFocused(null)
+    const beforeScroll = (event: Event) => {
+      const handle = virtualizerRef.current
+      if (!handle || event.target !== scrollElRef.current) return
+      // Like the task list, check activeElement even if Chrome skipped focusin
+      // while the window was inactive. Capture runs before virtua's listener.
+      const active = readFocus()
+      const expanded = [...root.querySelectorAll<HTMLElement>('[data-row-index]')].filter(row =>
+        row.offsetHeight > Math.round(handle.getItemSize(Number(row.dataset.rowIndex))))
+      if (!expanded.length && active === focused) return
+      flushSync(() => {
+        setFocused(active)
+        if (expanded.length) setGrowing(expanded.map(row => row.dataset.rowKey!))
+      })
+    }
+    root.addEventListener('focusin', onFocus)
+    root.addEventListener('focusout', onBlur)
+    document.addEventListener('scroll', beforeScroll, { capture: true, passive: true })
+    return () => {
+      root.removeEventListener('focusin', onFocus)
+      root.removeEventListener('focusout', onBlur)
+      document.removeEventListener('scroll', beforeScroll, true)
+    }
+  }, [container, focused, scrollElRef, virtualizerRef])
+  useLayoutEffect(() => {
+    if (!growing.length || !container.current) return
+    // Virtua already observes the item wrappers. Release the temporary pins
+    // after its observer has applied the new sizes in this resize delivery.
+    const measurement = new ResizeObserver(() => setGrowing([]))
+    for (const row of container.current.querySelectorAll<HTMLElement>('[data-row-index]')) {
+      if (growing.includes(row.dataset.rowKey!)) measurement.observe(row)
+    }
+    return () => measurement.disconnect()
+  }, [container, growing])
+  if (!focused && !growing.length) return []
+  const keys = new Set(growing)
+  if (focused) keys.add(focused)
+  return rows.flatMap(({ key }, index) => keys.has(key) ? [index] : [])
+}
+
 function VirtualRowsSession({
   runId,
   rows,
@@ -126,6 +185,7 @@ function VirtualRowsSession({
   controls: ThreadScrollControls
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const keepMounted = useRetainedRows(containerRef, controls, rows)
   const previousRows = useRef(rows)
   const firstKey = rows[0]?.key
   const previousFirstKey = previousRows.current[0]?.key
@@ -248,10 +308,11 @@ function VirtualRowsSession({
         scrollRef={controls.scrollElRef}
         startMargin={startMargin}
         shift={shift}
+        keepMounted={keepMounted}
         {...(hydration.cache !== undefined ? { cache: hydration.cache } : {})}
       >
-        {rows.map((row) => (
-          <div key={row.key} data-slot="thread-row" data-row-key={row.key} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
+        {rows.map((row, index) => (
+          <div key={row.key} data-slot="thread-row" data-row-index={index} data-row-key={row.key} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
             {row.node}
           </div>
         ))}
