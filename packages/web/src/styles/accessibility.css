@@ -54,6 +54,8 @@
   outline-offset: -2px;
 }
 [data-slot='conversation-row'] > [data-slot='conversation-body-toggle']:focus-visible { outline: 2px solid transparent; }
+/* The marked answer carries the ring. Keep the list outline for forced colors, which hide shadows. */
+[data-slot='ask-options'][aria-activedescendant]:focus-visible { outline: 2px solid transparent; }
 @media (forced-colors: active) {
   :where(button, a, input, select, textarea, summary, [tabindex], [role='button']):focus-visible,
   [data-slot='code-editor']:has(textarea:focus-visible),

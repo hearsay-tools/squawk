@@ -553,9 +553,24 @@ describe('the Needs you tab', () => {
     expect(browser.count(SESSION)).toBe(0)
     expect(browser.evaluate(`document.querySelector('${needsYouTab(livePage)}').getAttribute('aria-current')`)).toBe('page')
     shootBothThemes('question-1440-pane-off')
-    const label = answerFromView(VIEW)
+    const list = `${VIEW} [data-slot="ask-options"]`
+    const first = `${list} [role="option"]`
+    const label = browser.evaluate(`document.querySelector('${first}').firstElementChild.textContent.trim()`) as string
+    browser.evaluate(`document.querySelector('${list}').focus()`)
+    browser.press('Tab')
+    browser.press('Shift+Tab')
+    const outline = `getComputedStyle(document.querySelector('${list}')).outlineColor`
+    expect(browser.evaluate(`document.querySelector('${list}').matches(':focus-visible')`)).toBe(true)
+    expect(browser.evaluate(outline)).not.toBe('rgba(0, 0, 0, 0)')
+    browser.press('ArrowDown')
+    expect(browser.evaluate(outline)).toBe('rgba(0, 0, 0, 0)')
+    expect(browser.evaluate(`getComputedStyle(document.querySelector('${first}')).boxShadow`)).not.toBe('none')
+    browser.press('Enter')
     routeShown(livePage)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
+    browser.press('Enter')
+    browser.waitForStable(`window.__cezIdle === true`, { holdMs: 200 })
+    expect(browser.evaluate(`[...document.querySelectorAll('[data-slot="user-bubble"]')].filter(el => el.textContent.includes(${JSON.stringify(label)})).length`)).toBe(1)
     expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBeNull()
   })
 
