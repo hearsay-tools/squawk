@@ -19,7 +19,6 @@
     "packages/web/src/components/last-location-controller.test.tsx": 1,
     "packages/web/src/components/project-switch.integration.test.tsx": 1,
     "packages/web/src/components/provider-banner-container.test.tsx": 1,
-    "packages/web/src/components/rail-hosts.test.tsx": 1,
     "packages/web/src/components/reference-conflict-action.test.tsx": 2,
     "packages/web/src/components/reference-status.test.tsx": 1,
     "packages/web/src/components/run-diff.test.tsx": 1,

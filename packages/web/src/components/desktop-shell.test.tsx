@@ -562,11 +562,16 @@ describe('the task list beside a thread', () => {
     })
   })
 
-  it('ignores the widths that the old shell stored', () => {
-    localStorage.setItem('cez-sidebar-width', '400')
-    localStorage.setItem('cez-project-rail-expanded', '1')
+  it('ignores the widths and folds that the old shell stored, and leaves them in place', () => {
+    const stored = {
+      'cez-sidebar-width': '400',
+      'cez-project-rail-expanded': '1',
+      'cez-sidebar-collapsed': '["x"]',
+      'cez-sidebar-sections-collapsed': '["working"]',
+    }
+    for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value)
     show('/p/x/tasks/t1')
     expect(list()?.getAttribute('style')).toBeNull()
-    expect(localStorage.getItem('cez-sidebar-width')).toBe('400')
+    for (const [key, value] of Object.entries(stored)) expect(localStorage.getItem(key), key).toBe(value)
   })
 })

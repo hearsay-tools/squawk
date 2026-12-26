@@ -8,8 +8,10 @@ import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { setApiTransport } from '@/api/transport'
 import { AppShell, type AppShellProps } from '@/components/app-shell'
+import type { MobileProjectNav } from '@/components/mobile-projects'
 import { visibleNavItems, workspaceNavItems } from '@/components/nav-items'
 import { ThemeProvider } from '@/components/theme-provider'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { STATION_NAMES } from '@/lib/station-model'
 import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
 import { bundledNavigation } from '@/test/navigation.testkit'
@@ -35,7 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: SWITCH_NOW })
   setApiTransport(() => new Promise(() => {}))
 })
-afterEach(() => { cleanup(); media.listeners.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
+afterEach(() => { cleanup(); resetHostContextForTests(); media.listeners.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
 
 const OPEN = [makeProject('x', 'parcel-pilot'), makeProject('alpha'), makeProject('beta')]
 const NAV = switchNav({
@@ -137,6 +139,42 @@ const ask = (key: string) => ({ key, title: key, kind: 'Permission', since: new 
 const TWO_WAIT = { counts: signalOf({ needsYou: 3 }), signal: signalOf({ needsYou: 2 }), decisions: [ask('a'), ask('b'), ask('c')], waitingTaskIds: ['open', 'other'] }
 
 const ONE_WAITS = { ...TWO_WAIT, decisions: [ask('a')], waitingTaskIds: ['open'] }
+
+describe('the counts for each server and route (hearsay-tools/squawk#4882)', () => {
+  // The open server holds api (2) and web (1); This server has cezar (3); api (5) of alpha and
+  // beta-app (2) of beta are on connected hosts.
+  const needs = (needsYou: number) => signalOf({ needsYou })
+  const nav = (): MobileProjectNav => ({
+    projects: [makeProject('api'), makeProject('web')],
+    signals: new Map([['api', needs(2)], ['web', needs(1)]]),
+    hostsData: {
+      localProjects: [makeProject('cezar')],
+      hosts: [makeHostProjectsEntry('alpha', 'connected', [makeProject('api')]), makeHostProjectsEntry('beta', 'connected', [makeProject('beta-app')])],
+      hostSignals: {
+        local: { known: true, byProject: new Map([['cezar', needs(3)]]) },
+        knownHosts: new Set(['alpha', 'beta']),
+        byHost: new Map([['alpha', new Map([['api', needs(5)]])], ['beta', new Map([['beta-app', needs(2)]])]]),
+      },
+    },
+  })
+
+  // A workspace page counts the open server, so its chip has the other hosts only.
+  it.each([
+    { page: 'a project page', prefix: '', at: '/p/api/needs-you', working: '/p/api/working', elsewhere: 1 + 5 + 2 },
+    { page: 'a workspace page', prefix: '', at: '/tools', working: '/working', elsewhere: 5 + 2 },
+    { page: 'a project page of a host', prefix: '/h/alpha', at: '/p/api/needs-you', working: '/h/alpha/p/api/working', elsewhere: 1 + 3 + 2 },
+    { page: 'a workspace page of a host', prefix: '/h/alpha', at: '/tools', working: '/h/alpha/working', elsewhere: 3 + 2 },
+  ])('opens $working and counts $elsewhere elsewhere on $page', ({ prefix, at, working, elsewhere }) => {
+    if (prefix) initHostContext({ pathname: `${prefix}${at}` })
+    render(
+      <ThemeProvider><MemoryRouter basename={prefix || '/'} initialEntries={[`${prefix}${at}`]}>
+        <AppShell mobileProjects={nav()}><p>page</p></AppShell>
+      </MemoryRouter></ThemeProvider>,
+    )
+    expect(slot('mobile-tab-bar')!.querySelector('[data-tab="/working"]')?.getAttribute('href')).toBe(working)
+    expect(slot('elsewhere-chip')?.textContent).toBe(`${elsewhere}elsewhere`)
+  })
+})
 
 describe('the chip of a pushed screen', () => {
   const chip = () => slot('others-waiting')

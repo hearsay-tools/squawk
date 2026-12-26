@@ -3,7 +3,7 @@ import * as React from 'react'
 
 import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
 import { AddProjectMenu } from '@/components/add-project-menu'
-import { PlusIcon, SearchIcon } from '@/components/design-icons'
+import { SearchIcon } from '@/components/design-icons'
 import { HostHomeLink } from '@/components/host-home-link'
 import { HostStatePill } from '@/components/host-state-pill'
 import type { MobileProjectNav } from '@/components/mobile-projects'
@@ -105,7 +105,7 @@ export function ProjectSwitchPanel({ nav, currentProjectId, projectTarget, onSwi
         {nav?.hostsData?.warning ? <p role="alert" className="px-2 py-1 text-xs text-muted-foreground">{nav.hostsData.warning}</p> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
-        <AddProjectMenu origin="switch" icon={PlusIcon} iconClassName="size-3.5" label="Add project" triggerClassName={FOOTER_CLASS} />
+        <AddProjectMenu className={FOOTER_CLASS} iconClassName="size-3.5" />
         <a href={MANAGE_HOSTS_URL} target="_blank" rel="noreferrer" data-slot="manage-hosts" aria-label="Manage hosts: open the guide in a new tab" title="Open the guide in a new tab" className={FOOTER_CLASS}>
           Manage hosts
           <ExternalLinkIcon aria-hidden="true" className="size-3" />

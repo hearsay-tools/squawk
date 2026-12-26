@@ -22,12 +22,10 @@ import { useBarPanels } from '@/lib/use-bar-panels'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { mainRegionProps } from '@/components/app-shell-main-region'
 import { groundWithoutTabs, phoneTabs } from '@/lib/phone-shell'
-import { scopedSignal, needsYouTabScope } from '@/lib/signal-scope'
+import { scopedSignal } from '@/lib/signal-scope'
 import { otherWaitingTasks, type StationData } from '@/lib/station-data'
 import { barPlace, elsewhereSignal, isTowerPage, type StationId } from '@/lib/station-model'
 import { cn } from '@/lib/utils'
-// The one home of the add-project menu is its own file; it stays importable from here.
-export { AddProjectMenu } from '@/components/add-project-menu'
 
 export type { RepoChip } from '@/lib/repo-chip'
 
@@ -61,7 +59,7 @@ export type AppShellProps = {
   /** False when the server started with `--no-project` and has zero registered projects yet.
    *  Defaults to true so presentational mounts keep the project chrome. */
   hasProjects?: boolean | undefined
-  projectCounts?: NavCounts | undefined
+  /** The counts beside the workspace pages in the list of global settings. */
   workspaceCounts?: NavCounts | undefined
   /** `'false'` while viewing an offline remote host (marks held data as not live). */
   hostLive?: 'false' | undefined
@@ -92,19 +90,6 @@ export function scrollArrivalKey(pathname: string, desktop: boolean): string {
   return list.endsWith('/git/commits') ? list.slice(0, -'/commits'.length) : list
 }
 
-function shellNavCounts(
-  currentProjectId: string | null,
-  sidebarWorkspace: boolean,
-  mobileProjects: AppShellProps['mobileProjects'],
-  projectCounts: NavCounts | undefined,
-  workspaceCounts: NavCounts | undefined,
-) {
-  const counts = sidebarWorkspace ? workspaceCounts : projectCounts
-  if (counts) return counts
-  const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
-  return scope === null ? undefined : scopedSignal(mobileProjects, scope) ?? undefined
-}
-
 /** A shell without the router's project switch: a project opens its default page. */
 const NO_PROJECT_SWITCH: NonNullable<AppShellProps['projectSwitch']> = {
   projectTarget: (projectId) => ({ href: `/p/${encodeURIComponent(projectId)}/needs-you`, verify: false }),
@@ -122,15 +107,19 @@ function barProject(projectId: string | null, nav: MobileProjectNav | null | und
   return { id: projectId, name: registered ? projectId : repo?.name ?? projectId }
 }
 
+/** The workspace counts of the project signals, until the task index gives them. */
+function needsYouOfWorkspace(nav: AppShellProps['mobileProjects']): NavCounts | undefined {
+  return scopedSignal(nav, { kind: 'workspaceNeedsYou' }) ?? undefined
+}
+
 /** What the bars and their panels show of the scope. Without a project (`workspace`), the shell has
  *  the pages of the workspace: they are what there is to open. */
-function shellNav({ forgeAvailable = true, navigation, mobileProjects, hasProjects = true, projectCounts, workspaceCounts, repo = null, navPending, version = null, latestVersion = null, toolsProblem = null }: AppShellProps, pathname: string) {
+function shellNav({ forgeAvailable = true, navigation, mobileProjects, hasProjects = true, workspaceCounts, repo = null, navPending, version = null, latestVersion = null, toolsProblem = null }: AppShellProps, pathname: string) {
   const currentProjectId = pathnameProjectId(pathname)
   const globalRoute = currentProjectId === null && pathname !== '/'
   const workspace = globalRoute || !hasProjects
-  const counts = shellNavCounts(currentProjectId, globalRoute, mobileProjects, projectCounts, workspaceCounts)
-  const workspaceNavCounts = globalRoute ? counts : undefined
-  const projectItems = visibleNavItems({ forge: forgeAvailable, navigation, ...counts })
+  const workspaceNavCounts = globalRoute ? workspaceCounts ?? needsYouOfWorkspace(mobileProjects) : undefined
+  const projectItems = visibleNavItems({ forge: forgeAvailable, navigation })
   const workspaceItems = workspaceNavItems(navigation, workspaceNavCounts)
   const projects = mobileProjects ?? null
   const project = workspace ? null : barProject(currentProjectId, projects, repo)

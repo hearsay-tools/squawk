@@ -17,9 +17,7 @@ import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from '.
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { setApiTransport, type ApiTransport } from './transport'
-import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
-import { SidebarProjectHeader } from '../components/sidebar-project-header'
-import { ProjectScopeProvider } from './project-scope-context'
+import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProjects, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
 import { TaskBadges } from '../routes/task-thread/run-header'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
@@ -261,8 +259,8 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   const waiting = { bootProject: BOOT, projectsDir: '/repos', projects: [{ ...entry, detailsPending: true }] }
   const arrived = { ...waiting, projects: [{ ...entry, branch: 'feature/late' }] }
 
-  /** The sidebar header beside the stream, over a registry whose reads the test answers in turn. */
-  function mountHeader() {
+  /** The project's name and branch beside the stream, over a registry whose reads the test answers in turn. */
+  function mountProject() {
     const reads: ReturnType<typeof deferredResponse>[] = []
     setApiTransport(async (url) => {
       if (!url.endsWith('/projects')) return new Promise<Response>(() => {})
@@ -270,15 +268,13 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
       reads.push(read)
       return read.promise
     })
-    client.setQueryData(queryKeys.health, { bootProject: BOOT, capabilities: { localHandoff: false } })
-    setApiScope('web')
-    const Header = () => { useGlobalEvents(usage); return <SidebarProjectHeader /> }
-    const view = render(<Header />, { wrapper: ({ children }) => (
-      <QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/web/']}>
-        <ProjectScopeProvider projectId="web">{children}</ProjectScopeProvider>
-      </MemoryRouter></QueryClientProvider>
-    ) })
-    const text = (slot: string) => view.container.querySelector(`[data-slot="project-header-${slot}"]`)?.textContent
+    const Project = () => {
+      useGlobalEvents(usage)
+      const project = useProjects().data?.projects[0]
+      return <><p data-slot="name">{project?.name}</p><p data-slot="detail">{project?.branch ?? (project?.detailsPending ? 'Loading…' : null)}</p></>
+    }
+    const view = render(<QueryClientProvider client={client}><Project /></QueryClientProvider>)
+    const text = (slot: string) => view.container.querySelector(`[data-slot="${slot}"]`)?.textContent
     const answer = (index: number, body: unknown) => act(async () => reads[index]!.resolve(json(body)))
     const showsBranch = async (read = 1) => {
       await waitFor(() => expect(reads).toHaveLength(read + 1))
@@ -292,7 +288,7 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   const attach = (source: FakeEventSource) => { source.open(); source.emit('ping', '') }
 
   it('names the project while they are missing, and shows them on project-updated', async () => {
-    const { source, reads, text, answer, showsBranch } = mountHeader()
+    const { source, reads, text, answer, showsBranch } = mountProject()
     await answer(0, waiting)
     await waitFor(() => expect(text('name')).toBe(entry.name))
     expect(text('detail')).toBe('Loading…')
@@ -305,7 +301,7 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   })
 
   it('reads again when the event arrives during the first read', async () => {
-    const { source, reads, answer, showsBranch } = mountHeader()
+    const { source, reads, answer, showsBranch } = mountProject()
     attach(source)
     await waitFor(() => expect(reads).toHaveLength(1))
     source.emit('project-updated', JSON.stringify({ id: 'web' }))
@@ -315,7 +311,7 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   })
 
   it.each(['before', 'after'])('reads again when the event was sent to nobody, and the first read lands %s the stream attaches', async (order) => {
-    const { source, answer, showsBranch } = mountHeader()
+    const { source, answer, showsBranch } = mountProject()
     if (order === 'before') await answer(0, waiting)
     attach(source)
     if (order === 'after') await answer(0, waiting)
@@ -323,7 +319,7 @@ describe('useGlobalEvents — project details that git answers late (hearsay-too
   })
 
   it('reads the registry once when its first answer is complete', async () => {
-    const { source, reads, text, answer } = mountHeader()
+    const { source, reads, text, answer } = mountProject()
     attach(source)
     await answer(0, arrived)
     await waitFor(() => expect(text('detail')).toBe('feature/late'))

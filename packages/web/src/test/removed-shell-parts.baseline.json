@@ -1,14 +1,4 @@
 {
   "$comment": "Files that still name a part of the shell that slice 1 removes (removed-shell-parts.test.ts). The list only gets shorter.",
-  "files": [
-    "packages/web/e2e/project-rail-ready.ts",
-    "packages/web/src/components/project-rail.tsx",
-    "packages/web/src/components/rail-hosts.tsx",
-    "packages/web/src/components/shell-contexts.ts",
-    "packages/web/src/lib/project-rail-expanded.ts",
-    "packages/web/src/lib/sidebar-collapse.ts",
-    "packages/web/src/lib/sidebar-width.ts",
-    "packages/web/src/lib/use-sidebar-sections.ts",
-    "packages/web/src/lib/use-task-list-folds.ts"
-  ]
+  "files": []
 }

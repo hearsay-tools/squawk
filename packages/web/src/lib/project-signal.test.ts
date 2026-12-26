@@ -4,7 +4,7 @@ import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factorie
 import { describe, expect, it } from 'vitest'
 import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
 
-import { projectInitials, projectSignal, projectSignalLabel, projectSignalParts, signalsByProject, sumSignals, type ProjectSignal } from './project-signal'
+import { projectInitials, projectSignal, signalsByProject, sumSignals, type ProjectSignal } from './project-signal'
 
 /** A minimal index row; every case overrides only what it is about. */
 function entry(overrides: Partial<RunIndexEntry> = {}): RunIndexEntry {
@@ -131,30 +131,6 @@ describe('signalsByProject', () => {
   })
 })
 
-describe('projectSignalLabel', () => {
-  it('spells the signal out in order, omitting zero parts', () => {
-    expect(projectSignalLabel('toolkit-dev', { needsYou: 1, failedUnread: 1, inMotion: 2, finishedUnread: 1 })).toBe(
-      'toolkit-dev · 1 needs you · 1 failed · 2 working · 1 finished',
-    )
-    expect(projectSignalLabel('toolkit-dev', { ...idle, inMotion: 3 })).toBe('toolkit-dev · 3 working')
-  })
-
-  it('says idle when nothing is counted', () => {
-    expect(projectSignalLabel('toolkit-dev', idle)).toBe('toolkit-dev · idle')
-    expect(projectSignalLabel('toolkit-dev', undefined)).toBe('toolkit-dev · idle')
-  })
-
-  it('never qualifies the count: the index carries every unarchived run (#864)', () => {
-    expect(projectSignalLabel('toolkit-dev', { ...idle, needsYou: 1 })).toBe('toolkit-dev · 1 needs you')
-  })
-})
-
-describe('projectSignalLabel when the index is unknown', () => {
-  it('says the activity is unknown, never idle', () => {
-    expect(projectSignalLabel('toolkit-dev', undefined, { unknown: true })).toBe('toolkit-dev · activity unknown')
-  })
-})
-
 describe('projectInitials', () => {
   it.each([
     ['toolkit-dev', 'td'],
@@ -171,16 +147,7 @@ describe('projectInitials', () => {
   })
 })
 
-describe('projectSignalParts / sumSignals', () => {
-  it('lists non-zero counts in pill order, tagged with the segment colour', () => {
-    expect(projectSignalParts({ needsYou: 1, failedUnread: 0, inMotion: 2, finishedUnread: 1 })).toEqual([
-      { tone: 'amber', text: '1 needs you' },
-      { tone: 'violet', text: '2 working' },
-      { tone: 'green', text: '1 finished' },
-    ])
-    expect(projectSignalParts(undefined)).toEqual([])
-  })
-
+describe('sumSignals', () => {
   it('sums all four counts and skips projects with no runs', () => {
     expect(
       sumSignals([

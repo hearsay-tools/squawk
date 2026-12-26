@@ -194,7 +194,7 @@ describe('project switch', () => {
   })
 
   it('reaches Add project in the switch through a real Tab with no registered project (#1091)', () => {
-    const ADD = `${SWITCH_PANEL} button[aria-label="Add project"][data-origin="switch"]`
+    const ADD = `${SWITCH_PANEL} button[aria-label="Add project"]`
     // As it is whenever the boot project goes unregistered (a server booted inside a task worktree).
     fixture!.writeProjects([])
     try {

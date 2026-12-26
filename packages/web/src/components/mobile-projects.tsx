@@ -1,6 +1,15 @@
-import type { ProjectListEntry } from '@open-mercato/cezar-api-client'
-import type { RailHostsData } from '@/components/rail-hosts'
+import type { HostProjectsEntry, ProjectListEntry } from '@open-mercato/cezar-api-client'
+import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import type { ProjectSignal } from '@/lib/project-signal'
+
+/** The saved hosts and the projects of This server, as the main server lists them. */
+export interface HostsData {
+  localProjects: readonly ProjectListEntry[]
+  hosts: readonly HostProjectsEntry[]
+  warning?: string | undefined
+  /** Per-host project signals at the root cockpit (`null` while loading, `undefined` when absent). */
+  hostSignals?: HostSignalsSnapshot | null | undefined
+}
 
 /** The projects of the shell: what the project switch lists and what the elsewhere chip counts. */
 export type MobileProjectNav = {
@@ -10,5 +19,5 @@ export type MobileProjectNav = {
   /** The projects whose tasks the server could not read: their counts are unknown, not zero. */
   unread?: readonly string[] | undefined
   /** Saved remote hosts from the main server, when any exist. */
-  hostsData?: RailHostsData | undefined
+  hostsData?: HostsData | undefined
 }
