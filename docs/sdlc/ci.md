@@ -316,7 +316,8 @@ handoff, and read affected verdicts again after later code edits. For a requeste
 local browser run or a CI failure investigation, use
 `squeal run browser [<spec paths>] --wait 60000`.
 
-`test:changed` is the no-daemon fallback inside `npm run prepr`; agents do not run it by
+`npm run prepr` without a daemon reads the selection of `test:changed` (`--ci --plan`) and runs
+its own bounded batches of it (`scripts/focused-tests.mjs`); agents do not run `test:changed` by
 hand. It uses the merge-base against local `origin/main` (falling back to
 `main`), plus staged, unstaged and untracked files; it never fetches. Override with
 `npm run test:changed -- --base=<ref>`. `--plan` prints the selection without

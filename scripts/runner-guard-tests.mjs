@@ -22,7 +22,7 @@ const ENGINE_KIT = 'core/every-runner.testkit';
 const SETUP_KITS = new Set([ENGINE_KIT, 'server/provider-auth.testkit', 'core/github-login.testkit']);
 /** Guards that list the runner folders themselves. */
 const LISTING_TESTS = [`${SRC}/runner-class-rule.test.ts`, `${SRC}/core/harness-parity-closure.test.ts`, `${SRC}/vitest-setup-closure.test.ts`];
-/** Root node:test files that check a runner's `HSQ_<ID>_BIN` rows in `.env.example` and docs/configuration.md. */
+/** Root node:test files that compare the variables in `.env.example` with docs/configuration.md. A variable missing from both fails lint (`undocumented-env-name`). */
 export const RUNNER_NODE_TESTS = ['scripts/product-env-workflows.test.mjs'];
 
 /** The `src`-relative modules, without extension, that the `src`-relative `file` with source `text` imports by a relative path. */

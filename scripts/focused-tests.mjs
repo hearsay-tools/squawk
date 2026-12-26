@@ -7,10 +7,11 @@
 //   2. the near consumers (scripts/direct-importers.mjs), then the rest of a narrow selection,
 //      while there is time.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, matchesGlob, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { changedRunners, runnerGuardTests, vitestArgs } from './runner-guard-tests.mjs';
 import { VITEST_TEST } from './test-inputs.mjs';
 
@@ -20,7 +21,7 @@ const { isDocsPath } = createRequire(import.meta.url)('../.github/scripts/change
 export const FALLBACK_TEST_MS = 600_000;
 /** After this time no new batch of optional files starts. */
 export const OPTIONAL_TEST_MS = 360_000;
-/** Test files in one Vitest process. A process that the bound stops reports no file. */
+/** Test files in one Vitest process. The time limit is read between two processes. */
 export const VITEST_BATCH = 40;
 /** Failed test names listed for each file. */
 const NAMES_PER_FILE = 5;
@@ -42,24 +43,29 @@ export function changedRunnerGuards(root, paths) {
   return ids.length ? runnerGuardTests(root, ids) : [];
 }
 
-function failedFile(root, result) {
-  const failed = result.assertionResults.filter(test => test.status === 'failed');
-  const message = failed[0]?.failureMessages?.[0] ?? result.message ?? '';
-  return {
-    file: relative(root, result.name).replaceAll('\\', '/'),
-    tests: failed.map(test => test.fullName),
-    error: message.split('\n')[0].slice(0, ERROR_LENGTH),
-  };
+/** Names the file that the reporter below writes. */
+const RESULTS_VARIABLE = 'PREPR_VITEST_RESULTS';
+
+/** The Vitest reporter of `runVitest`: one JSON line for each test file when it ends, so a process that the bound stops keeps the results it had. */
+export default class FileResultReporter {
+  onTestModuleEnd(module) {
+    const tests = [...module.children.allTests('failed')];
+    const [first] = [...module.errors(), ...tests.flatMap(test => test.result().errors ?? [])];
+    const error = first && `${first.name ? `${first.name}: ` : ''}${first.message}`.split('\n')[0].slice(0, ERROR_LENGTH);
+    appendFileSync(process.env[RESULTS_VARIABLE], `${JSON.stringify({ file: module.moduleId, ok: module.ok(), tests: tests.map(test => test.fullName), error })}\n`);
+  }
 }
 
-/** One Vitest process on `files`. `ran` names the files with a result; a stopped process has none. */
+/** One Vitest process on `files`. `ran` names the files that ended, also when the bound stopped the process. */
 export async function runVitest(root, files, boundMs, run) {
   const dir = mkdtempSync(join(tmpdir(), 'prepr-vitest-'));
-  const report = join(dir, 'report.json');
+  const path = join(dir, 'results.ndjson');
   try {
-    const r = await run(process.execPath, [...vitestArgs(root, files), '--reporter=default', '--reporter=json', `--outputFile.json=${report}`], { cwd: root, boundMs });
-    const results = existsSync(report) ? JSON.parse(readFileSync(report, 'utf8')).testResults : [];
-    return { ...r, ran: results.map(result => relative(root, result.name).replaceAll('\\', '/')), failed: results.filter(result => result.status === 'failed').map(result => failedFile(root, result)) };
+    const r = await run(process.execPath, [...vitestArgs(root, files), '--reporter=default', `--reporter=${fileURLToPath(import.meta.url)}`],
+      { cwd: root, boundMs, env: { ...process.env, [RESULTS_VARIABLE]: path } });
+    const lines = existsSync(path) ? readFileSync(path, 'utf8').split('\n').slice(0, -1) : [];
+    const results = lines.map(line => JSON.parse(line)).map(result => ({ ...result, file: relative(root, result.file).replaceAll('\\', '/') }));
+    return { ...r, ran: results.map(result => result.file), failed: results.filter(result => !result.ok).map(({ file, tests, error }) => ({ file, tests, error })) };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -70,7 +76,7 @@ async function selection(base, io) {
   const r = await io.run('node', ['scripts/test-changed.mjs', `--base=${base}`, '--ci', '--plan']);
   let plan;
   try { plan = JSON.parse(r.out); } catch { plan = { mode: 'full', reason: 'the selection is not readable' }; }
-  if (plan.mode === 'changed' && plan.testFiles) return { mode: 'changed', files: plan.testFiles };
+  if (plan.mode === 'changed' && plan.testFiles) return { mode: 'changed', files: plan.testFiles.map(file => file.replaceAll('\\', '/')) };
   return plan.mode === 'skip' ? { mode: 'skip', files: [] } : { mode: 'full', files: io.vitestFiles(), reason: plan.reason };
 }
 

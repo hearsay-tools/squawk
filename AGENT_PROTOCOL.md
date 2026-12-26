@@ -20,8 +20,9 @@ A runner is one definition in its own folder, which one call registers
 outside plugin that nobody here has to merge ([Outside runners](docs/plugins.md#outside-runners)).
 Before you write a built-in runner, open an issue: the maintainers decide what Squawk bundles.
 
-Run the guard tests of the new runner while you work. The command needs no Squeal, runs the
-runner's own tests and every test that reads the runner list, and names each missing piece:
+Without Squeal, run the guard tests of the new runner while you work: the runner's own tests, and
+the tests that read the runner list directly or through one test kit. With Squeal, only list them:
+its daemon runs them. CI runs the rest.
 
 ```bash
 node scripts/runner-guard-tests.mjs <id>          # --list prints the files and runs nothing
@@ -62,6 +63,9 @@ A new built-in runner changes these places:
   - the runner is the first to declare a value of a turn-path fact (a key of `TURN_PATH_FACTS`): a
     unit test of the shared code for that value, in `FACT_VALUE_TESTS` (the same file). That table
     is keyed by value, not by runner;
+  - the CLI wires its MCP servers, or names the caller of a tool call, in a new way: its branch in
+    `packages/cezar/scripts/mock-ci-tool.mjs` (`mcpServerOf`, `CALLERS`, and `probeSubagentTool` when
+    the runner's own hook refuses a subagent's `squawk_done`). Parity row U6n checks it;
   - the mock's native question reply reads `mock:resume-cezar-done`: the mock's entry in
     `FILE_NATIVE_TOKENS` (`packages/cezar/src/lint/mock-scenario-boundary.ts`).
 
@@ -98,15 +102,17 @@ What a new runner's folder holds:
 - the per-runner parity files (`harness-<id>-*`, `waits-<id>-*`, `automation-tools-<id>-*`,
   `runner-skill-trigger-<id>-*`, `session-brief-<id>-*`).
 
-The guard tests read these from the folder and fail with a message that names a missing piece.
-The parity test kits branch on a runner's declared facts and data in the cells that
-hearsay-tools/squawk#3997 migrated; the cells that still branch on a runner id (D1, R35) are
-hearsay-tools/squawk#3998. `.ai/scripts/simulate-sixth-runner.mjs` proves the list in a scratch
-clone, and its header gives the exit check. Its default mode adds an incomplete runner in its folder
-and its mock script: the typecheck passes, and the printed test files fail only by naming a missing
-piece. `--complete` copies a real runner's folder and scripts under a new id: the typecheck passes, and
-every printed test file passes but `core/mock-skill-list.test.ts`, which names the missing
-`skillListFixtures` entry. An outside runner
+The guard tests read these from the folder, and most failures name the missing piece. The parity
+test kits branch on a runner's declared facts and data in the cells that hearsay-tools/squawk#3997
+migrated; the cells that still branch on a runner id (D1, R35) are hearsay-tools/squawk#3998.
+`.ai/scripts/simulate-sixth-runner.mjs` proves the list in a scratch clone, and its header gives the
+exit check. Its default mode adds an incomplete runner in its folder and its mock script: the
+typecheck passes, and the printed test files fail for what the runner lacks. Most failures name the
+missing piece; a few show only its effect. `--complete` copies a real runner's folder and scripts
+under a new id: the typecheck passes, and the printed test files fail only for the two entries that
+the copy lacks in shared mock files: `core/mock-skill-list.test.ts` (`skillListFixtures`) and row
+U6n of the runner's waits parity (`mock-ci-tool.mjs`).
+An outside runner
 is a host plugin in `<config>/plugins/<name>/`: a plain-JS `index.mjs` or `index.js` whose setup
 calls `api.registerRunner(...)` and which imports only `node:*`, files inside its own folder, and
 `@hearsay-tools/squawk/plugin` (plus its subpaths, including `z` and `nativeMockPath`). Scripts

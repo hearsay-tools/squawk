@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { changedRunnerGuards, FALLBACK_TEST_MS, focusedTests, OPTIONAL_TEST_MS, runVitest, VITEST_BATCH } from './focused-tests.mjs';
 
 const pass = files => ({ code: 0, out: '', err: '', timedOut: false, ran: files, failed: [] });
@@ -85,26 +89,50 @@ test('a selected change for which no test ran is not a pass; a change that selec
   assert.deepEqual(await focusedTests('b', ['x'], fakeIo({ plan: { mode: 'skip' } })), [{ ok: true, text: '- skipped: Vitest: the change selects no test' }]);
 });
 
-test('runVitest reads the files that ran and the failures from the JSON report', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'focused-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run --project server' } }));
-  let argv;
-  const run = async (_cmd, args) => {
-    argv = args;
-    writeFileSync(args.at(-1).split('=')[1], JSON.stringify({ testResults: [
-      { name: join(root, 'a.test.ts'), status: 'passed', assertionResults: [] },
-      { name: join(root, 'b.test.ts'), status: 'failed', assertionResults: [{ status: 'passed', fullName: 'fine' }, { status: 'failed', fullName: 'broken', failureMessages: ['Error: no\n    at x'] }] },
-      { name: join(root, 'c.test.ts'), status: 'failed', message: 'Cannot find module', assertionResults: [] },
-    ] }));
-    return { code: 1, out: '', err: '' };
+test('runVitest reports the files that ended and their failures, also when the bound stops the process', { timeout: 120_000 }, async t => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'focused-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const write = (name, body) => {
+    writeFileSync(join(dir, name), `${body}\n`);
+    return relative(root, join(dir, name)).replaceAll('\\', '/');
   };
-  const result = await runVitest(root, ['a.test.ts', 'b.test.ts', 'c.test.ts'], 1000, run);
-  assert.deepEqual(argv.slice(1, 7), ['run', '--project', 'server', 'a.test.ts', 'b.test.ts', 'c.test.ts']);
-  assert.deepEqual(result.ran, ['a.test.ts', 'b.test.ts', 'c.test.ts']);
-  assert.deepEqual(result.failed, [{ file: 'b.test.ts', tests: ['broken'], error: 'Error: no' }, { file: 'c.test.ts', tests: [], error: 'Cannot find module' }]);
-  const stopped = await runVitest(root, ['a.test.ts'], 1000, async () => ({ code: 1, out: '', err: '', timedOut: true }));
-  assert.deepEqual([stopped.ran, stopped.failed], [[], []]);
+  const passes = write('passes.test.ts', "it('is fine', () => {});");
+  const fails = write('fails.test.ts', "describe('sum', () => { it('adds', () => { expect(1).toBe(2); }); });");
+  const broken = write('broken.test.ts', "import './missing.ts';");
+  const hangs = write('hangs.test.ts', "it('never ends', () => new Promise(() => {}), 0);");
+  writeFileSync(join(dir, 'vitest.config.mjs'), 'export default { test: { globals: true, include: ["**/*.test.ts"], maxWorkers: 4 } };\n');
+  let results;
+  // The run stops when the three other files have a result, as the bound does.
+  const stopAfterThree = async (command, args, options) => {
+    const own = [args[0], 'run', '--root', dir, ...args.filter(arg => arg.startsWith('--reporter=')), 'passes', 'fails', 'broken', 'hangs'];
+    const child = spawn(command, own, { ...options, stdio: 'ignore' });
+    const ended = once(child, 'exit');
+    results = options.env.PREPR_VITEST_RESULTS;
+    // bound: the test's own timeout stops this wait.
+    while (!existsSync(results) || readFileSync(results, 'utf8').split('\n').length < 4) await setTimeout(50);
+    child.kill('SIGKILL');
+    await ended;
+    return { code: 1, out: '', err: '', timedOut: true };
+  };
+  const r = await runVitest(root, [passes, fails, broken, hangs], 1000, stopAfterThree);
+  assert.deepEqual([...r.ran].sort(), [broken, fails, passes]);
+  const byFile = Object.fromEntries(r.failed.map(result => [result.file, result]));
+  assert.deepEqual(Object.keys(byFile).sort(), [broken, fails]);
+  assert.deepEqual(byFile[fails], { file: fails, tests: ['sum > adds'], error: 'AssertionError: expected 1 to be 2 // Object.is equality' });
+  assert.deepEqual(byFile[broken].tests, []);
+  assert.match(byFile[broken].error, /missing\.ts/);
+  assert.equal(existsSync(results), false);
+});
+
+test('a failure in a batch that the bound stops still fails the gate', async () => {
+  const failed = { file: 'near.test.ts', tests: ['one'], error: 'Error: no' };
+  const io = fakeIo({ plan: full, all: ['direct.test.ts', 'near.test.ts', 'slow.test.ts'], direct: ['direct.test.ts'], near: ['near.test.ts', 'slow.test.ts'],
+    vitest: files => (files.includes('near.test.ts') ? { ...pass(['near.test.ts']), code: 1, timedOut: true, failed: [failed] } : pass(files)) });
+  const lines = await focusedTests('b', ['x'], io);
+  assert.equal(lines[0].ok, false);
+  assert.match(lines[0].text, /1 of 2 test files that ran failed.*near\.test\.ts: one/s);
+  assert.equal(lines.at(-1).notRun, '1 of 3 selected Vitest test files did not run');
 });
 
 test('a deleted runner folder and a change outside the runners have no guards', t => {

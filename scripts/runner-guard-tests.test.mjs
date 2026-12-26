@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { changedRunners, runnerGuardTests, vitestArgs } from './runner-guard-tests.mjs';
+import { changedRunners, runnerGuardTests, RUNNER_NODE_TESTS, vitestArgs } from './runner-guard-tests.mjs';
 
 const SRC = 'packages/cezar/src';
 const ROSTER = "import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';\n";
@@ -54,4 +55,15 @@ test('vitestArgs runs the projects of `npm test` on the files', () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   assert.deepEqual(vitestArgs(root, ['a.test.ts']),
     ['node_modules/vitest/vitest.mjs', 'run', '--project', 'server', '--project', 'contract', '--project', 'api-client', '--project', 'web', 'a.test.ts']);
+});
+
+test('the command lists the guard tests of a runner, and exits 2 for an unknown runner or no runner', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const command = (...args) => spawnSync(process.execPath, [join(root, 'scripts/runner-guard-tests.mjs'), ...args], { encoding: 'utf8' });
+  const list = command('claude', '--list');
+  assert.equal(list.status, 0);
+  assert.deepEqual(list.stdout.trim().split('\n'), [...runnerGuardTests(root, ['claude']), ...RUNNER_NODE_TESTS]);
+  const unknown = command('no-such-runner');
+  assert.deepEqual([unknown.status, unknown.stderr], [2, 'runner-guard-tests: packages/cezar/src/runners/no-such-runner/ does not exist\n']);
+  assert.equal(command().status, 2);
 });

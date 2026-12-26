@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Adds a sixth built-in runner to a scratch clone, only in the places a new built-in runner may
-// touch (hearsay-tools/squawk#3900): its folder `packages/cezar/src/runners/<id>/`, whose plugin
+// Adds a sixth built-in runner to a scratch clone, only in the two places that hold a runner
+// (hearsay-tools/squawk#3900): its folder `packages/cezar/src/runners/<id>/`, whose plugin
 // entry `index.ts` registers it and declares its display order, and its mock script and that
 // script's data files in `packages/cezar/scripts/`. Boot finds the folder through the plugin loader
 // (hearsay-tools/squawk#4209), so no roster file changes. The result is never committed. Two modes:
@@ -11,7 +11,7 @@
 // The first mode (the two places) adds `sixth`: the test-only fixture runner (`runners/fixture/`)
 // under production names, with a plugin entry `index.ts` and the mock script
 // `mock-sixth-runner.mjs`; its `mock.testkit.ts`, when the fixture has one, becomes `mock.ts`. It
-// is an incomplete runner: the guard tests must name each missing piece inside the two places.
+// is an incomplete runner: the guard tests must fail for its missing pieces inside the two places.
 //
 // `--complete` adds `hexacode`: a complete runner, every file of `runners/opencode/`, its mock
 // scripts `mock-opencode-*`, its shipped scripts `opencode-*` (the task-scope plugin) and its
@@ -30,9 +30,9 @@
 //
 // Exit check (the epic's criterion 7): in the clone, run `pnpm install --frozen-lockfile`, then
 // `npm run typecheck -w @wjarka/cezarion`, then the printed test files. The complete runner
-// passes them all but `core/mock-skill-list.test.ts`, which names the entry that a new runner adds
-// outside its two places (AGENT_PROTOCOL.md, § Adding a new runner); the two-places runner fails
-// only by naming a missing piece. Run the files
+// passes them all but two, which need its entries in shared mock files (AGENT_PROTOCOL.md, § Adding a
+// new runner): `core/mock-skill-list.test.ts` and row U6n of its waits parity. The two-places runner
+// fails for the pieces it lacks, and most failures name the piece. Run the files
 // through Squeal in the clone: `squeal start`, `squeal run tests <files> --wait 60000`, then
 // `squeal status --wait 60000 <files>` until it gives a verdict. That is how hearsay-tools/squawk#3900's D2a ran it. Without
 // Squeal, `node scripts/runner-guard-tests.mjs <id>` in the clone runs the same files.
