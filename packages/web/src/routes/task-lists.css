@@ -107,7 +107,7 @@
 
 /* Reserve room for the Finished total so Archived stays put when the list arrives. */
 [data-slot="tasks-view-tabs"] [data-view="active"] {
-  min-inline-size: 8em;
+  flex: 0 0 8em;
   justify-content: flex-start;
 }
 
