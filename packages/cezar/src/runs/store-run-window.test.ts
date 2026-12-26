@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ARCHIVED_ROOT, RUNS_DB_FILE, RunDatabase } from './run-database.ts';
+import { RUNS_DB_FILE, RunDatabase } from './run-database.ts';
 import { ARCHIVED_WINDOW, RunStore } from './store.ts';
 import type { RunQueries } from './ports.ts';
 import { seedRuns } from './run-store.testkit.ts';
@@ -190,8 +190,9 @@ describe('store.queries.listArchivedRuns', () => {
     return found;
   };
 
-  /** The three store reads the archived list may make; each still calls through. */
+  /** The store reads the archived list may make; each still calls through. */
   const spyOnReads = () => ({
+    page: vi.spyOn(RunDatabase.prototype, 'archivedKeys'),
     keys: vi.spyOn(RunDatabase.prototype, 'listKeysWhere'),
     search: vi.spyOn(RunDatabase.prototype, 'searchRootSummaries'),
     summaries: vi.spyOn(RunDatabase.prototype, 'getSummaries'),
@@ -214,27 +215,28 @@ describe('store.queries.listArchivedRuns', () => {
   it('answers { error } for a cursor this store did not write, before it reads a row', () => {
     seedRuns(dataDir, [root('a', 1)]);
     const store = open();
-    const { keys, search, summaries } = spyOnReads();
+    const { page, keys, search, summaries } = spyOnReads();
     // `{"c":1}`: JSON, but not a cursor this store wrote.
     for (const before of ['garbage', 'eyJjIjoxfQ']) {
       expect(store.queries.listArchivedRuns({ before, limit: 10 })).toEqual({ error: 'before is not a cursor this server wrote' });
     }
-    for (const spy of [keys, search, summaries]) expect(spy).not.toHaveBeenCalled();
+    for (const spy of [page, keys, search, summaries]) expect(spy).not.toHaveBeenCalled();
   });
 
   it('ranks by key alone and reads only the page rows in full', () => {
     seedRuns(dataDir, [1, 2, 3, 4, 5].map((n) => root(`a${n}`, n)));
     const store = open();
-    const { keys, search, summaries } = spyOnReads();
+    const { page, keys, search, summaries } = spyOnReads();
 
     const first = list(store, { limit: 2 });
     expect(ids(first.runs)).toEqual(['a5', 'a4']);
     expect(first.total).toBe(5);
     expect(first.nextCursor).not.toBeNull();
-    expect(keys).toHaveBeenCalledExactlyOnceWith(ARCHIVED_ROOT);
+    expect(keys).not.toHaveBeenCalled();
+    expect(page.mock.results[0]?.value.keys).toHaveLength(3);
     expect(search).not.toHaveBeenCalled();
     expect(summaries).toHaveBeenCalledExactlyOnceWith(['a5', 'a4']);
-    expect(keys.mock.invocationCallOrder[0]).toBeLessThan(summaries.mock.invocationCallOrder[0]!);
+    expect(page.mock.invocationCallOrder[0]).toBeLessThan(summaries.mock.invocationCallOrder[0]!);
 
     const second = list(store, { limit: 2, before: first.nextCursor! });
     expect(ids(second.runs)).toEqual(['a3', 'a2']);
@@ -242,6 +244,21 @@ describe('store.queries.listArchivedRuns', () => {
     const last = list(store, { limit: 2, before: second.nextCursor! });
     expect(ids(last.runs)).toEqual(['a1']);
     expect(last).toMatchObject({ total: 5, nextCursor: null });
+  });
+
+  it('pages through a timestamp tie with a held replacement and retains the total beyond the end', () => {
+    seedRuns(dataDir, [root('first', 2), root('held', 2), root('third', 2), root('last', 1)]);
+    const store = open();
+    store.updateRun('held', { title: 'replacement' });
+    const first = list(store, { limit: 1 });
+    expect(ids(first.runs)).toEqual(['first']);
+    const second = list(store, { limit: 1, before: first.nextCursor! });
+    expect(second.runs).toMatchObject([{ id: 'held', title: 'replacement' }]);
+    const third = list(store, { limit: 2, before: second.nextCursor! });
+    expect(ids(third.runs)).toEqual(['third', 'last']);
+    expect(third).toMatchObject({ total: 4, nextCursor: null });
+    const before = Buffer.from(JSON.stringify({ c: at(1), s: null })).toString('base64url');
+    expect(list(store, { limit: 1, before })).toEqual({ runs: [], total: 4, nextCursor: null });
   });
 
   it('gives no next cursor when the page takes the last row, and one when a row is left', () => {
@@ -258,7 +275,7 @@ describe('store.queries.listArchivedRuns', () => {
       root('live', 5, { title: 'needle live', archived: false }),
     ]);
     const store = open();
-    const { keys, search, summaries } = spyOnReads();
+    const { page, keys, search, summaries } = spyOnReads();
 
     // Every ranked row carries its summary, so the page reads none in full.
     const found = list(store, { q: '  needle ', limit: 1 });
@@ -271,7 +288,8 @@ describe('store.queries.listArchivedRuns', () => {
 
     // A q of spaces is no q.
     expect(list(store, { q: '   ', limit: 10 }).total).toBe(4);
-    expect(keys).toHaveBeenCalledTimes(1);
+    expect(page).toHaveBeenCalledTimes(1);
+    expect(keys).not.toHaveBeenCalled();
   });
 
   it('skips a deleted run, an unreadable run and the stored row of a held run, with and without q', () => {
