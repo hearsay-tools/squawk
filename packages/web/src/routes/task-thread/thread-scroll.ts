@@ -34,14 +34,13 @@ export function isNearHistoryPrefetch(box: { scrollTop: number; clientHeight: nu
 
 export interface ThreadRowPosition {
   key: string
-  identity?: string | undefined
   top: number
   bottom: number
 }
 
 export interface ThreadRowAnchor {
-  key: string
   identity?: string | undefined
+  key: string
   offset: number
 }
 
@@ -51,7 +50,27 @@ export function firstVisibleThreadAnchor(
   rows: readonly ThreadRowPosition[],
 ): ThreadRowAnchor | undefined {
   const row = rows.find(({ bottom }) => bottom > viewportTop)
-  return row === undefined ? undefined : { key: row.key, ...(row.identity === undefined ? {} : { identity: row.identity }), offset: row.top - viewportTop }
+  return row === undefined ? undefined : { key: row.key, offset: row.top - viewportTop }
+}
+
+/** Row keys take precedence. Only a one-to-one entry can bridge a changed key. */
+export function historyAnchorIndex(
+  keys: readonly string[],
+  identities: readonly (string | undefined)[],
+  anchor: ThreadRowAnchor,
+): number {
+  const index = keys.indexOf(anchor.key)
+  if (index >= 0) return index
+  const identity = anchor.identity
+  if (!identity) return -1
+  const match = identities.indexOf(identity)
+  return match === identities.lastIndexOf(identity) ? match : -1
+}
+
+/** A surviving row must have moved down. Growth at the live tail alone is not a prepend. */
+export function historyRowsPrepended(before: readonly string[], after: readonly string[]): boolean {
+  const positions = new Map(after.map((key, index) => [key, index]))
+  return before.some((key, index) => (positions.get(key) ?? -1) > index)
 }
 
 /** Restore a captured row identity even when page eviction changed the total scroll height. */
@@ -63,7 +82,7 @@ export function threadAnchorScrollTop(
   fallbackTop: number,
 ): number {
   if (anchor === undefined) return fallbackTop
-  const row = rows.find(({ key }) => key === anchor.key) ?? (anchor.identity === undefined ? undefined : rows.find(({ identity }) => identity === anchor.identity))
+  const row = rows.find(({ key }) => key === anchor.key)
   return row === undefined
     ? fallbackTop
     : currentScrollTop + (row.top - viewportTop - anchor.offset)

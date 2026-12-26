@@ -20,6 +20,8 @@ import {
   readThreadScroll,
   saveThreadScroll,
   threadAnchorScrollTop,
+  historyAnchorIndex,
+  historyRowsPrepended,
   type ThreadRowAnchor,
   type ThreadRowPosition,
 } from './thread-scroll'
@@ -230,24 +232,18 @@ export function useThreadScroll(
   const measuredRows = useCallback((scroller: HTMLElement): ThreadRowPosition[] =>
     [...scroller.querySelectorAll<HTMLElement>('[data-slot="thread-row"][data-row-key]')].map((row) => {
       const rect = row.getBoundingClientRect()
-      return { key: row.dataset.rowKey!, identity: row.dataset.rowIdentity, top: rect.top, bottom: rect.bottom }
+      return { key: row.dataset.rowKey!, top: rect.top, bottom: rect.bottom }
     }), [])
 
-  const pendingHistoryRestoreRef = useRef<{
+  type HistorySnapshot = {
     beforeHeight: number
     beforeTop: number
-    anchor: ReturnType<typeof firstVisibleThreadAnchor>
+    anchor: ThreadRowAnchor | undefined
     anchorIndex: number
-  } | null>(null)
-  const inFlightHistoryAnchorRef = useRef<{
-    requestId: number
-    snapshot: {
-      beforeHeight: number
-      beforeTop: number
-      anchor: ReturnType<typeof firstVisibleThreadAnchor>
-      anchorIndex: number
-    }
-  } | null>(null)
+    beforeKeys: readonly string[]
+  }
+  const pendingHistoryRestoreRef = useRef<HistorySnapshot | null>(null)
+  const inFlightHistoryAnchorRef = useRef<{ requestId: number; snapshot: HistorySnapshot } | null>(null)
   const flatAnchorSettleRef = useRef<{
     anchor: ThreadRowAnchor
     generation: number
@@ -262,13 +258,20 @@ export function useThreadScroll(
   const historyRestoreGenerationRef = useRef(0)
 
   const captureHistorySnapshot = useCallback((scroller: HTMLElement) => {
+    const beforeKeys = rowKeysRef.current
+    const identities = rowIdentitiesRef.current
     const anchor = firstVisibleThreadAnchor(scroller.getBoundingClientRect().top, measuredRows(scroller))
-    const anchorIndex = anchor === undefined ? -1 : rowKeysRef.current.indexOf(anchor.key) >= 0 ? rowKeysRef.current.indexOf(anchor.key) : anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(anchor.identity)
+    const anchorIndex = anchor ? beforeKeys.indexOf(anchor.key) : -1
+    const identity = identities[anchorIndex]
+    if (anchor && identity && identities.indexOf(identity) === identities.lastIndexOf(identity)) {
+      anchor.identity = identity
+    }
     return {
       beforeHeight: scroller.scrollHeight,
       beforeTop: scroller.scrollTop,
       anchor,
       anchorIndex,
+      beforeKeys,
     }
   }, [measuredRows])
 
@@ -319,32 +322,42 @@ export function useThreadScroll(
     }
   }, [clearFlatAnchorSettle, measuredRows, setOffset])
 
-  const restoreHistoryAnchor = useCallback(() => {
+  const restoreHistoryAnchor = useCallback((anchorIndex: number) => {
     const pending = pendingHistoryRestoreRef.current
     const current = scrollElRef.current
     if (!pending || !current) return
     pendingHistoryRestoreRef.current = null
     const fallbackTop = pending.beforeTop + Math.max(0, current.scrollHeight - pending.beforeHeight)
     const viewportTop = current.getBoundingClientRect().top
-    const anchorIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key) >= 0 ? rowKeysRef.current.indexOf(pending.anchor.key) : pending.anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(pending.anchor.identity)
+    const key = rowKeysRef.current[anchorIndex]
+    const anchor = key !== undefined && pending.anchor ? { key, offset: pending.anchor.offset } : undefined
     const handle = virtualizerRef.current
-    if (handle && anchorIndex >= 0) {
+    if (handle && anchor) {
       clearFlatAnchorSettle()
-      handle.scrollToIndex(anchorIndex, { align: 'start', offset: -pending.anchor!.offset })
+      const align = (target: VirtualizerHandle) => target.scrollToIndex(anchorIndex, { align: 'start', offset: -anchor.offset })
+      align(handle)
+      // A changed leading key can reset virtua's size cache in a nested layout commit.
+      // Its replacement handle must own the alignment while the new rows are measured.
+      const generation = historyRestoreGenerationRef.current
+      queueMicrotask(() => {
+        const replacement = virtualizerRef.current
+        if (replacement && replacement !== handle && generation === historyRestoreGenerationRef.current &&
+          rowKeysRef.current[anchorIndex] === key) align(replacement)
+      })
     } else {
       setOffset(threadAnchorScrollTop(
         current.scrollTop,
         viewportTop,
-        pending.anchor,
+        anchor,
         measuredRows(current),
         fallbackTop,
       ))
-      if (pending.anchor !== undefined) {
+      if (anchor !== undefined) {
         // Flat rows use `content-visibility: auto`: prepended rows that enter the viewport after
         // the initial jump switch from their 3rem intrinsic size to real layout height on the next
         // rendering updates. Keep re-aligning via rAF + ResizeObserver briefly unless reader intent cancels it.
         const settle = {
-          anchor: pending.anchor,
+          anchor,
           generation: historyRestoreGenerationRef.current,
           viewKey: viewKeyRef.current,
         }
@@ -563,8 +576,10 @@ export function useThreadScroll(
   useLayoutEffect(() => {
     const pending = pendingHistoryRestoreRef.current
     if (pending) {
-      const committedIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key) >= 0 ? rowKeysRef.current.indexOf(pending.anchor.key) : pending.anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(pending.anchor.identity)
-      if (committedIndex > pending.anchorIndex) restoreHistoryAnchor()
+      const keys = rowKeysRef.current
+      const index = pending.anchor ? historyAnchorIndex(keys, rowIdentitiesRef.current, pending.anchor) : -1
+      const prepended = index < 0 ? historyRowsPrepended(pending.beforeKeys, keys) : index > pending.anchorIndex
+      if (prepended) restoreHistoryAnchor(index)
       else pendingHistoryRestoreRef.current = null
     } else if (stuckRef.current) toBottom()
   }, [lastRowKey, rowCount, restoreHistoryAnchor, toBottom])

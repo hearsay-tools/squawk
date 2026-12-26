@@ -419,15 +419,13 @@ function lastThreadEntryId(block: ThreadBlock): string | undefined {
       return block.item.id
     case 'context-group':
       return block.tools.at(-1)?.id
-    case 'streak':
-      return block.blocks.at(-1) === undefined ? undefined : lastThreadEntryId(block.blocks.at(-1)!)
+    case 'streak': {
+      const last = block.blocks.at(-1)
+      return last && lastThreadEntryId(last)
+    }
     case 'worker-conversation':
       return block.batches.at(-1)?.messages.at(-1)?.id
   }
-}
-
-function transcriptRowIdentity(content: TranscriptRowModel['content']): string | undefined {
-  return content.kind === 'block' ? lastThreadEntryId(content.block) : undefined
 }
 
 export function buildTranscriptRows(
@@ -470,6 +468,7 @@ export function buildTranscriptRows(
       rows.push({
         key: `${section.id}:${block.id}`,
         scope: section.id,
+        identity: lastThreadEntryId(block),
         content: { kind: 'block', block },
       })
     }
@@ -485,10 +484,7 @@ export function buildTranscriptRows(
       })
     }
   }
-  return rows.map((row) => {
-    const identity = transcriptRowIdentity(row.content)
-    return identity === undefined ? row : { ...row, identity }
-  })
+  return rows
 }
 
 /**
@@ -555,7 +551,6 @@ export function SessionTranscript({
     () =>
       rowModels.map((row, index) => ({
         key: row.key,
-        ...(row.identity === undefined ? {} : { identity: row.identity }),
         node: renderRowContent(row, messageActions?.[row.key], renderAsk, renderPermission, runId, taskTitles, recipientBackends),
         tight: isMessageRow(row) && isMessageRow(rowModels[index + 1]),
       })),

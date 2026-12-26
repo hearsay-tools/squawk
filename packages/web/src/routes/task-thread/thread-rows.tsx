@@ -29,8 +29,6 @@ export type ReaderScrollListener = (event: ReaderScrollEvent) => void
 /** One renderable thread row — a user bubble, a grouped block, whatever the view flattened. */
 export interface ThreadRow {
   key: string
-  /** Stable entry identity when the row key can change as adjacent history is grouped. */
-  identity?: string | undefined
   node: ReactNode
   /** The row sits close to the next one: two agent messages in a row read as one exchange. */
   tight?: boolean | undefined
@@ -93,7 +91,6 @@ export function ThreadRows({
           key={row.key}
           data-slot="thread-row"
           data-row-key={row.key}
-          data-row-identity={row.identity}
           data-tight={row.tight ? '' : undefined}
           className="flex w-full flex-col pb-2.5 data-tight:pb-2 [contain-intrinsic-block-size:auto_3rem] [content-visibility:auto]"
         >
@@ -315,7 +312,7 @@ function VirtualRowsSession({
         {...(hydration.cache !== undefined ? { cache: hydration.cache } : {})}
       >
         {rows.map((row, index) => (
-          <div key={row.key} data-slot="thread-row" data-row-index={index} data-row-key={row.key} data-row-identity={row.identity} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
+          <div key={row.key} data-slot="thread-row" data-row-index={index} data-row-key={row.key} data-tight={row.tight ? '' : undefined} className="flex w-full flex-col pb-2.5 data-tight:pb-2">
             {row.node}
           </div>
         ))}

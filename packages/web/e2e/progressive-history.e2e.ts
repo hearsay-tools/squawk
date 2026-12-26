@@ -27,6 +27,7 @@ const sessionId = `e2e-progressive-history-${process.pid}`
 const RUN_ID = 'cccccccc-1111-4222-8333-dddddddddddd'
 const RUN_B_ID = 'eeeeeeee-1111-4222-8333-ffffffffffff'
 const RUN_LONG_PROMPT_ID = 'dddddddd-1111-4222-8333-eeeeeeeeeeee'
+const REKEY_RUN_ID = 'aaaaaaaa-1111-4222-8333-eeeeeeeeeeee'
 const LONG_PROMPT_OPENING = 'Mobile long-prompt opening requirement'
 const LONG_PROMPT_TEXT = Array.from(
   { length: 85 },
@@ -131,6 +132,7 @@ function activateHistoryBoundary(): void {
 
 type HistoryAnchor = {
   key: string
+  text: string
   top: number
   scrollTop: number
   maxTop: number
@@ -148,6 +150,7 @@ function historyAnchorSample(rowExpr: string): string {
     if (!main || !row) return null
     return {
       key: row.dataset.rowKey,
+      text: row.textContent,
       top: row.getBoundingClientRect().top,
       scrollTop: main.scrollTop,
       maxTop: main.scrollHeight - main.clientHeight,
@@ -295,7 +298,7 @@ beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-progressive-history-'))
   mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   // Keep seeded worktree paths inside this fixture root rather than the captured snapshot's /tmp path.
-  seedRuns(dataRoot, [RUN, RUN_B, RUN_LONG_PROMPT].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/squawk/worktrees', run.id) })))
+  seedRuns(dataRoot, [RUN, RUN_B, RUN_LONG_PROMPT, { ...RUN, id: REKEY_RUN_ID, title: 'Read one turn across history pages' }].map(run => ({ ...run, worktreePath: join(dataRoot, '.ai/squawk/worktrees', run.id) })))
   for (const runId of [RUN_ID, RUN_B_ID]) {
     seedTranscript(
       join(dataRoot, '.ai/squawk/runs', `${runId}.ndjson`),
@@ -305,6 +308,19 @@ beforeAll(async () => {
   seedTranscript(
     join(dataRoot, '.ai/squawk/runs', `${RUN_LONG_PROMPT_ID}.ndjson`),
     longPromptEvents.map((event) => JSON.stringify(event)).join('\n') + '\n',
+  )
+
+  // The newest 100 notes follow turn.started. Page two reveals preceding notes
+  // whose implicit turn absorbs that opening. The note sequence IDs stay the same.
+  const notes = Array.from({ length: 240 }, (_, i) => ({ type: 'note', message: `History checkpoint ${i}.` }))
+  const splitTurn = stampEvents([
+    ...notes.slice(0, 110),
+    { type: 'turn.started', stepId: 'task', turnId: 'split-turn' },
+    ...notes.slice(110),
+  ])
+  seedTranscript(
+    join(dataRoot, '.ai/squawk/runs', `${REKEY_RUN_ID}.ndjson`),
+    splitTurn.map(event => JSON.stringify(event)).join('\n') + '\n',
   )
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
@@ -594,6 +610,31 @@ describe('progressive long-session history', () => {
         .map(row => row.getBoundingClientRect())
       return rows.length > 0 && rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1)
     })()`)).toBe(true)
+    browser.setViewport(1440, 900)
+  }, 90_000)
+
+  it.each([360, 1440])('preserves the same entry when Load earlier items changes its row key at %ipx', (width) => {
+    browser.setViewport(width, width === 360 ? 640 : 900)
+    browser.goto(`${baseUrl}/p/${bootProject}/tasks/${REKEY_RUN_ID}?thread=virtual`)
+    browser.waitForFunction(
+      `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages === '1' &&
+       document.querySelector('[data-slot="thread-rows"]')?.dataset.virtualized === 'true'`,
+    )
+    waitUntilCockpitIdle()
+    const before = parkAndSettleHistoryStart()
+    expect(before.text).toMatch(/^History checkpoint [0-9]+[.]$/)
+    activateHistoryBoundary()
+    browser.waitForFunction(
+      `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages === '2'`,
+    )
+    waitUntilCockpitIdle()
+    const after = settleHistoryAnchor(
+      `[...main.querySelectorAll('[data-slot="thread-row"]')].find(row => row.textContent === ${JSON.stringify(before.text)})`,
+    )
+    expect(after.key).not.toBe(before.key)
+    expect(after.text).toBe(before.text)
+    expect(Math.abs(after.top - before.top), JSON.stringify({ before, after })).toBeLessThanOrEqual(2)
+    browser.screenshot(join(artifactsDir, `progressive-history-key-change-${width}.png`), { viewport: true })
     browser.setViewport(1440, 900)
   }, 90_000)
 

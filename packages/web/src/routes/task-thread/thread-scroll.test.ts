@@ -10,6 +10,8 @@ import {
   VIRTUALIZE_THRESHOLD,
   clearThreadScrollCaches,
   firstVisibleThreadAnchor,
+  historyAnchorIndex,
+  historyRowsPrepended,
   isNearBottom,
   isNearHistoryPrefetch,
   isNearHistoryStart,
@@ -80,9 +82,15 @@ describe('stable history anchors', () => {
       { key: 'row-a', top: 200, bottom: 240 },
     ]
     expect(threadAnchorScrollTop(500, 100, anchor, after, 500)).toBe(620)
-    expect(threadAnchorScrollTop(500, 100, { ...anchor!, identity: 'entry-a' }, [
-      { key: 'changed-row', identity: 'entry-a', top: 200, bottom: 240 },
-    ], 500)).toBe(620)
+  })
+
+  it('prefers the original row key over a competing entry match', () => {
+    expect(historyAnchorIndex(['new', 'old'], ['entry', 'other'], { key: 'old', identity: 'entry', offset: 0 })).toBe(1)
+  })
+
+  it('does not infer a prepend from a replacement or live-only growth', () => {
+    expect(historyRowsPrepended(['gone', 'tail'], ['replacement', 'tail', 'live'])).toBe(false)
+    expect(historyRowsPrepended(['gone'], ['replacement', 'live'])).toBe(false)
   })
 
   it('falls back to height-delta restoration when the anchor row was evicted', () => {
