@@ -65,7 +65,7 @@ export class AutomationCoordinator {
         this.drop(project.id);
         continue;
       }
-      const firstDiscovery = this.roots.get(project.id) !== project.root;
+      const firstDiscovery = !this.roots.has(project.id);
       this.roots.set(project.id, project.root);
       const dir = projectPaths(project.root).write;
       const existing = this.currentStore(project.id, dir);

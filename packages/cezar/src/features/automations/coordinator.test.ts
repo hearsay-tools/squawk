@@ -64,6 +64,24 @@ describe('AutomationCoordinator', () => {
     expect(coordinator.hasSeenProject()).toBe(true);
   });
 
+  it('does not rebaseline a project when its registered root changes', async () => {
+    const first = await project();
+    const moved = await project();
+    for (const root of [first, moved]) {
+      await mkdir(join(root, '.ai/squawk'), { recursive: true });
+      await writeFile(join(root, '.ai/squawk/automations.json'), '{"version":1,"automations":[]}');
+    }
+    let projects = [{ id: 'one', root: first, status: 'ok' as const }];
+    const prepare = vi.fn(async () => undefined);
+    const coordinator = new AutomationCoordinator({ listProjects: async () => projects, prepare });
+
+    await coordinator.refresh();
+    projects = [{ id: 'one', root: moved, status: 'ok' as const }];
+    await coordinator.refresh();
+
+    expect(prepare.mock.calls.map(([, , , firstDiscovery]) => firstDiscovery)).toEqual([true, false]);
+  });
+
   it('drops removed and gone projects without failing other handles', async () => {
     const root = await project();
     await mkdir(join(root, '.ai/squawk'), { recursive: true });
