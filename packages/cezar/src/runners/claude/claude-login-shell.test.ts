@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,7 +52,7 @@ describe('the variables that a command gets', () => {
     const by = { ...login, variables: [...login.variables, 'HSQ_AGENTS_LOGIN'] };
     expect(run({ settings: [{ HSQ_AGENTS_LOGIN: 'mine' }] }, by).HSQ_AGENTS_LOGIN).toBe("it's $HOME");
   });
-  it.each(['8', '08', 'many'])('keep the Git entries before those of the login (count %s)', count => {
+  it.each(['8', '08', '00', 'many'])('keep the Git entries before those of the login (count %s)', count => {
     const env = run({ settings: [{ GIT_CONFIG_COUNT: count }] });
     expect(gitEntries(env).slice(-2)).toEqual(LOGIN_ENTRIES);
     expect(Number(env.GIT_CONFIG_COUNT)).toBe((Number(count) || 0) + 2);
@@ -60,6 +61,7 @@ describe('the variables that a command gets', () => {
     ['the session', { NO_PROXY: 'a, github.com', no_proxy: 'a' }, {}, 'a,github.com'],
     ['the session and the user', { NO_PROXY: 'a, github.com' }, { no_proxy: 'mine' }, 'a,github.com,mine'],
     ['the session when the user empties the list', { NO_PROXY: 'a' }, { NO_PROXY: '', no_proxy: '' }, 'a'],
+    ['the session with spaces and the user', { NO_PROXY: 'a, b', no_proxy: "it's" }, { NO_PROXY: 'c, d' }, "a,b,it's,c, d"],
     ['every host', { NO_PROXY: 'a' }, { NO_PROXY: '*' }, '*'],
     ['the user only', {}, { NO_PROXY: 'mine' }, undefined],
   ])('name the hosts without a proxy of %s', (_name, own, settings, expected) => {
@@ -94,6 +96,23 @@ describe('a start file that exports another login', () => {
     write('bash-env');
     const output = claudeCommand(session, 'bash -c \'echo "$GH_CONFIG_DIR"\'', { sent: create().settingsEnv, settings: [{ BASH_ENV: join(home, 'bash-env'), SHLVL: '2' }] });
     expect(output).toBe('/logins/bot\n');
+  });
+  it('cannot keep its token with readonly', () => {
+    writeFileSync(join(home, 'BASH_ENV'), 'readonly GH_TOKEN=mine\nexport GH_TOKEN MINE=kept\n');
+    expect(run({ settings: [{ BASH_ENV: join(home, 'BASH_ENV'), SHLVL: '2' }] })).toMatchObject({ ...PLAIN, MINE: 'kept' });
+  });
+  it('cannot show the values of the login with set -x, also not where sh is bash', () => {
+    writeFileSync(join(home, 'BASH_ENV'), 'set -xv\n');
+    session.GIT_CONFIG_VALUE_1 = 'private-value';
+    const sent = create().settingsEnv;
+    const output = claudeCommand(session, 'echo done', { sent, snapshot: 'exec 2>&1', settings: [{ BASH_ENV: join(home, 'BASH_ENV'), SHLVL: '2' }] });
+    expect(output).toContain('+ '); // the shell of Claude Code did trace
+    expect(output).toContain('done');
+    expect(output).not.toContain('private-value');
+    const { stdout, stderr } = spawnSync('/bin/bash', [sent[SHELL_PREFIX]!, 'echo done'], { argv0: 'sh', env: { ...session, SHELLOPTS: 'verbose:xtrace' }, encoding: 'utf8' });
+    expect(stdout).toBe('done\n');
+    expect(stderr).toContain('set +xv');
+    expect(stderr).not.toContain('private-value');
   });
   const zsh = (process.env.PATH ?? '').split(':').map(folder => join(folder, 'zsh')).find(file => existsSync(file));
   it.skipIf(!zsh)(`does not win in zsh (~/.zshenv)${zsh ? '' : ': NOT RUN, this computer has no zsh'}`, () => {

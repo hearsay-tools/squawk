@@ -19,8 +19,7 @@ function noProxyLines(session: Env): string[] {
   return [
     `squawk_hosts=${shellQuote(own)}`,
     'for squawk_list in "${NO_PROXY-}" "${no_proxy-}"; do',
-    '  squawk_list="${squawk_list//[[:space:]]/}"',
-    '  case ",,$squawk_hosts," in *",$squawk_list,"*) ;; *) squawk_hosts="$squawk_hosts,$squawk_list" ;; esac',
+    `  case "$squawk_list" in '' | ${shellQuote(session.NO_PROXY ?? '')} | ${shellQuote(session.no_proxy ?? '')}) ;; *) squawk_hosts="$squawk_hosts,$squawk_list" ;; esac`,
     'done',
     // Curl reads `*` only when it is the whole value.
     'case ",$squawk_hosts," in *",*,"*) squawk_hosts="*" ;; esac',
@@ -37,7 +36,9 @@ function gitLines(login: AgentsLogin, session: Env): string[] {
   if (entries.length === 0) return [];
   return [
     'squawk_count="${GIT_CONFIG_COUNT:-0}"',
-    'case "$squawk_count" in *[!0-9]*) squawk_count=0 ;; *) squawk_count=$((10#$squawk_count)) ;; esac',
+    'case "$squawk_count" in *[!0-9]*) squawk_count=0 ;; esac',
+    // The shell reads a number that starts with 0 as octal.
+    'while case "$squawk_count" in 0?*) ;; *) false ;; esac; do squawk_count="${squawk_count#0}"; done',
     ...entries.map(([key, value]) => `export "GIT_CONFIG_KEY_$squawk_count"=${shellQuote(key)} "GIT_CONFIG_VALUE_$squawk_count"=${shellQuote(value)}; squawk_count=$((squawk_count + 1))`),
     'export GIT_CONFIG_COUNT="$squawk_count"',
   ];
@@ -48,23 +49,27 @@ const plainVariables = (login: AgentsLogin): string[] => login.variables.filter(
 /**
  * The program: it sets the login, then runs the command in a shell that reads no start file, because
  * a `GH_TOKEN` in `~/.bashrc`, `BASH_ENV` or `~/.zshenv` would win. The shell of Claude Code read
- * those files before, so their exports are here. `session`: the variables of Claude Code.
+ * those files before, so their exports are here. The program is for `sh`, which reads none of them:
+ * in `BASH_ENV`, a read-only `GH_TOKEN` would stay, and `set -x` would show the values below.
+ * `session`: the variables of Claude Code.
  */
 export function claudeLoginShell(login: AgentsLogin, session: Env): string {
   return [
-    '#!/usr/bin/env bash',
+    '#!/bin/sh',
     '# Written by Squawk for one session: it gives the Agents login to each command of Claude Code.',
+    // Where `sh` is bash, SHELLOPTS can turn these on.
+    'set +xv',
     ...plainVariables(login).map(name => `export ${name}=${shellQuote(session[name] ?? '')}`),
     ...noProxyLines(session),
     ...gitLines(login, session),
     // An author in the environment wins over the Git entries of the login.
     'unset squawk_hosts squawk_list squawk_count BASH_ENV GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL',
     // Claude Code runs hooks and MCP servers without the user's shell. It gives them the first variable, and Bash the second.
-    'if [ -n "${CLAUDE_PROJECT_DIR-}" ] && [ -z "${CLAUDE_CODE_EXECPATH-}" ]; then exec /bin/sh -c "$1"; fi',
+    'case "${CLAUDE_CODE_EXECPATH-}|${CLAUDE_PROJECT_DIR-}" in "|"?*) exec /bin/sh -c "$1" ;; esac',
     // For Bash, Claude Code puts its own choice of a shell in SHELL, and the command is written for that one.
-    'case "${SHELL##*/}" in',
-    '  zsh) exec "$SHELL" -f -c "$1" ;;',
-    '  bash) exec "$SHELL" --norc -c "$1" ;;',
+    'case "${SHELL-}" in',
+    '  */zsh) exec "$SHELL" -f -c "$1" ;;',
+    '  */bash) exec "$SHELL" --norc -c "$1" ;;',
     '  *) exec bash --norc -c "$1" ;;',
     'esac',
     '',
