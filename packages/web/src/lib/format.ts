@@ -47,11 +47,27 @@ export function compactTokens(tokens: number): string {
   return String(Math.floor(tokens))
 }
 
+// Share formatters across a synchronous batch of rows only. Intl captures the default
+// locale and time zone at construction, so later renders must read them again.
+let todayClock: Intl.DateTimeFormat | undefined
+let datedClock: Intl.DateTimeFormat | undefined
+
+function clearCheckClocks(): void {
+  todayClock = undefined
+  datedClock = undefined
+}
+
 /** A check time as the status line and the sidebar show it: the time alone today, the date and
  *  the time on another day (hearsay-tools/cezarion#1333, #1236). */
 export function checkTimeText(at: Date, now: Date = new Date()): string {
   const sameDay = at.toDateString() === now.toDateString()
-  return new Intl.DateTimeFormat(undefined, sameDay ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' }).format(at)
+  if (!todayClock && !datedClock) queueMicrotask(clearCheckClocks)
+  if (sameDay) {
+    todayClock ??= new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+    return todayClock.format(at)
+  }
+  datedClock ??= new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return datedClock.format(at)
 }
 
 /**
