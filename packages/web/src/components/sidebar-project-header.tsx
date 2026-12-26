@@ -47,10 +47,10 @@ export function SidebarProjectHeader() {
   const markRef = useRef<HTMLSpanElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   const [menuOffset, setMenuOffset] = useState(0)
-  const { health, registry, projectId, root, name, branch } = useActiveProjectIdentity()
+  const { health, registry, projectId, project, root, name, branch } = useActiveProjectIdentity()
   const local = health.data?.capabilities.localHandoff === true
   const identity = name ?? (registry.isPending ? 'Loading project…' : 'Project unavailable')
-  const detail = [local ? root : undefined, branch].filter(Boolean).join(' · ')
+  const detail = [local ? root : undefined, branch ?? (project?.detailsPending ? 'Loading…' : undefined)].filter(Boolean).join(' · ')
 
   return (
     <div data-slot="project-header" className="flex min-w-0 items-center gap-2.5 px-[14px] pt-[14px] pb-2.5">

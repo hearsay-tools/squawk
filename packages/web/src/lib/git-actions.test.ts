@@ -243,6 +243,13 @@ describe('projectForgeInfo — the task project decides Draft PR', () => {
     expect(projectForgeInfo(undefined, [boot], 'boot', signedOut)).toBeUndefined()
   })
 
+  it('a project whose remote git has not named yet is unknown, unless health knows the boot project', () => {
+    const waiting = [{ id: 'boot', detailsPending: true as const }, { id: 'web', detailsPending: true as const }]
+    expect(projectForgeInfo('web', waiting, 'boot', signedOut)).toBeUndefined()
+    expect(projectForgeInfo('boot', waiting, 'boot', signedOut)).toEqual(signedOut)
+    expect(projectForgeInfo('boot', waiting, 'boot', null)).toBeUndefined()
+  })
+
   // hearsay-tools/squawk#4516: a server started in a task worktree does not register its repo.
   it('health alone describes an unregistered boot project', () => {
     const available = { kind: 'github', available: true }

@@ -279,7 +279,10 @@ export function createApp(deps: ServerDeps): AppType {
   const { providerStatus, providerActionError, invalidateHostModels } =
     createProviderStatus({ modelCatalog, providerAuth, workspaceConfig }, deps.home);
 
-  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot, bootProjectId, home: deps.home });
+  // Workspace-level SSE bus (step 2.8) — the registry mutators and the
+  // checkout flow (Phase 4) emit here; /api/workspace/events relays.
+  const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
+  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot, bootProjectId, home: deps.home, workspaceEvents });
   const { resolveBootProject } = workspaceProjects;
   // Health's workspace garnish: id+name ONLY — never `root` (#431, see the
   // health route). Reads only the registry file; no per-root status probes,
@@ -321,12 +324,9 @@ export function createApp(deps: ServerDeps): AppType {
   const contexts = createWorkspaceProjectContexts({ ...deps, projectForge: liveProjectForge, cachedProjectForge }, {
     listProjects: () => workspaceProjects.listProjects(),
   });
-  // Workspace-level SSE bus (step 2.8) — the registry mutators and the
-  // checkout flow (Phase 4) emit here; /api/workspace/events relays.
   // Flatten V8 ConsString from randomUUID() so JSON.stringify of large index snapshots stays on FastJsonStringifier.
   const serverGeneration = Buffer.from(randomUUID(), 'utf8').toString('utf8');
   const checkoutProgress = new CheckoutProgressCache();
-  const workspaceEvents = deps.workspaceEvents ?? new WorkspaceEventBus();
 
   const providerRuntimeAuth = deps.providerRuntimeAuth
     ?? new ProviderRuntimeAuthObserver(providerAuth, (status) => {

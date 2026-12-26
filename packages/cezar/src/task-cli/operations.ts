@@ -73,6 +73,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   status: 'ok' | 'missing' | 'not-git';
+  detailsPending?: true | undefined;
   branch?: string | undefined;
   repoUrl?: string | undefined;
   tags?: string[] | undefined;
@@ -99,6 +100,7 @@ export async function listProjects(origin: string, options: TransportOptions = {
     id: entry.id,
     name: entry.name,
     status: entry.status,
+    ...(entry.detailsPending ? { detailsPending: true as const } : {}),
     ...(entry.branch !== undefined ? { branch: entry.branch } : {}),
     ...(entry.repoUrl !== undefined ? { repoUrl: entry.repoUrl } : {}),
     ...(entry.tags !== undefined ? { tags: entry.tags } : {}),

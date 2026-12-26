@@ -105,7 +105,7 @@ export function ProjectGeneral() {
 function ProjectFacts({ project }: { project: ProjectListEntry }) {
   return <dl data-slot="project-facts" className="grid grid-cols-1 gap-4 text-[13px] sm:grid-cols-3">
     <div><dt className="text-xs text-muted-foreground">Project</dt><dd className="mt-1 font-medium">{project.name}</dd></div>
-    <div><dt className="text-xs text-muted-foreground">Branch</dt><dd className="mt-1 break-all">{project.branch ?? '—'}</dd></div>
+    <div><dt className="text-xs text-muted-foreground">Branch</dt><dd className="mt-1 break-all">{project.branch ?? (project.detailsPending ? 'Loading…' : '—')}</dd></div>
     <div><dt className="text-xs text-muted-foreground">Status</dt><dd data-slot="project-general-status" className={project.status === 'missing' ? 'mt-1 text-danger' : 'mt-1'}>
       {STATUS_LABEL[project.status]}{project.status === 'missing' ? ' — remove it below, or restore the folder' : null}
     </dd></div>

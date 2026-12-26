@@ -1,28 +1,32 @@
 import '../features/automations/capability.testkit.ts';
+import '../features/github/built-in-forges.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
 import { RunStore } from '../runs/store.ts';
 import { RunManager } from '../workflows/run.ts';
-import { allocateProjectSlug, clearProjectProbeCache, listProjects, registerProject } from '../workspace/projects.ts';
+import { allocateProjectSlug, clearProjectProbeCache, listProjects, probeProjectStatus, registerProject } from '../workspace/projects.ts';
 import { ProjectContexts } from './project-context.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import type { CockpitOwnership } from './cockpit-ownership.ts';
@@ -116,6 +120,88 @@ describe('workspace projects API', () => {
     expect(res.status).toBe(200);
     return (await res.json()) as ProjectsResponse;
   };
+
+  /**
+   * A `git` that blocks in the folders named in `held` until `release`, then runs the real one.
+   * Each blocked start is one line of `starts`. It blocks on a FIFO, so nothing here polls.
+   */
+  const hangingGit = (held: string) => {
+    const bin = mkdtempSync(join(realpathSync(tmpdir()), 'cez-hanging-git-'));
+    const [log, fifo, hold] = [join(bin, 'starts'), join(bin, 'fifo'), join(bin, 'hold')];
+    const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    execFileSync('mkfifo', [fifo]);
+    writeFileSync(hold, '');
+    writeFileSync(log, '');
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
+if [ "$(pwd -P)" = '${held}' ] && [ -e '${hold}' ]; then echo start >> '${log}'; read -r _ < '${fifo}'; fi
+exec '${git}' "$@"
+`, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    const starts = () => readFileSync(log, 'utf8').split('\n').length - 1;
+    return {
+      starts,
+      /** Opening the FIFO waits for the blocked reader, and closing it lets that reader go on. */
+      release: async () => {
+        if (!existsSync(hold)) return;
+        rmSync(hold);
+        if (starts() > 0) await writeFile(fifo, '');
+      },
+      restore: () => { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); },
+    };
+  };
+
+  it('lists the projects while git hangs in one, and announces its details when they arrive', async () => {
+    const repo = (name: string) => {
+      const root = join(otherRoot, name);
+      execFileSync('git', ['init', '-q', '-b', 'main', root]);
+      execFileSync('git', ['-c', 'user.email=t@test', '-c', 'user.name=t', 'commit', '--allow-empty', '-q', '-m', 'init'], { cwd: root });
+      execFileSync('git', ['remote', 'add', 'origin', `https://github.com/acme/${name}.git`], { cwd: root });
+      return root;
+    };
+    const [hung, healthy, plain] = [repo('hung'), repo('healthy'), join(otherRoot, 'plain')];
+    mkdirSync(plain);
+    for (const root of [hung, healthy, plain]) await registerProject(root, undefined, testHome());
+    const workspaceEvents = new WorkspaceEventBus();
+    const updates: unknown[] = [];
+    workspaceEvents.on((event, data) => { if (event === 'project-updated') updates.push(data); });
+    const app = makeApp({ workspaceEvents });
+    const list = async () => {
+      const { projects } = await (await apiRequest(app, '/api/v1/projects')).json() as ProjectsResponse;
+      return Object.fromEntries(projects.map(({ name, status, detailsPending, branch, repoUrl }) => [name, { status, detailsPending, branch, repoUrl }]));
+    };
+    const known = (name: string) => ({ status: 'ok', branch: 'main', repoUrl: `https://github.com/acme/${name}` });
+    // Only the test's clock passes the limit, so a slow but healthy `git` is never late here.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const git = hangingGit(realpathSync(hung));
+    try {
+      await probeProjectStatus(realpathSync(healthy));
+      let answer: Awaited<ReturnType<typeof list>> | undefined;
+      const first = list().then((projects) => { answer = projects; });
+      await vi.waitFor(() => expect(git.starts()).toBe(1), { timeout: 10_000 });
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.waitFor(() => expect(answer, 'GET /projects while git hangs').toBeDefined(), { timeout: 2_000 });
+      const hanging = { hung: { status: 'ok', detailsPending: true }, healthy: known('healthy'), plain: { status: 'not-git' } };
+      expect(answer).toEqual(hanging);
+      expect(await list()).toEqual(hanging);
+      // The folder itself needs no git, so its state stays exact.
+      renameSync(join(hung, '.git'), join(hung, 'moved'));
+      expect((await list()).hung).toEqual({ status: 'not-git' });
+      renameSync(join(hung, 'moved'), join(hung, '.git'));
+      expect(git.starts()).toBe(1);
+      expect(updates).toEqual([]);
+
+      await git.release();
+      await first;
+      await vi.waitFor(() => expect(updates).toEqual([{ id: 'hung' }]), { timeout: 10_000 });
+      expect(await list()).toEqual({ hung: known('hung'), healthy: known('healthy'), plain: { status: 'not-git' } });
+      expect(updates).toHaveLength(1);
+    } finally {
+      await git.release();
+      git.restore();
+      vi.useRealTimers();
+    }
+  });
 
   const getHealth = async (over: Partial<ServerDeps> = {}): Promise<HealthBody> => {
     const res = await apiRequest(makeApp(over), '/api/v1/health');

@@ -1,16 +1,18 @@
 import type { Home } from '../home/home.ts';
 import { realpath } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { NO_BOOT_PROJECT_ERROR_CODE, type NoBootProjectErrorCode } from '@open-mercato/cezar-contract/projects';
 import { createRunner as defaultCreateRunner } from '../core/runner-registry.ts';
 import { projectPaths } from '../project-paths.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { loadWorkspaceConfig, PROJECT_ID_RE, type WorkspaceProject } from '../workspace/config.ts';
-import { allocateProjectSlug, listProjects } from '../workspace/projects.ts';
+import { allocateProjectSlug, listProjects, probeProjectStatus } from '../workspace/projects.ts';
 import { assertProjectAdmitted, CockpitAlreadyRunningError, projectAdmissionRefusal, ProjectMigrationFencedError } from './cockpit-ownership.ts';
 import { ProjectMigrationRecoveryError } from '../project-migration/recovery.ts';
 import { notifyProjectStoreOpened } from './plugin-server-hooks.ts';
 import type { ServerDeps } from './server.ts';
+import type { WorkspaceEventBus } from './server-types.ts';
 import { NO_BOOT_PROJECT_ERROR, ProjectContextError, ProjectContexts, type ProjectContext, type ProjectContextDeps } from './project-context.ts';
 
 type ContextServices = Pick<ServerDeps, 'contexts' | 'createManager' | 'createRunner' | 'semaphore' | 'projectForge' | 'home' | 'serverHooks'> & {
@@ -73,8 +75,8 @@ function classifyProjectBuildFailure(error: unknown) {
 }
 
 /** Workspace identity and lookup rules shared by HTTP, live feeds, upgrades and registry edits. */
-export function createWorkspaceProjects(options: { bootRoot?: string | undefined; bootProjectId?: string | undefined; home: Home }) {
-  const { bootRoot, bootProjectId, home } = options;
+export function createWorkspaceProjects(options: { bootRoot?: string | undefined; bootProjectId?: string | undefined; home: Home; workspaceEvents?: Pick<WorkspaceEventBus, 'emit'> | undefined }) {
+  const { bootRoot, bootProjectId, home, workspaceEvents } = options;
   // ---- workspace boot-project identity (multi-project spec) ----------------
   // The boot flow (`initWorkspace` in src/index.ts) registers the boot repo
   // and plumbs its registry id in via `deps.bootProjectId`. Legacy callers and
@@ -137,6 +139,14 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     if (bootRoot !== undefined && (raw === 'default' || raw === await resolveBootProject())) return bootRoot;
     return (await resolveRegistryEntry(raw))?.root ?? null;
   };
+  // A reader was answered before `git` was: tell the cockpits to read the project again. One
+  // function for every read, so that many reads during one hang send one event.
+  const detailsArrived = (root: string): void => {
+    void loadWorkspaceConfig(home.workspaceConfig).then(({ projects }) => {
+      const id = projects.find((project) => resolve(project.root) === root)?.id;
+      if (id !== undefined) workspaceEvents?.emit('project-updated', { id });
+    }).catch(() => undefined);
+  };
   // Identity precedes the lazy context supplier; createApp binds its completed contexts once.
   let boundBoot: ProjectContext | undefined;
   let boundContexts: Pick<ProjectContexts, 'context'>;
@@ -196,7 +206,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     if (failure.kind === 'missing-root') return { error: `project folder not found: ${failure.error.projectId}`, status: 409 };
     return { error: failure.error.message, status: failure.kind === 'unknown-project' ? 404 : 409 };
   };
-  return { resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home), registryEntry, resolveRegistryEntry, projectRoot, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
+  return { resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home, detailsArrived), probeProject: (root: string) => probeProjectStatus(root, detailsArrived), registryEntry, resolveRegistryEntry, projectRoot, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
 }
 
 export type WorkspaceProjects = ReturnType<typeof createWorkspaceProjects>;

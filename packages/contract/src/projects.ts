@@ -27,6 +27,9 @@ export const projectListEntrySchema = z.object({
   source: z.enum(['local', 'checkout']),
   /** `not-git` is fully usable (degraded single-queue mode); only `missing` blocks. */
   status: z.enum(['ok', 'missing', 'not-git']),
+  /** `git` has not answered yet, and no earlier answer is known: an absent `branch`, `forge`,
+   *  `repoUrl` or `repoIdentity` is unknown, not none. `project-updated` follows when it answers. */
+  detailsPending: z.literal(true).optional(),
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
   branch: z.string().optional(),
   /** The forge id (`github`) of this project's remote (#698), classified server-side from the

@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
 import { forgeKindOfRemote, forgeWebRoot, remoteRepositoryIdentity } from '../core/forge-registry.ts';
-import { createRootProbeCache } from './root-probe-cache.ts';
+import { createRootProbeCache, type LateListener } from './root-probe-cache.ts';
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
 import {
   mergeWriteWorkspaceConfig,
@@ -185,6 +185,8 @@ type ListedProject = Pick<WorkspaceProject, 'id' | 'root' | 'name' | 'addedAt' |
 export interface ProjectListEntry extends ListedProject {
   /** `missing` = root gone/unreadable; `not-git` = exists but no `.git`. */
   status: ProjectStatus;
+  /** `git` has not answered yet: an absent branch, forge or repository is unknown, not none. */
+  detailsPending?: true;
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
   branch?: string;
   /** The forge id of the root's remote (#698) — the first registered forge that matches the
@@ -205,6 +207,7 @@ export interface ProjectListEntry extends ListedProject {
 
 export interface RootProbe {
   status: ProjectStatus;
+  detailsPending?: true | undefined;
   branch?: string | undefined;
   forge?: string | undefined;
   repoUrl?: string | undefined;
@@ -227,6 +230,7 @@ export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe):
     maxParallel: project.maxParallel,
     tags: project.tags,
     status: probe.status,
+    detailsPending: probe.detailsPending,
     branch: probe.branch,
     forge: probe.forge,
     repoUrl: probe.repoUrl,
@@ -237,7 +241,9 @@ export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe):
 /** Probe TTL — long enough to coalesce a burst of sidebar renders, short
  *  enough that a deleted repo shows as `missing` on the next real look. */
 const PROBE_TTL_MS = 5_000;
-const probeCache = createRootProbeCache({ compute: computeProbe, now: () => Date.now(), ttlMs: PROBE_TTL_MS });
+/** How long a reader waits for `git`, which can hang, before it answers without the details. */
+const PROBE_LATE_MS = 1_000;
+const probeCache = createRootProbeCache({ compute: computeProbe, now: () => Date.now(), ttlMs: PROBE_TTL_MS, lateMs: PROBE_LATE_MS });
 
 export function invalidateProjectProbe(root: string): void {
   probeCache.invalidate(root);
@@ -248,19 +254,26 @@ export function clearProjectProbeCache(): void {
   probeCache.clear();
 }
 
-async function computeProbe(root: string): Promise<RootProbe> {
+/** The folder's state from file metadata alone, with no `git` process. */
+async function folderStatus(root: string): Promise<ProjectStatus> {
   try {
-    if (!(await stat(root)).isDirectory()) return { status: 'missing' };
+    if (!(await stat(root)).isDirectory()) return 'missing';
   } catch {
-    return { status: 'missing' };
+    return 'missing';
   }
   try {
     // `.git` may be a dir (normal clone) or a file (worktree/submodule) —
     // a bare stat covers both without shelling out.
     await stat(join(root, '.git'));
   } catch {
-    return { status: 'not-git' };
+    return 'not-git';
   }
+  return 'ok';
+}
+
+async function computeProbe(root: string): Promise<RootProbe> {
+  const status = await folderStatus(root);
+  if (status !== 'ok') return { status };
   // Branch and forge are best-effort garnish: getRepoInfo never throws (null
   // on e.g. an unborn HEAD), and a repo without either is still status ok.
   const info = await getRepoInfo(root);
@@ -279,33 +292,35 @@ async function computeProbe(root: string): Promise<RootProbe> {
   };
 }
 
-async function probeRoot(root: string): Promise<RootProbe> {
-  return probeCache.get(root);
-}
-
 /**
  * One root's `status` (+`branch`) through the same TTL cache `listProjects`
  * uses. Exported for `POST /api/projects` (step 4.2): the register route
  * answers with the freshly registered entry and must hand the cockpit the
  * SAME shape the list route does — one project, one shape, whichever route
  * produced it.
+ *
+ * When `git` does not answer in time, the folder is read again, so `missing` and `not-git` stay
+ * exact, and the last known details stand in (`detailsPending` when there are none). `onLate` is
+ * then called once when the details arrive and differ.
  */
-export async function probeProjectStatus(
-  root: string,
-): Promise<RootProbe> {
-  return probeRoot(root);
+export async function probeProjectStatus(root: string, onLate?: LateListener): Promise<RootProbe> {
+  const read = await probeCache.read(root, onLate);
+  if (!read.late) return read.result;
+  const status = await folderStatus(root);
+  if (status !== 'ok') return { status };
+  return read.last?.status === 'ok' ? read.last : { status, detailsPending: true };
 }
 
 /**
  * Registry entries in stored order, each with its `status` (+`branch` when
  * available). Probes run concurrently and are TTL-cached per root. A
  * `missing` project is only ever *listed* — callers must never instantiate a
- * context for it.
+ * context for it. `onLate` is `probeProjectStatus`'s.
  */
-export async function listProjects(home: Home): Promise<ProjectListEntry[]> {
+export async function listProjects(home: Home, onLate?: LateListener): Promise<ProjectListEntry[]> {
   const config = await loadWorkspaceConfig(home.workspaceConfig);
   return Promise.all(
-    config.projects.map(async (project) => toProjectListEntry(project, await probeRoot(project.root))),
+    config.projects.map(async (project) => toProjectListEntry(project, await probeProjectStatus(project.root, onLate))),
   );
 }
 

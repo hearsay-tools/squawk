@@ -10,7 +10,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, refreshPendingProjects, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -744,6 +744,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             // snapshots taken in that gap, without touching never-requested list keys.
             attachmentNeedsReconcile = false
             void refreshNewTaskOptions(queryClient)
+            refreshPendingProjects(queryClient)
             trackSseReconcile(() => reconcileRunLists(queryClient))
             setWorkspaceLive(true)
           }
