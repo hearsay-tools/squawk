@@ -8,7 +8,8 @@ import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Count } from '@/components/data-primitives'
 import { ArchiveIcon, LayersIcon, PlusIcon } from '@/components/design-icons'
-import { PageShellActionButton, PageShellSparseFooter, TablePage, pageShellDensity, useStationPageHeading } from '@/components/page-shell'
+import { PageShellActionButton, PageShellSparseFooter, TablePage, pageShellDensity, stationPageHeading } from '@/components/page-shell'
+import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
 import { StatusGroupSection } from '@/components/task-status-groups'
@@ -69,6 +70,7 @@ function rootProps({ facets, sections }: FinishedSource, resources = false) {
 }
 
 function FinishedFrame({ source }: { source: FinishedSource }) {
+  const context = React.useContext(StationPageContext)
   const { columns, fixed, folds, load, rows, sections, view } = source
   const desktop = useIsDesktop()
   const [resources, setResources] = React.useState(false)
@@ -83,7 +85,7 @@ function FinishedFrame({ source }: { source: FinishedSource }) {
       headerSpacing="compact"
       rootProps={rootProps(source, resources)}
       bodyClassName="gap-3"
-      header={finishedHeader(source, useTaskHeaderScope(source.scope.label, source.scope.pending))}
+      header={finishedHeader(context, source, useTaskHeaderScope(source.scope.label, source.scope.pending))}
       sparseFooter={ready && rows.length > 0 ? <FinishedFooter source={source} /> : undefined}
     >
       <TaskListFocusBoundary
@@ -110,10 +112,10 @@ function referencesVisible({ folds, sections }: FinishedSource, groups: Finished
   return shown.some(({ rows }) => rows.some((row) => row.references.length > 0))
 }
 
-function finishedHeader(source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>) {
+function finishedHeader(context: React.ContextType<typeof StationPageContext>, source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>) {
   const { bulk, count, fixed, newTaskTo, setView, tabCounts, view } = source
   return {
-    ...useStationPageHeading({
+    ...stationPageHeading(context, {
       station: 'finished',
       scope: scope.scope,
       status: (
@@ -344,6 +346,7 @@ function FailedPage({
   source: FinishedSource
   load: Extract<FinishedLoad, { state: 'page-failed' }>
 }) {
+  const context = React.useContext(StationPageContext)
   return (
     <TablePage
       route={source.fixed.route}
@@ -351,7 +354,7 @@ function FailedPage({
       rootProps={rootProps(source)}
       className="pb-[calc(90px+env(safe-area-inset-bottom))]"
       bodyClassName="gap-[22px]"
-      header={useStationPageHeading({ station: 'finished', scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
+      header={stationPageHeading(context, { station: 'finished', scope: useTaskHeaderScope(source.scope.label, source.scope.pending).scope })}
     >
       <CenteredState
         icon={<LayersIcon />}

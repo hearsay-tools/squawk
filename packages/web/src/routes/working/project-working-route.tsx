@@ -26,6 +26,7 @@ import {
   PageShellSparseFooter,
   pageShellDensity,
 } from '@/components/page-shell'
+import { StationPageContext } from '@/components/shell-contexts'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
@@ -468,6 +469,7 @@ function deriveProjectWorkingMeta({
  * Degrades quietly to a live Working tasks table when `capabilities.activity` is absent.
  */
 export function ProjectWorkingRoute() {
+  const stationContext = React.useContext(StationPageContext)
   const scopeId = queryScope()
   const projectId = useActiveProjectId()
   const availability = useActivityAvailability()
@@ -512,7 +514,7 @@ export function ProjectWorkingRoute() {
       headerSpacing="compact"
       rootProps={{ 'data-activity-paused': meta.pausedAttr }}
       bodyClassName="gap-2 md:gap-3.5"
-      header={activityHeaderProps({
+      header={activityHeaderProps(stationContext, {
         title: 'Working',
         name: meta.displayName,
         now: meta.headerNow,

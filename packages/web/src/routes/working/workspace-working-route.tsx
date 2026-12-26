@@ -5,6 +5,7 @@ import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/ac
 import { useActivityLive } from '@/api/activity-live'
 import { useProjects } from '@/api/queries'
 import { BoardPage } from '@/components/page-shell'
+import { StationPageContext } from '@/components/shell-contexts'
 import { useActivityAvailability } from '@/lib/capabilities'
 import {
   NO_FILTERS,
@@ -294,6 +295,7 @@ function deriveWorkspaceWorkingMeta({
  * Degrades quietly to a live Working tasks table when `capabilities.activity` is absent.
  */
 export function WorkspaceWorkingRoute() {
+  const stationContext = React.useContext(StationPageContext)
   const availability = useActivityAvailability()
   const activityEnabled = availability === 'available'
   const activity = useActivityLive(WORKSPACE, activityEnabled)
@@ -377,7 +379,7 @@ export function WorkspaceWorkingRoute() {
       headerSpacing="compact"
       rootProps={{ 'data-activity-paused': meta.pausedAttr, 'data-filter-details': String(filterDetailsOpen) }}
       bodyClassName="gap-2 md:gap-3.5"
-      header={activityHeaderProps({
+      header={activityHeaderProps(stationContext, {
         title: 'Working',
         name: 'All projects',
         now: meta.headerNow,
