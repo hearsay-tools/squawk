@@ -4,7 +4,9 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubLoginCommand } from '@open-mercato/cezar-contract/github-login-requests';
 import '../features/github/built-in-forges.testkit.ts';
+import { githubLoginResponseSchema } from '@open-mercato/cezar-contract/github-login-requests';
 import { BOT, githubLoginFixture, HOST_USER } from '../core/github-login.testkit.ts';
+import { Home } from '../home/home.ts';
 import { resolveCapabilities } from './capabilities.ts';
 import { createGithubLoginRoutes } from './github-login-routes.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -118,6 +120,70 @@ describe('GitHub login settings', () => {
     writeFileSync(f.home.githubLogins, '{');
     expect((await app().request('/github/login')).status).toBe(409);
   });
+
+  it('gives a new folder no id that a setting still names, so no project uses it without a choice', async () => {
+    seed({ agents: { login: 'acme-bot-bot' } }, []);
+    f.answers('proxied', BOT);
+    const { body } = await put({ configDir: f.configDir });
+    expect(body.logins?.map(login => login.id)).toEqual(['acme-bot-bot-2']);
+    expect(body.agents).toEqual(missing('acme-bot-bot'));
+  });
+});
+
+const FOLDER = () => ({ id: 'bot', kind: 'folder', configDir: f.configDir, account: BOT });
+const APP = { id: 'app-5', kind: 'github-app', appId: 5, account: { login: 'acme[bot]', id: 9 } };
+/** The store with the settings of the project as somebody edited them. */
+const seed = (project: object, logins: object[] = [FOLDER(), APP]) => Home.seed(f.home, f.home.githubLogins, { version: 1, logins, projects: { [f.repo]: project } });
+const missing = (id: string) => ({ id, unusable: `'${id}' is missing from the saved logins` });
+async function get(settingsAdmin = true) {
+  const response = await app(settingsAdmin).request('/github/login');
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+}
+
+describe('a setting that names a login Squawk cannot use', () => {
+  it.each([
+    ['is gone', { login: 'gone' }, missing('gone')],
+    ['is an App without a level', { login: 'app-5' }, { id: 'app-5', unusable: "'app-5' is a GitHub App, which needs a level" }],
+    ['is a folder with a level', { login: 'bot', level: 'read' }, { id: 'bot', unusable: "'bot' is a folder login, which cannot have a level" }],
+    ['has the level custom and no list', { login: 'app-5', level: 'custom' }, { id: 'app-5', unusable: "'app-5' needs a permission list with the level custom, and only with it" }],
+    ['has a list and another level', { login: 'app-5', level: 'read', permissions: { contents: 'read' } }, { id: 'app-5', unusable: "'app-5' needs a permission list with the level custom, and only with it" }],
+  ])('says why at that setting only, and the host login repairs it: the login %s', async (_label, named, shown) => {
+    for (const [bad, good] of [['cockpit', 'agents'], ['agents', 'cockpit']] as const) {
+      seed({ [bad]: named, [good]: { login: 'bot' } });
+      const { status, body } = await get();
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ [bad]: shown, [good]: { id: 'bot', account: BOT }, logins: [{ id: 'bot' }, { id: 'app-5' }] });
+      expect(githubLoginResponseSchema.parse(body)).toEqual(body);
+      expect((await get(false)).body[bad]).toEqual(shown);
+      expect(await put({ setting: bad, loginId: null })).toMatchObject({ status: 200, body: { [bad]: null, [good]: { id: 'bot' } } });
+    }
+  });
+
+  it.each([['cockpit', 'agents'], ['agents', 'cockpit']] as const)('repairs the %s login alone while the other one is bad too', async (first, second) => {
+    f.answers('proxied', BOT);
+    seed({ cockpit: { login: 'gone' }, agents: { login: 'lost' } });
+    const other = missing(second === 'cockpit' ? 'gone' : 'lost');
+    expect(await put({ setting: first, loginId: 'bot' })).toMatchObject({ status: 200, body: { [first]: { id: 'bot', account: BOT }, [second]: other } });
+    expect((await get()).body[second]).toEqual(other);
+    expect(await put({ setting: second, loginId: null })).toMatchObject({ status: 200, body: { [first]: { id: 'bot' }, [second]: null } });
+  });
+
+  it('takes the same folder login again, without its level', async () => {
+    f.answers('proxied', BOT);
+    seed({ agents: { login: 'bot', level: 'read' } });
+    expect(await put({ setting: 'agents', loginId: 'bot' })).toMatchObject({ status: 200, body: { agents: { id: 'bot', account: BOT } } });
+    expect(JSON.parse(readFileSync(f.home.githubLogins, 'utf8')).projects[f.repo].agents).toEqual({ login: 'bot' });
+  });
+});
+
+it('names a corrupt store file for the full page, and a save does not replace it', async () => {
+  for (const bytes of ['{', JSON.stringify({ projects: { [f.repo]: { agents: { login: 'bot', level: 'most' } } } })]) {
+    Home.seedBytes(f.home, f.home.githubLogins, Buffer.from(bytes));
+    const error = `GitHub login store is corrupt: ${f.home.githubLogins}`;
+    expect(await get()).toEqual({ status: 409, body: { error } });
+    expect(await put({ setting: 'agents', loginId: null })).toEqual({ status: 400, body: { error } });
+    expect(readFileSync(f.home.githubLogins, 'utf8')).toBe(bytes);
+  }
 });
 
 it.each([

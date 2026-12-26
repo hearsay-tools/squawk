@@ -1,4 +1,4 @@
-import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
@@ -154,6 +154,15 @@ export function useGithubLogin() {
   })
 }
 
+/** Save the answer to a change of the logins. Issues, pull requests and checks are what the Cockpit login can see. An App
+ *  that is added again or finished can make that login work, so the entry tells, not the request. */
+function saveGithubLogins(queryClient: QueryClient, key: typeof queryKeys.githubLogin, result: GithubLoginResponse): void {
+  const before = queryClient.getQueryData<GithubLoginResponse>(key)
+  // The query client keeps the object of an entry that did not change.
+  const after = queryClient.setQueryData<GithubLoginResponse>(key, result)
+  if (after?.cockpit !== before?.cockpit) void queryClient.invalidateQueries({ queryKey: [key[0], 'github'] })
+}
+
 export function usePutGithubLogin() {
   const queryClient = useQueryClient()
   // The scope at render time: the check can end after a project switch.
@@ -161,11 +170,7 @@ export function usePutGithubLogin() {
   return useMutation({
     mutationKey: key,
     mutationFn: (body: SetGithubLoginInput) => putGithubLogin(body),
-    onSuccess: (result, body) => {
-      queryClient.setQueryData(key, result)
-      // Issues, pull requests and checks are what the Cockpit login can see.
-      if ('setting' in body && body.setting === 'cockpit') void queryClient.invalidateQueries({ queryKey: [key[0], 'github'] })
-    },
+    onSuccess: result => saveGithubLogins(queryClient, key, result),
   })
 }
 
@@ -177,14 +182,14 @@ export function useAddGithubApp() {
     mutationKey: key,
     mutationFn: (app: { appId: number; privateKey: string }) => putGithubLogin(app),
     gcTime: 0,
-    onSuccess: result => { queryClient.setQueryData(key, result) },
+    onSuccess: result => saveGithubLogins(queryClient, key, result),
   })
 }
 
 function useGithubAppChange(change: (appId: number) => Promise<GithubLoginResponse>) {
   const queryClient = useQueryClient()
   const key = queryKeys.githubLogin
-  return useMutation({ mutationKey: key, mutationFn: change, onSuccess: result => { queryClient.setQueryData(key, result) } })
+  return useMutation({ mutationKey: key, mutationFn: change, onSuccess: result => saveGithubLogins(queryClient, key, result) })
 }
 export function useFinishGithubApp() { return useGithubAppChange(finishGithubApp) }
 export function useDeleteGithubApp() { return useGithubAppChange(deleteGithubApp) }
