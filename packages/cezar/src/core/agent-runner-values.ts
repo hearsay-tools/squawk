@@ -51,6 +51,7 @@ const AGENT_RUN_SPEC_FIELD_SET: Readonly<Record<keyof AgentRunSpec, true>> = {
   minimal: true,
   additionalDirectories: true,
   env: true,
+  agentsLogin: true,
   model: true,
   effort: true,
   timeoutMs: true,
@@ -74,11 +75,12 @@ export function unknownToolGrant(grant: never): never {
   throw new Error(`Unknown tool grant kind: ${String((grant as { kind?: unknown }).kind)}`);
 }
 
-/** The spec fields every runner honors the same way: Squawk-side settings that never reach a
- *  native wire. Each runner spreads these into its `specSupport`. */
+/** The spec fields that never reach a native wire, with one answer for every runner. Each runner
+ *  spreads these into its `specSupport`; Codex replaces `agentsLogin`. */
 export const SQUAWK_SIDE_SPEC_SUPPORT = {
   timings: { honored: true, via: 'internal runner deadlines; omitted fields retain production defaults' },
   scope: { honored: true, via: 'every session process starts inside the worker scope (ADR 0032)' },
+  agentsLogin: { honored: false, reason: 'the login reaches the session in env; Squawk does not read the settings of this runner that can change the variables of a command' },
 } as const satisfies Partial<AgentRunSpecSupport>;
 
 /**

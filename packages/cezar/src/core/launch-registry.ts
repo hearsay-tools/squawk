@@ -7,6 +7,7 @@
 import type { SpawnGrant, WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
 import type { RunAccess, RunEventLog, RunLookup, TaskExecutions } from '../runs/ports.ts';
+import type { AgentsLoginEnv } from './agent-runner.ts';
 import { productEnv, productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
 
@@ -132,6 +133,8 @@ export interface ResolvedLaunchParts {
   env: Record<string, string>;
   /** The account of the Agents login that this launch uses. Absent: the host login. */
   agentsLogin?: { login: string; id: number };
+  /** The part of `env` that belongs to that login. */
+  agentsLoginEnv?: AgentsLoginEnv;
   prompts: string[];
   restrictCrossSessionMessaging: boolean;
   revokeAll(): void;

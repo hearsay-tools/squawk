@@ -206,6 +206,7 @@ export class SessionRuntime {
           profileEnv: options.profileEnv, launchParts, ciTools,
         }),
         ...(ciTools ? { squawkTools: ciTools.descriptor } : {}),
+        ...(launchParts.agentsLoginEnv ? { agentsLogin: launchParts.agentsLoginEnv } : {}),
         ...(launchParts.restrictCrossSessionMessaging ? { restrictCrossSessionMessaging: true } : {}),
         model: options.model,
         effort: options.effort,

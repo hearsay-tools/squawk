@@ -350,6 +350,7 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | GitHub unreachable, rate limited or HTTP 5xx, and this token passed the check in the last hour | The session starts on the route of that check | As today: cached data or an error |
 | The same, with no check of this token in the last hour | The launch fails and names the login and the reason | Cached data for the same token, or an error. No write runs |
 | The login lacks a permission | GitHub refuses the call, and the agent sees the error | The cockpit shows GitHub's error |
+| A setting of Codex removes or replaces the login's variables | The thread config of the session puts them back. The launch fails and names the setting when a managed file wins over that config, when `set` changes the route to GitHub, or when the project has such a setting and Codex has not decided if it trusts the project | Not used |
 | Setting changed | Applies at the next launch, Continue or worker | Applies at the next action |
 | Token replaced or expired during a session | The next call uses the new token, or fails with HTTP 401. Another account is found at the next launch | Squawk checks the new token first. Another account, or an expired token, stops the action |
 | GitHub refuses a saved App token before it expires (slice 3) | A launch gets a new token. In a session, the agent's calls fail with HTTP 401 for at most 10 minutes, then the session has a new token | Squawk gets a new token and repeats the call once |

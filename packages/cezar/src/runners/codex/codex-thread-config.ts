@@ -18,7 +18,7 @@ export const CODEX_MINIMAL_CONFIG = {
  * undefined when it needs none. No global config file is written. Governed sessions keep
  * multi-agent and lose only the cross-thread message board (hearsay-tools/cezarion#2279).
  */
-export function codexThreadConfig(spec: AgentRunSpec, restrictNetwork: boolean): Record<string, unknown> | undefined {
+export function codexThreadConfig(spec: AgentRunSpec, restrictNetwork: boolean, login?: Record<string, unknown>): Record<string, unknown> | undefined {
   const config = {
     ...(restrictNetwork ? { 'sandbox_workspace_write.network_access': false } : {}),
     ...(spec.restrictCrossSessionMessaging ? { 'features.agent_message_board': false } : {}),
@@ -27,6 +27,7 @@ export function codexThreadConfig(spec: AgentRunSpec, restrictNetwork: boolean):
     // server's mode is `approve`, and Squawk's own tools must never wait on that.
     // approval_policy stays the user's (#381); older Codex ignores the unknown key.
     ...(spec.squawkTools ? { [`mcp_servers.${spec.squawkTools.name}`]: { command: spec.squawkTools.command, args: spec.squawkTools.args, env_vars: squawkToolEnvNames(spec.env ?? {}), default_tools_approval_mode: 'approve' } } : {}),
+    ...login,
   };
   return Object.keys(config).length > 0 ? config : undefined;
 }

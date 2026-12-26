@@ -194,6 +194,7 @@ export const SPEC_FIELD_PROBES: Readonly<Record<AgentRunSpecField, SpecFieldProb
   minimal: { kind: 'boundary', without: {}, with: { minimal: true } },
   additionalDirectories: { kind: 'boundary', without: {}, with: { additionalDirectories: ['/tmp/parity-probe-extra'] } },
   env: { kind: SPEC_FIELD_PROBE_KINDS[1] },
+  agentsLogin: { kind: 'boundary', without: {}, with: { agentsLogin: { login: 'probe-bot', variables: ['GH_CONFIG_DIR'], author: { name: 'probe-bot', email: 'probe@example.com' } } } },
   model: { kind: 'boundary', without: {}, with: { model: 'parity-probe/model-sentinel' } },
   effort: { kind: 'boundary', without: {}, with: { effort: 'xhigh' } },
   timeoutMs: { kind: 'deadline' },

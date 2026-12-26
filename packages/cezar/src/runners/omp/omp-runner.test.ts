@@ -247,7 +247,7 @@ describe('buildOmpArgs', () => {
 describe('OMP_SPEC_SUPPORT', () => {
   it('honors every field, including the extra roots Pi drops', () => {
     for (const [field, support] of Object.entries(OMP_SPEC_SUPPORT)) {
-      if (field === 'resumeFallbackSystemPrompt' || field === 'restrictCrossSessionMessaging') {
+      if (['resumeFallbackSystemPrompt', 'restrictCrossSessionMessaging', 'agentsLogin'].includes(field)) {
         expect(support.honored).toBe(false);
         continue;
       }

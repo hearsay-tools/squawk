@@ -27,9 +27,11 @@ import {
 } from './codex-session-helpers.ts';
 import { isCodexSubagentCall } from './codex-subagent-call.ts';
 import { codexThreadConfig } from './codex-thread-config.ts';
+import { type CodexProjectTrust, readCodexLoginConfig } from './codex-login-policy.ts';
 import {
   CodexAppServerRpc,
   CodexRpcResponseError,
+  buildCodexAppServerEnv,
   codexSpawnError,
   endCodexAppServer,
   resolveCodexExecutable,
@@ -620,17 +622,22 @@ class CodexSession implements AgentSession {
     this.assertOpen();
     const restrictNetwork = productEnv('CODEX_NETWORK') === '0';
 
-    const config = codexThreadConfig(this.spec, restrictNetwork);
+    const permissions = {
+      ...codexPermissionOverrides(requirements, restrictNetwork),
+      ...(this.spec.minimal ? codexMinimalSandbox(requirements) : {}),
+    };
+    // Codex trusts a new project only when it starts a thread that may write.
+    const trust = this.resumesThread || permissions.sandbox === 'read-only' ? 'never' : permissions.sandbox ? 'given' : 'unknown';
+    const config = codexThreadConfig(this.spec, restrictNetwork, await this.loginConfig(trust));
     const overrides = {
       model: this.spec.model,
       cwd: this.spec.cwd,
       ...codexToolGrantFields(this.spec.toolGrant),
-      ...codexPermissionOverrides(requirements, restrictNetwork),
-      ...(this.spec.minimal ? codexMinimalSandbox(requirements) : {}),
+      ...permissions,
       ...(config ? { config } : {}),
     };
     let threadResponse: Record<string, unknown>, resumed = false;
-    if (this.spec.resume && this.spec.sessionId) {
+    if (this.resumesThread) {
       this.startupWaitingFor('thread/resume');
       threadResponse = await this.rpc.request('thread/resume', { threadId: this.spec.sessionId, ...clean(overrides) });
       this.assertOpen();
@@ -663,6 +670,18 @@ class CodexSession implements AgentSession {
     this.openingAcknowledged = true;
     this.checkStartupComplete();
     if (!this.startupComplete) this.startupWaitingFor('first main-thread turn');
+  }
+
+  private get resumesThread(): boolean { return Boolean(this.spec.resume && this.spec.sessionId); }
+
+  /** Undefined without an Agents login: Codex then keeps the variables that the user's policy gives. */
+  private async loginConfig(trust: CodexProjectTrust): Promise<Record<string, unknown> | undefined> {
+    const { agentsLogin, cwd, env } = this.spec;
+    if (!agentsLogin) return undefined;
+    this.startupWaitingFor('config/read');
+    const config = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, buildCodexAppServerEnv(env), trust);
+    this.assertOpen();
+    return config;
   }
 
   private async startOrSteerTurn(text: string, clientUserMessageId?: string, skill?: AgentRunSpec['skill']): Promise<void> {

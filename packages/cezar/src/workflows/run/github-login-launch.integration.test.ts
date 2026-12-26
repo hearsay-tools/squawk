@@ -40,6 +40,10 @@ describe('a launch with an Agents login', () => {
     const launched = await launch(run);
     expect(launched.agentsLogin).toEqual(BOT);
     expect(f.child({ BASE: 'yes', ...launched.env })).toMatchObject({ GH_TOKEN: '', GH_CONFIG_DIR: f.configDir, GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_KEY_1: 'credential.helper' });
+    expect(launched.agentsLoginEnv).toMatchObject({ login: BOT.login, author: { name: BOT.login, email: `${BOT.id}+${BOT.login}@users.noreply.github.com` } });
+    // The names of the login only: not the Git entry of the launch part, and not the author variables that it removes.
+    expect(launched.agentsLoginEnv!.variables).toEqual(expect.arrayContaining(['GH_CONFIG_DIR', 'GH_TOKEN', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_1']));
+    expect(launched.agentsLoginEnv!.variables.filter(name => /^-|AUTHOR|COMMITTER|KEY_0$/.test(name))).toEqual([]);
   });
 
   it('stops before the launch parts when the login fails', async () => {
@@ -96,6 +100,7 @@ describe('a launch with an Agents login', () => {
     const launched = await launch();
     expect(launched.env).toEqual(part);
     expect(launched).not.toHaveProperty('agentsLogin');
+    expect(launched).not.toHaveProperty('agentsLoginEnv');
     expect(f.calls()).toEqual([]);
   });
 });
