@@ -25,6 +25,7 @@ import {
   statSync,
   unlinkSync,
   writeSync,
+  type BigIntStats,
   type Stats,
 } from 'node:fs';
 import { open, readFile, stat, type FileHandle } from 'node:fs/promises';
@@ -91,11 +92,20 @@ function readCachedDecodedArchive(path: string, stamp: string): Buffer | undefin
   return entry.buffer;
 }
 
+function stampFromStat(st: BigIntStats): string {
+  return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+}
+
+/** A live cursor from the newest page can already be at EOF. Never decode on a miss. */
+export function cachedArchiveSize(path: string, st: BigIntStats): number | undefined {
+  return st.isFile() ? readCachedDecodedArchive(path, stampFromStat(st))?.length : undefined;
+}
+
 async function readArchiveStamp(path: string): Promise<string | undefined> {
   try {
     const st = await stat(path, { bigint: true });
     if (!st.isFile()) return undefined;
-    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+    return stampFromStat(st);
   } catch (error) {
     if (isNotFound(error)) return undefined;
     throw error;
@@ -202,7 +212,7 @@ export function fileStamp(path: string): string | undefined {
   const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
   if (!stat) return undefined;
   if (!stat.isFile()) throw new Error('Not a regular file');
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  return stampFromStat(stat);
 }
 
 /** Require both a transcript and its index. A change to either form invalidates recovery. */
