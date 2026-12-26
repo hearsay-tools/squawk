@@ -92,7 +92,6 @@ export function unreadInputUnconfirmedNote(count: number): string {
  *  (hearsay-tools/squawk#4689). Committed once that opening turn ends; until then a
  *  clean close or failure counts as a failed wake delivery and leaves every input owed. */
 export interface OpeningWake {
-  readonly carriedDone?: RunSlot['liveDone'];
   readonly inputIds: readonly string[];
   readonly wakeReserved: boolean;
   readonly refusal: boolean;
@@ -101,7 +100,7 @@ export interface OpeningWake {
 export type PreparedOpeningWake =
   | { readonly kind: 'none' }
   | { readonly kind: 'empty'; readonly capped: boolean; readonly blocked: boolean }
-  | { readonly kind: 'wake'; readonly text: string };
+  | { readonly kind: 'wake'; readonly text: string; readonly carriedDone?: RunSlot['liveDone'] };
 
 export type NativeInput = { session: AgentSession; content: PastedContent[]; messageId: string; persisted: PersistedAttachment[] };
 export type NativeInputRead = { state: ActiveRun; entry: NativeInput; ready: boolean };
@@ -1243,9 +1242,9 @@ export class InputDelivery {
     const refusal = (run.agentInputs ?? []).some(input => input.purpose === 'completion-refusal' && selected.batch!.inputIds.includes(input.id));
     const wakeReserved = done !== 'free' && reservesAutomaticWake(run, { admittedWake: true }, selected.batch.inputIds, () => this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
     const carriedDone = done === 'kept' || done === 'free' ? this.memory.read(runId, 'liveDone') : undefined;
-    openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal, carriedDone });
+    openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal });
     if (wakeReserved) commitTurnStart(this.context.store, runId, selected.batch.inputIds);
-    return { kind: 'wake', text };
+    return { kind: 'wake', text, carriedDone };
   }
 
   private cancelCappedOpeningWaits(runId: string, run: RunRecord): boolean {

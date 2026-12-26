@@ -372,7 +372,7 @@ export class TurnSettler {
   settleRunnerFault(runId: string, state: ActiveRun, stepId: string, turn: SessionTurn): boolean {
     const run = this.context.store.getRun(runId);
     const session = state.liveSession.session;
-    if (!run || !session || !matchesDone(run, state, stepId)) return false;
+    if (!run || !session || !matchesDone(run, state, stepId, turn)) return false;
     if (!run.doneAccepted) return true;
     const decision = acceptedDoneHolds(run, this.context.store.eventLog.readEvents(runId), { scheduledWake: turn.scheduleWakeup !== undefined, nativeAsk: !!state.boundary.pendingHumanAsk });
     if (!decision.holds) {
@@ -389,7 +389,7 @@ export class TurnSettler {
       return false;
     }
     const current = this.context.store.getRun(runId);
-    if (!current || !matchesDone(current, state, stepId)) return false;
+    if (!current || !matchesDone(current, state, stepId, turn)) return false;
     if (undeliveredInput(current) || state.inputState.agentInputFlight || harnessOwesInput(state)) return true;
     const summary = run.doneAccepted?.summary;
     this.recordDoneAtBoundary(state, true, summary === undefined ? {} : { summary });
@@ -800,13 +800,13 @@ function consumedDone(run: RunRecord, state: ActiveRun, stepId: string): boolean
 }
 
 /** A live automatic delivery can carry only the exact acceptance that opened it. */
-export function matchesDone(run: RunRecord | undefined, state: ActiveRun, stepId: string): boolean {
+export function matchesDone(run: RunRecord | undefined, state: ActiveRun, stepId: string, turn: SessionTurn): boolean {
   const live = state.liveSession;
   if (!run || run.stopping || live.cancelled || state.inputState.agentInputError || !live.ciGeneration) return false;
   if (run.currentStepId !== stepId || live.currentStepId !== stepId || !['running', 'waiting'].includes(run.status)) return false;
   const done = run.doneAccepted;
   if (!done) return consumedDone(run, state, stepId);
-  const carried = state.inputState.openingWake?.carriedDone;
+  const carried = turn.carriedDone;
   return done.session === live.ciGeneration ||
     (carried?.session === done.session && carried.at === done.at && carried.seq === done.seq);
 }

@@ -1,3 +1,4 @@
+import type { RunSlot } from './run-memory.ts';
 import type { Home } from '../../home/home.ts';
 import type { TrackedWork } from './tracked-work.ts';
 import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
@@ -143,6 +144,8 @@ export type SessionTurn = {
   mapperErrors?: UiSessionErrorEvent[];
   callbackFailure?: { error: unknown };
   closed?: boolean;
+  /** Opening acknowledgment clears the receipt, not this automatic session's ownership. */
+  carriedDone?: RunSlot['liveDone'];
   acknowledgeClose?: () => boolean;
 };
 

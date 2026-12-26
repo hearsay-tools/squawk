@@ -116,16 +116,27 @@ it('keeps ordinary failure handling when the gate refuses done', async () => {
   expect(runner.sessions).toHaveLength(1);
 });
 
-it.each(['turn-end', 'usage limit', 'Stop'])('retains accepted done across a delivery continuation: %s', async mode => {
-  const run = await start();
-  run.done();
+function queueObservation(runId: string): string {
   const id = randomUUID();
-  f.store.commitAgentInputs(run.id, enqueueAgentInput(f.store.getRun(run.id)!, {
-    id, parentRunId: run.id, source: 'lifecycle', text: 'result available', createdAt: new Date().toISOString(),
+  f.store.commitAgentInputs(runId, enqueueAgentInput(f.store.getRun(runId)!, {
+    id, parentRunId: runId, source: 'lifecycle', text: 'result available', createdAt: new Date().toISOString(),
   }));
+  return id;
+}
+
+async function reopenForDelivery(merging = false) {
+  const run = await start();
+  const watch = merging ? queueMerge(run.id) : undefined;
+  run.done();
+  const id = queueObservation(run.id);
   runner.crash(new Error('runner crashed'));
   await run.opened(2);
   expect(f.store.getRun(run.id)?.doneAccepted).toBeDefined();
+  return { run, id, watch };
+}
+
+it.each(['turn-end', 'usage limit', 'Stop'])('retains accepted done across a delivery continuation: %s', async mode => {
+  const { run, id } = await reopenForDelivery();
   if (mode === 'Stop') {
     expect(f.manager.cancel(run.id)).toBe(true);
     runner.emitAgent({ type: 'error', message: limit });
@@ -241,4 +252,45 @@ it('delivers a merge observation that wins the race with a fault instead of park
   expect(f.store.getRun(run.id)?.pendingFinish).toBeUndefined();
   runner.emitAgent({ type: 'turn-end' });
   expect((await run.closed()).status).toBe('done');
+});
+
+it.each(['keep', 'withdraw'])('rechecks done after opening acknowledgment with another delivery in flight: %s', async mode => {
+  const { run, id } = await reopenForDelivery();
+  const send = vi.spyOn(runner.sessions[1]!, 'sendAgentMessage');
+  queueObservation(run.id);
+  runner.emitAgent({ type: 'turn-end' });
+  expect(f.store.getRun(run.id)?.agentInputs?.find(input => input.id === id)?.deliveredAt).toBeDefined();
+  expect(send).toHaveBeenCalledOnce();
+  if (mode === 'withdraw') expect(f.manager.sendMessage(run.id, [{ type: 'text', text: 'more work' }])).toBe(true);
+  runner.emitAgent({ type: 'error', message: limit });
+  const closed = await run.closed();
+  const notes = run.events().filter(event => event.type === 'note' && event.message === `Runner error after squawk_done: ${limit}`);
+  if (mode === 'withdraw') {
+    expect(notes).toHaveLength(0);
+    expect(closed.autoResumeAt).toBeDefined();
+  } else {
+    expect(notes).toHaveLength(1);
+    expect(closed.autoResumeAt).toBeUndefined();
+  }
+});
+
+it('keeps done after opening acknowledgment when the runner fails before a pending finish retry', async () => {
+  const { run, watch } = await reopenForDelivery(true);
+  const commit = f.store.persistence.commitIndex.bind(f.store.persistence);
+  let failed = false;
+  vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation((rows, ...rest) => {
+    if (!failed && rows.get(run.id)?.pendingFinish) {
+      failed = true;
+      throw new Error('transient park write failure');
+    }
+    return commit(rows, ...rest);
+  });
+  runner.emitAgent({ type: 'turn-end' });
+  expect(failed).toBe(true);
+  runner.emitUi({ type: 'session.error', fatal: true, message: limit });
+  runner.crash(new Error(limit));
+  const parked = await run.closed();
+  expect(parked.pendingFinish?.watchId).toBe(watch!.watchId);
+  expect(parked.autoResumeAt).toBeUndefined();
+  expect(run.events().filter(event => event.message === limit || String(event.message).includes(`squawk_done: ${limit}`))).toEqual([expect.objectContaining({ type: 'note' })]);
 });

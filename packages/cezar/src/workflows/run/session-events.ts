@@ -243,7 +243,7 @@ export function disposedSessionEvent(context: Pick<RunModuleContext, 'store' | '
 /** Interrupt once, but wait for the final receipts before choosing a diagnostic or a fatal error. */
 function deferRunnerFault(context: RunModuleContext, runId: string, state: ActiveRun, stepId: string,
   turn: SessionTurn, session: AgentSession | undefined, message: string): boolean {
-  if (turn.sessionError || !matchesDone(context.store.getRun(runId), state, stepId)) return false;
+  if (turn.sessionError || !matchesDone(context.store.getRun(runId), state, stepId, turn)) return false;
   const errors = turn.runnerErrors ??= [];
   errors.push(message);
   if (errors.length === 1 && session?.open) session.interrupt();

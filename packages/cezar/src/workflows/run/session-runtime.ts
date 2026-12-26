@@ -232,7 +232,7 @@ export class SessionRuntime {
           openingAccepted,
           (id, active, uiSink, event, emitting) => {
             if (options.turn.closed) return;
-            if (event.type === 'session.error' && event.fatal && matchesDone(this.context.store.getRun(id), active, options.stepId)) {
+            if (event.type === 'session.error' && event.fatal && matchesDone(this.context.store.getRun(id), active, options.stepId, options.turn)) {
               (options.turn.mapperErrors ??= []).push(event);
               return;
             }
@@ -307,7 +307,7 @@ export class SessionRuntime {
     if (message === undefined || turn.sessionError) return false;
     if (this.context.disposed() || this.facade.active.get(runId) !== state || state.liveSession.session !== session || this.isWorkerStopped(runId)) return false;
     const run = this.context.store.getRun(runId);
-    if (!run || executionBlockedByRootFinish(this.context.store, run) || !matchesDone(run, state, stepId)) return false;
+    if (!run || executionBlockedByRootFinish(this.context.store, run) || !matchesDone(run, state, stepId, turn)) return false;
     sink.flushAll();
     if (!this.peers.launch.turnSettler.settleRunnerFault(runId, state, stepId, turn)) return false;
     this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `Runner error after squawk_done: ${message}` });
@@ -976,7 +976,7 @@ export class SessionRuntime {
     const { runner, settings } = prepared;
     const openingRecord = this.prepareContinuationRecord(runId, stepId, state, record);
     if (openingRecord === null) return;
-    const opened = await this.openContinuationTurn(runId, stepId, state, openingRecord, settings, {
+    const opened = await this.openContinuationTurn(runId, stepId, state, openingRecord, settings, turn, {
       prompt, images, persistedImages, persistedAttachments,
     });
     if (!opened) return;
@@ -1050,6 +1050,7 @@ export class SessionRuntime {
     state: ActiveRun,
     openingRecord: RunRecord | undefined,
     settings: ContinuationSettings,
+    turn: SessionTurn,
     inputs: {
       prompt: string;
       images: PastedContent[];
@@ -1066,7 +1067,10 @@ export class SessionRuntime {
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'restore-question', session: state.liveSession.session, pending: answer.askSeq === undefined && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     const wake = this.peers.inputDelivery.prepareOpeningWake(runId, state, opening.checkpoint, prompt);
     if (wake.kind === 'empty') { this.retireEmptyOpeningWake(runId, stepId, state, wake.capped, wake.blocked); return undefined; }
-    if (wake.kind === 'wake') prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
+    if (wake.kind === 'wake') {
+      turn.carriedDone = wake.carriedDone;
+      prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
+    }
     const skills: ContinuationSkills = { fallback: this.continuationFallbackSkill(runId, stepId, state, settings) };
     if (!state.inputState.openingWake) {
       const native = await this.peers.runSkills.openingInput(runId, state, [{ type: 'text', text: prompt }]);
