@@ -29,6 +29,7 @@ import {
   TaskViewTabs,
   TasksLoading,
   areAllGroupsCollapsed,
+  taskListHeader,
   useTaskHeaderScope,
 } from './task-list-parts'
 
@@ -114,20 +115,26 @@ function referencesVisible({ folds, sections }: FinishedSource, groups: Finished
 
 function finishedHeader(context: React.ContextType<typeof StationPageContext>, source: FinishedSource, scope: ReturnType<typeof useTaskHeaderScope>) {
   const { bulk, count, fixed, newTaskTo, setView, tabCounts, view } = source
+  const tabs = (
+    <TaskViewTabs
+      view={view}
+      onSelect={setView}
+      activeCount={tabCounts.active}
+      archivedCount={tabCounts.archived}
+      trailing={count ? <ListCount slot={fixed.countSlot} {...count} /> : null}
+    />
+  )
+  const heading = stationPageHeading(context, {
+    station: 'finished',
+    scope: scope.scope,
+  })
+  const taskHeader = taskListHeader({ title: typeof heading.title === 'string' ? heading.title : '', scope, status: tabs })
   return {
-    ...stationPageHeading(context, {
-      station: 'finished',
-      scope: scope.scope,
-      status: (
-        <TaskViewTabs
-          view={view}
-          onSelect={setView}
-          activeCount={tabCounts.active}
-          archivedCount={tabCounts.archived}
-          trailing={count ? <ListCount slot={fixed.countSlot} {...count} /> : null}
-        />
-      ),
-    }),
+    ...heading,
+    scope: taskHeader.scope,
+    scopeSlot: taskHeader.scopeSlot,
+    hideScopeOnMobile: taskHeader.hideScopeOnMobile,
+    headerExtra: taskHeader.status,
     secondaryActions: <TaskBulkActions surface="desktop" view={view} {...bulk} />,
     primaryAction:
       newTaskTo === null ? undefined : (

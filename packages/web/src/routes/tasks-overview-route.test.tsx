@@ -305,10 +305,12 @@ describe('ProjectFinishedRoute — wired to the app', () => {
         </QueryClientProvider>,
       )
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
+      expect(document.querySelector('[data-slot="tasks-header-status"]')?.getAttribute('aria-busy')).toBe('true')
+      expect(overviewTab('archived')).toBeNull()
       releaseProjects()
       await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
       await waitFor(() => expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar · Alpha'))
-      expect([...shown]).toEqual(['Hangar', 'Hangar · Alpha'])
+      expect([...shown]).toEqual(['Hangar · Alpha'])
     } finally { observer.disconnect() }
   })
 

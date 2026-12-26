@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { waitForSettledSample } from './visual-ready'
@@ -194,4 +195,46 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       browser.screenshot(`${artifactsDir}/page-shell-mobile-${theme}.png`, { viewport: true })
     })
   }
+
+  it('keeps Hangar tabs fixed when the unread result count changes', () => {
+    browser.setViewport(DESKTOP.width, DESKTOP.height)
+    const run = (id: string) => ({
+      id,
+      projectId: bootProject,
+      title: `Finished ${id}`,
+      task: `Finished ${id}`,
+      workflow: 'default',
+      status: RUN_STATUS.done,
+      createdAt: new Date(0).toISOString(),
+      finishedAt: new Date(60_000).toISOString(),
+      archived: false,
+      tokensUsed: 0,
+      steps: [],
+    })
+    const setRuns = (runs: ReturnType<typeof run>[]) => {
+      browser.routeJson('**/api/v1/workspace/runs-index', {
+        projectsDigest: 'page-shell-tabs',
+        runs,
+        perProjectLimit: 200,
+        truncated: [],
+        unread: [],
+        referenceStatuses: {},
+        generation: `page-shell-tabs-${runs.length}`,
+        eventSeq: 0,
+      })
+      browser.routeJson('*/run-summaries*', runs)
+      browser.goto(routeUrl(ROUTES[0], false))
+      browser.waitForFunction(`document.querySelector('[data-slot="overview-tab"][data-view="archived"]') !== null`)
+      return browser.evaluate(`(() => { const r = document.querySelector('[data-slot="overview-tab"][data-view="archived"]').getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) } })()`) as { x: number; y: number }
+    }
+    try {
+      const one = setRuns([run('one')])
+      const twelve = setRuns(Array.from({ length: 12 }, (_, index) => run(String(index + 1))))
+      expect(twelve).toEqual(one)
+    } finally {
+      browser.unroute('*/run-summaries*')
+      browser.unroute('**/api/v1/workspace/runs-index')
+    }
+  })
+
 })
