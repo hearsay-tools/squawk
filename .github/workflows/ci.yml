@@ -479,6 +479,8 @@ jobs:
         # Two bounded attempts fit within the 5-minute install step, including
         # forced termination grace and the pause between attempts (hearsay-tools/squawk#4749).
         run: &pnpm-install-no-scripts |
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
           for attempt in 1 2; do
             status=0
             timeout --kill-after=15s 2m pnpm install --frozen-lockfile --ignore-scripts || status=$?
