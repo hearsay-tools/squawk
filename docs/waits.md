@@ -75,7 +75,14 @@ keeps the session, or a native subagent that still runs, keeps it open. A comman
 left running in a session that closes may stop, so the answer to such a timer tells the agent to
 start it with `hsq job start`.
 
-This lets one task do periodic work in one conversation, for example "check the error log every
+A job can outlive the agent session. On Linux, stopping or restarting the Squawk service
+ends the processes its sessions started. With `KillMode=control-group`, systemd stops every
+process in the service's control group, including `hsq job` commands and Squeal daemons.
+Detaching a process does not take it out of that group. Squawk keeps the job's files
+while the task is live, not the running command. After a restart, run the original `hsq job start`
+command again or restart the Squeal daemon with `squeal start` in the affected worktree.
+
+A timer lets one task do periodic work in one conversation, for example "check the error log every
 morning and report what is new". For a new task at each occurrence, use an automation instead.
 
 With **Monitoring wake-up** turned off in **Settings → Resources**,
