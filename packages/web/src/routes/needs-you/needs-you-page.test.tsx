@@ -92,7 +92,7 @@ it.each([
   expect(document.querySelector('[data-slot="page-header-subtitle"]')).toBeNull()
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   const notice = screen.getByRole('alert')
-  expect(notice.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  expect(within(notice).getByRole('button', { name: 'Retry' })).toBeTruthy()
   if (withCard) {
     const card = screen.getByRole('button', { name: 'Resolve one' })
     expect(notice.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
