@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { GithubItem } from '@open-mercato/cezar-api-client'
 import { resetToasts } from '@/components/ui/toaster'
 import { githubItemSchema } from '@open-mercato/cezar-api-client/contract/github'
+import { onlineManager } from '@tanstack/react-query'
 import { queryKeys } from '@/api/queries'
 import { ListViewportResizeObserver } from './github-geometry.testkit'
 import { FAILING_QUERY, REVIEW_QUERY } from './github-sidebar-model'
@@ -94,6 +95,37 @@ describe('scroll-driven paging (hearsay-tools/cezarion#1183, port of open-mercat
     // The last page is in: no sentinel, no observer, nothing left to offer.
     expect(sentinel()).toBeNull()
     expect(live()).toHaveLength(0)
+  })
+
+  it('hydrates checks on all three PR pages without requesting earlier rows again', async () => {
+    const prs = Array.from({ length: 105 }, (_, i) => ({ ...PR_137, number: i + 1, checks: null }))
+    const page = (start: number, prsNextCursor: string | null) => jsonResponse({
+      ...GITHUB, prs: prs.slice(start, start + 50), prsNextCursor, issuesNextCursor: null,
+    })
+    stubFetch({
+      'GET /api/v1/github?limit=50': () => page(0, 'p2'),
+      'GET /api/v1/github?limit=50&prsCursor=p2&issuesDone=1': () => page(50, 'p3'),
+      'GET /api/v1/github?limit=50&prsCursor=p3&issuesDone=1': () => page(100, null),
+    })
+    const batches: number[][] = []
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname !== '/api/v1/github/checks') return base(input, init)
+      const numbers = url.searchParams.get('prs')!.split(',').map(Number)
+      batches.push(numbers)
+      return jsonResponse({ available: true, checks: Object.fromEntries(numbers.map(n => [n, 'passing'])) })
+    })
+    renderAt('/github/prs')
+    const glyphs = () => document.querySelectorAll('[data-slot="gh-row-checks"][data-checks="passing"]').length
+    await waitFor(() => expect(glyphs()).toBe(50))
+    act(() => live()[0]!.fire(true))
+    await waitFor(() => expect(glyphs()).toBe(100))
+    act(() => live()[0]!.fire(true))
+    await waitFor(() => expect(rows()).toHaveLength(105))
+    await waitFor(() => expect(glyphs()).toBe(105))
+    expect(batches.map(batch => batch.length)).toEqual([50, 50, 5])
+    expect(batches.flat()).toEqual(prs.map(pr => pr.number))
   })
 
   it('does not fetch while the sentinel stays out of view', async () => {
@@ -369,10 +401,120 @@ describe('cross-state search fallback (#730)', () => {
     expect(typedSearches(sent)).toHaveLength(requestCount)
   })
 
+  it('hydrates the selected PR even when no page contains it', async () => {
+    const sent = stubFetch({
+      'GET /api/v1/github/items/pr/4507': () => jsonResponse({ available: true, item: MERGED_PR }),
+      'GET /api/v1/github/checks?prs=4507': () => jsonResponse({ available: true, checks: { 4507: 'pending' } }),
+    })
+    const client = renderAt('/github/prs/4507')
+    const badge = () => detail()?.querySelector('[data-slot="gh-checks"]')?.getAttribute('data-checks')
+    await waitFor(() => expect(badge()).toBe('pending'))
+    // A page in flight can catch up with the detail the reader opened from a link.
+    act(() => {
+      client.setQueryData(queryKeys.githubPages(50), {
+        pages: [GITHUB, { ...GITHUB, prs: [MERGED_PR, { ...PR_137, number: 4508 }] }], pageParams: [{}, { prsCursor: 'p2' }],
+      })
+    })
+    const requests = () => sent.filter(r => r.path.startsWith('/api/v1/github/checks?')).map(r => r.path)
+    await waitFor(() => expect(requests().some(path => path.includes('4508'))).toBe(true))
+    expect(requests().filter(path => path.includes('4507'))).toHaveLength(1)
+    expect(badge()).toBe('pending')
+  })
+
+  it('keeps hydrated checks when a page absorbs only part of a search batch', async () => {
+    const other = { ...MERGED_PR, number: 4508, url: 'https://github.com/acme/demo/pull/4508', title: 'Another payment fix' }
+    const sent = stubFetch({
+      'GET /api/v1/github/search?kind=pr&q=payment': () => jsonResponse({ available: true, items: [MERGED_PR, other] }),
+      'GET /api/v1/github/checks?prs=4507%2C4508': () => jsonResponse({
+        available: true, checks: { 4507: 'passing', 4508: 'pending' }, sync: { status: 'refreshing', pollAfterMs: 5000 },
+      }),
+      'GET /api/v1/github/checks?prs=4507': () => jsonResponse({ available: true, checks: { 4507: 'failing' } }),
+      'GET /api/v1/github/checks?prs=4507&refresh=1': () => jsonResponse({ available: true, checks: { 4507: 'pending' } }),
+    })
+    const client = renderAt('/github/prs')
+    const badge = (n: number) => document.querySelector(`[data-number="${n}"] [data-slot="gh-row-checks"]`)?.getAttribute('data-checks')
+    const requests = () => sent.filter(r => r.path.includes('/github/checks?prs=45')).map(r => r.path)
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    fireEvent.change(searchBox(), { target: { value: 'payment' } })
+    await waitFor(() => expect(badge(4508)).toBe('pending'))
+    expect(badge(4507)).toBe('passing')
+    vi.useFakeTimers()
+    // The local match replaces both remote hits. Only the unrelated new row needs a fetch.
+    act(() => {
+      client.setQueryData(queryKeys.githubPages(50), {
+        pages: [GITHUB, { ...GITHUB, prs: [MERGED_PR, { ...PR_137, number: 4509 }] }], pageParams: [{}, { prsCursor: 'p2' }],
+      })
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(hits()).toBeNull()
+    expect(requests()).toEqual(['/api/v1/github/checks?prs=4507%2C4508', '/api/v1/github/checks?prs=4509'])
+    expect(badge(4507)).toBe('passing')
+    expect(client.getQueryCache().find({ queryKey: queryKeys.githubChecks([4507, 4508]) })?.isActive()).toBe(false)
+    // A server-directed poll follows only the retained number, then explicit refresh still bypasses the cache.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    vi.useRealTimers()
+    expect(requests().slice(2)).toEqual(['/api/v1/github/checks?prs=4507'])
+    expect(badge(4507)).toBe('failing')
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.githubChecks([4507]) }))
+    await waitFor(() => expect(badge(4507)).toBe('pending'))
+    expect(requests().at(-1)).toBe('/api/v1/github/checks?prs=4507&refresh=1')
+  })
+
+  it.each(['ordinary', 'paused', 'explicit'])('continues a %s checks read across consecutive batch splits', async mode => {
+    const prs = [4507, 4508, 4509].map(number => ({ ...MERGED_PR, number, url: `https://github.com/acme/demo/pull/${number}` }))
+    const suffix = mode === 'explicit' ? '&refresh=1' : ''
+    const original = '/api/v1/github/checks?prs=4507%2C4508%2C4509'
+    const pair = '/api/v1/github/checks?prs=4507%2C4508'
+    const single = '/api/v1/github/checks?prs=4507'
+    let finishOld!: () => void
+    const late = new Promise<void>(resolve => { finishOld = resolve })
+    const oldAnswer = () => late.then(() => jsonResponse({ available: true, checks: { 4507: 'pending' } }))
+    let finishLatest!: (response: Response) => void
+    const latest = new Promise<Response>(resolve => { finishLatest = resolve })
+    let hydrated = false
+    const sent = stubFetch({
+      'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, prs }),
+      [`GET ${original}`]: () => hydrated ? oldAnswer() : jsonResponse({ available: true, checks: { 4507: 'passing' } }),
+      [`GET ${original}&refresh=1`]: oldAnswer,
+      [`GET ${pair}${suffix}`]: oldAnswer,
+      [`GET ${single}${suffix}`]: () => latest,
+    })
+    const client = renderAt('/github/prs')
+    const badge = () => document.querySelector('[data-number="4507"] [data-slot="gh-row-checks"]')?.getAttribute('data-checks')
+    await waitFor(() => expect(badge()).toBe('passing'))
+    hydrated = true
+    const filter = { queryKey: queryKeys.githubChecks([4507, 4508, 4509]) }
+    const shrink = async (count: number) => {
+      act(() => {
+        client.setQueryData(queryKeys.githubPages(50), { pages: [{ ...GITHUB, prs: prs.slice(0, count) }], pageParams: [{}] })
+      })
+      await waitFor(() => expect(rows()).toHaveLength(count))
+      expect(badge()).toBe('passing')
+    }
+    try {
+      if (mode === 'paused') onlineManager.setOnline(false)
+      const read = mode === 'explicit' ? client.invalidateQueries(filter) : client.refetchQueries(filter)
+      expect(client.getQueryState(filter.queryKey)?.fetchStatus).toBe(mode === 'paused' ? 'paused' : 'fetching')
+      await shrink(2)
+      await shrink(1)
+      if (mode === 'paused') act(() => { onlineManager.setOnline(true) })
+      await waitFor(() => expect(sent.map(r => r.path)).toContain(single + suffix))
+      finishLatest(jsonResponse({ available: true, checks: { 4507: 'failing' } }))
+      await waitFor(() => expect(badge()).toBe('failing'))
+      finishOld()
+      await act(async () => { await read })
+      expect(badge()).toBe('failing')
+      expect(sent.filter(r => r.path.startsWith('/api/v1/github/checks?')).map(r => r.path)).toEqual(
+        mode === 'paused' ? [original, single] : [original, original + suffix, pair + suffix, single + suffix],
+      )
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('hydrates searched PR checks within 100 numbers', async () => {
     const openPrs = Array.from({ length: 105 }, (_, i) => ({ ...MERGED_PR, number: i + 1, title: `Open work ${i}`, url: `https://github.com/acme/demo/pull/${i + 1}`, checks: null }))
-    const expectedNumbers = [MERGED_PR.number, ...openPrs.slice(0, 99).map(pr => pr.number)]
-    const checksPath = `/api/v1/github/checks?prs=${encodeURIComponent(expectedNumbers.join(','))}`
+    const checksPath = '/api/v1/github/checks?prs=4507'
     const sent = stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, prs: openPrs }),
       'GET /api/v1/github/search?kind=pr&q=4507': () => jsonResponse({ available: true, items: [MERGED_PR] }),

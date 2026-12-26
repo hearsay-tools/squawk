@@ -1,9 +1,9 @@
 import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useEffect, useMemo } from 'react'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
+import type { GithubChecksData, GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
 import { isCockpitE2e } from '@/lib/e2e-mode'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { subscribeLiveRead, useLiveRead } from './live-reads'
@@ -185,9 +185,24 @@ export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', quer
 
 /** Lazy PR checks glyphs (`/api/github/checks`, #664). */
 export function useGithubChecks(prNumbers: number[], enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.githubChecks(prNumbers),
-    queryFn: ({ signal, client, queryKey }) => getGithubChecks(prNumbers, { signal, refresh: client.getQueryState(queryKey)?.isInvalidated === true }),
+  return useQuery(githubChecksOptions(prNumbers, enabled))
+}
+
+type ChecksSeed = { data: GithubChecksData; updatedAt: number; refresh: boolean; revalidate: boolean }
+
+export function githubChecksOptions(prNumbers: number[], enabled = true, seed?: ChecksSeed) {
+  const key = queryKeys.githubChecks(prNumbers)
+  return queryOptions({
+    // An older cached subset must not mask the answer from the batch we just split.
+    queryKey: seed ? [...key, seed.updatedAt] as const : key,
+    initialData: () => seed?.data,
+    initialDataUpdatedAt: () => seed?.updatedAt,
+    refetchOnMount: seed ? (seed.refresh || seed.revalidate) && 'always' : true,
+    queryFn: ({ signal, client, queryKey }) => {
+      const state = client.getQueryState(queryKey)
+      const refresh = state?.isInvalidated === true || (seed?.refresh === true && state?.dataUpdateCount === 0)
+      return getGithubChecks(prNumbers, { signal, refresh })
+    },
     enabled: enabled && prNumbers.length > 0,
     staleTime: 20_000,
     refetchInterval: githubPoll,

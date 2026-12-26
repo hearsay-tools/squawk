@@ -712,8 +712,66 @@ test('pnpm setup, cached Node setup and pnpm install are bounded and retried onc
   assert.equal(checked, 23, 'twelve pnpm setups and eleven cached Node setups');
 });
 
+test('the complexity and clone installs retry bounded ignore-scripts attempts', () => {
+  const { jobs } = workflow();
+  const installs = ['complexity-gate', 'clone-gate'].map(id => {
+    const job = jobs[id];
+    const step = job.steps.find(item => item.name === 'Install dependencies without lifecycle scripts');
+    assert.equal(job['timeout-minutes'], 10, id);
+    assert.equal(step['timeout-minutes'], 5, `${id}: two 135s attempts and a 10s pause leave 20s`);
+    assert.equal(step['continue-on-error'], undefined, id);
+    return step.run;
+  });
+  assert.equal(installs[0], installs[1], 'both gates share one install body');
+  assert.match(installs[0], /^ {2}timeout --kill-after=15s 2m pnpm install --frozen-lockfile --ignore-scripts \|\| status=\$\?$/m);
+  assert.match(installs[0], /then sleep 10; fi$/m);
+  checkInstall(installs[0], 'install --frozen-lockfile --ignore-scripts', true);
+});
+
+test('full-suite retries only eligible pnpm and cached Node setup attempts', () => {
+  const full = yaml.parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/full-suite.yml'), 'utf8'));
+  const ci = workflow();
+  const guard = "hashFiles('.github/actions/node-dist/action.yml') != ''";
+  for (const name of ['typecheck', 'unit-tests', 'build-and-package', 'vitest', 'cockpit-browser']) {
+    const { steps } = full.jobs[name];
+    for (const [id, condition] of [['setup-pnpm', undefined], ['node-dist-setup', guard]]) {
+      const at = steps.findIndex(step => step.id === id);
+      assert.ok(at >= 0, `${name}: missing ${id}`);
+      const first = steps[at], retry = steps[at + 1];
+      const original = ci.jobs[name].steps.find(step => step.id === id);
+      assert.equal(first.uses, original.uses, name);
+      assert.equal(first.if, condition, name);
+      assert.equal(first['continue-on-error'], true, name);
+      assert.equal(first['timeout-minutes'], original['timeout-minutes'], name);
+      assert.equal(retry['timeout-minutes'], first['timeout-minutes'], name);
+      assert.equal(retry['continue-on-error'], undefined, name);
+      assert.equal(retry.uses, first.uses, name);
+      assert.deepEqual(retry.with, first.with, name);
+      assert.deepEqual(first.with, condition ? { ...original.with, cache: 'pnpm', 'cache-dependency-path': 'pnpm-lock.yaml' } : original.with, name);
+      // Keep Actions' implicit success() guard for job cancellation; a step timeout can report cancelled.
+      assert.equal(retry.if, [condition, `steps['${id}'].outcome != 'success'`].filter(Boolean).join(' && '), name);
+    }
+    const fallback = steps.filter(s => s.name === 'Set up Node.js without node-dist');
+    assert.equal(fallback.length, 1);
+    assert.equal(fallback[0].if, "hashFiles('.github/actions/node-dist/action.yml') == ''");
+  }
+});
+
+test('remote setup downloads retry all curl errors without changing their bounds', () => {
+  const remote = fs.readFileSync(path.join(repoRoot, '.ai', 'scripts', 'squeal-remote-setup.sh'), 'utf8');
+  const docker = fs.readFileSync(path.join(repoRoot, '.ai', 'squeal-runner', 'Dockerfile'), 'utf8');
+  assert.equal((remote.match(/curl -fL --retry 3 --retry-all-errors --connect-timeout/g) || []).length, 2);
+  assert.match(remote, /--max-time 180/);
+  assert.match(remote, /--max-time 300/);
+  assert.match(docker, /curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300/);
+});
+
 test('the shared pnpm install body retries a failed or hung attempt once', () => {
   const install = workflow().jobs.typecheck.steps.find(s => s.name === 'Install pnpm dependencies');
+  checkInstall(install.run, 'install --frozen-lockfile');
+});
+
+function checkInstall(body, args, checkCancel = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-pnpm-install-'));
   try {
     const log = path.join(dir, 'calls');
@@ -721,26 +779,28 @@ test('the shared pnpm install body retries a failed or hung attempt once', () =>
     fs.writeFileSync(path.join(dir, 'pnpm'), [
       '#!/bin/sh',
       `echo "$*" >> '${log}'`,
+      'if [ "$EXITS" = cancel ]; then exit 1; fi',
       `exit "$(echo "$EXITS" | cut -d' ' -f"$(($(wc -l < '${log}')))")"`,
     ].join('\n'), { mode: 0o755 });
-    fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nif [ "$EXITS" = cancel ]; then kill -TERM "$PPID"; fi\n', { mode: 0o755 });
     const run = (exits) => {
       fs.rmSync(log, { force: true });
-      const result = spawnSync('bash', ['-e', '-c', install.run], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EXITS: exits } });
+      const result = spawnSync('bash', ['-e', '-c', body], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, EXITS: exits } });
       return { status: result.status, calls: fs.readFileSync(log, 'utf8').trim().split('\n'), out: result.stdout };
     };
-    assert.deepEqual(run('0'), { status: 0, calls: ['install --frozen-lockfile'], out: '' });
+    assert.deepEqual(run('0'), { status: 0, calls: [args], out: '' });
     const recovered = run('124 0');
     assert.equal(recovered.status, 0);
-    assert.equal(recovered.calls.length, 2);
+    assert.deepEqual(recovered.calls, [args, args]);
     assert.match(recovered.out, /::warning::pnpm install attempt 1 of 2 failed with exit 124/);
     const failed = run('1 23');
     assert.equal(failed.status, 23, 'the second failure fails the step with its exit code');
-    assert.equal(failed.calls.length, 2, 'no third attempt');
+    assert.deepEqual(failed.calls, [args, args], 'no third attempt');
+    if (checkCancel) assert.deepEqual(run('cancel').calls, [args], 'no retry after cancellation');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}
 
 test('genuine failure and cancellation never green the aggregate', () => {
   const gate = workflow().jobs.verify.steps.find(s => s.name === 'Require every verification job');
@@ -1008,7 +1068,7 @@ test('the complexity gate runs the workflow commit and reads the pull request he
   assert.equal(checkouts[0].with['fetch-depth'], 1);
   assert.doesNotMatch(JSON.stringify(job), /base\.sha|refs\/pull\/\{0\}\/merge|allow-unsafe-pr-checkout/);
   assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'read' });
-  const install = job.steps.find(step => /^pnpm install/.test(step.run ?? ''));
+  const install = job.steps.find(step => INSTALL_RUN.test(step.run ?? ''));
   assert.match(install.run, /--frozen-lockfile/);
   assert.match(install.run, /--ignore-scripts/);
   assert.ok(job.steps.indexOf(install) > job.steps.indexOf(checkouts[0]));

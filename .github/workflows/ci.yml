@@ -475,7 +475,20 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies without lifecycle scripts
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        timeout-minutes: 5
+        # Two bounded attempts fit within the 5-minute install step, including
+        # forced termination grace and the pause between attempts (hearsay-tools/squawk#4749).
+        run: &pnpm-install-no-scripts |
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          for attempt in 1 2; do
+            status=0
+            timeout --kill-after=15s 2m pnpm install --frozen-lockfile --ignore-scripts || status=$?
+            if [ "$status" = 0 ]; then exit 0; fi
+            echo "::warning::pnpm install attempt $attempt of 2 failed with exit $status (124: it ran past 2 min)"
+            if [ "$attempt" = 1 ]; then sleep 10; fi
+          done
+          exit "$status"
       - name: Reject function complexity growth
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -598,7 +611,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - name: Install dependencies without lifecycle scripts
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        timeout-minutes: 5
+        run: *pnpm-install-no-scripts
       - name: Reject new code clones
         env:
           EVENT_NAME: ${{ github.event_name }}
