@@ -108,6 +108,8 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
   });
 
   const automationProjects = new WeakMap<AutomationStore, { root: string; github: Awaited<ReturnType<typeof projectGithub>> }>();
+  // Recovery may defer preparation. A replacement store after takeover or a move must not inherit the reset.
+  const pendingBaseline = new WeakSet<AutomationStore>();
   let active: ServerStartContext | undefined;
 
   // Discovery runs again after takeover. Key the remote by store, not project id: the
@@ -115,6 +117,7 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
   async function prepareAutomationStore(id: string, root: string, store: AutomationStore, rebaseline = false): Promise<void> {
     const start = active;
     if (!start || automationProjects.has(store)) return;
+    if (rebaseline) pendingBaseline.add(store);
     const github = await projectGithub(root, context.projectLogins(root));
     const current = () => active === start && !start.stopped() && start.isListening() && coordinator.isCurrent(id, store);
     if (!current() || projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
@@ -122,7 +125,8 @@ function createAutomationsServerRuntime(context: ServerPluginContext): Automatio
       if (!await recoverReservations(id, root, store)) return;
       assertBackgroundCurrent();
       if (projectAdmissionRefusal(store.dataDir) || automationProjects.has(store)) return;
-      if (rebaseline && github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
+      if (pendingBaseline.has(store) && github) rebaselineIdleAutomations(store, emitWorkspaceAutomationChange(id));
+      pendingBaseline.delete(store);
       automationProjects.set(store, { root, github });
     });
   }

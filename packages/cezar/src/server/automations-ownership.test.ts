@@ -204,6 +204,43 @@ it('preserves an idle GitHub cursor for normal catch-up after takeover', async (
   } finally { runtime.onServerStop(); }
 });
 
+it.each(['startup', 'added'])('resets an idle poll after deferred reservation recovery at %s', async moment => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir } = fixture();
+  const store = AutomationStore.open(dataDir);
+  for (const id of ['daily', 'once']) store.delete(id);
+  const receipt = store.reserveReceipt({ automationId: 'poll', revision: 1, eventId: 'issue-7' })!;
+  store.endReservation(receipt.receiptId);
+  const projects = moment === 'startup' ? [project] : [];
+  const events = new WorkspaceEventBus();
+  const find = vi.fn(() => new Map([[receipt.receiptId, 'run']]));
+  let offline = true;
+  const resolve = vi.fn(async () => ({ ...project, dataDir, store: offline
+    ? { unavailable: new Error('offline') } : { queries: { findRunIdsByAutomationReceipt: find } } }));
+  const poll = vi.fn(async () => ({ candidates: [], pages: 1, truncated: false }));
+  vi.spyOn(github, 'projectGithub').mockResolvedValue({ owner: 'acme', repo: 'app', poller: { poll } as never });
+  const runtime = getAutomationsServerRuntime({
+    capabilities: () => ({ automations: true }), workspaceEvents: events, projectLogins: () => undefined,
+    projects: { list: async () => projects, peek: () => undefined, resolve }, ensureProjectsReady: async () => projects,
+  } as unknown as ServerPluginContext);
+  try {
+    runtime.onServerStart({ projectsReady: Promise.resolve(projects), isListening: () => true, stopped: () => false } as unknown as ServerStartContext);
+    await vi.advanceTimersByTimeAsync(1);
+    if (moment === 'added') {
+      projects.push(project);
+      events.emit('project-added', { project });
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(resolve).toHaveBeenCalled();
+    expect(store.logs()).toEqual([]);
+    offline = false;
+    await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS + 5);
+    expect(find).toHaveBeenCalledWith([receipt.receiptId]);
+    expect(poll).not.toHaveBeenCalled();
+    expect(store.logs({ result: 'baseline' })).toHaveLength(1);
+  } finally { runtime.onServerStop(); }
+});
+
 it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before polling a cold project: %s run store', async scenario => {
   vi.useFakeTimers({ now: Date.parse(at) });
   const { project, dataDir, owner, release } = fixture();
