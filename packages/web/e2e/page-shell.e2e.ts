@@ -16,6 +16,8 @@ interface ShellSample {
   template: string | null
   density: string | null
   route: string | null
+  headerRight: number | null
+  actionsRight: number | null
   titleLeft: number | null
   /** The section list beside the page, which moves the title by its width. */
   listWidth: number
@@ -88,6 +90,8 @@ function measureShell(theme: 'light' | 'dark'): ShellSample {
         template: shell?.getAttribute('data-template') ?? null,
         density: shell?.getAttribute('data-density') ?? null,
         route: shell?.getAttribute('data-route') ?? null,
+        actionsRight: shell?.querySelector('[data-slot="page-shell-header-actions"]')?.getBoundingClientRect().right ?? null,
+        headerRight: shell?.querySelector('[data-slot="page-shell-header-row"]')?.getBoundingClientRect().right ?? null,
         titleLeft: titleRect ? Math.round(titleRect.left) : null,
         listWidth: Math.round(document.querySelector('[data-slot="section-page-list"]')?.getBoundingClientRect().width ?? 0),
         titleVisible: Boolean(titleRect),
@@ -133,6 +137,11 @@ describe('PageShell unified layout templates across themes and viewports', () =>
         expect(sample.titleVisible, entry.name).toBe(true)
         expect(sample.overflow, `${entry.name} desktop overflow`).toBe(false)
         if (sample.titleLeft !== null) origins.push({ name: entry.name, left: sample.titleLeft - sample.listWidth })
+        if (entry.path === '/finished') {
+          expect(sample.headerRight).toBeTypeOf('number')
+          expect(sample.actionsRight, entry.name).toBe(sample.headerRight)
+          if (entry.scoped) expect(sample.primaryAction?.right, entry.name).toBe(Math.round(sample.headerRight!))
+        }
         for (const button of sample.headerButtons) {
           expect(button.height, `${entry.name} header button "${button.label}" height`).toBe(36)
           expect(button.right, `${entry.name} header button "${button.label}" inside viewport`).toBeLessThanOrEqual(DESKTOP.width)
@@ -197,7 +206,7 @@ describe('PageShell unified layout templates across themes and viewports', () =>
     })
   }
 
-  it.each([DESKTOP, PHONE])('keeps Hangar tabs fixed when the unread result count changes at $width', async ({ width, height }) => {
+  it.each([DESKTOP, { width: 390, height: 844 }, PHONE])('keeps Hangar tabs fixed when the unread result count changes at $width', async ({ width, height }) => {
     browser.setViewport(width, height)
     const run = (id: string) => ({
       id,
@@ -217,12 +226,16 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       browser.goto(routeUrl(ROUTES[0], false))
       const title = `document.querySelector('[data-slot="page-shell-header-title"]')?.textContent`
       expect(browser.waitForValue(title, value => value === heading)).toBe(heading)
-      return waitForSettledSample(browser, `(() => {
+      const sample = waitForSettledSample<{ x: number; y: number; lines: number }>(browser, `(() => {
         const tab = document.querySelector('[data-slot="overview-tab"][data-view="archived"]');
         if (!tab || ${title} !== ${JSON.stringify(heading)}) return null;
         const r = tab.getBoundingClientRect();
-        return { x: r.x, y: r.y };
-      })()`, value => value !== null)
+        const h1 = document.querySelector('[data-slot="page-shell-header-title"]');
+        const lines = h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight);
+        return { x: r.x, y: r.y, lines };
+      })()`)
+      expect(sample.lines, heading).toBeCloseTo(1, 1)
+      return { x: sample.x, y: sample.y }
     }
     const setRuns = (count: number) => {
       const runs = Array.from({ length: count }, (_, i) => run(String(i + 1)))

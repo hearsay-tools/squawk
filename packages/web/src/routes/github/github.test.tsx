@@ -225,7 +225,6 @@ describe('the GitHub tab lists', () => {
     expect(refresh.getAttribute('aria-label')).toBe('Refresh from GitHub')
     expect(refresh.textContent).toBe('')
     expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
-    expect(document.querySelector('[data-slot="gh-page-actions"]')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Set up automations' })).toBeNull()
   })
 
