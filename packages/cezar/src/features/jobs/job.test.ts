@@ -44,6 +44,20 @@ it('the launch prompt names stop for ending a job, never kill <pid>', () => {
 });
 const node = (script: string) => [process.execPath, '-e', script];
 
+it('the agent entry checks startup settings before help and never imports cockpit boot', async () => {
+  const [bin, ...prefix] = ownCommand();
+  const guard = `import { registerHooks } from 'node:module';
+    registerHooks({ load(url, context, next) {
+      if (url.endsWith('/boot.ts') || url.endsWith('/boot.js')) throw new Error('unexpected cockpit boot');
+      return next(url, context);
+    }});`;
+  const args = ['--import', `data:text/javascript,${encodeURIComponent(guard)}`, ...prefix, 'job', '--help'];
+  await expect(run(bin!, args)).resolves.toMatchObject({ stdout: expect.stringContaining('Usage: hsq job start'), stderr: '' });
+  await expect(run(bin!, args, { env: { ...process.env, CEZ_HOME: 'old', HSQ_HOME: '' } })).rejects.toMatchObject({
+    code: 1, stdout: '', stderr: expect.stringMatching(/^CEZ_HOME is no longer supported/),
+  });
+}, 30_000);
+
 it.runIf(posix)('a job started by a CLI process that has ended reports its real exit code to a process wait', async () => {
   const dir = scratch();
   const gate = join(dir, 'gate');
@@ -66,6 +80,9 @@ it.runIf(posix)('a job started by a CLI process that has ended reports its real 
   await written(started.exitFile);
   expect(probeProcessWait(request, Date.now())).toMatchObject({ outcome: 'exit_file', exitCode: 7 });
   expect(readFileSync(started.log, 'utf8')).toBe('out\nerr\n');
+  const [bin, ...prefix] = ownCommand();
+  const result = await run(bin!, [...prefix, 'job', 'status', 'build'], { env: { ...process.env, TMPDIR: dir } });
+  expect(JSON.parse(result.stdout)).toEqual(jobStatus(dir, 'build'));
   expect(jobStatus(dir, 'build')).toMatchObject({ state: 'exited', exitCode: 7 });
 }, 30_000);
 

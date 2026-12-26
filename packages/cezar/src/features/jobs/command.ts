@@ -1,11 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { shellQuote } from '../../core/shell-env.ts';
 
-/** This program's own entry as argv, as `artifactInstructions` builds it: from source in a checkout. */
+/** The prompt and both supervisor launch paths use the same private feature entry. */
 export function ownCommand(): string[] {
   const source = import.meta.url.endsWith('.ts');
-  const entry = fileURLToPath(new URL(source ? '../../index.ts' : '../../index.js', import.meta.url));
-  return [process.execPath, ...(source ? ['--import', import.meta.resolve('tsx')] : []), entry];
+  const entry = fileURLToPath(new URL(source ? '../../standalone.ts' : '../../standalone.js', import.meta.url));
+  return [process.execPath, ...(source ? ['--import', import.meta.resolve('tsx')] : []), entry, 'jobs'];
 }
 
 /**
