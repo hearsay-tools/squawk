@@ -20,7 +20,7 @@ test('native Windows lease proof keeps its production helper inputs and CI entry
   const helper = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.cs'), 'utf8');
   const churn = readFileSync(resolve(import.meta.dirname, './test-env-lease-churn-process.testkit.mjs'), 'utf8');
   assert.match(workflow, /runs-on: windows-2025/);
-  assert.match(workflow, /Verify production lease on native Windows\s+run: node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
+  assert.match(workflow, /Verify production lease on native Windows\s+shell: pwsh\s+run: node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
   for (const path of ['src/core/os-win-job.ts', 'scripts/windows-worker-job.cs', 'scripts/windows-worker-job.ps1']) {
     assert.ok(native.includes(`packages/cezar/${path}`), `native lease fixture must copy ${path}`);
     assert.ok(churn.includes(`packages/cezar/${path}`), `isolated churn fixture must copy ${path}`);
