@@ -4,7 +4,7 @@ import { git } from './git-command.ts';
 import type { WorktreeReclaimBlocker } from '@open-mercato/cezar-contract';
 import { cachedRecord, receiptCache } from './workspaces/receipt-cache.ts';
 import { existsSync, realpathSync, type Dirent } from 'node:fs';
-import { chmod, lstat, mkdir, readdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, realpath, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from './git-diff-base.ts';
 import { withPrivateIndex, type IndexGit, type LiveIndexCheck, type DiffRefusal } from './git-private-index.ts';
@@ -770,15 +770,37 @@ export async function branchesInUse(run: (args: string[]) => Promise<WorktreeGit
   return inUse;
 }
 
+/** Only ENOENT proves absence. A dangling link or a permission error requires the locked sweep. */
+async function absentForSweep(path: string): Promise<boolean> {
+  return lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
+}
+
+/** No Git registrations to prune and no task directories to reconcile. Only skip an
+ * ordinary checkout with a known data directory. A worktree created after this snapshot
+ * belongs to a later sweep; every mutation still takes the common-directory lock. */
+async function emptyWorktreeSweep(root: string): Promise<boolean> {
+  if (process.env.GIT_DIR !== undefined || process.env.GIT_COMMON_DIR !== undefined || process.env.GIT_WORK_TREE !== undefined) return false;
+  const admin = join(root, '.git');
+  const data = projectPaths(root).write;
+  try {
+    if (await realpath(data) !== data || !(await lstat(data)).isDirectory() || !(await lstat(admin)).isDirectory()) return false;
+    if (!await absentForSweep(join(admin, 'commondir'))) return false;
+    const [head, objects, refs] = await Promise.all(['HEAD', 'objects', 'refs'].map(name => lstat(join(admin, name))));
+    if (!head?.isFile() || !objects?.isDirectory() || !refs?.isDirectory()) return false;
+    return await absentForSweep(join(admin, 'worktrees')) && await absentForSweep(join(data, 'worktrees'));
+  } catch { return false; }
+}
+
 /**
  * Startup reconcile: `git worktree prune`, then remove each clean directory under
- * `.ai/cezar/worktrees/` whose run id is no longer in the store, and its branch when another
+ * `.ai/squawk/worktrees/` whose run id is no longer in the store, and its branch when another
  * ref holds it. Returns the removed run ids for the boot log. Never throws.
  */
 export async function pruneOrphans(
   repoRoot: string,
   validIds: ReadonlySet<string>,
 ): Promise<string[]> {
+  if (await emptyWorktreeSweep(repoRoot)) return [];
   return withWorktreeMutation(repoRoot, git => pruneOrphansLocked(repoRoot, validIds, git), { label: { operation: 'worktree-prune' } }).catch(() => []);
 }
 
