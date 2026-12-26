@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { agentsLoginRefusal } from '@hearsay-tools/squawk/plugin/runtime';
 import { z, type AgentRunSpec } from '@hearsay-tools/squawk/plugin';
 import { type CodexAppServerRpc, CodexRpcResponseError } from './codex-app-server-transport.ts';
@@ -108,36 +109,46 @@ function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { 
   if (removed.length > 0) refuse(include.field, include.from, `removes ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? ` and ${removed.length - 3} more` : ''}`);
 }
 
-export interface CodexLoginConfig {
-  /** For the `config` of `thread/start` and `thread/resume`. */
-  config: Record<string, unknown>;
-  /** A disabled layer has a policy, which the start can make active: compare the settings again after it. */
-  waitsForTrust: boolean;
+/** If this start makes Codex trust a project that has no trust setting. `unknown`: Squawk leaves the permissions to Codex. */
+export type CodexProjectTrust = 'given' | 'never' | 'unknown';
+
+/** If a disabled layer applies in the thread. Only a reason that is known to be final rules it out, because Codex can change its texts. */
+function applies(disabledReason: string | null | undefined, trust: CodexProjectTrust): boolean | 'unknown' {
+  if (!disabledReason) return true;
+  if (trust === 'never' || disabledReason.includes('is marked as untrusted')) return false;
+  return trust === 'given' && disabledReason.includes('as a trusted project') ? true : 'unknown';
 }
 
 /**
  * The thread config that gives the Agents login to each command, from an answer of `config/read`.
- * `session`: the variables of the app-server. `trusts`: this start makes Codex trust a project that has no trust setting. Throws a refusal when a
- * policy makes the login impossible. An error names settings, never values.
+ * `session`: the variables of the app-server. Throws a refusal when a policy makes the login
+ * impossible. An error names settings, never values.
  */
-export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trusts: boolean): CodexLoginConfig {
+export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trust: CodexProjectTrust): Record<string, unknown> {
   const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> => {
     const parsed = schema.safeParse(value);
     if (!parsed.success) throw agentsLoginRefusal(login.login, `this Codex did not return its settings as expected, so Squawk cannot check ${POLICY}. Update Codex`);
     return parsed.data;
   };
-  let waitsForTrust = false;
-  const layers: Layer[] = [];
-  for (const { name, config, disabledReason } of parse(answerSchema, answer).layers.reverse()) {
-    const policy = config[POLICY];
-    if (!policy) continue;
-    // The text of Codex can change, so a layer that it does not explain waits for the check after the start.
-    if (disabledReason && !(trusts && name.type === 'project' && disabledReason.includes('as a trusted project'))) {
-      waitsForTrust = true;
-      continue;
-    }
-    layers.push({ policy: parse(policySchema, policy), managed: name.type.startsWith('legacyManaged'), file: name.file });
+  const found = parse(answerSchema, answer).layers.reverse()
+    .map(({ name, config, disabledReason }) => ({ name, policy: config[POLICY], applies: applies(disabledReason, trust) }))
+    .filter(layer => layer.policy && layer.applies);
+  const configOf = (layers: typeof found) => configFor(login, session, layers.map(({ name, policy }) =>
+    ({ policy: parse(policySchema, policy), managed: name.type.startsWith('legacyManaged'), file: name.file })));
+  const known = found.filter(layer => layer.applies === true);
+  const config = configOf(known);
+  if (known.length < found.length && !gives(config, () => configOf(found))) {
+    throw agentsLoginRefusal(login.login, `Codex has not decided if it trusts this project, and the ${POLICY} of the project can change the login. Set trust_level for this project in the Codex config.toml, then start the task again`);
   }
+  return config;
+}
+
+/** A refusal is a difference too. */
+function gives(config: Record<string, unknown>, other: () => Record<string, unknown>): boolean {
+  try { return isDeepStrictEqual(other(), config); } catch { return false; }
+}
+
+function configFor(login: AgentsLogin, session: Env, layers: readonly Layer[]): Record<string, unknown> {
   const before = merge(layers);
   refuseUncheckedRoute(login, session, before.set);
   const wanted = required(login, session, before.set);
@@ -153,11 +164,11 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
   };
   // Only a managed file is above the thread config.
   refuseOverridden(login, wanted, merge([...layers.filter(layer => !layer.managed), { policy, managed: false }, ...layers.filter(layer => layer.managed)]));
-  return { config: Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value])), waitsForTrust };
+  return Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value]));
 }
 
 /** Asks the app-server of the session, because managed settings can be remote. */
-export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, login: AgentsLogin, session: Env, trusts: boolean): Promise<CodexLoginConfig> {
+export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, login: AgentsLogin, session: Env, trust: CodexProjectTrust): Promise<Record<string, unknown>> {
   const unread = `Codex did not return its settings, so Squawk cannot check ${POLICY}`;
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
@@ -171,5 +182,5 @@ export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, 
     const unknown = /unknown variant|method not found/i.test(error.message);
     throw agentsLoginRefusal(login.login, `${unread}. ${unknown ? 'This Codex cannot return them: update Codex' : 'Run codex in the project and correct the error in its settings'}`);
   } finally { clearTimeout(timer); }
-  return codexLoginConfig(answer, login, session, trusts);
+  return codexLoginConfig(answer, login, session, trust);
 }

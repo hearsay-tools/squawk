@@ -430,13 +430,12 @@ function replyWithRequirements(msg) {
   }
 }
 
-// Layers as Codex 0.179.0 returns them, the strongest first. `MOCK_CODEX_LAYERS_AFTER_START`: the layers
-// once a thread start made Codex trust the project.
+// Layers as Codex 0.179.0 returns them, the strongest first.
 function replyWithConfigLayers(msg) {
   const failure = process.env.MOCK_CODEX_CONFIG_READ;
   if (failure === 'silent') return;
   if (failure) emit({ id: msg.id, error: { code: -32600, message: failure } });
-  else emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse((ciWire && process.env.MOCK_CODEX_LAYERS_AFTER_START) || process.env.MOCK_CODEX_LAYERS || '[]') } });
+  else emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
 
 async function handleThread(msg) {

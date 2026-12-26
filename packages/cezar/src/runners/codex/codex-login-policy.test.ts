@@ -10,7 +10,7 @@ import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { claudeRunner } from '../claude/definition.ts';
 import { CodexAppServerRpc, CodexRpcResponseError } from './codex-app-server-transport.ts';
-import { codexLoginConfig, readCodexLoginConfig } from './codex-login-policy.ts';
+import { type CodexProjectTrust, codexLoginConfig, readCodexLoginConfig } from './codex-login-policy.ts';
 import { codexRunner } from './definition.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
@@ -51,7 +51,7 @@ function withThreadConfig(policy: Policy, config: Record<string, unknown>): Poli
   return { ...policy, set: { ...policy.set, ...sent('set') as object },
     ...(sent('include_only') ? { include_only: sent('include_only') } : {}), ...(sent('filters') ? { filters: { ...policy.filters, ...sent('filters') as object } } : {}) };
 }
-const configOf = (layers: Layer[], { session = SESSION, trusts = false, by = login } = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trusts);
+const configOf = (layers: Layer[], { session = SESSION, trust = 'never', by = login }: { session?: Record<string, string>; trust?: CodexProjectTrust; by?: typeof login } = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trust);
 
 describe('the Agents login under a policy of Codex', () => {
   it.each<[string, Policy]>([
@@ -66,8 +66,7 @@ describe('the Agents login under a policy of Codex', () => {
     ['a set of the user', { set: { GH_TOKEN: 'mine', GH_CONFIG_DIR: '/mine', MINE: 'kept' } }],
   ])('reaches each command with %s, and no other variable changes', (_name, policy) => {
     const before = commandEnv(policy);
-    const { config, waitsForTrust } = configOf([user(policy)]);
-    expect(waitsForTrust).toBe(false);
+    const config = configOf([user(policy)]);
     const after = commandEnv(withThreadConfig(policy, config));
     expect(after).toMatchObject({ ...LOGIN_ENV, ...INHERITED });
     const others = (env: Record<string, string>) => Object.fromEntries(Object.entries(env).filter(([name]) => !(name in LOGIN_ENV) && !(name in INHERITED)));
@@ -75,12 +74,12 @@ describe('the Agents login under a policy of Codex', () => {
   });
 
   it('sends no include list when the user has none, because a list removes every other name', () => {
-    expect(Object.keys(configOf([user({ exclude: ['SECRET_*'] })]).config)).toEqual(['shell_environment_policy.set']);
-    expect(Object.keys(configOf([]).config)).toEqual(['shell_environment_policy.set']);
+    expect(Object.keys(configOf([user({ exclude: ['SECRET_*'] })]))).toEqual(['shell_environment_policy.set']);
+    expect(Object.keys(configOf([]))).toEqual(['shell_environment_policy.set']);
   });
 
   it('adds to the list that Codex uses: the project replaces the list of the user, and a new form drops the old one', () => {
-    const list = (layers: Layer[]) => configOf(layers).config['shell_environment_policy.include_only'];
+    const list = (layers: Layer[]) => configOf(layers)['shell_environment_policy.include_only'];
     expect(list([project({ include_only: ['P*'] }), user({ include_only: ['U*'] })])).toEqual(expect.arrayContaining(['P*', 'GH_CONFIG_DIR']));
     expect(list([project({ include_only: ['P*'] }), user({ include_only: ['U*'] })])).not.toContain('U*');
     expect(list([project({ exclude: ['X'] }), user({ include_only: ['U*'] })])).toContain('U*');
@@ -89,45 +88,53 @@ describe('the Agents login under a policy of Codex', () => {
   });
 
   it('gives the author of the login when the user sets one, because set cannot remove a name', () => {
-    const config = configOf([user({ set: { GIT_AUTHOR_NAME: 'Me', GIT_COMMITTER_EMAIL: 'me@example.com', GIT_AUTHOR_DATE: 'now' } })]).config['shell_environment_policy.set'];
+    const config = configOf([user({ set: { GIT_AUTHOR_NAME: 'Me', GIT_COMMITTER_EMAIL: 'me@example.com', GIT_AUTHOR_DATE: 'now' } })])['shell_environment_policy.set'];
     expect(config).toMatchObject({ GIT_AUTHOR_NAME: login.author.name, GIT_COMMITTER_EMAIL: login.author.email });
     expect(config).not.toHaveProperty('GIT_AUTHOR_DATE');
-    expect(configOf([]).config['shell_environment_policy.set']).not.toHaveProperty('GIT_AUTHOR_NAME');
+    expect(configOf([])['shell_environment_policy.set']).not.toHaveProperty('GIT_AUTHOR_NAME');
   });
 });
 
 it('names each variable of a filter once, because Codex refuses two that differ only in case', () => {
-  const { config } = configOf([user({ filters: { path: 'include' } })], { session: { ...SESSION, NO_PROXY: 'a' } });
+  const config = configOf([user({ filters: { path: 'include' } })], { session: { ...SESSION, NO_PROXY: 'a' } });
   const filters = Object.keys(config['shell_environment_policy.filters'] as object);
   expect(config['shell_environment_policy.set']).toMatchObject({ NO_PROXY: 'a', no_proxy: 'a' });
   expect(filters.filter(name => name.toLowerCase() === 'no_proxy')).toHaveLength(1);
 });
 
-describe('a project that Codex does not trust yet', () => {
-  const layers = [project({ include_only: ['P*'] }, NOT_TRUSTED), user({ include_only: ['U*'] })];
+const UNDECIDED = 'The session did not start. The Agents login acme-bot[bot] cannot be used: Codex has not decided if it trusts this project, and the shell_environment_policy of the project can change the login. Set trust_level for this project in the Codex config.toml, then start the task again';
+
+describe('a project that Codex does not trust', () => {
+  const list = 'shell_environment_policy.include_only';
+  const own = user({ include_only: ['U*'] });
   it('counts when this start makes Codex trust it', () => {
-    const { config, waitsForTrust } = configOf(layers, { trusts: true });
-    expect(config['shell_environment_policy.include_only']).toEqual(expect.arrayContaining(['P*']));
-    expect(waitsForTrust).toBe(false);
+    expect(configOf([project({ include_only: ['P*'] }, NOT_TRUSTED), own], { trust: 'given' })[list]).toEqual(expect.arrayContaining(['P*']));
   });
-  it('does not count when the start gives no trust, and says so', () => {
-    const { config, waitsForTrust } = configOf(layers);
-    expect(config['shell_environment_policy.include_only']).toEqual(expect.arrayContaining(['U*']));
-    expect(config['shell_environment_policy.include_only']).not.toContain('P*');
-    expect(waitsForTrust).toBe(true);
+  it.each<[string, string, CodexProjectTrust]>([
+    ['the start gives no trust', NOT_TRUSTED, 'never'], ['the start gives no trust, with an unknown reason', UNKNOWN, 'never'],
+    ['the user marked it as untrusted', UNTRUSTED, 'given'], ['the user marked it as untrusted, and Codex owns the permissions', UNTRUSTED, 'unknown'],
+  ])('does not count when %s, also when its form is wrong', (_name, reason, trust) => {
+    for (const policy of [{ include_only: ['P*'], set: { GIT_CONFIG_COUNT: '9' } }, { set: [] } as never]) {
+      expect(configOf([project(policy, reason), own], { trust })).toEqual(configOf([own]));
+    }
   });
-  it.each([['the user marked it as untrusted', UNTRUSTED], ['Codex gives an unknown reason', UNKNOWN]])('does not count when %s, and asks for a check after the start', (_name, reason) => {
-    const { config, waitsForTrust } = configOf([project({ include_only: ['P*'], set: { GIT_CONFIG_COUNT: '9' } }, reason)], { trusts: true });
-    expect(Object.keys(config)).toEqual(['shell_environment_policy.set']);
-    expect(waitsForTrust).toBe(true);
+  const undecided: [string, string, CodexProjectTrust][] = [['Codex owns the permissions', NOT_TRUSTED, 'unknown'], ['Codex gives an unknown reason', UNKNOWN, 'given'], ['both', UNKNOWN, 'unknown']];
+  it.each(undecided)('stops the launch when its policy can change the login and nobody decided: %s', (_name, reason, trust) => {
+    for (const policy of [{ include_only: ['P*'] }, { set: { GIT_CONFIG_COUNT: 'private-value' } }, { set: { HTTPS_PROXY: 'private-value' } }, { set: [] } as never]) {
+      expect(() => configOf([project(policy, reason), own], { trust })).toThrow(new Error(UNDECIDED));
+    }
   });
-  it('ignores a policy that Codex ignores, also when its form is wrong', () => {
-    const { config } = configOf([project({ set: [] } as never, UNTRUSTED), user({ include_only: ['U*'] })], { trusts: true });
-    expect(config['shell_environment_policy.include_only']).toEqual(expect.arrayContaining(['U*']));
+  it.each(undecided)('starts when its policy changes nothing for the login: %s', (_name, reason, trust) => {
+    for (const policy of [{ inherit: 'core' }, { exclude: ['G*'] }, { set: { MINE: 'x', GH_TOKEN: 'mine' } }] satisfies Policy[]) {
+      expect(configOf([project(policy, reason), own], { trust })).toEqual(configOf([own]));
+    }
+    expect(configOf([{ ...project({}, reason), config: {} }, own], { trust })).toEqual(configOf([own]));
+  });
+  it('names the setting of the user first when that one stops the launch in each case', () => {
+    expect(() => configOf([project({ include_only: ['P*'] }, NOT_TRUSTED), user({ set: { GIT_CONFIG_COUNT: '9' } })], { trust: 'unknown' })).toThrow(/set\.GIT_CONFIG_COUNT changes how git and gh/);
+  });
+  it('stops the launch when an active policy has a wrong form', () => {
     expect(() => configOf([user({ set: [] } as never)])).toThrow(/did not return its settings as expected.*Update Codex$/);
-  });
-  it('asks for no check when the project has no policy', () => {
-    expect(configOf([{ ...project({}, UNKNOWN), config: {} }], { trusts: true }).waitsForTrust).toBe(false);
   });
 });
 
@@ -147,7 +154,7 @@ describe('the route to GitHub', () => {
     expect(() => configOf([user({ set: { HTTP_PROXY: 'http://other' } })])).not.toThrow();
   });
   it('keeps the hosts of the session and of the user without a proxy', () => {
-    const set = (session: Record<string, string>, policy: Policy) => configOf([user(policy)], { session: { ...SESSION, ...session } }).config['shell_environment_policy.set'];
+    const set = (session: Record<string, string>, policy: Policy) => configOf([user(policy)], { session: { ...SESSION, ...session } })['shell_environment_policy.set'];
     expect(set({ NO_PROXY: 'a, github.com', no_proxy: 'a' }, { set: { no_proxy: 'mine,a' } })).toMatchObject({ NO_PROXY: 'a,github.com,mine', no_proxy: 'a,github.com,mine' });
     expect(set({ NO_PROXY: 'a' }, { set: { NO_PROXY: '*' } })).toMatchObject({ NO_PROXY: '*', no_proxy: '*' });
     expect(set({}, { set: { NO_PROXY: 'mine' } })).not.toHaveProperty('NO_PROXY');
@@ -175,9 +182,9 @@ describe('a managed file, which wins over the thread config', () => {
 
 describe('the settings that Codex returns', () => {
   afterEach(() => { vi.useRealTimers(); });
-  const read = (request: () => Promise<Record<string, unknown>>) => readCodexLoginConfig({ request } as unknown as CodexAppServerRpc, '/repo', login, SESSION, false);
+  const read = (request: () => Promise<Record<string, unknown>>) => readCodexLoginConfig({ request } as unknown as CodexAppServerRpc, '/repo', login, SESSION, 'never');
   const unread = 'cannot be used: Codex did not return its settings, so Squawk cannot check shell_environment_policy. ';
-  it('stops the launch when they have no layers', () => { expect(() => codexLoginConfig({ config: {} }, login, SESSION, false)).toThrow(/did not return its settings as expected.*Update Codex$/); });
+  it('stops the launch when they have no layers', () => { expect(() => codexLoginConfig({ config: {} }, login, SESSION, 'never')).toThrow(/did not return its settings as expected.*Update Codex$/); });
   it.each([
     ['Invalid request: unknown variant `config/read`, expected one of `initialize`', 'This Codex cannot return them: update Codex'],
     ['failed to read config: private-value', 'Run codex in the project and correct the error in its settings'],
@@ -239,7 +246,6 @@ describe('a session with the mock app-server', () => {
   });
 
   const waiting = [project({ include_only: ['PATH'] }, NOT_TRUSTED)];
-  const TRUSTED_NOW = /started to trust this project at this launch.*Start the task again\. If this repeats, add the project as trusted in the Codex settings$/;
   it('counts a project that a start with full access makes trusted', async () => {
     expect((await drive({ layers: waiting })).config).toHaveProperty(['shell_environment_policy.include_only']);
   });
@@ -248,32 +254,13 @@ describe('a session with the mock app-server', () => {
     expect(config).not.toHaveProperty(['shell_environment_policy.include_only']);
     expect(methods.filter(method => method === 'config/read')).toHaveLength(1);
   });
-  // Under managed requirements Squawk sends no sandbox, so it cannot know whether Codex will trust the project.
-  const MANAGED_REQUIREMENTS = { MOCK_CODEX_REQUIREMENTS: '{}' };
-  it('stops before the first turn when Codex trusted the project after all', async () => {
-    const { failure, methods } = await drive({ layers: waiting, env: { ...MANAGED_REQUIREMENTS, MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
-    expect(failure?.message).toMatch(TRUSTED_NOW);
-    expect(methods).not.toContain('turn/start');
-  });
-  it('stops when a start with full access made a project active that Codex disabled for an unknown reason', async () => {
-    const { failure, methods } = await drive({ layers: [project({ include_only: ['PATH'] }, UNKNOWN)], env: { MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
-    expect(failure?.message).toMatch(TRUSTED_NOW);
-    expect(methods).not.toContain('turn/start');
-  });
-  // Codex then trusts the project for the thread only, so its settings still show the project as not trusted.
-  it('stops when the thread may write and Codex could not save the trust', async () => {
-    const { failure, methods } = await drive({ layers: waiting, env: { MOCK_CODEX_REQUIREMENTS_ERROR: '1' } });
-    expect(failure?.message).toMatch(TRUSTED_NOW);
-    expect(methods).not.toContain('turn/start');
-  });
-  it('starts when the settings after the start are the same', async () => {
-    const { methods } = await drive({ layers: [project({ include_only: ['PATH'] }, UNTRUSTED), ...waiting] });
+  // Squawk then sends no sandbox, so only Codex knows if the start makes the project trusted.
+  it.each([['managed requirements', { MOCK_CODEX_REQUIREMENTS: '{}' }], ['requirements that Codex does not return', { MOCK_CODEX_REQUIREMENTS_ERROR: '1' }]])('stops before a thread starts under %s, and starts when the policy changes nothing', async (_name, env) => {
+    const stopped = await drive({ layers: waiting, env });
+    expect(stopped.failure?.message).toBe(UNDECIDED);
+    expect(stopped.methods.some(method => method.startsWith('thread/'))).toBe(false);
+    const { methods } = await drive({ layers: [project({ inherit: 'core' }, NOT_TRUSTED)], env });
     expect(methods).toContain('turn/start');
-    expect(methods.filter(method => method === 'config/read')).toHaveLength(2);
-  });
-  it('starts when the project stayed untrusted, or when its policy needs no list', async () => {
-    expect((await drive({ layers: waiting, env: MANAGED_REQUIREMENTS })).methods).toContain('turn/start');
-    const core = project({ inherit: 'core' }, NOT_TRUSTED);
-    expect((await drive({ layers: [core], env: { ...MANAGED_REQUIREMENTS, MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ inherit: 'core' })]) } })).methods).toContain('turn/start');
+    expect(methods.filter(method => method === 'config/read')).toHaveLength(1);
   });
 });
