@@ -126,6 +126,33 @@ describe('the policy of Codex', () => {
     expect(await check({ '.bashrc': line }, { env })).toBeUndefined();
     expect(await check({ '.profile': line, '.bashrc': '' }, { env })).toBe(changed('HTTPS_PROXY'));
   });
+  it('stops when the program that reads the variables fails, but not when the snapshot file ends the shell', async () => {
+    const unread = 'Squawk could not read the variables of your shell /bin/bash after its start files, so it cannot check if they change the login. Correct a setting there that stops Node.js, then start the task again';
+    const line = 'export HTTPS_PROXY=http://private OPENSSL_CONF=/dev/null/none';
+    expect(await check({ '.bashrc': line })).toBe(unread);
+    expect(await check({ '.profile': line, '.bashrc': '' })).toBe(unread);
+    expect(await check({ '.profile': 'export GH_TOKEN=private', '.bashrc': line })).toBe(changed('GH_TOKEN'));
+    expect(await check({ '.profile': '', '.bashrc': `${line}; exit 0` })).toBeUndefined();
+  });
+  it('finds a proxy without http:// also when Node must use the proxy of its environment', async () => {
+    const files = { '.bashrc': 'export NODE_USE_ENV_PROXY=1 HTTPS_PROXY=private:3128' };
+    expect(await check(files)).toBe(changed('HTTPS_PROXY', '/bin/bash', '~/.bashrc'));
+    expect(await check({ '.profile': files['.bashrc'], '.bashrc': '' })).toBe(changed('HTTPS_PROXY'));
+  });
+  // Measured with git 2.43.0 and gh 2.100.0. Git takes a name that is empty, and gh does not.
+  it.each<[string, Record<string, string>, string, string | undefined]>([
+    ['git leaves the proxy', { HTTPS_PROXY: 'http://a' }, 'export https_proxy=', 'https_proxy'],
+    ['git leaves the proxy of all_proxy', { ALL_PROXY: 'http://a' }, 'export https_proxy=', 'https_proxy'],
+    ['git leaves the proxy of ALL_PROXY', { ALL_PROXY: 'http://a' }, 'export all_proxy=', 'all_proxy'],
+    ['git loses an exception', { NO_PROXY: 'a.test' }, 'export no_proxy=', 'no_proxy'],
+    ['only gh takes the upper case first', { HTTPS_PROXY: 'http://a', https_proxy: 'http://a' }, 'export HTTPS_PROXY=http://private', 'HTTPS_PROXY'],
+    ['the lower case has the same value', { HTTPS_PROXY: 'http://a', https_proxy: 'http://a' }, 'unset HTTPS_PROXY', undefined],
+    ['no tool uses all_proxy here', { HTTPS_PROXY: 'http://a' }, 'export all_proxy=http://private', undefined],
+    ['there was no proxy', {}, 'export https_proxy= NO_PROXY= ALL_PROXY=', undefined],
+    ['no tool reads this name', {}, 'export Https_Proxy=http://private', undefined],
+  ])('compares the route of git and gh: %s', async (_name, env, line, name) => {
+    expect(await check({ '.profile': line }, { env })).toBe(name && changed(name));
+  });
   it('stops for an empty value and for the other case of the name in ~/.bashrc', async () => {
     const env = { HTTPS_PROXY: 'http://approved' };
     expect(await check({ '.bashrc': 'export HTTPS_PROXY=' }, { env })).toBe(changed('HTTPS_PROXY', '/bin/bash', '~/.bashrc'));
