@@ -109,8 +109,9 @@ test('runVitest reports the files that ended and their failures, also when the b
     const child = spawn(command, own, { ...options, stdio: 'ignore' });
     const ended = once(child, 'exit');
     results = options.env.PREPR_VITEST_RESULTS;
-    // bound: the test's own timeout stops this wait.
-    while (!existsSync(results) || readFileSync(results, 'utf8').split('\n').length < 4) await setTimeout(50);
+    const running = () => child.exitCode === null && child.signalCode === null && !t.signal.aborted;
+    // bound: the end of the child or the test's own timeout stops this wait.
+    while (running() && (!existsSync(results) || readFileSync(results, 'utf8').split('\n').length < 4)) await setTimeout(50);
     child.kill('SIGKILL');
     await ended;
     return { code: 1, out: '', err: '', timedOut: true };

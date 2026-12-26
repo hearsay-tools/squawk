@@ -8,10 +8,9 @@ Everything here works from a fork.
 Open an [issue](https://github.com/hearsay-tools/squawk/issues/new/choose) and agree on the change
 first when it is:
 
-- a new bundled agent runner. Whether Squawk bundles a runner is the maintainers' decision for each
-  runner. You can write one without waiting for it: an
-  [outside runner](docs/plugins.md#outside-runners) is a plugin in your own repository. A bundled
-  runner follows [Adding a new runner](AGENT_PROTOCOL.md#adding-a-new-runner);
+- a new bundled agent runner. An [outside runner](docs/plugins.md#outside-runners) needs no issue: it
+  is a plugin in your own repository. A bundled runner follows
+  [Adding a new runner](AGENT_PROTOCOL.md#adding-a-new-runner);
 - a new dependency;
 - a large change, or a change to how something works today.
 

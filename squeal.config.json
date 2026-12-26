@@ -230,6 +230,8 @@
       ".github/workflows/nightly.yml",
       ".ai/scripts/build-e2e.sh"
     ],
+    "scripts/focused-tests.test.mjs": ["scripts/focused-tests.mjs", "scripts/runner-guard-tests.mjs"],
+    "scripts/runner-guard-tests.test.mjs": ["scripts/runner-guard-tests.mjs"],
     "scripts/simulate-sixth-runner.test.mjs": [
       "packages/cezar/src/runners/fixture/**",
       "packages/cezar/scripts/mock-fixture-runner.mjs",

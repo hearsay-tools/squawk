@@ -18,14 +18,15 @@ Those markers do not declare references in new turns.
 A runner is one definition in its own folder, which one call registers
 ([ADR 0067](docs/adr/0067-register-each-runner-as-one-definition.md)). It is either built in or an
 outside plugin that nobody here has to merge ([Outside runners](docs/plugins.md#outside-runners)).
-Before you write a built-in runner, open an issue: the maintainers decide what Squawk bundles.
+Before you write a built-in runner, open an issue.
 
-Without Squeal, run the guard tests of the new runner while you work: the runner's own tests, and
-the tests that read the runner list directly or through one test kit. With Squeal, only list them:
-its daemon runs them. CI runs the rest.
+Run the guard tests of the new runner while you work: the runner's own tests, and the tests that
+read the runner list directly or through one test kit. CI also runs the tests that drive the engine
+with every runner (`core/every-runner.testkit.ts`); they are too slow for this list.
 
 ```bash
-node scripts/runner-guard-tests.mjs <id>          # --list prints the files and runs nothing
+node scripts/runner-guard-tests.mjs <id>                                              # without Squeal
+squeal status --wait 60000 $(node scripts/runner-guard-tests.mjs <id> --list)         # with Squeal
 ```
 
 A new built-in runner changes these places:
