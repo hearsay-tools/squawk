@@ -13,7 +13,7 @@ import {
   signalSessionContainer,
   type SessionContainer,
 } from './session-containment.ts';
-import { policyCommand, type ScopedCommand, type SpawnPurpose, type SpawnScope } from './spawn-scope.ts';
+import { policyCommand, spawnWithEvidence, type ScopedCommand, type SpawnPurpose, type SpawnScope } from './spawn-scope.ts';
 
 /**
  * Own POSIX session process groups and per-session OS containers (hearsay-tools/squawk#1345),
@@ -369,13 +369,14 @@ export function spawnSessionLeader(
 ): ChildProcessWithoutNullStreams {
   const grouped = process.platform !== 'win32';
   const { file, argv, env, cwd, container } = prepareSpawn(bin, args, options);
-  let child: ChildProcessWithoutNullStreams;
+  let attempt;
   try {
-    child = spawn(file, argv, { cwd, env, detached: grouped });
+    attempt = spawnWithEvidence(options.scope, () => spawn(file, argv, { cwd, env, detached: grouped }));
   } catch (error) {
     discardSessionContainer(container);
     throw error;
   }
+  const { child, started } = attempt;
   spawned.add(child);
   const pid = child.pid;
   const realChild = child instanceof ChildProcess && pid !== undefined;
@@ -384,7 +385,7 @@ export function spawnSessionLeader(
     return child;
   }
   // A process the scope could not record is not owned: end it before anything relies on it.
-  try { options.scope?.started(pid); } catch (error) {
+  try { started(pid); } catch (error) {
     try { if (grouped) process.kill(-pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch { /* already gone */ }
     discardSessionContainer(container);
     throw error;

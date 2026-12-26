@@ -340,9 +340,8 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     const dead = newRun();
     const { env } = await resolveStepEnv(dead.id, 'claude');
     setRunStatus(store, dead.id, RUN_STATUS.done, { finishedAt: new Date().toISOString() });
-    // Seed leftovers from a crash that missed terminal cleanup.
-    mkdirSync(env.TMPDIR!, { recursive: true });
-    // The resolved fallback needs its owner marker for the sweep to claim it.
+    // Re-mint a genuine owned directory to simulate a crash before terminal cleanup.
+    // A manually created fallback with no ownership proof cannot stand in for one.
     await resolveStepEnv(dead.id, 'claude');
     expect(existsSync(env.TMPDIR as string)).toBe(true);
 

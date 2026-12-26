@@ -89,7 +89,7 @@ export class TaskExecutions {
     );
     let resolve!: () => void;
     const promise = new Promise<void>(done => { resolve = done; });
-    const activity = new ScratchActivity(this.context.store.taskExecutions, runId, generation);
+    const activity = new ScratchActivity(this.context.store.taskExecutions, runId, generation, !!run.executionPolicy);
     this.executions.set(runId, { activity, generation, isWorker, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
     runningGenerations.add(generation);
     this.finalizedWorkers.delete(runId);

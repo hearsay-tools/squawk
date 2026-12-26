@@ -1,4 +1,4 @@
-import { clearAbsence, sweepAbsentScratch, type ScratchActivity } from './agent-activity.ts';
+import { clearAbsence, markerText, sweepAbsentScratch, type ScratchActivity } from './agent-activity.ts';
 import { assertRunSlotsSealed, deletionRefusal, directoryDeletionRefusal } from './removal-slots.ts';
 import { legacyRunsBeside, runDataDir } from '../legacy-runs.ts';
 /**
@@ -13,7 +13,7 @@ import { projectLockDirectories } from '../project-paths.ts';
 import { gitSync } from '../git-command.ts';
 import { agentTmpDirEnabled, agentTmpSetting, normalizedBase, type AgentTmpSetting } from './agent-tmpdir-setting.ts';
 import type { Dirent } from 'node:fs';
-import { accessSync, closeSync, constants, fstatSync, openSync, readSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, cpSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
@@ -350,18 +350,6 @@ function writeOwnerMarker(dir: string, dataDir: string): void {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
     if (markerText(join(dir, OWNER_DIR_FILE)) !== owner) throw Error('Invalid scratch owner');
   }
-}
-
-/** Never follow a redirected marker or try to read a pipe during discovery. */
-function markerText(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > 16384 || stat.nlink !== 1) throw Error('Unsafe scratch marker');
-    const bytes = Buffer.alloc(stat.size);
-    if (readSync(fd, bytes) !== bytes.length) throw Error('Incomplete scratch marker');
-    return bytes.toString('utf8');
-  } finally { closeSync(fd); }
 }
 
 function ownerDirectory(dir: string, owner: string): string {

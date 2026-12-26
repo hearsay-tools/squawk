@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_CGROUP_PREFIX, setSessionContainment } from './session-containment.ts';
 import { spawnSessionLeader } from './session-process.ts';
-import type { SpawnScope } from './spawn-scope.ts';
+import { bindStartEvidence, type SpawnScope } from './spawn-scope.ts';
 
 const NODE = process.execPath;
 /** Prints its label and BOX, then becomes the command it wraps. */
@@ -49,6 +49,19 @@ describe.runIf(process.platform !== 'win32')('spawnSessionLeader under an execut
     expect(wrap).toHaveBeenCalledWith(NODE, expect.any(Array), { cwd, env, purpose: 'agent-session' });
     expect(started).toHaveBeenCalledWith(child.pid);
     expect(env).toEqual({ PATH: process.env.PATH, OWN: '1' });
+  });
+
+  it('balances evidence for a session, MCP and a missing executable on one scope', async () => {
+    const completions: (number | undefined)[] = [];
+    const starting = vi.fn(() => (pid?: number) => { completions.push(pid); });
+    bindStartEvidence(scope, { starting });
+    const missing = outcome(spawnSessionLeader('hsq-no-such-cli', [], { cwd, env: process.env, scope }));
+    const agent = spawnSessionLeader(NODE, ['-e', ''], { cwd, env: process.env, scope });
+    const mcp = spawnSessionLeader(NODE, ['-e', ''], { cwd, env: process.env, scope, purpose: 'agent-mcp' });
+    await Promise.all([missing, outcome(agent), outcome(mcp)]);
+    expect(starting).toHaveBeenCalledTimes(3);
+    expect(completions).toEqual([agent.pid, mcp.pid, undefined]);
+    expect(started).toHaveBeenCalledTimes(2);
   });
 
   it('gives the provider the purpose of the spawn', async () => {
