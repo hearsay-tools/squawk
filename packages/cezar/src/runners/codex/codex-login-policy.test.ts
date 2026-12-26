@@ -24,7 +24,7 @@ const INHERITED = { GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'less' }
 const SESSION: Record<string, string> = { PATH: '/bin', HOME: '/home/me', OTHER: 'x', ...INHERITED, ...LOGIN_ENV };
 const login = { login: 'acme-bot[bot]', variables: Object.keys(LOGIN_ENV), author: { name: 'acme-bot[bot]', email: '1234+acme-bot[bot]@users.noreply.github.com' } };
 
-type Policy = { inherit?: 'core' | 'none'; ignore_default_excludes?: boolean; exclude?: string[]; include_only?: string[]; filters?: Record<string, 'include' | 'exclude'>; set?: Record<string, string> };
+type Policy = { inherit?: 'all' | 'core' | 'none'; ignore_default_excludes?: boolean; exclude?: string[]; include_only?: string[]; filters?: Record<string, 'include' | 'exclude'>; set?: Record<string, string> };
 type Layer = { name: { type: string; file?: string; dotCodexFolder?: string }; config: { shell_environment_policy?: Policy }; disabledReason?: string };
 const user = (policy: Policy): Layer => ({ name: { type: 'user', file: '/home/me/.codex/config.toml' }, config: { shell_environment_policy: policy } });
 const managed = (policy: Policy): Layer => ({ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config: { shell_environment_policy: policy } });
@@ -51,7 +51,9 @@ function withThreadConfig(policy: Policy, config: Record<string, unknown>): Poli
   return { ...policy, set: { ...policy.set, ...sent('set') as object },
     ...(sent('include_only') ? { include_only: sent('include_only') } : {}), ...(sent('filters') ? { filters: { ...policy.filters, ...sent('filters') as object } } : {}) };
 }
-const configOf = (layers: Layer[], { session = SESSION, trust = 'never', by = login }: { session?: Record<string, string>; trust?: CodexProjectTrust; by?: typeof login } = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trust);
+interface Situation { session?: Record<string, string>; trust?: CodexProjectTrust; by?: typeof login }
+const resultOf = (layers: Layer[], { session = SESSION, trust = 'never', by = login }: Situation = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trust);
+const configOf = (layers: Layer[], situation?: Situation) => resultOf(layers, situation).config;
 
 describe('the Agents login under a policy of Codex', () => {
   it.each<[string, Policy]>([
@@ -71,6 +73,20 @@ describe('the Agents login under a policy of Codex', () => {
     expect(after).toMatchObject({ ...LOGIN_ENV, ...INHERITED });
     const others = (env: Record<string, string>) => Object.fromEntries(Object.entries(env).filter(([name]) => !(name in LOGIN_ENV) && !(name in INHERITED)));
     expect(others(after)).toEqual(others(before));
+    // The check of the start files uses these variables.
+    expect(resultOf([user(policy)]).command).toEqual(after);
+  });
+
+  it('gives the check the variables of a command from all layers: a value of the project wins, and a new form of the filters drops the old one', () => {
+    const others = (...layers: Layer[]) => Object.keys(resultOf(layers, { session: { ...SESSION, A_KEY: 'x' } }).command).filter(name => !(name in LOGIN_ENV) && !(name in INHERITED)).sort();
+    const own = user({ inherit: 'core', exclude: ['HOME'], set: { BASH_ENV: '/mine' } });
+    expect(others(own)).toEqual(['BASH_ENV', 'PATH']);
+    expect(others(project({ inherit: 'all' }), own)).toEqual(['A_KEY', 'BASH_ENV', 'OTHER', 'PATH']);
+    expect(others(project({ exclude: ['A_*'], inherit: 'all' }), own)).toEqual(['BASH_ENV', 'HOME', 'OTHER', 'PATH']);
+    expect(others(project({ filters: { other: 'exclude' }, inherit: 'all' }), own)).toEqual(['A_KEY', 'BASH_ENV', 'HOME', 'PATH']);
+    expect(others(project({ include_only: ['P*'] }), user({ filters: { path: 'exclude' } }))).toEqual(['PATH']);
+    expect(others(project({ ignore_default_excludes: true }), user({ ignore_default_excludes: false }))).toContain('A_KEY');
+    expect([...resultOf([own]).set]).toEqual(expect.arrayContaining(['BASH_ENV', 'GH_TOKEN']));
   });
 
   it('sends no include list when the user has none, because a list removes every other name', () => {
@@ -257,6 +273,13 @@ describe('a session with the mock app-server', () => {
     expect(failure?.message).toEqual(expect.stringMatching(/^The session did not start\. The Agents login acme-bot\[bot\] cannot be used: a start file of your shell \S+, such as ~\/\S+( or \S+)?, changes GH_TOKEN\. /));
     expect(failure?.message).not.toContain('private-value');
     expect(methods.some(method => method.startsWith('thread/'))).toBe(false);
+  });
+  it('gives the start files the variables that a command has under the policy', async () => {
+    const HOME = startFiles('[ -n "$OWN_GUARD" ] || export GH_TOKEN=private-value');
+    const env = { HOME, OWN_GUARD: '1' };
+    expect((await drive({ env })).methods).toContain('turn/start');
+    expect((await drive({ env, layers: [user({ exclude: ['OWN_*'] })] })).failure?.message).toContain('changes GH_TOKEN');
+    expect((await drive({ env: { HOME }, layers: [user({ set: { OWN_GUARD: '1' } })] })).methods).toContain('turn/start');
   });
   it('starts when the start file leaves the login as it is', async () => {
     expect((await drive({ env: { HOME: startFiles('export OTHER=x') } })).methods).toContain('turn/start');

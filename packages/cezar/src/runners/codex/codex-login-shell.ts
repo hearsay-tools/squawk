@@ -7,18 +7,21 @@ import { someNames } from './codex-login-policy.ts';
 
 /**
  * Codex runs each command in a login shell, so a start file of that shell can export a token or a
- * proxy over the Agents login. Codex puts its `set` back only in the folder of the thread, and only
- * when its snapshot of the shell worked. So Squawk starts the same shell once before the thread, and
- * stops the session when a start file changes the login or the route to GitHub.
+ * proxy over the Agents login. Codex has two shells: the one of a command, and in the folder of the
+ * thread also a snapshot, after which it puts its `set` back. Before the thread, Squawk starts both
+ * with the variables that Codex gives them, and stops the session when a start file changes the login
+ * or the route to GitHub.
  */
 type Env = Readonly<Record<string, string | undefined>>;
 export interface LoginShellCheck {
   spec: Pick<AgentRunSpec, 'cwd' | 'scope' | 'timings'>;
   login: NonNullable<AgentRunSpec['agentsLogin']>;
-  /** The variables of the app-server. */
+  /** The variables of the app-server, which the snapshot shell starts with. */
   session: Env;
+  /** The variables that the policy gives a command. */
+  command: Env;
   /** What Codex sets again after its snapshot. */
-  set: Readonly<Record<string, string>>;
+  set: ReadonlySet<string>;
   signal?: AbortSignal;
   shell?: string;
   limitMs?: number;
@@ -26,8 +29,13 @@ export interface LoginShellCheck {
 }
 
 const LIMIT_MS = 30_000;
-/** The limit of the snapshot of Codex (`SNAPSHOT_TIMEOUT` in 0.179.0), counted from the start of the shell. */
+/** The limit of the snapshot of Codex: `SNAPSHOT_TIMEOUT` in 0.179.0. */
 const SNAPSHOT_MS = 10_000;
+/** What Codex adds to the variables of a command after the policy. A start file can ask for these, so an identifier needs only some value. */
+const ADDED = {
+  NO_COLOR: '1', TERM: 'dumb', LANG: 'C.UTF-8', LC_CTYPE: 'C.UTF-8', LC_ALL: 'C.UTF-8', COLORTERM: '', PAGER: 'cat', GIT_PAGER: 'cat', GH_PAGER: 'cat', CODEX_CI: '1',
+  CODEX_THREAD_ID: '1', CODEX_SESSION_ID: '1', CODEX_TOOL_CALL_ID: '1', CODEX_VERSION: '1', CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS: '1',
+};
 const PROXY = /^(?:HTTPS|ALL|NO)_PROXY$/i;
 /** Variables that decide the login or the route, next to those of the login itself. */
 const DECIDES = /^GIT_CONFIG|^GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL)$|^(?:HTTPS|ALL|NO)_PROXY$/i;
@@ -42,87 +50,65 @@ function codexShell(): string {
   return others.find(path => existsSync(path)) ?? '/bin/sh';
 }
 
+// Options for Node from a start file must not stop this one.
+const nodeCommand = (code: string): string => `NODE_OPTIONS= ${shellQuote(process.execPath)} -e ${shellQuote(code)}`;
+
+/** The path in `ENV` as Codex reads it: a variable or `~/` at the start, and no command. */
+const ENV_FILE = String.raw`const e = process.env, read = path => path.replace(/^~(?=\/)/, () => e.HOME ?? '')
+  .replace(/^\$\{PATH%%:\*\}(?=\/|$)/, () => (e.PATH ?? '').split(':')[0])
+  .replace(/^\$(?:\{([A-Za-z_]\w*)(?::-([^}]*))?\}|([A-Za-z_]\w*))(?=\/|$)/, (all, name, other, plain) => e[name ?? plain] || (other === undefined ? e[name ?? plain] ?? all : read(other)));
+const file = read(e.ENV); process.stdout.write(file.startsWith('/') ? file : './' + file)`;
+
 /** The file that the snapshot of Codex reads after the login files, and the way Codex reads it. */
 const SNAPSHOT_FILES: Readonly<Record<string, { name: string; read: string }>> = {
   bash: { name: '~/.bashrc', read: 'if [ -z "${BASH_ENV-}" ] && [ -n "${HOME-}" ] && [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi' },
   zsh: { name: '~/.zshrc', read: 'if [[ -r "${ZDOTDIR:-${HOME-}}/.zshrc" ]]; then . "${ZDOTDIR:-${HOME-}}/.zshrc"; fi' },
-  // Codex replaces variables in the path and runs no command from it. The marks that could start one stop the eval here.
   sh: {
     name: 'the file that ENV names',
-    read: [
-      'if [ -n "${ENV-}" ]; then hsq_env=$(set +u; case "$ENV" in (*[\\`\\"\\\\]*|*\\$\\(*) ;; (\\~/*) printf %s "${HOME-}/${ENV#*/}" ;; (*) eval "printf %s \\"$ENV\\"" ;; esac)',
-      'if [ -r "$hsq_env" ] && [ ! -d "$hsq_env" ]; then case "$hsq_env" in (/*) . "$hsq_env" ;; (*) . "./$hsq_env" ;; esac; fi; fi',
-    ].join('\n'),
+    read: `if [ -n "\${ENV-}" ]; then hsq_env=$(${nodeCommand(ENV_FILE)}); if [ -r "$hsq_env" ] && [ ! -d "$hsq_env" ]; then . "$hsq_env"; fi; fi`,
   },
 };
 
-type Answer = Record<string, string>;
-
-/** Collects the answers between two marks. The start files can print text around them. */
-function answerReader(mark: string): { answers: Answer[]; read(chunk: string): void } {
-  const answers: Answer[] = [];
-  let text = '';
-  return {
-    answers,
-    read(chunk) {
-      const parts = (text + chunk).split(mark);
-      while (parts.length > 2) {
-        try { answers.push(Object.fromEntries(JSON.parse(parts[1]!) as [string, string][])); } catch { /* Text of a program in the background is in it. */ }
-        parts.splice(0, 2);
-      }
-      // A mark can arrive in two pieces.
-      text = parts.length === 2 ? mark + parts[1]! : parts[0]!.slice(-mark.length);
-    },
-  };
-}
-
-/**
- * The variables after the login files, and again after the file of the snapshot. Only the first answer
- * counts when that file ends the shell or needs more time than Codex gives its snapshot. The snapshot
- * then fails too, and each command uses the login files alone.
- */
-function readShell({ spec, signal, limitMs = LIMIT_MS, snapshotMs = SNAPSHOT_MS }: LoginShellCheck, shell: string, env: Env, names: readonly string[]): Promise<Answer[] | 'late' | 'ended'> {
+/** The variables that decide, after the start files of one shell. `late` and `ended`: it gave no answer. */
+function readShell({ spec, login, signal }: LoginShellCheck, shell: string, env: Env, limitMs: number, file = ''): Promise<Env | 'late' | 'ended'> {
   const mark = randomUUID();
-  const { answers, read } = answerReader(mark);
-  const code = `const names=new Set(${JSON.stringify(names)});process.stdout.write(${JSON.stringify(mark)}+JSON.stringify(Object.entries(process.env).filter(([name])=>names.has(name)||${DECIDES}.test(name)))+${JSON.stringify(mark)})`;
-  // Options for Node from a start file must not stop this one.
-  const report = `NODE_OPTIONS= ${shellQuote(process.execPath)} -e ${shellQuote(code)}`;
-  const file = SNAPSHOT_FILES[kindOf(shell)];
-  const script = file ? [report, file.read, report].join('\n') : report;
+  const code = `const names=new Set(${JSON.stringify(login.variables)});process.stdout.write(${JSON.stringify(mark)}+JSON.stringify(Object.entries(process.env).filter(([name])=>names.has(name)||${DECIDES}.test(name)))+${JSON.stringify(mark)})`;
   return new Promise((resolve, reject) => {
-    const child = spawnSessionLeader(shell, ['-lc', script], { cwd: spec.cwd, env: { ...env }, scope: spec.scope, timings: spec.timings });
-    let wanted = file ? 2 : 1;
+    const child = spawnSessionLeader(shell, ['-lc', `${file}\n${nodeCommand(code)}`], { cwd: spec.cwd, env: { ...env }, scope: spec.scope, timings: spec.timings });
     let settled = false;
+    let text = '';
     const release = (): void => {
       settled = true;
       clearTimeout(timer);
-      clearTimeout(snapshotTimer);
       signal?.removeEventListener('abort', ended);
     };
     // The answer is complete or it is too late, so nothing of the start files has to go on.
-    const settle = (noAnswer: 'late' | 'ended'): void => {
+    const settle = (result: Env | 'late' | 'ended'): void => {
       if (settled) return;
       release();
       signalSession(child, 'SIGKILL');
       child.stdout.destroy();
-      resolve(answers.length > 0 ? answers.slice(0, wanted) : noAnswer);
+      resolve(result);
     };
     const ended = (): void => settle('ended');
-    const settleWhenComplete = (): void => { if (answers.length >= wanted) ended(); };
     const timer = setTimeout(() => settle('late'), limitMs);
-    const snapshotTimer = setTimeout(() => { wanted = 1; settleWhenComplete(); }, snapshotMs);
     signal?.addEventListener('abort', ended, { once: true });
     child.on('error', error => { release(); reject(error); });
     // A program in the background can keep the output open after the shell ended.
-    child.once('exit', code => afterExitDrain(ended, exitDrainBudget(code)));
+    child.once('exit', status => afterExitDrain(ended, exitDrainBudget(status)));
     // A prompt in a start file gets the end of the input.
     child.stdin.on('error', () => undefined);
     child.stdin.end();
     child.stderr.resume();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
-      read(chunk);
-      settleWhenComplete();
+      // The start files can print text around the answer, and a mark can arrive in two pieces.
+      text += chunk;
+      const start = text.indexOf(mark);
+      text = start === -1 ? text.slice(-mark.length) : text.slice(start);
+      const [, answer, rest] = text.split(mark);
+      if (rest === undefined) return;
+      try { settle(Object.fromEntries(JSON.parse(answer!) as [string, string][])); } catch { /* Text of a program in the background is in it. */ }
     });
   });
 }
@@ -146,20 +132,23 @@ function changes({ login }: LoginShellCheck, before: Env, after: Env): string[] 
 export async function checkCodexLoginShell(check: LoginShellCheck): Promise<void> {
   // Codex starts PowerShell there, and Squawk does not check its profile.
   if (process.platform === 'win32') return;
-  const { login, session, set, signal } = check;
+  const { login, session, set, signal, limitMs = LIMIT_MS } = check;
   const shell = check.shell ?? codexShell();
-  const before = { ...session, ...set };
-  const zsh = kindOf(shell) === 'zsh';
-  const example = zsh ? '~/.zshenv or ~/.zprofile' : '~/.profile';
-  const answers = await readShell(check, shell, before, login.variables);
+  const example = kindOf(shell) === 'zsh' ? '~/.zshenv or ~/.zprofile' : '~/.profile';
+  const file = SNAPSHOT_FILES[kindOf(shell)];
+  const command = { ...check.command, ...ADDED };
+  const [afterLogin, afterSnapshot] = await Promise.all([
+    readShell(check, shell, command, limitMs),
+    // Without an answer the snapshot of Codex fails too, and each command uses the login files alone.
+    file ? readShell(check, shell, session, check.snapshotMs ?? SNAPSHOT_MS, file.read) : 'ended',
+  ]);
   if (signal?.aborted) return;
   const refuse = (reason: string): never => { throw agentsLoginRefusal(login.login, reason); };
-  if (answers === 'late') return refuse(`the start files of your shell ${shell}, such as ${example}, did not finish in ${(check.limitMs ?? LIMIT_MS) / 1000} seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again`);
-  if (answers === 'ended') return refuse(`a start file of your shell ${shell}, such as ${example}, ended the shell, so Squawk cannot check if it changes the login. Correct that file, then start the task again`);
-  const [afterLogin, afterSnapshot] = answers;
-  const refuseChanged = (file: string, names: string[]): void => {
-    if (names.length > 0) refuse(`${file} changes ${someNames(names)}. Start the task again after you put this in front of each line that sets such a variable: [ -n "\${HSQ_AGENTS_LOGIN-}" ] ||`);
+  if (afterLogin === 'late') return refuse(`the start files of your shell ${shell}, such as ${example}, did not finish in ${limitMs / 1000} seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again`);
+  if (afterLogin === 'ended') return refuse(`a start file of your shell ${shell}, such as ${example}, ended the shell, so Squawk cannot check if it changes the login. Correct that file, then start the task again`);
+  const refuseChanged = (name: string, names: string[]): void => {
+    if (names.length > 0) refuse(`a start file of your shell ${shell}, such as ${name}, changes ${someNames(names)}. Start the task again after you put this in front of each line that sets such a variable: [ -n "\${HSQ_AGENTS_LOGIN-}" ] ||`);
   };
-  refuseChanged(`a start file of your shell ${shell}, such as ${example},`, changes(check, before, afterLogin!));
-  if (afterSnapshot) refuseChanged(SNAPSHOT_FILES[kindOf(shell)]!.name, changes(check, before, afterSnapshot).filter(name => !(name in set)));
+  refuseChanged(example, changes(check, command, afterLogin));
+  if (file && typeof afterSnapshot === 'object') refuseChanged(file.name, changes(check, session, afterSnapshot).filter(name => !set.has(name)));
 }

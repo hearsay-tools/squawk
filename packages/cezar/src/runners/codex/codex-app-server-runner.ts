@@ -684,9 +684,9 @@ class CodexSession implements AgentSession {
     if (!agentsLogin) return undefined;
     this.startupWaitingFor('config/read');
     const session = buildCodexAppServerEnv(env);
-    const config = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, session, trust);
+    const { config, command, set } = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, session, trust);
     this.startupWaitingFor('shell start files');
-    await checkCodexLoginShell({ spec: this.spec, login: agentsLogin, session, set: config['shell_environment_policy.set'] as Record<string, string>, signal: this.closed.signal });
+    await checkCodexLoginShell({ spec: this.spec, login: agentsLogin, session, command, set, signal: this.closed.signal });
     this.assertOpen();
     return config;
   }

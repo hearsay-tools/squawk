@@ -20,12 +20,16 @@ let home: string;
 beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'hsq-login-shell-')); });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
+/** What a case changes: `set` of the user, `removed` by the policy, or the options of the check. */
+type Case = Partial<LoginShellCheck> & { env?: Record<string, string>; user?: Record<string, string>; removed?: string };
 /** The message of the refusal, or undefined when the session can start. */
-async function check(files: Record<string, string>, { env = {}, ...options }: Partial<LoginShellCheck> & { env?: Record<string, string> } = {}): Promise<string | undefined> {
+async function check(files: Record<string, string>, { env = {}, user = {}, removed = '', ...options }: Case = {}): Promise<string | undefined> {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(home, name), `${text}\n`);
   const session = { PATH: process.env.PATH, HOME: home, ...LOGIN_ENV, ...env };
+  const command: Record<string, string | undefined> = { ...session, ...user, [removed]: undefined };
+  const set = new Set([...Object.keys(LOGIN_ENV), ...Object.keys(user)]);
   // bound: a busy computer can need more than the 10 s of the snapshot.
-  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, set: LOGIN_ENV, shell: '/bin/bash', snapshotMs: 25_000, ...options }); } catch (error) {
+  try { await checkCodexLoginShell({ spec: { cwd: home }, login, session, command, set, shell: '/bin/bash', snapshotMs: 25_000, ...options }); } catch (error) {
     const { message } = error as Error;
     expect(isAgentsLoginRefusal(message)).toBe(true);
     expect(message).not.toContain('private');
@@ -74,7 +78,9 @@ describe('a start file that changes the login', () => {
 
 describe('the file that only the snapshot of Codex reads', () => {
   it('stops the session when it changes a variable that Codex does not set again', async () => {
-    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private GIT_AUTHOR_NAME=private GH_TOKEN=private' })).toEqual(expect.stringMatching(/^~\/\.bashrc changes (HTTPS_PROXY, GIT_AUTHOR_NAME|GIT_AUTHOR_NAME, HTTPS_PROXY)\. Start the task again after/));
+    // The names have the order of the environment of the shell.
+    expect(['GIT_AUTHOR_NAME, HTTPS_PROXY', 'HTTPS_PROXY, GIT_AUTHOR_NAME'].map(names => changed(names, '/bin/bash', '~/.bashrc')))
+      .toContain(await check({ '.bashrc': 'export GIT_AUTHOR_NAME=private HTTPS_PROXY=http://private GH_TOKEN=private' }));
   });
   it('allows a change of the login there, because Codex sets it again', async () => {
     expect(await check({ '.bashrc': 'export GH_TOKEN=private' })).toBeUndefined();
@@ -90,6 +96,26 @@ describe('the file that only the snapshot of Codex reads', () => {
   });
   it('allows a file that returns at once in a shell for commands', async () => {
     expect(await check({ '.bashrc': 'case $- in *i*) ;; *) return ;; esac\nexport HTTPS_PROXY=http://private' })).toBeUndefined();
+  });
+});
+
+describe('the policy of Codex', () => {
+  it('finds a file that only a command reads, because the user sets BASH_ENV', async () => {
+    const files = { tokens: 'export GH_TOKEN=private' };
+    expect(await check(files, { user: { BASH_ENV: join(home, 'tokens') } })).toBe(changed('GH_TOKEN'));
+    expect(await check({ tokens: `${GUARD} export GH_TOKEN=private` }, { user: { BASH_ENV: join(home, 'tokens') } })).toBeUndefined();
+  });
+  it('reads ~/.bashrc also then, because the snapshot starts without the policy', async () => {
+    expect(await check({ tokens: '', '.bashrc': 'export HTTPS_PROXY=http://private' }, { user: { BASH_ENV: join(home, 'tokens') } })).toBe(changed('HTTPS_PROXY', '/bin/bash', '~/.bashrc'));
+  });
+  it('uses a guard of the user only when a command has its variable', async () => {
+    const files = { '.profile': '[ -n "${MINE-}" ] || export GH_TOKEN=private' };
+    expect(await check(files, { env: { MINE: '1' } })).toBeUndefined();
+    expect(await check(files, { env: { MINE: '1' }, removed: 'MINE' })).toBe(changed('GH_TOKEN'));
+    expect(await check(files, { user: { MINE: '1' } })).toBeUndefined();
+  });
+  it('gives a start file the variables that Codex adds to each command', async () => {
+    expect(await check({ '.profile': '[ "$TERM" = dumb ] && [ -n "${CODEX_THREAD_ID-}" ] || export GH_TOKEN=private' }, { env: { TERM: 'xterm' } })).toBeUndefined();
   });
 });
 
@@ -110,7 +136,7 @@ describe('a start file that does not change the login or the route', () => {
 
   it('allows a proxy when the login goes around each proxy', async () => {
     const direct = { ...LOGIN_ENV, NO_PROXY: 'github.com', no_proxy: 'github.com' };
-    const options = { login: { ...login, variables: Object.keys(direct) }, set: direct, env: direct };
+    const options = { login: { ...login, variables: Object.keys(direct) }, set: new Set(Object.keys(direct)), env: direct };
     expect(await check({ '.profile': 'export HTTPS_PROXY=http://private' }, options)).toBeUndefined();
     expect(await check({ '.profile': 'export NO_PROXY=private' }, options)).toBe(changed('NO_PROXY'));
   });
@@ -126,7 +152,7 @@ function running(pid: number): boolean {
 describe('a shell that gives no answer', () => {
   it('stops the session at the time limit, and ends the shell and its programs', async () => {
     const late = 'the start files of your shell /bin/bash, such as ~/.profile, did not finish in 1 seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again';
-    expect(await check({ '.profile': 'sleep 60 & echo $! > "$HOME/program"; echo $$ > "$HOME/shell"; wait' }, { limitMs: 1_000 })).toBe(late);
+    expect(await check({ '.profile': 'sleep 60 & echo $! > "$HOME/program"; echo $$ > "$HOME/shell"; wait' }, { limitMs: 1_000, snapshotMs: 1_000 })).toBe(late);
     for (const name of ['program', 'shell']) {
       const pid = Number(readFileSync(join(home, name), 'utf8'));
       // bound: the processes got SIGKILL before the refusal, so only the system has to remove them.
@@ -152,10 +178,15 @@ describe('other shells', () => {
     expect(await check({ '.profile': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
   });
 
-  it.each(['$HOME/env file', '${HOME}/env file', '~/env file', '${NONE:-$HOME}/env file', './env file'])('checks the file that ENV of sh names with %s', async name => {
-    const profile = `set -u\nexport ENV='${name}'`;
-    expect(await check({ '.profile': profile, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBe(`the file that ENV names changes HTTPS_PROXY. ${ADVICE}`);
+  it.each(['$HOME/env file', '${HOME}/env file', '~/env file', '${NONE:-$HOME}/env file', '${NONE:-~/env file}', '$PLACE', './env file'])('checks the file that ENV of sh names with %s', async name => {
+    const profile = `set -u\nexport PLACE="$HOME/env file" ENV='${name}'`;
+    expect(await check({ '.profile': profile, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBe(changed('HTTPS_PROXY', '/bin/sh', 'the file that ENV names'));
     expect(await check({ '.profile': profile, 'env file': 'export OTHER=x' }, { shell: '/bin/sh' })).toBeUndefined();
+  });
+  it('reads no file where Codex keeps the text of ENV as it is', async () => {
+    for (const name of ['$HIDDEN/env file', '$HOME/$PLACE/env file', '${HOME}x/env file']) {
+      expect(await check({ '.profile': `HIDDEN=$HOME\nexport PLACE=. ENV='${name}'`, 'env file': 'export HTTPS_PROXY=http://private' }, { shell: '/bin/sh' })).toBeUndefined();
+    }
   });
   it('runs no command that ENV of sh has, as Codex does', async () => {
     for (const name of ['$(echo > "$HOME/ran")', '`echo > "$HOME/ran"`', '"; echo > "$HOME/ran"; "', '/none']) {
@@ -173,6 +204,6 @@ describe('other shells', () => {
   it('checks the .zshrc that the snapshot reads', async ({ skip }) => {
     if (!zsh) return skip('zsh is not installed, so this test did not run');
     expect(await check({ '.zshrc': 'export GH_TOKEN=private' }, { shell: zsh })).toBeUndefined();
-    expect(await check({ '.zshrc': 'export HTTPS_PROXY=http://private' }, { shell: zsh })).toBe(`~/.zshrc changes HTTPS_PROXY. ${ADVICE}`);
+    expect(await check({ '.zshrc': 'export HTTPS_PROXY=http://private' }, { shell: zsh })).toBe(changed('HTTPS_PROXY', zsh, '~/.zshrc'));
   });
 });
