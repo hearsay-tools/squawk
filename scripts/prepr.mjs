@@ -23,6 +23,8 @@ const { GITHUB_PATCH_LIMITS, localPatches, patchEnv } = require('../.github/scri
 
 export const SQUEAL_WAIT_MS = 600_000;
 const INACTIVITY_MS = 120_000;
+// bound: after required results, give near consumers one poll interval before deferring to CI.
+const OPTIONAL_WAIT_MS = 5000;
 /** Max pending direct or near-consumer test files promoted in one `squeal status --wait` call (hearsay-tools/squawk#5304). */
 export const DIRECT_WAIT_CHUNK = 16;
 /** Max pending near-consumer test files listed in the copyable `squeal status --wait 60000` command (hearsay-tools/squawk#5711). */
@@ -259,6 +261,24 @@ function batchFailed(res, ignore, checkLint = true) {
   return hasSelectionFailures(selection.verdict?.failures) || files.some(isFailedFile);
 }
 
+// Only a complete selection can start the optional window. Cache path classification
+// during the wait so each poll does not reread every queued test on a broad change.
+function optionalWindow(io, paths, ignore) {
+  const required = new Map();
+  let end;
+  function observe(selection, at) {
+    const pending = selection.testFiles.filter(f => f.state !== 'current' && !ignore(f.path)).map(f => f.path);
+    const unknown = pending.filter(p => !required.has(p));
+    if (unknown.length) {
+      const direct = new Set(io.directImporters(unknown, paths));
+      for (const p of unknown) required.set(p, direct.has(p));
+    }
+    if (discoveryMissing(selection).length || pending.some(p => required.get(p))) end = undefined;
+    else end ??= at + OPTIONAL_WAIT_MS;
+  }
+  return { observe, left: () => Math.max(0, (end ?? Infinity) - io.now()) };
+}
+
 // A named wait promotes its batch but does not report individual completions. Observe
 // the whole selection alongside it, including results outside that batch. Never retry
 // a timed-out wait. The latest whole selection is also our verdict at the deadline.
@@ -266,26 +286,31 @@ function waitBudget(io, paths, waitMs, ignore) {
   const start = io.now();
   const end = start + Math.min(Math.ceil(waitMs), SQUEAL_WAIT_MS);
   let idle = start + INACTIVITY_MS;
+  const optional = optionalWindow(io, paths, ignore);
   const seen = new Set();
   const remaining = () => Math.max(0, Math.min(end, idle) - io.now());
-  function observe(res, baseline = false) {
+  function observe(res, baseline = false, whole = res) {
     if (res.stop || res.unanswered || !remaining()) return;
     const current = res.status.selection.testFiles.filter(f => f.state === 'current' && !ignore(f.path) && !seen.has(f.path));
     const at = io.now();
     if (!baseline && current.length && io.directImporters(current.map(f => f.path), paths).length) idle = at + INACTIVITY_MS;
     for (const f of current) seen.add(f.path);
+    optional.observe(whole.status.selection, at);
   }
-  return { remaining, observe, totalLeft: () => end - io.now(), paths };
+  return { remaining, observe, optionalLeft: optional.left, totalLeft: () => end - io.now(), paths };
 }
 
 async function nextSnapshot(io, budget, signal) {
   // Reserve time for a fresh read instead of sleeping through the last interval.
   // With fast reads the intervals halve down to the clock's millisecond precision.
-  const interval = Math.min(5000, Math.ceil(budget.remaining() / 2));
+  // The optional deadline triggers a whole-selection read, not a kill. Discovery
+  // can change and put us back on the original required-test deadlines.
+  const interval = Math.min(5000, budget.optionalLeft(), Math.ceil(budget.remaining() / 2));
   await (io.delay ?? delay)(interval, undefined, { signal });
   const left = budget.remaining();
   if (!left) return { expired: true };
-  return { snapshot: await squealStatus(budget.paths, 0, io, left, signal) };
+  const optionalDue = !budget.optionalLeft();
+  return { optionalDue, snapshot: await squealStatus(budget.paths, 0, io, left, signal) };
 }
 
 function stopReason(res, ignore, checkLint) {
@@ -306,12 +331,13 @@ function rememberBatch(budget, batch, result) {
   selection.testFiles = selection.testFiles.map(f => updates.get(f.path) ?? f);
 }
 
-function selectionTransition(read, ignore, checkLint, discovering, named, waiting) {
+function selectionTransition(read, ignore, checkLint, { discovering, named, waiting, optionalDue, budget }) {
   const reason = stopReason(read, ignore, checkLint);
   if (reason) return { final: read, stoppedBy: reason };
   if (discoveryMissing(read.status.selection).length) return;
   if (named || (!waiting && !discovering)) return { final: read };
   if (discovering) return { discovered: true };
+  if (optionalDue && !budget.optionalLeft()) return { final: read };
 }
 
 async function monitoredWait(batch, budget, io, ignore, checkLint, discovering = false) {
@@ -324,22 +350,24 @@ async function monitoredWait(batch, budget, io, ignore, checkLint, discovering =
   try {
     do {
       const poll = nextSnapshot(io, budget, signal);
-      const { result, snapshot, expired } = await (waiting ? Promise.race([waiting, poll]) : poll);
+      const { result, snapshot, expired, optionalDue } = await (waiting ? Promise.race([waiting, poll]) : poll);
       const read = result ?? snapshot;
       if (expired || (!budget.remaining() && read.stop?.killed)) break;
       if (read.stop) return read;
       if (read.unanswered) {
-        if (result) return result;
+        if (optionalDue) return { final: read };
+        if (result) return read;
         continue;
       }
-      budget.observe(read);
       if (result && batch !== budget.paths) {
         rememberBatch(budget, batch, read);
+        budget.observe(read, false, budget.latest);
         return result;
       }
       budget.latest = read;
+      budget.observe(read);
       if (result) waiting = undefined;
-      const transition = selectionTransition(read, ignore, checkLint, discovering, result, waiting);
+      const transition = selectionTransition(read, ignore, checkLint, { discovering, named: result, waiting, optionalDue, budget });
       if (transition) return transition;
     } while (budget.remaining());
     return { final: budget.latest };
@@ -351,6 +379,7 @@ async function monitoredWait(batch, budget, io, ignore, checkLint, discovering =
 async function waitDirectBatches(batches, budget, ignore, io, checkLint) {
   for (const batch of batches) {
     if (!budget.remaining()) return { final: budget.latest };
+    if (!budget.optionalLeft()) break;
     const res = await monitoredWait(batch, budget, io, ignore, checkLint);
     if (res.stop || res.final) return res;
     if (res.unanswered) return {};
@@ -842,7 +871,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const { help, base, waitMs, mode } = parsePreprArgs(process.argv.slice(2));
     if (help) {
-      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (requires a live daemon). Squeal stops after 120 s without a new required test result or 10 minutes total. --wait-ms sets a shorter total limit.');
+      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (requires a live daemon). Squeal stops after 120 s without a new required test result or 10 minutes total. Once required tests are current, optional tests share a 5 s wait. --wait-ms sets a shorter total limit.');
     } else {
       const { failed, report } = await prepr({ base, waitMs, mode });
       console.log(report);

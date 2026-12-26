@@ -1545,9 +1545,61 @@ for (const mode of ['all', 'tests']) {
       const io = progressIo(now => now >= 160_000 ? Array.from({ length: 18 }, (_, i) => i) : now >= 100_000 ? [17] : [], { unlisted });
       const r = await prepr({ io, mode });
       assert.equal(r.failed, false, r.report);
-      assert.equal(io.now(), 280_000, 'optional progress cannot extend the last required result');
+      assert.equal(io.now(), 165_000, 'the last required result starts one five-second optional wait');
       assert.equal(io.waits.at(-1)[0], 'f0.test.ts', 'promote required files even after discovery');
     }
+  });
+
+  test(`${mode}: a blocked consumer shares the optional window and a final whole read catches failures`, async () => {
+    const ready = Array.from({ length: 18 }, (_, i) => i);
+    for (const fail of [false, true]) {
+      const io = progressIo(() => ready);
+      io.nearConsumers = () => ['optional.test.ts'];
+      const run = io.run;
+      io.run = async (cmd, args, opts) => {
+        if (cmd === 'squeal' && fail && io.now() === 5000 && args.includes('src/a.ts')) {
+          return ok(live([file('other.test.ts', 'current', 'fail')], doneLint));
+        }
+        return run(cmd, args, opts);
+      };
+      const r = await prepr({ io, mode });
+      assert.deepEqual(io.waits, [['optional.test.ts']]);
+      assert.equal(io.now(), 5000);
+      assert.equal(r.failed, fail, r.report);
+      assert.match(r.report, fail ? /failing test files: other.test.ts/ : /pending consumers: 1/);
+    }
+  });
+
+  test(`${mode}: a required test pending at the optional deadline restores the required wait`, async () => {
+    const ready = Array.from({ length: 18 }, (_, i) => i);
+    const io = progressIo(now => now >= 5000 && now < 25_000 ? ready.slice(1) : ready);
+    const r = await prepr({ io, mode });
+    assert.equal(r.failed, false, r.report);
+    assert.equal(io.now(), 30_000);
+    assert.match(r.report, /pending: 1 transitively affected/);
+  });
+
+  test(`${mode}: incomplete discovery at the optional deadline restores the required wait`, async () => {
+    const ready = Array.from({ length: 18 }, (_, i) => i);
+    const io = progressIo(() => ready);
+    const run = io.run;
+    io.run = async (cmd, args, opts) => {
+      if (cmd === 'squeal' && io.now() === 5000) {
+        return ok(JSON.stringify({ ...JSON.parse(live([], doneLint)), selection: { complete: false, testFiles: [] } }));
+      }
+      return run(cmd, args, opts);
+    };
+    const r = await prepr({ io, mode });
+    assert.equal(r.failed, false, r.report);
+    assert.equal(io.now(), 15_000, 'a complete selection at 10 s starts a new window');
+  });
+
+  test(`${mode}: a shorter explicit total still caps the optional window`, async () => {
+    const io = progressIo(() => Array.from({ length: 18 }, (_, i) => i));
+    const r = await prepr({ io, mode, waitMs: 2000 });
+    assert.equal(io.now(), 2000);
+    assert.equal(r.failed, false, r.report);
+    assert.match(r.report, /pending: 1 transitively affected/);
   });
 
   test(`${mode}: a late result outside a blocked batch counts before expiry, never after`, async () => {

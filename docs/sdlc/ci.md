@@ -233,7 +233,11 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
   repeated results and optional checks do not reset it. The gate waits first for the edited test
   files and the test files that import or name a changed file directly, then promotes pending
   near-consumer test files in chunks within the remaining bound, then waits for the rest of
-  Squeal's selection. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
+  Squeal's selection. Once discovery is complete and all required tests are current,
+  near consumers and the rest of the selection share up to 5 seconds, not 5 seconds per batch.
+  At that limit the gate reads the whole selection under the original deadlines. A new
+  pending required test or incomplete discovery restores the required wait. Known failures
+  still fail the gate. Near consumers are, in wait order: guard tests (`*-guard.test.*`,
   `*.guard.test.*`) and tests whose `squeal.config.json` `inputs` row matches a changed path; tests
   that run every runner, when a runner's `mock.ts` or a mock script changes
   (hearsay-tools/squawk#5891); then symbol-matched barrel re-exports, 1-hop `*.testkit.*` wrappers
@@ -363,7 +367,9 @@ not a final gate. `.ai/agentic.config.json` records CI's complete final command 
 **A wait for a verdict has a bound.** Squeal's skill says to wait again when
 `squeal status --wait` returns on timeout. In this repo, do not loop timed-out
 `squeal status --wait` calls. `npm run prepr` and its `--tests-only` mode stop after 120 seconds
-without a new required test result or 10 minutes total. A shorter `--wait-ms`
+without a new required test result or 10 minutes total. Once discovery and required tests
+are current, the gate waits at most 5 more seconds for optional tests before a final read.
+A shorter `--wait-ms`
 limits the total, not the time between results. Missing required results fail
 [the gate](#before-the-pr). Use the printed command once to request all missing
 required files, even when the report abbreviates the list.
