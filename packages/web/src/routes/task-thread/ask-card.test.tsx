@@ -306,6 +306,29 @@ describe('AskCard', () => {
     expect(within(list).getByRole('option', { name: /date-fns/ }).className).toContain('ring-2')
   })
 
+  it.each([
+    ['shrinks', ['date-fns'], false],
+    ['replaces the marked choice', ['date-fns', 'Temporal'], false],
+    ['keeps the same choices', ['date-fns', 'Luxon'], true],
+  ] as const)('keeps focus and only retains a valid mark when the list %s', (_change, labels, retained) => {
+    const question = { ...singleAsk.questions[0]!, allowFreeText: false }
+    const view = renderAsk({ ...singleAsk, questions: [question] })
+    const list = screen.getByRole('listbox')
+    list.focus()
+    fireEvent.keyDown(list, { key: 'ArrowUp' })
+    const marked = screen.getByRole('option', { name: /Luxon/ }).id
+    expect(list.getAttribute('aria-activedescendant')).toBe(marked)
+
+    const ask = { ...singleAsk, questions: [{ ...question, options: labels.map(label => ({ label })) }] }
+    view.rerender(withRunners(<MemoryRouter><AskCard ask={ask} run={activeRun} /></MemoryRouter>))
+    expect(document.activeElement).toBe(list)
+    expect(list.getAttribute('aria-activedescendant')).toBe(retained ? marked : null)
+    if (!retained) {
+      fireEvent.keyDown(list, { key: 'Enter' })
+      expect(mutateAsync).not.toHaveBeenCalled()
+    }
+  })
+
   it('clears the marked row after delivery settles, and ignores repeated or modified Enter', async () => {
     renderAsk(singleAsk)
     const list = screen.getByRole('listbox', { name: /Which date library/ })
@@ -414,7 +437,7 @@ describe('AskCard', () => {
     expect(screen.getByText('date-fns').closest('[data-selected]')?.getAttribute('data-selected')).toBe('true')
     expect(screen.getByText('Luxon')).toBeTruthy()
     expect(screen.getByText('Tree-shakeable')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /date-fns/ })).toBeNull()
+    expect(screen.queryByRole('option', { name: /date-fns/ })).toBeNull()
   })
 
   it.each([
@@ -675,7 +698,7 @@ describe('AskCard — open questions', () => {
     renderAsk(openAsk)
     const question = screen.getByRole('group', { name: 'What should the command be called?' })
     // No chips and no Other toggle: the field is the answer.
-    expect(within(question).queryByRole('button')).toBeNull()
+    expect(within(question).queryAllByRole('option')).toHaveLength(0)
     const answer = within(question).getByRole('textbox', { name: 'Your answer' })
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
@@ -1142,6 +1165,7 @@ describe('AskCard — read only', () => {
     expect(screen.getByText('Which date library should I standardize on?')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'task\'s own page' }).getAttribute('href')).toBe('/p/acme/tasks/r1')
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
@@ -1154,6 +1178,7 @@ describe('AskCard — read only', () => {
     expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['date-fns', 'Luxon', 'ISO', 'Relative'])
     expect(screen.getByRole('link', { name: 'task\'s own page' }).getAttribute('href')).toBe('/p/acme/tasks/r1')
     expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryAllByRole('option')).toHaveLength(0)
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(mutateAsync).not.toHaveBeenCalled()
   })

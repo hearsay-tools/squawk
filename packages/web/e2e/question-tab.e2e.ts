@@ -540,7 +540,7 @@ describe('the Needs you tab', () => {
     routeShown(WAITING)
   })
 
-  it('answers a live question from the whole-page view at 1440 px with the side pane off', () => {
+  it('answers a live question from the whole-page view at 1440 px with the side pane off', async () => {
     open(livePage, 1440, 900, 'off')
     browser.waitForFunction(`document.querySelector(${JSON.stringify(PINNED)}) !== null`)
     expect(browser.count(`${needsYouTab(livePage)} [data-tone="pending"]`)).toBe(1)
@@ -563,6 +563,20 @@ describe('the Needs you tab', () => {
     browser.waitForFunction(`document.querySelector('${list}').matches(':focus-visible') && ${outline} !== 'rgba(0, 0, 0, 0)'`)
     browser.press('ArrowDown')
     browser.waitForFunction(`${outline} === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('${first}')).boxShadow !== 'none'`)
+    await browser.withOwnPage(async ({ sessionId }, request) => {
+      const features = [{ name: 'forced-colors', value: 'active' }]
+      await request('Emulation.setEmulatedMedia', { features }, sessionId)
+      try {
+        browser.waitForFunction(`matchMedia('(forced-colors: active)').matches && (() => {
+          const list = document.querySelector('${list}')
+          const style = getComputedStyle(list)
+          return list.matches(':focus-visible') && list.hasAttribute('aria-activedescendant') &&
+            style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
+        })()`)
+      } finally {
+        await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
+      }
+    })
     browser.press('Enter')
     routeShown(livePage)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)

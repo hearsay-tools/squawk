@@ -933,13 +933,18 @@ function AskQuestionBlock({
   const otherTextareaRef = useRef<HTMLTextAreaElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const wasOtherRef = useRef(isOther)
-  const [markedIndex, setMarkedIndex] = useState<number | null>(null)
   const options = question.options
   const hasOptions = options !== undefined
   const multiSelect = hasOptions && question.multiSelect === true
   const rows = hasOptions
     ? [...options, ...(question.allowFreeText !== false ? [{ label: 'Write another answer…' }] : [])]
     : []
+
+  // Keep focus on the list, but never let Enter act on a replacement at the same index.
+  const rowKey = JSON.stringify([options?.length, ...rows.map(row => row.label)])
+  const [mark, setMark] = useState<{ rowKey: string; index: number } | null>(null)
+  if (mark && mark.rowKey !== rowKey) setMark(null)
+  const markedIndex = mark?.rowKey === rowKey ? mark.index : null
 
   useEffect(() => {
     const becameOther = isOther && !wasOtherRef.current
@@ -950,11 +955,11 @@ function AskQuestionBlock({
   }, [isOther, hasOptions])
 
   useEffect(() => {
-    if (disabled) setMarkedIndex(null)
+    if (disabled) setMark(null)
   }, [disabled])
 
   useEffect(() => {
-    setMarkedIndex(null)
+    setMark(null)
   }, [resetMarker])
 
   const pick = (label: string) => {
@@ -991,7 +996,7 @@ function AskQuestionBlock({
       event.preventDefault()
       listRef.current?.focus({ preventScroll: true })
       const next = nextMarkedIndex(markedIndex, event.key, rows.length)
-      setMarkedIndex(next)
+      setMark({ rowKey, index: next })
       scrollMarkedRow(listRef.current, next)
       return
     }
@@ -1049,7 +1054,7 @@ function AskQuestionBlock({
                 onOtherToggle={onOtherToggle}
                 onMark={() => {
                   listRef.current?.focus({ preventScroll: true })
-                  setMarkedIndex(index)
+                  setMark({ rowKey, index })
                 }}
               />
             ))}

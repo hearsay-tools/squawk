@@ -243,7 +243,7 @@ it('shows the new quick answers with the notice after a refused answer', async (
   await waitFor(() => expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts, values: { q_0: 'East' } }))
   await row.refresh({ ...question(['North', 'South']), updatedAt: later }, ui)
   expect(await screen.findByRole('option', { name: /North/ })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
+  expect(screen.queryByRole('option', { name: /East/ })).toBeNull()
   expect(screen.getByText('This card changed. Check it before you submit.')).toBeTruthy()
 })
 
