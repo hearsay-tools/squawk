@@ -259,7 +259,14 @@ function olderPageError(failed: boolean, error: unknown): string | undefined {
 }
 
 function useFallbackReplayComplete(fallback: boolean, scope: string, runId: string | undefined): readonly [boolean, () => void, () => void] {
-  const key = `${fallback ? 'fallback' : 'optimized'}:${scope}:${runId ?? ''}`
+  const identity = `${fallback ? 'fallback' : 'optimized'}:${scope}:${runId ?? ''}`
+  const generation = useRef(0)
+  const previousIdentity = useRef(identity)
+  if (previousIdentity.current !== identity) {
+    previousIdentity.current = identity
+    generation.current += 1
+  }
+  const key = `${identity}:${generation.current}`
   const [state, setState] = useState<{ key: string | undefined; complete: boolean }>({ key: undefined, complete: false })
   const complete = useCallback(() => setState({ key, complete: true }), [key])
   const reset = useCallback(() => setState({ key, complete: false }), [key])

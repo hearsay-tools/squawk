@@ -255,6 +255,35 @@ describe('useRunHistory', () => {
     }
   })
 
+  it('does not reuse completion after fallback recovers and fails again', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    mockHistory.mockRejectedValue(new Error('optimized history unavailable'))
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('cycle-run', 'project-a'), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.fallback).toBe(true))
+      const source = FakeEventSource.instances.at(-1)!
+      act(() => source.emit('replay-complete', ''))
+      expect(result.current.currentComplete).toBe(true)
+
+      mockHistory.mockResolvedValue(page(2))
+      mockContext.mockResolvedValue({ ...context(), asOfSeq: 2 })
+      await act(async () => { await source.reset('recover') })
+      await waitFor(() => expect(result.current.fallback).toBe(false))
+
+      mockContext.mockRejectedValue(new Error('context unavailable again'))
+      await act(async () => { await client.invalidateQueries({ queryKey: ['run-history-context', 'project-a', 'cycle-run'] }) })
+      await waitFor(() => expect(result.current.fallback).toBe(true))
+      expect(result.current.currentComplete).toBe(false)
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('re-entry refreshes the newest page before the stream opens, showing the cached page meanwhile', async () => {
     FakeEventSource.instances = []
     vi.stubGlobal('EventSource', FakeEventSource)
