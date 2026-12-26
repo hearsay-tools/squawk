@@ -361,6 +361,10 @@ export class ConversationsService {
 
   async conversation(caller: Caller, value: ConversationInspectRequest): Promise<ConversationInspectResult> {
     const request = conversationInspectRequestSchema.parse(value);
+    return this.context(caller).store.queries.withReadCache(() => this.readHistory(caller, request));
+  }
+
+  private readHistory(caller: Caller, request: ConversationInspectRequest): ConversationInspectResult {
     const { project, ledgers, self, other } = this.historyLedgers(caller, this.resolveAddress(caller, request.recipientRunId));
     for (const ledger of ledgers) {
       this.currentConversation(project, ledger);

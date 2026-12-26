@@ -69,9 +69,15 @@ type ProjectionPass = Map<string, ReturnType<TranscriptFactsPort['transcriptFact
 /** Repair observation only; replay never inserts agent inputs or starts execution. A ledger whose
  *  history is being deleted projects nothing: its events would recreate deleted transcripts
  *  (hearsay-tools/cezarion#1990 review). */
-export function projectConversationEvents(store: import('../../runs/store.ts').RunStore, root: RunRecord): void {
+export function projectConversationEvents(store: RunStore, root: RunRecord): void {
   const state = conversationOf(root);
   if (!state || historyDeleting(root)) return;
+  // Sends and history reads also project outside family reconciliation. Decode each
+  // settled participant once per pass, still checking its revision on every read.
+  store.queries.withReadCache(() => projectLedger(store, root.id, state));
+}
+
+function projectLedger(store: RunStore, rootId: string, state: ConversationState): void {
   const pass: ProjectionPass = new Map();
   const outcomes = new Map(state.outcomes.map(outcome => [outcome.requestId, outcome]));
   for (const message of state.messages) {
@@ -83,7 +89,7 @@ export function projectConversationEvents(store: import('../../runs/store.ts').R
   // A late reply to an archived request amends its outcome in the row (hearsay-tools/squawk#4192).
   const held = new Set(state.messages.map(message => message.id));
   for (const outcome of state.outcomes) {
-    const request = held.has(outcome.requestId) ? undefined : store.conversations.findMessage(root.id, outcome.requestId);
+    const request = held.has(outcome.requestId) ? undefined : store.conversations.findMessage(rootId, outcome.requestId);
     if (request) projectForParticipants(store, request, runId => projectOutcome(store, pass, runId, outcome));
   }
 }
