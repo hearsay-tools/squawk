@@ -15,6 +15,12 @@ const settingsSchema = z.object({ sources: z.array(z.object({
 })) });
 const answerSchema = z.object({ response: z.object({ request_id: z.string(), subtype: z.string(), response: z.unknown().optional(), error: z.unknown().optional() }) });
 
+/** The proxy of the session under this name or the same name in the other case. Empty: the session has none at all. */
+function proxyOf(session: Env, name: string): string | undefined {
+  const other = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
+  return session[name] ?? session[other] ?? (session.ALL_PROXY || session.all_proxy ? undefined : '');
+}
+
 /**
  * Throws a refusal when a setting of Claude Code makes the login impossible, or changes the route to
  * GitHub that Squawk checked. `answer`: the response to `get_settings`. `session`: the variables of
@@ -42,8 +48,8 @@ export function checkClaudeSettings(answer: unknown, login: AgentsLogin, session
   // With this variable from the login itself, no proxy serves GitHub.
   const direct = login.variables.includes('NO_PROXY');
   for (const [name, { value, scope }] of settings) {
-    const reroutes = /^GIT_CONFIG/i.test(name) || (!direct && /^(HTTPS|ALL)_PROXY$/i.test(name));
-    if (reroutes && value !== session[name]) {
+    const reroutes = /^GIT_CONFIG/i.test(name) ? value !== session[name] : !direct && /^(HTTPS|ALL)_PROXY$/i.test(name) && value !== proxyOf(session, name);
+    if (reroutes) {
       refuse(`the Claude Code setting env.${name} in the ${scope} settings changes how git and gh reach GitHub, and Squawk did not check it. Remove it there, or set it in the environment of Squawk`);
     }
   }

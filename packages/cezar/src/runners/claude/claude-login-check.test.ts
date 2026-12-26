@@ -49,6 +49,18 @@ describe('the settings that stop the launch', () => {
     expect(check(answer(source('userSettings', { GIT_CONFIG_COUNT: '9' })), SESSION, direct)).toThrow(route('GIT_CONFIG_COUNT', 'user'));
   });
 
+  it.each<[string, Record<string, string>, Record<string, string>, boolean]>([
+    ['an empty one, when the session has none', {}, { HTTPS_PROXY: '', all_proxy: '' }, true],
+    ['the one of the session, in the other case', { https_proxy: 'http://p' }, { HTTPS_PROXY: 'http://p' }, true],
+    ['an empty one over the one of the session', { HTTPS_PROXY: 'http://p' }, { https_proxy: '' }, false],
+    ['an empty one over ALL_PROXY', { ALL_PROXY: 'http://p' }, { HTTPS_PROXY: '' }, false],
+    ['the one that only some tools use, for all of them', { HTTPS_PROXY: 'http://a', https_proxy: 'http://b' }, { HTTPS_PROXY: 'http://b' }, false],
+  ])('a proxy only when it changes the one of the session: %s', (_name, own, env, starts) => {
+    const run = check(answer(source('userSettings', env)), { ...SESSION, ...own });
+    if (starts) expect(run).not.toThrow();
+    else expect(run).toThrow(route(Object.keys(env)[0]!, 'user'));
+  });
+
   it.each<[string, unknown]>([
     ['nothing', undefined], ['no sources', { effective: {} }], ['no source from Squawk', { sources: [source('userSettings', prefix)] }],
     ['env in another form', { sources: [{ source: 'userSettings', settings: { env: ['private-value'] } }, SENT] }],
