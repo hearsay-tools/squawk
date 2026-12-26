@@ -42,11 +42,7 @@ Read on `main` at `6ece94b4a`.
 
 ### 1. The page heading, on all four stations
 
-- All projects has no Intake. The pages of one issue or one pull request do not change.
-- The heading also shows while the list loads or when it could not be read, with no number that is not known.
-
 Each station page starts with the station name as an eyebrow, a heading that states the count in plain words, and one sentence. The heading uses the number and the unit of the bar, so the two never disagree.
-Nothing that the header shows today is lost. The project name goes beside the station name. On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter. On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
 
 | Station | Heading | At zero |
 | --- | --- | --- |
@@ -66,11 +62,15 @@ The sentence on Tower depends on what waits:
 | None waits, none in flight | "You get a notification when a task needs you." |
 | A project could not be read | The warning takes the place of the sentence |
 
-The heading "Nothing needs you" also needs a complete read: while a project could not be read and no known decision waits, the heading is "Tower is not complete". The parts of the other pages below the heading do not change.
+- All projects has no Intake. The pages of one issue or one pull request do not change.
+- The heading also shows while the list loads or when it could not be read, with no number that is not known.
+- Nothing that the header shows today is lost. The project name goes beside the station name.
+- On In flight, Hangar and Intake, the line is what they show today: the live state, or the name of the GitHub filter.
+- On All projects, In flight and Hangar say how many more tasks are on other hosts; the heading keeps the number of the bar.
+- The heading "Nothing needs you" also needs a complete read: while a project could not be read and no known decision waits, the heading is "Tower is not complete".
+- The parts of the other pages below the heading do not change.
 
 ### 2. The column
-
-- On All projects the order stays as it is today: project by project.
 
 - Typed text is kept, so it does not stop `J` and `K` on Tower. In a text field these keys type letters.
 - **Which decisions, and their order,** do not change: required tiers first, then oldest first. Decisions of one task stay together.
@@ -80,6 +80,7 @@ The heading "Nothing needs you" also needs a complete read: while a project coul
 - **After an answer** the next decision opens in place. The route and the scroll position do not change.
 - **Typed text stays** with its decision while the user moves to another row and back, until the page closes.
 - **All projects:** the same column; the second line starts with the project name.
+- On All projects the order stays as it is today: project by project.
 
 ### 3. The frame of the open decision
 
@@ -102,13 +103,12 @@ The Needs you tab of a thread uses the same frame. The card dock of a thread doe
 
 ### 5. Beside the column
 
-- **Today** shows a number only when the data is complete.
-
 From a page width of 1,100 px a second column shows the scope and two lines. Below that width it is not drawn while a decision waits.
 
 - **The scope** is today's radar: running tasks inside, holding tasks on the outer ring, a dot is a link. It has no stage names before slice 4.
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
 - **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one.
+- **Today** shows a number only when the data is complete.
 
 ### 6. Calm
 

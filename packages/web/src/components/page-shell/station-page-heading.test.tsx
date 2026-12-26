@@ -1,17 +1,18 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StationPageContext } from '@/components/shell-contexts'
 import { useStationPageHeading } from './station-page-heading'
 import { PageShell } from './page-shell'
 import type { StationPageContextValue } from '@/components/shell-contexts'
 
-function Render({ station }: { station: 'needs-you' | 'working' | 'finished' | 'github' }) {
-  const header = useStationPageHeading({ station, ...(station === 'github' ? { titleScope: 'Open issues' } : {}) })
+function Render({ station, subtitle }: { station: 'needs-you' | 'working' | 'finished' | 'github'; subtitle?: ReactNode }) {
+  const header = useStationPageHeading({ station, ...(station === 'github' ? { titleScope: 'Open issues' } : {}), ...(subtitle === undefined ? {} : { subtitle }) })
   return <PageShell template="Table" route={station} density="full" header={header} />
 }
 
-function Fixture({ value, station }: { value: StationPageContextValue; station: 'needs-you' | 'working' | 'finished' | 'github' }) {
-  return <StationPageContext.Provider value={value}><Render station={station} /></StationPageContext.Provider>
+function Fixture({ value, station, subtitle }: { value: StationPageContextValue; station: 'needs-you' | 'working' | 'finished' | 'github'; subtitle?: ReactNode }) {
+  return <StationPageContext.Provider value={value}><Render station={station} subtitle={subtitle} /></StationPageContext.Provider>
 }
 
 const data = (overrides = {}): StationPageContextValue => ({
@@ -28,7 +29,8 @@ const data = (overrides = {}): StationPageContextValue => ({
   },
 })
 
-afterEach(cleanup)
+beforeEach(() => vi.useFakeTimers({ now: 0 }))
+afterEach(() => { cleanup(); vi.useRealTimers() })
 
 describe('station page headings', () => {
   it.each([
@@ -59,11 +61,53 @@ describe('station page headings', () => {
   it('keeps the bar count and adds other-host work on All projects', () => {
     render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 2, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
     expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
-    expect(screen.getByText('2 more on other hosts.')).toBeTruthy()
+    expect(screen.getByText('2 more tasks in flight on other hosts.')).toBeTruthy()
+  })
+
+  it('keeps a known Tower count when another project is unread', () => {
+    render(<Fixture value={{ ...data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since: '1970-01-01T00:00:00.000Z', askedAt: '1970-01-01T00:00:00.000Z' }] }), incomplete: true }} station="needs-you" />)
+    expect(screen.getByRole('heading', { level: 1, name: '1 decision needs you' })).toBeTruthy()
+    expect(screen.getByText('Could not read all projects.')).toBeTruthy()
+  })
+
+  it('keeps the live line when In flight is incomplete but its count is known', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), incomplete: true }} station="working" subtitle="Live · updated now" />)
+    expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
+    expect(screen.getByText('Live · updated now')).toBeTruthy()
+  })
+
+  it('names other-host Hangar results with a result unit', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }} station="finished" />)
+    expect(screen.getByText('2 more unread results on other hosts.')).toBeTruthy()
+  })
+
+
+  it('uses each Tower sentence state', () => {
+    const since = '1970-01-01T00:00:00.000Z'
+    const decision = { key: 'one', title: 'Task', kind: 'Question', since, askedAt: since }
+    render(<Fixture value={{ ...data({ decisions: [decision] }) }} station="needs-you" />)
+    expect(screen.getByText(/^It waits /)).toBeTruthy()
+    cleanup()
+
+    render(<Fixture value={{ ...data({ decisions: [decision, { ...decision, key: 'two' }] }) }} station="needs-you" />)
+    expect(screen.getByText(/^The oldest waits /)).toBeTruthy()
+    cleanup()
+
+    render(<Fixture value={{ ...data({ decisions: [{ ...decision, since: 'unknown', askedAt: 'unknown' }] }) }} station="needs-you" />)
+    expect(screen.queryByText(/^It waits /)).toBeNull()
+    expect(screen.queryByText(/^The oldest waits /)).toBeNull()
+    cleanup()
+
+    render(<Fixture value={data({ counts: { needsYou: 0, inMotion: 9, failedUnread: 0, finishedUnread: 0 } })} station="needs-you" />)
+    expect(screen.getByText('9 tasks are in flight. You get a notification when one needs you.')).toBeTruthy()
+    cleanup()
+
+    render(<Fixture value={data()} station="needs-you" />)
+    expect(screen.getByText('You get a notification when a task needs you.')).toBeTruthy()
   })
 
   it('does not invent a zero while the count is unread', () => {
     render(<Fixture value={{ ...data(), incomplete: true }} station="working" />)
-    expect(screen.getByRole('heading', { level: 1, name: 'In flight' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
   })
 })

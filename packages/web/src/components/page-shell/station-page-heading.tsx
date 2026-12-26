@@ -42,12 +42,9 @@ export function useStationPageHeading(options: StationPageHeadingOptions): PageS
 
 function stationTitle(station: StationId, context: StationPageContextValue): ReactNode {
   if (station === 'github') return 'Issues and pull requests'
-  if (context.incomplete) {
-    if (station === 'needs-you' && (context.data?.decisions.length ?? 0) === 0) return 'Tower is not complete'
-    return STATION_NAMES[station].name
-  }
   const count = stationCount(station, context)
-  if (count === undefined) return STATION_NAMES[station].name
+  if (station === 'needs-you' && context.incomplete && (count === undefined || count === 0)) return 'Tower is not complete'
+  if (count === undefined || (context.incomplete && count === 0) || (context.unread && station !== 'needs-you')) return STATION_NAMES[station].plain
   if (station === 'needs-you') return count === 0 ? 'Nothing needs you' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
   if (station === 'working') return count === 0 ? 'Nothing in flight' : `${count} ${count === 1 ? 'task' : 'tasks'} in flight`
   if (context.data?.counts.failedUnread && context.data.counts.failedUnread > 0) return `${count} failed ${count === 1 ? 'result' : 'results'} to read`
@@ -64,7 +61,10 @@ function stationCount(station: StationId, context: StationPageContextValue): num
 
 function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, now: number): ReactNode {
   if (station === 'github') return existing
-  if (context.incomplete) return station === 'needs-you' && (context.data?.decisions.length ?? 0) === 0 ? 'Could not read all projects.' : undefined
+  if (context.incomplete) {
+    if (station === 'needs-you') return 'Could not read all projects.'
+    return withOtherHostSubtitle(station, context, existing)
+  }
   if (station === 'needs-you') return towerSubtitle(context, now)
   return withOtherHostSubtitle(station, context, existing)
 }
@@ -75,6 +75,7 @@ function towerSubtitle(context: StationPageContextValue, now: number): ReactNode
   if (count > 0) {
     const age = oldestDecisionSince(context.data?.decisions ?? [])
     if (age) return count === 1 ? `It waits ${shortAge(age, now)}.` : `The oldest waits ${shortAge(age, now)}.`
+    return undefined
   }
   const inFlight = context.data?.counts.inMotion ?? 0
   return inFlight > 0
@@ -84,6 +85,11 @@ function towerSubtitle(context: StationPageContextValue, now: number): ReactNode
 
 function withOtherHostSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode): ReactNode {
   if (context.scopeName !== 'All projects' || (station !== 'working' && station !== 'finished') || !context.otherHosts) return existing
-  const count = station === 'working' ? context.otherHosts.inMotion : context.otherHosts.failedUnread || context.otherHosts.finishedUnread
-  return count > 0 ? <>{existing}<span className="ml-2">{count} more on other hosts.</span></> : existing
+  if (station === 'working') {
+    const count = context.otherHosts.inMotion
+    return count > 0 ? <>{existing}<span className="ml-2">{count} more tasks in flight on other hosts.</span></> : existing
+  }
+  const count = context.otherHosts.failedUnread || context.otherHosts.finishedUnread
+  if (count === 0) return existing
+  return <>{existing}<span className="ml-2">{count} more unread results on other hosts.</span></>
 }
