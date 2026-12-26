@@ -125,7 +125,7 @@ describe('ordered replay/live handoff', () => {
     store.eventLog.appendEvent(runId, { type: 'note', text: 'persisted' });
     const controller = new AbortController();
     const seen: number[] = [];
-    const replayComplete = vi.fn();
+    const replayComplete = vi.fn(async () => {});
     let sawLive!: () => void;
     const received = new Promise<void>(resolve => { sawLive = resolve; });
     const baseline = listeners('run.event');
@@ -141,6 +141,7 @@ describe('ordered replay/live handoff', () => {
     await received;
     controller.abort(); await task;
     expect(seen).toEqual([1, 2, 3]);
+    expect(replayComplete).toHaveBeenCalledTimes(1);
     expect(listeners('run.event')).toBe(baseline);
     expect([listeners('run.deleted'), listeners('store.closed')]).toEqual([0, 0]);
   });
@@ -174,6 +175,8 @@ describe('ordered replay/live handoff', () => {
     ['event', 'reject'],
     ['snapshot', 'resolve'],
     ['snapshot', 'reject'],
+    ['replayComplete', 'resolve'],
+    ['replayComplete', 'reject'],
   ] as const)('settles a pending %s handler after abort without reset or unhandled rejection (%s)', async (kind, outcome) => {
     if (kind === 'snapshot') {
       store.eventLog.appendEvent(runId, { type: 'item.started', item: { kind: 'message', id: 'pending', text: '' } });
@@ -194,6 +197,7 @@ describe('ordered replay/live handoff', () => {
     const handlers: Parameters<typeof subscribeRunFeed>[2] = {
       event: async () => { if (kind === 'event') { markStarted(); await pending; } },
       snapshot: async () => { if (kind === 'snapshot') { markStarted(); await pending; } },
+      replayComplete: async () => { if (kind === 'replayComplete') { markStarted(); await pending; } },
       reset,
     };
     const task = subscribeRunFeed({ store, dataDir }, { ...demand(), ...(kind === 'snapshot' ? { afterSeq: 3 } : {}) }, handlers, controller.signal);

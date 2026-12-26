@@ -204,18 +204,20 @@ export async function subscribeRunFeed(
   // Writes are serial. Keep only the active resolver: racing a shared stop
   // promise retains one reaction per completed write until disconnect.
   let cancelWrite: (() => void) | undefined;
-  const write = async (event: RunEvent, kind: 'event' | 'snapshot' = 'event') => {
+  const writeUntilAborted = async (send: () => Promise<void>) => {
     controller.signal.throwIfAborted();
-    const handler = handlers[kind];
-    if (!handler) return;
     try {
       await new Promise<void>((resolve, reject) => {
         cancelWrite = resolve;
         // Observe a late rejection even if the handler aborts synchronously.
-        handler.call(handlers, event).then(resolve, reject);
+        send().then(resolve, reject);
       });
     } finally { cancelWrite = undefined; }
     controller.signal.throwIfAborted();
+  };
+  const write = async (event: RunEvent, kind: 'event' | 'snapshot' = 'event') => {
+    const handler = handlers[kind];
+    if (handler) await writeUntilAborted(() => handler.call(handlers, event));
   };
   const projection = context.store.eventLog.transcript;
   let maxSeq = demand.afterSeq;
@@ -264,7 +266,8 @@ export async function subscribeRunFeed(
       if (!sizeLimited) break;
     } while (!controller.signal.aborted);
     await replaySnapshots(await projection.events(demand.runId, liveSnapshot.events, false), event => write(event, 'snapshot'));
-    await handlers.replayComplete?.();
+    const { replayComplete } = handlers;
+    if (replayComplete) await writeUntilAborted(() => replayComplete.call(handlers));
     while (!controller.signal.aborted) {
       // RunStore assigns one monotonic clock per run; ignore duplicate/reordered replays.
       const next = pending[head];
