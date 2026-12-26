@@ -188,7 +188,7 @@ export function useGithubChecks(prNumbers: number[], enabled = true) {
   return useQuery(githubChecksOptions(prNumbers, enabled))
 }
 
-type ChecksSeed = { data: GithubChecksData; updatedAt: number; refresh: boolean }
+type ChecksSeed = { data: GithubChecksData; updatedAt: number; refresh: boolean; revalidate: boolean }
 
 export function githubChecksOptions(prNumbers: number[], enabled = true, seed?: ChecksSeed) {
   const key = queryKeys.githubChecks(prNumbers)
@@ -197,7 +197,7 @@ export function githubChecksOptions(prNumbers: number[], enabled = true, seed?: 
     queryKey: seed ? [...key, seed.updatedAt] as const : key,
     initialData: () => seed?.data,
     initialDataUpdatedAt: () => seed?.updatedAt,
-    refetchOnMount: seed ? seed.refresh && 'always' : true,
+    refetchOnMount: seed ? (seed.refresh || seed.revalidate) && 'always' : true,
     queryFn: ({ signal, client, queryKey }) => {
       const state = client.getQueryState(queryKey)
       const refresh = state?.isInvalidated === true || (seed?.refresh === true && state?.dataUpdateCount === 0)

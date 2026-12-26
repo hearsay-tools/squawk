@@ -12,7 +12,11 @@ import type { GithubPagesQuery } from './github-paging'
 
 export type GithubBadges = ReturnType<typeof useGithubBadges>
 
-type ChecksGroup = { numbers: number[]; options: ReturnType<typeof githubChecksOptions> }
+type ChecksGroup = {
+  numbers: number[]
+  options: ReturnType<typeof githubChecksOptions>
+  inheritedRefresh?: boolean
+}
 
 /** A page can replace just one hit from a search batch. Keep the answer for the
  *  surviving numbers, but never poll or refresh the numbers that left the view. */
@@ -24,10 +28,13 @@ function retainChecks(client: QueryClient, group: ChecksGroup, wanted: Set<numbe
   const data = state?.data
   if (!state || !data?.available) return [{ numbers, options: githubChecksOptions(numbers) }]
   const checks = Object.fromEntries(numbers.filter(n => n in data.checks).map(n => [n, data.checks[n] ?? null]))
+  // A seeded query is not itself invalidated. Carry an explicit refresh through
+  // further splits until the first response replaces the seed.
+  const refresh = state.isInvalidated || (group.inheritedRefresh === true && state.dataUpdateCount === 0)
   const options = githubChecksOptions(numbers, true, {
-    data: { ...data, checks }, updatedAt: state.dataUpdatedAt, refresh: state.isInvalidated,
+    data: { ...data, checks }, updatedAt: state.dataUpdatedAt, refresh, revalidate: state.fetchStatus !== 'idle',
   })
-  return [{ numbers, options }]
+  return [{ numbers, options, inheritedRefresh: refresh }]
 }
 
 function useChecksGroups(pages: number[][], extras: number[]) {
