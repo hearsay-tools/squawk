@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
+import { etag } from 'hono/etag';
 import type { RunSummary, RunsSearchResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-contract';
 import { browseQuerySchema } from '@open-mercato/cezar-contract/query-requests';
 import { refNumberFromUrl, searchTokens } from '@open-mercato/cezar-contract/run-search';
@@ -281,7 +282,9 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
   };
 
   return new Hono()
-    .get('/workspace/runs-index', async (c) => {
+    // Hash the full snapshot before compression: CLI writes and forge updates can bypass eventSeq.
+    // A weak validator covers all content codings. Never reuse a snapshot without checking it.
+    .get('/workspace/runs-index', etag({ weak: true, generateDigest: (bytes) => crypto.subtle.digest('SHA-256', bytes) }), async (c) => {
       const runs: RunIndexEntry[] = [];
       const truncated: string[] = [];
       const referenceStatuses: RunsIndexResponse['referenceStatuses'] = {};
@@ -325,6 +328,8 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
         generation: serverGeneration,
         eventSeq,
       };
+      c.header('Cache-Control', 'private, no-cache');
+      c.header('Vary', 'Authorization, Cookie, Accept-Encoding');
       return c.json(body);
     })
     .get('/workspace/runs-search', queryZodValidator(runsSearchQuerySchema), async (c) => {

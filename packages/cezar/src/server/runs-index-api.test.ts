@@ -119,6 +119,30 @@ describe('workspace runs index API', () => {
     });
   });
 
+  it('revalidates private snapshots across encodings and detects writes outside the feed', async () => {
+    await registerProject(repoRoot, undefined, testHome());
+    const app = makeApp();
+    const path = '/api/v1/workspace/runs-index';
+    const first = await apiRequest(app, path);
+    const tag = first.headers.get('etag') ?? '';
+    expect(tag).toMatch(/^W\/"[a-f0-9]{64}"$/);
+    const headers = { 'if-none-match': `"other", ${tag.slice(2)}`, 'accept-encoding': 'br' };
+    const same = await apiRequest(app, path, { headers });
+    expect(same.status).toBe(304);
+    expect(await same.text()).toBe('');
+    for (const response of [first, same]) {
+      expect(response.headers.get('cache-control')).toBe('private, no-cache');
+      expect(response.headers.get('vary')).toBe('Authorization, Cookie, Accept-Encoding');
+      expect(response.headers.get('etag')).toBe(tag);
+    }
+    await registerProject(otherRoot, undefined, testHome());
+    seedColdProject(otherRoot, [storedRun({ id: 'cold', title: 'Added offline' })]);
+    const changed = await apiRequest(app, path, { headers: { 'if-none-match': tag } });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get('etag')).not.toBe(tag);
+    expect(await changed.json()).toMatchObject({ eventSeq: 0, runs: [{ title: 'Added offline' }] });
+  });
+
   it('resolves exact Squawk addresses and rejects duplicate wait targets after resolution', async () => {
     const run = store.createRun({ title: 'Checks', workflow: 'build', task: 't', steps: [] });
     const app = makeApp();
