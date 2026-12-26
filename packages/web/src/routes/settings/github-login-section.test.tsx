@@ -6,6 +6,7 @@ import { getGithubLogin, putGithubLogin } from '@/api/client'
 import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/query-keys'
+import { hasUnsavedPageInput } from '@/lib/version-reload'
 import { chooseOption, openOptions } from '@/test/option-select.testkit'
 import { GithubLoginSection } from './github-login-section'
 
@@ -87,6 +88,16 @@ describe('the two logins of a project', () => {
 })
 
 describe('Add a login', () => {
+  it('reports a typed folder as unsaved until it is added', async () => {
+    await show(NONE)
+    vi.mocked(putGithubLogin).mockResolvedValue({ ...NONE, logins: [host, bot] })
+    expect(hasUnsavedPageInput()).toBe(false)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Add a login' }), { target: { value: '/srv/gh-bot' } })
+    expect(hasUnsavedPageInput()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Add login' }))
+    await waitFor(() => expect(hasUnsavedPageInput()).toBe(false))
+  })
+
   it('puts the new login in both lists, selects nothing, and says so', async () => {
     const { cockpit, agents } = await show(NONE)
     vi.mocked(putGithubLogin).mockResolvedValue({ ...NONE, logins: [host, bot] })

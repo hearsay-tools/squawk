@@ -173,6 +173,15 @@ describe('Add a GitHub App', () => {
     expect(document.body.innerHTML).not.toContain('MIIEtestkey')
   })
 
+  it.each([['an App ID', '123', ''], ['a key', '', KEY]])('reports %s as unsaved until the field is empty', async (_name, appId, privateKey) => {
+    await show(HOST_ONLY)
+    expect(hasUnsavedPageInput()).toBe(false)
+    fill(appId, privateKey)
+    expect(hasUnsavedPageInput()).toBe(true)
+    fill('', '')
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
+
   it('reads the key from a file', async () => {
     await show(HOST_ONLY)
     const file = new File([KEY], 'app.pem')

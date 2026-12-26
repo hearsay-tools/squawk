@@ -174,6 +174,8 @@ export function AddGithubAppField() {
   const file = useRef<HTMLInputElement>(null)
   const id = useId()
   const number = /^[1-9]\d{0,14}$/.test(appId.trim()) ? Number(appId.trim()) : undefined
+  const typed = appId.trim() !== '' || privateKey !== ''
+  useUnsentDraft(typed)
   const submit = () => {
     if (number === undefined || !privateKey.trim()) return
     setResult(undefined)
@@ -188,7 +190,7 @@ export function AddGithubAppField() {
     <SettingsField
       title="Add a GitHub App"
       hint="Squawk keeps the private key on this host and never shows it again. The App gives each project a token for one hour, for that repository only."
-      reportsDirty={appId.trim() !== '' || privateKey !== ''}
+      reportsDirty={typed}
       slot="github-app-add"
     >
       <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); submit() }}>
