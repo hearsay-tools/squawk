@@ -39,6 +39,7 @@ export interface ThreadRowPosition {
 }
 
 export interface ThreadRowAnchor {
+  identity?: string | undefined
   key: string
   offset: number
 }
@@ -50,6 +51,34 @@ export function firstVisibleThreadAnchor(
 ): ThreadRowAnchor | undefined {
   const row = rows.find(({ bottom }) => bottom > viewportTop)
   return row === undefined ? undefined : { key: row.key, offset: row.top - viewportTop }
+}
+
+/** Row keys take precedence. Only a one-to-one entry can bridge a changed key. */
+export function historyAnchorIndex(
+  keys: readonly string[],
+  identities: readonly (string | undefined)[],
+  anchor: ThreadRowAnchor,
+): number {
+  const index = keys.indexOf(anchor.key)
+  if (index >= 0) return index
+  const identity = anchor.identity
+  if (!identity) return -1
+  const match = identities.indexOf(identity)
+  return match === identities.lastIndexOf(identity) ? match : -1
+}
+
+/**
+ * Detect an older-page prepend from the retained row order. When the page operation re-keys
+ * every retained row, the order signal disappears. The caller may opt into the count signal
+ * after the older-page request resolves; without that operation signal, tail growth is ignored.
+ */
+export function historyRowsPrepended(
+  before: readonly string[],
+  after: readonly string[],
+  olderPageResolved = false,
+): boolean {
+  const positions = new Map(after.map((key, index) => [key, index]))
+  return (olderPageResolved && after.length > before.length) || before.some((key, index) => (positions.get(key) ?? -1) > index)
 }
 
 /** Restore a captured row identity even when page eviction changed the total scroll height. */

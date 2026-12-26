@@ -829,6 +829,59 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.remove()
   })
 
+  it.each([
+    { scenario: 'unique entry', oldSibling: 'other', newSibling: 'other', target: 'entry-2', index: 1 },
+    { scenario: 'duplicate before', oldSibling: 'entry-2', newSibling: 'other', target: 'entry-2' },
+    { scenario: 'duplicate after', oldSibling: 'other', newSibling: 'entry-2', target: 'entry-2' },
+    { scenario: 'missing entry', oldSibling: 'other', newSibling: 'other', target: undefined },
+  ])('restores a changed history key by entry or height: $scenario', async ({ oldSibling, newSibling, target, index }) => {
+    let resolveLoad!: () => void
+    const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400, configurable: true },
+      scrollHeight: { value: 1_000, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({
+      top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON() {},
+    })
+    const content = document.createElement('div')
+    const row = document.createElement('div')
+    row.dataset.slot = 'thread-row'
+    row.dataset.rowKey = 'group:before'
+    row.getBoundingClientRect = () => ({
+      top: 80, bottom: 160, left: 0, right: 800, width: 800, height: 80, x: 0, y: 80, toJSON() {},
+    })
+    content.append(row)
+    scroller.append(content)
+    const hook = renderHook(
+      ({ rowKeys, rowIdentities }: { rowKeys: string[]; rowIdentities: (string | undefined)[] }) =>
+        useThreadScroll('hist-identity', { onLoadOlder, rowKeys, rowIdentities }),
+      { initialProps: { rowKeys: ['group:before', 'survivor'], rowIdentities: ['entry-2', oldSibling] as (string | undefined)[] } },
+    )
+    act(() => hook.result.current.attachContent(content))
+    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
+    hook.result.current.virtualizerRef.current = handle as never
+    scroller.scrollTop = 80
+
+    act(() => hook.result.current.loadOlder())
+    await act(async () => { resolveLoad(); await Promise.resolve() })
+    Object.defineProperty(scroller, 'scrollHeight', { value: 1_300 })
+    act(() => hook.rerender({
+      rowKeys: ['older', 'group:after', 'survivor'],
+      rowIdentities: ['entry-1', target, newSibling],
+    }))
+    if (index !== undefined) {
+      expect(handle.scrollToIndex).toHaveBeenCalledWith(index, { align: 'start', offset: -80 })
+    } else {
+      expect(handle.scrollToIndex).not.toHaveBeenCalled()
+      expect(handle.scrollTo).toHaveBeenCalledWith(380)
+    }
+    hook.unmount()
+    scroller.remove()
+  })
+
   it('does not restore a stale history anchor after a failed older-page load when live rows arrive', async () => {
     let rejectLoad!: (error: Error) => void
     const onLoadOlder = vi.fn(() => new Promise<void>((_, reject) => { rejectLoad = reject }))
@@ -1264,7 +1317,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.remove()
   })
 
-  it('re-aligns a flat-mode history anchor after content-visibility layout settles', async () => {
+  it.each(['row-1', 'regrouped'])('re-aligns a flat-mode history anchor after content-visibility layout settles: %s', async (key) => {
     const frames: FrameRequestCallback[] = []
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
       frames.push(callback)
@@ -1294,7 +1347,9 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     content.append(row)
     scroller.append(content)
     const hook = renderHook(
-      ({ rowKeys }: { rowKeys: string[] }) => useThreadScroll('flat-settle', { onLoadOlder, rowKeys }),
+      ({ rowKeys }: { rowKeys: string[] }) => useThreadScroll('flat-settle', {
+        onLoadOlder, rowKeys, rowIdentities: rowKeys.map(k => k === 'older-1' ? 'older' : 'entry-1'),
+      }),
       { initialProps: { rowKeys: ['row-1'] } },
     )
     act(() => hook.result.current.attachContent(content))
@@ -1306,7 +1361,8 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     // Prepend pushes row-1 down by estimated 2000px initially.
     scrollHeight = 3_000
     rowDocTop = 2_080
-    act(() => hook.rerender({ rowKeys: ['older-1', 'row-1'] }))
+    row.dataset.rowKey = key
+    act(() => hook.rerender({ rowKeys: ['older-1', key] }))
     expect(scroller.scrollTop).toBe(2_000)
 
     // After jumping to scrollTop=2000, newly visible prepended rows settle 24px shorter than their intrinsic estimate.

@@ -78,6 +78,8 @@ export interface TranscriptMessageActions {
 
 export interface TranscriptRowModel {
   key: string
+  /** Stable identity of the last entry in this row, when the row has an entry. */
+  identity?: string | undefined
   scope: string
   content:
     | { kind: 'user-message'; message: TranscriptUserMessage }
@@ -409,6 +411,23 @@ function isMessageRow(row: TranscriptRowModel | undefined): boolean {
   return row?.content.kind === 'block' && row.content.block.kind === 'worker-conversation'
 }
 
+function lastThreadEntryId(block: ThreadBlock): string | undefined {
+  switch (block.kind) {
+    case 'entry':
+      return block.entry.id
+    case 'tool-card':
+      return block.item.id
+    case 'context-group':
+      return block.tools.at(-1)?.id
+    case 'streak': {
+      const last = block.blocks.at(-1)
+      return last && lastThreadEntryId(last)
+    }
+    case 'worker-conversation':
+      return block.batches.at(-1)?.messages.at(-1)?.id
+  }
+}
+
 export function buildTranscriptRows(
   sections: readonly TranscriptSection[],
   _runId: string,
@@ -449,6 +468,7 @@ export function buildTranscriptRows(
       rows.push({
         key: `${section.id}:${block.id}`,
         scope: section.id,
+        identity: lastThreadEntryId(block),
         content: { kind: 'block', block },
       })
     }
