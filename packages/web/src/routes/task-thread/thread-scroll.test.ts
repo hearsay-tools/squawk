@@ -93,6 +93,10 @@ describe('stable history anchors', () => {
     expect(historyRowsPrepended(['gone'], ['replacement', 'live'])).toBe(false)
   })
 
+  it('keeps the prepend signal when the history page re-keys every retained row', () => {
+    expect(historyRowsPrepended(['old-a', 'old-b'], ['new-a', 'new-b', 'new-c'], true)).toBe(true)
+  })
+
   it('falls back to height-delta restoration when the anchor row was evicted', () => {
     expect(threadAnchorScrollTop(500, 100, { key: 'gone', offset: 0 }, before, 740)).toBe(740)
   })

@@ -578,7 +578,7 @@ export function useThreadScroll(
     if (pending) {
       const keys = rowKeysRef.current
       const index = pending.anchor ? historyAnchorIndex(keys, rowIdentitiesRef.current, pending.anchor) : -1
-      const prepended = index < 0 ? historyRowsPrepended(pending.beforeKeys, keys) : index > pending.anchorIndex
+      const prepended = index < 0 ? historyRowsPrepended(pending.beforeKeys, keys, true) : index > pending.anchorIndex
       if (prepended) restoreHistoryAnchor(index)
       else pendingHistoryRestoreRef.current = null
     } else if (stuckRef.current) toBottom()

@@ -67,10 +67,18 @@ export function historyAnchorIndex(
   return match === identities.lastIndexOf(identity) ? match : -1
 }
 
-/** A surviving row must have moved down. Growth at the live tail alone is not a prepend. */
-export function historyRowsPrepended(before: readonly string[], after: readonly string[]): boolean {
+/**
+ * Detect an older-page prepend from the retained row order. When the page operation re-keys
+ * every retained row, the order signal disappears. The caller may opt into the count signal
+ * after the older-page request resolves; without that operation signal, tail growth is ignored.
+ */
+export function historyRowsPrepended(
+  before: readonly string[],
+  after: readonly string[],
+  olderPageResolved = false,
+): boolean {
   const positions = new Map(after.map((key, index) => [key, index]))
-  return before.some((key, index) => (positions.get(key) ?? -1) > index)
+  return (olderPageResolved && after.length > before.length) || before.some((key, index) => (positions.get(key) ?? -1) > index)
 }
 
 /** Restore a captured row identity even when page eviction changed the total scroll height. */
