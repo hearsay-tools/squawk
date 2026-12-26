@@ -76,6 +76,25 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
     } finally { await reader.cancel(); }
   });
 
+  it('begins a GitHub App on the host of the project, which needs settings access there', { timeout: 45_000 }, async () => {
+    const remote = 'https://github.com/acme/app.git';
+    const { mainOrigin, gwBase, localProject, remoteProject } = await rig.startTwoServerGatewayFixture({ localRemote: remote, remoteRemote: remote });
+    const post = async (project: string, path: string, body: object) => {
+      const response = await fetch(`${project}/github/login/app-registrations${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as { action?: string; error?: string } };
+    };
+    const onRemote = `${gwBase}/p/${remoteProject.id}`;
+    const form = { name: 'squawk-acme-app', level: 'read' };
+    vi.stubEnv('HSQ_REMOTE', '1');
+    expect((await post(onRemote, '', form)).status).toBe(403);
+    vi.stubEnv('HSQ_REMOTE', '');
+    const begun = await post(onRemote, '', form);
+    expect(begun.status).toBe(200);
+    const state = new URL(begun.body.action!).searchParams.get('state')!;
+    // The state is on the remote host only, so this server refuses it before a request to GitHub.
+    expect(await post(`${mainOrigin}/api/v1/p/${localProject.id}`, '/finish', { code: 'abc', state })).toMatchObject({ status: 400, body: { error: expect.stringContaining('no open request') } });
+  });
+
   it(
     'runs the full task flow (create -> ask -> answer -> diff + sandboxed files) on server B through server A gateway without touching server A task routes',
     { timeout: 45_000 },

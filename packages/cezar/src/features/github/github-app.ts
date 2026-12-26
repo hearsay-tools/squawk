@@ -8,6 +8,8 @@ import { Agent, request } from 'node:https';
 import { getCACertificates } from 'node:tls';
 import { z, type ForgeAppCredentials, type ForgeAppPermissions, type ForgeLoginApp, type ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { readProjectOrigin } from './github-cli.ts';
+import { githubAppRegistration } from './github-app-registration.ts';
+import { GithubAppRequestError, type GithubAppReply as Reply } from './github-app-request.ts';
 import { readGitRemote } from './github-create-pr.ts';
 
 const GITHUB_HOST = 'github.com';
@@ -22,14 +24,6 @@ export interface GithubAppClientOptions {
   origin?: string;
   /** Certificates to trust in addition to those of Node and of the system. */
   ca?: readonly string[];
-}
-
-interface Reply { status: number; body: unknown }
-
-/** A reply that is no success. `stderr` is what the request gate reads to find a rate limit. */
-class GithubAppRequestError extends Error {
-  readonly stderr: string;
-  constructor(message: string, readonly status?: number) { super(message); this.name = 'GithubAppRequestError'; this.stderr = message; }
 }
 
 const appSchema = z.object({ id: z.number().int().positive(), slug: z.string().min(1).max(200) });
@@ -153,5 +147,6 @@ export function createGithubAppClient({ origin = 'https://api.github.com', ca }:
       const { token, expires_at: expiresAt, permissions: granted } = parsed(tokenSchema, reply);
       return { token, expiresAt, permissions: knownPermissions(granted) };
     },
+    registration: githubAppRegistration((method, path) => ask(method, path, undefined)),
   };
 }

@@ -232,10 +232,28 @@ It has three pull requests:
 2. The same login for **agents**, with the timer of a session and the rule for a refused token.
 3. Create the App from the cockpit.
 
-- **Create the App from the cockpit.** "Add a GitHub App" sends the user to GitHub with a prepared App. The user
-  clicks Create, GitHub returns to the cockpit with a code, and Squawk exchanges the code for the App ID and
-  the key. The user copies no file. This uses GitHub's App manifest flow, which is not tested yet. A form for an
-  existing App ID and key stays as the second way.
+- **Create the App from the cockpit.** The browser posts a manifest to GitHub, the user clicks Create there, and
+  Squawk exchanges the code that comes back for the App ID and the key. The user copies no file. A form for an existing
+  App ID and key stays as the second way.
+  - **Manifest.** A private App with the permissions of a level (Contribute at first, no own list), no webhook, no events
+    and no user authorization. Its page is the public page of Squawk. A private App works only on the account that owns
+    it, so the form names the owner of the repository and starts with it, and the page warns when the App has another one.
+  - **Return.** GitHub returns to the settings page, never to an API route, so a GET changes nothing. `redirect_url` is the
+    origin and the path of the page, without query and fragment. The page takes the code and the state out of its address
+    before the router starts, because the browser saves page addresses. It sends both in a `POST` that needs `settingsAdmin`.
+  - **State.** 32 random bytes, in the memory of the server, for one project, for one hour, at most eight for a
+    project. Squawk checks it before a request to GitHub. The same return again gets the same result.
+  - **Answers of GitHub.** HTTP 201, 404 and 422 end the code. After any other answer, or none, the code can still work, so the page
+    offers to try again.
+  - **Secrets.** The code gives the key, so no error repeats it or the text of GitHub's answer. Squawk drops
+    `client_secret` and `webhook_secret` when it reads the answer.
+  - **Order.** The key gets its file before the next request. The account of the App and the login come after it, as in Finish.
+  - **Installation.** The page links to GitHub, where the user installs the App in another tab. After a click on the link,
+    the page reads the permissions of the installation each time the user comes back, until GitHub has one. It asks
+    nothing before the click, and nothing for an App of another owner. The list of Apps makes no such request, so its
+    link has a label that is true before and after the installation.
+  - **Remote host.** The routes run on the host of the project, so the state and the key are there. The page accepts only an
+    address on `github.com` for the form.
 - **Add an App again** to replace its key. `GET /app` must return the App ID that the user typed before Squawk writes
   anything, so a wrong key never replaces a working one. Squawk takes RSA keys only. The error for an invalid key has
   a fixed text and repeats no part of the input.
@@ -340,7 +358,7 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 
 | Transition | Writes in order | Interruption | State on disk | Recovery | Result |
 | --- | --- | --- | --- | --- | --- |
-| Create or add an App | Key file, then the login record | After GitHub made the App, before the key file has its name | A temporary file with the key, or nothing. The code from GitHub works once | The user makes a new key on GitHub and uses the form for an existing App, or deletes the App. The next start removes temporary files older than one hour | No login until then |
+| Create or add an App | Key file, then the login record | After GitHub made the App, before the key file has its name | A temporary file with the key, or nothing. The code from GitHub works once, and the state is gone | The user makes a new key on GitHub and uses the form for an existing App, or deletes the App. The next start removes temporary files older than one hour | No login until then |
 | | | After the key file, before the record | A key with no record | Each read of the settings lists the key as "not finished", with Finish and Delete. Finish asks GitHub for the App's name and writes the record | One login |
 | Get a token | `hosts.yml` with its expiry time, one file replaced with a rename | Before the rename | The earlier token and a temporary file | The next call gets a new token. The next start removes temporary files older than one hour, so it never removes one that another process still writes | A valid token |
 | Remove an App login | Login record, key file with its temporary files, then a refused token in each token folder | After the record | A key with no record | The settings list it as "not finished", with Delete | Folders with no secret |

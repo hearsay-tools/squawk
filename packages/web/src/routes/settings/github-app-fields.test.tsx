@@ -150,7 +150,7 @@ describe('the level of a GitHub App', () => {
   })
 })
 
-describe('Add a GitHub App', () => {
+describe('Add an existing GitHub App', () => {
   const fill = (appId: string, key: string) => {
     fireEvent.change(screen.getByRole('textbox', { name: 'App ID' }), { target: { value: appId } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Private key' }), { target: { value: key } })

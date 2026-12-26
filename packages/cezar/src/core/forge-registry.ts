@@ -69,6 +69,19 @@ export interface ForgeAppCredentials {
 /** Permission names of the forge with their access: `read`, `write` or `admin`. */
 export type ForgeAppPermissions = Record<string, 'read' | 'write' | 'admin'>;
 
+/** A new App, made with a form of the forge that the user confirms there. */
+export interface ForgeAppRegistration {
+  /** The address that the browser posts to, and the prepared App. `state` comes back with the code. */
+  form(input: { readonly name: string; readonly organization?: string | undefined; readonly permissions: ForgeAppPermissions; readonly state: string }): { readonly action: string; readonly manifest: Record<string, unknown> };
+  /**
+   * The new App and its key for the code that the forge sent back, which works once. Null when the forge
+   * refuses the code or gives no key. Rejects when the same code can still work.
+   */
+  exchange(code: string): Promise<(ForgeAppCredentials & { readonly owner?: string | undefined }) | null>;
+  /** What an account is; undefined when the forge does not say. */
+  accountType(name: string): Promise<'user' | 'organization' | undefined>;
+}
+
 /** The App support of a forge. A failure has the reply's text in `stderr`, as a `gh` failure has. */
 export interface ForgeLoginApp {
   /**
@@ -82,6 +95,8 @@ export interface ForgeLoginApp {
   installation(app: ForgeAppCredentials, repository: ForgeRemote): Promise<{ readonly id: number; readonly permissions: ForgeAppPermissions }>;
   /** A new token for one repository. `permissions` of the answer are those that the token has. */
   token(app: ForgeAppCredentials, installationId: number, repository: ForgeRemote, permissions: ForgeAppPermissions): Promise<{ readonly token: string; readonly expiresAt: string; readonly permissions: ForgeAppPermissions }>;
+  /** Absent: the user makes the App on the forge and enters its key. */
+  readonly registration?: ForgeAppRegistration;
 }
 
 export interface ForgeLogin {

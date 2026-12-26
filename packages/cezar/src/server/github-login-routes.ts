@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { Hono } from 'hono';
-import { githubAppParamSchema, setGithubLoginSchema, type GithubAppPermissionsResponse, type GithubLoginChoiceEntry, type GithubLoginEntry, type GithubLoginResponse, type SetGithubLoginInput } from '@open-mercato/cezar-contract/github-login-requests';
+import { finishGithubAppRegistrationSchema, githubAppParamSchema, setGithubLoginSchema, startGithubAppSchema, type GithubAppPermissionsResponse, type GithubLoginChoiceEntry, type GithubLoginEntry, type GithubLoginResponse, type SetGithubLoginInput } from '@open-mercato/cezar-contract/github-login-requests';
 import { deleteGithubApp, githubAppKeyMissing, githubAppState, parseGithubAppKey, readGithubAppKey, saveGithubApp, unfinishedGithubApps } from '../core/github-app-store.ts';
 import { githubAppInstallationPermissions, githubAppMissingPermissions, identifyGithubApp } from '../core/github-login-folder.ts';
 import { checkGithubAppChoice, identifyGithubLoginFolder, projectForgeLogin } from '../core/github-login-runtime.ts';
@@ -8,6 +8,7 @@ import { githubAgentsLogin, githubCockpitLogin, githubLoginChoice, githubLoginPa
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
+import { createGithubAppRegistrations, GithubAppRetryError } from './github-app-registrations.ts';
 import { jsonZodValidator, paramZodValidator } from './validators.ts';
 import type { ProjectApiEnv, ServerCapabilitiesFn } from './server-types.ts';
 
@@ -43,10 +44,11 @@ async function addFolder(home: Home, root: string, configDir: string): Promise<v
 }
 
 /** Save an App after GitHub confirmed that the key is the key of this App ID. A wrong key replaces nothing. */
-async function saveCheckedApp(home: Home, root: string, appId: number, privateKey: string): Promise<void> {
+async function saveCheckedApp(home: Home, root: string, appId: number, privateKey: string): Promise<string> {
   const before = githubAppState(home, appId);
   const account = await identifyGithubApp(root, { appId, privateKey });
   saveGithubApp(home, { appId, privateKey, account }, before);
+  return account.login;
 }
 
 /** Check the login for the project, and answer it as it is to be saved. */
@@ -116,6 +118,8 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
     return undefined;
   };
 
+  const registrations = createGithubAppRegistrations(home, (root, appId) => saveCheckedApp(home, root, appId, readGithubAppKey(home, appId)));
+
   return new Hono<ProjectApiEnv>()
     .get('/github/login', c => {
       try { return c.json(response(c.get('project').root)); }
@@ -132,6 +136,26 @@ export function createGithubLoginRoutes(home: Home, capabilities: ServerCapabili
         else await chooseLogin(home, root, input);
         return c.json(response(root));
       } catch (error) { return c.json({ error: messageOf(error) }, 400); }
+    })
+    /** The page calls it when the user opens the form for a new App. */
+    .get('/github/login/app-registrations', async c => {
+      const refused = refusal();
+      if (refused) return c.json({ error: refused.error }, refused.status);
+      try { return c.json(await registrations.owner(c.get('project').root)); }
+      catch (error) { return c.json({ error: messageOf(error) }, 400); }
+    })
+    .post('/github/login/app-registrations', jsonZodValidator(startGithubAppSchema), c => {
+      const refused = refusal();
+      if (refused) return c.json({ error: refused.error }, refused.status);
+      try { return c.json(registrations.start(c.get('project').root, c.req.valid('json'))); }
+      catch (error) { return c.json({ error: messageOf(error) }, 400); }
+    })
+    /** GitHub returns to the settings page, and the page sends what came back. HTTP 503: the same code can still work. */
+    .post('/github/login/app-registrations/finish', jsonZodValidator(finishGithubAppRegistrationSchema, { message: 'This is no return from GitHub that Squawk can use' }), async c => {
+      const refused = refusal();
+      if (refused) return c.json({ error: refused.error }, refused.status);
+      try { return c.json(await registrations.finish(c.get('project').root, c.req.valid('json'))); }
+      catch (error) { return c.json({ error: messageOf(error) }, error instanceof GithubAppRetryError ? 503 : 400); }
     })
     /** The App has a key and no login, after a stop in the middle of the first save. */
     .post('/github/login/apps/:appId/finish', paramZodValidator(githubAppParamSchema), async c => {
