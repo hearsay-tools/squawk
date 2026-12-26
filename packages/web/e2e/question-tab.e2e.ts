@@ -560,11 +560,9 @@ describe('the Needs you tab', () => {
     browser.press('Tab')
     browser.press('Shift+Tab')
     const outline = `getComputedStyle(document.querySelector('${list}')).outlineColor`
-    expect(browser.evaluate(`document.querySelector('${list}').matches(':focus-visible')`)).toBe(true)
-    expect(browser.evaluate(outline)).not.toBe('rgba(0, 0, 0, 0)')
+    browser.waitForFunction(`document.querySelector('${list}').matches(':focus-visible') && ${outline} !== 'rgba(0, 0, 0, 0)'`)
     browser.press('ArrowDown')
-    expect(browser.evaluate(outline)).toBe('rgba(0, 0, 0, 0)')
-    expect(browser.evaluate(`getComputedStyle(document.querySelector('${first}')).boxShadow`)).not.toBe('none')
+    browser.waitForFunction(`${outline} === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('${first}')).boxShadow !== 'none'`)
     browser.press('Enter')
     routeShown(livePage)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
