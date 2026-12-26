@@ -54,16 +54,17 @@
   outline-offset: -2px;
 }
 [data-slot='conversation-row'] > [data-slot='conversation-body-toggle']:focus-visible { outline: 2px solid transparent; }
-/* The marked answer carries the ring. Keep the list outline for forced colors, which hide shadows. */
+/* The marked answer carries the ring instead of the list. */
 [data-slot='ask-options'][aria-activedescendant]:focus-visible { outline: 2px solid transparent; }
 @media (forced-colors: active) {
-  [data-slot='ask-options'][aria-activedescendant]:focus-visible,
+  [data-slot='ask-options'] [data-marked='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
   :where(button, a, input, select, textarea, summary, [tabindex], [role='button']):focus-visible,
   [data-slot='code-editor']:has(textarea:focus-visible),
   [data-slot='composer-editor']:has(> textarea:focus-visible),
   [data-slot='conversation-row']:has(> [data-slot='conversation-body-toggle']:focus-visible),
   :is([data-slot='picker-search'], [data-slot='command-input-wrapper']):has(> input:focus-visible) { outline-color: Highlight; }
-  /* Forced colors repaints transparent outlines. The shell owns visible focus. */
+  /* Forced colors repaint transparent outlines. The shell or marked answer owns visible focus. */
+  [data-slot='ask-options'][aria-activedescendant]:focus-visible,
   [data-slot='composer-editor'] > textarea:focus-visible,
   [data-slot='code-editor'] textarea:focus-visible,
   [data-slot='conversation-row'] > [data-slot='conversation-body-toggle']:focus-visible,

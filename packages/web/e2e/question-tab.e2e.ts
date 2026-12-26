@@ -362,6 +362,20 @@ function selected(id: string, text: string) {
   expect(browser.count(VIEW)).toBe(1)
 }
 
+/** Before navigation (index -1) the list itself owns the only visible outline. */
+function expectOnlyAnswerOutline(selector: string, index: number) {
+  browser.waitForFunction(`matchMedia('(forced-colors: active)').matches && (() => {
+    const list = document.querySelector('${selector}')
+    const rows = [...list.querySelectorAll('[role="option"]')]
+    const target = ${index} === -1 ? list : rows[${index}]
+    return list.matches(':focus-visible') && target && [list, ...rows].every(element => {
+      const style = getComputedStyle(element)
+      const visible = parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
+      return element === target ? visible && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 : !visible
+    })
+  })()`)
+}
+
 describe('the Needs you tab', () => {
   for (const [width, height] of [[1440, 1000], [360, 640]] as const) {
     it(`scrolls the context and answer together at ${width} × ${height}`, () => {
@@ -561,22 +575,21 @@ describe('the Needs you tab', () => {
     browser.press('Shift+Tab')
     const outline = `getComputedStyle(document.querySelector('${list}')).outlineColor`
     browser.waitForFunction(`document.querySelector('${list}').matches(':focus-visible') && ${outline} !== 'rgba(0, 0, 0, 0)'`)
-    browser.press('ArrowDown')
-    browser.waitForFunction(`${outline} === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('${first}')).boxShadow !== 'none'`)
     await browser.withOwnPage(async ({ sessionId }, request) => {
       const features = [{ name: 'forced-colors', value: 'active' }]
       await request('Emulation.setEmulatedMedia', { features }, sessionId)
       try {
-        browser.waitForFunction(`matchMedia('(forced-colors: active)').matches && (() => {
-          const list = document.querySelector('${list}')
-          const style = getComputedStyle(list)
-          return list.matches(':focus-visible') && list.hasAttribute('aria-activedescendant') &&
-            style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
-        })()`)
+        expectOnlyAnswerOutline(list, -1)
+        browser.press('ArrowDown')
+        expectOnlyAnswerOutline(list, 0)
+        browser.press('ArrowDown')
+        expectOnlyAnswerOutline(list, 1)
       } finally {
         await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
       }
     })
+    browser.press('ArrowUp')
+    browser.waitForFunction(`${outline} === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.querySelector('${first}')).boxShadow !== 'none'`)
     browser.press('Enter')
     routeShown(livePage)
     browser.waitForFunction(`[...document.querySelectorAll('[data-slot="user-bubble"]')].some(el => el.textContent.includes(${JSON.stringify(label)}))`)
@@ -711,7 +724,8 @@ describe('the Needs you tab', () => {
       const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
         startsTheRow: Math.round(heading.getBoundingClientRect().left) === Math.round(start.getBoundingClientRect().left) } })()`))
       .toEqual({ stacked: true, startsTheRow: true })
-    const endFacts = browser.waitForValue<Record<string, boolean | number>>(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
+    browser.evaluate(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight })()`)
+    const endFacts = browser.waitForValue<Record<string, boolean | number>>(`(() => { const view = document.querySelector('${VIEW}');
       const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
       const card = view.querySelector('[data-slot="ask-card"]').getBoundingClientRect();
