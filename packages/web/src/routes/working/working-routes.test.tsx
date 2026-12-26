@@ -197,7 +197,7 @@ describe('Working routes — Activity capability gate & graceful degradation (he
       projectRuns: [summaryOf({ id: 'a1', title: 'Porting upstream SSE', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a1', createdAt: iso(-10_000), tokensUsed: 0, archived: false, steps: [] } as never)],
     })
     renderWorking(entry, { health: WITHOUT_ACTIVITY })
-    expect(await screen.findByRole('heading', { level: 1, name: /^In flight/ })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: /^Working/ })).toBeTruthy()
     expect(await screen.findByText('Porting upstream SSE')).toBeTruthy()
     expect(document.querySelector('[data-slot="working-table-fallback"]')).not.toBeNull()
     expect(activityRequests()).toEqual([])
@@ -252,7 +252,7 @@ describe('ProjectWorkingRoute', () => {
     })
 
     renderWorking('/p/cezarion/working')
-    expect(await screen.findByRole('heading', { level: 1, name: 'In flight' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
     expect(await screen.findByRole('heading', { level: 3, name: 'Implementing worker spawn' })).toBeTruthy()
     expect(chip('Waiting outside')).toBe('1Waiting outside')
     expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
@@ -322,7 +322,7 @@ describe('WorkspaceWorkingRoute', () => {
     serve()
     renderWorking('/working')
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
-    expect(within(header()).getByRole('heading', { level: 1, name: 'In flight' })).toBeTruthy()
+    expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
     await waitFor(() => expect(panelIds()).toEqual(['beta', 'eps']))
 
     const idle = await screen.findByText(/more projects have no active work/)
@@ -342,7 +342,7 @@ describe('WorkspaceWorkingRoute', () => {
     await openOptions(scopeTrigger())
     const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!
     fireEvent.keyDown(within(listbox).getByRole('option', { name: 'alpha' }), { key: 'Enter' })
-    await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'In flight' })).toBeTruthy())
+    await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy())
   })
 
   it('narrows workspace live Working rows via search and keeps unread project notices visible', async () => {

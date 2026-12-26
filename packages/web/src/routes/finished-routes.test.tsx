@@ -131,7 +131,7 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Hangar' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
     expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
     expect(screen.queryByText('Still running task')).toBeNull()
     expect(document.querySelector('[data-slot="workspace-unread-notice"]')?.textContent).toContain('Broken Repo')

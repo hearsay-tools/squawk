@@ -43,10 +43,22 @@ export function useStationPageHeading(options: StationPageHeadingOptions): PageS
 function stationTitle(station: StationId, context: StationPageContextValue): ReactNode {
   if (station === 'github') return 'Issues and pull requests'
   const count = stationCount(station, context)
-  if (station === 'needs-you' && context.incomplete && (count === undefined || count === 0)) return 'Tower is not complete'
-  if (count === undefined || (context.incomplete && count === 0) || (context.unread && station !== 'needs-you')) return STATION_NAMES[station].plain
-  if (station === 'needs-you') return count === 0 ? 'Nothing needs you' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
-  if (station === 'working') return count === 0 ? 'Nothing in flight' : `${count} ${count === 1 ? 'task' : 'tasks'} in flight`
+  if (station === 'needs-you') return needsYouTitle(count, context)
+  if (count === undefined || (context.incomplete && count === 0) || context.unread) return STATION_NAMES[station].plain
+  return station === 'working' ? workingTitle(count) : finishedTitle(count, context)
+}
+
+function needsYouTitle(count: number | undefined, context: StationPageContextValue): string {
+  if (context.incomplete && (count === undefined || count === 0)) return 'Tower is not complete'
+  if (count === undefined) return STATION_NAMES['needs-you'].plain
+  return count === 0 ? 'Nothing needs you' : `${count} ${count === 1 ? 'decision needs' : 'decisions need'} you`
+}
+
+function workingTitle(count: number): string {
+  return count === 0 ? 'Nothing in flight' : `${count} ${count === 1 ? 'task' : 'tasks'} in flight`
+}
+
+function finishedTitle(count: number, context: StationPageContextValue): string {
   if (context.data?.counts.failedUnread && context.data.counts.failedUnread > 0) return `${count} failed ${count === 1 ? 'result' : 'results'} to read`
   return count === 0 ? 'No unread results' : `${count} unread ${count === 1 ? 'result' : 'results'}`
 }

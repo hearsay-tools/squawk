@@ -192,7 +192,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
   it('lists finished tasks alone, newest first, under tabs that count each view', async () => {
     startCockpit(RUNS)
     open()
-    expect(await screen.findByRole('heading', { level: 1, name: 'Hangar' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
     await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
     expect(tab('active').textContent).toContain('3')
     expect(tab('active').getAttribute('aria-pressed')).toBe('true')
