@@ -105,6 +105,8 @@ export function RepoNotLandedSection() {
     )
   }
   const groups = notLandedGroups(branches.data.branches, branches.data.prStateKnown)
+  // Use the current group even if branch data refreshes while the dialog is open.
+  const deletingGroup = deleting && groups.find((group) => group.rows.some((row) => row.name === deleting.name))
   const totalNotLanded = groups.reduce((sum, group) => sum + group.rows.length, 0)
   const retained = retainedFinishedTasks(branches.data.branches)
   const retainedNote = retained > 0 ? (
@@ -189,7 +191,7 @@ export function RepoNotLandedSection() {
           </div>
         )}
       </div>
-      <DeleteBranchDialog entry={deleting} onClose={() => setDeleting(null)} />
+      <DeleteBranchDialog entry={deleting} group={deletingGroup?.key ?? 'pr-unknown'} onClose={() => setDeleting(null)} />
     </ReferenceStatusProvider>
   )
 }
@@ -382,12 +384,22 @@ function PrStateWords({ entry }: { entry: RepoBranchEntry }) {
   return <><MetaDot /><span data-slot="not-landed-pr-state">{words}</span></>
 }
 
+function deletePrWarning(group: Group['key'], entry: RepoBranchEntry) {
+  if (group === 'pr-unknown') return '. Squawk could not confirm whether there is an open pull request.'
+  if (group === 'no-pr' && !entry.pr) return ' and no pull request carries it.'
+  return '.'
+}
+
 /**
  * Delete a not-landed or orphan branch (issue 08 §B3): names the task and what is being dropped,
  * and asks for the branch name typed. The server re-classifies at delete time and needs the same
  * name as `confirm`, so a stale row can never delete more than the user typed.
  */
-export function DeleteBranchDialog({ entry, onClose }: { entry: RepoBranchEntry | null; onClose: () => void }) {
+export function DeleteBranchDialog({ entry, group, onClose }: {
+  entry: RepoBranchEntry | null
+  group: Group['key']
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const [typed, setTyped] = useState('')
   const inputId = useId()
@@ -419,7 +431,7 @@ export function DeleteBranchDialog({ entry, onClose }: { entry: RepoBranchEntry 
               <p>
                 {entry?.class === 'orphan'
                   ? 'Its task was deleted, so this branch is the only copy of the work.'
-                  : <>This drops the work of <span className="font-medium text-foreground">{entry?.title ?? entry?.name}</span>. It is not on the base branch{entry?.pr ? '' : ' and no pull request carries it'}.</>}
+                  : <>This drops the work of <span className="font-medium text-foreground">{entry?.title ?? entry?.name}</span>. It is not on the base branch{entry && deletePrWarning(group, entry)}</>}
               </p>
               <p data-slot="delete-branch-dropped">
                 {commits} will be dropped{entry?.diffStat ? ` (+${entry.diffStat.additions} −${entry.diffStat.deletions})` : ''}, the latest “{entry?.lastCommit.subject}”

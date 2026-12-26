@@ -38,7 +38,7 @@ function DialogHarness({ entry, onClose }: { entry: RepoBranchEntry; onClose: ()
     <output aria-label="Repository reads">{repo.data}</output>
     <output aria-label="Unrelated reads">{unrelated.data}</output>
     <button onClick={() => setOpen(true)}>Reopen</button>
-    <DeleteBranchDialog entry={open ? entry : null} onClose={() => { onClose(); setOpen(false) }} />
+    <DeleteBranchDialog entry={open ? entry : null} group={notLandedGroups([entry], true)[0]!.key} onClose={() => { onClose(); setOpen(false) }} />
     <Toaster />
   </>
 }
@@ -307,6 +307,27 @@ describe('not-landed branch decisions', () => {
     expect(row.className).toContain('items-start')
     expect(row.className).toContain('md:items-center')
     expect(dot.className).toContain('h-[1lh]')
+  })
+
+  it.each([
+    { reason: 'confirmed absence', entry: BRANCH, prStateKnown: true, unknown: false },
+    { reason: 'GitHub unavailable', entry: BRANCH, prStateKnown: false, unknown: true },
+    {
+      reason: 'incomplete history',
+      entry: { ...BRANCH, keptReason: "Kept: GitHub did not return this branch's full pull request history" },
+      prStateKnown: true, unknown: true,
+    },
+  ])('matches the delete warning to the PR group: $reason', async ({ entry, prStateKnown, unknown }) => {
+    showSection([entry], undefined, prStateKnown)
+    expect(screen.getByRole('region', { name: unknown ? 'PR status unknown' : 'No pull request' })).toBeTruthy()
+    fireEvent.click(await openMenu())
+    const dialog = screen.getByRole('alertdialog').textContent
+    if (unknown) {
+      expect(dialog).not.toContain('no pull request carries it')
+      expect(dialog).toContain('Squawk could not confirm whether there is an open pull request')
+    } else {
+      expect(dialog).toContain('and no pull request carries it')
+    }
   })
 
   it('opens deletion from the row and closes it without deleting', async () => {
