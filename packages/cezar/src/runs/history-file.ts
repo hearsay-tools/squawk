@@ -31,8 +31,11 @@ import {
 import { open, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { promisify } from 'node:util';
 import {
+  createBrotliDecompress,
   brotliCompress,
   brotliDecompress,
   brotliDecompressSync,
@@ -184,27 +187,43 @@ export function readHistoryText(dataDir: string, id: string): string | undefined
   return decoded.toString('utf8');
 }
 
-/** `readHistoryText` off the event loop: async reads and async brotli. */
-export async function readHistoryTextAsync(dataDir: string, id: string): Promise<string | undefined> {
+/** Stream full-history reads without keeping the whole decoded transcript. A late read or
+ * decompression error rejects the operation: callers must discard any partial results. */
+export async function readHistoryLines(dataDir: string, id: string, visit: (line: string) => void): Promise<void> {
   const { plain, compressed } = historyPaths(dataDir, id);
+  const consume = async (input: AsyncIterable<Buffer>) => {
+    // Split only at LF, just like the synchronous reader. Join a spanning line once.
+    const decoder = new StringDecoder('utf8');
+    const fragments: string[] = [];
+    for await (const chunk of input) {
+      const text = decoder.write(chunk);
+      let start = 0;
+      for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', start)) {
+        const line = text.slice(start, end);
+        if (fragments.length) {
+          fragments.push(line);
+          visit(fragments.join(''));
+          fragments.length = 0;
+        } else visit(line);
+        start = end + 1;
+      }
+      if (start < text.length) fragments.push(text.slice(start));
+    }
+    fragments.push(decoder.end());
+    visit(fragments.join(''));
+  };
+  let handle: FileHandle;
   try {
-    return await readFile(plain, 'utf8');
+    handle = await open(plain, 'r');
   } catch (error) {
     if (!isNotFound(error)) throw error;
+    const archive = await open(compressed, 'r');
+    const decoder = createBrotliDecompress();
+    decoder.once('error', () => warnUndecodable(compressed));
+    await pipeline(archive.createReadStream(), decoder, consume);
+    return;
   }
-  let encoded: Buffer;
-  try {
-    encoded = await readFile(compressed);
-  } catch (error) {
-    if (isNotFound(error)) return undefined;
-    throw error;
-  }
-  try {
-    return (await brotliDecompressAsync(encoded)).toString('utf8');
-  } catch {
-    warnUndecodable(compressed);
-    return undefined;
-  }
+  await pipeline(handle.createReadStream(), consume);
 }
 
 /** Identity for a recovery check, including same-length replacements and rewrites. */

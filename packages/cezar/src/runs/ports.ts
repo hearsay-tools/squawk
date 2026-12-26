@@ -121,7 +121,8 @@ export interface RunEventLog {
   appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }, options?: RunEventAppendOptions): RunEvent;
   emitEphemeral(runId: string, event: { type: string; stepId?: string; [key: string]: unknown }): RunEvent;
   readEvents(runId: string): RunEvent[];
-  readEventsAsync(runId: string): Promise<RunEvent[]>;
+  /** Apply a projection as each line arrives, before retaining it in the returned array. */
+  readEventsAsync(runId: string, project?: (event: RunEvent) => RunEvent): Promise<RunEvent[]>;
   hasProjection(runId: string, projectionId: string): boolean;
 }
 
