@@ -73,6 +73,34 @@ describe('jumpLabel (#1495)', () => {
 })
 
 describe('firstAnswerControl (#1495)', () => {
+  it.each(['listbox', 'button', 'textarea'] as const)('skips an unusable %s and finds the next usable answer', (kind) => {
+    const host = document.createElement('div')
+    const first = document.createElement(kind === 'listbox' ? 'div' : kind)
+    if (kind === 'listbox') first.dataset.slot = 'ask-options'
+    else first.dataset.slot = 'ask-question'
+    first.tabIndex = -1
+    const second = document.createElement(kind === 'listbox' ? 'div' : kind)
+    if (kind === 'listbox') second.dataset.slot = 'ask-options'
+    else second.dataset.slot = 'ask-question'
+    second.tabIndex = 0
+    host.append(first, second)
+    expect(firstAnswerControl(host)).toBe(second)
+  })
+
+  it('skips controls inside inert ancestors for every candidate type', () => {
+    for (const kind of ['listbox', 'button', 'textarea'] as const) {
+      const host = document.createElement('div')
+      const wrapper = document.createElement('div')
+      wrapper.inert = true
+      const candidate = document.createElement(kind === 'listbox' ? 'div' : kind)
+      if (kind === 'listbox') candidate.dataset.slot = 'ask-options'
+      else candidate.dataset.slot = 'ask-question'
+      wrapper.append(candidate)
+      host.append(wrapper)
+      expect(firstAnswerControl(host)).toBe(host)
+    }
+  })
+
   it('picks the first chip', () => {
     renderCard(ask(), () => {})
     expect(firstAnswerControl(card())).toBe(screen.getByRole('listbox', { name: /Which/ }))
