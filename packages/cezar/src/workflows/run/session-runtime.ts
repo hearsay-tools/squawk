@@ -39,6 +39,7 @@ import * as sessionEvents from './session-events.ts';
 import type { SessionEventHandler } from './session-events.ts';
 import { stepScope } from './steps.ts';
 import type { TaskExecutions } from './task-executions.ts';
+import { matchesDone } from './turn-settler.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type {
   BriefDelivery,
@@ -121,7 +122,7 @@ interface ManagedSpawnOptions {
 interface ManagedAwaitHooks<T> {
   afterAttach?(): void;
   afterInterrupt?(): void;
-  onResult(result: AgentRunResult): Promise<T> | T;
+  onResult(result: AgentRunResult | undefined): Promise<T> | T;
   onErrorStart?(): void;
   onError(err: unknown): Promise<T> | T;
   onRelease(): Promise<void> | void;
@@ -218,22 +219,26 @@ export class SessionRuntime {
         runner,
         spec,
         // Every agent event names the session that emitted it.
-        event => onEvent(event, session),
+        event => {
+          if (options.turn.closed) return;
+          try { onEvent(event, session); }
+          catch (error) { options.turn.callbackFailure ??= { error }; throw error; }
+        },
         this.peers.inputDelivery.inputReceiptCallbacks(
           runId,
           state,
           () => session,
           sink,
           openingAccepted,
-          (id, active, uiSink, event, emitting) => sessionEvents.handleRunnerUiEvent(
-            this.context,
-            this.peers.launch.sessionHelperHost,
-            id,
-            active,
-            uiSink,
-            event,
-            emitting,
-          ),
+          (id, active, uiSink, event, emitting) => {
+            if (options.turn.closed) return;
+            if (event.type === 'session.error' && event.fatal && matchesDone(this.context.store.getRun(id), active, options.stepId, options.turn)) {
+              (options.turn.mapperErrors ??= []).push(event);
+              return;
+            }
+            try { sessionEvents.handleRunnerUiEvent(this.context, this.peers.launch.sessionHelperHost, id, active, uiSink, event, emitting); }
+            catch (error) { options.turn.callbackFailure ??= { error }; throw error; }
+          },
         ),
       );
       sessionEvents.reportBriefDelivery(this.context, runId, options.stepId, session, spec, options.brief);
@@ -250,6 +255,7 @@ export class SessionRuntime {
     state: ActiveRun,
     session: AgentSession,
     nextStep: WorkflowStepDef | undefined,
+    launch: { stepId: string; turn: SessionTurn; sink: UiEventSink },
     hooks: ManagedAwaitHooks<T>,
   ): Promise<T> {
     const sessionClosed = this.peers.workerExecutions.trackWorkerSessionResult(runId, session);
@@ -267,8 +273,21 @@ export class SessionRuntime {
         session,
         () => { setupComplete = true; },
       );
-      return await hooks.onResult(result);
+      launch.turn.closed = true;
+      if (launch.turn.callbackFailure) throw launch.turn.callbackFailure.error;
+      const rejection = 'rejection' in result;
+      const message = rejection ? (result.rejection instanceof Error ? result.rejection.message : String(result.rejection)) : undefined;
+      if (!this.keepDone(runId, state, session, launch, message)) {
+        for (const event of launch.turn.mapperErrors ?? []) launch.sink.handle(event);
+        for (const fault of launch.turn.runnerErrors ?? []) {
+          this.context.store.eventLog.appendEvent(runId, { type: 'error', stepId: launch.stepId, message: fault });
+          launch.turn.sessionError ??= state.inputState.agentInputError ?? fault;
+        }
+        if (rejection) throw result.rejection;
+      }
+      return await hooks.onResult(rejection ? undefined : result.result);
     } catch (err) {
+      launch.turn.closed = true;
       hooks.onErrorStart?.();
       if (!setupComplete) {
         try { session.interrupt(); } catch { /* Still wait for actual termination. */ }
@@ -278,6 +297,21 @@ export class SessionRuntime {
     } finally {
       await hooks.onRelease();
     }
+  }
+
+  private keepDone(runId: string, state: ActiveRun, session: AgentSession,
+    { stepId, turn, sink }: { stepId: string; turn: SessionTurn; sink: UiEventSink }, rejection: string | undefined): boolean {
+    // A single termination can report different texts on the agent, mapper and result channels.
+    // Prefer the initiating runner error to any failure caused by interrupting its transport.
+    const message = turn.runnerErrors?.[0] ?? turn.mapperErrors?.[0]?.message ?? rejection;
+    if (message === undefined || turn.sessionError) return false;
+    if (this.context.disposed() || this.facade.active.get(runId) !== state || state.liveSession.session !== session || this.isWorkerStopped(runId)) return false;
+    const run = this.context.store.getRun(runId);
+    if (!run || executionBlockedByRootFinish(this.context.store, run) || !matchesDone(run, state, stepId, turn)) return false;
+    sink.flushAll();
+    if (!this.peers.launch.turnSettler.settleRunnerFault(runId, state, stepId, turn)) return false;
+    this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `Runner error after squawk_done: ${message}` });
+    return true;
   }
 
   private releaseSessionBase(
@@ -539,11 +573,11 @@ export class SessionRuntime {
     ciTools: LaunchCiTools;
   }): Promise<string | null> {
     const { stepId, sink, turn } = launch;
-    return this.awaitManagedSession<string | null>(runId, state, session, launch.nextStep, {
+    return this.awaitManagedSession<string | null>(runId, state, session, launch.nextStep, launch, {
       afterAttach: () => { state.liveSession.selectStep(stepId); },
       onResult: (result) => {
         if (isDisposedDelegatedRun(this.context.store, this.context.disposed, runId)) return null;
-        sessionEvents.persistWorkerAssistantResult(this.context, runId, stepId, result.text);
+        if (result) sessionEvents.persistWorkerAssistantResult(this.context, runId, stepId, result.text);
         const inputOrSessionError = turn.sessionError ?? state.inputState.agentInputError;
         if (inputOrSessionError) {
           sink.sessionEnded('error', inputOrSessionError);
@@ -552,7 +586,7 @@ export class SessionRuntime {
         // v2 counterpart of v1's `done` (spec: the mappers leave session-close
         // events to the RunManager — only it knows how the session settled).
         sink.sessionEnded(state.liveSession.cancelled ? 'cancelled' : 'end_turn');
-        this.context.store.updateStep(runId, stepId, { tokensUsed: launch.startTokens + result.tokensUsed });
+        if (result) this.context.store.updateStep(runId, stepId, { tokensUsed: launch.startTokens + result.tokensUsed });
         return null;
       },
       onError: (err) => {
@@ -766,9 +800,9 @@ export class SessionRuntime {
    * must replay it, including a crash after startSession but before delivery.
    * Returns false when the opening input's checkpoint failed, and the turn end stops there.
    */
-  private acknowledgeOpeningTurn(runId: string, state: ActiveRun, answer: OpeningAnswer): boolean {
+  private acknowledgeOpeningTurn(runId: string, state: ActiveRun, answer: OpeningAnswer, acceptedClose = false): boolean {
     if (state.liveSession.cancelled) return true;
-    const session = state.liveSession.session?.open ? state.liveSession.session : undefined;
+    const session = acceptedClose || state.liveSession.session?.open ? state.liveSession.session : undefined;
     if (session && state.inputState.openingWake) {
       return this.peers.inputDelivery.acknowledgeOpeningWake(runId, state, session);
     }
@@ -942,12 +976,13 @@ export class SessionRuntime {
     const { runner, settings } = prepared;
     const openingRecord = this.prepareContinuationRecord(runId, stepId, state, record);
     if (openingRecord === null) return;
-    const opened = await this.openContinuationTurn(runId, stepId, state, openingRecord, settings, {
+    const opened = await this.openContinuationTurn(runId, stepId, state, openingRecord, settings, turn, {
       prompt, images, persistedImages, persistedAttachments,
     });
     if (!opened) return;
 
     const { opening, answer, skills, prompt: resolvedPrompt } = opened;
+    turn.acknowledgeClose = () => this.acknowledgeOpeningTurn(runId, state, answer, true);
     const onEvent = sessionEvents.createSessionEventHandler(this.context, this.peers.launch, {
       runId, state, turn, stepId, backend, sink, tokenBase: 0,
       emit: event => this.context.store.eventLog.appendEvent(runId, event),
@@ -1015,6 +1050,7 @@ export class SessionRuntime {
     state: ActiveRun,
     openingRecord: RunRecord | undefined,
     settings: ContinuationSettings,
+    turn: SessionTurn,
     inputs: {
       prompt: string;
       images: PastedContent[];
@@ -1031,7 +1067,10 @@ export class SessionRuntime {
     transitionTurnBoundary(state, { kind: 'session-open', phase: 'restore-question', session: state.liveSession.session, pending: answer.askSeq === undefined && hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     const wake = this.peers.inputDelivery.prepareOpeningWake(runId, state, opening.checkpoint, prompt);
     if (wake.kind === 'empty') { this.retireEmptyOpeningWake(runId, stepId, state, wake.capped, wake.blocked); return undefined; }
-    if (wake.kind === 'wake') prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
+    if (wake.kind === 'wake') {
+      turn.carriedDone = wake.carriedDone;
+      prompt = prompt.trim() ? `${wake.text}\n\n${prompt}` : wake.text;
+    }
     const skills: ContinuationSkills = { fallback: this.continuationFallbackSkill(runId, stepId, state, settings) };
     if (!state.inputState.openingWake) {
       const native = await this.peers.runSkills.openingInput(runId, state, [{ type: 'text', text: prompt }]);
@@ -1167,13 +1206,13 @@ export class SessionRuntime {
       record => waitingWorkflowStepIndex(record, isSyntheticContinuation, ciWorkflowResumeStepIndex),
     );
     const close: ContinuationClose = {};
-    return this.awaitManagedSession<void>(runId, state, session, resumedNext, {
+    return this.awaitManagedSession<void>(runId, state, session, resumedNext, launch, {
       afterInterrupt: () => { this.peers.inputDelivery.recordOpeningWakeTurn(runId, state, session); },
       onResult: async (result) => {
         this.peers.inputDelivery.clearOpeningWake(state);
         if (preserveRunAfterDisposal(this.context.store, this.context.disposed, runId, state)) return;
         this.peers.humanWaits.withdrawSquawkHumanWaits(runId);
-        sessionEvents.persistWorkerAssistantResult(this.context, runId, stepId, result.text);
+        if (result) sessionEvents.persistWorkerAssistantResult(this.context, runId, stepId, result.text);
         // A durable CI wait keeps recovery live, not this failed attempt successful.
         if (turn.sessionError || state.inputState.agentInputError) throw new Error(turn.sessionError ?? state.inputState.agentInputError);
         const settled = this.peers.runFinish.settleClosedContinuation(runId, state, stepId, sink, resumedNext, close);

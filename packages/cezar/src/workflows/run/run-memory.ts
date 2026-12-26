@@ -9,6 +9,8 @@ export interface DeferredMessage { content: PastedContent[]; messageId?: string 
 
 /** One run's memory that is not on its record. An absent field holds its default. */
 export interface RunSlot {
+  /** Done carried across live delivery attempts, never restored on restart. Owned by InputDelivery. */
+  liveDone?: Pick<NonNullable<RunRecord['doneAccepted']>, 'session' | 'at' | 'seq'>;
   /** Messages buffered in the dequeue → session-open gap (open-mercato/cezar#472), owned by `QueuedInput`. */
   deferredMessages?: DeferredMessage[];
   /** The last attachment number written, owned by `AttachmentWriter`. Absent: seed from disk. */

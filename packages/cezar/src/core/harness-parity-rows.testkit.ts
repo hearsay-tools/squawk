@@ -106,6 +106,7 @@ export const CONTROL_CRITERIA = [
   // #961: hook items never move run state, mid-turn or after the park.
   { id: 'R77', scenario: 'hook-after-park' },
   { id: 'R20', scenario: 'baseline' },
+  { id: 'R132', scenario: 'provider-error-controlled' },
   { id: 'R22', scenario: 'baseline' },
   { id: 'R23', scenario: 'ask' },
   { id: 'R129', scenario: 'ask-resume' },
