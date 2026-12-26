@@ -34,7 +34,7 @@ import { clearHeldHumanInputTimer, clearUnreadInputTimer, harnessOwesInput, harn
 import { hasPendingHumanAsk, hasUnansweredHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { canProceedWithRun, executionBlockedByRootFinish, historyDeletionPending, workerExecutionStopped } from './run-guards.ts';
 import { commitTurnStart, withFailuresCleared } from './wake-ledger.ts';
-import { RunMemory } from './run-memory.ts';
+import { RunMemory, type RunSlot } from './run-memory.ts';
 import { resolvedWaitInputBatch } from './resolved-wait-input-batch.ts';
 import { atContinue, atLiveInput } from './launch-read-resolver.ts';
 import { leadingSlashSkillName } from './prompts.ts';
@@ -92,6 +92,7 @@ export function unreadInputUnconfirmedNote(count: number): string {
  *  (hearsay-tools/squawk#4689). Committed once that opening turn ends; until then a
  *  clean close or failure counts as a failed wake delivery and leaves every input owed. */
 export interface OpeningWake {
+  readonly carriedDone?: RunSlot['liveDone'];
   readonly inputIds: readonly string[];
   readonly wakeReserved: boolean;
   readonly refusal: boolean;
@@ -691,7 +692,19 @@ export class InputDelivery {
     // Only the runner's own rejection is a runner fault. A receipt failure still rejects.
     return session.result.then(result => ({ result }), (rejection: unknown) => ({ rejection }))
       .finally(() => state.inputState.agentInputFlight?.settled)
-      .finally(() => this.requeueUnreadAtClose(runId, state, session));
+      .finally(() => {
+        this.requeueUnreadAtClose(runId, state, session);
+        this.rememberClosingDone(runId, state, session);
+      });
+  }
+
+  /** A delivery continuation can inherit the accepting generation's identity, but never
+   * manufacture one from a saved row at restart or from another session's callback. */
+  private rememberClosingDone(runId: string, state: ActiveRun, session: AgentSession): void {
+    if (this.context.disposed() || this.facade.active.get(runId) !== state || state.liveSession.session !== session) return;
+    const done = this.context.store.getRun(runId)?.doneAccepted;
+    if (!done || done.session !== state.liveSession.ciGeneration) return;
+    this.memory.write(runId, 'liveDone', { session: done.session, at: done.at, seq: done.seq });
   }
 
   /** The fallback reply's charge, the question it answers and the reply it delivers are one commit
@@ -1229,7 +1242,8 @@ export class InputDelivery {
     const text = doneNote ? `${selected.batch.text}\n\n${doneNote}` : selected.batch.text;
     const refusal = (run.agentInputs ?? []).some(input => input.purpose === 'completion-refusal' && selected.batch!.inputIds.includes(input.id));
     const wakeReserved = done !== 'free' && reservesAutomaticWake(run, { admittedWake: true }, selected.batch.inputIds, () => this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
-    openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal });
+    const carriedDone = done === 'kept' || done === 'free' ? this.memory.read(runId, 'liveDone') : undefined;
+    openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal, carriedDone });
     if (wakeReserved) commitTurnStart(this.context.store, runId, selected.batch.inputIds);
     return { kind: 'wake', text };
   }

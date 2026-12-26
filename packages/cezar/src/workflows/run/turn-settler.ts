@@ -367,7 +367,7 @@ export class TurnSettler {
   }
 
   /** A runner failure after accepted squawk_done is diagnostic, not a failed step, even
-   * without turn-end. Only the accepting generation can substitute this boundary. Use the
+   * without turn-end. Only the accepting generation or its live automatic delivery owns this boundary. Use the
    * ordinary done action (including pending finish), never bypass a gate or cancel owed input. */
   settleRunnerFault(runId: string, state: ActiveRun, stepId: string, turn: SessionTurn): boolean {
     const run = this.context.store.getRun(runId);
@@ -379,7 +379,9 @@ export class TurnSettler {
       retireDoneAccepted(this.context.store, runId, 'reconsidered', decision.reason);
       return false;
     }
-    if (turn.acknowledgeClose && !turn.acknowledgeClose()) return false;
+    // A carried done predates this opening wake. A fault cannot acknowledge that delivery;
+    // leave it to the normal bounded failed-delivery path until its own turn ends.
+    if (run.doneAccepted.session === state.liveSession.ciGeneration && turn.acknowledgeClose && !turn.acknowledgeClose()) return false;
     const gate = this.peers.runFinish.completionGate(runId);
     if (gate === 'held') return true;
     if (gate !== 'accept') {
@@ -391,13 +393,13 @@ export class TurnSettler {
     if (undeliveredInput(current) || state.inputState.agentInputFlight || harnessOwesInput(state)) return true;
     const summary = run.doneAccepted?.summary;
     this.recordDoneAtBoundary(state, true, summary === undefined ? {} : { summary });
-    return this.carryOutDone({ runId, state, session, stepId }).kind !== 'running';
+    return this.carryOutDone({ runId, state, session, stepId }, 'closed').kind !== 'running';
   }
 
-  private carryOutDone({ runId, state, session, stepId }: Pick<BoundaryCarry, 'runId' | 'state' | 'session' | 'stepId'>): TurnEndOutcome {
+  private carryOutDone({ runId, state, session, stepId }: Pick<BoundaryCarry, 'runId' | 'state' | 'session' | 'stepId'>, attempt: 0 | 'closed' = 0): TurnEndOutcome {
     const isFinalStep = !(session && state.boundary.nextStep?.session === session);
     if (isFinalStep) {
-      const outcome = this.tryParkPendingFinish(runId, state, session, stepId, 0);
+      const outcome = this.tryParkPendingFinish(runId, state, session, stepId, attempt);
       if (outcome === 'parked') return this.parkedOutcome(runId);
       if (outcome === 'retry' || outcome === 'exhausted') return { kind: 'running' };
     }
@@ -457,7 +459,7 @@ export class TurnSettler {
     state: ActiveRun,
     session: AgentSession | undefined,
     stepId: string | undefined,
-    attempt: number,
+    attempt: number | 'closed',
   ): 'parked' | 'retry' | 'exhausted' | 'none' {
     const run = this.context.store.getRun(runId);
     const policy = prLifecycle();
@@ -468,10 +470,15 @@ export class TurnSettler {
     const supported = this.peers.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, policy.requiredTriggers) ?? policy.requiredTriggers;
     const upgradedWakeOn = policy.upgradeTriggers(mergeWatch.wakeOn, supported);
     const via = state.boundary.doneClose?.via ?? 'squawk_done';
-    let parked: boolean;
     try {
-      parked = this.peers.wakeAdmission.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn });
+      const parked = this.peers.wakeAdmission.parkOnWaits(runId, state, {
+        pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn, closed: attempt === 'closed',
+      });
+      if (!parked) throw new Error('Pending finish park refused');
     } catch (error) {
+      // A dead transport cannot run a boundary retry. Surface the checkpoint failure;
+      // closing-wake settlement retains the standing watch and the unconsumed done.
+      if (attempt === 'closed' || !session?.open) throw error;
       console.warn(`[hsq] pending finish park checkpoint failed: ${error instanceof Error ? error.message : String(error)}`);
       if (attempt < PENDING_FINISH_PARK_MAX_RETRIES) {
         this.armPendingFinishParkRetry(runId, state, session, stepId, attempt + 1);
@@ -480,7 +487,6 @@ export class TurnSettler {
       this.armIdleTimer(runId, state);
       return 'exhausted';
     }
-    if (!parked) return 'none';
     this.finalizePendingFinishPark(runId, state, session, mergeWatch.id, pendingFinish, upgradedWakeOn, via);
     return 'parked';
   }
@@ -786,10 +792,21 @@ function undeliveredInput(run: RunRecord): boolean {
   return !!run.agentInputs?.some(input => !input.deliveredAt) || (run.waits ?? []).some(wait => wait.phase === 'resolved');
 }
 
-/** A consumed done belongs to this closing session only until the step loop takes its mark. */
+/** A committed boundary either completed this step or transferred it to the merge watch. */
+function consumedDone(run: RunRecord, state: ActiveRun, stepId: string): boolean {
+  const session = state.liveSession.session;
+  return state.boundary.completedStepId === stepId ||
+    (run.pendingFinish?.stepId === stepId && !!session && state.boundary.atTurnBoundary === session);
+}
+
+/** A live automatic delivery can carry only the exact acceptance that opened it. */
 export function matchesDone(run: RunRecord | undefined, state: ActiveRun, stepId: string): boolean {
   const live = state.liveSession;
   if (!run || run.stopping || live.cancelled || state.inputState.agentInputError || !live.ciGeneration) return false;
   if (run.currentStepId !== stepId || live.currentStepId !== stepId || !['running', 'waiting'].includes(run.status)) return false;
-  return run.doneAccepted ? run.doneAccepted.session === live.ciGeneration : state.boundary.completedStepId === stepId;
+  const done = run.doneAccepted;
+  if (!done) return consumedDone(run, state, stepId);
+  const carried = state.inputState.openingWake?.carriedDone;
+  return done.session === live.ciGeneration ||
+    (carried?.session === done.session && carried.at === done.at && carried.seq === done.seq);
 }

@@ -1,3 +1,7 @@
+// real-clock: the manager compares the standing watch deadline and provider hold with its own clock.
+import '../features/pull-requests/boot.testkit.ts';
+import { makePrWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { PrWaitEntry } from '@open-mercato/cezar-contract/waits';
 import { randomUUID } from 'node:crypto';
 import { enqueueAgentInput } from '../core/agent-input-queue.ts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -112,7 +116,7 @@ it('keeps ordinary failure handling when the gate refuses done', async () => {
   expect(runner.sessions).toHaveLength(1);
 });
 
-it('delivers an owed message before reconsidering done on the reopened turn', async () => {
+it.each(['turn-end', 'usage limit', 'Stop'])('retains accepted done across a delivery continuation: %s', async mode => {
   const run = await start();
   run.done();
   const id = randomUUID();
@@ -122,6 +126,24 @@ it('delivers an owed message before reconsidering done on the reopened turn', as
   runner.crash(new Error('runner crashed'));
   await run.opened(2);
   expect(f.store.getRun(run.id)?.doneAccepted).toBeDefined();
+  if (mode === 'Stop') {
+    expect(f.manager.cancel(run.id)).toBe(true);
+    runner.emitAgent({ type: 'error', message: limit });
+    expect((await run.closed()).status).toBe('cancelled');
+    return;
+  }
+  if (mode === 'usage limit') {
+    runner.crash(new Error(limit));
+    const parked = await run.closed();
+    expect(parked.autoResumeAt).toBeUndefined();
+    expect(parked.waitDeliveryFailures).toBe(1);
+    expect(parked.doneAccepted?.summary).toBe('Complete');
+    const owed = parked.agentInputs?.find(input => input.id === id);
+    expect(owed).toBeDefined();
+    expect(owed?.deliveredAt).toBeUndefined();
+    expect(run.events()).toContainEqual(expect.objectContaining({ type: 'note', message: `Runner error after squawk_done: ${limit}` }));
+    return;
+  }
   runner.emitAgent({ type: 'turn-end' });
   const result = await run.closed();
   expect(result.status).toBe('done');
@@ -153,4 +175,70 @@ it('turns a fatal mapper-only signal with a resolved result into one diagnostic'
   runner.sessions[0]!.end();
   expect((await run.closed()).status).toBe('done');
   expect(run.events().filter(e => String(e.message).includes('provider disconnected'))).toEqual([expect.objectContaining({ type: 'note' })]);
+});
+
+function queueMerge(id: string): PrWaitEntry {
+  const observedAt = new Date().toISOString();
+  const headSha = 'a'.repeat(40);
+  const deadline = new Date(Date.now() + 1800000).toISOString();
+  const watch = makePrWait({
+    registeredAt: observedAt, deadline, headSha, until: 'merge', checks: 'required',
+    watchId: randomUUID(), watchWakeCount: 0, watchExpiresAt: deadline,
+    wakeOn: ['merge_blocked', 'check_failed', 'feedback', 'conflict', 'head_changed'],
+    lastObservationSummary: { state: 'OPEN', isDraft: false, headSha, baseRefName: 'main', reviewDecision: 'APPROVED',
+      unresolvedThreads: 0, outdatedThreads: 0, answeredThreads: 0, isInMergeQueue: true, autoMergeEnabled: false, observedAt },
+  });
+  f.store.commitWait(id, watch);
+  return watch;
+}
+
+it.each(['park', 'checkpoint failure'])('keeps the standing merge watch after a runner rejection: %s', async mode => {
+  const run = await start();
+  const watch = queueMerge(run.id);
+  run.done();
+  const commit = f.store.persistence.commitIndex.bind(f.store.persistence);
+  vi.spyOn(f.store.persistence, 'commitIndex').mockImplementation((rows, ...rest) => {
+    if (mode === 'checkpoint failure' && rows.get(run.id)?.pendingFinish) throw new Error('park write failed');
+    return commit(rows, ...rest);
+  });
+  runner.crash(new Error(limit));
+  const parked = await run.closed();
+  expect(parked.status).toBe('waiting');
+  expect(parked.waits).toContainEqual(expect.objectContaining({ id: watch.id, phase: WAIT_PHASE.open }));
+  if (mode === 'park') {
+    expect(parked.pendingFinish).toMatchObject({ watchId: watch.watchId, summary: 'Complete' });
+    expect(parked.doneAccepted).toBeUndefined();
+  } else {
+    expect(parked.pendingFinish).toBeUndefined();
+    expect(parked.doneAccepted?.summary).toBe('Complete');
+    expect(parked.error).toContain('park write failed');
+  }
+});
+
+it('retains the pending finish when the runner fails after the live turn parked', async () => {
+  const run = await start();
+  const watch = queueMerge(run.id);
+  run.done();
+  runner.emitAgent({ type: 'turn-end' });
+  expect(f.store.getRun(run.id)?.pendingFinish?.watchId).toBe(watch.watchId);
+  runner.crash(new Error(limit));
+  const parked = await run.closed();
+  expect(parked.pendingFinish?.watchId).toBe(watch.watchId);
+  expect(parked.autoResumeAt).toBeUndefined();
+  expect(run.events()).toContainEqual(expect.objectContaining({ type: 'note', message: `Runner error after squawk_done: ${limit}` }));
+});
+
+it('delivers a merge observation that wins the race with a fault instead of parking a stale watch', async () => {
+  const run = await start();
+  const watch = queueMerge(run.id);
+  run.done();
+  runner.crash(new Error(limit));
+  const observedAt = new Date().toISOString();
+  f.store.commitWait(run.id, { ...watch, phase: WAIT_PHASE.resolved, resolvedAt: observedAt,
+    result: { outcome: 'merged', headSha: watch.headSha, observedAt, checks: [], totalChecks: 0, truncated: false } },
+  { id: watch.id, parentRunId: run.id, source: 'lifecycle', createdAt: observedAt, text: 'merged' });
+  await run.opened(2);
+  expect(f.store.getRun(run.id)?.pendingFinish).toBeUndefined();
+  runner.emitAgent({ type: 'turn-end' });
+  expect((await run.closed()).status).toBe('done');
 });
