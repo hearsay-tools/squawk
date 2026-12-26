@@ -34,6 +34,11 @@ class FakeFeed {
     const frame = { type: 'snapshot' as const, name: 'ui-event' as const, event: parseRunEvent(data)!, projectId: this.demand.projectId, runId: this.demand.runId }
     act(() => { this.handlers.frame?.(frame); flushAnimationFrames() })
   }
+  replayComplete() {
+    const demand = this.demand
+    if (demand.kind !== 'run') return
+    act(() => this.handlers.frame?.({ type: 'replay-complete' as const, projectId: demand.projectId, runId: demand.runId }))
+  }
 }
 
 /** A wire line as the server stamps it: seq + ts + type + payload. */
@@ -169,6 +174,16 @@ describe('useRunEvents — live snapshots', () => {
     source.emit('ui-event', delta(11, 'stale'))
     source.emit('ui-event', delta(13, 'lo'))
     expect(result.current.map(({ seq, type }) => [seq, type])).toEqual([[8, 'item.updated'], [12, 'turn.started'], [13, 'item.delta']])
+  })
+
+  it('flushes the final buffered replay events before reporting completion', () => {
+    const complete = vi.fn()
+    const { result } = renderHook(() => useRunEvents('run-1', { onReplayComplete: complete }))
+    const source = FakeFeed.last
+    act(() => source.deliver('run-event', line(1, 'stdout')))
+    source.replayComplete()
+    expect(result.current.map(event => event.seq)).toEqual([1])
+    expect(complete).toHaveBeenCalledOnce()
   })
 
   it('replaces an event of the same seq with the snapshot', () => {

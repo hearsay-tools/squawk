@@ -150,11 +150,13 @@ describe('finite multi-run catch-up', () => {
     const a = liveRunBatchResponseSchema.parse(await first.json()).results[0] as LiveRunBatch;
     expect(a.events).toHaveLength(256);
     expect(a.hasMore).toBe(true);
+    expect(a.replayComplete).toBe(false);
     expect(a.afterSeq).toBe(256);
     const second = await batch([{ projectId: 'boot', runId, afterSeq: a.afterSeq, cursor: a.cursor }]);
     const b = liveRunBatchResponseSchema.parse(await second.json()).results[0] as LiveRunBatch;
     expect(b.events.map((e: { seq: number }) => e.seq)).toEqual(Array.from({ length: 44 }, (_, i) => i + 257));
     expect(b.hasMore).toBe(false);
+    expect(b.replayComplete).toBe(true);
     expect(a.projectId).toBe('boot');
   });
   it('reports a missing task without losing the other requested transcript', async () => {

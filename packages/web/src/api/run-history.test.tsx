@@ -22,8 +22,12 @@ vi.mock('./live-coordinator', () => ({ subscribeLive: (demand: { projectId: stri
   if (demand.cursor) params.set('cursor', demand.cursor)
   if (demand.cursor || demand.afterSeq > 0) params.set('afterSeq', String(demand.afterSeq))
   const prefix = demand.projectId === 'default' ? '/api/v1' : `/api/v1/p/${demand.projectId}`
-  const source = new FakeEventSource(`${prefix}/runs/${demand.runId}/events${params.size ? `?${params}` : ''}`)
-  for (const name of ['run-event', 'ui-event', 'snapshot']) source.addEventListener(name, event => {
+  const source = new FakeEventSource(`${prefix}/runs/${demand.runId}/events${params.size ? `?${params}` : ''}`, handlers)
+  for (const name of ['run-event', 'ui-event', 'snapshot', 'replay-complete']) source.addEventListener(name, event => {
+    if (name === 'replay-complete') {
+      handlers.frame({ type: 'replay-complete', projectId: demand.projectId, runId: demand.runId })
+      return
+    }
     const data = JSON.parse((event as MessageEvent).data as string)
     const frame = name === 'snapshot' ? { type: 'snapshot', name: 'ui-event' } : { type: 'event', name }
     handlers.frame({ ...frame, projectId: demand.projectId, runId: demand.runId, event: data })
@@ -40,7 +44,7 @@ class FakeEventSource {
   private readonly listeners = new Map<string, Set<(event: Event) => void>>()
   readyState = 0
 
-  constructor(readonly url: string) {
+  constructor(readonly url: string, private readonly handlers?: { frame?(frame: unknown): void; reset?(reason: string, signal: AbortSignal): Promise<unknown> | unknown }) {
     FakeEventSource.instances.push(this)
   }
 
@@ -52,6 +56,10 @@ class FakeEventSource {
 
   close(): void {
     this.readyState = 2
+  }
+
+  async reset(reason = 'test reset'): Promise<void> {
+    await this.handlers?.reset?.(reason, new AbortController().signal)
   }
 
   /** One frame, then the animation frame that applies it (#881). Call inside `act`. */
@@ -188,6 +196,91 @@ describe('useRunHistory', () => {
       expect(result.current.currentEvents.map(event => event.seq)).toEqual([1, 2])
     } finally {
       unmount(); client.clear(); vi.unstubAllGlobals()
+    }
+  })
+
+  it('clears fallback completion before recovery resets the stream', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const recovery = deferred<RunHistoryPage>()
+    mockHistory.mockRejectedValue(new Error('optimized history unavailable'))
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('same-run', 'project-a'), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.fallback).toBe(true))
+      const source = FakeEventSource.instances.at(-1)!
+      act(() => source.emit('replay-complete', ''))
+      expect(result.current.currentComplete).toBe(true)
+
+      mockHistory.mockReturnValue(recovery.promise)
+      let reset!: Promise<void>
+      act(() => { reset = source.reset() })
+      expect(result.current.currentComplete).toBe(false)
+      await act(async () => {
+        recovery.resolve(page(2))
+        await reset
+      })
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not reuse fallback completion for the same run in another project scope', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    mockHistory.mockRejectedValue(new Error('optimized history unavailable'))
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const hook = renderHook(({ scope }: { scope: string }) => useRunHistory('same-run', scope), {
+      wrapper, initialProps: { scope: 'project-a' },
+    })
+    try {
+      await waitFor(() => expect(hook.result.current.fallback).toBe(true))
+      const first = FakeEventSource.instances.at(-1)!
+      act(() => first.emit('replay-complete', ''))
+      expect(hook.result.current.currentComplete).toBe(true)
+
+      hook.rerender({ scope: 'project-b' })
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2))
+      expect(hook.result.current.currentComplete).toBe(false)
+      act(() => FakeEventSource.instances.at(-1)!.emit('replay-complete', ''))
+      expect(hook.result.current.currentComplete).toBe(true)
+    } finally {
+      hook.unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not reuse completion after fallback recovers and fails again', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    mockHistory.mockRejectedValue(new Error('optimized history unavailable'))
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('cycle-run', 'project-a'), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.fallback).toBe(true))
+      const source = FakeEventSource.instances.at(-1)!
+      act(() => source.emit('replay-complete', ''))
+      expect(result.current.currentComplete).toBe(true)
+
+      mockHistory.mockResolvedValue(page(2))
+      mockContext.mockResolvedValue({ ...context(), asOfSeq: 2 })
+      await act(async () => { await source.reset('recover') })
+      await waitFor(() => expect(result.current.fallback).toBe(false))
+
+      mockContext.mockRejectedValue(new Error('context unavailable again'))
+      await act(async () => { await client.invalidateQueries({ queryKey: ['run-history-context', 'project-a', 'cycle-run'] }) })
+      await waitFor(() => expect(result.current.fallback).toBe(true))
+      expect(result.current.currentComplete).toBe(false)
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
     }
   })
 

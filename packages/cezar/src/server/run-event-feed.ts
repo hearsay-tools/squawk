@@ -152,7 +152,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
   // No newline means a writer is still appending: do not acknowledge that partial record.
   return { sizeLimited: scan.hasMore, batch: {
     ...(lowSeqSnapshots.length ? { snapshots: lowSeqSnapshots } : {}),
-    type: 'batch', projectId: demand.projectId, runId: demand.runId, events: scan.events, afterSeq: scan.afterSeq, hasMore: scan.hasMore || scan.laterWrites,
+    type: 'batch', projectId: demand.projectId, runId: demand.runId, events: scan.events, afterSeq: scan.afterSeq, hasMore: scan.hasMore || scan.laterWrites, replayComplete: !scan.hasMore && !scan.laterWrites && pendingBytes === 0,
     cursor: Buffer.from(JSON.stringify({ v: 1, kind: 'live', offset: scan.offset, boundarySeq: scan.afterSeq, snapshotSeq: scan.snapshotSeq })).toString('base64url'),
   } };
 }
@@ -173,8 +173,9 @@ export async function readFiniteRunFeed(
       if (runId === demand.runId) snapshot.throughSeq = Math.min(snapshot.throughSeq, event.seq - 1);
     },
   });
-  try { return await readRunEventBatch(context.store.claims.sourceDataDir(demand.runId), demand, signal, LIVE_BYTE_LIMIT, snapshot, context.store.eventLog.transcript); }
-  finally { unsubscribe(); }
+  try {
+    return await readRunEventBatch(context.store.claims.sourceDataDir(demand.runId), demand, signal, LIVE_BYTE_LIMIT, snapshot, context.store.eventLog.transcript);
+  } finally { unsubscribe(); }
 }
 
 /** Snapshot delivery restores open items without acknowledging any event sequence. */
@@ -192,7 +193,7 @@ async function writeVisible(event: RunEvent, visible: RunEvent | null, byteLimit
 export async function subscribeRunFeed(
   context: Pick<ProjectContext, 'store' | 'dataDir'>,
   demand: LiveRunDemand,
-  handlers: { snapshot?(event: RunEvent): Promise<void>; event(event: RunEvent): Promise<void>; reset(reason: string, status?: 409 | 413): void },
+  handlers: { snapshot?(event: RunEvent): Promise<void>; event(event: RunEvent): Promise<void>; replayComplete?(): Promise<void>; reset(reason: string, status?: 409 | 413): void },
   signal: AbortSignal,
   byteLimit = LIVE_BYTE_LIMIT,
 ): Promise<void> {
@@ -263,6 +264,7 @@ export async function subscribeRunFeed(
       if (!sizeLimited) break;
     } while (!controller.signal.aborted);
     await replaySnapshots(await projection.events(demand.runId, liveSnapshot.events, false), event => write(event, 'snapshot'));
+    await handlers.replayComplete?.();
     while (!controller.signal.aborted) {
       // RunStore assigns one monotonic clock per run; ignore duplicate/reordered replays.
       const next = pending[head];

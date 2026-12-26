@@ -85,6 +85,7 @@ export function createLiveFallback(
         }
         demand.cursor = result.cursor
         demand.afterSeq = Math.max(demand.afterSeq, result.afterSeq)
+        if (result.replayComplete) entry.frame({ type: 'replay-complete', projectId: demand.projectId, runId: demand.runId })
         state.drain ||= result.hasMore
       }
     }
