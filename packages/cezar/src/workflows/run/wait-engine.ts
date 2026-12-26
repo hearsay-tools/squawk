@@ -14,7 +14,7 @@ import { assertWaitCapacity, WaitCapacityError } from '../../runs/wait-capacity.
 import { waitErrorMessage } from '../../ci-wait/errors.ts';
 import { ProcessWaitSupervisor } from '../../process-wait/supervisor.ts';
 import type { ExitFileRoots } from '../../process-wait/exit-file.ts';
-import { AgentTempDirSettingError, resolveAgentTmpDir } from '../../runs/agent-tmpdir.ts';
+import { AgentTempDirError, resolveAgentTmpDir } from '../../runs/agent-tmpdir.ts';
 import { agentTmpDirEnabled } from '../../runs/agent-tmpdir-setting.ts';
 import { chargesBudget, openWaits, waitInputId, waitResultText, settledWaitEntry, type WaitResult } from '../waits.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
@@ -219,14 +219,14 @@ export class WaitEngine {
     return { worktree: recordedDirectory(run, this.context.repoRoot), ...this.tmpDirRoot(runId) };
   }
 
-  /** The run's temp directory root, absent when the feature is off or its setting is unusable
+  /** The run's temp directory root, absent when the feature is off or its setting or pointer is unusable
    *  (an invalid `HSQ_AGENT_TMPDIR` fails the spawn, not a wait refresh). */
   private tmpDirRoot(runId: string): { tmpDir?: string } {
     if (!agentTmpDirEnabled()) return {};
     try {
       return { tmpDir: resolveAgentTmpDir(this.context.dataDir, runId) };
     } catch (err) {
-      if (err instanceof AgentTempDirSettingError) return {};
+      if (err instanceof AgentTempDirError) return {};
       throw err;
     }
   }

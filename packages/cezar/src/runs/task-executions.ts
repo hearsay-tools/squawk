@@ -1,3 +1,4 @@
+import { ScratchActivity } from './agent-activity.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -7,7 +8,7 @@ import { executionWrap, refusingScope } from '../core/execution-policy-registry.
 import { updateWorkerIdentity, workerExecutionIdentitySchema, writeWorkerIdentity } from '../core/execution-identity.ts';
 import { isCurrentProcess, pidExists, processStartToken, recordedProcessGone, recordedProcessLive, startToken, type RecordedProcess, type WorkerProcessRecord } from '../core/process-stat.ts';
 import { sessionGroupOf } from '../core/session-process.ts';
-import { type SpawnScope } from '../core/spawn-scope.ts';
+import { bindStartEvidence, type SpawnScope } from '../core/spawn-scope.ts';
 import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
@@ -448,13 +449,16 @@ export class TaskExecutionsTopic implements TaskExecutions {
     const inner = this.scopes.spawnScope(id, { teardown: opts.teardown === true });
     const scope = policy ? { ...inner, wrap: executionWrap(id, policy, opts.launch) } : inner;
     if (opts.recordExecutionProcess === false) return scope;
-    return {
+    const execution = {
       ...scope,
       started: (pid: number) => {
         inner.started(pid);
         this.recordSpawnedExecutionProcess(id, isWorker, pid);
       },
     };
+    const activity = ScratchActivity.current(this, id);
+    if (activity) bindStartEvidence(execution, activity);
+    return execution;
   }
 
   /** Bound to the current generation. At the cap, prunes entries proven gone so long sequential

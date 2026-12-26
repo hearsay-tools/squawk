@@ -83,12 +83,14 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
     const id = 'missing-run';
     const local = agentTmpDir(dataDir, id);
     const fallback = agentTmpDirLocations(dataDir, id)[2]!;
+    using opens = vi.spyOn(fs, 'openSync');
     using reads = vi.spyOn(fs, 'readFileSync');
     using stats = vi.spyOn(fs, 'lstatSync');
     expect(agentTmpDirMayExist(dataDir, id)).toBe(false);
-    for (const marker of [join(local, '.cez-fallback'), join(local, '.cez-fallback-previous'), join(agentShortTmpDir(dataDir, id), '.cez-run')]) {
-      expect(reads.mock.calls.filter(([path]) => path === marker)).toHaveLength(1);
+    for (const marker of [join(local, '.cez-fallback'), join(local, '.cez-fallback-previous')]) {
+      expect([...opens.mock.calls, ...reads.mock.calls].filter(([path]) => path === marker)).toHaveLength(1);
     }
+    expect(reads.mock.calls.filter(([path]) => path === join(agentShortTmpDir(dataDir, id), '.cez-run'))).toHaveLength(1);
     expect(stats.mock.calls.filter(([path]) => path === fallback)).toHaveLength(1);
   });
 
@@ -953,9 +955,19 @@ describe('socket-safe temp directory length (#387)', () => {
       expect(readFileSync(join(dir, '.cez-owner-dir'), 'utf8')).toBe(theirs());
     });
 
-    it('is swept by any other dataDir’s startup sweep', () => {
+    it('waits 30 full days from first confirmed absence, not from mint or the last sweep', () => {
       const dir = orphan();
-      expect(sweepAgentTmpDirs(deepDataDir(), [])).toContain(basename(dir));
+      const sweep = () => sweepAgentTmpDirs(deepDataDir(), [], path => path !== dir);
+      const day = 86_400_000;
+      const first = Date.now() + 40 * day;
+      using now = vi.spyOn(Date, 'now').mockReturnValue(first);
+      sweep();
+      expect(existsSync(dir)).toBe(true);
+      now.mockReturnValue(first + 30 * day - 1);
+      sweep();
+      expect(existsSync(dir)).toBe(true);
+      now.mockReturnValue(first + 30 * day);
+      expect(sweep()).toContain(basename(dir));
       expect(existsSync(dir)).toBe(false);
     });
 
@@ -1053,7 +1065,12 @@ describe('socket-safe temp directory length (#387)', () => {
       expect(readFileSync(join(dir, '.cez-owner-dir'), 'utf8')).toBe(legacy);
       rmSync(deepPrefix, { recursive: true, force: true });
       const otherRoot = join(osRoot(), `cez-deep-${'p'.repeat(80)}`);
-      expect(sweepAgentTmpDirs(join(otherRoot, 'other', '.ai', 'cezar'), [])).toContain(basename(dir));
+      const sweep = () => sweepAgentTmpDirs(join(otherRoot, 'other', '.ai', 'cezar'), [], path => path !== dir);
+      using now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+      sweep();
+      expect(existsSync(dir)).toBe(true);
+      now.mockReturnValue(Date.now() + 30 * 86_400_000);
+      expect(sweep()).toContain(basename(dir));
       expect(existsSync(dir)).toBe(false);
     });
 

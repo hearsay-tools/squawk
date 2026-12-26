@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CHECK_KILL_GRACE_MS, CHECK_TERMINATION_CONFIRM_MS, runGroupedCommand } from './grouped-command.ts';
+import { bindStartEvidence, type SpawnScope } from '../core/spawn-scope.ts';
 import { requirePid, requirePidText } from '../pid-file.testkit.ts';
 import { signalPipe } from '../features/workers/signal-pipe.testkit.ts';
 import { ignoreTermShell } from '../stubborn-child.testkit.ts';
@@ -27,6 +28,29 @@ const base = (cwd: string) => ({ cwd, env: { ...process.env, TERM: 'xterm' },
   setInterrupt: () => undefined, keep: 'head' as const, cap: 20_000 });
 
 describe('runGroupedCommand', () => {
+  it.each(['worktree-setup', 'workflow-check'] as const)('reports a refused %s start without rejecting', async purpose => {
+    const scope: SpawnScope = { command: (file, args) => [file, [...args]], started: () => { throw Error('unexpected launch'); } };
+    bindStartEvidence(scope, { starting() { throw Error('Scratch directory changed'); } });
+    await expect(runGroupedCommand({ ...base(scratch()), command: 'true', purpose, scope })).resolves.toEqual({
+      exitCode: null, output: 'failed to start: Scratch directory changed', timedOut: false, spawnError: 'Scratch directory changed',
+    });
+  });
+
+  it('records setup launch evidence before the scope receipt, including failed launches', async () => {
+    const events: string[] = [];
+    const scope: SpawnScope = { command: (file, args) => [file, [...args]], started: pid => events.push(`scope ${pid}`) };
+    bindStartEvidence(scope, { starting() {
+      events.push('starting');
+      return pid => events.push(pid ? `child ${pid}` : 'no child');
+    } });
+    const opts = { ...base(scratch()), command: 'true', purpose: 'worktree-setup' as const, scope };
+    expect((await runGroupedCommand(opts)).exitCode).toBe(0);
+    expect(events).toEqual(['starting', expect.stringMatching(/^child [0-9]+$/), events[1]!.replace('child', 'scope')]);
+    scope.command = () => ['hsq-no-such-cli', []];
+    expect((await runGroupedCommand(opts)).spawnError).toBeDefined();
+    expect(events.slice(3)).toEqual(['starting', 'no child']);
+  });
+
   it('reports exit code and combined output', async () => {
     const result = await runGroupedCommand({ ...base(scratch()), command: 'echo out; echo err >&2; exit 4' });
     expect(result.exitCode).toBe(4);

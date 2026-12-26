@@ -11,7 +11,7 @@ import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { createFixtureManager, drainFixtureManagers } from './fixture-claude.testkit.ts';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,8 +21,11 @@ import {
   AgentTempDirError,
   MAX_SOCKET_SAFE_DIR_LENGTH,
   agentTmpDir,
+  agentTmpEnv,
+  agentShortTmpDir,
   resolveAgentTmpDir,
   removeAgentTmpDir,
+  sweepAgentTmpDirs,
 } from '../runs/agent-tmpdir.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { RunManager, agentDirectories } from './run.ts';
@@ -144,6 +147,60 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     expect(unexpected).not.toHaveBeenCalled();
   });
 
+  it.each(['base', 'system'])('refuses Continue after a move and reuses %s scratch on return', async mode => {
+    const base = mkdtempSync(join(realpathSync(process.platform === 'win32' ? tmpdir() : '/tmp'), 'sq-'));
+    vi.stubEnv('HSQ_AGENT_TMPDIR', mode === 'base' ? base : undefined);
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    const run = newRun();
+    store.updateStep(run.id, 's', { status: STEP_STATUS.waiting, backend: 'claude', sessionId: 'original-session' });
+    setRunStatus(store, run.id, RUN_STATUS.waiting, { currentStepId: 's', worktree: false });
+    if (mode === 'system') {
+      const local = agentShortTmpDir(dataDir, run.id);
+      mkdirSync(local, { recursive: true });
+      writeFileSync(join(local, '.cez-run'), run.id.slice(0, 8) + '-other');
+    }
+    const scratch = (await resolveStepEnv(run.id, 'claude')).env.TMPDIR!;
+    expect(scratch).toContain('cez-agent-');
+    expect(dirname(scratch) === base).toBe(mode === 'base');
+    writeFileSync(join(scratch, 'note'), 'original');
+    const moved = repoRoot + '-moved';
+    function reopen(from: string, to: string) {
+      manager.dispose();
+      store.close();
+      renameSync(from, to);
+      store = RunStore.open(join(to, '.ai/squawk'), { keepLive: true });
+      manager = createFixtureManager(store, to);
+    }
+    try {
+      reopen(repoRoot, moved);
+      expect(manager.continueRun(run.id, { text: 'continue' })).toMatchObject({
+        ok: false, error: expect.stringMatching(/project .*moved.*move .*back.*start a new task/i),
+      });
+      const ownerPath = join(scratch, '.cez-owner-dir');
+      const original = readFileSync(ownerPath);
+      writeFileSync(ownerPath, moved);
+      expect(manager.continueRun(run.id, { text: 'continue' })).toMatchObject({
+        ok: false, error: expect.stringMatching(/ownership/),
+      });
+      writeFileSync(ownerPath, original);
+      sweepAgentTmpDirs(join(moved, '.ai/squawk'), [run.id], dir => dir !== scratch);
+      expect(existsSync(scratch)).toBe(true);
+      reopen(moved, repoRoot);
+      expect(manager.continueRun(run.id, { text: 'mock:cezar-ask' })).toEqual({ ok: true });
+      // bound: wait for the fixture session to open its question.
+      await vi.waitFor(() => expect(openQuestionCards(store.getRun(run.id))).toHaveLength(1), { timeout: HANG_GUARD_MS });
+      expect(resolveAgentTmpDir(dataDir, run.id)).toBe(scratch);
+      expect(existsSync(join(scratch, '.cez-absent'))).toBe(false);
+      expect(readdirSync(scratch).filter(name => name.startsWith('.cez-active-'))).toHaveLength(1);
+      expect(readFileSync(join(scratch, 'note'), 'utf8')).toBe('original');
+      manager.cancel(run.id);
+      await drainFixtureManagers(repoRoot);
+    } finally {
+      if (existsSync(moved)) reopen(moved, repoRoot);
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
   it('preserves waiting scratch through a fresh store and manager recovery', async () => {
     const run = newRun();
     setRunStatus(store, run.id, RUN_STATUS.waiting);
@@ -210,6 +267,29 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
       await vi.waitFor(() => expect(store.getRun(runId)?.status).toBe('done'), { timeout: HANG_GUARD_MS });
     };
 
+    it('gives foreign scratch a fresh grace period after a job releases it', async () => {
+      const base = mkdtempSync(join(realpathSync('/tmp'), 'sq-'));
+      vi.stubEnv('HSQ_AGENT_TMPDIR', base);
+      try {
+        const project = join(base, 'deleted');
+        const dir = agentTmpEnv(project, 'task').TMPDIR!;
+        rmSync(project, { recursive: true });
+        const sweep = () => sweepAgentTmpDirs(dataDir, [], path => path !== dir);
+        const grace = 30 * 86_400_000;
+        const { end } = await gatedJob(dir);
+        sweep();
+        using now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + grace);
+        sweep();
+        expect(existsSync(dir)).toBe(true);
+        await end();
+        sweep();
+        expect(existsSync(dir)).toBe(true);
+        now.mockReturnValue(Date.now() + grace);
+        sweep();
+        expect(existsSync(dir)).toBe(false);
+      } finally { rmSync(base, { recursive: true, force: true }); }
+    });
+
     it('keeps the directory when the task ends, gives the log and exit code after the job ends, and goes at the next end', async () => {
       const run = newRun();
       const dir = (await resolveStepEnv(run.id, 'claude')).env.TMPDIR!;
@@ -260,9 +340,8 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     const dead = newRun();
     const { env } = await resolveStepEnv(dead.id, 'claude');
     setRunStatus(store, dead.id, RUN_STATUS.done, { finishedAt: new Date().toISOString() });
-    // Seed leftovers from a crash that missed terminal cleanup.
-    mkdirSync(env.TMPDIR!, { recursive: true });
-    // The resolved fallback needs its owner marker for the sweep to claim it.
+    // Re-mint a genuine owned directory to simulate a crash before terminal cleanup.
+    // A manually created fallback with no ownership proof cannot stand in for one.
     await resolveStepEnv(dead.id, 'claude');
     expect(existsSync(env.TMPDIR as string)).toBe(true);
 
