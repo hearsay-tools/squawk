@@ -941,7 +941,7 @@ function AskQuestionBlock({
   // The listbox owns the arrow keys. The surrounding question group is also a focus handoff
   // target for the Tower decision frame, so a frame can focus it and use the same keys.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (disabled || rows.length === 0 || event.isComposing || event.repeat) return
+    if (disabled || rows.length === 0 || event.nativeEvent.isComposing || event.repeat) return
     if (event.currentTarget !== event.target && event.currentTarget !== listRef.current) return
     if (event.currentTarget === listRef.current && event.target !== event.currentTarget) return
     if (event.currentTarget === listRef.current) event.stopPropagation()
