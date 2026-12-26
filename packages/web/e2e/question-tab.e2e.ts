@@ -690,7 +690,7 @@ describe('the Needs you tab', () => {
       const card = view.querySelector('[data-slot="ask-card"]').getBoundingClientRect();
       return { scrolled: view.scrollTop > 0, lastAboveFooter: last.bottom <= footer.top + 1, cardInView: card.bottom <= innerHeight + 1,
         footerInView: footer.bottom <= innerHeight + 1, windowScroll: Math.round(document.scrollingElement.scrollTop) } })()`, facts =>
-      facts.scrolled && facts.lastAboveFooter && facts.cardInView && facts.footerInView && facts.windowScroll === 0)
+      Boolean(facts.scrolled && facts.lastAboveFooter && facts.cardInView && facts.footerInView && facts.windowScroll === 0))
     expect(endFacts).toEqual({ scrolled: true, lastAboveFooter: true, cardInView: true, footerInView: true, windowScroll: 0 })
     shootBothThemes('question-390-end')
     // The phone card's one-row header and footer, with touch-sized controls and no overflow.
