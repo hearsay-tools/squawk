@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
+import { win32 } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { processStartToken, exitedStat, statFields } from './core/process-stat.ts';
 import { jobEmpty, probeJobs, spawnJobProcess, terminateJob } from './core/os-win-job.ts';
@@ -116,7 +117,13 @@ export function leaderWithChild(leader: GroupLeader, child: ChildProcess): Group
 }
 
 function spawnFallback(file: string, args: readonly string[], options: Omit<SpawnOptions, 'detached'>, readStart: ReadStart): { child: ChildProcess; leader: GroupLeader } {
-  const child = spawnDetached(file, args, options);
+  // cmd /s removes one outer pair. Match the job wrapper without applying
+  // executable-argument escaping to the command's own quotes.
+  const shell = process.platform === 'win32' && /^(?:cmd|cmd\.exe)$/i.test(win32.basename(file))
+    && args.length === 4 && args[0] === '/d' && args[1] === '/s' && args[2] === '/c';
+  const child = shell
+    ? spawnDetached(file, ['/d', '/s', '/c', `"${args[3]}"`], { ...options, windowsVerbatimArguments: true })
+    : spawnDetached(file, args, options);
   const pid = child.pid;
   if (!Number.isSafeInteger(pid)) return { child, leader: { pid: 0 } };
   const safePid = pid as number;

@@ -10,7 +10,7 @@ import { readPid, requirePid } from './pid-file.testkit.ts';
 import { ignoreTermPython, ignoreTermSource } from './stubborn-child.testkit.ts';
 
 import {
-  groupExists, groupRunning, leaderRunning, processStartToken, startAndForget, startOwnedGroup, stopGroup, watchGroup,
+  groupExists, groupRunning, leaderRunning, processStartToken, spawnOwnedGroup, startAndForget, startOwnedGroup, stopGroup, watchGroup,
   type GroupLeader,
 } from './detached-process.ts';
 
@@ -23,15 +23,15 @@ import {
 // The Windows cases stand in for `taskkill`; every other spawnSync runs as it is.
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
-  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+  return { ...actual, spawn: vi.fn(actual.spawn), spawnSync: vi.fn(actual.spawnSync) };
 });
 
-const { jobEmptyMock, terminateJobMock, probeJobsMock } = vi.hoisted(() => ({
-  jobEmptyMock: vi.fn(), terminateJobMock: vi.fn(), probeJobsMock: vi.fn(),
+const { jobEmptyMock, terminateJobMock, probeJobsMock, spawnJobMock } = vi.hoisted(() => ({
+  jobEmptyMock: vi.fn(), terminateJobMock: vi.fn(), probeJobsMock: vi.fn(), spawnJobMock: vi.fn(),
 }));
 vi.mock('./core/os-win-job.ts', async importOriginal => {
   const actual = await importOriginal<typeof import('./core/os-win-job.ts')>();
-  return { ...actual, jobEmpty: (...args: unknown[]) => jobEmptyMock(...args), terminateJob: (...args: unknown[]) => terminateJobMock(...args), probeJobs: (...args: unknown[]) => probeJobsMock(...args) };
+  return { ...actual, spawnJobProcess: spawnJobMock, jobEmpty: (...args: unknown[]) => jobEmptyMock(...args), terminateJob: (...args: unknown[]) => terminateJobMock(...args), probeJobs: (...args: unknown[]) => probeJobsMock(...args) };
 });
 
 const hostPlatform = process.platform;
@@ -461,6 +461,25 @@ describe.runIf(posix)('on Windows', () => {
       expect(taskkills.at(-1)).toBe(leader.pid);
     }
     expect(onWarning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not supported'));
+  });
+
+  it.each(['probe', 'creation'])('preserves cmd quoting only for the shell fallback after %s failure', async failure => {
+    probeJobsMock.mockReturnValue(failure === 'probe' ? { reason: 'unavailable' } : { ok: true });
+    spawnJobMock.mockImplementation(() => { throw new Error('no keeper'); });
+    const shell = String.raw`C:\Windows\System32\cmd.exe`;
+    const command = String.raw`"C:\Program Files\nodejs\node.exe" "my server.js"`;
+    const options = { onWarning: vi.fn(), readStart: () => undefined };
+    const args = ['/d', '/s', '/c', command];
+    const mock = vi.mocked(spawn);
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    await asWindows(() => spawnOwnedGroup(shell, args, options));
+    expect(mock).toHaveBeenLastCalledWith(shell, ['/d', '/s', '/c', `"${command}"`], { detached: true, windowsVerbatimArguments: true });
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    await asWindows(() => spawnOwnedGroup('tool.exe', args, options));
+    expect(mock).toHaveBeenLastCalledWith('tool.exe', args, { detached: true });
+    mock.mockReturnValueOnce({ pid: 4242 } as ChildProcess);
+    spawnOwnedGroup(shell, args, options);
+    expect(mock).toHaveBeenLastCalledWith(shell, args, { detached: true });
   });
 
   it('does not treat a kernel job name as a stop capability or downgrade it to taskkill', async () => {
