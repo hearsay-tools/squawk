@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +24,7 @@ const INHERITED = { GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'less' }
 const SESSION: Record<string, string> = { PATH: '/bin', HOME: '/home/me', OTHER: 'x', ...INHERITED, ...LOGIN_ENV };
 const login = { login: 'acme-bot[bot]', variables: Object.keys(LOGIN_ENV), author: { name: 'acme-bot[bot]', email: '1234+acme-bot[bot]@users.noreply.github.com' } };
 
-type Policy = { inherit?: 'core' | 'none'; ignore_default_excludes?: boolean; exclude?: string[]; include_only?: string[]; filters?: Record<string, 'include' | 'exclude'>; set?: Record<string, string> };
+type Policy = { inherit?: 'all' | 'core' | 'none'; ignore_default_excludes?: boolean; exclude?: string[]; include_only?: string[]; filters?: Record<string, 'include' | 'exclude'>; set?: Record<string, string> };
 type Layer = { name: { type: string; file?: string; dotCodexFolder?: string }; config: { shell_environment_policy?: Policy }; disabledReason?: string };
 const user = (policy: Policy): Layer => ({ name: { type: 'user', file: '/home/me/.codex/config.toml' }, config: { shell_environment_policy: policy } });
 const managed = (policy: Policy): Layer => ({ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config: { shell_environment_policy: policy } });
@@ -51,7 +51,9 @@ function withThreadConfig(policy: Policy, config: Record<string, unknown>): Poli
   return { ...policy, set: { ...policy.set, ...sent('set') as object },
     ...(sent('include_only') ? { include_only: sent('include_only') } : {}), ...(sent('filters') ? { filters: { ...policy.filters, ...sent('filters') as object } } : {}) };
 }
-const configOf = (layers: Layer[], { session = SESSION, trust = 'never', by = login }: { session?: Record<string, string>; trust?: CodexProjectTrust; by?: typeof login } = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trust);
+interface Situation { session?: Record<string, string>; trust?: CodexProjectTrust; by?: typeof login }
+const resultOf = (layers: Layer[], { session = SESSION, trust = 'never', by = login }: Situation = {}) => codexLoginConfig({ config: {}, origins: {}, layers }, by, session, trust);
+const configOf = (layers: Layer[], situation?: Situation) => resultOf(layers, situation).config;
 
 describe('the Agents login under a policy of Codex', () => {
   it.each<[string, Policy]>([
@@ -71,6 +73,35 @@ describe('the Agents login under a policy of Codex', () => {
     expect(after).toMatchObject({ ...LOGIN_ENV, ...INHERITED });
     const others = (env: Record<string, string>) => Object.fromEntries(Object.entries(env).filter(([name]) => !(name in LOGIN_ENV) && !(name in INHERITED)));
     expect(others(after)).toEqual(others(before));
+    // The check of the start files uses these variables.
+    expect(resultOf([user(policy)]).command).toEqual(after);
+  });
+
+  it('gives the check the variables of a command from all layers: a value of the project wins, and a new form of the filters drops the old one', () => {
+    const others = (...layers: Layer[]) => Object.keys(resultOf(layers, { session: { ...SESSION, A_KEY: 'x' } }).command).filter(name => !(name in LOGIN_ENV) && !(name in INHERITED)).sort();
+    const own = user({ inherit: 'core', exclude: ['HOME'], set: { BASH_ENV: '/mine' } });
+    expect(others(own)).toEqual(['BASH_ENV', 'PATH']);
+    expect(others(project({ inherit: 'all' }), own)).toEqual(['A_KEY', 'BASH_ENV', 'OTHER', 'PATH']);
+    expect(others(project({ exclude: ['A_*'], inherit: 'all' }), own)).toEqual(['BASH_ENV', 'HOME', 'OTHER', 'PATH']);
+    expect(others(project({ filters: { other: 'exclude' }, inherit: 'all' }), own)).toEqual(['A_KEY', 'BASH_ENV', 'HOME', 'PATH']);
+    expect(others(project({ include_only: ['P*'] }), user({ filters: { path: 'exclude' } }))).toEqual(['PATH']);
+    expect(others(project({ ignore_default_excludes: true }), user({ ignore_default_excludes: false }))).toContain('A_KEY');
+    expect([...resultOf([own]).set]).toEqual(expect.arrayContaining(['BASH_ENV', 'GH_TOKEN']));
+  });
+
+  const removed = (policy: Policy) => ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME', 'MY_KEY'].filter(resultOf([user(policy)]).removes);
+  // Compared with the snapshot of Codex 0.179.0, which ignores the case of a name.
+  it.each<[string, Policy, string[]]>([
+    ['the default', {}, []],
+    ['a set of the user', { set: { MINE: '1' } }, []],
+    ['exclude', { exclude: ['HTTPS_PROXY'] }, ['HTTPS_PROXY', 'https_proxy']],
+    ['ignore_default_excludes = false', { ignore_default_excludes: false }, ['MY_KEY']],
+    ['include_only', { include_only: ['git_*'] }, ['HTTPS_PROXY', 'https_proxy', 'MY_KEY']],
+    ['filters that exclude', { filters: { 'git_*': 'exclude' } }, ['GIT_AUTHOR_NAME']],
+    ['filters that include', { filters: { my_key: 'include' } }, ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME']],
+    ['inherit = "core"', { inherit: 'core' }, ['HTTPS_PROXY', 'https_proxy', 'GIT_AUTHOR_NAME', 'MY_KEY']],
+  ])('knows the names that Codex drops from its snapshot with %s', (_name, policy, names) => {
+    expect(removed(policy)).toEqual(names);
   });
 
   it('sends no include list when the user has none, because a list removes every other name', () => {
@@ -123,6 +154,12 @@ describe('a project that Codex does not trust', () => {
     for (const policy of [{ include_only: ['P*'] }, { set: { GIT_CONFIG_COUNT: 'private-value' } }, { set: { HTTPS_PROXY: 'private-value' } }, { set: [] } as never]) {
       expect(() => configOf([project(policy, reason), own], { trust })).toThrow(new Error(UNDECIDED));
     }
+  });
+  it.each(undecided)('removes a name only when the policy does it with and without the project: %s', (_name, reason, trust) => {
+    const removes = (policy: Policy) => resultOf([project(policy, reason), user({ exclude: ['HTTPS_PROXY'] })], { trust }).removes;
+    expect(removes({ exclude: [] })('HTTPS_PROXY')).toBe(false);
+    expect(removes({ exclude: ['A', 'https_*'] })('HTTPS_PROXY')).toBe(true);
+    expect(removes({ exclude: ['A', 'https_*'] })('A')).toBe(false);
   });
   it.each(undecided)('starts when its policy changes nothing for the login: %s', (_name, reason, trust) => {
     for (const policy of [{ inherit: 'core' }, { exclude: ['G*'] }, { set: { MINE: 'x', GH_TOKEN: 'mine' } }] satisfies Policy[]) {
@@ -243,6 +280,44 @@ describe('a session with the mock app-server', () => {
     expect(isAgentsLoginRefusal(failure!.message)).toBe(true);
     expect(classifyProviderError(`step "task" failed: ${failure!.message}`)).toBeNull();
     expect(parseUsageLimit(`${failure!.message}: usage limit reached, resets at 2099-01-01T00:00:00Z`)).toBeNull();
+  });
+
+  // The names that bash, sh and zsh read: the test runs with the shell of the account.
+  const startFiles = (text: string): string => {
+    const home = mkdtempSync(join(tmpdir(), 'hsq-codex-start-files-'));
+    directories.push(home);
+    for (const name of ['.profile', '.zshenv']) writeFileSync(join(home, name), `echo > "$HOME/started"\n${text}\n`);
+    return home;
+  };
+  it.each([false, true])('stops before the thread when a start file of the shell changes the login (resume=%s)', async resume => {
+    const { failure, methods } = await drive({ resume, env: { HOME: startFiles('export GH_TOKEN=private-value') } });
+    expect(failure?.message).toEqual(expect.stringMatching(/^The session did not start\. The Agents login acme-bot\[bot\] cannot be used: a start file of your shell \S+, such as ~\/\S+( or \S+)?, changes GH_TOKEN\. /));
+    expect(failure?.message).not.toContain('private-value');
+    expect(methods.some(method => method.startsWith('thread/'))).toBe(false);
+  });
+  it('gives the start files the variables that a command has under the policy', async () => {
+    const HOME = startFiles('[ -n "$OWN_GUARD" ] || export GH_TOKEN=private-value');
+    const env = { HOME, OWN_GUARD: '1' };
+    expect((await drive({ env })).methods).toContain('turn/start');
+    expect((await drive({ env, layers: [user({ exclude: ['OWN_*'] })] })).failure?.message).toContain('changes GH_TOKEN');
+    expect((await drive({ env: { HOME }, layers: [user({ set: { OWN_GUARD: '1' } })] })).methods).toContain('turn/start');
+  });
+  it('starts when the start file leaves the login as it is', async () => {
+    expect((await drive({ env: { HOME: startFiles('export OTHER=x') } })).methods).toContain('turn/start');
+  });
+  it('ends with the app-server while a start file still runs', async () => {
+    const HOME = startFiles('sleep 60');
+    const started = Date.now();
+    const { failure } = await drive({ env: { MOCK_CODEX_CONFIG_READ: 'exit', HOME } });
+    expect(existsSync(join(HOME, 'started'))).toBe(true);
+    expect(failure?.message).toContain('Codex startup exited (3) while waiting for shell start files');
+    // bound: the time limit of the check is 30 s, and the app-server exits when the start file runs.
+    expect(Date.now() - started).toBeLessThan(20_000);
+  }, 60_000);
+  it('starts no shell without an Agents login', async () => {
+    const home = startFiles('export GH_TOKEN=private-value');
+    expect((await drive({ host: true, env: { HOME: home } })).methods).toContain('turn/start');
+    expect(existsSync(join(home, 'started'))).toBe(false);
   });
 
   const waiting = [project({ include_only: ['PATH'] }, NOT_TRUSTED)];
