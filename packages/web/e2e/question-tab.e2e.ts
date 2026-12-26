@@ -684,7 +684,7 @@ describe('the Needs you tab', () => {
       const [tag, heading] = start.children; return { stacked: tag.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
         startsTheRow: Math.round(heading.getBoundingClientRect().left) === Math.round(start.getBoundingClientRect().left) } })()`))
       .toEqual({ stacked: true, startsTheRow: true })
-    const endFacts = browser.waitForValue(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
+    const endFacts = browser.waitForValue<Record<string, boolean | number>>(`(() => { const view = document.querySelector('${VIEW}'); view.scrollTop = view.scrollHeight;
       const footer = view.querySelector('[data-slot="ask-footer"]').getBoundingClientRect();
       const last = [...view.querySelectorAll('[data-slot="ask-options"] > *')].at(-1).getBoundingClientRect();
       const card = view.querySelector('[data-slot="ask-card"]').getBoundingClientRect();
@@ -762,19 +762,19 @@ describe('the Needs you tab', () => {
   it('keeps the marked last answer visible after arrow navigation in a tall phone list', () => {
     open(STEPPED, 390, 500, 'off', 'needs-you')
     browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="ask-options"]') !== null`)
-    const visibleMarkedRow = `(() => {
+    const visibleLastRow = `(() => {
       const view = document.querySelector('${VIEW}');
       const footer = view?.querySelector('[data-slot="ask-footer"]');
-      const marked = view?.querySelector('[data-marked="true"]');
-      if (!view || !footer || !marked) return null;
-      const viewBox = view.getBoundingClientRect(), footerBox = footer.getBoundingClientRect(), rowBox = marked.getBoundingClientRect();
+      const last = view?.querySelector('[data-slot="ask-options"] [role="option"]:last-child');
+      if (!view || !footer || !last) return null;
+      const viewBox = view.getBoundingClientRect(), footerBox = footer.getBoundingClientRect(), rowBox = last.getBoundingClientRect();
       const top = Math.max(viewBox.top, 0), bottom = Math.min(viewBox.bottom, innerHeight, footerBox.top);
-      return { inside: rowBox.top >= top - 1 && rowBox.bottom <= bottom + 1, rowBottom: rowBox.bottom, bottom };
+      return { inside: rowBox.top >= top - 1 && rowBox.bottom <= bottom + 1, marked: last.getAttribute('data-marked') === 'true' };
     })()`
-    expect(browser.waitForValue(visibleMarkedRow, value => value?.inside === false)).toMatchObject({ inside: false })
-    browser.evaluate(`document.querySelector('${VIEW} [data-slot="ask-options"]')?.focus()`)
-    for (let index = 0; index < 5; index += 1) browser.press('ArrowDown')
-    expect(browser.waitForValue(visibleMarkedRow, value => value?.inside === true)).toMatchObject({ inside: true })
+    expect(browser.waitForValue<{ inside: boolean; marked: boolean } | null>(visibleLastRow, value => value?.inside === false)).toMatchObject({ inside: false })
+    browser.evaluate(`document.querySelector('${VIEW} [data-slot="ask-options"]')?.focus({ preventScroll: true })`)
+    browser.press('ArrowUp')
+    expect(browser.waitForValue<{ inside: boolean; marked: boolean } | null>(visibleLastRow, value => value?.inside === true && value.marked)).toEqual({ inside: true, marked: true })
   })
 
   it('shows the new step after Next at 390 px: the page shows the question first and scrolls to the footer', () => {
