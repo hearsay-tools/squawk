@@ -11,7 +11,7 @@ export interface AutomationProjectSource {
 
 export interface AutomationCoordinatorOptions {
   listProjects: () => Promise<readonly AutomationProjectSource[]>;
-  prepare?: (id: string, root: string, store: AutomationStore, firstDiscovery: boolean) => Promise<void>;
+  prepare?: (id: string, root: string, store: AutomationStore, firstDiscovery?: boolean) => Promise<void>;
   prepareInitial?: (id: string, root: string, store: AutomationStore) => Promise<void>;
   warn?: (message: string) => void;
 }
