@@ -558,6 +558,7 @@
       "packages/contract/src/**",
       "packages/contract/tsconfig.json"
     ],
+    "packages/cezar/test/unit/test-env-lease.test.ts": [".github/scripts/test-env-windows.test.mjs", "packages/cezar/scripts/windows-worker-job.cs", "packages/cezar/test/unit/test-env-lease-churn-process.testkit.mjs"],
     "packages/cezar/test/unit/test-env-launcher.test.ts": [
       ".ai/scripts/test-env-up.sh",
       ".ai/scripts/test-env-down.sh",

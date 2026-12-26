@@ -14,6 +14,17 @@ import { readPid, requirePid } from '../../src/pid-file.testkit.ts';
 import { ownerGuardShell } from '../../src/stubborn-child.testkit.ts';
 import { checkZombieGroupChurn } from './test-env-lease-churn.testkit.mjs';
 
+test('native Windows lease proof keeps its production helper inputs and CI entry point', () => {
+  const workflow = readFileSync(resolve(import.meta.dirname, '../../../../.github/workflows/test-env-windows.yml'), 'utf8');
+  const native = readFileSync(resolve(import.meta.dirname, '../../../../.github/scripts/test-env-windows.test.mjs'), 'utf8');
+  const helper = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.cs'), 'utf8');
+  const churn = readFileSync(resolve(import.meta.dirname, './test-env-lease-churn-process.testkit.mjs'), 'utf8');
+  assert.match(workflow, /node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
+  assert.match(native, /windows-worker-job\.cs/);
+  assert.match(helper, /CreateJobObjectW/);
+  assert.match(churn, /test-env-lease\.mjs/);
+});
+
 // A temporary checkout cannot join the daemon caller's lease in another checkout.
 const fixtureEnv = { ...process.env };
 for (const key of Object.keys(fixtureEnv)) if (key.startsWith('TEST_ENV_LEASE_')) delete fixtureEnv[key];
