@@ -18,6 +18,9 @@ describe('native mock source boundary', () => {
     ['an interpolated mock path', "readFileSync(`${scriptsDir}/mock-claude.mjs`, 'utf8');", 'reads native mock source'],
     ['a nested interpolated mock path', "readFileSync(new URL(`${scriptsDir}/mock-codex-app-server.mjs`, import.meta.url), 'utf8');", 'reads native mock source'],
     ['a harness mock constant read', 'const text = await readFile(CLAUDE_MOCK);', 'reads native mock source'],
+    ['a quoted patcher import', "await import('./mock-patch.testkit.ts');", 'imports the mock source patcher'],
+    ['a static template patcher import', 'await import(`./mock-patch.testkit.ts`);', 'imports the mock source patcher'],
+    ['a static template patcher require', 'require(`./mock-patch.testkit`);', 'imports the mock source patcher'],
     ['an adapter mockBin assignment', 'HARNESS_ADAPTERS.pi.mockBin = patched;', 'assigns an adapter mockBin'],
   ])('refuses %s', (_name, sample, rule) => {
     expect(mockSourceViolations('sample.ts', sample)).toEqual([`sample.ts:1 ${rule}`]);
@@ -27,6 +30,8 @@ describe('native mock source boundary', () => {
     ['a standalone fake', "writeFileSync(join(dir, 'mock.mjs'), '#!/usr/bin/env node\\nprocess.exit(0)');"],
     ['pointing the runner at the real mock', 'process.env[adapter.binEnv] = adapter.mockBin;'],
     ['a sample inside a literal', "const sample = \"readFileSync(adapter.mockBin, 'utf8'); import './mock-patch.testkit.ts'\";"],
+    ['an interpolated import', 'await import(`${dir}/mock-patch.testkit.ts`);'],
+    ['a template outside an import', 'const sample = `./mock-patch.testkit.ts`;'],
     ['a comparison', 'expect(adapter.mockBin === other).toBe(true);'],
   ])('allows %s', (_name, sample) => {
     expect(mockSourceViolations('sample.ts', sample)).toEqual([]);
