@@ -169,6 +169,7 @@ function restoreCumulativeSessionCost(
  * once. Invocation/turn counters are written before the event reaches the
  * NDJSON sink so crashes cannot preserve a falsely complete subtotal. */
 export function recordUsageUiEvent(store: RunStore, runId: string, state: ActiveRun, event: UiEvent): void {
+  if (event.type !== 'turn.started' && event.type !== 'turn.completed') return;
   const invocation = state.usage.usageInvocation;
   if (!invocation) return;
   const step = store.getRun(runId)?.steps.find((candidate) => candidate.id === invocation.stepId);
@@ -187,7 +188,6 @@ export function recordUsageUiEvent(store: RunStore, runId: string, state: Active
     return;
   }
 
-  if (event.type !== 'turn.completed') return;
   recordCompletedTurnUsage(store, runId, invocation, step, event);
 }
 
