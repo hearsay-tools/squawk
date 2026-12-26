@@ -195,3 +195,35 @@ test('owned launches preserve Chromium pipes, arguments and exit status', native
     assert.deepEqual(JSON.parse(output), ['ping', ...args]);
   } finally { await stopGroup(leader); }
 });
+
+test('broker reaps an app on disconnect before acknowledgement; a duplicate stop is safe', native, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'squawk-unclaimed-'));
+  const helper = prepareLeaseFixture(root);
+  writeFileSync(join(root, 'caller.sh'), 'node caller.cjs\n');
+  writeFileSync(join(root, 'caller.cjs'), `
+    const socket = require('node:net').connect(process.env.TEST_ENV_LEASE_BROKER);
+    socket.setEncoding('utf8');
+    socket.write(JSON.stringify({ operation: 'detach-app', token: process.env.TEST_ENV_LEASE_TOKEN,
+      args: ['app.log', '-e', 'setTimeout(() => {}, 90000)'], env: { ...process.env } }) + '\\n');
+    let receipt = '';
+    socket.on('data', chunk => {
+      receipt += chunk;
+      if (!receipt.includes('\\n')) return;
+      require('node:fs').writeFileSync('receipt.json', receipt);
+      socket.destroy();
+    });
+  `);
+  const env = { ...process.env, PATH: `C:\\Program Files\\Git\\bin;${process.env.PATH}` };
+  for (const key of Object.keys(env)) if (key.startsWith('TEST_ENV_LEASE_')) delete env[key];
+  const run = spawnSync(process.execPath, [helper, 'run', 'sh', 'caller.sh'], { cwd: root, env, encoding: 'utf8', timeout: 50_000 });
+  assert.equal(run.status, 0, run.stderr);
+  const receipt = JSON.parse(readFileSync(join(root, 'receipt.json'), 'utf8'));
+  try {
+    assert.ok(receipt.job);
+    await until(() => gone(receipt.pid), 'cleanup of unclaimed app');
+    assert.equal(await stopGroup(receipt), true);
+  } finally {
+    await stopGroup(receipt);
+    rmSync(root, { recursive: true, force: true });
+  }
+});

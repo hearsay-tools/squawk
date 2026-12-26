@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as groups from '../../detached-process.ts';
 import { groupRunning } from '../../detached-process.ts';
 import { ignoreTermSource } from '../../stubborn-child.testkit.ts';
 import { MAX_OUTPUT_BYTES, runPluginCommand, type ChildOptions } from './child-process.ts';
@@ -86,6 +87,19 @@ describe.runIf(posix)('on Windows, which has no start identity and no process gr
     Object.defineProperty(process, 'platform', { value: hostPlatform, configurable: true });
     const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
     vi.mocked(spawnSync).mockImplementation(actual.spawnSync);
+  });
+
+  it('captures fast output even when admission settles after stdout closes', async () => {
+    const launch = vi.spyOn(groups, 'spawnOwnedGroup').mockImplementationOnce((file, args, options) => {
+      const child = groups.spawnDetached(file, args, options);
+      const handoff = new Promise<boolean>(resolve => child.once('close', () => resolve(true)));
+      return { child, leader: { pid: child.pid!, handoff } };
+    });
+    try {
+      const result = await runPluginCommand([], MINUTE, never, program("process.stdout.write('quick')"));
+      expect(launch).toHaveBeenCalledOnce();
+      expect(result).toEqual({ kind: 'exited', code: 0, stdout: 'quick' });
+    } finally { launch.mockRestore(); }
   });
 
   it('runs a command to its end', async () => {

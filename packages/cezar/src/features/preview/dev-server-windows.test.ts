@@ -6,6 +6,13 @@ import type { PreviewServer } from '@open-mercato/cezar-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { spawnOwnedGroupMock, stopGroupMock } = vi.hoisted(() => ({ spawnOwnedGroupMock: vi.fn(), stopGroupMock: vi.fn() }));
+// Keep the pre-fix path inert as well: the regression proof must never start a real
+// command or signal a process that happens to have the fake leader's PID.
+const taskkill = vi.hoisted(() => vi.fn(() => ({ status: 0, stdout: '', stderr: '' })));
+vi.mock('node:child_process', async importOriginal => ({
+  ...await importOriginal<typeof import('node:child_process')>(),
+  spawn: () => spawnOwnedGroupMock().child, spawnSync: taskkill,
+}));
 vi.mock('../../detached-process.ts', async importOriginal => {
   const actual = await importOriginal<typeof import('../../detached-process.ts')>();
   return { ...actual, spawnOwnedGroup: (...args: unknown[]) => spawnOwnedGroupMock(...args), stopGroup: (...args: unknown[]) => stopGroupMock(...args) };
@@ -27,6 +34,7 @@ afterEach(() => {
   Object.defineProperty(process, 'platform', { value: hostPlatform, configurable: true });
   spawnOwnedGroupMock.mockReset();
   stopGroupMock.mockReset();
+  taskkill.mockClear();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -41,6 +49,7 @@ describe('DevServer on Windows', () => {
     leader.exitCode = 3;
     leader.emit('exit', 3, null);
     expect(supervisor.state).toBe('exited');
+    expect(taskkill).not.toHaveBeenCalledWith('taskkill', expect.anything(), expect.anything());
     await supervisor.stop('release');
     expect(stopGroupMock).toHaveBeenCalledWith(expect.objectContaining({ pid: 4242, job }), expect.anything());
   });
