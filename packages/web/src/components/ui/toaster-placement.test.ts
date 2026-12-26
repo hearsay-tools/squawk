@@ -59,6 +59,9 @@ describe('measurePhoneToastPlacement', () => {
     doc.body.append(header)
     sheet.dataset.state = 'open'
     expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 116 })
+
+    Object.defineProperty(win, 'visualViewport', { value: { height: 520, offsetTop: 140 } })
+    expect(measurePhoneToastPlacement(doc, win)).toEqual({ kind: 'phone-top', top: 152 })
   })
 
   it('stays above the visual viewport when the keyboard covers the bottom controls', () => {

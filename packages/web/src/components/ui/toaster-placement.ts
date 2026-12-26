@@ -2,7 +2,7 @@ import * as React from 'react'
 
 export type ToastPlacement =
   | { kind: 'desktop'; top: 64 }
-  | { kind: 'phone-top'; top: 66 }
+  | { kind: 'phone-top'; top: number }
   | { kind: 'phone-bottom'; bottom: number }
 
 const PHONE_BREAKPOINT = 768
@@ -35,7 +35,8 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): ToastPla
     const header = [...doc.querySelectorAll('[data-slot="mobile-top-bar"]')]
       .map(visibleBox)
       .find((box) => box !== null)
-    return { kind: 'phone-top', top: Math.max(PHONE_TOP, (header?.bottom ?? PHONE_TOP) + TOAST_GAP) }
+    const viewportTop = win.visualViewport?.offsetTop ?? 0
+    return { kind: 'phone-top', top: Math.max(PHONE_TOP, (header?.bottom ?? PHONE_TOP) + TOAST_GAP, viewportTop + TOAST_GAP) }
   }
 
   const obstacleTop = [...doc.querySelectorAll(BOTTOM_OBSTACLES)]
