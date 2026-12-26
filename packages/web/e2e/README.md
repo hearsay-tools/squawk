@@ -170,7 +170,7 @@ link. Release the gate, which mounts the elsewhere chip before the stations and 
 between the centre read and move, between move and press, and between press and release in
 separate trials. Split the
 sequence through `browser.withCdp` so the gate can be released at each boundary;
-observe the stations mount before sending the next event, rather than sleeping. A press
+observe the chip mount before sending the next event, rather than sleeping. A press
 can focus another control at the old centre while the intended trigger receives no
 click. Wait for the layout-changing mount before the real click; target existence
 alone cannot close this race.

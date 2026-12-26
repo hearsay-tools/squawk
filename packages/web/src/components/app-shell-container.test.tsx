@@ -563,8 +563,8 @@ describe('document title wiring', () => {
     ['/p/cezar/tasks/run-1/files', true, 'cezar — Implement page titles · Squawk'],
   ])('loads a missing task title at %s (archived: %s)', async (path, archived, title) => {
     serve({
-      '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
-      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
       '/api/v1/p/cezar/run-summaries': [],
       '/api/v1/run-summaries': [],
       '/api/v1/p/cezar/runs/run-1': run({ archived }),
