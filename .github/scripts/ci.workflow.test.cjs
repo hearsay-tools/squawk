@@ -1375,6 +1375,8 @@ test('only eligible PRs share one read-only inventory, independent of the adviso
   assert.equal(runs('pull_request', 'full-matrix', 'true'), false);
   assert.equal(runs('pull_request', 'full-matrix', 'false', 'failure'), false);
   assert.deepEqual(plan.steps[0].with, { ref: '${{ needs.pr-test-input.outputs.sha }}', 'persist-credentials': false, 'fetch-depth': 100 });
+  const setupMinutes = plan.steps.reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0);
+  assert.ok(plan['timeout-minutes'] >= setupMinutes + 5 + 10, 'room for setup retries, node-dist and inventory');
   const collect = jobs.vitest.steps.find(s => s.id === 'collect_pr');
   assert.deepEqual(plan.steps.slice(1, -1), jobs.vitest.steps.slice(2, jobs.vitest.steps.indexOf(collect)));
   const select = plan.steps.at(-1);

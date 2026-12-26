@@ -1216,7 +1216,9 @@ jobs:
     if: >-
       !cancelled() && github.event_name == 'pull_request' && needs.pr-test-input.result == 'success' && needs.change-surface.outputs.surface == 'full-matrix' && needs.classify-pr.outputs.bump_pr != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Setup can take 25 minutes: pnpm 2×2, node-dist 5, Node 2×3 and install 10.
+    # Leave ten more for checkout, inventory and cleanup.
+    timeout-minutes: 35
     permissions:
       contents: read
     outputs:
