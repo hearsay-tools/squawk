@@ -370,7 +370,7 @@ function expectOnlyAnswerOutline(selector: string, index: number) {
     const target = ${index} === -1 ? list : rows[${index}]
     return list.matches(':focus-visible') && target && [list, ...rows].every(element => {
       const style = getComputedStyle(element)
-      const visible = parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
+      const visible = style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && style.outlineColor !== 'rgba(0, 0, 0, 0)'
       return element === target ? visible && style.outlineStyle === 'solid' && parseFloat(style.outlineWidth) >= 2 : !visible
     })
   })()`)
