@@ -460,6 +460,7 @@ export const ReasoningItem = memo(function ReasoningItem({ text, ts }: { text: s
     <Disclosure data-slot="reasoning" className="min-w-0">
       <div
         id={previewId}
+        data-slot="conversation-row"
         className="relative flex w-full items-center gap-1.5 rounded-md p-0.5 text-left text-[13px] text-soft-foreground hover:text-muted-foreground"
       >
         {/* The trigger draws the chevron and "Thinking —"; its ::after stretches over the whole row,
@@ -471,7 +472,8 @@ export const ReasoningItem = memo(function ReasoningItem({ text, ts }: { text: s
             over the preview. */}
         <DisclosureTrigger
           aria-labelledby={previewId}
-          className="shrink-0 gap-1.5 rounded-md outline-none touch:-my-2.5 after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 active:filter-none!"
+          data-slot="conversation-body-toggle"
+          className="shrink-0 gap-1.5 touch:-my-2.5 after:absolute after:inset-0 active:filter-none!"
         >
           Thinking —{' '}
         </DisclosureTrigger>

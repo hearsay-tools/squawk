@@ -251,6 +251,25 @@ describe('chronological worker conversation', () => {
       browser.screenshot(join(artifacts, `${variant.id}-rejected-delivery.png`), { viewport: true })
     })
 
+    it(`shows one keyboard focus frame around the folded Thinking row: ${variant.id}`, () => {
+      const thinking = '[data-slot="reasoning"] button[aria-expanded="false"]'
+      browser.goto(`${base}/p/${project}/tasks/${parent}?thread=flat`)
+      browser.waitForFunction(`document.querySelector('${thinking}') !== null`)
+      applyContrastQaVariant(browser, variant)
+      focusWithKeyboard(browser, thinking)
+      const frame = waitForSettledSample(browser, `(() => {
+        const button = document.querySelector('${thinking}');
+        const row = getComputedStyle(button.parentElement);
+        return { focused: button.matches(':focus-visible'), outline: row.outlineStyle, width: row.outlineWidth,
+          inner: getComputedStyle(button).outlineColor, ring: getComputedStyle(button, '::after').boxShadow };
+      })()`)
+      expect(frame).toEqual({ focused: true, outline: 'solid', width: '2px', inner: 'rgba(0, 0, 0, 0)', ring: 'none' })
+      const row = '[data-slot="reasoning"] [data-slot="conversation-row"]'
+      const contrast = waitForSettledSample<ContrastSample>(browser, contrastSampleExpression(row, 'outline-color'))
+      expect(contrast.ratio).toBeGreaterThanOrEqual(3)
+      browser.screenshotElement(row, join(artifacts, `${variant.id}-thinking-focus.png`))
+    })
+
     it(`keeps direction and interleaved work visible: ${variant.id}`, () => {
       browser.goto(`${base}/p/${project}/tasks/${parent}?thread=flat`)
       browser.waitForFunction(`document.querySelector('${replyCard}') !== null`)
@@ -276,7 +295,7 @@ describe('chronological worker conversation', () => {
       expect(targets).toHaveLength(6)
       expect(Math.min(...targets)).toBeGreaterThanOrEqual(messageRowTargetFloor(variant.viewport.width))
       // Every kind starts folded: the request, the follow-up and the reply.
-      const closed = browser.waitForValue<string[]>(`[...document.querySelectorAll('[data-slot="conversation-body-toggle"]')].map(el => el.getAttribute('aria-expanded'))`, value => value.length === 3)
+      const closed = browser.waitForValue<string[]>(`[...document.querySelectorAll('${toggleOf(card)}')].map(el => el.getAttribute('aria-expanded'))`, value => value.length === 3)
       expect(closed).toEqual(['false', 'false', 'false'])
       // A folded row shows no link to its request or reply.
       expect(browser.count(`${card} ${connector}`)).toBe(0)
