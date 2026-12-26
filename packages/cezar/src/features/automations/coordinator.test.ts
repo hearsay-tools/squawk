@@ -72,7 +72,7 @@ describe('AutomationCoordinator', () => {
       await writeFile(join(root, '.ai/squawk/automations.json'), '{"version":1,"automations":[]}');
     }
     let projects = [{ id: 'one', root: first, status: 'ok' as const }];
-    const prepare = vi.fn(async () => undefined);
+    const prepare = vi.fn(async (_id: string, _root: string, _store: AutomationStore, _firstDiscovery?: boolean) => undefined);
     const coordinator = new AutomationCoordinator({ listProjects: async () => projects, prepare });
 
     await coordinator.refresh();
