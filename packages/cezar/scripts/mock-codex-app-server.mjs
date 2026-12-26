@@ -5,6 +5,7 @@ import { CODEX_FAILURES } from './mock-provider-failures.mjs';
 import { loadControls } from './mock-controls.mjs';
 import { waitForRelease } from './mock-lifecycle.mjs';
 import { scenarioFor, play, afterParityPark, PROVIDER_HOLD_SCENARIOS } from './mock-scenario.mjs';
+import { spawn } from 'node:child_process';
 import { closeSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
@@ -434,8 +435,11 @@ function replyWithRequirements(msg) {
 function replyWithConfigLayers(msg) {
   const failure = process.env.MOCK_CODEX_CONFIG_READ;
   if (failure === 'silent') return;
-  if (failure === 'exit') setTimeout(() => process.exit(3), 500);
-  else if (failure) return void emit({ id: msg.id, error: { code: -32600, message: failure } });
+  if (failure === 'exit') {
+    // A child keeps the output open, so the exit always comes before the end of the output.
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: ['ignore', 'inherit', 'ignore'] });
+    setTimeout(() => process.exit(3), 500);
+  } else if (failure) return void emit({ id: msg.id, error: { code: -32600, message: failure } });
   emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse(process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
 
