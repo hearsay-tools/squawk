@@ -24,6 +24,7 @@ import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import type { ProjectContext } from './project-context.ts';
+import { controlRoute } from './project-run-files.ts';
 import { deleteWorkerFamily } from './delete-worker-family.ts';
 import { continueRunProviders } from './provider-action-gate.ts';
 import { runCheckout } from './run-checkout.ts';
@@ -111,7 +112,7 @@ export async function requireRunControl(c: Context<ProjectApiEnv>, next: Next) {
   const project = c.get('project');
   if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined || !project) return next();
   const { store, manager } = project;
-  if (store.claims.runOwnership(id) === 'orphaned') {
+  if (controlRoute(c) && store.claims.runOwnership(id) === 'orphaned') {
     const stop = c.req.method === 'POST' && c.req.path.endsWith('/cancel');
     if (await manager.adoptOrphanedRun(id, { stop }) && stop && store.getRun(id)?.status === 'cancelled') c.set('stoppedOnAdoption', true);
   }
