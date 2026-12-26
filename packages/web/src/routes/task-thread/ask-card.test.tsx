@@ -332,8 +332,9 @@ describe('AskCard', () => {
     expect(list.getAttribute('aria-activedescendant')).toBe(second.id)
 
     cleanup()
-    const sameCopy = { ...multiAsk, id: undefined, askSeq: 2, questions: multiAsk.questions.map((question) => ({ ...question })) }
-    const view = renderAsk({ ...multiAsk, id: undefined, askSeq: 1 })
+    const { id: _id, ...multiAskWithoutId } = multiAsk
+    const sameCopy = { ...multiAskWithoutId, askSeq: 2, questions: multiAsk.questions.map((question) => ({ ...question })) }
+    const view = renderAsk({ ...multiAskWithoutId, askSeq: 1 })
     const oldList = screen.getByRole('listbox', { name: /Which settings sections/ })
     fireEvent.keyDown(oldList, { key: 'ArrowDown' })
     view.rerender(withRunners(<MemoryRouter><AskCard ask={sameCopy} run={activeRun} /></MemoryRouter>))

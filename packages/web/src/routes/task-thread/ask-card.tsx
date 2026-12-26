@@ -148,7 +148,7 @@ export function AskCard({
    *  where the operator can answer it (hearsay-tools/squawk#4779). */
   readOnly?: boolean | undefined
 }) {
-  const resolvedDraftKey = draftKey ?? ask.id ?? `ask:${ask.askSeq ?? 'unknown'}`
+  const resolvedDraftKey = askDraftKey(ask, draftKey)
   useDropAnswerDraft(run.id, resolvedDraftKey, ask.resolved && !readOnly)
   const inlineContext = surface === 'transcript' && ask.context ? <AskContext text={ask.context} ts={ask.ts} /> : null
   if (ask.resolved) {
@@ -514,6 +514,10 @@ function revealStep(card: HTMLElement | null) {
 }
 
 /** The number of attachments on the question card that records this ask. */
+function askDraftKey(ask: ThreadAsk, draftKey: string | undefined): string {
+  return draftKey ?? ask.id ?? `ask:${ask.askSeq ?? 'unknown'}`
+}
+
 function askAttachmentCount(run: ApiRun, ask: ThreadAsk): number {
   const card = run.cards?.find(({ id, payload }) =>
     id === ask.id || payload.askRequestId === ask.id || (ask.askSeq !== undefined && payload.askSeq === ask.askSeq))

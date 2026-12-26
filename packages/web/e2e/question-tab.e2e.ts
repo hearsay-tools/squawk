@@ -321,7 +321,6 @@ function chooseInSession() {
   browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
   browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, COMMENT)
   const option = `${PINNED} [data-slot="ask-options"] > [role="option"]:nth-of-type(2)`
-  const label = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
   browser.click(option)
   browser.press('ArrowUp')
   browser.press('Enter')
