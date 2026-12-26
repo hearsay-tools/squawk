@@ -73,7 +73,7 @@ describe('a start file that changes the login', () => {
 
 describe('the file that only the snapshot of Codex reads', () => {
   it('stops the session when it changes a variable that Codex does not set again', async () => {
-    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private GIT_AUTHOR_NAME=private GH_TOKEN=private' })).toMatch(/^~\/\.bashrc changes (HTTPS_PROXY, GIT_AUTHOR_NAME|GIT_AUTHOR_NAME, HTTPS_PROXY)\. Start the task again after/);
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private GIT_AUTHOR_NAME=private GH_TOKEN=private' })).toEqual(expect.stringMatching(/^~\/\.bashrc changes (HTTPS_PROXY, GIT_AUTHOR_NAME|GIT_AUTHOR_NAME, HTTPS_PROXY)\. Start the task again after/));
   });
   it('allows a change of the login there, because Codex sets it again', async () => {
     expect(await check({ '.bashrc': 'export GH_TOKEN=private' })).toBeUndefined();

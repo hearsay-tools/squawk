@@ -254,7 +254,7 @@ describe('a session with the mock app-server', () => {
   };
   it.each([false, true])('stops before the thread when a start file of the shell changes the login (resume=%s)', async resume => {
     const { failure, methods } = await drive({ resume, env: { HOME: startFiles('export GH_TOKEN=private-value') } });
-    expect(failure?.message).toMatch(/^The session did not start\. The Agents login acme-bot\[bot\] cannot be used: a start file of your shell \S+, such as ~\/\S+( or \S+)?, changes GH_TOKEN\. /);
+    expect(failure?.message).toEqual(expect.stringMatching(/^The session did not start\. The Agents login acme-bot\[bot\] cannot be used: a start file of your shell \S+, such as ~\/\S+( or \S+)?, changes GH_TOKEN\. /));
     expect(failure?.message).not.toContain('private-value');
     expect(methods.some(method => method.startsWith('thread/'))).toBe(false);
   });
