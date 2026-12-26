@@ -22,6 +22,7 @@ export {
 export { summarizeRunnerStderr } from '../core/runner-stderr.ts';
 export { collectSecretValues, redactSecrets } from '../core/secret-redaction.ts';
 export { readNdjson } from '../core/ndjson.ts';
+export { SseBlocks } from '../core/sse-blocks.ts';
 export { InputSubmissions } from '../core/input-submissions.ts';
 export { V1TextCoalescer } from '../core/v1-text-coalescer.ts';
 export { ownLookup } from '../core/own-lookup.ts';
