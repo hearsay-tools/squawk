@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -80,6 +80,7 @@ export function useGithubBadges(
   if (enabled && selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
   const groups = useChecksGroups(enabled ? countGroups : [], extras)
   const checks = useQueries({ queries: groups.map(group => group.options) })
+  useCancelPausedChecks(groups)
   const checksMap: Record<number, GithubItem['checks']> = {}
   for (const { data } of checks) if (data?.available) Object.assign(checksMap, data.checks)
   const checksSync = githubSync(...checks.map(result => result.data))
@@ -89,4 +90,18 @@ export function useGithubBadges(
   const commentsOf = (item: GithubItem): number | undefined =>
     commentCounts[item.number] ?? (deferredNumbers.has(item.number) ? undefined : item.comments)
   return { checkPrNumbers: groups.flatMap(group => group.numbers), checksMap, commentsOf, countSync, checksSync }
+}
+
+/** A paused refetch with cached data may not have consumed its abort signal yet.
+ *  After useQueries replaces its observers, cancel only abandoned paused reads. */
+function useCancelPausedChecks(groups: ChecksGroup[]) {
+  const client = useQueryClient()
+  useEffect(() => () => {
+    queueMicrotask(() => {
+      for (const { options } of groups) {
+        const query = client.getQueryCache().find({ queryKey: options.queryKey })
+        if (query?.state.fetchStatus === 'paused' && !query.getObserversCount()) void query.cancel({ revert: true })
+      }
+    })
+  }, [client, groups])
 }
