@@ -40,7 +40,7 @@ it('sends every field the cockpit reads and no key that Squawk does not know', (
     id: 'shop', root: '/repo', name: 'Shop', addedAt: 'before', lastOpenedAt: 'after',
     source: 'checkout' as const, maxParallel: 3, tags: ['storefront'],
   };
-  const probe = { status: 'ok' as const, branch: 'main', forge: 'github', repoUrl: 'https://github.com/acme/shop', repoIdentity: 'github.com/acme/shop' };
+  const probe = { status: 'ok' as const, detailsPending: true as const, branch: 'main', forge: 'github', repoUrl: 'https://github.com/acme/shop', repoIdentity: 'github.com/acme/shop' };
   // The contract is what the cockpit decodes, so a field it gains and this list lacks fails here.
   expect(Object.keys({ ...listed, ...probe }).sort()).toEqual(Object.keys(projectListEntrySchema.shape).sort());
   const saved = { ...listed, futureKey: 1, hooks: [{ token: 'secret' }], webhook: { url: 'https://bot.example' } as never };

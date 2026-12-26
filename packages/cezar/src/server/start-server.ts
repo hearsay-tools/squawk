@@ -52,7 +52,7 @@ export function startServer(deps: StartServerDeps, port: number, listener?: Serv
       return address && typeof address === 'object' ? address.port : squawkPort();
     },
   }, { serverHooks: deps.serverHooks });
-  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
+  const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home, workspaceEvents });
   // #774: the bound origin every agent env carries, so `cez automation` calls
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
   // addressed in `prepareManager`, before its recovery resumes anything. Declared before the plugin
