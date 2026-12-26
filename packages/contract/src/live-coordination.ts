@@ -9,9 +9,10 @@ import { liveRunDemandSchema, liveRunFrameSchema } from './live.ts'
  *  Version 4: snapshot frames and snapshot acks preserve cursors and bound subscriber buffers.
  *  Version 5: the worker answers a topic the server refuses or cannot serve with a `value` that
  *  carries `error`; a document waits for that answer, which a version-4 worker never sends
- *  (hearsay-tools/squawk#5548). */
-export const LIVE_PROTOCOL = 5
-export const LIVE_WORKER_NAME = 'cezar-live-v5'
+ *  (hearsay-tools/squawk#5548). Version 6: run streams carry an explicit replay-complete
+ *  control after stored events and snapshots. */
+export const LIVE_PROTOCOL = 6
+export const LIVE_WORKER_NAME = 'cezar-live-v6'
 export const LEASE_MS = 15_000
 export const RENEW_MS = 5_000
 

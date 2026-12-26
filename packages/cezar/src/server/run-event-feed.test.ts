@@ -83,6 +83,13 @@ describe('bounded persisted feed', () => {
     expect(seen.map(event => event.seq)).toEqual([1, 2, 3]);
     expect(seen[1]).toMatchObject({ type: 'item.updated', item: { text: 'latest text' } });
   });
+  it('marks an empty finite replay complete without using an empty event batch as the signal', async () => {
+    const page = await readRunEventBatch(dataDir, demand(), signal())
+    expect(page.events).toEqual([])
+    expect(page.hasMore).toBe(false)
+    expect(page.replayComplete).toBe(true)
+  })
+
   it('cancels a snapshot-only response while checking for absent disk history', async () => {
     const controller = new AbortController();
     const reading = readRunEventBatch(dataDir, demand(), controller.signal, LIVE_BYTE_LIMIT,
@@ -117,6 +124,7 @@ describe('ordered replay/live handoff', () => {
     store.eventLog.appendEvent(runId, { type: 'note', text: 'persisted' });
     const controller = new AbortController();
     const seen: number[] = [];
+    const replayComplete = vi.fn();
     let sawLive!: () => void;
     const received = new Promise<void>(resolve => { sawLive = resolve; });
     const baseline = listeners('run.event');
@@ -125,7 +133,7 @@ describe('ordered replay/live handoff', () => {
         seen.push(event.seq);
         if (event.seq === 1) store.eventLog.appendEvent(runId, { type: 'note', text: 'during replay' });
         if (event.seq === 3) sawLive();
-      }, reset: () => { throw new Error('unexpected reset'); },
+      }, replayComplete, reset: () => { throw new Error('unexpected reset'); },
     }, controller.signal);
     expect(listeners('run.event')).toBe(baseline + 1);
     store.eventLog.appendEvent(runId, { type: 'note', text: 'during read' });

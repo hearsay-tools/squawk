@@ -65,6 +65,10 @@ function signalReady(entries: readonly Subscription[]): void {
   for (const entry of entries) entry.handlers.ready?.()
 }
 
+function isRunFrame(frame: LiveFrame): frame is Extract<LiveFrame, { type: 'event' | 'snapshot' | 'replay-complete' }> {
+  return 'type' in frame && (frame.type === 'event' || frame.type === 'snapshot' || frame.type === 'replay-complete')
+}
+
 /** Documents own their cursors. The worker owns only local wire work for visible demand. */
 async function observeLiveFetch(url: string, init?: RequestInit): Promise<Response> {
   const response = await performTransportFetch(url, init, 'live')
@@ -343,12 +347,12 @@ export function createLiveCoordinator() {
         awaitingAnswer: demand.kind === 'topic',
         frame(frame) {
           if (entry.released || entry.recovering || !active || restoration) return
-          if ('type' in frame && (frame.type === 'event' || frame.type === 'snapshot') && entry.demand.kind === 'run') {
+          if (isRunFrame(frame) && entry.demand.kind === 'run') {
             if (frame.projectId !== entry.demand.projectId || frame.runId !== entry.demand.runId) return
             if (frame.type === 'event' && frame.event.seq <= entry.demand.afterSeq) return
             handlers.frame?.(frame)
             if (frame.type === 'snapshot') post({ type: 'ack-snapshot', id })
-            else {
+            else if (frame.type === 'event') {
               entry.demand.afterSeq = frame.event.seq
               post({ type: 'ack', id, seq: frame.event.seq })
             }

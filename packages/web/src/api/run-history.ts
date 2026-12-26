@@ -259,7 +259,7 @@ function olderPageError(failed: boolean, error: unknown): string | undefined {
 }
 
 function useFallbackReplayComplete(fallback: boolean, runId: string | undefined): readonly [boolean, () => void] {
-  const key = fallback ? runId : undefined
+  const key = `${fallback ? 'fallback' : 'optimized'}:${runId ?? ''}`
   const [state, setState] = useState<{ key: string | undefined; complete: boolean }>({ key: undefined, complete: false })
   const complete = useCallback(() => setState({ key, complete: true }), [key])
   return [state.key === key && state.complete, complete]

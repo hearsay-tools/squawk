@@ -163,6 +163,21 @@ describe('document live demand', () => {
     expect(frame).toHaveBeenCalledTimes(2)
     expect(worker.port.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'ack', seq: 10 }))
   })
+  it('forwards only a matching replay-complete control and does not acknowledge it', () => {
+    const frame = vi.fn()
+    coordinator.configure(local)
+    coordinator.subscribe({ kind: 'run', projectId: 'default', runId: 'same', afterSeq: 9 }, { frame })
+    const worker = Worker.all[0]!
+    const sync = worker.port.postMessage.mock.calls.at(-1)![0] as any
+    const id = sync.entries[0].id
+    const control = { type: 'replay-complete', projectId: 'boot', runId: 'same' }
+    worker.reply({ version: LIVE_PROTOCOL, type: 'frame', epoch: sync.epoch, id, frame: { ...control, runId: 'other' } })
+    worker.reply({ version: LIVE_PROTOCOL, type: 'frame', epoch: sync.epoch, id, frame: control })
+    expect(frame).toHaveBeenCalledTimes(1)
+    expect(frame).toHaveBeenCalledWith(control)
+    expect(worker.port.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'ack' }))
+  })
+
 })
 
 describe('worker recovery boundaries', () => {

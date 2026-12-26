@@ -22,6 +22,22 @@ describe('finite HTTP recovery', () => {
     recovery.stop()
     expect(vi.getTimerCount()).toBe(0)
   })
+  it('delivers replay completion only on the final finite batch', async () => {
+    vi.useFakeTimers()
+    const entry = run()
+    let call = 0
+    const fetcher = vi.fn(async () => {
+      call += 1
+      return new Response(JSON.stringify({ generation: 'one', results: [{ type: 'batch', projectId: 'boot', runId: 'one', afterSeq: call, cursor: `cursor-${call}`, hasMore: call === 1, replayComplete: call === 2, events: [] }] }))
+    })
+    const recovery = createLiveFallback(() => [entry], async () => {}, fetcher)
+    recovery.start()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(entry.frame).toHaveBeenCalledTimes(1)
+    expect(entry.frame).toHaveBeenCalledWith({ type: 'replay-complete', projectId: 'boot', runId: 'one' })
+    recovery.stop()
+  })
+
   it('never overlaps cycles, and aborts a pending request when hidden', async () => {
     vi.useFakeTimers()
     let signal: AbortSignal | undefined
