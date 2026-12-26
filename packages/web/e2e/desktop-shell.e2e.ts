@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -36,6 +36,10 @@ const OPEN_TASK = 'parcel-open'
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString()
 const record = (id: string, title: string, status: RunRecord['status'], extra: Partial<RunRecord> = {}) =>
   ({ id, title, titleSummary: title, task: title, workflow: 'quick-task', runner: 'claude', status, createdAt: ago(180), tokensUsed: 0, archived: false, steps: [], ...extra } satisfies Partial<RunRecord>)
+/** The thread offers a reply only to a task with a session to resume. */
+const WITH_SESSION: RunRecord['steps'][number] = {
+  id: 'task', name: 'Do the task', kind: STEP_KIND.agent, status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, startedAt: ago(20), finishedAt: ago(2), sessionId: 'parcel-session',
+}
 const waitsForTimer = (): Partial<RunRecord> => ({
   waits: [{
     id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ago(9), phase: WAIT_PHASE.open,
@@ -99,7 +103,7 @@ beforeAll(async () => {
   const busy = repository(root, BUSY, [
     record('parcel-asks', 'Fix the flaky address validator test', RUN_STATUS.review, { finishedAt: ago(14) }),
     record('parcel-review', 'Add retry to the label printer client', RUN_STATUS.review, { finishedAt: ago(6) }),
-    record(OPEN_TASK, 'Make the receipt parser faster on multi-page invoices', RUN_STATUS.review, { finishedAt: ago(2), branch: 'perf/receipt-parser' }),
+    record(OPEN_TASK, 'Make the receipt parser faster on multi-page invoices', RUN_STATUS.review, { finishedAt: ago(2), branch: 'perf/receipt-parser', steps: [WITH_SESSION] }),
     record('parcel-holds', 'Upgrade the queue library', RUN_STATUS.waiting, waitsForTimer()),
     record('parcel-failed', 'Remove the old carrier adapter', RUN_STATUS.failed, { finishedAt: ago(31), error: 'boom' }),
     record('parcel-done', 'Write the tracking page copy', RUN_STATUS.done, { finishedAt: ago(75) }),
@@ -162,6 +166,30 @@ function openThread(list: 'open' | 'closed', width: number): void {
   storeTaskList(browser, list)
   open(pagePath(BUSY, `tasks/${OPEN_TASK}`), width)
 }
+
+describe('a station key in a thread', () => {
+  it('leaves with an image attached to the reply, and the image is there on return', () => {
+    openThread('open', 1440)
+    const input = '[data-slot="composer"] textarea'
+    const images = `document.querySelectorAll('[data-slot="composer-thumbs"] button').length`
+    browser.waitForFunction(`document.querySelector('${input}') !== null`)
+    browser.evaluate(`(() => {
+      const files = new DataTransfer()
+      files.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))], 'shot.png', { type: 'image/png' }))
+      const field = document.querySelector('${input}')
+      field.focus()
+      field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: files }))
+    })()`)
+    browser.waitForFunction(`${images} === 1`)
+    browser.evaluate('document.activeElement.blur()')
+    browser.press('2')
+    pathShown(browser, pagePath(BUSY, 'working'))
+    browser.evaluate('history.back()')
+    pathShown(browser, pagePath(BUSY, `tasks/${OPEN_TASK}`))
+    browser.waitForFunction(`${images} === 1`)
+    browser.evaluate(`localStorage.removeItem('cez-thread-task-list')`)
+  })
+})
 
 describe('the edge line in a thread', () => {
   it('shows on the left edge in the thread of a task that needs the user, though Tower is underlined', () => {
@@ -381,6 +409,27 @@ describe('the pictures of the shell', () => {
     shoot(name('ground'))
     if (phone) closeSheet(browser, GROUND_SHEET)
     else closeGroundMenu(browser)
+  })
+
+  it.each(themes)('says once why a key does not leave unsaved settings, %s', async (theme) => {
+    const page = pagePath(BUSY, 'settings/worktrees')
+    const field = '[data-slot="resources-worktree-retention"]'
+    storeTheme(theme)
+    open(page)
+    browser.waitForFunction(`document.querySelector('${field}') !== null && Boolean(${FULL})`)
+    await pollFor(() => {
+      browser.fill(field, '7')
+      return browser.evaluate(`document.querySelector('${field}').value`) === '7' || undefined
+    }, () => 'the field does not keep 7')
+    browser.evaluate(`document.querySelector('${field}').blur()`)
+    browser.press('2')
+    browser.press('Escape')
+    const facts = waitForSettledSample<{ notices: string[]; path: string; value: string; focus: string }>(browser, `(() => ({
+      notices: [...document.querySelectorAll('[data-slot="toast"]')].map((notice) => notice.textContent),
+      path: location.pathname, value: document.querySelector('${field}').value, focus: document.activeElement.tagName,
+    }))()`)
+    shoot(`unsaved-1440-${theme}`)
+    expect(facts).toEqual({ notices: ['This key leaves the page, and you would lose unsaved input. Finish or discard it first.'], path: page, value: '7', focus: 'BODY' })
   })
 
   it.each([1440, 1024, 900, 768].flatMap((width) => themes.map((theme) => ({ width, theme }))))('shows a station and a thread at $width px, $theme', ({ width, theme }) => {

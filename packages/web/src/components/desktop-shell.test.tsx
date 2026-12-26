@@ -8,9 +8,12 @@ import { createQueryClient } from '@/api/query-client'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { setApiTransport } from '@/api/transport'
 import { AppShell, type AppShellProps } from '@/components/app-shell'
+import { CommandPalette } from '@/components/command-palette'
 import { visibleNavItems, workspaceNavItems } from '@/components/nav-items'
+import { resetToasts, Toaster } from '@/components/ui/toaster'
 import { ThemeProvider } from '@/components/theme-provider'
 import { THREAD_TASK_LIST_QUERY, THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
+import { UNSAVED_INPUT_NOTICE } from '@/lib/unsaved-input'
 import { trackTyping, useUnsentDraft } from '@/lib/version-reload'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
@@ -35,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: SWITCH_NOW })
   setApiTransport(() => new Promise(() => {}))
 })
-afterEach(() => { cleanup(); media.listeners.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
+afterEach(() => { act(resetToasts); cleanup(); media.listeners.clear(); vi.useRealTimers(); vi.unstubAllGlobals(); localStorage.clear() })
 
 const OPEN = [makeProject('x', 'parcel-pilot'), makeProject('alpha'), makeProject('beta')]
 const NAV = switchNav({
@@ -72,6 +75,7 @@ const show = (entry = '/p/x/working', props: Partial<AppShellProps> = {}) => she
 
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
 const path = () => slot('path')?.textContent
+const notices = () => [...document.querySelectorAll('[data-slot="toast"]')].map((notice) => notice.textContent)
 const go = (to: string) => act(() => { void navigate(to) })
 const press = (key: string, target: Element = document.activeElement ?? document.body) => fireEvent.keyDown(target, { key })
 const bar = () => within(slot('station-bar')!)
@@ -294,9 +298,29 @@ describe('the focus after a panel closes', () => {
   })
 })
 
+describe('a bare key on a page with unsaved settings', () => {
+  it.each([['2', '/p/x/working'], ['c', '/p/x/new']])('%s stays, and goes to %s when they are saved', (key, target) => {
+    // The palette has the key `c`. The container mounts it beside the shell.
+    const page = (dirty: boolean) => ({ children: <><Form dirty={dirty} /><CommandPalette /></> })
+    const update = show('/p/x/settings', page(true))
+    press(key, document.body)
+    expect(path()).toBe('/p/x/settings')
+    expect(notices()).toEqual([UNSAVED_INPUT_NOTICE])
+    update(page(false))
+    press(key, document.body)
+    expect(path()).toBe(target)
+  })
+
+  it('4 says nothing in a project without Intake: it had nowhere to go', () => {
+    show('/p/x/settings', { forgeAvailable: false, children: <Form dirty /> })
+    press('4', document.body)
+    expect([path(), notices()]).toEqual(['/p/x/settings', []])
+  })
+})
+
 function Form({ dirty = false }: { dirty?: boolean }) {
   useUnsentDraft(dirty)
-  return <label>Name<input defaultValue="saved" /></label>
+  return <><label>Name<input defaultValue="saved" /></label><Toaster /></>
 }
 
 describe('Escape on a Ground page', () => {
@@ -321,17 +345,18 @@ describe('Escape on a Ground page', () => {
     expect(path()).toBe(entry)
   })
 
-  it('leaves a field with focus alone', () => {
-    show('/p/x/settings', { children: <Form /> })
+  it('leaves a field with focus alone, with no notice', () => {
+    show('/p/x/settings', { children: <Form dirty /> })
     act(() => screen.getByRole('textbox').focus())
     press('Escape')
-    expect(path()).toBe('/p/x/settings')
+    expect([path(), notices()]).toEqual(['/p/x/settings', []])
   })
 
-  it('stays while settings are unsaved, and leaves when they are saved', () => {
+  it('stays while settings are unsaved and says why once, and leaves when they are saved', () => {
     const update = show('/p/x/settings', { children: <Form dirty /> })
     press('Escape', document.body)
-    expect(path()).toBe('/p/x/settings')
+    press('Escape', document.body)
+    expect([path(), notices()]).toEqual(['/p/x/settings', [UNSAVED_INPUT_NOTICE]])
     update({ children: <Form /> })
     press('Escape', document.body)
     expect(path()).toBe('/p/x/needs-you')
@@ -346,6 +371,14 @@ describe('Escape on a Ground page', () => {
     press('Escape', document.body)
     expect([path(), field.value]).toEqual(['/p/x/settings', 'typed'])
     stop()
+  })
+
+  it('gives no notice when it closes a menu on a page with unsaved settings', async () => {
+    show('/p/x/settings', { children: <Form dirty /> })
+    await openGround()
+    press('Escape')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(notices()).toEqual([])
   })
 
   it('closes an open panel or menu and stays, then leaves', async () => {

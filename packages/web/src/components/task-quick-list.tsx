@@ -99,10 +99,10 @@ export function TaskQuickList({
  *  (archived, or filtered out), `J` opens the first one. */
 function useTaskKeys(buckets: readonly QuickListBucket[], currentRunId: string | null): void {
   const navigate = useNavigate()
-  const move = (step: 1 | -1) => () => {
-    const ids = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
+  const ids = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
+  const move = (step: 1 | -1) => {
     const id = ids[(currentRunId === null ? -1 : ids.indexOf(currentRunId)) + step]
-    if (id !== undefined) void navigate(`/tasks/${id}`)
+    return id === undefined ? undefined : () => void navigate(`/tasks/${id}`)
   }
   useBareKeys({ 'next-item': move(1), 'previous-item': move(-1) })
 }

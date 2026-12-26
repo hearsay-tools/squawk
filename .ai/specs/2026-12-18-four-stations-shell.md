@@ -179,7 +179,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - The menu lists, in two groups, every navigation item that is not a station: the project group (Git, Skills, Workflows, Settings and project-scope plugin items) and the workspace group (Tools, Global settings and workspace-scope plugin items). Each group keeps the `order` sort. The current page is marked. The **Tools** row has the warning dot that Tools has in the sidebar footer today, under the same condition.
 - A third group holds the theme toggle and the version chip from the sidebar footer.
 - A Ground page is the bar and the page, with no shell row between them. The **Ground** button is marked as current and no station is underlined. The Ground menu moves between Ground pages. A station click leaves, and so does Escape.
-- Escape goes to the station the user came from. With no earlier station, for example after a direct link, it goes to Tower. Escape does nothing while a field has focus, while settings are unsaved, or when an open menu, panel or dialog used it.
+- Escape goes to the station the user came from. With no earlier station, for example after a direct link, it goes to Tower. Escape does nothing while a field has focus, while settings are unsaved, or when an open menu, panel or dialog used it. When only unsaved input stops it, a notice says why.
 - `/settings`, `/git` and `/github` lose the sidebar section list. Each page draws its own section list, with the same items and links. The list is the first column when the page has about 900 px or more. The page's own width decides (a container query), not the window's. Below that width the page shows the section picker it has on the phone today.
 - The command palette gains rows for Tools and Global settings, so it reaches every Ground page.
 
@@ -237,7 +237,7 @@ One key has one meaning on every page.
 | ⌘N, `c` | New task. |
 | Escape | Close the open menu, panel or dialog. With none open, on a Ground page: go to the station the user came from, else to Tower (§5). |
 
-A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. The keys live in one table in the code, and a test checks that each has one meaning.
+A bare key is a key that acts on the page with no modifier: the digits, `J`, `K`, `[`, `P` and `c`. Bare keys do nothing while the user types in a field, and while a menu, panel or dialog is open. A bare key that leaves the page (the digits, `J`, `K` and `c`) also does nothing while the page has unsaved input, and a notice says why. Text and attachments that the thread keeps for the user's return do not count. The keys live in one table in the code, and a test checks that each has one meaning.
 
 In a field, Escape does not leave a Ground page (§5). The ⌘ keys work as today.
 
@@ -418,9 +418,11 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | Two other projects wait; the host of one does not send the start of its wait | The project with a known start is first; the other follows, before any project with only a failed result |
 | The Tools check finds no agent CLI, or not the default runner | The **Tools** row of the Ground menu has the warning dot |
 | Escape on a Ground page while a field has focus | The page stays |
-| Escape on a Ground page while settings are unsaved | The page and the unsaved values stay |
+| Escape on a Ground page while settings are unsaved | The page and the unsaved values stay; one notice says why |
 | Escape on a Ground page while a menu, panel or dialog is open | The overlay closes; the page stays |
 | A bare key while a menu, panel or dialog is open | Nothing |
+| A digit, `J`, `K` or `c` while the page has unsaved input | The page and the unsaved values stay; one notice says why |
+| A digit in a thread with an attached image, no field in focus | The station opens; the image is there when the user comes back |
 | `J` or `K` on a station page | Nothing in slice 1 |
 | A Ground page with sections, the page about 900 px wide or more | The section list is the first column; no picker |
 | A Ground page with sections, the page narrower | The section picker; no first column |

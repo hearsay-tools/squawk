@@ -10,7 +10,7 @@ import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from '@/api/query-client'
 import { resetToasts, Toaster } from '@/components/ui/toaster'
 
-import { hasUnsentInput } from '@/lib/version-reload'
+import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 
 import { MAX_ATTACHMENT_BYTES } from './composer-attachments'
 import { PickerPill } from '@/components/picker-pill'
@@ -153,6 +153,16 @@ describe('the reload-on-upgrade guard reads the composer state (hearsay-tools/sq
     paste(textarea, [pngFile('shot.png')])
     await screen.findByLabelText('Remove shot.png')
     expect(hasUnsentInput()).toBe(true)
+  })
+
+  it('holds no page for what the host stores, and still holds it for a dictation in progress', () => {
+    stubComposerSpeech()
+    const attachments = [{ name: 'shot.png', mediaType: 'image/png', data: 'AAAA', isImage: true }]
+    renderComposer({ draftPersisted: true, attachments, onAttachmentsValueChange: vi.fn() })
+    expect(screen.getByLabelText('Remove shot.png')).toBeTruthy()
+    expect(hasUnsavedPageInput()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }))
+    expect(hasUnsavedPageInput()).toBe(true)
   })
 
   it('holds the reload for unsent text no host stores, and releases it on unmount', () => {

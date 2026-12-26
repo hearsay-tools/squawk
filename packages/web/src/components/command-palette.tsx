@@ -343,7 +343,7 @@ export function CommandPalette({
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
   useCommandShortcut('n', newTask)
-  useBareKeys({ 'new-task': newTask })
+  useBareKeys({ 'new-task': canCreateTask ? newTask : undefined })
 
   React.useEffect(() => {
     const onOpen = () => setOpen(true)

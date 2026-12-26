@@ -122,6 +122,21 @@ describe('Toaster', () => {
     expect(document.querySelector('[data-slot="toast"]')).toBeNull()
   })
 
+  it('shows a repeated `once` message one time, for its full time after the last call', () => {
+    render(<Toaster />)
+    act(() => toast('why', { once: true }))
+    act(() => vi.advanceTimersByTime(4000))
+    act(() => toast('why', { once: true }))
+    act(() => vi.advanceTimersByTime(4999))
+    expect(screen.getAllByRole('status').map((t) => t.getAttribute('data-state'))).toEqual(['open'])
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.getByRole('status').getAttribute('data-state')).toBe('closed')
+    // The one on its way out does not count: the next call shows a new one.
+    act(() => toast('why', { once: true }))
+    act(() => vi.advanceTimersByTime(200))
+    expect(screen.getAllByRole('status').map((t) => t.getAttribute('data-state'))).toEqual(['open'])
+  })
+
   it('renders no button and keeps the 5s lifetime without an action', () => {
     render(<Toaster />)
     act(() => toast('plain'))

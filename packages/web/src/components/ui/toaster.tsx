@@ -109,6 +109,20 @@ function hold(id: number, reason: 'hover' | 'focus', on: boolean): void {
   }
 }
 
+/** Give the toast that shows `message` its full time again. False when none shows it. */
+function restartShown(message: string): boolean {
+  const shown = items.find((item) => item.message === message && !item.exiting)
+  const life = shown && lifetimes.get(shown.id)
+  if (!life) return false
+  life.remaining = shown.action ? ACTION_TOAST_MS : TOAST_MS
+  if (life.handle !== null) {
+    clearTimeout(life.handle)
+    timers.delete(life.handle)
+    runLifetime(shown.id, life)
+  }
+  return true
+}
+
 /** Dismiss through the action button: once only, and keyboard focus goes back to where it
  *  came from instead of dropping to <body> when the button unmounts. Focus is never moved
  *  INTO a toast, only returned out of one. */
@@ -126,11 +140,13 @@ function activate(id: number, toastEl: Element | null, action: ToastAction): voi
  *  own words wherever one exists (see ApiError) — and multiline/long toasts scroll inside a
  *  keyboard-focusable region that pauses while hovered or focused so paths can be read or copied.
  *  An `action` adds a button that runs `onAction` and dismisses the toast; such a toast lives
- *  longer and pauses while hovered or focused. */
+ *  longer and pauses while hovered or focused. `once` is for a message that a repeated key press
+ *  gives: the one on screen stays for its full time again, and no second one appears. */
 export function toast(
   message: string,
-  opts: { tone?: ToastTone; action?: ToastAction } = {},
+  opts: { tone?: ToastTone; action?: ToastAction; once?: boolean } = {},
 ): void {
+  if (opts.once && restartShown(message)) return
   const item: ToastItem = {
     id: nextId++,
     message,

@@ -4,7 +4,7 @@ import { isOverlayOpen } from '@/lib/bare-keys'
 import { useNavigate } from '@/lib/project-router'
 import { STATION_IDS, type BarPlace, type StationId } from '@/lib/station-model'
 import { isEditableTarget } from '@/lib/use-command-shortcut'
-import { hasUnsavedPageInput } from '@/lib/version-reload'
+import { unsavedInputBlocksKey } from '@/lib/unsaved-input'
 
 /** A place in the bar: which project (null for All projects), and which part is current. */
 export interface BarLocation {
@@ -35,7 +35,8 @@ const stationPath = (scope: string | null, id: StationId) => scope === null ? `/
 
 /**
  * Leaves a Ground page with Escape. It never takes an Escape that something else used: a menu, a
- * panel or a dialog that it closes, a field with focus, or a page with unsaved input.
+ * panel or a dialog that it closes, or a field with focus. With unsaved input the page stays, and a
+ * notice says why.
  */
 export function useGroundEscape({ scope, place }: BarLocation, stations: readonly StationId[]): void {
   const navigate = useNavigate()
@@ -57,8 +58,8 @@ export function useGroundEscape({ scope, place }: BarLocation, stations: readonl
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.isComposing) return
-      if (event.defaultPrevented || overlay || isEditableTarget(event.target) || hasUnsavedPageInput()) return
-      leave.current?.()
+      if (event.defaultPrevented || overlay || isEditableTarget(event.target)) return
+      if (leave.current && !unsavedInputBlocksKey()) leave.current()
     }
     window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', onKeyDown)

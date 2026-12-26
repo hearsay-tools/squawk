@@ -76,9 +76,9 @@ export function StationBar({
   const { note, glowing } = useTowerArrival({ scope: project?.id ?? null, decisions, onTower })
   const stations = stationsOf({ items, counts, decisions, unread, now })
   const toggle = (panel: BarPanel) => (event: MouseEvent<HTMLButtonElement>) => onOpenPanel(openPanel === panel ? null : panel, event.currentTarget)
-  const goTo = (index: number) => () => {
+  const goTo = (index: number) => {
     const station = stations[index]
-    if (station) void navigate(station.to)
+    return station && (() => void navigate(station.to))
   }
   useBareKeys({
     'station-1': goTo(0), 'station-2': goTo(1), 'station-3': goTo(2), 'station-4': goTo(3),
