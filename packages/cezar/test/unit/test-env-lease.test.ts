@@ -19,10 +19,17 @@ test('native Windows lease proof keeps its production helper inputs and CI entry
   const native = readFileSync(resolve(import.meta.dirname, '../../../../.github/scripts/test-env-windows.test.mjs'), 'utf8');
   const helper = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.cs'), 'utf8');
   const churn = readFileSync(resolve(import.meta.dirname, './test-env-lease-churn-process.testkit.mjs'), 'utf8');
-  assert.match(workflow, /node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
-  assert.match(native, /windows-worker-job\.cs/);
-  assert.match(helper, /CreateJobObjectW/);
-  assert.match(churn, /test-env-lease\.mjs/);
+  assert.match(workflow, /runs-on: windows-2025/);
+  assert.match(workflow, /Verify production lease on native Windows\s+run: node --test \.github\/scripts\/test-env-windows\.test\.mjs/);
+  for (const path of ['src/core/os-win-job.ts', 'scripts/windows-worker-job.cs', 'scripts/windows-worker-job.ps1']) {
+    assert.ok(native.includes(`packages/cezar/${path}`), `native lease fixture must copy ${path}`);
+    assert.ok(churn.includes(`packages/cezar/${path}`), `isolated churn fixture must copy ${path}`);
+  }
+  const entry = readFileSync(resolve(import.meta.dirname, '../../scripts/windows-worker-job.ps1'), 'utf8');
+  for (const method of ['KeepProcess', 'Run', 'Query', 'Terminate']) {
+    assert.ok(entry.includes(`[SquawkWorkerJob]::${method}(`), `PowerShell must dispatch ${method}`);
+    assert.match(helper, new RegExp(`public static \\w+ ${method}\\(`));
+  }
 });
 
 // A temporary checkout cannot join the daemon caller's lease in another checkout.

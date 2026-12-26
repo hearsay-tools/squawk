@@ -31,8 +31,7 @@ function prepareLeaseFixture(root) {
   copyFileSync(resolve('packages/cezar/src/core/os-win-job.ts'), join(root, 'packages/cezar/src/core/os-win-job.ts'));
   writeFileSync(join(root, 'packages/cezar/src/package.json'), '{"type":"module"}\n');
   mkdirSync(join(root, 'packages/cezar/scripts'));
-  for (const ext of ['cs', 'ps1']) {
-    const path = `packages/cezar/scripts/windows-worker-job.${ext}`;
+  for (const path of ['packages/cezar/scripts/windows-worker-job.cs', 'packages/cezar/scripts/windows-worker-job.ps1']) {
     copyFileSync(resolve(path), join(root, path));
   }
   const helper = join(scripts, 'test-env-lease.mjs');
