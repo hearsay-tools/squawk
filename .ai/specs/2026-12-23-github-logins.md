@@ -171,6 +171,9 @@ read is an error for the full page.
 | `HSQ_AGENTS_LOGIN` | `1`, from core, only in a session with an Agents login. A shell start file can ask for it, and then leave the login alone |
 
 The commit author is `<login> <id+login@users.noreply.github.com>`, from `whoAmI`.
+Squawk sets it as `user.*`, `author.*` and `committer.*`, because Git takes the last two before `user.*`, in whichever
+file they are. So `git -c user.name=X commit` in the project keeps the login as the author; `--author` and
+`-c author.name=X` change it.
 
 **Check and route.** Squawk calls `whoAmI` with the host's network settings. If GitHub answers with
 another account than the store names, Squawk tries again on the `direct` route and keeps the route that
