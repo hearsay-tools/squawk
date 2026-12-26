@@ -377,6 +377,20 @@ describe('groupThreadItems — worker conversation', () => {
     ...(extra.outcome !== undefined ? { outcome: extra.outcome } : {}),
   })
 
+  it('splits adjacent requests by exact delivery instant, keeping pending recipients together', () => {
+    const at = asRunEvents([{}])[0]!.ts
+    const request = (id: string) => conversation(id, { recipientRunId: id })
+    const blocks = groupThreadItems([
+      { ...request('a'), delivery: 'queued' },
+      { ...request('b'), delivery: 'not-delivered', state: 'continuation-required' },
+      { ...request('c'), deliveredAt: at.replace('.000Z', 'Z') },
+      { ...request('d'), delivery: 'consumed', deliveredAt: at },
+      { ...request('e'), deliveredAt: at.replace('.000Z', '.001Z') },
+    ])
+    expect(blocks.map(block => block.kind === 'worker-conversation' && block.batches[0]!.messages.map(m => m.messageId)))
+      .toEqual([['a', 'b'], ['c', 'd'], ['e']])
+  })
+
   it('keeps delayed replies and separated sends after intervening work', () => {
     const reqA = conversation('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { recipientRunId: alpha, outcome: { status: 'replied' } })
     const reqB = conversation('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', { recipientRunId: bravo, outcome: { status: CONVERSATION_PENDING_STATUS.pending } })

@@ -282,7 +282,7 @@ function ConversationRow({ batch, open, words, outbound, peer, counterpartIds, a
       </span>
       {/* Unfolded, the status sits on the first line, beside the send time. */}
       {open ? <ConversationStatus status={status} className="px-1" /> : null}
-      <SentTime at={first?.createdAt ?? first?.recordedAt} className="ms-auto" />
+      <SentTime labeled={batch.messages.some(message => message.moved)} at={first?.createdAt ?? first?.recordedAt} className="ms-auto" />
       {/* Folded, the second line holds the first line of the text and the status group. Markdown's
           block root resets white-space, so every descendant is forced inline: at most two lines at
           every width. A phone puts the status group on a line of its own under the text. */}

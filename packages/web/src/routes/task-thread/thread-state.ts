@@ -78,6 +78,8 @@ export interface ThreadConversationMessage {
   /** `peer` for a message between two root tasks of one project; absent reads as `family`. */
   relationship?: ConversationMessage['relationship'] | undefined
   delivery: ThreadConversationDelivery
+  /** Delivery crossed another event or turn since this message was sent. */
+  moved?: true
   deliveredAt?: string | undefined
   /** When the recipient's harness reported the model read it (#505). */
   consumedAt?: string | undefined
