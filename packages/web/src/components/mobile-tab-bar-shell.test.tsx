@@ -78,7 +78,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
     'counts every project on Tower and keeps workspace tabs on the global route %s (hearsay-tools/squawk#4882, hearsay-tools/squawk#5453)',
     (entry) => {
-      renderShell(entry, { projectCounts: { needsYou: 2 }, stationData: decisions(9) })
+      renderShell(entry, { workspaceCounts: { needsYou: 2 }, stationData: decisions(9) })
       const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
       const working = tabBar()!.querySelector('[data-tab="/working"]')!
       const finished = tabBar()!.querySelector('[data-tab="/finished"]')!
@@ -90,7 +90,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   )
 
   it('opens workspace Working from a global route even when the shown project is idle and only another project waits', () => {
-    renderShell('/tools', { projectCounts: { needsYou: 0 }, stationData: decisions(1) })
+    renderShell('/tools', { workspaceCounts: { needsYou: 0 }, stationData: decisions(1) })
     expect(tabBar()!.querySelector('[data-tab="/needs-you"] [data-slot="station-count"]')!.textContent).toBe('1· 5m')
     expect(tabBar()!.querySelector('[data-tab="/working"]')!.getAttribute('href')).toBe('/working')
   })

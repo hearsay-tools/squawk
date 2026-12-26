@@ -12,6 +12,7 @@ import { ProjectSwitchPopover } from '@/components/project-switch/project-switch
 import { StationBar } from '@/components/station-bar/station-bar'
 import { barHost } from '@/lib/project-switch-model'
 import { useBarPanels } from '@/lib/use-bar-panels'
+import { UnknownHostRoute } from '@/routes/unknown-host'
 import { makeHostProjectsEntry, makeProject } from '@/test/multi-host.testkit'
 import { failed, signalOf, SWITCH_NOW, switchNav, waits } from '@/test/project-switch.testkit'
 
@@ -332,4 +333,15 @@ describe('the reorder', () => {
     open()
     expect(grip('x')).toBeNull()
   })
+})
+
+it('shows a hosts.json that could not be read, also while no host is saved', () => {
+  const warning = 'hosts.json could not be parsed; no hosts were loaded.'
+  show({ nav: { ...NAV, hostsData: { localProjects: OPEN, hosts: [], warning } } })
+  open()
+  expect(within(panel()!).getByRole('alert').textContent).toBe(warning)
+  cleanup()
+
+  render(<MemoryRouter><UnknownHostRoute hostId="alpha" hosts={[]} warning={warning} /></MemoryRouter>)
+  expect(slot('unknown-host-warning')?.textContent).toBe(warning)
 })

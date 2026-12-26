@@ -31,7 +31,7 @@ const DIALOG = '[data-slot="create-project-dialog"]'
 const NAME = '[data-slot="create-project-name"]'
 const SUBMIT = '[data-slot="create-project-submit"]'
 const GITHUB = '[data-slot="create-project-github"]'
-const SWITCH_ADD = `${SWITCH_PANEL} button[aria-label="Add project"][data-origin="switch"]`
+const SWITCH_ADD = `${SWITCH_PANEL} button[aria-label="Add project"]`
 
 const comfortable = (width: number) =>
   contrastQaVariants.filter((v) => v.density === 'comfortable' && v.viewport.width === width)

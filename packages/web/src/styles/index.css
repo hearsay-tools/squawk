@@ -103,7 +103,7 @@
    * with amber ink rather than the teal brand chip; readable on the lifted dark sidebar. */
   --inbox-count: oklch(0.86 0.13 88 / 0.12);
   --inbox-count-foreground: oklch(0.86 0.13 88);
-  /* The project rail's pill numbers (#618). Amber is bright enough for dark ink in both themes
+  /* The numbers on a solid count (`signal-pill.tsx`). Amber is bright enough for dark ink in both themes
    * (11.0:1); red, violet and green take dark ink on the dark theme (4.76 / 6.59 / 10.05:1). */
   --signal-ink-amber: oklch(0.20502324 0.02337733 265.468208);
   --signal-ink: oklch(0.20502324 0.02337733 265.468208);
@@ -296,7 +296,7 @@
   /* amber-400 ink on white is ~1.6:1, so the light count darkens its number (6.0:1 on the tint). */
   --inbox-count: oklch(0.84292398 0.15105370 88.300494 / 0.250980);
   --inbox-count-foreground: var(--semantic-text-amber);
-  /* Rail pill numbers on the light theme: dark ink on amber only, white on the darker red, violet
+  /* The numbers on a solid count on the light theme: dark ink on amber only, white on the darker red, violet
    * and green fills (4.83 / 5.70 / 5.79:1). */
   --signal-ink-amber: oklch(0.20502324 0.02337733 265.468208);
   --signal-ink: oklch(0.99999999 0.00000000 none);
@@ -604,22 +604,6 @@
   &:not(:is(a[href], button, input, select, textarea, summary, [tabindex])) {
     inset-inline-start: 0;
     inset-block-start: 0;
-  }
-}
-
-/* ---------- project rail unfolding (#711) ----------
- * The expanded rail's names and state words fade in only once the 160ms width transition has
- * settled, so a name never shows mid-animation. A utility so it takes variants: it is applied
- * under `motion-safe:` only, since with reduced motion there is no width animation to wait for. */
-@utility rail-text-in {
-  animation: rail-text-in 120ms ease-out 160ms both;
-}
-@keyframes rail-text-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 

@@ -10,7 +10,7 @@ import { API_PREFIX, getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/
 import { ProjectScopeContext } from '@/api/project-scope-context'
 import { useRunners } from '@/api/runners'
 import type { HealthResponse, HostsProjectsResponse, ProjectListEntry, ProjectsResponse, RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
-import type { RailHostsData } from '@/components/rail-hosts'
+import type { HostsData } from '@/components/mobile-projects'
 import type { HostSignalsSnapshot } from '@/lib/host-signals'
 import { AppShell, type AppShellProps } from '@/components/app-shell'
 import { CommandPalette } from '@/components/command-palette'
@@ -26,8 +26,8 @@ import { VersionReloadNotice } from '@/components/version-reload-notice'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { useWorkspaceSignals } from '@/components/use-workspace-signals'
 import { TaskQuickListContainer } from '@/components/task-quick-list'
-import { toolsBlocker } from '@/components/tools-menu'
 import { useDocumentTitle } from '@/lib/use-document-title'
+import { toolsBlocker } from '@/lib/tool-status'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
 import { projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
 import { indexRuns, mergeStationData, navCounts, stableStationData, withOpenSignal, type StationData } from '@/lib/station-data'
@@ -41,12 +41,10 @@ import { projectForgeInfo } from '@/lib/git-actions'
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin'>
 
 // The index disables structural sharing. Keep count objects stable across unrelated event ticks.
-function indexCountsSelector(projectId?: string | null) {
+function workspaceCountsSelector() {
   let previous: ProjectSignal | undefined
   return (index: RunsIndexResponse) => {
-    if (projectId === null) return undefined
-    const runs = projectId === undefined ? index.runs : index.runs.filter(row => row.projectId === projectId)
-    const next = navCounts(runs)
+    const next = navCounts(index.runs)
     if (!projectSignalsEqual(previous, next)) previous = next
     return previous
   }
@@ -140,12 +138,12 @@ function shellRepoChip(
   return isToolsPathname(pathname) ? repoChipOf(health) : globalSettings ? null : activeProject ? { name: activeProject.name, branch: activeProject.id === bootProjectId ? health?.repo?.branch ?? '' : '' } : repoChipOf(health)
 }
 
-export function toRailHostsData(
+export function toHostsData(
   response: HostsProjectsResponse | undefined,
   activeHostStatus?: ActiveHostStatus | null,
   reportedConnected = false,
   hostSignals?: HostSignalsSnapshot | null,
-): RailHostsData | undefined {
+): HostsData | undefined {
   if (!response || (response.hosts.length === 0 && !response.warning)) return undefined
   const hosts = activeHostStatus
     ? response.hosts.map((host) => {
@@ -177,7 +175,7 @@ function shellBundleVersion(
 
 function shellMobileProjects(
   workspace: ReturnType<typeof useWorkspaceSignals>,
-  hostsData: RailHostsData | undefined,
+  hostsData: HostsData | undefined,
 ) {
   if (workspace) return hostsData ? { ...workspace, hostsData } : workspace
   return hostsData ? { projects: [], signals: null, hostsData } : null
@@ -192,21 +190,6 @@ function shellTaskList(projectId: string | null, queriesEnabled: boolean): React
 
 function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabel: string | null): string | null {
   return !hasProjects && pathname === '/' ? 'Projects' : pageLabel
-}
-
-function useNavCounts(
-  sidebarProjectId: string | null,
-  projectId: string | null,
-  registry: ProjectsResponse | undefined,
-  projectQueriesEnabled: boolean,
-) {
-  const projectCounts = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, navCounts).data
-  const indexProjectId = registry !== undefined ? sidebarProjectId : (projectId !== 'default' ? projectId : null)
-  const selectProjectIndexCounts = useMemo(() => indexCountsSelector(indexProjectId), [indexProjectId])
-  const selectWorkspaceCounts = useMemo(() => indexCountsSelector(), [])
-  const projectIndexCounts = useRunsIndex(true, undefined, selectProjectIndexCounts).data
-  const workspaceCounts = useRunsIndex(true, undefined, selectWorkspaceCounts).data
-  return { projectCounts: projectCounts ?? projectIndexCounts, workspaceCounts }
 }
 
 /**
@@ -280,15 +263,15 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   // Shared cache observer with `useWorkspaceSignals` so an offline/unloaded remote host still
   // renders live counts for "This server" and other connected servers in the project switch.
   const prefixedHostSignals = useMainHostsSignals({ enabled: hostPrefixed })
-  const railHostSignals = workspace?.hostSignals ?? (hostPrefixed ? (prefixedHostSignals.data ?? null) : undefined)
+  const switchHostSignals = workspace?.hostSignals ?? (hostPrefixed ? (prefixedHostSignals.data ?? null) : undefined)
   // One main-server read for the saved remote hosts (zero extra UI when `hosts` is empty).
   // Align the open remote host's state with `useActiveHostStatus()` so the host chip
   // and the offline banner never disagree (one fact, one treatment).
-  const hostsData = toRailHostsData(
+  const hostsData = toHostsData(
     useMainHostsProjects().data,
     activeHostStatus,
     hostConnection.reportedState === 'connected',
-    railHostSignals,
+    switchHostSignals,
   )
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
@@ -296,12 +279,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const hasProjects = sidebarProjectId !== null
-  const { projectCounts, workspaceCounts } = useNavCounts(
-    sidebarProjectId,
-    projectId,
-    registry,
-    projectQueriesEnabled,
-  )
+  const workspaceCounts = useRunsIndex(true, undefined, useMemo(workspaceCountsSelector, [])).data
   // The index files the boot project's tasks under its id, never under the `default` alias.
   const openProjectId = projectId === 'default' ? bootProjectId ?? projectId : projectId
   const { data: stationData, unread: countsUnread } = useStationData(openProjectId, projectQueriesEnabled)
@@ -348,7 +326,6 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           taskStation={openTask.station}
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><SkippedPluginsBanner /><SavedWebhooksBanner /><ProviderBannerContainer /></>}
           mobileProjects={switchProjects}
-          projectCounts={projectCounts}
           workspaceCounts={workspaceCounts}
           toolsProblem={health.data ? toolsBlocker(health.data, runners.data) : null}
           stationData={stationData}

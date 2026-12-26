@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
-import { SidebarProjectHeader, SidebarWorkspaceHeader } from './sidebar-project-header'
+import { ProjectMenu, useActiveProjectIdentity } from './sidebar-project-header'
 import { resetToasts, Toaster } from './ui/toaster'
 
 const root = '/home/me/code/other-project'
@@ -24,6 +24,7 @@ const runs = [
 ]
 let requests: { url: string; method: string; body: unknown }[]
 let failRead: boolean | string = false
+const Name = () => <p>{useActiveProjectIdentity().name ?? 'no name'}</p>
 beforeEach(() => {
   requests = []
   failRead = false
@@ -45,7 +46,7 @@ function mount({ local = true, registry = true, runData = true, active = 'other'
   if (registry) client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'boot', projects: [project, { ...project, id: 'boot', name: 'Boot Project', root: '/boot', branch: 'stale-branch' }] })
   if (runData) client.setQueryData(queryKeys.runs.list(), runs)
   client.setQueryData(queryKeys.openTargets, { targets: [{ id: 'vscode', label: 'VS Code', icon: 'vscode' }, { id: 'folder', label: 'Finder', icon: 'folder' }, { id: 'cli:claude', label: 'Claude Code' }] })
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/${active}/`]}><ProjectScopeProvider projectId={active}><SidebarProjectHeader /><Toaster /></ProjectScopeProvider></MemoryRouter></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/p/${active}/`]}><ProjectScopeProvider projectId={active}><Name /><ProjectMenu projectId={active} /><Toaster /></ProjectScopeProvider></MemoryRouter></QueryClientProvider>)
   return client
 }
 async function menu() {
@@ -53,23 +54,28 @@ async function menu() {
   return screen.findByRole('menuitem', { name: /Mark all read/ })
 }
 
-it('uses the selected project identity and branch, never boot health', () => {
-  mount()
-  expect(screen.getByText('Other Project')).toBeTruthy()
-  expect(screen.getByText('op')).toBeTruthy()
-  expect(screen.getByText(/feature\/other/).textContent).toContain('other-project')
-  expect(screen.queryByText(/boot-main/)).toBeNull()
+it.each([
+  { active: 'other', name: 'Other Project' },
+  { active: 'boot', name: 'Boot Project' },
+])('names the open project from the registry: $active', ({ active, name }) => {
+  mount({ active })
+  expect(screen.getByText(name)).toBeTruthy()
 })
-it('hides paths and host actions remotely, retaining scoped settings', async () => {
+it.each([
+  { active: 'boot', name: 'boot' },
+  { active: 'other', name: 'no name' },
+])('names only the boot project from health while the registry is missing: $active is $name', ({ active, name }) => {
+  mount({ active, registry: false })
+  expect(screen.getByText(name)).toBeTruthy()
+})
+it('hides paths and host actions remotely', async () => {
   mount({ local: false })
-  expect(screen.getByText('feature/other')).toBeTruthy()
-  expect(document.body.textContent).not.toContain(root)
   await menu()
+  expect(document.body.textContent).not.toContain(root)
   expect(screen.queryByRole('menuitem', { name: 'Copy path' })).toBeNull()
   expect(screen.queryByRole('menuitem', { name: /Open in/ })).toBeNull()
-  expect(screen.getByRole('menuitem', { name: 'Project settings' }).getAttribute('href')).toBe('/p/other/settings')
 })
-it('marks only unread completed tasks through scoped reads and invalidates the rail index', async () => {
+it('marks only unread completed tasks through scoped reads and invalidates the runs index', async () => {
   const client = mount()
   client.setQueryData(workspaceQueryKeys.runsIndex, { runs: [] })
   const mark = await menu()
@@ -87,10 +93,8 @@ it('reports read failures and leaves failed receipts unread', async () => {
   await screen.findByText(/Could not mark/)
   expect(client.getQueryData<typeof runs>(queryKeys.runs.list())?.[0]?.seenAt).toBeUndefined()
 })
-it('never calls a missing registry the boot project or an unknown run count zero', async () => {
+it('never calls an unknown run count zero', async () => {
   mount({ registry: false, runData: false })
-  expect(screen.getByText('Loading project…')).toBeTruthy()
-  expect(screen.queryByText(/boot-main/)).toBeNull()
   const mark = await menu()
   expect(mark.getAttribute('data-disabled')).not.toBeNull()
   expect(mark.textContent).toContain('Loading…')
@@ -138,43 +142,25 @@ it('reports an unavailable clipboard without claiming the path was copied', asyn
   await screen.findByText(`Could not copy path: ${root}`)
   expect(screen.queryByText('Project folder copied')).toBeNull()
 })
-it('keeps failed project and task loads visibly unavailable', async () => {
+it('keeps failed task loads visibly unavailable', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Offline' }), { status: 503 })))
   mount({ registry: false, runData: false })
-  await screen.findByText('Project unavailable')
   const mark = await menu()
   await waitFor(() => expect(mark.textContent).toContain('Unavailable'))
   expect(mark.getAttribute('data-disabled')).not.toBeNull()
-  expect(screen.queryByText(/boot-main/)).toBeNull()
 })
 
-it('uses live boot health for the boot branch while keeping the registered display name', () => {
-  mount({ active: 'boot' })
-  expect(screen.getByText('Boot Project')).toBeTruthy()
-  expect(screen.getByText('/boot · boot-main')).toBeTruthy()
-  expect(screen.queryByText(/stale-branch/)).toBeNull()
-})
-
-it('uses URL project runs above the route provider even when the mutable scope is stale', async () => {
+it('uses the runs of its project above the route provider even when the mutable scope is stale', async () => {
   setApiScope('previous')
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: { localHandoff: true } })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'boot', projects: [project] })
   client.setQueryData(['previous', 'runs', 'list'], [{ id: 'wrong', status: RUN_STATUS.done, finishedAt }])
   client.setQueryData(['other', 'runs', 'list'], runs)
-  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/other/git']}><SidebarProjectHeader /></MemoryRouter></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/other/git']}><ProjectMenu projectId="other" /></MemoryRouter></QueryClientProvider>)
   const mark = await menu()
   expect(mark.textContent).toContain('2 unread')
   fireEvent.click(mark)
   await waitFor(() => expect(requests.filter(r => r.method === 'POST').map(r => r.url)).toEqual(['/api/v1/p/other/runs/done/read', '/api/v1/p/other/runs/failed/read']))
   expect(client.getQueryData<{ seenAt?: string | undefined }[]>(['previous', 'runs', 'list'])?.[0]?.seenAt).toBeUndefined()
-})
-
-it('names the workspace with no branch and no project menu on a global route (hearsay-tools/squawk#4881)', () => {
-  render(<SidebarWorkspaceHeader />)
-  expect(document.querySelector('[data-slot="workspace-header-name"]')?.textContent).toBe('Workspace')
-  expect(document.querySelector('[data-slot="workspace-header-detail"]')?.textContent).toBe('All projects')
-  expect(screen.queryByRole('button', { name: 'Project menu' })).toBeNull()
-  expect(document.querySelector('[data-slot="project-header-detail"]')).toBeNull()
-  expect(document.querySelector('[data-slot="workspace-header-mark"]')?.getAttribute('aria-hidden')).toBe('true')
 })

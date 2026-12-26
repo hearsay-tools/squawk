@@ -1,14 +1,11 @@
 import { projectAddress } from '@/api/run-address'
-import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { useMutation } from '@tanstack/react-query'
-import { CheckCheckIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, SettingsIcon } from 'lucide-react'
+import { CheckCheckIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
-import type * as React from 'react'
 
 import { openProjectIn } from '@/api/client'
 import { useHealth, useMarkRunSeen, useOpenTargets, useProjects, useProjectRuns } from '@/api/queries'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
-import { LayersIcon } from '@/components/design-icons'
 import { cliTargetRunner, openInIcon } from '@/components/open-in-menu'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal,
@@ -16,8 +13,7 @@ import {
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
-import { Link, useActiveProjectId } from '@/lib/project-router'
-import { projectInitials } from '@/lib/project-signal'
+import { useActiveProjectId } from '@/lib/project-router'
 import { isUnread } from '@/lib/read-state'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { cn } from '@/lib/utils'
@@ -25,59 +21,15 @@ import { cn } from '@/lib/utils'
 const menuClass = 'w-[228px] rounded-[10px] border-border bg-sidebar p-[5px] text-foreground shadow-[0_10px_28px_#00000047] motion-reduce:animate-none'
 const itemClass = 'h-8 gap-2.5 rounded-[6px] px-[9px] py-0 text-[13px] focus:bg-sidebar-row-hover focus:text-foreground [&_svg]:size-[15px] [&_svg]:text-soft-foreground focus:[&_svg]:text-foreground max-md:min-h-tap'
 
-/** The open project's name, root and branch, read the way its sidebar header shows them: the
- * registry first, then the boot project's own repo (a task worktree is never registered). */
+/** The open project's id and name: the registry first, then the boot project's own repo (a task
+ * worktree is never registered). */
 export function useActiveProjectIdentity() {
   const activeProjectId = useActiveProjectId()
   const health = useHealth()
   const registry = useProjects()
-  const bootId = registry.data?.bootProject ?? health.data?.bootProject ?? null
-  const projectId = activeProjectId ?? bootId
-  const project = registry.data?.projects.find((entry) => entry.id === projectId)
-  const bootRepo = bootId !== null && projectId === bootId ? health.data?.repo : undefined
-  const root = project?.root ?? bootRepo?.root
-  const name = project?.name ?? root?.split(/[\\/]/).filter(Boolean).at(-1)
-  const branch = bootRepo?.branch ?? project?.branch
-  return { health, registry, projectId, project, root, name, branch }
-}
-
-/** This project's identity and actions. Workspace health describes only the boot project;
- * the registry is authoritative for every other project's name, root and branch. */
-export function SidebarProjectHeader() {
-  const markRef = useRef<HTMLSpanElement>(null)
-  const menuButtonRef = useRef<HTMLButtonElement>(null)
-  const [menuOffset, setMenuOffset] = useState(0)
-  const { health, registry, projectId, project, root, name, branch } = useActiveProjectIdentity()
-  const local = health.data?.capabilities.localHandoff === true
-  const identity = name ?? (registry.isPending ? 'Loading project…' : 'Project unavailable')
-  const detail = [local ? root : undefined, branch ?? (project?.detailsPending ? 'Loading…' : undefined)].filter(Boolean).join(' · ')
-
-  return (
-    <div data-slot="project-header" className="flex min-w-0 items-center gap-2.5 px-[14px] pt-[14px] pb-2.5">
-      <span ref={markRef} aria-hidden="true" data-slot="project-header-mark" className="flex size-7 shrink-0 items-center justify-center rounded-[7px] border border-soft-foreground bg-sidebar-row-selected text-xs leading-none font-semibold text-foreground">
-        {name ? projectInitials(name) : '…'}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-px">
-        <div data-slot="project-header-name" className="truncate text-[14px] font-semibold text-foreground" title={identity}>{identity}</div>
-        {/* Keep the end (especially the branch) visible without reversing the actual text. */}
-        <div data-slot="project-header-detail" dir="rtl" className="truncate text-left font-mono text-xs text-soft-foreground" title={detail || undefined}>
-          <bdi dir="ltr">{detail || (registry.isPending ? 'Loading…' : 'Branch unavailable')}</bdi>
-        </div>
-      </div>
-      <ProjectMenu
-        projectId={projectId}
-        triggerRef={menuButtonRef}
-        triggerClassName="size-7 max-md:size-tap"
-        align="start"
-        alignOffset={menuOffset}
-        onOpenChange={(open: boolean) => {
-          if (open && markRef.current && menuButtonRef.current) {
-            setMenuOffset(markRef.current.getBoundingClientRect().left - menuButtonRef.current.getBoundingClientRect().left)
-          }
-        }}
-      />
-    </div>
-  )
+  const projectId = activeProjectId ?? registry.data?.bootProject ?? health.data?.bootProject ?? null
+  const { project, root } = menuProjectIdentity(registry, health, projectId)
+  return { health, projectId, name: project?.name ?? root?.split(/[\\/]/).filter(Boolean).at(-1) }
 }
 
 /** This project's registry entry and root, as the menu's Copy path and Open in need them: the
@@ -91,14 +43,13 @@ function menuProjectIdentity(registry: ReturnType<typeof useProjects>, health: R
 }
 
 /** Mark all read works on the runs the list already shows: never while a batch is in flight,
- *  never without an answer, never with nothing unread, and never without a project. */
-function markAllReadDisabled({ marking, runs, unread, projectId }: {
+ *  never without an answer and never with nothing unread. */
+function markAllReadDisabled({ marking, runs, unread }: {
   marking: boolean
   runs: ReturnType<typeof useProjectRuns>
   unread: RunSummary[]
-  projectId: string | null
 }): boolean {
-  return marking || runs.isError || runs.data === undefined || unread.length === 0 || projectId === null
+  return marking || runs.isError || runs.data === undefined || unread.length === 0
 }
 
 /** The Mark all read line: the batch state first, then a state word while the runs answer,
@@ -117,31 +68,21 @@ function openInDisabled(root: string | undefined, project: ReturnType<typeof men
 }
 
 /**
- * The project's `…` menu: Mark all read, Open in / Copy path (local handoff only) and Project
- * settings. One component for each home (the desktop header above and the project switch), so the items, the `localHandoff` gate and the Mark all read
- * batching cannot drift apart. It reads its own data (health, registry, runs) from the query
- * cache the shell already fills; `projectId` says which project it acts on.
- *
- * `settingsLink` false leaves out Project settings, where another menu has it.
+ * The `…` menu of the open project in the project switch: Mark all read, and Open in and Copy path
+ * with the local handoff. It reads its own data (health, registry, runs) from the query cache the
+ * shell already fills; `projectId` says which project it acts on.
  */
-export function ProjectMenu({ projectId, triggerRef, triggerClassName, align = 'start', alignOffset, side, onOpenChange, settingsLink = true }: {
-  projectId: string | null
-  settingsLink?: boolean
-  triggerRef?: React.Ref<HTMLButtonElement>
-  /** Size classes for the trigger; its colours and states are shared. */
+export function ProjectMenu({ projectId, triggerClassName }: {
+  projectId: string
+  /** Size classes for the trigger. */
   triggerClassName?: string
-  align?: 'start' | 'center' | 'end'
-  alignOffset?: number
-  side?: 'top' | 'right' | 'bottom' | 'left' | undefined
-  onOpenChange?: ((open: boolean) => void) | undefined
 }) {
   const health = useHealth()
   const registry = useProjects()
   const [marking, setMarking] = useState(false)
   const { bootId, project, root } = menuProjectIdentity(registry, health, projectId)
-  const runsEnabled = projectId !== null && (projectId !== 'default' || bootId !== null)
-  const runs = useProjectRuns(projectId ?? 'default', runsEnabled)
-  const seen = useMarkRunSeen(projectAddress({ projectId: projectId ?? 'default' }))
+  const runs = useProjectRuns(projectId, projectId !== 'default' || bootId !== null)
+  const seen = useMarkRunSeen(projectAddress({ projectId }))
   const currentProject = useRef(projectId)
   currentProject.current = projectId
   const local = health.data?.capabilities.localHandoff === true
@@ -172,28 +113,22 @@ export function ProjectMenu({ projectId, triggerRef, triggerClassName, align = '
   }
 
   return (
-    <DropdownMenu {...defined({ onOpenChange })}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button data-slot="project-menu-trigger" ref={triggerRef} type="button" aria-label="Project menu" className={cn('flex shrink-0 items-center justify-center rounded-[6px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-row-selected data-[state=open]:text-foreground', triggerClassName)}>
+        <button data-slot="project-menu-trigger" type="button" aria-label="Project menu" className={cn('flex shrink-0 items-center justify-center rounded-[6px] text-soft-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-sidebar-row-selected data-[state=open]:text-foreground', triggerClassName)}>
           <EllipsisIcon aria-hidden="true" className="size-[15px]" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} {...defined({ alignOffset, side })} sideOffset={4} className={menuClass}>
-        <DropdownMenuItem className={itemClass} disabled={markAllReadDisabled({ marking, runs, unread, projectId })} onSelect={() => { void markAllRead() }}>
+      <DropdownMenuContent align="end" sideOffset={4} className={menuClass}>
+        <DropdownMenuItem className={itemClass} disabled={markAllReadDisabled({ marking, runs, unread })} onSelect={() => { void markAllRead() }}>
           <CheckCheckIcon aria-hidden="true" /> Mark all read
           <span className="ml-auto text-xs text-soft-foreground">{markAllReadLabel({ marking, runs, unread })}</span>
         </DropdownMenuItem>
         {local && <>
           <DropdownMenuSeparator className="mx-0" />
-          <ProjectOpenSubmenu projectId={projectId ?? 'default'} disabled={openInDisabled(root, project)} />
+          <ProjectOpenSubmenu projectId={projectId} disabled={openInDisabled(root, project)} />
           <DropdownMenuItem className={itemClass} disabled={!root} onSelect={() => { void copyPath() }}>
             <CopyIcon aria-hidden="true" /> Copy path
-          </DropdownMenuItem>
-        </>}
-        {settingsLink && <>
-          <DropdownMenuSeparator className="mx-0" />
-          <DropdownMenuItem asChild className={itemClass}>
-            <Link to="/settings"><SettingsIcon aria-hidden="true" /> Project settings</Link>
           </DropdownMenuItem>
         </>}
       </DropdownMenuContent>
@@ -225,24 +160,5 @@ function ProjectOpenSubmenu({ disabled, projectId }: { disabled: boolean; projec
         </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
-  )
-}
-
-/**
- * The desktop sidebar header on a global route (`/tasks`, `/activity`, `/tools`,
- * `/settings/global/*`, hearsay-tools/squawk#4881): the workspace, not one project, so no branch
- * and no project menu. The mark is the mobile workspace scope button's.
- */
-export function SidebarWorkspaceHeader() {
-  return (
-    <div data-slot="workspace-header" className="flex min-w-0 items-center gap-2.5 px-[14px] pt-[14px] pb-2.5">
-      <span aria-hidden="true" data-slot="workspace-header-mark" className="flex size-7 shrink-0 items-center justify-center rounded-[7px] border border-border bg-muted text-foreground">
-        <LayersIcon className="size-[15px]" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-px">
-        <div data-slot="workspace-header-name" className="truncate text-[14px] font-semibold text-foreground">Workspace</div>
-        <div data-slot="workspace-header-detail" className="truncate text-xs text-soft-foreground">All projects</div>
-      </div>
-    </div>
   )
 }

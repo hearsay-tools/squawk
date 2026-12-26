@@ -108,7 +108,7 @@ export function SwitchRow({ row, showHost, lead, target, now, sort, onSwitchProj
       ) : (
         <a {...link} href={hostProjectHref(row.hostId, project.id)} onClick={closeOn(onClose)}>{body}</a>
       )}
-      {current ? <ProjectMenu projectId={project.id} settingsLink={false} triggerClassName="me-6 size-7 touch:me-12 touch:size-tap" align="end" /> : null}
+      {current ? <ProjectMenu projectId={project.id} triggerClassName="me-6 size-7 touch:me-12 touch:size-tap" /> : null}
       {sort ? <ProjectGrip slot="switch-grip" name={project.name} sort={sort} /> : null}
     </div>
   )

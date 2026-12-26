@@ -1,4 +1,4 @@
-/* The code workbench's tree width: the pure half, in the shape `lib/sidebar-width.ts` uses. One
+/* The code workbench's tree width: the pure half. One
  * width serves every workbench (Changes, Files, Repo Changes, the commit list), and it is
  * browser-local because it belongs to the screen, not to the workspace.
  */

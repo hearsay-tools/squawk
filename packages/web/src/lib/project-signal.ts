@@ -11,10 +11,8 @@ import {
 } from '@open-mercato/cezar-api-client/contract/project-signal'
 
 /**
- * What a project's mark on the rail says (#618): four counts, in urgency order: `needsYou`
- * (amber), `failedUnread` (red), `inMotion` (violet) and `finishedUnread` (green). The mark's
- * badge (`AttentionBadge`, hearsay-tools/squawk#4882) shows the first with a count as a number and
- * the next as a ringed dot at the mark's corner; the accessible name spells all four.
+ * What Squawk says about a project's tasks: four counts, in urgency order: `needsYou` (amber),
+ * `failedUnread` (red), `inMotion` (violet) and `finishedUnread` (green).
  *
  * Core classification (`runSignalCategory`, `projectSignal`, `projectSignalsEqual`) lives in
  * `@open-mercato/cezar-contract/project-signal` so the server and cockpit share one rule.
@@ -35,42 +33,8 @@ export function signalsByProject(runs: readonly RunIndexEntry[]): Map<string, Pr
   return new Map([...byProject].map(([projectId, rows]) => [projectId, projectSignal(rows)]))
 }
 
-/**
- * The signal in words, for a mark's tooltip and accessible name: `toolkit-dev · 1 needs you ·
- * 1 failed · 2 working · 1 finished`, or `toolkit-dev · idle`. Zero parts are omitted.
- *
- * The counts are complete: the index carries every unarchived run of every project (#864), and
- * archived runs are never live or unread, so no caveat is needed however many runs a project has.
- * `unknown`: the index has not loaded (or never arrived), so nothing is known about this project.
- * That is not "idle" — a quiet claim needs a fetched index behind it.
- */
-export function projectSignalLabel(
-  name: string,
-  signal: ProjectSignal | undefined,
-  options: { unknown?: boolean } = {},
-): string {
-  if (options.unknown) return `${name} · activity unknown`
-  const parts = projectSignalParts(signal).map((part) => part.text)
-  return [name, parts.length > 0 ? parts.join(' · ') : 'idle'].join(' · ')
-}
-
-/** Which of the rail's four segment colours a state word takes. */
+/** The colour of a count: needs you, failed, working, finished. */
 export type SignalTone = 'amber' | 'red' | 'violet' | 'green'
-
-/**
- * The non-zero counts as words, in pill order (`1 needs you`, `1 failed`, `2 working`, `1 finished`).
- * `projectSignalLabel` joins them; `ProjectStateWords` paints each in its segment's colour, so both
- * read one list and cannot word a state differently.
- */
-export function projectSignalParts(signal: ProjectSignal | undefined): { tone: SignalTone; text: string }[] {
-  const { needsYou, failedUnread, inMotion, finishedUnread } = signal ?? IDLE
-  const parts: { tone: SignalTone; text: string }[] = []
-  if (needsYou > 0) parts.push({ tone: 'amber', text: `${needsYou} needs you` })
-  if (failedUnread > 0) parts.push({ tone: 'red', text: `${failedUnread} failed` })
-  if (inMotion > 0) parts.push({ tone: 'violet', text: `${inMotion} working` })
-  if (finishedUnread > 0) parts.push({ tone: 'green', text: `${finishedUnread} finished` })
-  return parts
-}
 
 /** Four counts summed across projects, without their times. The elsewhere chip shows every project but the current one. */
 export function sumSignals(signals: readonly (ProjectSignal | undefined)[]): ProjectSignal {
