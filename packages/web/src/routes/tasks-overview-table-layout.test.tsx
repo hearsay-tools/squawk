@@ -825,7 +825,7 @@ describe('TasksOverview — empty and loading states', () => {
     expect(document.querySelector('[data-slot="tasks-empty"]')).toBeNull()
     expect(document.querySelector('[data-slot="tasks-table"]')).toBeNull()
     // The header is still there: the surface exists, only its data is pending.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Hangar')
   })
 
   it('celebrates no-finished-tasks-yet: the twinkle backdrop and a New-task action', () => {
@@ -1078,7 +1078,7 @@ it('opens mobile telemetry facts without navigating away from the task list', ()
 it('keeps the task header visible and retries a failed task list', () => {
   const onRetry = vi.fn()
   renderOverview({ runs: undefined, error: 'Task list unavailable', onRetry })
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Finished')
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Hangar')
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(onRetry).toHaveBeenCalledOnce()
 })

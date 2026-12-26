@@ -295,7 +295,7 @@ describe('ProjectFinishedRoute — wired to the app', () => {
     // Record each header state the tabs ever showed in: a tab painted before the name would move.
     const shown = new Set<string>()
     const observer = new MutationObserver(() => {
-      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent ?? 'no name')
+      if (overviewTab('archived')) shown.add(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent ?? 'no name')
     })
     observer.observe(document.body, { childList: true, subtree: true, characterData: true })
     try {
@@ -307,8 +307,8 @@ describe('ProjectFinishedRoute — wired to the app', () => {
       await waitFor(() => expect(tableRow('act')).not.toBeNull())
       releaseProjects()
       await waitFor(() => expect(overviewTab('archived')).not.toBeNull())
-      await waitFor(() => expect(document.querySelector('[data-slot="tasks-project-scope"]')?.textContent).toBe('· Alpha'))
-      expect([...shown]).toEqual(['· Alpha'])
+      await waitFor(() => expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Hangar · Alpha'))
+      expect([...shown]).toEqual(['Hangar', 'Hangar · Alpha'])
     } finally { observer.disconnect() }
   })
 

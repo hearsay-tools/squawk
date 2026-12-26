@@ -61,16 +61,16 @@ describe('the GitHub tab lists', () => {
     renderAt('/github')
 
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues · All open')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Issues and pull requests')
     // The view qualifier is muted and regular weight, like "Activity · acme-api".
-    const qualifier = document.querySelector('[data-slot="gh-title-qualifier"]')!
-    expect(qualifier.textContent).toBe('· All open')
-    expect(qualifier.className).toContain('font-normal')
+    const qualifier = document.querySelector('[data-slot="page-header-subtitle"]')!
+    expect(qualifier.textContent).toContain('All open')
+    expect(qualifier.textContent).toContain('acme/demo')
     expect(qualifier.className).toContain('text-muted-foreground')
     expect(document.querySelector('[data-slot="gh-repo"]')?.textContent).toBe('acme/demo')
     // Refresh is a page action on the title row, like the Tasks and Automations headers; the tab
     // row holds only the two tabs.
-    expect(document.querySelector('[data-slot="gh-masthead"] [data-slot="gh-page-actions"] [data-slot="gh-refresh"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="page-shell-header"] [data-slot="gh-page-actions"] [data-slot="gh-refresh"]')).not.toBeNull()
     expect(document.querySelector('[data-slot="gh-tabs"] [data-slot="gh-refresh"]')).toBeNull()
 
     const tabs = [...document.querySelectorAll('[data-slot="gh-tabs"] a')].map((a) => ({

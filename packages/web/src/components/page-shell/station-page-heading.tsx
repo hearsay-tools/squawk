@@ -57,7 +57,10 @@ function stationCount(station: StationId, context: StationPageContextValue): num
 }
 
 function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, intakeFilter: ReactNode, now: number): ReactNode {
-  if (station === 'github') return intakeFilter
+  if (station === 'github') {
+    if (!existing) return intakeFilter
+    return <>{intakeFilter}<span className="ml-2">{existing}</span></>
+  }
   if (context.unread) return undefined
   if (station === 'needs-you') {
     const count = stationCount(station, context)
