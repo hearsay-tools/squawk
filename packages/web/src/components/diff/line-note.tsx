@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -16,16 +16,36 @@ import type { DiffNoteAnchor, DiffProps } from './types'
  * a refetch rebuilds the rows, and a half-written note must survive both.
  */
 
-export interface LineNoteDraft {
-  anchor: DiffNoteAnchor
-  text: string
+// Opening or closing a box changes the row tree. Typing only updates its editor and
+// reload guard. The draft belongs to the diff, so both remounts and Save see the latest text.
+function createDraft(anchor: DiffNoteAnchor) {
+  let text = ''
+  const listeners = new Set<() => void>()
+  return {
+    anchor,
+    read: () => text,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    change(value: string) {
+      text = value
+      for (const listener of listeners) listener()
+    },
+  }
 }
 
-/** What the rows need to show line-note buttons and boxes. Absent ⇒ no notes on this diff. */
+type LineNoteDraft = ReturnType<typeof createDraft>
+
+function DraftGuard({ draft }: { draft: LineNoteDraft }) {
+  const text = useSyncExternalStore(draft.subscribe, draft.read, draft.read)
+  useUnsentDraft(text.trim() !== '')
+  return null
+}
+
 export interface LineNotes {
   drafts: ReadonlyMap<string, LineNoteDraft>
   open: (anchor: DiffNoteAnchor) => void
-  change: (key: string, text: string) => void
   close: (key: string) => void
   save: (key: string) => void
   /** True once for the box the reader just opened, so only that box takes focus. */
@@ -62,36 +82,31 @@ function editorLabel(anchor: DiffNoteAnchor): string {
   return `Note on ${anchor.side === 'old' ? 'old ' : ''}line ${anchor.line} of ${anchor.path}`
 }
 
-/** The open note boxes and their actions, or `undefined` when the diff takes no notes. */
-export function useLineNotes(onNote: DiffProps['onNote']): LineNotes | undefined {
+/** Keep draft guards mounted independently of the optional note controls. */
+export function useLineNotes(onNote: DiffProps['onNote']) {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, LineNoteDraft>>(() => new Map())
   const focusRequest = useRef<string | null>(null)
-  // The text lives here, not in a mounted field: a collapsed or scrolled-off card still holds it.
-  useUnsentDraft([...drafts.values()].some((draft) => draft.text.trim() !== ''))
-  if (!onNote) return undefined
+  // Keep the guards outside the virtualized rows, even when note controls disappear.
+  const guards = Array.from(drafts, ([key, draft]) => <DraftGuard key={key} draft={draft} />)
+  if (!onNote) return { guards, notes: undefined }
   const close = (key: string) =>
     setDrafts((previous) => {
       const next = new Map(previous)
       next.delete(key)
       return next
     })
-  return {
+  const notes: LineNotes = {
     drafts,
+    close,
     open: (anchor) => {
       const key = noteAnchorKey(anchor)
       focusRequest.current = key
-      setDrafts((previous) => new Map(previous).set(key, previous.get(key) ?? { anchor, text: '' }))
+      setDrafts((previous) => new Map(previous).set(key, previous.get(key) ?? createDraft(anchor)))
     },
-    change: (key, text) =>
-      setDrafts((previous) => {
-        const draft = previous.get(key)
-        return draft ? new Map(previous).set(key, { ...draft, text }) : previous
-      }),
-    close,
     save: (key) => {
       const draft = drafts.get(key)
-      if (!draft || draft.text.trim() === '') return
-      onNote(draft.anchor, draft.text)
+      if (!draft || draft.read().trim() === '') return
+      onNote(draft.anchor, draft.read())
       close(key)
     },
     takeFocus: (key) => {
@@ -100,6 +115,7 @@ export function useLineNotes(onNote: DiffProps['onNote']): LineNotes | undefined
       return true
     },
   }
+  return { guards, notes }
 }
 
 const NOTE_BUTTON_BASE = cn(
@@ -122,7 +138,8 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
   useEffect(() => {
     if (notes.takeFocus(noteKey)) field.current?.focus()
   })
-  const empty = draft.text.trim() === ''
+  const text = useSyncExternalStore(draft.subscribe, draft.read, draft.read)
+  const empty = text.trim() === ''
   return (
     <div
       data-slot="diff-note-editor"
@@ -136,8 +153,8 @@ export function LineNoteEditor({ noteKey, draft, notes }: { noteKey: string; dra
         aria-label={editorLabel(draft.anchor)}
         placeholder="What should change here?"
         rows={2}
-        value={draft.text}
-        onChange={(event) => notes.change(noteKey, event.target.value)}
+        value={text}
+        onChange={(event) => draft.change(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()

@@ -46,7 +46,7 @@ const noteButton = (name: string) => screen.getAllByRole('button', { name })[0]!
 
 describe('Diff line notes', () => {
   it('holds a reload while a note box holds text, even when its row is not mounted', async () => {
-    await renderDiff(<Diff files={[MODIFIED]} onNote={vi.fn()} />)
+    const { rerender } = await renderDiff(<Diff files={[MODIFIED]} onNote={vi.fn()} />)
     // An empty root: only a self-reported draft counts, as when the file card is collapsed.
     const nothingMounted = document.createElement('div')
 
@@ -55,7 +55,17 @@ describe('Diff line notes', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note on line 4 of src/a.ts' }), { target: { value: 'Use a constant' } })
     expect(hasUnsentInput(nothingMounted)).toBe(true)
 
+    const toggle = screen.getByRole('button', { name: /src\/a.ts/ })
+    fireEvent.click(toggle)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(hasUnsentInput(nothingMounted)).toBe(true)
+    fireEvent.click(toggle)
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Use a constant')
+
+    const onNote = vi.fn()
+    rerender(<Diff files={[MODIFIED]} onNote={onNote} />)
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onNote).toHaveBeenCalledWith(expect.objectContaining({ line: 4 }), 'Use a constant')
     expect(hasUnsentInput(nothingMounted)).toBe(false)
   })
 
