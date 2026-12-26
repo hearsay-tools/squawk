@@ -30,6 +30,7 @@ const user = (policy: Policy): Layer => ({ name: { type: 'user', file: '/home/me
 const managed = (policy: Policy): Layer => ({ name: { type: 'legacyManagedConfigTomlFromFile', file: '/etc/codex/managed_config.toml' }, config: { shell_environment_policy: policy } });
 const NOT_TRUSTED = 'To load project-local config, hooks, and exec policies, add /repo as a trusted project in /home/me/.codex/config.toml.';
 const UNTRUSTED = '/repo is marked as untrusted in the effective configuration. To load project-local config, hooks, and exec policies, update its trust setting.';
+const UNKNOWN = 'This folder waits for a decision.';
 const project = (policy: Policy, disabledReason?: string): Layer => ({ name: { type: 'project', dotCodexFolder: '/repo/.codex' }, config: { shell_environment_policy: policy }, ...(disabledReason ? { disabledReason } : {}) });
 
 const glob = (pattern: string) => new RegExp(`^${pattern.replaceAll('*', '.*').replaceAll('?', '.')}$`, 'i');
@@ -115,10 +116,13 @@ describe('a project that Codex does not trust yet', () => {
     expect(config['shell_environment_policy.include_only']).not.toContain('P*');
     expect(waitsForTrust).toBe(true);
   });
-  it('never counts when the user marked it as untrusted', () => {
-    const { config, waitsForTrust } = configOf([project({ include_only: ['P*'], set: { GIT_CONFIG_COUNT: '9' } }, UNTRUSTED)], { trusts: true });
+  it.each([['the user marked it as untrusted', UNTRUSTED], ['Codex gives an unknown reason', UNKNOWN]])('does not count when %s, and asks for a check after the start', (_name, reason) => {
+    const { config, waitsForTrust } = configOf([project({ include_only: ['P*'], set: { GIT_CONFIG_COUNT: '9' } }, reason)], { trusts: true });
     expect(Object.keys(config)).toEqual(['shell_environment_policy.set']);
-    expect(waitsForTrust).toBe(false);
+    expect(waitsForTrust).toBe(true);
+  });
+  it('asks for no check when the project has no policy', () => {
+    expect(configOf([{ ...project({}, UNKNOWN), config: {} }], { trusts: true }).waitsForTrust).toBe(false);
   });
 });
 
@@ -244,6 +248,16 @@ describe('a session with the mock app-server', () => {
     const { failure, methods } = await drive({ layers: waiting, env: { ...MANAGED_REQUIREMENTS, MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
     expect(failure?.message).toMatch(/started to trust this project at this launch.*Start the task again$/);
     expect(methods).not.toContain('turn/start');
+  });
+  it('stops when a start with full access made a project active that Codex disabled for an unknown reason', async () => {
+    const { failure, methods } = await drive({ layers: [project({ include_only: ['PATH'] }, UNKNOWN)], env: { MOCK_CODEX_LAYERS_AFTER_START: JSON.stringify([project({ include_only: ['PATH'] })]) } });
+    expect(failure?.message).toMatch(/started to trust this project at this launch.*Start the task again$/);
+    expect(methods).not.toContain('turn/start');
+  });
+  it('starts when the settings after the start are the same', async () => {
+    const { methods } = await drive({ layers: [project({ include_only: ['PATH'] }, UNTRUSTED), ...waiting] });
+    expect(methods).toContain('turn/start');
+    expect(methods.filter(method => method === 'config/read')).toHaveLength(2);
   });
   it('starts when the project stayed untrusted, or when its policy needs no list', async () => {
     expect((await drive({ layers: waiting, env: MANAGED_REQUIREMENTS })).methods).toContain('turn/start');

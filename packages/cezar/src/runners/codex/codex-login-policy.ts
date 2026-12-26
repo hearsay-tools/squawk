@@ -110,7 +110,7 @@ function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { 
 export interface CodexLoginConfig {
   /** For the `config` of `thread/start` and `thread/resume`. */
   config: Record<string, unknown>;
-  /** A project has a policy that applies only when Codex starts to trust the project. */
+  /** A disabled layer has a policy, which the start can make active: compare the settings again after it. */
   waitsForTrust: boolean;
 }
 
@@ -127,9 +127,10 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
   for (const { name, config, disabledReason } of parsed.data.layers.reverse()) {
     const policy = config[POLICY];
     if (!policy) continue;
-    if (disabledReason) {
-      if (name.type !== 'project' || !disabledReason.includes('as a trusted project')) continue;
-      if (!trusts) { waitsForTrust = true; continue; }
+    // The text of Codex can change, so a layer that it does not explain waits for the check after the start.
+    if (disabledReason && !(trusts && name.type === 'project' && disabledReason.includes('as a trusted project'))) {
+      waitsForTrust = true;
+      continue;
     }
     layers.push({ policy, managed: name.type.startsWith('legacyManaged'), file: name.file });
   }

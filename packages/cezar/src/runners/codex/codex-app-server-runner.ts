@@ -628,7 +628,8 @@ class CodexSession implements AgentSession {
       ...(this.spec.minimal ? codexMinimalSandbox(requirements) : {}),
     };
     // Codex trusts a new project only when it starts a thread that may write.
-    const login = await this.loginConfig(!this.resumesThread && permissions.sandbox !== undefined && permissions.sandbox !== 'read-only');
+    const trusts = !this.resumesThread && permissions.sandbox !== undefined && permissions.sandbox !== 'read-only';
+    const login = await this.loginConfig(trusts);
     const config = codexThreadConfig(this.spec, restrictNetwork, login?.config);
     const overrides = {
       model: this.spec.model,
@@ -649,7 +650,7 @@ class CodexSession implements AgentSession {
       threadResponse = await this.rpc.request('thread/start', clean({ ...overrides, ...(this.spec.minimal ? { ephemeral: true } : {}) }));
       this.assertOpen();
       this.threadId = threadIdOf(threadResponse) ?? this.spec.sessionId;
-      if (login?.waitsForTrust) await this.assertSameLoginConfig(login);
+      if (login?.waitsForTrust) await this.assertSameLoginConfig(login, trusts);
     }
     // Named managed profiles may ignore legacy sandbox settings. Do not silently
     // run with network enabled, or replace their filesystem rules to disable it.
@@ -686,9 +687,9 @@ class CodexSession implements AgentSession {
     return login;
   }
 
-  /** Under a managed permission policy Squawk sends no sandbox, so only the started thread shows whether Codex now trusts the project. */
-  private async assertSameLoginConfig(sent: CodexLoginConfig): Promise<void> {
-    const now = await this.loginConfig(false);
+  /** Only the started thread shows whether Codex now trusts the project: Squawk can send no sandbox, or not know the reason that Codex gave. */
+  private async assertSameLoginConfig(sent: CodexLoginConfig, trusts: boolean): Promise<void> {
+    const now = await this.loginConfig(trusts);
     if (now && !isDeepStrictEqual(now.config, sent.config)) {
       throw agentsLoginRefusal(this.spec.agentsLogin!.login, 'Codex started to trust this project at this launch, so the shell_environment_policy of the project now applies. Start the task again');
     }
