@@ -12,19 +12,19 @@ export const PENDING_ASK_SECTION_ID = 'pending-ask'
 
 /** The first answer control of an ask card: a chip, Other, or an open question's textarea.
  *  A card with none (a question routed to the parent task) takes focus itself. */
-function isInert(element: HTMLElement): boolean {
-  for (let current: HTMLElement | null = element; current; current = current.parentElement) {
-    if (current.inert || current.getAttribute('aria-hidden') === 'true') return true
-  }
-  return false
+/** The first answer control of an ask card: a chip, Other, or an open question's textarea.
+ * A card with none (a question routed to the parent task) takes focus itself. */
+function isUsableControl(element: HTMLElement): boolean {
+  return !element.matches(':disabled')
+    && element.tabIndex !== -1
+    && !element.closest('[hidden], [inert], [aria-hidden="true"]')
 }
 
 export function firstAnswerControl(card: HTMLElement): HTMLElement {
-  const listbox = [...card.querySelectorAll<HTMLElement>('[data-slot="ask-options"]')]
-    .find((element) => element.tabIndex !== -1 && !isInert(element))
-  const control = listbox ?? card.querySelector<HTMLElement>(
-    '[data-slot="ask-question"] > button:not(:disabled), [data-slot="ask-question"] textarea:not(:disabled)',
+  const candidates = card.querySelectorAll<HTMLElement>(
+    '[data-slot="ask-options"], [data-slot="ask-question"] > button, [data-slot="ask-question"] textarea',
   )
+  const control = [...candidates].find(isUsableControl)
   if (control) return control
   card.tabIndex = -1
   return card
