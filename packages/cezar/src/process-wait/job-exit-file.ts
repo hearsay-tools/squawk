@@ -22,6 +22,17 @@ function recordedJob(path: string, name: string): boolean {
   } catch { return false; } finally { try { db?.close(); } catch { /* never opened */ } }
 }
 
+/** A naming hint for notification only. This does not prove a job owns the file. */
+export function jobNameFromExitFile(exitFile: string, pid: number): string | undefined {
+  const file = basename(exitFile);
+  if (!file.endsWith(JOB_EXIT_SUFFIX)) return undefined;
+  const stem = file.slice(0, -JOB_EXIT_SUFFIX.length);
+  const dot = stem.lastIndexOf('.');
+  const name = stem.slice(0, dot);
+  if (dot < 1 || !JOB_NAME.test(name) || !new RegExp(`^[0-9a-z]+-${pid}$`).test(stem.slice(dot + 1))) return undefined;
+  return name;
+}
+
 /**
  * Whether `exitFile` is the exit file of the job start whose supervisor is `pid` (hearsay-tools/squawk#3909):
  * its name ends in that PID, and a job record for its name sits beside it. A later start of the name
@@ -29,11 +40,6 @@ function recordedJob(path: string, name: string): boolean {
  * proof. An unreadable record proves nothing.
  */
 export function isJobExitFile(exitFile: string, pid: number): boolean {
-  const file = basename(exitFile);
-  if (!file.endsWith(JOB_EXIT_SUFFIX)) return false;
-  const stem = file.slice(0, -JOB_EXIT_SUFFIX.length);
-  const dot = stem.lastIndexOf('.');
-  const name = stem.slice(0, dot);
-  if (dot < 1 || !JOB_NAME.test(name) || !new RegExp(`^[0-9a-z]+-${pid}$`).test(stem.slice(dot + 1))) return false;
-  return recordedJob(join(dirname(exitFile), `${name}${JOB_RECORD_SUFFIX}`), name);
+  const name = jobNameFromExitFile(exitFile, pid);
+  return name !== undefined && recordedJob(join(dirname(exitFile), `${name}${JOB_RECORD_SUFFIX}`), name);
 }

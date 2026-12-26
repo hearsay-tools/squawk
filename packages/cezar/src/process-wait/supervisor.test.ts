@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +37,31 @@ describe('ProcessWaitSupervisor', () => {
     const proc = child(`: > ${exitFile}; sleep 0.2; echo 3 > ${exitFile}`);
     const result = await supervisor().watch(request(proc, { exitFile }), new AbortController().signal);
     expect(result).toMatchObject({ outcome: 'exit_file', exitCode: 3 });
+  });
+
+  it('observes an atomic job exit without advancing the poll clock', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const proc = child('sleep 30');
+    const exitFile = join(root, `build.unit.abc-${proc.pid}.exit`);
+    const monitor = new ProcessWaitSupervisor();
+    try {
+      const watching = monitor.watch(request(proc, { exitFile }), new AbortController().signal);
+      writeFileSync(`${exitFile}.tmp`, '7\n');
+      renameSync(`${exitFile}.tmp`, exitFile);
+      expect(await watching).toMatchObject({ outcome: 'exit_file', exitCode: 7 });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { monitor.close(); }
+  });
+
+  it('keeps polling when the job directory cannot be watched', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const proc = child('sleep 30');
+    const exitFile = join(root, 'missing', `build.abc-${proc.pid}.exit`);
+    const watching = supervisor().watch(request(proc, { exitFile }), new AbortController().signal);
+    proc.kill('SIGKILL');
+    await new Promise<void>(resolve => proc.once('exit', () => resolve()));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(await watching).toMatchObject({ outcome: 'exited' });
   });
 
   it('resolves exited when the process is killed without an exit file', async () => {

@@ -249,7 +249,7 @@ export const BUILT_IN_WAIT_ROWS: { readonly [K in CoreWaitKind]: BuiltInWaitKind
     chargesWake: wait => (wait as ProcessWaitEntry).result?.outcome !== 'deadline', refusesSpentBudget: true, holdsSession: false, cancellable: true, timersDisabled: true,
     failedResult: wait => { const result = (wait as ProcessWaitEntry).result; return result === undefined || result.outcome === 'deadline' || result.outcome === 'error' || (result.exitCode ?? 0) !== 0; },
     deadline: 'required', keepsSlot: true, cancels: [...ENDS_WAITS, 'the process is not signalled'], resolves: [
-    { trigger: 'the exit file, the process gone, the deadline (up to 7,200 s) or a probe error, polled every 5 s', firedBy: 'watcher' },
+    { trigger: 'the exit file, the process gone, the deadline (up to 7,200 s) or a probe error, checked on job exit-file rename and polled every 5 s', firedBy: 'watcher' },
   ],
     displayOwesResult: true,
     displayLastSettled: { order: 2 },
