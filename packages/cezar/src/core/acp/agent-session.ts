@@ -51,6 +51,8 @@ export interface AcpAgent {
 const configSchema = z.array(z.object({ id: z.string(), category: z.string().optional() }).passthrough());
 const configValuesSchema = z.array(z.object({ value: z.string() }));
 
+function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
+
 function contentBlocks(content: readonly ContentBlock[]): Record<string, unknown>[] {
   return content.filter(block => !(content[0]?.type === 'skill' && block.type === 'text' && !block.text)).map(block => {
     if (block.type === 'skill') return { type: 'text', text: `/${block.id}${block.args ? ` ${block.args}` : ''}` };
@@ -207,7 +209,7 @@ export class AcpAgentSession implements AgentSession {
   }
 
   private async setEffort(effort: string): Promise<void> {
-    const option = configSchema.parse(this.configOptions).find(option => option.category === 'thought_level');
+    const option = configSchema.parse(this.configOptions ?? []).find(option => option.category === 'thought_level');
     const levels = configValuesSchema.safeParse(option?.options);
     if (option && (!levels.success || levels.data.some(level => level.value === effort))) { await this.acp.setConfigOption(option.id, effort); return; }
     this.emit({ type: 'note', message: `${this.agent.label} model ${this.spec.model ?? '(default)'} ${option ? `does not offer effort ${effort}` : 'has no effort setting'}; ignoring requested effort ${effort}.` });
@@ -288,8 +290,9 @@ export class AcpAgentSession implements AgentSession {
     if (!this.gate?.defer(input)) this.dispatch(input);
   }
 
-  /** Write one input. A gate calls it for an input it kept. */
+  /** Write one input. A gate calls it for an input it kept: one the caller dropped meanwhile only settles. */
   dispatch(input: AcpInput): void {
+    if (input.discarded) { this.settleInput(input); return; }
     let acknowledged = false;
     const acknowledge = () => { acknowledged = true; this.settleInput(input); };
     input.sent = true;
@@ -362,7 +365,7 @@ export class AcpAgentSession implements AgentSession {
   }
   private fail(error: unknown): void {
     if (this.requestedClose) return;
-    this.failure ??= error instanceof Error ? error : new Error(String(error));
+    this.failure ??= asError(error);
     this.end();
   }
 
@@ -385,7 +388,7 @@ export class AcpAgentSession implements AgentSession {
 
   private async settle(boot: Promise<void>): Promise<AgentRunResult> {
     const code = await this.process.exited;
-    await this.agent.exited?.();
+    try { await this.agent.exited?.(); } catch (error) { this.failure ??= asError(error); }
     this.accepting = false;
     this.discardQueuedMessages();
     this.refuseKeptInput(this.failure ?? new Error('ACP input/output transport closed'));
@@ -396,7 +399,8 @@ export class AcpAgentSession implements AgentSession {
     await this.bridge?.close();
     const unexpected = !this.requestedClose && (code !== 0 || this.busy);
     if (this.timedOut || this.failure || unexpected || this.reportedFailure) {
-      await this.agent.failed?.(this.failure ?? this.providerError ?? `Agent exited code ${code}`, this.process.stderr);
+      try { await this.agent.failed?.(this.failure ?? this.providerError ?? `Agent exited code ${code}`, this.process.stderr); }
+      catch (error) { this.emit({ type: 'note', message: `${this.agent.label} diagnostics were not kept: ${asError(error).message}` }); }
     }
     await rm(this.agent.launch.temp, { recursive: true, force: true });
     if (this.timedOut) throw new Error(this.timeoutText());

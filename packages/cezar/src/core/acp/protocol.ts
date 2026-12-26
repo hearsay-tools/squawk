@@ -62,6 +62,7 @@ export function acpTextFailure(shape: RegExp): (update: Record<string, unknown>)
   return update => {
     const content = textSchema.safeParse(update.content);
     if (update.sessionUpdate !== 'agent_message_chunk' || !content.success) return undefined;
-    return shape.test(content.data.text) ? content.data.text.trim() : undefined;
+    // `search` ignores the `lastIndex` that a global or sticky shape keeps between calls.
+    return content.data.text.search(shape) >= 0 ? content.data.text.trim() : undefined;
   };
 }

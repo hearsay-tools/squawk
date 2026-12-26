@@ -24,7 +24,6 @@ export const ACP_SESSION_SPEC_SUPPORT = {
   resumeFallbackSkill: { honored: true, via: 'leading /id args when opening a fresh session' },
   resumeFallbackContextPrefix: { honored: true, via: 'prepended to the opening turn only when bootstrap opens a fresh session' },
   images: { honored: true, via: 'session/prompt image content' },
-  env: { honored: true, via: 'buildChildEnv over the runner allow-list' },
   model: { honored: true, via: 'session/set_config_option model' },
   effort: { honored: true, via: 'session/set_config_option thought_level category' },
   timeoutMs: { honored: true, via: 'wall-clock process-tree deadline' },

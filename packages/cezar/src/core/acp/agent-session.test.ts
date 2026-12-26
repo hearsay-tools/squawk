@@ -1,4 +1,4 @@
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,7 +24,7 @@ async function plainAgent(options: Partial<AcpAgent> & { executable?: string } =
     ...options,
   };
   const events: AgentEvent[] = [];
-  const run = (spec: Partial<AgentRunSpec> = {}) => new AcpAgentSession(agent,
+  const run = (spec: Partial<AgentRunSpec> = {}, launch: Partial<AcpAgent['launch']> = {}) => new AcpAgentSession({ ...agent, launch: { ...agent.launch, ...launch } },
     { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the tree', ...spec }, event => events.push(event), { autoEndAfterFirstTurn: true });
   const frames = async (method: string) => (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.method === method).map(frame => frame.params);
   return { agent, cwd, temp, openings, events, run, frames };
@@ -54,6 +54,33 @@ describe('AcpAgentSession with an agent that has only the required parts', () =>
     const { run, frames } = await plainAgent({ startOptions: () => ({ mode: 'ask' }) });
     await run({ model: 'some-model' }).result;
     expect((await frames('session/set_config_option')).map(params => [params.configId, params.value])).toEqual([['mode', 'ask'], ['model', 'some-model']]);
+  });
+
+  it('starts without an effort setting when the agent offers no session options', async () => {
+    const { run, events, cwd } = await plainAgent();
+    const executable = join(cwd, 'bare-agent.mjs');
+    await writeFile(executable, `#!/usr/bin/env node
+      import { createInterface } from 'node:readline';
+      const results = { initialize: { protocolVersion: 1, agentCapabilities: {} }, 'session/new': { sessionId: 'bare' }, 'session/prompt': { stopReason: 'end_turn' } };
+      for await (const line of createInterface({ input: process.stdin })) {
+        const { id, method } = JSON.parse(line);
+        if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result: results[method] ?? {} }) + '\\n');
+      }`, { mode: 0o755 });
+    expect(await run({ effort: 'high' }, { executable }).result).toMatchObject({ sessionId: 'bare' });
+    expect(events).toContainEqual({ type: 'note', message: 'Plain model (default) has no effort setting; ignoring requested effort high.' });
+  });
+
+  it('cleans up and reports the error when the exit hook rejects', async () => {
+    const { run, temp } = await plainAgent({ exited: async () => { throw new Error('transcript unreadable'); } });
+    await expect(run().result).rejects.toThrow('transcript unreadable');
+    await expect(access(temp)).rejects.toThrow();
+  });
+
+  it('cleans up and keeps the session\'s own error when the failure hook rejects', async () => {
+    const { run, events, temp } = await plainAgent({ executable: '/nonexistent/plain', failed: async () => { throw new Error('disk full'); } });
+    await expect(run().result).rejects.toThrow('Plain is not installed.');
+    expect(events).toContainEqual({ type: 'note', message: 'Plain diagnostics were not kept: disk full' });
+    await expect(access(temp)).rejects.toThrow();
   });
 
   it('answers a permission request from the tool grant', async () => {

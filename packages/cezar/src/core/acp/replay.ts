@@ -65,7 +65,10 @@ function clientFrame(frame: Record<string, unknown>, state: AcpReplayState): voi
 
 function agentFrame(frame: Record<string, unknown>, state: AcpReplayState): void {
   if (frame.id !== undefined && frame.id === state.loading && frame.method === undefined) delete state.loading;
-  if (frame.method === 'session/update' && state.loading === undefined) state.events.update(updateParamsSchema.parse(frame.params).update);
+  if (frame.method === 'session/update' && state.loading === undefined) {
+    const { update } = updateParamsSchema.parse(frame.params);
+    if (state.agent.hooks.filterUpdate?.(update) !== false) state.events.update(update);
+  }
   if (frame.id !== undefined) finishResponse(frame, state);
 }
 
