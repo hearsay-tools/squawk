@@ -65,8 +65,12 @@ function answerReader(mark: string): { answers: Answer[]; read(chunk: string): v
   };
 }
 
-/** The variables after the login files, and again after the file of the snapshot. Undefined: the shell ended first. */
-function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell: string, env: Env, names: readonly string[]): Promise<Answer[] | 'late' | undefined> {
+/**
+ * The variables after the login files, and again after the file of the snapshot. Only the first answer
+ * comes when that file ends the shell or is late. The snapshot of Codex then fails too, and each
+ * command uses the login files alone.
+ */
+function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell: string, env: Env, names: readonly string[]): Promise<Answer[] | 'late' | 'ended'> {
   const mark = randomUUID();
   const { answers, read } = answerReader(mark);
   const code = `const names=new Set(${JSON.stringify(names)});process.stdout.write(${JSON.stringify(mark)}+JSON.stringify(Object.entries(process.env).filter(([name])=>names.has(name)||${DECIDES}.test(name)))+${JSON.stringify(mark)})`;
@@ -83,14 +87,14 @@ function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell:
       signal?.removeEventListener('abort', ended);
     };
     // The answer is complete or it is too late, so nothing of the start files has to go on.
-    const settle = (result: Answer[] | 'late' | undefined): void => {
+    const settle = (noAnswer: 'late' | 'ended'): void => {
       if (settled) return;
       release();
       signalSession(child, 'SIGKILL');
       child.stdout.destroy();
-      resolve(result);
+      resolve(answers.length > 0 ? answers : noAnswer);
     };
-    const ended = (): void => settle(undefined);
+    const ended = (): void => settle('ended');
     const timer = setTimeout(() => settle('late'), limitMs);
     signal?.addEventListener('abort', ended, { once: true });
     child.on('error', error => { release(); reject(error); });
@@ -103,7 +107,7 @@ function readShell({ spec, signal, limitMs = LIMIT_MS }: LoginShellCheck, shell:
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       read(chunk);
-      if (answers.length === (file ? 2 : 1)) settle(answers);
+      if (answers.length === (file ? 2 : 1)) settle('ended');
     });
   });
 }
@@ -135,8 +139,8 @@ export async function checkCodexLoginShell(check: LoginShellCheck): Promise<void
   const answers = await readShell(check, shell, before, login.variables);
   if (signal?.aborted) return;
   const refuse = (reason: string): never => { throw agentsLoginRefusal(login.login, reason); };
-  if (answers === 'late') refuse(`the start files of your shell ${shell}, such as ${example}, did not finish in ${(check.limitMs ?? LIMIT_MS) / 1000} seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again`);
-  if (!Array.isArray(answers)) return refuse(`a start file of your shell ${shell}, such as ${example}, ended the shell, so Squawk cannot check if it changes the login. Correct that file, then start the task again`);
+  if (answers === 'late') return refuse(`the start files of your shell ${shell}, such as ${example}, did not finish in ${(check.limitMs ?? LIMIT_MS) / 1000} seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again`);
+  if (answers === 'ended') return refuse(`a start file of your shell ${shell}, such as ${example}, ended the shell, so Squawk cannot check if it changes the login. Correct that file, then start the task again`);
   const [afterLogin, afterSnapshot] = answers;
   const refuseChanged = (file: string, names: string[]): void => {
     if (names.length > 0) refuse(`${file} changes ${someNames(names)}. Start the task again after you put this in front of each line that sets such a variable: [ -n "\${HSQ_AGENTS_LOGIN-}" ] ||`);

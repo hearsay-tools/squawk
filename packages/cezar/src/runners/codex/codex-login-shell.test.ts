@@ -78,6 +78,15 @@ describe('the file that only the snapshot of Codex reads', () => {
   it('allows a change of the login there, because Codex sets it again', async () => {
     expect(await check({ '.bashrc': 'export GH_TOKEN=private' })).toBeUndefined();
   });
+  it('uses the login files alone when it ends the shell, as Codex does', async () => {
+    const line = 'export HTTPS_PROXY=http://private; exec true';
+    expect(await check({ '.bashrc': line })).toBeUndefined();
+    expect(await check({ '.profile': 'export GH_TOKEN=private', '.bashrc': line })).toBe(changed('GH_TOKEN'));
+  });
+  it('uses the login files alone when it is late, as Codex does', async () => {
+    // bound: the first answer has to come before the limit, also on a busy computer.
+    expect(await check({ '.bashrc': 'export HTTPS_PROXY=http://private; sleep 60' }, { limitMs: 6_000 })).toBeUndefined();
+  });
   it('allows a file that returns at once in a shell for commands', async () => {
     expect(await check({ '.bashrc': 'case $- in *i*) ;; *) return ;; esac\nexport HTTPS_PROXY=http://private' })).toBeUndefined();
   });
