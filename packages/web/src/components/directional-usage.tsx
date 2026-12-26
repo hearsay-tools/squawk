@@ -12,8 +12,10 @@ interface DirectionalUsageProps {
   title?: string
 }
 
+const tokenFormatter = new Intl.NumberFormat()
+
 function exactTokens(value: number | undefined): string {
-  return value === undefined ? 'unknown' : new Intl.NumberFormat().format(value)
+  return value === undefined ? 'unknown' : tokenFormatter.format(value)
 }
 
 export function directionalUsageLabel(inputTokens?: number, outputTokens?: number): string {
