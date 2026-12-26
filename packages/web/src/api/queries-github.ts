@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
+import type { GithubChecksData, GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
 import { isCockpitE2e } from '@/lib/e2e-mode'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { subscribeLiveRead, useLiveRead } from './live-reads'
@@ -188,10 +188,21 @@ export function useGithubChecks(prNumbers: number[], enabled = true) {
   return useQuery(githubChecksOptions(prNumbers, enabled))
 }
 
-export function githubChecksOptions(prNumbers: number[], enabled = true) {
+type ChecksSeed = { data: GithubChecksData; updatedAt: number; refresh: boolean }
+
+export function githubChecksOptions(prNumbers: number[], enabled = true, seed?: ChecksSeed) {
+  const key = queryKeys.githubChecks(prNumbers)
   return queryOptions({
-    queryKey: queryKeys.githubChecks(prNumbers),
-    queryFn: ({ signal, client, queryKey }) => getGithubChecks(prNumbers, { signal, refresh: client.getQueryState(queryKey)?.isInvalidated === true }),
+    // An older cached subset must not mask the answer from the batch we just split.
+    queryKey: seed ? [...key, seed.updatedAt] as const : key,
+    initialData: () => seed?.data,
+    initialDataUpdatedAt: () => seed?.updatedAt,
+    refetchOnMount: seed ? seed.refresh && 'always' : true,
+    queryFn: ({ signal, client, queryKey }) => {
+      const state = client.getQueryState(queryKey)
+      const refresh = state?.isInvalidated === true || (seed?.refresh === true && state?.dataUpdateCount === 0)
+      return getGithubChecks(prNumbers, { signal, refresh })
+    },
     enabled: enabled && prNumbers.length > 0,
     staleTime: 20_000,
     refetchInterval: githubPoll,

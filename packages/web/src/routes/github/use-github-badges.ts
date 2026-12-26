@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { CHECKS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { githubSync } from '@/api/github-sync'
 import { githubChecksOptions, useGithubCountBatches } from '@/api/queries'
@@ -11,20 +12,39 @@ import type { GithubPagesQuery } from './github-paging'
 
 export type GithubBadges = ReturnType<typeof useGithubBadges>
 
-/** Keep a mounted checks query while all its numbers are still needed, even if a
- *  selected PR or search hit has moved onto a loaded page. Store only the batches:
- *  React Query still owns every answer, project scope, refresh and poll. */
+type ChecksGroup = { numbers: number[]; options: ReturnType<typeof githubChecksOptions> }
+
+/** A page can replace just one hit from a search batch. Keep the answer for the
+ *  surviving numbers, but never poll or refresh the numbers that left the view. */
+function retainChecks(client: QueryClient, group: ChecksGroup, wanted: Set<number>): ChecksGroup[] {
+  const numbers = group.numbers.filter(n => wanted.delete(n))
+  if (!numbers.length) return []
+  if (numbers.length === group.numbers.length) return [group]
+  const state = client.getQueryState(group.options.queryKey)
+  const data = state?.data
+  if (!state || !data?.available) return [{ numbers, options: githubChecksOptions(numbers) }]
+  const checks = Object.fromEntries(numbers.filter(n => n in data.checks).map(n => [n, data.checks[n] ?? null]))
+  const options = githubChecksOptions(numbers, true, {
+    data: { ...data, checks }, updatedAt: state.dataUpdatedAt, refresh: state.isInvalidated,
+  })
+  return [{ numbers, options }]
+}
+
 function useChecksGroups(pages: number[][], extras: number[]) {
-  const [previous, setPrevious] = useState<number[][]>([])
+  const client = useQueryClient()
+  const scope = queryScope()
+  const [previous, setPrevious] = useState<ChecksGroup[]>([])
   const wanted = new Set([...pages.flat(), ...extras])
-  const groups = previous.filter(group => group.every(n => wanted.has(n)))
-  for (const group of groups) for (const n of group) wanted.delete(n)
-  if (groups.length === previous.length && !wanted.size) return previous
+  const groups = previous.flatMap(group => group.options.queryKey[0] === scope ? retainChecks(client, group, wanted) : [])
+  if (!wanted.size && groups.length === previous.length && groups.every((group, i) => group === previous[i])) return previous
 
   for (const page of [...pages, extras]) {
     // The first occurrence claims a number shared by two pages or a search hit.
     const fresh = page.filter(n => wanted.delete(n))
-    for (let i = 0; i < fresh.length; i += CHECKS_MAX) groups.push(fresh.slice(i, i + CHECKS_MAX))
+    for (let i = 0; i < fresh.length; i += CHECKS_MAX) {
+      const numbers = fresh.slice(i, i + CHECKS_MAX)
+      groups.push({ numbers, options: githubChecksOptions(numbers) })
+    }
   }
   setPrevious(groups)
   return groups
@@ -52,7 +72,7 @@ export function useGithubBadges(
   const extras = enabled ? [...searchHits, ...openItems].map(item => item.number) : []
   if (enabled && selectedNumber !== null && Number.isInteger(selectedNumber)) extras.unshift(selectedNumber)
   const groups = useChecksGroups(enabled ? countGroups : [], extras)
-  const checks = useQueries({ queries: groups.map(group => githubChecksOptions(group)) })
+  const checks = useQueries({ queries: groups.map(group => group.options) })
   const checksMap: Record<number, GithubItem['checks']> = {}
   for (const { data } of checks) if (data?.available) Object.assign(checksMap, data.checks)
   const checksSync = githubSync(...checks.map(result => result.data))
@@ -61,5 +81,5 @@ export function useGithubBadges(
     ? (view === 'issues' ? gh.issues : gh.prs).map((item) => item.number) : []), [gh, view])
   const commentsOf = (item: GithubItem): number | undefined =>
     commentCounts[item.number] ?? (deferredNumbers.has(item.number) ? undefined : item.comments)
-  return { checkPrNumbers: groups.flat(), checksMap, commentsOf, countSync, checksSync }
+  return { checkPrNumbers: groups.flatMap(group => group.numbers), checksMap, commentsOf, countSync, checksSync }
 }

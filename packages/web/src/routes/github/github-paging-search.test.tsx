@@ -420,6 +420,45 @@ describe('cross-state search fallback (#730)', () => {
     expect(badge()).toBe('pending')
   })
 
+  it('keeps hydrated checks when a page absorbs only part of a search batch', async () => {
+    const other = { ...MERGED_PR, number: 4508, url: 'https://github.com/acme/demo/pull/4508', title: 'Another payment fix' }
+    const sent = stubFetch({
+      'GET /api/v1/github/search?kind=pr&q=payment': () => jsonResponse({ available: true, items: [MERGED_PR, other] }),
+      'GET /api/v1/github/checks?prs=4507%2C4508': () => jsonResponse({
+        available: true, checks: { 4507: 'passing', 4508: 'pending' }, sync: { status: 'refreshing', pollAfterMs: 5000 },
+      }),
+      'GET /api/v1/github/checks?prs=4507': () => jsonResponse({ available: true, checks: { 4507: 'failing' } }),
+      'GET /api/v1/github/checks?prs=4507&refresh=1': () => jsonResponse({ available: true, checks: { 4507: 'pending' } }),
+    })
+    const client = renderAt('/github/prs')
+    const badge = (n: number) => document.querySelector(`[data-number="${n}"] [data-slot="gh-row-checks"]`)?.getAttribute('data-checks')
+    const requests = () => sent.filter(r => r.path.includes('/github/checks?prs=45')).map(r => r.path)
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    fireEvent.change(searchBox(), { target: { value: 'payment' } })
+    await waitFor(() => expect(badge(4508)).toBe('pending'))
+    expect(badge(4507)).toBe('passing')
+    vi.useFakeTimers()
+    // The local match replaces both remote hits. Only the unrelated new row needs a fetch.
+    act(() => {
+      client.setQueryData(queryKeys.githubPages(50), {
+        pages: [GITHUB, { ...GITHUB, prs: [MERGED_PR, { ...PR_137, number: 4509 }] }], pageParams: [{}, { prsCursor: 'p2' }],
+      })
+    })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(hits()).toBeNull()
+    expect(requests()).toEqual(['/api/v1/github/checks?prs=4507%2C4508', '/api/v1/github/checks?prs=4509'])
+    expect(badge(4507)).toBe('passing')
+    expect(client.getQueryCache().find({ queryKey: queryKeys.githubChecks([4507, 4508]) })?.isActive()).toBe(false)
+    // A server-directed poll follows only the retained number, then explicit refresh still bypasses the cache.
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    vi.useRealTimers()
+    expect(requests().slice(2)).toEqual(['/api/v1/github/checks?prs=4507'])
+    expect(badge(4507)).toBe('failing')
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.githubChecks([4507]) }))
+    await waitFor(() => expect(badge(4507)).toBe('pending'))
+    expect(requests().at(-1)).toBe('/api/v1/github/checks?prs=4507&refresh=1')
+  })
+
   it('hydrates searched PR checks within 100 numbers', async () => {
     const openPrs = Array.from({ length: 105 }, (_, i) => ({ ...MERGED_PR, number: i + 1, title: `Open work ${i}`, url: `https://github.com/acme/demo/pull/${i + 1}`, checks: null }))
     const checksPath = '/api/v1/github/checks?prs=4507'
