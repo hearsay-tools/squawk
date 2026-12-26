@@ -142,7 +142,8 @@ export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: E
     set: wanted,
     // A list removes every other name, so without one there is nothing to add to.
     ...(patterns.length === 0 ? {} : field === 'filters'
-      ? { filters: Object.fromEntries(names.map(name => [name, 'include' as const])) }
+      // Codex refuses two names here that differ only in case.
+      ? { filters: Object.fromEntries(names.map(name => [name.toLowerCase(), 'include' as const])) }
       : { include_only: [...patterns, ...names] }),
   };
   // Only a managed file is above the thread config.

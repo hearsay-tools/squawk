@@ -95,6 +95,13 @@ describe('the Agents login under a policy of Codex', () => {
   });
 });
 
+it('names each variable of a filter once, because Codex refuses two that differ only in case', () => {
+  const { config } = configOf([user({ filters: { path: 'include' } })], { session: { ...SESSION, NO_PROXY: 'a' } });
+  const filters = Object.keys(config['shell_environment_policy.filters'] as object);
+  expect(config['shell_environment_policy.set']).toMatchObject({ NO_PROXY: 'a', no_proxy: 'a' });
+  expect(filters.filter(name => name.toLowerCase() === 'no_proxy')).toHaveLength(1);
+});
+
 describe('a project that Codex does not trust yet', () => {
   const layers = [project({ include_only: ['P*'] }, NOT_TRUSTED), user({ include_only: ['U*'] })];
   it('counts when this start makes Codex trust it', () => {
