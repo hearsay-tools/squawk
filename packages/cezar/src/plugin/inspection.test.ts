@@ -82,7 +82,8 @@ describe('hsq plugins inspect <source>', () => {
     { label: 'a bad --name', code: 'usage', source: () => greeter(), name: 'Bad Id', message: /is not a plugin id/ },
     { label: 'a bare archive name', code: 'source-invalid', source: () => 'notes.tgz', message: /such as \.\/notes\.tgz$/ },
     { label: 'a missing folder', code: 'fetch-failed', source: () => './missing', message: /does not exist/ },
-    { label: 'a git server that does not answer', code: 'fetch-failed', source: () => 'http://127.0.0.1:1/org/repo', message: /^git .* failed: / },
+    // git:// and not http://: curl puts the measured connect time in its error, so two runs can differ.
+    { label: 'a git server that does not answer', code: 'fetch-failed', source: () => 'git://127.0.0.1:1/org/repo', message: /^git .* failed: / },
     { label: 'a folder that holds the plugin store', code: 'fetch-failed', source: home => home.data, message: /contains the Squawk plugin store/ },
     { label: 'an archive with a link', code: 'package-refused', source: () => { const folder = greeter(); symlinkSync('index.mjs', join(folder, 'alias.mjs')); return packFolder(folder, join(work, 'greeter.tgz')); }, message: /holds the link/ },
     { label: 'a package that lists Squawk as a dependency', code: 'package-refused', source: () => greeter({ packageJson: { dependencies: { '@hearsay-tools/squawk': '*' } } }), message: /dependencies lists @hearsay-tools\/squawk/ },
