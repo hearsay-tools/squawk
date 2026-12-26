@@ -35,6 +35,7 @@ export class TranscriptFactsQueue<T> {
   private workerLifecycle?: Int32Array | undefined;
   private dispatch?: NodeJS.Immediate | undefined;
   private stopped = false;
+  private batches = 0;
 
   constructor(
     private readonly dataDir: string,
@@ -45,6 +46,15 @@ export class TranscriptFactsQueue<T> {
   ) {}
 
   has(runId: string): boolean { return this.jobs.has(runId); }
+
+  /** A recovery batch yields between requests. Keep its worker through those idle turns only. */
+  async batch(prepare: () => Promise<void>): Promise<void> {
+    this.batches++;
+    try { await prepare(); } finally {
+      this.batches--;
+      if (!this.batches && this.worker && !this.active && !this.pendingHead) this.disposeWorker();
+    }
+  }
 
   request(runId: string, demand = true): Promise<T> {
     if (this.stopped) return Promise.reject(new Error('Transcript facts queue stopped'));
@@ -152,7 +162,7 @@ export class TranscriptFactsQueue<T> {
       if (this.active) return;
       const next = this.pendingHead;
       if (next) this.start(next);
-      else this.disposeWorker();
+      else if (!this.batches) this.disposeWorker();
     });
   }
 
