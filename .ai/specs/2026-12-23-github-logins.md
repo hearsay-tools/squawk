@@ -150,7 +150,9 @@ that answered when the user added the login, never a token:
 ```
 
 Reads and writes follow `workspace/agent-accounts.ts`, except for one rule: a corrupt file, or a project
-that names a missing login, is an error for that login. It does not mean "host login".
+that names a missing login, is an error for that login. It does not mean "host login". The settings page still opens
+when a setting names a login that Squawk cannot use, and each setting can be repaired alone. Only a file that cannot be
+read is an error for the full page.
 
 **Forge members.** `ForgeDefinition` gets an optional `login` member, which the GitHub feature implements:
 
@@ -213,7 +215,8 @@ Done in hearsay-tools/squawk#5887.
   Git settings of the checkout where it runs. A branch that names an address in place of a remote is refused.
   When the setting changes during the push of a Draft PR, Squawk opens no pull request.
 - The save that Draft PR makes before the push is an autosave, so it has the autosave author of Slice 1.
-- "Add a login" saves the login and selects nothing. The user then chooses it in one or both settings.
+- "Add a login" saves the login and selects nothing. The user then chooses it in one or both settings. An id that a
+  setting of any project still names counts as taken, so a project never uses a new folder that nobody chose.
 - The cache key of a folder login keeps the token hash of today, read from the login's folder. A new token
   starts a new cache, so data from an earlier token is never shown. A rate-limit pause applies to one login;
   the limit on parallel requests stays global.
@@ -342,6 +345,7 @@ than one write; see [Crash consistency](#crash-consistency-slice-3).
 | GitHub returns the right login | The session starts | The action runs |
 | GitHub returns another login on both routes | The launch fails and names both | The action fails and names both |
 | A remote [chooses its own login](#out-of-scope) | Settings refuse the login. If the remote changed later, the launch fails and names the remote | Settings refuse the login. If the remote changed later, a `git` action fails and names the remote. A `gh` call runs, because it takes the token from the login's folder |
+| The setting names a login that is gone, an App without a level, a folder login with a level, or an own list that does not fit the level | The launch fails and gives the reason. The settings show it at this setting and name no login as the present one. Any choice repairs it, also while the other setting is bad | The action fails and gives the reason. The settings do the same |
 | HTTP 401, folder missing, no token in the folder's `hosts.yml`, or store corrupt | The launch fails and names the login | GitHub pages show "unavailable" with the reason |
 | GitHub unreachable, rate limited or HTTP 5xx, and this token passed the check in the last hour | The session starts on the route of that check | As today: cached data or an error |
 | The same, with no check of this token in the last hour | The launch fails and names the login and the reason | Cached data for the same token, or an error. No write runs |

@@ -5,6 +5,7 @@ import type { GithubAppLevel, GithubAppPermissions, GithubLoginResponse } from '
 import { deleteGithubApp, finishGithubApp, getGithubAppPermissions, getGithubLogin, putGithubLogin } from '@/api/client'
 import { useHealth } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
+import { queryKeys } from '@/api/query-keys'
 import { hasUnsavedPageInput } from '@/lib/version-reload'
 import { chooseOption, openOptions } from '@/test/option-select.testkit'
 import { GithubLoginSection } from './github-login-section'
@@ -113,6 +114,22 @@ describe('the level of a GitHub App', () => {
     expect(sent().at(-1)).toEqual({ setting: 'cockpit', loginId: 'app-123', level: 'custom', permissions: { contents: 'read' } })
   })
 
+  it('keeps a refused App and its level on the page when the setting names the same App without a level', async () => {
+    const { cockpit } = await show({ ...HOST_ONLY, cockpit: { id: 'app-123', unusable: "'app-123' is a GitHub App, which needs a level" } })
+    expect(screen.queryByRole('combobox', { name: 'Level of the Cockpit login' })).toBeNull()
+    vi.mocked(putGithubLogin).mockRejectedValueOnce(new Error('The App acme[bot] does not have: checks (read)'))
+    await chooseOption(cockpit, 'acme[bot] · App 123')
+    expect((await screen.findByText(/^Not saved\./)).textContent)
+      .toBe("Not saved. The setting still names 'app-123', which Squawk cannot use. Choose another level or an own list for this App.")
+    expect(cockpit.textContent).toBe('acme[bot] · App 123')
+    expect(screen.getAllByRole('alert').map(alert => alert.textContent)).toEqual(['The App acme[bot] does not have: checks (read)'])
+    vi.mocked(putGithubLogin).mockResolvedValueOnce(using('contribute'))
+    await chooseOption(screen.getByRole('combobox', { name: 'Level of the Cockpit login' }), 'Contribute')
+    await waitFor(() => expect(screen.queryByText(/^Not saved/)).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sent().map(body => 'level' in body && body.level)).toEqual(['read', 'contribute'])
+  })
+
   it('goes back from a refused App to the saved login without a request', async () => {
     const { cockpit } = await show(HOST_ONLY)
     vi.mocked(putGithubLogin).mockRejectedValueOnce(new Error('refused'))
@@ -203,6 +220,20 @@ describe('the list of GitHub Apps', () => {
     expect(await screen.findByText('acme[bot] · App 123')).toBeTruthy()
     expect(screen.queryByText('Not finished')).toBeNull()
     expect(vi.mocked(finishGithubApp).mock.calls[0]?.[0]).toBe(123)
+  })
+
+  it.each([
+    ['makes the Cockpit login work again', true],
+    ['changes only the list', false],
+  ])('reads GitHub again only when Finish %s', async (_label, again) => {
+    const before = { id: 'app-123', unusable: "'app-123' is missing from the saved logins" }
+    const { client } = await show({ ...HOST_ONLY, cockpit: again ? before : null, logins: [], unfinishedApps: [{ appId: 123 }] })
+    const list = queryKeys.github()
+    client.setQueryData(list, {})
+    vi.mocked(finishGithubApp).mockResolvedValue(again ? using('review') : HOST_ONLY)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(await screen.findByText('acme[bot] · App 123', { selector: 'li span' })).toBeTruthy()
+    expect(client.getQueryState(list)?.isInvalidated).toBe(again)
   })
 
   it('deletes an App after a question, and shows why it cannot', async () => {

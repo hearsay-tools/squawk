@@ -28,7 +28,6 @@ import {
 } from '../workspace/config.ts';
 import {
   normalizeProjectTags,
-  probeProjectStatus,
   registerProject,
   removeProject,
   shouldRegisterProject,
@@ -150,7 +149,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
     let project: ProjectListEntry;
     try {
       const entry = await registerProject(requested, source, home);
-      project = toProjectListEntry(entry, await probeProjectStatus(entry.root));
+      project = toProjectListEntry(entry, await workspaceProjects.probeProject(entry.root));
     } catch (err) {
       return {
         status: 500,
@@ -293,7 +292,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       workspaceEvents.emit('project-updated', { id });
       await deps.semaphore?.refresh();
       const body: UpdateProjectResponse = {
-        project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),
+        project: toProjectListEntry(updated, await workspaceProjects.probeProject(updated.root)),
       };
       return c.json(body);
     })

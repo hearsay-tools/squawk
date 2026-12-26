@@ -39,6 +39,6 @@ describe('GitHub Agents login store', () => {
     Home.seedBytes(h, h.githubLogins, Buffer.from('{bad'));
     expect(() => loadGithubLogins(h)).toThrow(/corrupt/);
     Home.seed(h, h.githubLogins, { version: 1, logins: [], projects: { [join('/repos', 'acme')]: { agents: { login: 'gone' } } } });
-    expect(() => githubAgentsLogin(h, '/repos/acme')).toThrow(/missing/);
+    expect(() => githubAgentsLogin(h, '/repos/acme')).toThrow("'gone' is missing from the saved logins");
   });
 });

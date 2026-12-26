@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { CopyIcon, KeyRoundIcon } from '@/components/design-icons'
-import { githubLoginCommand, type GithubLoginEntry, type GithubLoginResponse, type GithubLoginSetting } from '@open-mercato/cezar-api-client/contract/github-login-requests'
+import { githubLoginCommand, type GithubLoginEntry, type GithubLoginResponse, type GithubLoginSetting, type GithubLoginUnusable } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 
 import { useGithubLogin, useGithubLoginSaving, useHealth, usePutGithubLogin } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
@@ -81,7 +81,10 @@ function LoginField({ setting, title, hint, more, data, admin }: {
   const saving = useGithubLoginSaving()
   const cue = useSavedCue()
   const id = useId()
-  const chosen = data[setting]
+  const named = data[setting]
+  const [chosen, unusable] = named && 'unusable' in named ? [null, named] : [named, undefined]
+  /** The saved value of the field. An empty one is no option, so each choice is a new one, also of the login that the setting names. */
+  const present = unusable ? '' : chosen?.id ?? HOST
   /** An App that GitHub refused with the first level. It stays on the page, so that the user can choose another level. */
   const [refusedId, setRefusedId] = useState<string | null>(null)
   const refused = refusedId === chosen?.id ? undefined : data.logins.find(login => login.id === refusedId)
@@ -90,7 +93,7 @@ function LoginField({ setting, title, hint, more, data, admin }: {
   const choose = (value: string) => {
     setRefusedId(null)
     // The user goes back from a refused App to the login that is saved.
-    if (value === (chosen?.id ?? HOST)) { save.reset(); return }
+    if (value === present) { save.reset(); return }
     const app = data.logins.find(login => login.id === value)?.appId !== undefined
     // An App starts with the least rights. The user then gives it more.
     save.mutate(
@@ -104,18 +107,37 @@ function LoginField({ setting, title, hint, more, data, admin }: {
         id={id}
         data-slot={`github-login-${setting}`}
         className="w-full"
-        value={shown?.id ?? HOST}
+        value={shown?.id ?? present}
+        placeholder={unusable ? `${unusable.id} (cannot be used)` : ''}
         disabled={!admin || saving}
         options={[{ value: HOST, label: 'Host login' }, ...data.logins.map(loginOption)]}
         onValueChange={choose}
       />
-      {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
-      {save.isError && !refused ? <p role="alert" className="text-xs break-words text-danger">{save.error.message}</p> : null}
-      {refused ? <p data-slot="github-login-not-saved" className="text-xs break-words text-foreground">Not saved. Squawk still uses {chosen?.account.login ?? 'the host login'}. Choose another level or an own list for this App.</p> : null}
+      <LoginStatus save={save} chosen={chosen} unusable={unusable} refused={refused !== undefined} admin={admin} />
       {shown?.appId !== undefined
         ? <GithubAppLevelField key={shown.id} setting={setting} title={title} choice={{ ...shown, appId: shown.appId }} refusal={refused && save.error?.message} admin={admin} onSaved={saved} />
         : null}
     </SettingsField>
+  )
+}
+
+/** What the page says about one setting: a login that Squawk cannot use, a check that runs, and a choice that GitHub refused. */
+function LoginStatus({ save, chosen, unusable, refused, admin }: {
+  save: Pick<ReturnType<typeof usePutGithubLogin>, 'isPending' | 'isError' | 'error'>
+  chosen: GithubLoginEntry | null
+  unusable: GithubLoginUnusable | undefined
+  /** The refused choice is an App, which shows its error at its level. */
+  refused: boolean
+  admin: boolean
+}) {
+  const current = unusable ? `The setting still names '${unusable.id}', which Squawk cannot use.` : `Squawk still uses ${chosen?.account.login ?? 'the host login'}.`
+  return (
+    <>
+      {unusable && !refused ? <p role="alert" className="text-xs break-words text-danger">Squawk cannot use this login: {unusable.unusable}.{admin ? ' Choose another login or the host login.' : null}</p> : null}
+      {save.isPending ? <p role="status" className="text-xs text-muted-foreground">Checking the login with GitHub…</p> : null}
+      {save.isError && !refused ? <p role="alert" className="text-xs break-words text-danger">{save.error?.message}</p> : null}
+      {refused ? <p data-slot="github-login-not-saved" className="text-xs break-words text-foreground">Not saved. {current} Choose another level or an own list for this App.</p> : null}
+    </>
   )
 }
 

@@ -56,11 +56,20 @@ export const githubLoginChoiceSchema = githubLoginSchema.extend({
 });
 export type GithubLoginChoiceEntry = z.infer<typeof githubLoginChoiceSchema>;
 
+/** A setting that names a login Squawk cannot use. It does not mean the host login: launches and actions stop until the user chooses again. */
+export const githubLoginUnusableSchema = z.object({
+  /** The name that the setting holds. A saved login can have it too. */
+  id: githubLoginIdSchema,
+  /** Why, as the end of a sentence. */
+  unusable: z.string(),
+});
+export type GithubLoginUnusable = z.infer<typeof githubLoginUnusableSchema>;
+
 export const githubLoginResponseSchema = z.object({
   /** The project's Cockpit login; null for the host login. */
-  cockpit: githubLoginChoiceSchema.nullable(),
+  cockpit: z.union([githubLoginUnusableSchema, githubLoginChoiceSchema]).nullable(),
   /** The project's Agents login; null for the host login. */
-  agents: githubLoginChoiceSchema.nullable(),
+  agents: z.union([githubLoginUnusableSchema, githubLoginChoiceSchema]).nullable(),
   logins: z.array(githubLoginSchema),
   /** Apps whose key is on this host without a login. Omitted when there are none, and without `settingsAdmin`. */
   unfinishedApps: z.array(z.object({ appId: githubAppIdSchema })).optional(),

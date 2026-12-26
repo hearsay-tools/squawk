@@ -101,6 +101,7 @@
 
 ## 🐛 Fixes
 
+- **The settings repair a GitHub login that is gone** (hearsay-tools/squawk#5875). When a project names a login that Squawk cannot use, for example after a restored backup, **Settings → GitHub login** opens and names it. Choose another login or the host login there, for the cockpit and the agents each alone. A refused launch no longer says that the project has a login when the file with the logins cannot be read.
 - 🐛 **Finish closes the task's open question.** A task that ended its turn on a question kept the
   question open after you finished it, so the card still asked for an answer and the one-click
   Continue was hidden. Finish now closes the question, the card reads "Closed when the task

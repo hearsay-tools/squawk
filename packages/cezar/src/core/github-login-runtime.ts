@@ -6,7 +6,7 @@ import type { Home } from '../home/home.ts';
 import { expandTilde } from '../paths.ts';
 import { buildChildEnv, unsetEnvKey } from './agent-env.ts';
 import { clearGithubAppTokenRefusals, githubAppLoginKey, githubAppProject, githubAppTokenEndsSoon, renewGithubAppToken, sameRepository, savedGithubAppToken, validLoginFolder, type GithubAppToken, type ValidLoginFolderOptions } from './github-login-folder.ts';
-import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, githubLoginToken, readGithubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
+import { githubAgentsLogin, githubCockpitLogin, githubLoginPath, GithubLoginSettingError, githubLoginToken, readGithubLoginToken, type GithubLogin, type GithubLoginChoice } from './github-logins.ts';
 import { ForgeRateLimitedError, forgeForRemote, parseRemote, type ForgeLogin, type ForgeLoginEnvironment, type ForgeLoginIdentity, type ForgeProjectLogin, type ForgeRemote, type ForgeUsedToken } from './forge-registry.ts';
 import { githubRequestGateFor, isGithubUnauthorized } from './github-request-gate.ts';
 import { clearSessionTokens, keepSessionToken, type SessionTokenFailure, type SessionTokenNote } from './github-session-token.ts';
@@ -157,6 +157,14 @@ function reasonOf(error: unknown): string {
   const stderr = (error as { stderr?: unknown } | null)?.stderr;
   const text = typeof stderr === 'string' && stderr.trim() ? stderr : error instanceof Error ? error.message : String(error);
   return text.trim().split('\n')[0]!;
+}
+
+/** The end of an error about the login of a setting. Without a `login`, a file that cannot be read does not tell whether the project has one. */
+function loginFailure(login: GithubLogin | undefined, error: unknown): string {
+  const reason = reasonOf(error);
+  if (login) return `${login.account.login} ('${login.id}') cannot be used: ${reason}`;
+  if (error instanceof GithubLoginSettingError) return `of this project cannot be used: ${reason}. Choose a login in Settings → GitHub login`;
+  return `setting cannot be read: ${reason}`;
 }
 
 function whoAmI(support: ForgeLogin, configDir: string, route: Route): Promise<ForgeLoginIdentity> {
@@ -357,8 +365,7 @@ export async function resolveGithubAgentsLogin(repoRoot: string, dataDir: string
       if (!again) throw new GithubAgentsLoginError('the setting changed during the check. Start the task again');
     }
   } catch (error) {
-    const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
-    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
+    throw new GithubAgentsLoginError(`${AGENTS_LOGIN_REFUSED} ${loginFailure(login, error)}`, { cause: error });
   }
 }
 
@@ -388,8 +395,7 @@ export function githubAuthorEnv({ name, email }: { name: string; email: string }
 function cockpitLoginError(login: GithubLogin | undefined, error: unknown): Error {
   // A caller reads the end of the pause from this error.
   if (error instanceof ForgeRateLimitedError) return error;
-  const name = login ? `${login.account.login} ('${login.id}')` : 'of this project';
-  return new GithubCockpitLoginError(`The Cockpit login ${name} cannot be used: ${reasonOf(error)}`, { cause: error });
+  return new GithubCockpitLoginError(`The Cockpit login ${loginFailure(login, error)}`, { cause: error });
 }
 
 /** Run `use` with the project's Cockpit login. No selection, or a dry run, gives undefined. An error names the login. */

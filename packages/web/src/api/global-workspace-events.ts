@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { HealthResponse, HostsProjectsResponse } from '@open-mercato/cezar-api-client'
+import type { HealthResponse, HostsProjectsResponse, ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { CORE_WORKSPACE_EVENT_NAMES } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
 import { getActiveHostId } from '@/lib/host-context'
@@ -126,8 +126,26 @@ function invalidateCockpitItems(queryClient: QueryClient, payload: unknown): voi
   void invalidateWithColdCancel(queryClient, predicate)
 }
 
+const isProjectsQuery = ({ queryKey }: { queryKey: readonly unknown[] }) =>
+  workspaceQueryKeys.projects.every((part, index) => queryKey[index] === part)
+
+/**
+ * Call when a stream has attached: details that arrived before it did were announced to nobody.
+ * Only an answer with an entry that still waits for them is read again, so a normal boot reads
+ * the registry once.
+ */
+export function refreshPendingProjects(queryClient: QueryClient): void {
+  const query = queryClient.getQueryCache().find<ProjectsResponse>({ queryKey: workspaceQueryKeys.projects, exact: true })
+  const refresh = (data: ProjectsResponse | undefined) => {
+    if (data?.projects.some((project) => project.detailsPending)) void invalidateWithColdCancel(queryClient, isProjectsQuery)
+  }
+  // The running read can hold an answer from before the attachment: look at it when it lands.
+  if (query?.state.fetchStatus === 'fetching') void query.promise?.then(refresh, () => undefined)
+  else refresh(query?.state.data)
+}
+
 function invalidateProjectsCache(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
+  void invalidateWithColdCancel(queryClient, isProjectsQuery)
   const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
   if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
     void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })

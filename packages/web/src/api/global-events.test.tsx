@@ -18,6 +18,8 @@ import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { setApiTransport, type ApiTransport } from './transport'
 import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
+import { SidebarProjectHeader } from '../components/sidebar-project-header'
+import { ProjectScopeProvider } from './project-scope-context'
 import { TaskQuickList } from '../components/task-quick-list'
 import { TaskBadges } from '../routes/task-thread/run-header'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
@@ -251,6 +253,81 @@ describe('useGlobalEvents — connection', () => {
     vi.stubGlobal('EventSource', undefined)
     expect(() => renderHook(() => useGlobalEvents(usage), { wrapper })).not.toThrow()
     expect(FakeEventSource.instances).toHaveLength(0)
+  })
+})
+
+describe('useGlobalEvents — project details that git answers late (hearsay-tools/squawk#5800)', () => {
+  const { branch: _, ...entry } = makeProject('web')
+  const waiting = { bootProject: BOOT, projectsDir: '/repos', projects: [{ ...entry, detailsPending: true }] }
+  const arrived = { ...waiting, projects: [{ ...entry, branch: 'feature/late' }] }
+
+  /** The sidebar header beside the stream, over a registry whose reads the test answers in turn. */
+  function mountHeader() {
+    const reads: ReturnType<typeof deferredResponse>[] = []
+    setApiTransport(async (url) => {
+      if (!url.endsWith('/projects')) return new Promise<Response>(() => {})
+      const read = deferredResponse()
+      reads.push(read)
+      return read.promise
+    })
+    client.setQueryData(queryKeys.health, { bootProject: BOOT, capabilities: { localHandoff: false } })
+    setApiScope('web')
+    const Header = () => { useGlobalEvents(usage); return <SidebarProjectHeader /> }
+    const view = render(<Header />, { wrapper: ({ children }) => (
+      <QueryClientProvider client={client}><MemoryRouter initialEntries={['/p/web/']}>
+        <ProjectScopeProvider projectId="web">{children}</ProjectScopeProvider>
+      </MemoryRouter></QueryClientProvider>
+    ) })
+    const text = (slot: string) => view.container.querySelector(`[data-slot="project-header-${slot}"]`)?.textContent
+    const answer = (index: number, body: unknown) => act(async () => reads[index]!.resolve(json(body)))
+    const showsBranch = async (read = 1) => {
+      await waitFor(() => expect(reads).toHaveLength(read + 1))
+      await answer(read, arrived)
+      await waitFor(() => expect(text('detail')).toBe('feature/late'))
+      expect(text('name')).toBe(entry.name)
+    }
+    return { source: FakeEventSource.last, reads, text, answer, showsBranch }
+  }
+  /** The server sends its first ping only after its listeners are attached. */
+  const attach = (source: FakeEventSource) => { source.open(); source.emit('ping', '') }
+
+  it('names the project while they are missing, and shows them on project-updated', async () => {
+    const { source, reads, text, answer, showsBranch } = mountHeader()
+    await answer(0, waiting)
+    await waitFor(() => expect(text('name')).toBe(entry.name))
+    expect(text('detail')).toBe('Loading…')
+    attach(source)
+    await waitFor(() => expect(reads).toHaveLength(2))
+    await answer(1, waiting)
+    expect(text('detail')).toBe('Loading…')
+    source.emit('project-updated', JSON.stringify({ id: 'web' }))
+    await showsBranch(2)
+  })
+
+  it('reads again when the event arrives during the first read', async () => {
+    const { source, reads, answer, showsBranch } = mountHeader()
+    attach(source)
+    await waitFor(() => expect(reads).toHaveLength(1))
+    source.emit('project-updated', JSON.stringify({ id: 'web' }))
+    await waitFor(() => expect(reads).toHaveLength(2))
+    await answer(0, waiting)
+    await showsBranch()
+  })
+
+  it.each(['before', 'after'])('reads again when the event was sent to nobody, and the first read lands %s the stream attaches', async (order) => {
+    const { source, answer, showsBranch } = mountHeader()
+    if (order === 'before') await answer(0, waiting)
+    attach(source)
+    if (order === 'after') await answer(0, waiting)
+    await showsBranch()
+  })
+
+  it('reads the registry once when its first answer is complete', async () => {
+    const { source, reads, text, answer } = mountHeader()
+    attach(source)
+    await answer(0, arrived)
+    await waitFor(() => expect(text('detail')).toBe('feature/late'))
+    expect(reads).toHaveLength(1)
   })
 })
 
@@ -2254,7 +2331,7 @@ describe('useGlobalEvents — runs index patches (hearsay-tools/cezarion#2729)',
     source.emit('ready', streamReady())
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     source.emit('project-updated', JSON.stringify({ id: BOOT }))
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(client.getQueryState(workspaceQueryKeys.projects)?.isInvalidated).toBe(true)
     expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
     act(() => void vi.advanceTimersByTime(400))
     expect(indexInvalidations(invalidate)).toBe(0)

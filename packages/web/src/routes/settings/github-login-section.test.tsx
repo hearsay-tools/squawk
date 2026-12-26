@@ -87,6 +87,43 @@ describe('the two logins of a project', () => {
   })
 })
 
+describe('a setting that names a login Squawk cannot use', () => {
+  const REASON = "'gone' is missing from the saved logins"
+  const gone = { id: 'gone', unusable: REASON }
+  const lost = { id: 'lost', unusable: "'lost' is missing from the saved logins" }
+  const alerts = () => screen.queryAllByRole('alert').map(alert => alert.textContent)
+  const text = (reason: string) => `Squawk cannot use this login: ${reason}. Choose another login or the host login.`
+
+  it('names each one at its own field, never shows the host login, and repairs one at a time', async () => {
+    const { cockpit, agents } = await show({ cockpit: gone, agents: lost, logins: [host] })
+    expect([cockpit.textContent, agents.textContent]).toEqual(['gone (cannot be used)', 'lost (cannot be used)'])
+    expect(alerts()).toEqual([text(REASON), text(lost.unusable)])
+    vi.mocked(putGithubLogin).mockResolvedValueOnce({ cockpit: null, agents: lost, logins: [host] }).mockResolvedValueOnce({ cockpit: null, agents: host, logins: [host] })
+    await chooseOption(cockpit, 'Host login')
+    await waitFor(() => expect(cockpit.textContent).toBe('Host login'))
+    expect(alerts()).toEqual([text(lost.unusable)])
+    await chooseOption(agents, /^Host ·/)
+    await waitFor(() => expect(agents.textContent).toContain('/srv/gh-host'))
+    expect(alerts()).toEqual([])
+    expect(sent()).toEqual([{ setting: 'cockpit', loginId: null }, { setting: 'agents', loginId: 'host' }])
+  })
+
+  it('saves the same login again', async () => {
+    const { agents } = await show({ ...NONE, agents: { id: 'host', unusable: "'host' is a folder login, which cannot have a level" } })
+    vi.mocked(putGithubLogin).mockResolvedValue({ ...NONE, agents: host })
+    await chooseOption(agents, /^Host ·/)
+    await waitFor(() => expect(agents.textContent).toContain('/srv/gh-host'))
+    expect(sent()).toEqual([{ setting: 'agents', loginId: 'host' }])
+  })
+
+  it('gives only the reason without settings access', async () => {
+    const { cockpit } = await show({ ...NONE, cockpit: gone }, false)
+    expect((cockpit as HTMLButtonElement).disabled).toBe(true)
+    expect(cockpit.textContent).toBe('gone (cannot be used)')
+    expect(alerts()).toEqual([`Squawk cannot use this login: ${REASON}.`])
+  })
+})
+
 describe('Add a login', () => {
   it('reports a typed folder as unsaved until it is added', async () => {
     await show(NONE)

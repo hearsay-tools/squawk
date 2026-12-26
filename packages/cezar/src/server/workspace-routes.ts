@@ -313,7 +313,7 @@ export function createRunsIndexRoutes(deps: RunsIndexRouteDeps) {
       // idle and missing projects, without exposing project data in the task index.
       const metadata = projects.map((project) => [
         project.id, project.name, project.root, project.tags, project.status, project.branch, project.maxParallel,
-        project.forge, project.repoUrl, project.repoIdentity,
+        project.forge, project.repoUrl, project.repoIdentity, project.detailsPending,
       ]);
       const body: RunsIndexResponse = {
         projectsDigest: createHash('sha256').update(JSON.stringify(metadata)).digest('hex'),

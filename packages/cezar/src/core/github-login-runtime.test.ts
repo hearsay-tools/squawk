@@ -1,9 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../features/github/built-in-forges.testkit.ts';
 import { BOT, githubLoginFixture, HOST_USER } from './github-login.testkit.ts';
 import { forgeForRemote } from './forge-registry.ts';
+import { isAgentsLoginRefusal } from './launch-refusal.ts';
 import { githubCockpitProjectLogin, resolveGithubAgentsLogin, resolveGithubCockpitGitEnv } from './github-login-runtime.ts';
 
 let f: ReturnType<typeof githubLoginFixture>;
@@ -76,8 +77,27 @@ describe('the check of an Agents login', () => {
     f.select();
     writeFileSync(join(f.configDir, 'hosts.yml'), 'github.com:\n    user: acme-bot\n');
     await expect(resolve()).rejects.toThrow(/acme-bot\[bot\].*no token/);
+  });
+
+  it('says that the setting cannot be read when the store is corrupt, also for a project without one', async () => {
     writeFileSync(f.home.githubLogins, '{');
-    await expect(resolve()).rejects.toThrow(/^The session did not start\. The Agents login of this project cannot be used: .*corrupt/);
+    const reason = `setting cannot be read: GitHub login store is corrupt: ${f.home.githubLogins}`;
+    const agents = await resolve().catch((error: Error) => error.message);
+    expect(agents).toBe(`The session did not start. The Agents login ${reason}`);
+    expect(isAgentsLoginRefusal(String(agents))).toBe(true);
+    await expect(resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home)).rejects.toThrow(`The Cockpit login ${reason}`);
+  });
+
+  it.each(['agents', 'cockpit'] as const)('stops on a missing %s login with the way to repair it, and the other setting still works', async setting => {
+    f.select(BOT, setting);
+    writeFileSync(f.home.githubLogins, readFileSync(f.home.githubLogins, 'utf8').replaceAll('"login":"bot"', '"login":"gone"').replaceAll('"login": "bot"', '"login": "gone"'));
+    const run = { agents: resolve, cockpit: () => resolveGithubCockpitGitEnv(f.repo, f.dataDir, f.home) };
+    const { [setting]: bad, [setting === 'agents' ? 'cockpit' : 'agents']: good } = run;
+    const message = await bad!().then(() => '', (error: Error) => error.message);
+    expect(message).toContain(`${setting === 'agents' ? 'The session did not start. The Agents' : 'The Cockpit'} login of this project cannot be used: 'gone' is missing from the saved logins. Choose a login in Settings → GitHub login`);
+    expect(isAgentsLoginRefusal(message)).toBe(setting === 'agents');
+    await expect(good!()).resolves.toBeUndefined();
+    expect(f.calls()).toEqual([]);
   });
 });
 

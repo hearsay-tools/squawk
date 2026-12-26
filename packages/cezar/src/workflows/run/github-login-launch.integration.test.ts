@@ -59,7 +59,7 @@ describe('a launch with an Agents login', () => {
   };
 
   it.each([
-    ['is corrupt', () => '{', /cannot be used: .*corrupt/],
+    ['is corrupt', () => '{', /setting cannot be read: .*corrupt/],
     ['has no login with the selected name', (store: string) => JSON.stringify({ ...JSON.parse(store), logins: [] }), /cannot be used: .*'bot' is missing/],
   ])('fails the step, not as a crash, when the login store %s', async (_label, change, reason) => {
     f.select();
@@ -67,6 +67,10 @@ describe('a launch with an Agents login', () => {
     const { state, launched } = await preamble();
     expect(launched).toMatchObject({ stale: false, refusal: expect.stringMatching(reason) });
     expect(state.liveSession.agentsLogin).toBeUndefined();
+    expect(classifyProviderError(`step "task" failed: ${launched.refusal}`)).toBeNull();
+    // The host login repairs the setting, as the settings page saves it.
+    writeFileSync(f.home.githubLogins, JSON.stringify({ version: 1, logins: [], projects: { [f.repo]: { agents: {} } } }));
+    expect((await launch()).env).toEqual(part);
   });
 
   it('fails the step with the reason, not as a crash', async () => {
