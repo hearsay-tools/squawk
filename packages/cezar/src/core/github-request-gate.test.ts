@@ -7,7 +7,7 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  ghCommand, githubCallLogin, type GithubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, RequestPermits, type GithubRequestPriority,
+  ghCommand, githubCallLogin, type GithubCallLogin, GithubLoginChangedError, githubRequestGate, githubRequestGateFor, isGithubRateLimit, runGithubRequest, withGithubDispatchCheck, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
 import { hostProject } from '../features/github/github-project.testkit.ts';
 
@@ -173,6 +173,51 @@ describe('GithubRequestGate', () => {
     expect(environment).toHaveBeenCalledTimes(2);
     pass();
     await expect(second).resolves.toBeDefined();
+  });
+
+  it('keeps a shared login check usable for concurrent and later manual requests after a handoff', async () => {
+    const gate = new GithubRequestGate();
+    const verify = vi.fn(async () => ({ env: {}, gitConfig: [] }));
+    let cached: ReturnType<typeof verify> | undefined;
+    const environment = vi.fn(() => cached ??= gate.run(verify));
+    const login = githubCallLogin({ key: () => 'shared:t', environment });
+    const poll = vi.fn(async () => 'poll');
+    const manual = () => runGithubRequest(login, async () => 'manual');
+    let current = true;
+    const check = () => { if (!current) throw new Error('ownership lost'); };
+    // Both callers join the same promise before the identity request gets its permit.
+    const stale = withGithubDispatchCheck(check, () => runGithubRequest(login, poll));
+    const joined = manual();
+    expect(environment).toHaveBeenCalledTimes(2);
+    current = false;
+    const results = await Promise.allSettled([stale, joined]);
+    expect(results[1]).toEqual({ status: 'fulfilled', value: 'manual' });
+    await expect(manual()).resolves.toBe('manual');
+    expect(results[0]).toMatchObject({ status: 'rejected', reason: new Error('ownership lost') });
+    expect(verify).toHaveBeenCalledOnce();
+    expect(poll).not.toHaveBeenCalled();
+  });
+
+  it('lets shared token replacement finish but does not retry the stale request', async () => {
+    let current = true;
+    const check = () => { if (!current) throw new Error('ownership lost'); };
+    const gate = new GithubRequestGate();
+    const refresh = vi.fn(async () => true);
+    const replaceRefused = () => {
+      const pending = gate.run(refresh);
+      current = false;
+      return pending;
+    };
+    const environment = vi.fn(async () => ({ env: {}, gitConfig: [], usedToken: () => ({ replaceRefused }) }));
+    const login = githubCallLogin({ key: () => 'refresh:t', environment });
+    const request = vi.fn(async (checked: GithubCallLogin) => {
+      await checked.environment();
+      return { code: 1, stderr: 'HTTP 401' };
+    });
+    await expect(withGithubDispatchCheck(check, () => runGithubRequest(login, request))).rejects.toThrow('ownership lost');
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(environment).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it('doubles the pause for each further rate limit up to the maximum, and resets it after a reply', () => {
