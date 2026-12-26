@@ -25,6 +25,7 @@ import { PLUGIN_ENTRY_SUBPATHS } from '../src/plugin/resolve-hook.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = process.argv[2] ? resolve(process.argv[2]) : join(here, '..', 'dist');
+const runtimeOnly = process.argv[3] === '--runtime-only';
 const contractRoot = join(here, '..', '..', 'contract');
 const entry = join(contractRoot, 'src', 'index.ts');
 const outdir = join(dist, 'contract');
@@ -39,7 +40,7 @@ const scan = (dir) => {
     const p = join(dir, entry.name);
     if (entry.isDirectory()) {
       if (p !== outdir) scan(p);
-    } else if (/\.(js|d\.ts|js\.map)$/.test(entry.name)) {
+    } else if (/\.js(?:\.map)?$/.test(entry.name) || (!runtimeOnly && entry.name.endsWith('.d.ts'))) {
       const text = readFileSync(p, 'utf8');
       if (text.includes('@open-mercato/cezar-contract') || text.includes(PLUGIN_CONTRACT)) referrers.push(p);
     }
@@ -111,9 +112,17 @@ function markEntries() {
   return count;
 }
 
+function finish(summary) {
+  if (!runtimeOnly) {
+    const repointed = repointPluginDecls();
+    const marked = markEntries();
+    summary += `, ${repointed} plugin declaration(s) repointed, ${marked} marked`;
+  }
+  console.log(`inline-contract ok — ${summary}`);
+}
+
 if (referrers.length === 0) {
-  const pluginDeclCount = repointPluginDecls();
-  console.log(`inline-contract ok — no contract package references, skipping bundling, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
+  finish('no contract package references, skipping bundling');
   process.exit(0);
 }
 
@@ -243,35 +252,25 @@ const require_ = createRequire(import.meta.url);
 const tsManifest = require_.resolve('typescript/package.json');
 const tscBin = join(dirname(tsManifest), require_(tsManifest).bin.tsc);
 
-// The declarations for the bundle above. `tsc` mirrors `src/**` into `outdir`, so `index.d.ts`
-// lands beside `index.js` and its relative siblings (`./health.js` → `./health.d.ts`) resolve as
-// TypeScript expects. Those siblings have no runtime twin, which is correct: the bundle is
-// self-contained and nothing imports those paths at runtime.
-execFileSync(
-  process.execPath,
-  [
-    tscBin,
-    '--project',
-    join(contractRoot, 'tsconfig.json'),
-    '--emitDeclarationOnly',
-    '--declarationMap',
-    'false',
-    '--sourceMap',
-    'false',
-    '--outDir',
-    outdir,
-  ],
-  { stdio: 'inherit' },
-);
-for (const name of CONTRACT_ENTRIES.values()) {
-  if (existsSync(join(outdir, `${name}.d.ts`))) continue;
-  console.error(`inline-contract: tsc emitted no ${name}.d.ts — the bundled contract would ship untyped`);
-  process.exit(1);
-}
+// Keep the contract's own semantic check in the browser build. Only packages need
+// declarations beside the bundle and copies beside the pure browser modules.
+const project = [tscBin, '--project', join(contractRoot, 'tsconfig.json')];
+if (runtimeOnly) {
+  execFileSync(process.execPath, [...project, '--noEmit'], { stdio: 'inherit' });
+} else {
+  execFileSync(process.execPath, [
+    ...project, '--emitDeclarationOnly', '--declarationMap', 'false', '--sourceMap', 'false', '--outDir', outdir,
+  ], { stdio: 'inherit' });
+  for (const name of CONTRACT_ENTRIES.values()) {
+    if (existsSync(join(outdir, `${name}.d.ts`))) continue;
+    console.error(`inline-contract: tsc emitted no ${name}.d.ts — the bundled contract would ship untyped`);
+    process.exit(1);
+  }
 
-for (const name of PURE_CONTRACT_MODULES) {
-  const decl = `${name}.d.ts`;
-  writeFileSync(join(pureDir, decl), readFileSync(join(outdir, decl)));
+  for (const name of PURE_CONTRACT_MODULES) {
+    const decl = `${name}.d.ts`;
+    writeFileSync(join(pureDir, decl), readFileSync(join(outdir, decl)));
+  }
 }
 for (const file of readdirSync(pureDir)) {
   const text = readFileSync(join(pureDir, file), 'utf8');
@@ -287,5 +286,4 @@ for (const p of referrers) {
   if (!rel.startsWith('.')) rel = `./${rel}`;
   writeFileSync(p, readFileSync(p, 'utf8').replace(PRIVATE_SPEC, `'${rel}'`), 'utf8');
 }
-const pluginDeclCount = repointPluginDecls();
-console.log(`inline-contract ok — contract bundled with declarations, ${referrers.length} file(s) repointed, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
+finish(`contract bundled${runtimeOnly ? '' : ' with declarations'}, ${referrers.length} file(s) repointed`);

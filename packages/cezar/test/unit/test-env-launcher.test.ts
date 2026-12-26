@@ -114,14 +114,14 @@ function makeFixture(withSetsid: boolean): { root: string; path: string } {
   copyFileSync(join(repoRoot, '.ai/scripts/e2e-catalogs.mjs'), join(root, '.ai/scripts/e2e-catalogs.mjs'));
   mkdirSync(join(root, 'packages/web/e2e/fixtures'), { recursive: true });
   cpSync(join(repoRoot, 'packages/web/e2e/fixtures/catalogs'), join(root, 'packages/web/e2e/fixtures/catalogs'), { recursive: true });
-  // The real postbuild bundles the contract; here it only records which dist it was handed.
+  // The real postbuild bundles the contract; here it only records its arguments.
   mkdirSync(join(root, 'packages/cezar/scripts'), { recursive: true });
   for (const file of ['mock-skill-fixtures.mjs', 'mock-skill-list-data.mjs', 'mock-skill-data.mjs']) {
     copyFileSync(join(repoRoot, 'packages/cezar/scripts', file), join(root, 'packages/cezar/scripts', file));
   }
   cpSync(join(repoRoot, 'packages/cezar/scripts/mock-skill-data'), join(root, 'packages/cezar/scripts/mock-skill-data'), { recursive: true });
   writeFileSync(join(root, 'packages/cezar/scripts/inline-contract.mjs'),
-    "import { writeFileSync } from 'node:fs';\nwriteFileSync('.ai/inline-contract-dist', process.argv[2] ?? '(default)');\n");
+    "import { writeFileSync } from 'node:fs';\nwriteFileSync('.ai/inline-contract-args', JSON.stringify(process.argv.slice(2)));\n");
   writeFileSync(join(root, 'packages/cezar/scripts/build-plugin-screens.mjs'),
     "import { writeFileSync } from 'node:fs';\nwriteFileSync('.ai/build-plugin-screens-dist', process.argv[2] ?? '(default)');\n");
   writeFileSync(join(root, 'packages/cezar/scripts/copy-runner-assets.mjs'),
@@ -186,7 +186,9 @@ case "$*" in
     mkdir -p packages/cezar/node_modules/zod
     printf '{"name":"zod"}' > packages/cezar/node_modules/zod/package.json
     ;;
-  'exec -w @wjarka/cezarion -- tsc '*) server "\${out:-packages/cezar/dist}" ;;
+  'exec -w @wjarka/cezarion -- tsc '*)
+    printf '%s\\n' "$@" > .ai/tsc-args
+    server "\${out:-packages/cezar/dist}" ;;
   'run build -w @open-mercato/cezar-web'*)
     printf '%s\\n' "\${VITE_HSQ_E2E:-production}" >> .ai/build-invocations
     printf '%s\\n' "\${NODE_ENV-unset}" >> .ai/build-node-env
@@ -225,7 +227,7 @@ done
   symlinkSync('npm', join(root, 'bin/pnpm'));
   // The served project is a clone of this checkout, so the fixture is a repository whose
   // generated state is ignored the way the real one's is.
-  writeFileSync(join(root, '.gitignore'), '/.ai/qa/\n/bin/\nnode_modules/\n/packages/cezar/dist/\n/packages/cezar/web/\n/.ai/build-invocations\n/.ai/build-node-env\n/.ai/inline-contract-dist\n/.ai/build-plugin-screens-dist\n/.ai/copy-runner-assets-args\n/.ai/app-argv\n/.ai/app-product-env\n/app.pid\n');
+  writeFileSync(join(root, '.gitignore'), '/.ai/qa/\n/bin/\nnode_modules/\n/packages/cezar/dist/\n/packages/cezar/web/\n/.ai/build-invocations\n/.ai/build-node-env\n/.ai/inline-contract-args\n/.ai/tsc-args\n/.ai/build-plugin-screens-dist\n/.ai/copy-runner-assets-args\n/.ai/app-argv\n/.ai/app-product-env\n/app.pid\n');
   const git = (...args: string[]) => fixtureGit(root, ...args);
   git('init', '-q', '-b', 'main');
   git('add', '-A');
@@ -338,8 +340,11 @@ test('the bootstrap builds into the ignored mirror and never writes the producti
   assert.equal(existsSync(join(fixture.root, E2E_BUILD, 'dist/index.js')), true);
   assert.equal(existsSync(join(fixture.root, E2E_BUILD, 'web/dist/.cez-e2e-build')), true);
   // Absolute, because inline-contract and copy-runner-assets run from the repo root and tsc from the workspace.
-  const inlineDist = readFileSync(join(fixture.root, '.ai/inline-contract-dist'), 'utf8');
-  assert.equal(readFileSync(join(fixture.root, '.ai/build-plugin-screens-dist'), 'utf8'), inlineDist);
+  const inlineDist = readFileSync(join(fixture.root, '.ai/build-plugin-screens-dist'), 'utf8');
+  assert.deepEqual(JSON.parse(readFileSync(join(fixture.root, '.ai/inline-contract-args'), 'utf8')), [inlineDist, '--runtime-only']);
+  assert.deepEqual(readFileSync(join(fixture.root, '.ai/tsc-args'), 'utf8').trim().split('\n'), [
+    'exec', '-w', '@wjarka/cezarion', '--', 'tsc', '-p', 'tsconfig.json', '--declaration', 'false', '--outDir', inlineDist,
+  ]);
   assert.match(inlineDist, /^\/.*\/\.ai\/qa\/build\/cezar\/dist$/);
   const repoDir = inlineDist.slice(0, -'/.ai/qa/build/cezar/dist'.length);
   assert.deepEqual(
