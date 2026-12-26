@@ -49,9 +49,9 @@ function LocationProbe() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function MountedStationHeading() {
-  const header = useStationPageHeading({ station: 'working' })
-  return <PageShell template="Board" route="working" density="full" header={header} />
+function MountedStationHeading({ station }: { station: 'needs-you' | 'working' | 'finished' }) {
+  const header = useStationPageHeading({ station })
+  return <PageShell template="Board" route={station} density="full" header={header} />
 }
 
 const mountedStationData: StationData = {
@@ -62,10 +62,42 @@ const mountedStationData: StationData = {
 }
 
 describe('AppShell', () => {
-  it('publishes the station bar count to a mounted page heading', () => {
-    renderShell('/p/acme/working', { stationData: mountedStationData }, <MountedStationHeading />)
-    expect(screen.getByRole('heading', { level: 1, name: '3 tasks in flight' })).toBeTruthy()
+  it.each([
+    ['needs-you', 'needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
+    ['working', 'working', { counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }, '3 tasks in flight'],
+    ['finished', 'finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }, '2 unread results'],
+    ['finished failed', 'finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }, '1 failed result to read'],
+  ] as const)('uses one count source for the desktop station bar and %s heading', (_label, station, overrides, heading) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+    const data: StationData = {
+      counts: overrides.counts,
+      signal: overrides.counts,
+      decisions: 'decisions' in overrides ? overrides.decisions : [],
+      waitingTaskIds: [],
+    }
+    renderShell('/p/acme/' + station, { repo: { name: 'acme', branch: 'main' }, stationData: data }, <MountedStationHeading station={station} />)
+    const barCount = document.querySelector(`[data-station="${station}"] [data-slot="station-count"]`)?.textContent
+    expect(barCount).toMatch(/^[0-9]+/)
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
     expect(screen.getByRole('heading', { level: 1 }).closest('[data-slot="app-shell"]')).not.toBeNull()
+  })
+
+  it('keeps the page heading unknown when station data is loading or unread', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+    for (const countsUnread of [false, true]) {
+      renderShell('/p/acme/working', { repo: { name: 'acme', branch: 'main' }, stationData: undefined, countsUnread }, <MountedStationHeading station="working" />)
+      expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent ?? (countsUnread ? '?' : '')).toBe(countsUnread ? '?' : '')
+      expect(screen.getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
+      cleanup()
+    }
+  })
+
+  it('matches counts on All projects as well as a project', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+    const data = { ...mountedStationData, counts: { ...mountedStationData.counts, inMotion: 4 }, signal: { ...mountedStationData.signal, inMotion: 4 } }
+    renderShell('/working', { stationData: data }, <MountedStationHeading station="working" />)
+    expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('4')
+    expect(screen.getByRole('heading', { level: 1, name: '4 tasks in flight' })).toBeTruthy()
   })
 
   it('resets the main scroller to the top on navigation (#mobile-scroll-top)', () => {

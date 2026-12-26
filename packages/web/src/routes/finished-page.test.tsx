@@ -193,6 +193,7 @@ describe.each(CASES)('the Finished page of the $name', ({ path, page, listPath, 
     startCockpit(RUNS)
     open()
     expect(await screen.findByRole('heading', { level: 1, name: 'Finished' })).toBeTruthy()
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Finished · cezarion')
     await waitFor(() => expect(rowIds()).toEqual(['new', 'mid', 'old']))
     expect(tab('active').textContent).toContain('3')
     expect(tab('active').getAttribute('aria-pressed')).toBe('true')

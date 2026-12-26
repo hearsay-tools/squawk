@@ -25,7 +25,7 @@ export function stationPageHeading(context: StationPageContextValue, { station, 
   const line = stationSubtitle(station, context, subtitle, now)
   const scopeName = scope ?? context.scopeName
   return {
-    eyebrow: scopeName ? `${STATION_NAMES[station].name} · ${scopeName}` : STATION_NAMES[station].name,
+    eyebrow: scopeName ? <>{STATION_NAMES[station].name} · {scopeName}</> : STATION_NAMES[station].name,
     ...(station === 'github' ? { headerSlot: 'gh-masthead', scopeSlot: 'gh-title-qualifier' } : {}),
     title,
     ...(titleScope !== undefined ? { scope: titleScope } : {}),
@@ -74,7 +74,7 @@ function stationCount(station: StationId, context: StationPageContextValue): num
 function stationSubtitle(station: StationId, context: StationPageContextValue, existing: ReactNode, now: number): ReactNode {
   if (station === 'github') return existing
   if (context.incomplete) {
-    if (station === 'needs-you') return 'Could not read all projects.'
+    if (station === 'needs-you') return undefined
     return withOtherHostSubtitle(station, context, existing)
   }
   if (station === 'needs-you') return towerSubtitle(context, now)
@@ -99,9 +99,13 @@ function withOtherHostSubtitle(station: StationId, context: StationPageContextVa
   if (context.scopeName !== 'All projects' || (station !== 'working' && station !== 'finished') || !context.otherHosts) return existing
   if (station === 'working') {
     const count = context.otherHosts.inMotion
-    return count > 0 ? <>{existing}<span className="ml-2">{count} more tasks in flight on other hosts.</span></> : existing
+    return appendOtherHostLine(existing, count, `${count} more ${count === 1 ? 'task' : 'tasks'} in flight on other hosts.`)
   }
-  const count = context.otherHosts.failedUnread || context.otherHosts.finishedUnread
+  const count = context.otherHosts.failedUnread + context.otherHosts.finishedUnread
+  return appendOtherHostLine(existing, count, `${count} more unread ${count === 1 ? 'result' : 'results'} on other hosts.`)
+}
+
+function appendOtherHostLine(existing: ReactNode, count: number, line: string): ReactNode {
   if (count === 0) return existing
-  return <>{existing}<span className="ml-2">{count} more unread results on other hosts.</span></>
+  return existing ? <>{existing}<span className="ml-2">{line}</span></> : <span>{line}</span>
 }

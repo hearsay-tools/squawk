@@ -67,7 +67,7 @@ describe('station page headings', () => {
   it('keeps a known Tower count when another project is unread', () => {
     render(<Fixture value={{ ...data({ decisions: [{ key: 'one', title: 'Task', kind: 'Question', since: '1970-01-01T00:00:00.000Z', askedAt: '1970-01-01T00:00:00.000Z' }] }), incomplete: true }} station="needs-you" />)
     expect(screen.getByRole('heading', { level: 1, name: '1 decision needs you' })).toBeTruthy()
-    expect(screen.getByText('Could not read all projects.')).toBeTruthy()
+    expect(screen.queryByText('Could not read all projects.')).toBeNull()
   })
 
   it('keeps the live line when In flight is incomplete but its count is known', () => {
@@ -76,9 +76,18 @@ describe('station page headings', () => {
     expect(screen.getByText('Live · updated now')).toBeTruthy()
   })
 
-  it('names other-host Hangar results with a result unit', () => {
-    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 2 } }} station="finished" />)
-    expect(screen.getByText('2 more unread results on other hosts.')).toBeTruthy()
+  it('uses singular other-host units and sums Hangar results', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 0 } }} station="finished" />)
+    expect(screen.getByText('1 more unread result on other hosts.')).toBeTruthy()
+    cleanup()
+
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 0, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }} station="finished" />)
+    expect(screen.getByText('3 more unread results on other hosts.')).toBeTruthy()
+  })
+
+  it('does not add a gap before an other-host line when no existing subtitle exists', () => {
+    render(<Fixture value={{ ...data({ counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 } }), scopeName: 'All projects', otherHosts: { needsYou: 0, inMotion: 1, failedUnread: 0, finishedUnread: 0 } }} station="working" />)
+    expect(screen.getByText('1 more task in flight on other hosts.').className).not.toContain('ml-2')
   })
 
 

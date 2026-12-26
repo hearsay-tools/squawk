@@ -408,7 +408,7 @@ describe('the phone filter pills and entry rules (hearsay-tools/squawk#5169)', (
     stub()
     renderAt('/github?filter=no-task')
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Issues and pull requests')
+    expect(screen.getByRole('heading', { level: 1, name: 'Issues and pull requests All open' })).toBeTruthy()
     // Issues | Pull requests, then the view's filter pills, above the search line.
     const header = document.querySelector('[data-slot="gh-header"]')!
     expect([...header.children].map((child) => child.getAttribute('data-slot'))).toEqual(['gh-tabs', 'gh-filter-pills', 'gh-filter-toolbar'])
