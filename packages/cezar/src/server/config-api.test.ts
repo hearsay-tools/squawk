@@ -277,6 +277,15 @@ describe('the config API', () => {
     expect(rawFile().defaultModels).toBeUndefined();
   });
 
+  it('round-trips an intermediate maxParallel and preserves it on an unrelated PUT', async () => {
+    const res = await put({ maxParallel: 48 });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ maxParallel: 48 });
+    await put({ systemPrompt: 'Be brief.' });
+    expect(rawFile()).toMatchObject({ maxParallel: 48, systemPrompt: 'Be brief.' });
+    expect((await getBody()).maxParallel).toBe(48);
+  });
+
   it('PUT merges into the raw file — user keys survive, defaults never materialize', async () => {
     writeFileSync(
       configPath(),

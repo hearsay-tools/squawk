@@ -408,6 +408,22 @@ describe('Global settings → Projects', () => {
     expect(row('shop-backend')).not.toBeNull()
   })
 
+  it('pins a custom count above 16 for one project and restores inheritance', async () => {
+    serve()
+    renderProjects()
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    await chooseOption(maxParallelSelect('shop-backend')!, 'Custom…')
+    const input = await screen.findByRole('spinbutton', { name: 'Custom task limit' })
+    fireEvent.change(input, { target: { value: '73' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(maxParallelSelect('shop-backend')!.textContent).toBe('73'))
+    expect(patches()).toEqual([
+      { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { maxParallel: 73 } },
+    ])
+    await chooseOption(maxParallelSelect('shop-backend')!, /^Inherit workspace/)
+    await waitFor(() => expect(patches().at(-1)?.body).toEqual({ maxParallel: null }))
+  })
+
   it('pins a per-project max-parallel and can clear it back to inherit (2026-07-22)', async () => {
     serve()
     renderProjects()

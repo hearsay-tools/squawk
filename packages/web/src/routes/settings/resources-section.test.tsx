@@ -160,6 +160,38 @@ describe('Global settings → Resources', () => {
     expect(puts()[0]?.body).toEqual({ resources: { maxParallel: 6 } })
   })
 
+  it('saves an intermediate parallel limit only when applied, then displays the saved count', async () => {
+    serve()
+    renderResources()
+    await chooseOption('Max parallel tasks', 'Custom…')
+    const input = await screen.findByRole('spinbutton', { name: 'Custom task limit' })
+    const apply = screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' })
+    for (const value of ['', '0', '1.5', '1025']) {
+      fireEvent.change(input, { target: { value } })
+      expect(apply.disabled).toBe(true)
+    }
+    fireEvent.change(input, { target: { value: '48' } })
+    expect(puts()).toHaveLength(0)
+    fireEvent.click(apply)
+    await waitFor(() => expect(parallelSelect()!.textContent).toBe('48'))
+    expect(puts().map((request) => request.body)).toEqual([{ resources: { maxParallel: 48 } }])
+    expect(cueOf(parallelSelect()!)).toBe('Saved')
+  })
+
+  it('keeps a loaded custom count on cancel and can switch to the highest preset', async () => {
+    serve({ maxParallel: 47 })
+    renderResources()
+    await chooseOption('Max parallel tasks', 'Custom…')
+    const input = await screen.findByRole<HTMLInputElement>('spinbutton', { name: 'Custom task limit' })
+    expect(input.value).toBe('47')
+    fireEvent.change(input, { target: { value: '33' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(puts()).toHaveLength(0)
+    expect(parallelSelect()!.textContent).toBe('47')
+    await chooseOption(parallelSelect()!, '1024')
+    await waitFor(() => expect(puts()[0]?.body).toEqual({ resources: { maxParallel: 1024 } }))
+  })
+
   it('links workspace limits to the per-project controls', async () => {
     serve()
     renderResources()
@@ -180,7 +212,7 @@ describe('Global settings → Resources', () => {
     expect(puts()[0]?.body).toEqual({ resources: { maxMonitoringSessions: 3 } })
   })
 
-  it('offers every parallel and monitoring capacity, including zero extra sessions', async () => {
+  it('offers parallel presets above 16 and every monitoring capacity, including zero extra sessions', async () => {
     serve({ maxMonitoringSessions: 0 })
     renderResources()
     await waitFor(() => expect(monitoringSelect()).not.toBeNull())

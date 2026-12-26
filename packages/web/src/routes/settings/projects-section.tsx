@@ -1,11 +1,10 @@
-import { OptionSelect } from '@/components/option-select'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FoldersIcon, PlusIcon, XIcon } from '@/components/design-icons'
 
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { AddProjectDialog } from '@/components/add-project-dialog'
-import { maxParallelOptions } from './resource-options'
+import { ParallelCountSelect } from './parallel-count-select'
 
 import { putWorkspaceConfig } from '@/api/client'
 import {
@@ -66,8 +65,6 @@ import { SETTINGS_LABEL_CLASS, SettingsField } from './settings-field'
 
 /** Which project the confirm dialog is about — `null` while it is closed. */
 type Confirming = ProjectListEntry | null
-
-/** Per-project concurrency bounds come from the shared contract constants. */
 
 /** Human wording for a registry status probe. `not-git` is fully usable (single-queue
  *  degraded mode), so it reads as a note rather than a fault; only `missing` is a problem.
@@ -682,12 +679,12 @@ export function MaxParallelSelect({
 }) {
   const update = useUpdateProject()
   // `''` is the inherit sentinel; a number is an explicit per-project ceiling.
-  const value = project.maxParallel === undefined ? '' : String(project.maxParallel)
   return (
-    <OptionSelect
+    <ParallelCountSelect
       aria-label={`Max parallel tasks for ${project.name}`}
       data-slot="project-max-parallel"
-      value={value}
+      value={project.maxParallel ?? ''}
+      workspaceMax={workspaceMax}
       disabled={update.isPending}
       onValueChange={(raw) => {
         const next = raw === '' ? null : Number(raw)
@@ -700,10 +697,6 @@ export function MaxParallelSelect({
         )
       }}
       className="settings-select w-full max-w-full bg-card"
-      options={[
-        { value: '', label: `Inherit workspace (${workspaceMax})` },
-        ...maxParallelOptions(project.maxParallel),
-      ]}
     />
   )
 }

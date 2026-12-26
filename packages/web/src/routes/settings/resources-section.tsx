@@ -4,7 +4,7 @@ import { GaugeIcon } from '@/components/design-icons'
 import { Link } from 'react-router'
 
 import { useWorkspaceConfig } from '@/api/queries'
-import { maxParallelOptions } from './resource-options'
+import { ParallelCountSelect } from './parallel-count-select'
 import type { SetWorkspaceConfigInput, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { Switch } from '@/components/ui/switch'
@@ -212,14 +212,13 @@ function MaxParallelField({
       hint="Limits how many tasks run at once."
       saved={saved}
     >
-      <OptionSelect
+      <ParallelCountSelect
         aria-label="Max parallel tasks"
         data-slot="resources-max-parallel"
         value={maxParallel}
         disabled={disabled}
         onValueChange={(next) => onSelect(Number(next))}
         className="settings-select w-28 max-w-full bg-card"
-        options={maxParallelOptions(maxParallel)}
       />
       <p className="text-xs text-muted-foreground">
         Need a different limit for one project?{' '}
