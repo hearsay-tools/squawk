@@ -78,6 +78,8 @@ export interface TranscriptMessageActions {
 
 export interface TranscriptRowModel {
   key: string
+  /** Stable identity of the last entry in this row, when the row has an entry. */
+  identity?: string | undefined
   scope: string
   content:
     | { kind: 'user-message'; message: TranscriptUserMessage }
@@ -409,6 +411,25 @@ function isMessageRow(row: TranscriptRowModel | undefined): boolean {
   return row?.content.kind === 'block' && row.content.block.kind === 'worker-conversation'
 }
 
+function lastThreadEntryId(block: ThreadBlock): string | undefined {
+  switch (block.kind) {
+    case 'entry':
+      return block.entry.id
+    case 'tool-card':
+      return block.item.id
+    case 'context-group':
+      return block.tools.at(-1)?.id
+    case 'streak':
+      return block.blocks.at(-1) === undefined ? undefined : lastThreadEntryId(block.blocks.at(-1)!)
+    case 'worker-conversation':
+      return block.batches.at(-1)?.messages.at(-1)?.id
+  }
+}
+
+function transcriptRowIdentity(content: TranscriptRowModel['content']): string | undefined {
+  return content.kind === 'block' ? lastThreadEntryId(content.block) : undefined
+}
+
 export function buildTranscriptRows(
   sections: readonly TranscriptSection[],
   _runId: string,
@@ -464,7 +485,10 @@ export function buildTranscriptRows(
       })
     }
   }
-  return rows
+  return rows.map((row) => {
+    const identity = transcriptRowIdentity(row.content)
+    return identity === undefined ? row : { ...row, identity }
+  })
 }
 
 /**
@@ -531,6 +555,7 @@ export function SessionTranscript({
     () =>
       rowModels.map((row, index) => ({
         key: row.key,
+        ...(row.identity === undefined ? {} : { identity: row.identity }),
         node: renderRowContent(row, messageActions?.[row.key], renderAsk, renderPermission, runId, taskTitles, recipientBackends),
         tight: isMessageRow(row) && isMessageRow(rowModels[index + 1]),
       })),

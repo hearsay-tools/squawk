@@ -82,11 +82,14 @@ export function useThreadScroll(
     onPrefetchOlder?: (() => void) | undefined
     onJumpToLatest?: (() => Promise<void>) | undefined
     rowKeys?: readonly string[]
+    rowIdentities?: readonly (string | undefined)[]
   } = {},
 ): ThreadScrollControls {
-  const { surface = 'document', onLoadOlder, onPrefetchOlder, onJumpToLatest, rowKeys = [] } = options
+  const { surface = 'document', onLoadOlder, onPrefetchOlder, onJumpToLatest, rowKeys = [], rowIdentities = [] } = options
   const rowKeysRef = useRef(rowKeys)
   rowKeysRef.current = rowKeys
+  const rowIdentitiesRef = useRef(rowIdentities)
+  rowIdentitiesRef.current = rowIdentities
   const onLoadOlderRef = useRef(onLoadOlder)
   onLoadOlderRef.current = onLoadOlder
   const onPrefetchOlderRef = useRef(onPrefetchOlder)
@@ -227,7 +230,7 @@ export function useThreadScroll(
   const measuredRows = useCallback((scroller: HTMLElement): ThreadRowPosition[] =>
     [...scroller.querySelectorAll<HTMLElement>('[data-slot="thread-row"][data-row-key]')].map((row) => {
       const rect = row.getBoundingClientRect()
-      return { key: row.dataset.rowKey!, top: rect.top, bottom: rect.bottom }
+      return { key: row.dataset.rowKey!, identity: row.dataset.rowIdentity, top: rect.top, bottom: rect.bottom }
     }), [])
 
   const pendingHistoryRestoreRef = useRef<{
@@ -260,7 +263,7 @@ export function useThreadScroll(
 
   const captureHistorySnapshot = useCallback((scroller: HTMLElement) => {
     const anchor = firstVisibleThreadAnchor(scroller.getBoundingClientRect().top, measuredRows(scroller))
-    const anchorIndex = anchor === undefined ? -1 : rowKeysRef.current.indexOf(anchor.key)
+    const anchorIndex = anchor === undefined ? -1 : rowKeysRef.current.indexOf(anchor.key) >= 0 ? rowKeysRef.current.indexOf(anchor.key) : anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(anchor.identity)
     return {
       beforeHeight: scroller.scrollHeight,
       beforeTop: scroller.scrollTop,
@@ -323,7 +326,7 @@ export function useThreadScroll(
     pendingHistoryRestoreRef.current = null
     const fallbackTop = pending.beforeTop + Math.max(0, current.scrollHeight - pending.beforeHeight)
     const viewportTop = current.getBoundingClientRect().top
-    const anchorIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key)
+    const anchorIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key) >= 0 ? rowKeysRef.current.indexOf(pending.anchor.key) : pending.anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(pending.anchor.identity)
     const handle = virtualizerRef.current
     if (handle && anchorIndex >= 0) {
       clearFlatAnchorSettle()
@@ -560,7 +563,7 @@ export function useThreadScroll(
   useLayoutEffect(() => {
     const pending = pendingHistoryRestoreRef.current
     if (pending) {
-      const committedIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key)
+      const committedIndex = pending.anchor === undefined ? -1 : rowKeysRef.current.indexOf(pending.anchor.key) >= 0 ? rowKeysRef.current.indexOf(pending.anchor.key) : pending.anchor.identity === undefined ? -1 : rowIdentitiesRef.current.indexOf(pending.anchor.identity)
       if (committedIndex > pending.anchorIndex) restoreHistoryAnchor()
       else pendingHistoryRestoreRef.current = null
     } else if (stuckRef.current) toBottom()

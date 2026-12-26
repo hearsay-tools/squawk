@@ -829,6 +829,49 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     scroller.remove()
   })
 
+  it('restores by entry identity when the anchor row key changes across an older-page load', async () => {
+    let resolveLoad!: () => void
+    const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => { resolveLoad = resolve }))
+    const scroller = document.createElement('main')
+    scroller.dataset.slot = 'main'
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 400, configurable: true },
+      scrollHeight: { value: 1_000, configurable: true },
+    })
+    scroller.getBoundingClientRect = () => ({
+      top: 0, bottom: 400, left: 0, right: 800, width: 800, height: 400, x: 0, y: 0, toJSON() {},
+    })
+    const content = document.createElement('div')
+    const row = document.createElement('div')
+    row.dataset.slot = 'thread-row'
+    row.dataset.rowKey = 'group:before'
+    row.dataset.rowIdentity = 'entry-2'
+    row.getBoundingClientRect = () => ({
+      top: 80, bottom: 160, left: 0, right: 800, width: 800, height: 80, x: 0, y: 80, toJSON() {},
+    })
+    content.append(row)
+    scroller.append(content)
+    const hook = renderHook(
+      ({ rowKeys, rowIdentities }: { rowKeys: string[]; rowIdentities: (string | undefined)[] }) =>
+        useThreadScroll('hist-identity', { onLoadOlder, rowKeys, rowIdentities }),
+      { initialProps: { rowKeys: ['group:before'], rowIdentities: ['entry-2'] } },
+    )
+    act(() => hook.result.current.attachContent(content))
+    const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
+    hook.result.current.virtualizerRef.current = handle as never
+    scroller.scrollTop = 80
+
+    act(() => hook.result.current.loadOlder())
+    await act(async () => { resolveLoad(); await Promise.resolve() })
+    act(() => hook.rerender({
+      rowKeys: ['older', 'group:after'],
+      rowIdentities: ['entry-1', 'entry-2'],
+    }))
+    expect(handle.scrollToIndex).toHaveBeenCalledWith(1, { align: 'start', offset: -80 })
+    hook.unmount()
+    scroller.remove()
+  })
+
   it('does not restore a stale history anchor after a failed older-page load when live rows arrive', async () => {
     let rejectLoad!: (error: Error) => void
     const onLoadOlder = vi.fn(() => new Promise<void>((_, reject) => { rejectLoad = reject }))

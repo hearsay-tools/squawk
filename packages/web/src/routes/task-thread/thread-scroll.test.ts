@@ -80,6 +80,9 @@ describe('stable history anchors', () => {
       { key: 'row-a', top: 200, bottom: 240 },
     ]
     expect(threadAnchorScrollTop(500, 100, anchor, after, 500)).toBe(620)
+    expect(threadAnchorScrollTop(500, 100, { ...anchor!, identity: 'entry-a' }, [
+      { key: 'changed-row', identity: 'entry-a', top: 200, bottom: 240 },
+    ], 500)).toBe(620)
   })
 
   it('falls back to height-delta restoration when the anchor row was evicted', () => {

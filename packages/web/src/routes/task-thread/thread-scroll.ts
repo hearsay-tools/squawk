@@ -34,12 +34,14 @@ export function isNearHistoryPrefetch(box: { scrollTop: number; clientHeight: nu
 
 export interface ThreadRowPosition {
   key: string
+  identity?: string | undefined
   top: number
   bottom: number
 }
 
 export interface ThreadRowAnchor {
   key: string
+  identity?: string | undefined
   offset: number
 }
 
@@ -49,7 +51,7 @@ export function firstVisibleThreadAnchor(
   rows: readonly ThreadRowPosition[],
 ): ThreadRowAnchor | undefined {
   const row = rows.find(({ bottom }) => bottom > viewportTop)
-  return row === undefined ? undefined : { key: row.key, offset: row.top - viewportTop }
+  return row === undefined ? undefined : { key: row.key, ...(row.identity === undefined ? {} : { identity: row.identity }), offset: row.top - viewportTop }
 }
 
 /** Restore a captured row identity even when page eviction changed the total scroll height. */
@@ -61,7 +63,7 @@ export function threadAnchorScrollTop(
   fallbackTop: number,
 ): number {
   if (anchor === undefined) return fallbackTop
-  const row = rows.find(({ key }) => key === anchor.key)
+  const row = rows.find(({ key }) => key === anchor.key) ?? (anchor.identity === undefined ? undefined : rows.find(({ identity }) => identity === anchor.identity))
   return row === undefined
     ? fallbackTop
     : currentScrollTop + (row.top - viewportTop - anchor.offset)

@@ -223,6 +223,7 @@ export function ThreadView({
     onPrefetchOlder: history?.prefetchOlder,
     onJumpToLatest: history?.jumpToLatest,
     rowKeys: rows.map(({ key }) => key),
+    rowIdentities: rows.map(({ identity }) => identity),
   })
   const revealOrigin = useRevealAskOrigin({
     pendingAskId,
