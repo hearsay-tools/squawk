@@ -20,9 +20,7 @@ export interface StationPageHeadingOptions {
 }
 
 /** Build the common heading used by all station pages from the shell's bar counts. */
-export function useStationPageHeading({ station, scope, subtitle, intakeFilter, ...actions }: StationPageHeadingOptions): PageShellHeaderProps {
-  const context = useContext(StationPageContext)
-  const now = useNow(30_000)
+export function stationPageHeading(context: StationPageContextValue, { station, scope, subtitle, intakeFilter, ...actions }: StationPageHeadingOptions, now = Date.now()): PageShellHeaderProps {
   const title = stationTitle(station, context)
   const line = stationSubtitle(station, context, subtitle, intakeFilter, now)
   const scopeName = scope ?? context.scopeName
@@ -32,6 +30,12 @@ export function useStationPageHeading({ station, scope, subtitle, intakeFilter, 
     subtitle: line,
     ...actions,
   }
+}
+
+export function useStationPageHeading(options: StationPageHeadingOptions): PageShellHeaderProps {
+  const context = useContext(StationPageContext)
+  const now = useNow(30_000)
+  return stationPageHeading(context, options, now)
 }
 
 function stationTitle(station: StationId, context: StationPageContextValue): ReactNode {

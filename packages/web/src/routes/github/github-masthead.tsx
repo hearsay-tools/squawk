@@ -3,9 +3,10 @@ import { CenteredState } from '@/components/centered-state'
 import { CockpitLink } from '@/components/cockpit-link'
 import { RelativeTime } from '@/components/data-primitives'
 import { CircleDotIcon, GitPullRequestIcon, RefreshCwIcon } from '@/components/design-icons'
-import { PageShellActionButton, useStationPageHeading, type PageShellHeaderProps } from '@/components/page-shell'
+import { PageShellActionButton, stationPageHeading, type PageShellHeaderProps } from '@/components/page-shell'
 import { usePageActions } from '@/lib/capabilities'
 import { cn } from '@/lib/utils'
+import type { StationPageContextValue } from '@/components/shell-contexts'
 import type { GithubView } from './github'
 import { ACTIVE_FILTER_LABEL, type GithubFilter } from './github-sidebar-model'
 
@@ -18,7 +19,7 @@ type GithubPageActionsProps = {
 
 /** Build the PageShell header props for GitHub so its masthead uses the shared shell slots
  *  and unified header button size while preserving historic `data-slot` hooks. */
-export function githubHeaderProps({ view: _view, activeFilter, isDesktop, gh, actions }: {
+export function githubHeaderProps(context: StationPageContextValue, { view: _view, activeFilter, isDesktop, gh, actions }: {
   view: GithubView
   activeFilter: GithubFilter
   isDesktop: boolean
@@ -26,7 +27,7 @@ export function githubHeaderProps({ view: _view, activeFilter, isDesktop, gh, ac
   actions: GithubPageActionsProps
 }): PageShellHeaderProps {
   const syncedAt = gh.sync?.syncedAt ?? gh.syncedAt
-  return useStationPageHeading({
+  return stationPageHeading(context, {
     station: 'github',
     intakeFilter: ACTIVE_FILTER_LABEL[activeFilter],
     subtitle: gh.repo ? (

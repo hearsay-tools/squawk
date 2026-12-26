@@ -20,4 +20,4 @@ export {
   PageShellSplitPane,
   useSplitCapacity,
 } from './page-shell-states'
-export { useStationPageHeading, type StationPageHeadingOptions } from './station-page-heading'
+export { stationPageHeading, useStationPageHeading, type StationPageHeadingOptions } from './station-page-heading'

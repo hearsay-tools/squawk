@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { Virtualizer, type VirtualizerHandle } from 'virtua'
 import { CheckIcon, ChevronDownIcon, SearchIcon, TriangleAlertIcon, XIcon } from '@/components/design-icons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams } from 'react-router'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { Navigate } from '@/lib/project-router'
@@ -38,6 +38,7 @@ import { githubHeaderProps, GithubNothingSelected, GithubPageActions } from './g
 import { GithubRow, type GithubDetailLinkState } from './github-row'
 import { referenceColumnWidth, rowReferenceStatus } from './github-row-model'
 import { TablePage, pageShellDensity } from '@/components/page-shell'
+import { StationPageContext } from '@/components/shell-contexts'
 import { useGithubListPaging, type GithubListPaging, type GithubPagesQuery } from './github-paging'
 import {
   githubFilterPath, GITHUB_PAGE_SIZE, rowIdOf, type GithubFilter,
@@ -113,6 +114,7 @@ export function GithubRoute({
   index?: boolean
 }) {
   const { n } = useParams()
+  const stationContext = useContext(StationPageContext)
   const filterParam = useGithubFilterParam(view)
   const { rawFilterParam, activeFilter, narrows } = filterParam
   const listInUrl = rawFilterParam !== null || narrows !== ''
@@ -199,7 +201,7 @@ export function GithubRoute({
   const verdict = githubListVerdict(view, filters, sidebar.filterGate, search)
 
   const sync = visibleGithubSync(list, search, sidebar, badges, exact)
-  const header = githubHeaderProps({
+  const header = githubHeaderProps(stationContext, {
     view,
     activeFilter,
     isDesktop,
