@@ -2,7 +2,7 @@ import { cockpitKey, cockpitSource } from './screen-source.ts';
 import type { AstContext, AstRule, EsNode, Visitors } from './ast-rule.ts';
 import { walk, isFunction, isCall, type N } from './unit-wait-tree.ts';
 import { inOxlint } from './wait-oxlint.ts';
-import { compareToBaseline, tally, readBaseline } from './wait-baseline.ts';
+import { uncoveredWaitSites } from './wait-baseline.ts';
 import { WaitSource, waitComments, type ParsedComment } from './wait-source.ts';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -350,8 +350,7 @@ export const unitWaitDiscipline: AstRule = {
   description: 'Wait on the cockpit product signal, with a reason for a wall-clock bound.',
   applies: scannedUnitFile,
   create: (report, { file, sourceCode }) => unitVisitors(cockpitKey(file), sourceCode, (sites, program) => {
-    const { added } = compareToBaseline(tally(sites), readBaseline(baselinePath))
-    for (const entry of added) {
+    for (const entry of uncoveredWaitSites(sites, baselinePath)) {
       for (const site of sites.filter(each => each.rule === entry.rule && each.site === entry.site)) {
         report(program, `[${site.rule}] ${site.site}. New wait-discipline sites. Give each a product signal, a bound of at least ${FLOOR_MS} ms, or a "// bound: <reason>" comment, rather than adding it to ${baselinePath}. A fixed short bound turns a loaded host into a flake (hearsay-tools/cezarion#1203)`, { line: site.line, column: 0 })
       }

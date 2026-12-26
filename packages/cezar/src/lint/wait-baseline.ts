@@ -16,14 +16,16 @@ export interface BaselineOptions {
   comment: string;
 }
 
+const key = ({ file, rule, site }: KeyedSite<string>): string => JSON.stringify([file, rule, site]);
+
 /** Sites folded to `(file, rule, site) → count`, sorted for a stable file. */
 export function tally<Rule extends string>(sites: KeyedSite<Rule>[]): BaselineEntry<Rule>[] {
   const counts = new Map<string, BaselineEntry<Rule>>();
-  for (const { file, rule, site } of sites) {
-    const key = JSON.stringify([file, rule, site]);
-    const entry = counts.get(key);
+  for (const item of sites) {
+    const id = key(item);
+    const entry = counts.get(id);
     if (entry) entry.count += 1;
-    else counts.set(key, { file, rule, site, count: 1 });
+    else counts.set(id, { file: item.file, rule: item.rule, site: item.site, count: 1 });
   }
   return [...counts.values()].sort(
     (a, b) => a.file.localeCompare(b.file) || a.rule.localeCompare(b.rule) || a.site.localeCompare(b.site),
@@ -39,7 +41,6 @@ export function compareToBaseline<Rule extends string>(
   actual: BaselineEntry<Rule>[],
   baseline: BaselineEntry<Rule>[],
 ): { added: BaselineEntry<Rule>[]; stale: BaselineEntry<Rule>[] } {
-  const key = (e: BaselineEntry<Rule>) => JSON.stringify([e.file, e.rule, e.site]);
   const recorded = new Map(baseline.map((e) => [key(e), e]));
   const seen = new Map(actual.map((e) => [key(e), e]));
   const added = actual
@@ -59,6 +60,28 @@ export function readBaseline<Rule extends string = string>(path: string): Baseli
   return (JSON.parse(readFileSync(path, 'utf8')) as BaselineFile<Rule>).sites;
 }
 
+// Only the oxlint visitors use this index. Keep one version per baseline, never a caller's mutable entries.
+const indexes = new Map<string, { text: string; counts: ReadonlyMap<string, number> }>();
+
+function recordedCounts(path: string): ReadonlyMap<string, number> | undefined {
+  if (!existsSync(path)) return undefined;
+  const text = readFileSync(path, 'utf8');
+  const cached = indexes.get(path);
+  if (cached?.text === text) return cached.counts;
+  const { sites } = JSON.parse(text) as BaselineFile<string>;
+  const counts = new Map(sites.map(entry => [key(entry), entry.count] as const));
+  indexes.set(path, { text, counts });
+  return counts;
+}
+
+/** Oxlint reports every occurrence of an over-limit key. Only the suite runner can judge stale entries. */
+export function uncoveredWaitSites<Rule extends string>(sites: KeyedSite<Rule>[], path: string): KeyedSite<Rule>[] {
+  // Read even for an empty tally: a malformed baseline must still fail lint.
+  const counts = recordedCounts(path);
+  if (!sites.length) return [];
+  return tally(sites).filter(entry => (counts?.get(key(entry)) ?? 0) < entry.count);
+}
+
 /**
  * Shrink the baseline to what the suite has now. Never grows it: a site the baseline does not
  * cover stays a failure, so the only way to land one is to wait on the product's signal or give
@@ -71,7 +94,6 @@ export function shrinkBaseline<Rule extends string>(actual: BaselineEntry<Rule>[
     writeBaseline(actual, baseline);
     return;
   }
-  const key = (e: BaselineEntry<Rule>) => JSON.stringify([e.file, e.rule, e.site]);
   const seen = new Map(actual.map((e) => [key(e), e]));
   const sites = readBaseline<Rule>(baseline.path)
     .map((e) => ({ ...e, count: Math.min(e.count, seen.get(key(e))?.count ?? 0) }))
