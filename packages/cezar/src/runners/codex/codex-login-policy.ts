@@ -1,0 +1,169 @@
+import { agentsLoginRefusal } from '@hearsay-tools/squawk/plugin/runtime';
+import { z, type AgentRunSpec } from '@hearsay-tools/squawk/plugin';
+import { type CodexAppServerRpc, CodexRpcResponseError } from './codex-app-server-transport.ts';
+
+/**
+ * Codex decides with `shell_environment_policy` which variables a command gets, so a policy can
+ * remove the Agents login, and `git` and `gh` then use the host login without a message. The thread
+ * config puts the login back: Codex applies `set` after each policy except the include list.
+ */
+type AgentsLogin = NonNullable<AgentRunSpec['agentsLogin']>;
+type Env = Readonly<Record<string, string | undefined>>;
+
+const POLICY = 'shell_environment_policy';
+const READ_TIMEOUT_MS = 15_000;
+const policySchema = z.object({
+  set: z.record(z.string(), z.string()).nullish(),
+  exclude: z.array(z.string()).nullish(),
+  include_only: z.array(z.string()).nullish(),
+  filters: z.record(z.string(), z.enum(['include', 'exclude'])).nullish(),
+});
+type Policy = z.infer<typeof policySchema>;
+const answerSchema = z.object({ layers: z.array(z.object({
+  name: z.object({ type: z.string(), file: z.string().optional() }),
+  config: z.object({ [POLICY]: policySchema.nullish() }),
+  disabledReason: z.string().nullish(),
+})) });
+
+interface Layer { policy: Policy; managed: boolean; file?: string | undefined }
+/** The policy that the layers give together, with the layer that each part comes from. */
+interface Merged {
+  set: Map<string, { value: string; from: Layer }>;
+  include: { field: 'include_only' | 'filters'; patterns: string[]; from: Layer | undefined };
+}
+
+/** Merges as Codex does: `set` and `filters` by name, `include_only` as a whole. A layer with one form
+ *  of the filters drops the other form of the layers below it. */
+function merge(lowToHigh: readonly Layer[]): Merged {
+  const set: Merged['set'] = new Map();
+  let include: Merged['include'] = { field: 'include_only', patterns: [], from: undefined };
+  let filters = new Map<string, string>();
+  for (const from of lowToHigh) {
+    const { policy } = from;
+    for (const [name, value] of Object.entries(policy.set ?? {})) set.set(name, { value, from });
+    if (policy.filters) {
+      for (const [pattern, action] of Object.entries(policy.filters)) filters.set(pattern.toLowerCase(), action);
+      include = { field: 'filters', patterns: [...filters].filter(([, action]) => action === 'include').map(([pattern]) => pattern), from };
+    } else if (policy.include_only || policy.exclude) {
+      filters = new Map();
+      if (policy.include_only) include = { field: 'include_only', patterns: policy.include_only, from };
+      else if (include.field === 'filters') include = { field: 'include_only', patterns: [], from };
+    }
+  }
+  return { set, include };
+}
+
+/** Codex patterns have `*` and `?`, and ignore the case. */
+function matches(name: string, pattern: string): boolean {
+  const source = pattern.replace(/[.+^${}()|[\]\\]/g, String.raw`\$&`).replaceAll('*', '.*').replaceAll('?', '.');
+  return new RegExp(`^${source}$`, 'is').test(name);
+}
+
+/** Every host of the session and of the user's `set`, so neither loses one. */
+function noProxy(session: Env, set: Merged['set']): string | undefined {
+  const own = [session.NO_PROXY, session.no_proxy].filter(Boolean);
+  if (own.length === 0) return undefined;
+  const hosts = [...own, set.get('NO_PROXY')?.value, set.get('no_proxy')?.value].flatMap(list => (list ?? '').split(',')).map(host => host.trim()).filter(Boolean);
+  return hosts.includes('*') ? '*' : [...new Set(hosts)].join(',');
+}
+
+/** What each command must get: the login, the Git entries that its numbers count, and the hosts that no proxy may serve. */
+function required(login: AgentsLogin, session: Env, set: Merged['set']): Record<string, string> {
+  const wanted: Record<string, string> = {};
+  for (const [name, value] of Object.entries(session)) {
+    if (value !== undefined && (login.variables.includes(name) || /^GIT_CONFIG_(COUNT|(KEY|VALUE)_\d+)$/.test(name))) wanted[name] = value;
+  }
+  const hosts = noProxy(session, set);
+  if (hosts !== undefined) Object.assign(wanted, { NO_PROXY: hosts, no_proxy: hosts });
+  // `set` cannot remove a name, and `git commit` stops on an empty one.
+  for (const name of set.keys()) {
+    const field = /^GIT_(?:AUTHOR|COMMITTER)_(NAME|EMAIL)$/.exec(name)?.[1];
+    if (field) wanted[name] = field === 'NAME' ? login.author.name : login.author.email;
+  }
+  return wanted;
+}
+
+function refuseUncheckedRoute(login: AgentsLogin, session: Env, set: Merged['set']): void {
+  // With this variable from the login itself, no proxy serves GitHub.
+  const direct = login.variables.includes('NO_PROXY');
+  for (const [name, { value }] of set) {
+    const reroutes = /^GIT_CONFIG/i.test(name) || (!direct && /^(HTTPS|ALL)_PROXY$/i.test(name));
+    if (reroutes && value !== session[name]) {
+      throw agentsLoginRefusal(login.login, `the Codex setting ${POLICY}.set.${name} changes how git and gh reach GitHub, and Squawk did not check it. Remove it there, or set it in the environment of Squawk`);
+    }
+  }
+}
+
+function refuseOverridden(login: AgentsLogin, wanted: Record<string, string>, { set, include }: Merged): void {
+  const refuse = (setting: string, from: Layer | undefined, effect: string): never => {
+    throw agentsLoginRefusal(login.login, `the managed Codex setting ${POLICY}.${setting}${from?.file ? ` in ${from.file}` : ''} ${effect}. Ask your administrator to allow this`);
+  };
+  for (const [name, value] of Object.entries(wanted)) {
+    const actual = set.get(name);
+    if (actual?.value !== value) refuse(`set.${name}`, actual?.from, `replaces the ${name} of the login`);
+  }
+  if (include.patterns.length === 0) return;
+  const removed = Object.keys(wanted).filter(name => !include.patterns.some(pattern => matches(name, pattern)));
+  if (removed.length > 0) refuse(include.field, include.from, `removes ${removed.slice(0, 3).join(', ')}${removed.length > 3 ? ` and ${removed.length - 3} more` : ''}`);
+}
+
+export interface CodexLoginConfig {
+  /** For the `config` of `thread/start` and `thread/resume`. */
+  config: Record<string, unknown>;
+  /** A project has a policy that applies only when Codex starts to trust the project. */
+  waitsForTrust: boolean;
+}
+
+/**
+ * The thread config that gives the Agents login to each command, from an answer of `config/read`.
+ * `session`: the variables of the app-server. `trusts`: this start makes Codex trust a project that has no trust setting. Throws a refusal when a
+ * policy makes the login impossible. An error names settings, never values.
+ */
+export function codexLoginConfig(answer: unknown, login: AgentsLogin, session: Env, trusts: boolean): CodexLoginConfig {
+  const parsed = answerSchema.safeParse(answer);
+  if (!parsed.success) throw agentsLoginRefusal(login.login, `this Codex did not return its settings as expected, so Squawk cannot check ${POLICY}. Update Codex`);
+  let waitsForTrust = false;
+  const layers: Layer[] = [];
+  for (const { name, config, disabledReason } of parsed.data.layers.reverse()) {
+    const policy = config[POLICY];
+    if (!policy) continue;
+    if (disabledReason) {
+      if (name.type !== 'project' || !disabledReason.includes('as a trusted project')) continue;
+      if (!trusts) { waitsForTrust = true; continue; }
+    }
+    layers.push({ policy, managed: name.type.startsWith('legacyManaged'), file: name.file });
+  }
+  const before = merge(layers);
+  refuseUncheckedRoute(login, session, before.set);
+  const wanted = required(login, session, before.set);
+  const { field, patterns } = before.include;
+  const names = Object.keys(wanted);
+  const policy: Policy = {
+    set: wanted,
+    // A list removes every other name, so without one there is nothing to add to.
+    ...(patterns.length === 0 ? {} : field === 'filters'
+      ? { filters: Object.fromEntries(names.map(name => [name, 'include' as const])) }
+      : { include_only: [...patterns, ...names] }),
+  };
+  // Only a managed file is above the thread config.
+  refuseOverridden(login, wanted, merge([...layers.filter(layer => !layer.managed), { policy, managed: false }, ...layers.filter(layer => layer.managed)]));
+  return { config: Object.fromEntries(Object.entries(policy).map(([key, value]) => [`${POLICY}.${key}`, value])), waitsForTrust };
+}
+
+/** Asks the app-server of the session, because managed settings can be remote. */
+export async function readCodexLoginConfig(rpc: CodexAppServerRpc, cwd: string, login: AgentsLogin, session: Env, trusts: boolean): Promise<CodexLoginConfig> {
+  const unread = `Codex did not return its settings, so Squawk cannot check ${POLICY}`;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(agentsLoginRefusal(login.login, `${unread}. It gave no answer in ${READ_TIMEOUT_MS / 1000} seconds. Start the task again`)), READ_TIMEOUT_MS);
+  });
+  let answer: unknown;
+  try { answer = await Promise.race([rpc.request('config/read', { cwd, includeLayers: true }), late]); }
+  catch (error) {
+    if (!(error instanceof CodexRpcResponseError)) throw error;
+    // The error of Codex can quote the settings, so it stays out of the text.
+    const unknown = /unknown variant|method not found/i.test(error.message);
+    throw agentsLoginRefusal(login.login, `${unread}. ${unknown ? 'This Codex cannot return them: update Codex' : 'Run codex in the project and correct the error in its settings'}`);
+  } finally { clearTimeout(timer); }
+  return codexLoginConfig(answer, login, session, trusts);
+}

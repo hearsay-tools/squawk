@@ -10,6 +10,16 @@ import type { RunnerTimings } from './runner-runtime.ts';
 import type { SpawnScope } from './spawn-scope.ts';
 import type { RunnerFacts } from './runner-facts.ts';
 
+/** Which variables of `AgentRunSpec.env` make `git` and `gh` use the Agents login. It has no values,
+ *  because a Git entry can hold a secret. */
+export interface AgentsLoginEnv {
+  /** The account, for messages. */
+  login: string;
+  variables: readonly string[];
+  /** The author of its commits. `env` has no author variables, because they win over the Git entries. */
+  author: { name: string; email: string };
+}
+
 export interface AgentRunSpec {
   /** Internal deadline overrides; never persisted or sent to the native wire. */
   timings?: Partial<RunnerTimings> | undefined;
@@ -56,6 +66,9 @@ export interface AgentRunSpec {
   /** Extra env vars for the agent process (merged over `process.env`) —
    *  e.g. HSQ_TASK_DIR / HSQ_ARTIFACTS_DIR / HSQ_TASK_ID. */
   env?: Record<string, string>;
+  /** The Agents login in `env`, for a runner whose settings can change the variables of a command.
+   *  Absent: the session uses the host login. */
+  agentsLogin?: AgentsLoginEnv | undefined;
   model?: string | undefined;
   /** Reasoning-effort pin (#45). Canonical `low`/`medium`/`high`/`xhigh`/`max`;
    *  absent means each harness keeps its own default. Same class of override as

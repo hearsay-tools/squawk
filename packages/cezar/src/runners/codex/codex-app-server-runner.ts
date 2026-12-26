@@ -1,9 +1,10 @@
 import { codexTurnStartExtras } from './codex-turn-config.ts';
 export { reasoningSummary, codexTurnStartExtras } from './codex-turn-config.ts';
-import { openingInput, skillOf, validSkillMessage, uiAskQuestions, summarizeRunnerStderr, prependSystemPrompt, SessionEndedBeforeAcknowledgement, trackChildExit, codexToolGrantFields, signalSession, afterExitDrain, AUTO_END_DELAY_MS, exitDrainBudget, DEFAULT_RUNNER_TIMINGS, readNdjson, V1TextCoalescer, InputSubmissions } from '@hearsay-tools/squawk/plugin/runtime';
+import { agentsLoginRefusal, openingInput, skillOf, validSkillMessage, uiAskQuestions, summarizeRunnerStderr, prependSystemPrompt, SessionEndedBeforeAcknowledgement, trackChildExit, codexToolGrantFields, signalSession, afterExitDrain, AUTO_END_DELAY_MS, exitDrainBudget, DEFAULT_RUNNER_TIMINGS, readNdjson, V1TextCoalescer, InputSubmissions } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type AskQuestion, type AgentEvent, type AgentRunResult, type AgentRunSpec, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type InputDelivery } from '@hearsay-tools/squawk/plugin';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { CODEX_FACTS } from './facts.ts';
 import { CODEX_SPEC_SUPPORT } from './spec-support.ts';
 
@@ -27,9 +28,11 @@ import {
 } from './codex-session-helpers.ts';
 import { isCodexSubagentCall } from './codex-subagent-call.ts';
 import { codexThreadConfig } from './codex-thread-config.ts';
+import { type CodexLoginConfig, readCodexLoginConfig } from './codex-login-policy.ts';
 import {
   CodexAppServerRpc,
   CodexRpcResponseError,
+  buildCodexAppServerEnv,
   codexSpawnError,
   endCodexAppServer,
   resolveCodexExecutable,
@@ -620,17 +623,22 @@ class CodexSession implements AgentSession {
     this.assertOpen();
     const restrictNetwork = productEnv('CODEX_NETWORK') === '0';
 
-    const config = codexThreadConfig(this.spec, restrictNetwork);
+    const permissions = {
+      ...codexPermissionOverrides(requirements, restrictNetwork),
+      ...(this.spec.minimal ? codexMinimalSandbox(requirements) : {}),
+    };
+    // Codex trusts a new project only when it starts a thread that may write.
+    const login = await this.loginConfig(!this.resumesThread && permissions.sandbox !== undefined && permissions.sandbox !== 'read-only');
+    const config = codexThreadConfig(this.spec, restrictNetwork, login?.config);
     const overrides = {
       model: this.spec.model,
       cwd: this.spec.cwd,
       ...codexToolGrantFields(this.spec.toolGrant),
-      ...codexPermissionOverrides(requirements, restrictNetwork),
-      ...(this.spec.minimal ? codexMinimalSandbox(requirements) : {}),
+      ...permissions,
       ...(config ? { config } : {}),
     };
     let threadResponse: Record<string, unknown>, resumed = false;
-    if (this.spec.resume && this.spec.sessionId) {
+    if (this.resumesThread) {
       this.startupWaitingFor('thread/resume');
       threadResponse = await this.rpc.request('thread/resume', { threadId: this.spec.sessionId, ...clean(overrides) });
       this.assertOpen();
@@ -641,6 +649,7 @@ class CodexSession implements AgentSession {
       threadResponse = await this.rpc.request('thread/start', clean({ ...overrides, ...(this.spec.minimal ? { ephemeral: true } : {}) }));
       this.assertOpen();
       this.threadId = threadIdOf(threadResponse) ?? this.spec.sessionId;
+      if (login?.waitsForTrust) await this.assertSameLoginConfig(login);
     }
     // Named managed profiles may ignore legacy sandbox settings. Do not silently
     // run with network enabled, or replace their filesystem rules to disable it.
@@ -663,6 +672,26 @@ class CodexSession implements AgentSession {
     this.openingAcknowledged = true;
     this.checkStartupComplete();
     if (!this.startupComplete) this.startupWaitingFor('first main-thread turn');
+  }
+
+  private get resumesThread(): boolean { return Boolean(this.spec.resume && this.spec.sessionId); }
+
+  /** Undefined without an Agents login: Codex then keeps the variables that the user's policy gives. */
+  private async loginConfig(trusts: boolean): Promise<CodexLoginConfig | undefined> {
+    const { agentsLogin, cwd, env } = this.spec;
+    if (!agentsLogin) return undefined;
+    this.startupWaitingFor('config/read');
+    const login = await readCodexLoginConfig(this.rpc, cwd, agentsLogin, buildCodexAppServerEnv(env), trusts);
+    this.assertOpen();
+    return login;
+  }
+
+  /** Under a managed permission policy Squawk sends no sandbox, so only the started thread shows whether Codex now trusts the project. */
+  private async assertSameLoginConfig(sent: CodexLoginConfig): Promise<void> {
+    const now = await this.loginConfig(false);
+    if (now && !isDeepStrictEqual(now.config, sent.config)) {
+      throw agentsLoginRefusal(this.spec.agentsLogin!.login, 'Codex started to trust this project at this launch, so the shell_environment_policy of the project now applies. Start the task again');
+    }
   }
 
   private async startOrSteerTurn(text: string, clientUserMessageId?: string, skill?: AgentRunSpec['skill']): Promise<void> {

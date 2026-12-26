@@ -11,6 +11,7 @@ export {
 } from '../core/agent-runner-values.ts';
 export { codexToolGrantFields, ompRequestedTools, opencodeToolGrantFields } from '../core/runner-tool-grants.ts';
 export { buildChildEnv } from '../core/agent-env.ts';
+export { agentsLoginRefusal } from '../core/launch-refusal.ts';
 export { profileEnv } from '../core/agent-profiles.ts';
 export { shellQuote } from '../core/shell-env.ts';
 export { markGracefulEnd, probeLeaderState, signalSession, spawnSessionLeader, waitForEofExit } from '../core/session-process.ts';

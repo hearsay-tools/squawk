@@ -2,7 +2,7 @@ import { prLifecycle, waitKindsSealed } from './wait-kind-registry.ts';
 import { WAIT_KINDS } from './wait-kinds.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
-import { resolveGithubAgentsLogin, type GithubAgentsLogin } from '../../core/github-login-runtime.ts';
+import { githubLoginAuthor, resolveGithubAgentsLogin, type GithubAgentsLogin } from '../../core/github-login-runtime.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
@@ -202,6 +202,14 @@ async function launchAgentsLogin({ store, repoRoot, dataDir, home }: LaunchConte
   return login;
 }
 
+/** The login last, so that no part can put the host login back. */
+function withAgentsLogin(resolved: ResolvedLaunchParts, { identity, overlay }: GithubAgentsLogin, env: Readonly<Record<string, string>>, runner: string): ResolvedLaunchParts {
+  const login = overlay({ ...env, ...resolved.env }, runner);
+  // A key with a hyphen removes a variable.
+  const variables = Object.keys(login).filter(name => !name.startsWith('-'));
+  return { ...resolved, env: { ...resolved.env, ...login }, agentsLogin: identity, agentsLoginEnv: { login: identity.login, variables, author: githubLoginAuthor(identity) } };
+}
+
 /** The registered launch parts for one launch: their env, system-prompt parts, cross-session
  *  restriction and cleanup revokers, read when a session starts. `env` is the step's profile env,
  *  which each part can read. */
@@ -237,12 +245,7 @@ export async function launchParts(
     ...(run ? { run } : {}),
     ...(ensureRootDelegation ? { ensureRootDelegation } : {}),
   }, cleanup ? { cleanup } : {});
-  const withLogin = agentsLogin ? {
-    ...resolved,
-    // Last, so that no part can put the host login back.
-    env: { ...resolved.env, ...agentsLogin.overlay({ ...env, ...resolved.env }, runner ?? DEFAULT_RUNNER_ID) },
-    agentsLogin: agentsLogin.identity,
-  } : resolved;
+  const withLogin = agentsLogin ? withAgentsLogin(resolved, agentsLogin, env, runner ?? DEFAULT_RUNNER_ID) : resolved;
   const guidance = run?.autoMergePr && prLifecycle()?.guidance.autoMerge;
   if (!guidance) return withLogin;
   return { ...withLogin, prompts: [...withLogin.prompts, guidance] };

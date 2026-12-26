@@ -268,6 +268,7 @@ const messageReplies = [
   [msg => msg.method === 'turn/steer', handleSteer],
   [msg => msg.method === 'initialize', replyToInitialize],
   [msg => msg.method === 'configRequirements/read', replyWithRequirements],
+  [msg => msg.method === 'config/read', replyWithConfigLayers],
   [msg => msg.method === 'thread/start' || msg.method === 'thread/resume', handleThread],
   [msg => msg.method === 'turn/start', handleTurnStart],
 ];
@@ -427,6 +428,15 @@ function replyWithRequirements(msg) {
     emit({ id: msg.id, result: process.env.MOCK_CODEX_REQUIREMENTS_MALFORMED
       ? { requirements: 'invalid' } : { requirements: managedRequirements } });
   }
+}
+
+// Layers as Codex 0.179.0 returns them, the strongest first. `MOCK_CODEX_LAYERS_AFTER_START`: the layers
+// once a thread start made Codex trust the project.
+function replyWithConfigLayers(msg) {
+  const failure = process.env.MOCK_CODEX_CONFIG_READ;
+  if (failure === 'silent') return;
+  if (failure) emit({ id: msg.id, error: { code: -32600, message: failure } });
+  else emit({ id: msg.id, result: { config: {}, origins: {}, layers: JSON.parse((ciWire && process.env.MOCK_CODEX_LAYERS_AFTER_START) || process.env.MOCK_CODEX_LAYERS || '[]') } });
 }
 
 async function handleThread(msg) {
