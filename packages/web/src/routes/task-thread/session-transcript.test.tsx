@@ -193,6 +193,22 @@ describe('worker message body replay and live updates', () => {
     expect(slot(received!, 'connector')?.textContent).toContain('View request')
   })
 
+  it.each([true, false])('does not label a batch restored to its send order (first ACK first: %s)', first => {
+    const other = { ...request, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', recipientRunId: '33333333-3333-4333-8333-333333333333' }
+    const sends = [request, other].map(message => ({ ...queued, message, ts: request.createdAt }))
+    const receipts = (first ? [request, other] : [other, request]).map(message => ({ ...delivered, message, deliveredAt: after(4), ts: after(5) }))
+    const view = render(transcript([...sends, receipts[0]!]))
+    expect(cards()).toHaveLength(2)
+    expect(cards()[1]!.textContent?.includes('Sent ')).toBe(first)
+    view.rerender(transcript([...sends, ...receipts]))
+    expect(cards()).toHaveLength(1)
+    const batch = cards()[0]!
+    expect(batch.textContent).not.toContain('Sent ')
+    fireEvent.click(foldToggle(batch))
+    expect(slot(batch, 'recipients')).toBeTruthy()
+    expect(batch.textContent).not.toContain('Sent ')
+  })
+
   it('jumps to the current request and reply rows after a delivery splits the batch', () => {
     const jumpToRow = vi.fn()
     function History({ events }: { events: object[] }) {

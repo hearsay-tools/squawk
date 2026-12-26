@@ -27,6 +27,8 @@ export interface DraftEntry {
   entry: ThreadEntry
   /** The seq of the event that placed this entry in its turn. */
   firstSeq: number
+  /** Original event clock, even for tools that do not display a timestamp. */
+  firstAt?: string
   /** The seq of the latest event that changed this entry. */
   lastSeq: number
   /** A v2 message or reasoning item that started and has not completed yet. */
@@ -72,8 +74,6 @@ export interface FoldState {
    *  the historical bare-id lookup semantics. */
   itemsById: Map<string, { turn: DraftTurn; entry: DraftEntry }>
   sessionEnded?: ThreadState['sessionEnded']
-  /** Original clocks of entries, including tools without a rendered timestamp. */
-  entryTimes: Map<number, string>
   turnSeq: number
   /** The seq of the event being folded. */
   eventSeq: number
@@ -101,7 +101,6 @@ export function createFoldState(): FoldState {
   return {
     turns: [],
     itemsById: new Map(),
-    entryTimes: new Map(),
     turnSeq: 0,
     eventSeq: 0,
     permissions: new Map(),
@@ -419,9 +418,9 @@ export function attachRequestOutcome(fold: FoldState, requestId: string): void {
 }
 
 /** Use the first event for ordinary entries, never a tool update or a replay's recording time. */
-function placementTime(fold: FoldState, draft: DraftEntry): number {
+function placementTime(draft: DraftEntry): number {
   const entry = draft.entry
-  const at = entry.kind === 'conversation' ? entry.deliveredAt ?? entry.createdAt : fold.entryTimes.get(draft.firstSeq)
+  const at = entry.kind === 'conversation' ? entry.deliveredAt ?? entry.createdAt : draft.firstAt
   return Date.parse(at ?? '')
 }
 
@@ -446,14 +445,12 @@ function placeConversation(fold: FoldState, entry: ThreadConversationMessage, de
   entry.deliveredAt = deliveredAt
   source.entries.splice(index, 1)
   const next = target.entries.findIndex(other => {
-    const time = placementTime(fold, other)
+    const time = placementTime(other)
     return time > delivered || (time === delivered && other.firstSeq > draft.firstSeq)
   })
   const position = next < 0 ? target.entries.length : next
-  const previous = target.entries[position - 1]
-  const moved = hadSend ? source !== target || index !== position
-    : destination(fold, sent) !== target || (previous && placementTime(fold, previous) > sent)
-  if (moved && Number.isFinite(sent)) entry.moved = true
+  const sendTurn = hadSend ? source : destination(fold, sent)
+  if (sendTurn !== target && Number.isFinite(sent)) entry.moved = true
   target.entries.splice(position, 0, draft)
   fold.turnOfEntry.set(entry, target)
   touchTurn(source)

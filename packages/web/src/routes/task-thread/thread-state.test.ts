@@ -1343,6 +1343,22 @@ describe('reduceThread — parent/worker conversation', () => {
     expect(reduceThread([...intervening, ack]).turns[1]!.items[1]).toMatchObject({ messageId: id, moved: true })
   })
 
+  it('evaluates crossings on each immutable snapshot, not in acknowledgment order', () => {
+    const second = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555' }
+    const prefix = [queued, { ...queued, seq: 2, message: second }]
+    const otherAck = { ...ack, message: second }
+    for (const [first, last] of [[ack, otherAck], [otherAck, ack]] as const) {
+      const partial = [...prefix, first]
+      const previous = reduceThreadOnce(partial, true)
+      const events = [...partial, { ...last, seq: 8 }]
+      const live = reduceThreadOnce(events, true)
+      expect(live).toEqual(reduceThread(events, { activeTurn: true }))
+      expect(live.turns[0]!.items.map(item => item.id)).toEqual([`conversation-message:${id}`, `conversation-message:${second.id}`])
+      for (const item of live.turns[0]!.items) expect(item).not.toHaveProperty('moved')
+      expect('moved' in previous.turns[0]!.items[1]!).toBe(first === ack)
+    }
+  })
+
   it('orders interleaved receipts by delivery with stable ties, not ACK order', () => {
     const second = { ...message, id: outcome.replyId, recipientRunId: '55555555-5555-4555-8555-555555555555' }
     const prefix = [queued, { ...queued, message: second, seq: 2 }, line(3, 'text', { ts: at(1), text: 'Work' })]

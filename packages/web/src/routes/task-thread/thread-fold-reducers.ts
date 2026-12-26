@@ -700,5 +700,6 @@ const THREAD_EVENT_REDUCERS: ReadonlyMap<string, EventReducer> = new Map<string,
 export function applyThreadEvent(fold: FoldState, event: RunEvent): void {
   fold.eventSeq = event.seq
   THREAD_EVENT_REDUCERS.get(event.type)?.(fold, event)
-  if (fold.turns.at(-1)?.entries.at(-1)?.firstSeq === event.seq) fold.entryTimes.set(event.seq, event.ts)
+  const last = fold.turns.at(-1)?.entries.at(-1)
+  if (last && last.firstSeq === event.seq) last.firstAt = event.ts
 }
