@@ -6,6 +6,65 @@ import { describe, expect, it } from 'vitest';
 import { withPublicationPackage } from './publication.ts';
 
 describe('publication staging', () => {
+
+  it('skips unshipped source and test trees for the known CLI manifest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'publication-cli-'));
+    try {
+      const manifest = {
+        name: '@hearsay-tools/squawk',
+        version: '1.2.3',
+        files: ['dist', 'web/dist', 'scripts', 'README.md'],
+        bin: { hsq: 'dist/hsq.js' },
+        exports: { '.': './dist/index.js', './package.json': './package.json' },
+      };
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...manifest, name: '@wjarka/cezarion' }));
+      writeFileSync(join(dir, 'LICENSE'), 'license');
+      writeFileSync(join(dir, 'README.md'), 'readme');
+      mkdirSync(join(dir, 'dist'), { recursive: true });
+      writeFileSync(join(dir, 'dist', 'index.js'), 'built');
+      mkdirSync(join(dir, 'web', 'dist'), { recursive: true });
+      writeFileSync(join(dir, 'web', 'dist', 'index.html'), 'generated');
+      mkdirSync(join(dir, 'scripts'), { recursive: true });
+      writeFileSync(join(dir, 'scripts', 'fixture.mjs'), 'script');
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'src', 'index.ts'), 'source');
+      mkdirSync(join(dir, 'test'), { recursive: true });
+      writeFileSync(join(dir, 'test', 'index.test.ts'), 'test');
+      withPublicationPackage(dir, manifest, cwd => {
+        expect(existsSync(join(cwd, 'src'))).toBe(false);
+        expect(existsSync(join(cwd, 'test'))).toBe(false);
+        expect(readFileSync(join(cwd, 'LICENSE'), 'utf8')).toBe('license');
+        expect(readFileSync(join(cwd, 'dist', 'index.js'), 'utf8')).toBe('built');
+        expect(readFileSync(join(cwd, 'web', 'dist', 'index.html'), 'utf8')).toBe('generated');
+        expect(readFileSync(join(cwd, 'scripts', 'fixture.mjs'), 'utf8')).toBe('script');
+      });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it.each([
+    ['an unfamiliar files pattern', { files: ['dist', 'src'] }],
+    ['a lifecycle script', { files: ['dist', 'web/dist', 'scripts', 'README.md'], scripts: { prepack: 'prepare' } }],
+    ['an automatic entry point', { files: ['dist', 'web/dist', 'scripts', 'README.md'], main: './src/index.js' }],
+  ])('falls back to the full copy for %s', (_reason, additions) => {
+    const dir = mkdtempSync(join(tmpdir(), 'publication-fallback-'));
+    try {
+      const manifest = {
+        name: '@hearsay-tools/squawk',
+        version: '1.2.3',
+        bin: { hsq: 'dist/hsq.js' },
+        ...additions,
+      };
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...manifest, name: '@wjarka/cezarion' }));
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'src', 'index.ts'), 'source');
+      mkdirSync(join(dir, 'test'), { recursive: true });
+      writeFileSync(join(dir, 'test', 'index.test.ts'), 'test');
+      withPublicationPackage(dir, manifest, cwd => {
+        expect(readFileSync(join(cwd, 'src', 'index.ts'), 'utf8')).toBe('source');
+        expect(readFileSync(join(cwd, 'test', 'index.test.ts'), 'utf8')).toBe('test');
+      });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it.each([false, true])('leaves source bytes intact after a failing pack/publish (renamed %s)', renamed => {
     const dir = mkdtempSync(join(tmpdir(), 'publication-test-'));
     const bytes = '{"name":"@wjarka/cezarion", "version":"1.2.3"}\n';
