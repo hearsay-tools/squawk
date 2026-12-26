@@ -44,7 +44,7 @@ RUN install -d -m 0755 /usr/share/keyrings \
   && google-chrome --version
 
 # Pinned agent-browser binary in /usr/local/bin (matches .ai/scripts/test-env.inputs.json).
-RUN curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 \
+RUN curl -fsSL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 300 \
     -o /usr/local/bin/agent-browser \
     "https://github.com/vercel-labs/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}/agent-browser-linux-x64" \
   && chmod 0755 /usr/local/bin/agent-browser \

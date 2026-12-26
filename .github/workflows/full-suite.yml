@@ -75,6 +75,16 @@ jobs:
           key: workflow-lint-${{ env.ACTIONLINT_SHA256 }}-${{ env.SHELLCHECK_SHA256 }}
 
       - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: '12.11.2'
@@ -86,7 +96,20 @@ jobs:
           node-version: '24.21.0'
 
       - name: Set up Node.js
+        id: node-dist-setup
         if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24.21.0'
@@ -138,6 +161,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: '12.11.2'
@@ -150,7 +183,20 @@ jobs:
 
       # The engines.node minimum, as in ci.yml: the build and packaged CLI tests prove the floor.
       - name: Set up Node.js
+        id: node-dist-setup
         if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24.21.0'
@@ -203,6 +249,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: '12.11.2'
@@ -215,7 +271,20 @@ jobs:
 
       # The engines.node minimum, as in ci.yml: the build and packaged CLI tests prove the floor.
       - name: Set up Node.js
+        id: node-dist-setup
         if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24.21.0'
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24.21.0'
@@ -265,6 +334,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: '12.11.2'
@@ -276,7 +355,20 @@ jobs:
           node-version-file: .node-version
 
       - name: Set up Node.js
+        id: node-dist-setup
         if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
@@ -318,6 +410,16 @@ jobs:
           persist-credentials: false
 
       - name: Set up pnpm
+        id: setup-pnpm
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: '12.11.2'
+
+      - name: Retry pnpm setup
+        if: steps['setup-pnpm'].outcome != 'success'
+        timeout-minutes: 2
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           version: '12.11.2'
@@ -329,7 +431,20 @@ jobs:
           node-version-file: .node-version
 
       - name: Set up Node.js
+        id: node-dist-setup
         if: hashFiles('.github/actions/node-dist/action.yml') != ''
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          token: ''
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Retry Node.js setup
+        if: hashFiles('.github/actions/node-dist/action.yml') != '' && steps['node-dist-setup'].outcome != 'success'
+        timeout-minutes: 3
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
