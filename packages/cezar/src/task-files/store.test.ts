@@ -389,6 +389,32 @@ describe('report metadata', () => {
     const bytes = Buffer.concat([Buffer.from('<div data-note="<title>Fake</title>"></div><title>Title '), Buffer.from([0xff]), Buffer.from('</title>')]);
     expect(artifactTitle('report.html', bytes)).toBe('Title �');
   });
+  it('lists large snapshots with one bounded buffer, preserving titles and verifying the last byte', async () => {
+    const source = join(root, 'report.html');
+    const content = Buffer.alloc(2 * 1024 * 1024, 32);
+    content.write('<title>A &amp; B</title>', 65500);
+    await writeFile(source, content);
+    const first = await publishArtifact(dir, runId, source);
+    const second = await publishArtifact(dir, runId, source);
+    content[content.length - 1] = 33;
+    await writeFile(join(dir, second.id, 'content'), content);
+
+    const buffers = new Set<ArrayBufferLike>();
+    const actualOpen = fs.open;
+    vi.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const file = await actualOpen(...args);
+      if (String(args[0]).endsWith('/content')) {
+        const actualRead = file.read;
+        Object.defineProperty(file, 'read', { value: async (buffer: Buffer, offset: number, length: number, position: number) => {
+          buffers.add(buffer.buffer);
+          return Reflect.apply(actualRead, file, [buffer, offset, Math.min(length, 32000), position]);
+        } });
+      }
+      return file;
+    });
+    expect(await listArtifacts(dir, runId)).toMatchObject([{ id: first.id, title: 'A & B' }]);
+    expect([...buffers].map(buffer => buffer.byteLength)).toEqual([512 * 1024]);
+  });
   it('reads only the title prefix and validates size without hashing', async () => {
     const source = join(root, 'large.html');
     const html = '<title>Prefix</title>' + 'x'.repeat(200000);
