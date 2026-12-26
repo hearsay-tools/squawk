@@ -1,3 +1,6 @@
+import { githubRequestGate, HOST_LOGIN } from '../core/github-request-gate.ts';
+import * as githubCli from '../features/github/github-cli.ts';
+import { canonicalRepoRefGated } from '../features/github/github-repo-handle.ts';
 import { AutomationCoordinator } from '../features/automations/coordinator.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -210,4 +213,39 @@ it.each(['missing', 'existing', 'unavailable'])('recovers a reservation before p
       ? { status: 'launched', runId: 'run' } : { status: 'launch-error' });
     expect(store.logs({ result: 'failed' })).toHaveLength(scenario === 'existing' ? 0 : 1);
   } finally { runtime.onServerStop(); }
+});
+
+it('drops an admitted canonical lookup after handoff without blocking manual reads or caching fallback', async () => {
+  vi.useFakeTimers({ now: Date.parse(at) });
+  const { project, dataDir, owner } = fixture();
+  const store = AutomationStore.open(dataDir);
+  for (const id of ['daily', 'once']) store.delete(id);
+  const target = { repoRoot: project.root, login: HOST_LOGIN };
+  const remote = { owner: 'acme', repo: 'old' };
+  const canonical = () => canonicalRepoRefGated(target, remote);
+  const dispatch = vi.spyOn(githubCli, 'gh').mockResolvedValue('acme/new');
+  let admit!: () => void;
+  const held = new Promise<void>(resolve => { admit = resolve; });
+  const release = vi.fn();
+  const admission = vi.spyOn(githubRequestGate, 'admit').mockImplementationOnce(async () => { await held; return release; });
+  const poll = vi.fn(async () => ({ candidates: [], pages: 1, truncated: false }));
+  const coordinator = new AutomationCoordinator({ listProjects: async () => [project] });
+  const scheduler = new WorkspaceAutomationScheduler({ coordinator, handle: (projectId, current) => ({
+    projectId, store: current, timeZone: 'UTC', github: { ...remote, canonical: async () => await canonical() ?? remote, poller: { poll } as never },
+  }) });
+  try {
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(admission).toHaveBeenCalledOnce();
+    owner(process.ppid);
+    expect(await canonicalRepoRefGated(target, { ...remote, repo: 'manual' })).toEqual({ owner: 'acme', repo: 'new' });
+    admit();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(release).toHaveBeenCalledOnce();
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(poll).not.toHaveBeenCalled();
+    expect(store.logs()).toEqual([]);
+    expect(await canonical()).toEqual({ owner: 'acme', repo: 'new' });
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  } finally { admit(); scheduler.stop(); }
 });

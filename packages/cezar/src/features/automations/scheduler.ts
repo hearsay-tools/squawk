@@ -6,7 +6,7 @@ import { AutomationCandidateChangedError, type GithubCandidate, type GithubPolle
 import { readUnderCanonicalName, type GithubRepository } from './github-repository.ts';
 import { AutomationProjectUnavailableError, ScheduleRunner, type ScheduleLauncher } from './schedule-runner.ts';
 import { ProjectMigrationFencedError } from '../../project-fence.ts';
-import { GithubRateLimitedError } from '../../core/github-request-gate.ts';
+import { GithubRateLimitedError, withGithubDispatchCheck } from '../../core/github-request-gate.ts';
 import type { AutomationLease, AutomationStore } from './store.ts';
 import { isGithubAutomation, isScheduleAutomation, type AutomationDefinition, type AutomationRuntimeState, type GithubAutomationDefinition } from './types.ts';
 
@@ -88,7 +88,7 @@ export class ProjectAutomationScheduler {
         throw new AutomationBackedOffError(`automation is backed off until ${state.backoffUntil}`);
       }
       const { baseline, overlapSince } = pollWindow(definition, state, mode);
-      const { result, duplicates } = await githubRequests.run(() => readUnderCanonicalName(github, async ({ owner, repo }) => {
+      const { result, duplicates } = await githubRequests.run(() => withGithubDispatchCheck(assertBackgroundCurrent, () => readUnderCanonicalName(github, async ({ owner, repo }) => {
         assertBackgroundCurrent();
         signal?.throwIfAborted();
         // Each attempt starts clean: a retry under a new name must not see the failed one's matches as handled.
@@ -97,7 +97,7 @@ export class ProjectAutomationScheduler {
         const polled = await github.poller.poll(owner, repo, definition,
           { since: overlapSince, accept, ...(mode === 'execute' && state.historyScan ? { historyScan: state.historyScan } : {}) });
         return { result: polled, duplicates: found };
-      }));
+      })));
       signal?.throwIfAborted();
       this.assertCurrent(definition);
       const eligible = result.candidates.filter(candidate => afterBaseline(candidate, definition, baseline));

@@ -7,12 +7,21 @@
  * `ghCommand` is also here: every `gh` call for a project starts through it, with a login value
  * (hearsay-tools/squawk#5887).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { ForgeRateLimitedError, type ForgeLoginEnvironment, type ForgeProjectLogin, type ForgeUsedToken } from './forge-registry.ts';
 
 const exec = promisify(execFile);
+
+// A caller can lose permission to dispatch while waiting for admission or
+// resolving a login. Keep that check local to its own request chain.
+const beforeDispatch = new AsyncLocalStorage<() => void>();
+
+export function withGithubDispatchCheck<T>(check: () => void, operation: () => T): T {
+  return beforeDispatch.run(check, operation);
+}
 
 /** How many GitHub requests run at once, process-wide. */
 export const GITHUB_REQUEST_LIMIT = 4;
@@ -171,6 +180,7 @@ export class GithubRequestGate {
   async run<T>(request: () => Promise<T>, options: GithubAdmission & { rateLimited?: (reply: T) => boolean } = {}): Promise<T> {
     const release = await this.admit(options);
     try {
+      beforeDispatch.getStore()?.();
       let reply: T;
       try { reply = await request(); } catch (error) {
         if (!isGithubRateLimit(failureText(error))) { this.record(false); throw error; }
@@ -353,6 +363,7 @@ export interface GhOptions { cwd: string; timeout: number; maxBuffer?: number | 
 /** Run `gh` and answer its stdout. A failure is the error of `execFile`, with `stdout` and `stderr`. */
 export async function runGh(login: GithubCallLogin, args: readonly string[], options: GhOptions): Promise<string> {
   const { file, env } = await ghCommand(login, options.env, options.signal);
+  beforeDispatch.getStore()?.();
   const { stdout } = await exec(file, [...args], {
     cwd: options.cwd,
     env,
