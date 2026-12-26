@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { checkTimeText, compactTokens, resumeLabel, shortAge, withAgo } from '@/lib/format'
 
@@ -10,18 +10,25 @@ it('shares each check time style within a batch but reads browser defaults again
   const tomorrow = new Date(2026, 6, 15, 16)
   const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
   const dated = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-  const construct = vi.spyOn(Intl, 'DateTimeFormat')
+  const original = Intl.DateTimeFormat
+  let constructions = 0
+  Intl.DateTimeFormat = new Proxy(original, {
+    construct(target, args) {
+      constructions++
+      return Reflect.construct(target, args)
+    },
+  })
   try {
     for (const at of [now, tomorrow, later, tomorrow]) {
       expect(checkTimeText(at, now)).toBe((at === tomorrow ? dated : clock).format(at))
     }
-    expect(construct).toHaveBeenCalledTimes(2)
+    expect(constructions).toBe(2)
     await Promise.resolve()
     checkTimeText(now, now)
     checkTimeText(tomorrow, now)
-    expect(construct).toHaveBeenCalledTimes(4)
+    expect(constructions).toBe(4)
   } finally {
-    construct.mockRestore()
+    Intl.DateTimeFormat = original
   }
 })
 
