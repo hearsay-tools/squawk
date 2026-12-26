@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PreviewServer } from '@open-mercato/cezar-contract';
@@ -43,5 +43,30 @@ describe('DevServer on Windows', () => {
     expect(supervisor.state).toBe('exited');
     await supervisor.stop('release');
     expect(stopGroupMock).toHaveBeenCalledWith(expect.objectContaining({ pid: 4242, job }), expect.anything());
+  });
+
+  it.each(['exit', 'sweep'])('keeps a successor with the same PID during %s cleanup', async kind => {
+    const { DevServer, sweepPreviewLeftovers } = await import('./dev-server.ts');
+    const dir = join(root, 'preview', 'run');
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, '1.pid.json');
+    const child = fakeLeader(4242);
+    const job = '12345678-1234-4234-8234-123456789abc';
+    const successor = JSON.stringify({ pid: child.pid, pgid: child.pid, job: '22345678-1234-4234-8234-123456789abc' });
+    stopGroupMock.mockImplementationOnce(async () => { writeFileSync(path, successor); return true; });
+    if (kind === 'exit') {
+      spawnOwnedGroupMock.mockReturnValue({ child, leader: { pid: child.pid, job } });
+      const scope = { jobName: () => 'worker', command: vi.fn(), started: vi.fn() };
+      const supervisor = new DevServer({ server, worktreePath: root, dir, scope });
+      supervisor.start();
+      expect(spawnOwnedGroupMock).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({ parentJobs: ['worker'] }));
+      child.emit('exit', 0);
+      await supervisor.stop('release');
+    } else {
+      writeFileSync(path, JSON.stringify({ pid: child.pid, pgid: child.pid, job }));
+      await sweepPreviewLeftovers(root);
+    }
+    expect(stopGroupMock).toHaveBeenCalledWith(expect.objectContaining({ job }), expect.anything());
+    expect(readFileSync(path, 'utf8')).toBe(successor);
   });
 });

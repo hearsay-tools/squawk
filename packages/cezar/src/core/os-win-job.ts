@@ -57,6 +57,7 @@ export interface SpawnJobProcess {
   child: ChildProcess;
   keeper: ChildProcess;
   handoff: Promise<boolean>;
+  cancel: () => void;
 }
 
 function markerState(marker: string): string | undefined {
@@ -79,7 +80,7 @@ function waitForKeeper(keeper: ChildProcess, marker: string): void {
   }
 }
 
-function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string): Promise<boolean> {
+function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string, signal: AbortSignal): Promise<boolean> {
   return new Promise(resolve => {
     let committed = false;
     let settled = false;
@@ -107,6 +108,7 @@ function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: str
       } else if (child.exitCode !== null || child.signalCode !== null) finish(false);
     };
     const timer = setInterval(check, 20);
+    signal.addEventListener('abort', () => finish(false), { once: true });
     child.once('error', () => finish(false));
     child.once('exit', check);
     keeper.once('exit', check);
@@ -126,8 +128,9 @@ export function spawnJobProcess(job: string | readonly string[], file: string, a
     waitForKeeper(keeper, marker);
     const [helperFile, helperArgs] = jobCommand(job, file, args, marker);
     argvFile = helperArgs.at(-2)!;
-    const child = spawn(helperFile, helperArgs, { ...options, detached: true, windowsHide: true });
-    return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile) };
+    const admission = new AbortController();
+    const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
+    return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile, admission.signal), cancel: () => admission.abort() };
   } catch (error) {
     keeper?.stdin?.destroy();
     cleanupFiles(marker, ...(argvFile ? [argvFile] : []));

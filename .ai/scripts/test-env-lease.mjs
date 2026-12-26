@@ -403,12 +403,12 @@ async function stopApp(app, graceMs) {
   if (!await stopGroup(app, { graceMs, readStart })) throw new Error(`cezar pid ${app.pid} did not stop`);
 }
 
-function markStopped(root, pid) {
+function markStopped(root, pid, job) {
   const file = resolve(root, '.ai/qa/test-env.json');
   try {
     const descriptor = JSON.parse(readFileSync(file, 'utf8'));
     // A later boot owns a descriptor naming another app; leave it alone.
-    if (descriptor?.app?.pid !== pid) return;
+    if (descriptor?.app?.pid !== pid || descriptor.app.job !== (job || undefined)) return;
     descriptor.status = 'stopped';
     // The pid is free for reuse now: teardown_stale and test-env-down.sh must not signal it.
     delete descriptor.app.pid;
@@ -455,7 +455,7 @@ async function watchApp(pid, start, root, served, job, env = process.env) {
         settle(stopped) {
           try {
             // An app that could not be confirmed gone keeps its descriptor, so down can still stop it.
-            if (stopped) markStopped(root, pid);
+            if (stopped) markStopped(root, pid, job);
             else log(`could not confirm cezar pid ${pid} stopped; trying again at the next poll`);
           } finally {
             claim.prepare('DELETE FROM holders WHERE id = ?').run(`watcher-${process.pid}`);
@@ -480,6 +480,28 @@ async function watchApp(pid, start, root, served, job, env = process.env) {
     },
   });
 }
+// Two job probes, two keeper starts and two admission windows can exceed the old 15 s
+// request timeout. Until the client acknowledges this exact receipt the broker owns cleanup.
+const BROKER_WAIT_MS = 240_000;
+async function deliverApp(socket, app) {
+  const acknowledged = await new Promise(done => {
+    if (socket.destroyed) { done(false); return; }
+    let answer = '';
+    socket.once('close', () => done(false));
+    socket.on('data', chunk => {
+      answer += chunk;
+      if (answer.length > 64) socket.destroy();
+      else if (answer.includes('\n')) done(answer === `received ${app.pid}\n`);
+    });
+    socket.write(JSON.stringify(app) + '\n');
+  });
+  if (acknowledged) socket.end();
+  else {
+    socket.destroy();
+    await stopApp(app, STOP_GRACE_MS);
+  }
+}
+
 async function cachedAppBroker(root, token) {
   const pipe = `\\\\.\\pipe\\cez-test-env-${randomUUID()}`;
   const sockets = new Set();
@@ -497,6 +519,7 @@ async function cachedAppBroker(root, token) {
       if (Buffer.byteLength(data) > 65536) { socket.destroy(); return; }
       if (!data.includes('\n')) return;
       handled = true;
+      socket.setTimeout(BROKER_WAIT_MS);
       void (async () => {
         try {
           const request = JSON.parse(data);
@@ -506,7 +529,7 @@ async function cachedAppBroker(root, token) {
               !request.env || typeof request.env !== 'object' || Array.isArray(request.env) ||
               !Object.entries(request.env).every(([key, value]) => key && !/[=\0]/.test(key) && typeof value === 'string' && !value.includes('\0'))) throw new Error('invalid cached-app request');
           const app = await detachApp(request.args, root, request.env);
-          socket.end(JSON.stringify(app) + '\n');
+          await deliverApp(socket, app);
         } catch (error) { socket.end(JSON.stringify({ error: error.message }) + '\n'); }
       })();
     });
@@ -521,17 +544,22 @@ async function requestCachedApp(args) {
     const socket = connect(process.env.TEST_ENV_LEASE_BROKER);
     socket.setEncoding('utf8');
     let data = '';
-    socket.setTimeout(15_000, () => socket.destroy(new Error('cached-app broker timed out')));
+    socket.setTimeout(BROKER_WAIT_MS, () => socket.destroy(new Error('cached-app broker timed out')));
     socket.on('error', fail);
     socket.on('connect', () => socket.write(JSON.stringify({ operation: 'detach-app', token: process.env.TEST_ENV_LEASE_TOKEN, args, env }) + '\n'));
-    socket.on('data', chunk => { data += chunk; if (Buffer.byteLength(data) > 4096) socket.destroy(new Error('invalid cached-app receipt')); });
-    socket.on('end', () => {
+    let app;
+    socket.on('data', chunk => {
+      data += chunk;
+      if (Buffer.byteLength(data) > 4096) { socket.destroy(new Error('invalid cached-app receipt')); return; }
+      if (!data.includes('\n') || app) return;
       try {
         const receipt = JSON.parse(data);
         if (!Number.isSafeInteger(receipt.pid) || receipt.pid <= 0) throw new Error(receipt.error || 'invalid cached-app receipt');
-        done(typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start, ...(receipt.job !== undefined ? { job: receipt.job } : {}) } : { pid: receipt.pid });
-      } catch (error) { fail(error); }
+        app = typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start, ...(receipt.job !== undefined ? { job: receipt.job } : {}) } : { pid: receipt.pid };
+        socket.write(`received ${app.pid}\n`);
+      } catch (error) { socket.destroy(error); }
     });
+    socket.on('end', () => app ? done(app) : fail(new Error('cached-app broker closed without a receipt')));
   });
 }
 const USAGE = 'usage: test-env-lease.mjs run sh <script> [args] | join <pid> | watch-app <pid> <start> <root> <served> [<job>] | stop-app <grace-ms> [<pid> <start> [<job>]]';

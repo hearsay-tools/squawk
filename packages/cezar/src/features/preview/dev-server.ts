@@ -308,10 +308,7 @@ export class DevServer extends EventEmitter {
 
   /** Only our own record: a Start again on the same port may already have written its successor's. */
   private removeRecord(pid: number): void {
-    try {
-      if ((JSON.parse(readFileSync(this.pidPath, 'utf8')) as { pid?: unknown }).pid !== pid) return;
-    } catch { /* missing or unreadable: nothing of ours to keep */ }
-    rmSync(this.pidPath, { force: true });
+    removeSweptRecord(this.pidPath, pid, this.leader?.job);
   }
 
   private setState(state: DevServerState): void {
@@ -356,13 +353,14 @@ function sweepRecord(path: string, what: number | 'browser'): Promise<unknown> |
     return undefined;
   }
   if (what === 'browser' && !validJob) { rmSync(path, { force: true }); return terminatePid(pid); }
-  return terminateGroup({ pid, ...(typeof startToken === 'string' ? { start: startToken } : {}), ...(validJob ? { job } : {}) }).then(stopped => { if (stopped) removeSweptRecord(path, pid); });
+  return terminateGroup({ pid, ...(typeof startToken === 'string' ? { start: startToken } : {}), ...(validJob ? { job } : {}) }).then(stopped => { if (stopped) removeSweptRecord(path, pid, validJob ? job : undefined); });
 }
 
 /** A record the sweep stopped, unless a server started meanwhile on the port wrote its own. */
-function removeSweptRecord(path: string, pid: number): void {
+function removeSweptRecord(path: string, pid: number, job: string | undefined): void {
   try {
-    if ((JSON.parse(readFileSync(path, 'utf8')) as { pid?: unknown }).pid !== pid) return;
+    const saved = JSON.parse(readFileSync(path, 'utf8')) as { pid?: unknown; job?: unknown };
+    if (saved.pid !== pid || saved.job !== job) return;
   } catch { /* missing or unreadable: nothing of the swept group's to keep */ }
   rmSync(path, { force: true });
 }

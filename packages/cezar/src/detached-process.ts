@@ -39,6 +39,7 @@ export interface GroupLeader {
   readonly jobKeeper?: ChildProcess | undefined;
   /** Resolves when the wrapper has admitted the target, or false if it died first. */
   readonly handoff?: Promise<boolean> | undefined;
+  readonly cancel?: () => void;
 }
 
 const POLL_MS = 100;
@@ -89,18 +90,19 @@ function warnWindowsJobFallback(onWarning: ((message: string) => void) | undefin
   (onWarning ?? console.warn)(`Windows Job Object containment unavailable; using PID-tree fallback: ${reason}`);
 }
 
-function jobLeader(pid: number, start: string | undefined, job: string, keeper: ChildProcess, handoff: Promise<boolean>): GroupLeader {
+function jobLeader(pid: number, start: string | undefined, job: string, keeper: ChildProcess, handoff: Promise<boolean>, cancel: () => void): GroupLeader {
   const leader: GroupLeader = start === undefined ? { pid, job } : { pid, start, job };
   Object.defineProperties(leader, {
     jobKeeper: { value: keeper, enumerable: false, configurable: false },
     handoff: { value: handoff, enumerable: false, configurable: false },
+    cancel: { value: cancel, enumerable: false, configurable: false },
   });
   return leader;
 }
 
 function copyLeader(leader: GroupLeader, extra: Partial<GroupLeader> = {}): GroupLeader {
   const copy = { ...leader, ...extra };
-  for (const key of ['jobKeeper', 'handoff'] as const) {
+  for (const key of ['jobKeeper', 'handoff', 'cancel'] as const) {
     const descriptor = Object.getOwnPropertyDescriptor(leader, key);
     if (descriptor) Object.defineProperty(copy, key, descriptor);
   }
@@ -137,18 +139,19 @@ export function spawnOwnedGroup(file: string, args: readonly string[], options: 
   let child: ChildProcess;
   let jobKeeper: ChildProcess;
   let handoff: Promise<boolean>;
+  let cancel: () => void;
   try {
-    ({ child, keeper: jobKeeper, handoff } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, spawnOptions));
+    ({ child, keeper: jobKeeper, handoff, cancel } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, { ...spawnOptions, detached: true }));
   } catch (error) {
     if (parentJobs.length) throw new Error(`Windows nested Job Object creation failed: ${(error as Error).message}`);
     warnWindowsJobFallback(onWarning, `cannot create the named job (${(error as Error).message})`);
     return spawnFallback(file, args, spawnOptions, readStart);
   }
   const pid = child.pid;
-  if (!Number.isSafeInteger(pid)) return { child, leader: jobLeader(0, undefined, key, jobKeeper, handoff) };
+  if (!Number.isSafeInteger(pid)) return { child, leader: jobLeader(0, undefined, key, jobKeeper, handoff, cancel) };
   const safePid = pid as number;
   const start = readStart(safePid);
-  return { child, leader: jobLeader(safePid, start, key, jobKeeper, handoff) };
+  return { child, leader: jobLeader(safePid, start, key, jobKeeper, handoff, cancel) };
 }
 
 export async function startOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): Promise<{ child: ChildProcess; leader: GroupLeader }> {
@@ -321,6 +324,7 @@ async function stopWindowsJob(leader: GroupLeader, killWaitMs: number): Promise<
   const job = windowsJobName(leader.job);
   // The handoff has its own deadline. A serialized descriptor has no promise: the native
   // helper distinguishes zero assignments (pending) from zero survivors (complete).
+  leader.cancel?.();
   await leader.handoff;
   try { if (jobEmpty(job)) return true; } catch { /* still try to stop the known job */ }
   try { terminateJob(job, killWaitMs); } catch { /* a concurrent exit can race termination */ }

@@ -12,6 +12,15 @@ async function until(check, label = 'native Windows operation') {
   const end = Date.now() + 60_000;
   while (!check()) { assert.ok(Date.now() < end, `${label} must finish`); await delay(100); }
 }
+function cachedReceipt(root) {
+  const receipt = JSON.parse(readFileSync(join(root, 'cached.pid'), 'utf8').trim());
+  const cachedApp = typeof receipt === 'object' ? receipt : undefined;
+  const cached = cachedApp?.pid ?? receipt;
+  if (!process.env.TEST_ENV_PROOF_BASE) assert.ok(cachedApp.job && cachedApp.start);
+  assert.ok(Number.isSafeInteger(cached) && cached > 0);
+  return { cachedApp, cached };
+}
+
 test('Windows wrapper serializes callers, preserves arguments, and kills mutators after supervisor death', { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-lease-windows-'));
   const scripts = join(root, '.ai/scripts');
@@ -63,11 +72,7 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
     const mutatorText = readFileSync(join(root, 'mutator.pid'), 'utf8').trim();
     assert.match(mutatorText, /^\d+$/);
     mutator = Number(mutatorText);
-    const receipt = JSON.parse(readFileSync(join(root, 'cached.pid'), 'utf8').trim());
-    cachedApp = typeof receipt === 'object' ? receipt : undefined;
-    cached = cachedApp?.pid ?? receipt;
-    if (!process.env.TEST_ENV_PROOF_BASE) assert.ok(cachedApp.job && cachedApp.start);
-    assert.ok(Number.isSafeInteger(cached) && cached > 0);
+    ({ cachedApp, cached } = cachedReceipt(root));
     assert.deepEqual(readFileSync(join(root, 'args.txt'), 'utf8').trimEnd().split('\n'), ['space value', '', 'trailing\\', 'quote"value']);
     const jobName = readFileSync(join(root, 'job.txt'), 'utf8');
     const membership = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Membership { [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr OpenJobObject(uint a,bool i,string n); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a,bool i,int p); [DllImport("kernel32.dll")] public static extern bool IsProcessInJob(IntPtr p,IntPtr j,out bool r); }'; $j=[Membership]::OpenJobObject(4,$false,'${jobName}'); $p=[Membership]::OpenProcess(0x1000,$false,${mutator}); $r=$false; $ok=[Membership]::IsProcessInJob($p,$j,[ref]$r); Write-Output "job=$j process=$p queried=$ok member=$r"`], { encoding: 'utf8', timeout: 10_000 });

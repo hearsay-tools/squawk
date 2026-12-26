@@ -12,7 +12,7 @@ import { SESSION_CGROUP_PREFIX } from '../../core/session-containment.ts';
 import { recordedProcessLive } from '../../core/process-stat.ts';
 import { pidExists } from '../../core/process-stat.ts';
 import { processGroupAlive } from '../../core/session-process.ts';
-import { processStartToken, startOwnedGroup, stopGroup } from '../../detached-process.ts';
+import { processStartToken, spawnDetached, startOwnedGroup, stopGroup } from '../../detached-process.ts';
 import { ownCommand } from './command.ts';
 
 /**
@@ -269,9 +269,15 @@ export async function startJob(options: StartOptions): Promise<StartedJob> {
     if (started) return started;
   }
   const [bin, ...prefix] = ownCommand();
-  const { child } = await startOwnedGroup(bin!, [...prefix, 'job', SUPERVISE, dir, name, '--', ...command], {
-    cwd: options.cwd ?? process.cwd(), env: options.env ?? process.env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-  });
+  const args = [...prefix, 'job', SUPERVISE, dir, name, '--', ...command];
+  const launch = {
+    cwd: options.cwd ?? process.cwd(), env: options.env ?? process.env,
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'] as ['ignore', 'ignore', 'ignore', 'ipc'],
+  };
+  // The fallback supervisor owns its command. Its PID and IPC channel must be the direct
+  // child's. Attach message and error listeners before yielding.
+  const child = process.platform === 'win32' ? spawnDetached(bin!, args, launch)
+    : (await startOwnedGroup(bin!, args, launch)).child;
   const answer = await supervisorAnswer(child);
   if (!answer.claimed) {
     throw new JobError('pid' in answer ? `Job ${JSON.stringify(name)} is already running as PID ${answer.pid}. Wait for that PID, or choose another name.` : answer.error);
@@ -286,6 +292,7 @@ function supervisorAnswer(child: ChildProcess): Promise<ClaimAnswer> {
   return new Promise((done, fail) => {
     const timer = setTimeout(() => { child.kill('SIGKILL'); fail(new JobError('The job supervisor did not start.')); }, READY_TIMEOUT_MS);
     const settle = (act: () => void) => { clearTimeout(timer); child.removeAllListeners('message'); child.removeAllListeners('exit'); act(); };
+    child.once('error', error => settle(() => fail(error)));
     child.once('message', answer => settle(() => done(answer as ClaimAnswer)));
     child.once('exit', code => settle(() => fail(new JobError(`The job supervisor ended before it started the command (exit ${code ?? 'by signal'}).`))));
   });
