@@ -698,6 +698,7 @@ describe('AskCard — open questions', () => {
     renderAsk(openAsk)
     const question = screen.getByRole('group', { name: 'What should the command be called?' })
     // No chips and no Other toggle: the field is the answer.
+    expect(within(question).queryByRole('button')).toBeNull()
     expect(within(question).queryAllByRole('option')).toHaveLength(0)
     const answer = within(question).getByRole('textbox', { name: 'Your answer' })
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
