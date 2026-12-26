@@ -54,6 +54,9 @@ The tab bar has the pages of your tasks, with one count at most on each tab:
 
 A plugin page can have its own tab while a place is free.
 
+In a window of 768 px or more, for example on a tablet, the cockpit has the
+desktop bar in place of the top bar and the tab bar.
+
 An open task has no tab bar. When other tasks of the project need you, their
 number is beside the back button. Tap it to open Tower. It is hidden while the
 keyboard is open.

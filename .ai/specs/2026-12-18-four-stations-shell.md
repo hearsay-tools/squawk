@@ -172,7 +172,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 - Choosing a project goes to `projectSwitchTarget`, as the rail does. A project on another host is a full page load, as today.
 - Reorder by drag stays for the host groups, with the same store and the same keyboard support. The **Need you** group has its own order and no drag.
 - **Add project** and **Manage hosts** are at the bottom. Add project opens the same three choices. The cockpit has no page for hosts, so Manage hosts opens the hosts section of `docs/remote-access.md` in a new tab (D23).
-- The panel closes on Escape, on a choice and on a click outside. Focus returns to the switch.
+- The panel closes on Escape, on a choice and on a click outside. Focus returns to the control that opened the panel: the project name, the counts chip or the host chip. When that control is gone, focus goes to the project name.
 
 ### 5. The Ground menu and Ground pages
 
