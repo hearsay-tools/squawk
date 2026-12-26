@@ -384,6 +384,7 @@ function usePendingAskState(
     delivery, blocked, questions, stepped, commentStepIndex,
     mode, setMode, stepIndex, setStepIndex, selections, otherAnswers, setOtherAnswers,
     additionalComment, setAdditionalComment, singleCommentOpen, setSingleCommentOpen,
+    questionIdentity: draftKey ?? ask.id ?? ask.askSeq ?? 'ask',
     freeTextDraft, setFreeTextDraft, replyAttachments, pasteReplyFiles, removeReplyAttachment,
     onCommentStep, oneTap, setQuestion, clearOtherAnswer, selectOther,
     hasOtherAnswer, answeredCount, allAnswered, deliver, sendOptions, sendAll, sendFreeText,
@@ -425,7 +426,7 @@ function PendingAskBody({ state }: { state: ReturnType<typeof usePendingAskState
   return (
     <>
       <AskQuestionBlock
-        key={activeQuestion.id ?? activeIndex}
+        key={`${state.questionIdentity}:${activeIndex}:${activeQuestion.id ?? activeQuestion.question}`}
         question={activeQuestion}
         disabled={disabled}
         selected={state.selections[activeIndex] ?? []}
@@ -834,6 +835,7 @@ function AskOptionRow({
   answerId,
   onPick,
   onOtherToggle,
+  onMark,
 }: {
   row: { label: string; description?: string }
   index: number
@@ -847,6 +849,7 @@ function AskOptionRow({
   answerId: string
   onPick: (label: string) => void
   onOtherToggle: () => void
+  onMark: () => void
 }) {
   const isOtherRow = index === optionCount
   const isSelected = !isOtherRow && selected.includes(row.label)
@@ -857,21 +860,33 @@ function AskOptionRow({
       type="button"
       tabIndex={-1}
       disabled={disabled}
-      aria-roledescription="choice"
+      role="option"
       aria-selected={selectedState}
-      aria-pressed={selectedState}
       aria-expanded={isOtherRow ? isOther : undefined}
-      aria-current={marked ? 'true' : undefined}
       aria-controls={isOtherRow && isOther ? answerId : undefined}
-      aria-posinset={index + 1}
-      aria-setsize={optionCount + (isOtherRow ? 0 : 1)}
       data-marked={marked ? 'true' : 'false'}
-      onClick={() => (isOtherRow ? onOtherToggle() : onPick(row.label))}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => {
+        onMark()
+        if (isOtherRow) onOtherToggle()
+        else onPick(row.label)
+      }}
       className={askOptionClassName(selectedState, marked)}
     >
       <AskOptionLabel row={row} multiSelect={multiSelect} isOtherRow={isOtherRow} selected={isSelected} />
     </button>
   )
+}
+
+
+function keyboardHasModifier(event: KeyboardEvent<HTMLElement>): boolean {
+  return event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+}
+
+function nextMarkedIndex(current: number | null, key: string, count: number): number {
+  if (current === null) return key === 'ArrowDown' ? 0 : count - 1
+  const delta = key === 'ArrowDown' ? 1 : -1
+  return (current + delta + count) % count
 }
 
 function AskQuestionBlock({
@@ -918,6 +933,10 @@ function AskQuestionBlock({
     setMarkedIndex(null)
   }, [question.id, question.question])
 
+  useEffect(() => {
+    if (disabled) setMarkedIndex(null)
+  }, [disabled])
+
   const pick = (label: string) => {
     if (!multiSelect) {
       onSelect([label])
@@ -941,18 +960,19 @@ function AskQuestionBlock({
   // The listbox owns the arrow keys. The surrounding question group is also a focus handoff
   // target for the Tower decision frame, so a frame can focus it and use the same keys.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (disabled || rows.length === 0 || event.nativeEvent.isComposing || event.repeat) return
+    if (disabled || rows.length === 0 || event.nativeEvent.isComposing) return
+    if (keyboardHasModifier(event)) return
+    if (event.repeat && event.key === 'Enter') {
+      event.preventDefault()
+      return
+    }
     if (event.currentTarget !== event.target && event.currentTarget !== listRef.current) return
     if (event.currentTarget === listRef.current && event.target !== event.currentTarget) return
     if (event.currentTarget === listRef.current) event.stopPropagation()
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       if (event.currentTarget !== listRef.current) listRef.current?.focus()
-      setMarkedIndex((current) => {
-        if (current === null) return event.key === 'ArrowDown' ? 0 : rows.length - 1
-        const delta = event.key === 'ArrowDown' ? 1 : -1
-        return (current + delta + rows.length) % rows.length
-      })
+      setMarkedIndex((current) => nextMarkedIndex(current, event.key, rows.length))
       return
     }
     if (event.key === 'Enter' && markedIndex !== null) {
@@ -961,7 +981,6 @@ function AskQuestionBlock({
     }
   }
 
-  const listLabel = `${question.question}, ${rows.length} choices`
   return (
     <div
       data-slot="ask-question"
@@ -986,10 +1005,10 @@ function AskQuestionBlock({
             ref={listRef}
             id={listId}
             data-slot="ask-options"
-            role="list"
-            aria-roledescription={multiSelect ? "multiple-choice list" : "choice list"}
-            aria-label={listLabel}
-            aria-setsize={rows.length}
+            role="listbox"
+            aria-label={question.question}
+            aria-multiselectable={multiSelect ? true : undefined}
+            aria-activedescendant={markedIndex === null ? undefined : `${listId}-row-${markedIndex}`}
             tabIndex={disabled ? -1 : 0}
             onKeyDown={onKeyDown}
             className="flex flex-col gap-1.5 focus-visible:outline-2 focus-visible:outline-ring"
@@ -1009,6 +1028,7 @@ function AskQuestionBlock({
                 answerId={answerId}
                 onPick={pick}
                 onOtherToggle={onOtherToggle}
+                onMark={() => setMarkedIndex(index)}
               />
             ))}
           </div>

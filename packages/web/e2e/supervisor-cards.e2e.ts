@@ -961,7 +961,7 @@ describe('Supervisor Cards S1b', () => {
         expect(browser.text(link)).toBe(size === 'mobile' ? 'Context + 5' : 'Show context and 5 attachments')
         expect(browser.count(`${card} [data-slot="card-attachments"]`)).toBe(0)
         // Both named options are whole and on top. A phone scrolls to "Other", with or without attachments.
-        expect(waitForSettledSample(browser, `[...document.querySelectorAll('${card} [data-slot="ask-options"] button')].slice(0, 2).map(option => {
+        expect(waitForSettledSample(browser, `[...document.querySelectorAll('${card} [data-slot="ask-options"] [role="option"]')].slice(0, 2).map(option => {
           const box = option.getBoundingClientRect();
           return [box.top + 2, box.bottom - 2].every(y => option.contains(document.elementFromPoint(box.left + box.width / 2, y)));
         })`)).toEqual([true, true])

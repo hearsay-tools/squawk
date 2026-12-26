@@ -156,8 +156,8 @@ describe('multi-host cockpit under /h/<hostId> (hearsay-tools/squawk#4540)', () 
 
       // Answer the single-question ask card from the cockpit (one-tap option sends via the card route).
       const qCard = '[data-slot="supervisor-card"][data-card-kind="question"][data-card-view="question"]'
-      browser.waitForFunction(`document.querySelector('${qCard} [data-slot="ask-options"] button') !== null`)
-      browser.click(`${qCard} [data-slot="ask-options"] button`)
+      browser.waitForFunction(`document.querySelector('${qCard} [data-slot="ask-options"] [role="option"]') !== null`)
+      browser.click(`${qCard} [data-slot="ask-options"] [role="option"]`)
 
       // Wait for the remote run to finish, then test offline resilience ON SESSION with unsent composer input.
       browser.waitForFunction(

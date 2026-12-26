@@ -346,7 +346,7 @@ describe('reopening and reduced motion', () => {
     browser.evaluate(`document.documentElement.style.setProperty('--kb', '280px')`)
     try {
       browser.waitForFunction(`document.querySelector('[data-route="task-thread"]')?.dataset.compactViewport === 'true'`)
-      const otherBtn = `[...document.querySelectorAll('${PINNED} [data-slot="ask-question"] button')].find((el) => el.textContent?.trim() === 'Write another answer…')`
+      const otherBtn = `[...document.querySelectorAll('${PINNED} [data-slot="ask-question"] [role="option"]')].find((el) => el.textContent?.trim() === 'Write another answer…')`
       browser.evaluate(`(() => { const btn = ${otherBtn}; btn.scrollIntoView({ block: 'center', behavior: 'instant' }); btn.click(); })()`)
       browser.waitForFunction(`document.querySelector('${PINNED} textarea') !== null`)
       browser.evaluate(`document.querySelector('${PINNED} textarea')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })`)

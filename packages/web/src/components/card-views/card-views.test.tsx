@@ -277,7 +277,7 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(container.querySelector('[data-slot="ask-show-context"]')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Write a reply' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: /Prod/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Prod/ }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(`/cards/${qId}/submit`)
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Prod' } })
@@ -311,7 +311,7 @@ describe('SupervisorCardStack card views and question view', () => {
     expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
     expect(screen.getByText('2 required before the task resumes')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
     fireEvent.click(screen.getByRole('button', { name: 'E2E' }))
@@ -329,7 +329,7 @@ describe('SupervisorCardStack card views and question view', () => {
     const qCard = makeCard(qId, { kind: 'question', blocking: true, title: 'Target · Suites', payload: { askRequestId: steppedAsk.id, askSeq: steppedAsk.askSeq, questions: steppedAsk.questions } })
     fetchMock.mockResolvedValue(jsonResponse({ error: 'Card is already submitted' }, 409))
     renderWithApp(<SupervisorCardStack run={makeRun({ cards: [qCard], cardUis: { [qId]: steppedQuestionUi } })} projectId="acme" host={{ ask: steppedAsk, replyDelivery: makeDelivery() }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
@@ -369,7 +369,7 @@ describe('SupervisorCardStack card views and question view', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
     const btn = screen.getByRole('button', { name: 'Answer & continue' }) as HTMLButtonElement
@@ -466,7 +466,7 @@ describe('SupervisorCardStack card views and question view', () => {
       )
 
       expect(container.querySelector('[data-slot="card-fields"]')).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: /Staging/ }))
+      fireEvent.click(screen.getByRole('option', { name: /Staging/ }))
       fireEvent.click(screen.getByRole('button', { name: 'Answer: Broken view card' }))
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
       expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { q_0: 'Staging' } })
@@ -488,7 +488,7 @@ describe('SupervisorCardStack card views and question view', () => {
       />,
     )
     expect(preCards.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Staging/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Staging/ }))
     await waitFor(() => expect(replyDelivery.send).toHaveBeenCalledWith('Target: Staging', undefined, singleAsk.askSeq))
     expect(fetchMock).not.toHaveBeenCalled()
     preCards.unmount()
@@ -511,7 +511,7 @@ describe('SupervisorCardStack card views and question view', () => {
     // Blocking standalone ask opens first; the 5 manual items share the To do 5 tab.
     expect(fullRun.container.querySelector('[data-slot="ask-card"]')).toBeTruthy()
     expect(screen.getByRole('tab', { name: /To do\s*5/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Prod/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Prod/ }))
     await waitFor(() => expect(limitDelivery.send).toHaveBeenCalledWith('Target: Prod', undefined, singleAsk.askSeq))
     // Switching to To do reveals all 5 manual items.
     fireEvent.click(screen.getByRole('tab', { name: /To do\s*5/ }))
@@ -571,7 +571,7 @@ describe('SupervisorCardStack card views and question view', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Wait until morning.' } })
 
     fireEvent.click(tabs[1]!)
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', '')
     fireEvent.change(screen.getByRole('textbox', { name: 'Reply to this question' }), { target: { value: 'Run unit only.' } })
@@ -620,7 +620,7 @@ describe('SupervisorCardStack card views and question view', () => {
       />,
     )
     expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
-    expect(screen.getByRole('button', { name: /Staging/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /Staging/ })).toBeTruthy()
   })
 
   it('resets CardViewErrorBoundary when resetKey changes', () => {

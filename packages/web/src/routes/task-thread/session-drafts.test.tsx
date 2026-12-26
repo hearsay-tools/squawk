@@ -77,7 +77,7 @@ function session(client: ReturnType<typeof createQueryClient>, run: ApiRun, even
 }
 
 async function pickNewest() {
-  const newest = screen.getByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+  const newest = screen.getByRole('option', { name: /Keep the newest/ }) as HTMLButtonElement
   await waitFor(() => expect(newest.disabled).toBe(false))
   fireEvent.click(newest)
 }

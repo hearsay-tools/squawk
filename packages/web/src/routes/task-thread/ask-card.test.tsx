@@ -110,16 +110,16 @@ it('hides Other for native option-only questions and still delivers an offered a
   renderAsk(native)
   expect(screen.queryByRole('button', { name: 'Write another answer…' })).toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+  fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
   await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
   expect(JSON.stringify(mutateAsync.mock.calls)).toContain('Library: date-fns')
 })
 
 it('renders each answer, including the custom answer, as one list row', () => {
   renderAsk(singleAsk)
-  const list = screen.getByRole('list', { name: /3 choices/ })
+  const list = screen.getByRole('listbox', { name: /Which date library/ })
   expect(within(list).getAllByRole('button')).toHaveLength(3)
-  expect(within(list).getByRole('button', { name: 'Write another answer…' })).toBeTruthy()
+  expect(within(list).getByRole('option', { name: 'Write another answer…' })).toBeTruthy()
 })
 
 const multiAsk: ThreadAsk = {
@@ -158,7 +158,7 @@ describe('AskCard', () => {
   it('a single single-select question sends "header: label" on one tap (no Send button)', () => {
     renderAsk(singleAsk)
     expect(screen.queryByRole('button', { name: 'Send answer' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
   })
 
@@ -166,7 +166,7 @@ describe('AskCard', () => {
     renderAsk(twoQuestionAsk)
     expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
     // Answering only the first question does NOT send, and does not resolve.
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(mutateAsync).not.toHaveBeenCalled()
     // Advance to question 2; Send stays disabled until question 2 is answered.
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
@@ -174,7 +174,7 @@ describe('AskCard', () => {
     expect((screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement).disabled).toBe(true)
     // Going back keeps question 1's selection intact.
     fireEvent.click(screen.getByRole('button', { name: /Back/ }))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     // Both answered → one combined message.
     fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
@@ -199,12 +199,12 @@ describe('AskCard', () => {
 
   it('combines a chip answer and per-question Other text in one message across steps', () => {
     renderAsk(twoQuestionAsk)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     const styleQuestion = screen.getByRole('group', { name: 'Which style?' })
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
 
-    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(within(styleQuestion).getByRole('option', { name: 'Write another answer…' }))
     const answer = within(styleQuestion).getByRole('textbox', { name: 'Your answer' })
     expect(send.disabled).toBe(true)
 
@@ -226,7 +226,7 @@ describe('AskCard', () => {
   it('a single single-select question sends Other text with an explicit Send', () => {
     renderAsk(singleAsk)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Write another answer…' }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
     fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {
@@ -241,7 +241,7 @@ describe('AskCard', () => {
   it('a multi-select question accepts Other text without a chip selection', () => {
     renderAsk(multiAsk)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Write another answer…' }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), {
       target: { value: 'Only the account summary' },
@@ -256,10 +256,10 @@ describe('AskCard', () => {
     mutateAsync.mockRejectedValueOnce(new Error('temporary failure'))
     renderAsk(twoQuestionAsk)
 
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     const styleQuestion = screen.getByRole('group', { name: 'Which style?' })
-    fireEvent.click(within(styleQuestion).getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(within(styleQuestion).getByRole('option', { name: 'Write another answer…' }))
     const answer = within(styleQuestion).getByRole('textbox', { name: 'Your answer' })
     fireEvent.change(answer, { target: { value: 'A short custom style' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
@@ -272,8 +272,8 @@ describe('AskCard', () => {
     renderAsk(multiAsk)
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
     expect(send.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: /Profile/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Billing/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Profile/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Billing/ }))
     expect(send.disabled).toBe(false)
     fireEvent.click(send)
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Sections: Profile, Billing' })
@@ -281,10 +281,10 @@ describe('AskCard', () => {
 
   it('uses one listbox tab stop: arrows mark a row and Enter sends the marked single choice once', async () => {
     renderAsk(singleAsk)
-    const list = screen.getByRole('list', { name: /3 choices/ })
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
     expect(list.hasAttribute('aria-activedescendant')).toBe(false)
     fireEvent.keyDown(list, { key: 'ArrowDown' })
-    const first = within(list).getByRole('button', { name: /date-fns/ })
+    const first = within(list).getByRole('option', { name: /date-fns/ })
     expect(first.getAttribute('data-marked')).toBe('true')
     expect(first.getAttribute('aria-selected')).toBe('false')
     fireEvent.keyDown(list, { key: 'Enter' })
@@ -293,26 +293,60 @@ describe('AskCard', () => {
     expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
   })
 
-  it('marks a choice without sending when the question has several parts or choices', () => {
-    renderAsk(twoQuestionAsk)
-    const list = screen.getByRole('list', { name: /3 choices/ })
+  it('clears the marked row after delivery settles, and ignores repeated or modified Enter', async () => {
+    renderAsk(singleAsk)
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'Enter', repeat: true })
+    fireEvent.keyDown(list, { key: 'Enter', ctrlKey: true })
+    expect(mutateAsync).not.toHaveBeenCalled()
+    fireEvent.keyDown(list, { key: 'Enter' })
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(list.hasAttribute('aria-activedescendant')).toBe(false))
+    fireEvent.keyDown(list, { key: 'Enter' })
+    expect(mutateAsync).toHaveBeenCalledTimes(1)
+  })
+
+  it('marks a clicked row as the active row for later keyboard use', () => {
+    renderAsk(multiAsk)
+    const list = screen.getByRole('listbox', { name: /Which settings sections/ })
+    const profile = within(list).getByRole('option', { name: /Profile/ })
+    fireEvent.click(profile)
+    expect(list.getAttribute('aria-activedescendant')).toBe(profile.id)
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    expect(list.getAttribute('aria-activedescendant')).not.toBe(profile.id)
+  })
+
+  it('marks a choice with the comment open and Enter does not send', () => {
+    renderAsk(singleAsk)
+    fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
     fireEvent.keyDown(list, { key: 'ArrowDown' })
     fireEvent.keyDown(list, { key: 'Enter' })
-    expect(within(list).getByRole('button', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
+    expect(within(list).getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
+    expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('marks a choice without sending when the question has several parts or choices', () => {
+    renderAsk(twoQuestionAsk)
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    fireEvent.keyDown(list, { key: 'Enter' })
+    expect(within(list).getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
     expect(mutateAsync).not.toHaveBeenCalled()
 
     cleanup()
     renderAsk(multiAsk)
-    const multiList = screen.getByRole('list', { name: /4 choices/ })
+    const multiList = screen.getByRole('listbox', { name: /Which settings sections/ })
     fireEvent.keyDown(multiList, { key: 'ArrowDown' })
     fireEvent.keyDown(multiList, { key: 'Enter' })
-    expect(within(multiList).getByRole('button', { name: /Profile/ }).getAttribute('aria-selected')).toBe('true')
+    expect(within(multiList).getByRole('option', { name: /Profile/ }).getAttribute('aria-selected')).toBe('true')
     expect(mutateAsync).not.toHaveBeenCalled()
   })
 
   it('opens the custom answer row from Enter without sending', () => {
     renderAsk(singleAsk)
-    const list = screen.getByRole('list', { name: /3 choices/ })
+    const list = screen.getByRole('listbox', { name: /Which date library/ })
     fireEvent.keyDown(list, { key: 'ArrowDown' })
     fireEvent.keyDown(list, { key: 'ArrowDown' })
     fireEvent.keyDown(list, { key: 'ArrowDown' })
@@ -345,7 +379,7 @@ describe('AskCard', () => {
 
     renderAsk(singleAsk)
 
-    expect((screen.getByRole('button', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('option', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(reason)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Configure providers' }).getAttribute('href')).toBe(
       '/settings/agent-defaults#providers',
@@ -361,14 +395,14 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
         <AskCard ask={{ ...twoQuestionAsk, placement: 'pinned' }} run={activeRun} surface="decision-zone" />
       </MemoryRouter>,
     ))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(document.querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('reply')
     const box = screen.getByRole('textbox', { name: 'Reply to this question' })
     fireEvent.change(box, { target: { value: 'Let us take a third path' } })
     // Switch back to Options: selection is still there, and switching back to Reply retains the draft.
     fireEvent.click(screen.getByRole('button', { name: 'Options' }))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect(screen.getByRole('textbox', { name: 'Reply to this question' })).toHaveProperty('value', 'Let us take a third path')
     fireEvent.click(screen.getByRole('button', { name: 'Send reply' }))
@@ -380,7 +414,7 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
     const dots = document.querySelector('[data-slot="ask-progress-dots"]')!
     expect(dots.querySelectorAll('button')).toHaveLength(0)
 
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     const styleStep = screen.getByRole('button', { name: /Style/ })
     fireEvent.click(styleStep)
     expect(styleStep.getAttribute('aria-current')).toBe('step')
@@ -418,7 +452,7 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
       </MemoryRouter>,
     ))
     expect(screen.queryByRole('region', { name: 'Context' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     const showContext = screen.getByRole('link', { name: /Show context/ })
     expect(showContext.getAttribute('href')).toBe(`/tasks/${activeRun.id}/needs-you`)
     fireEvent.click(showContext)
@@ -429,7 +463,7 @@ describe('AskCard — unified decision surface (hearsay-tools/squawk#4374)', () 
   it('supports optional comment on single-question asks and disables one-tap send while open', () => {
     renderAsk(singleAsk)
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(mutateAsync).not.toHaveBeenCalled()
     const comment = screen.getByRole('textbox', { name: 'Additional comments (optional)' })
     fireEvent.change(comment, { target: { value: 'Prefer v4.' } })
@@ -448,7 +482,7 @@ describe('AskCard on the Needs you action view', () => {
     render(withRunners(<MemoryRouter>
       <AskCard ask={{ ...singleAsk, context: 'Why' }} run={activeRun} surface="question" replyMode onShowOrigin={onShowOrigin} onStop={onStop} onFinish={onFinish} />
     </MemoryRouter>))
-    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /date-fns/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Write a reply' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '+ Add comment' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /Show context/ })).toBeNull()
@@ -468,7 +502,7 @@ describe('AskCard on the Needs you action view', () => {
 describe('AskCard — answering after the session has ended', () => {
   it('a closed run resumes instead of replying, with the same answer text', async () => {
     renderAsk(singleAsk, closedRun)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     // No runner override: answering a question must not silently switch the run's engine.
     expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
@@ -490,7 +524,7 @@ describe('AskCard — answering after the session has ended', () => {
 
   it('combined Send on a closed run resumes once with every answer', async () => {
     renderAsk(twoQuestionAsk, closedRun)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Send answer & reopen' }))
@@ -504,7 +538,7 @@ describe('AskCard — answering after the session has ended', () => {
     // The cockpit's cached record says `waiting`; the server has already closed the session.
     mutateAsync.mockRejectedValueOnce(new ApiError(409, 'session closed'))
     renderAsk(singleAsk, { ...activeRun, steps: [step({ sessionId: 'sess-1' })] })
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     expect(continueAsync).toHaveBeenCalledWith({ text: 'Library: date-fns' })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -521,7 +555,7 @@ describe('AskCard — answering after the session has ended', () => {
       .mockReturnValueOnce(continuation)
     renderAsk(singleAsk, { ...activeRun, steps: [step({ sessionId: 'sess-1' })] })
 
-    const option = screen.getByRole('button', { name: /date-fns/ })
+    const option = screen.getByRole('option', { name: /date-fns/ })
     fireEvent.click(option)
     await waitFor(() => expect(continueAsync).toHaveBeenCalledTimes(1))
     expect((option as HTMLButtonElement).disabled).toBe(true)
@@ -547,7 +581,7 @@ describe('AskCard — answering after the session has ended', () => {
 
     renderAsk(singleAsk, closedRun)
 
-    expect((screen.getByRole('button', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('option', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(
       screen.getByText(
         'Claude Code credentials are unavailable. Authorize it in Settings → Agent defaults → Providers.',
@@ -559,13 +593,13 @@ describe('AskCard — answering after the session has ended', () => {
   it('a refused delivery is shown on the card instead of being dropped', async () => {
     continueAsync.mockRejectedValueOnce(new ApiError(409, 'no agent session to resume'))
     renderAsk(singleAsk, closedRun)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect((await screen.findByRole('alert')).textContent).toBe('no agent session to resume')
   })
 
   it('a closed run that never recorded a session says so and stays inert', () => {
     renderAsk(singleAsk, { ...closedRun, steps: [step()] })
-    expect((screen.getByRole('button', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('option', { name: /date-fns/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(
       screen.getByText(
         'This session has ended and no agent session was recorded, so the answer cannot be delivered.',
@@ -604,7 +638,7 @@ describe('AskCard — open questions', () => {
   it('beside a choice question, one Send answers both', () => {
     renderAsk({ ...openAsk, questions: [singleAsk.questions[0]!, openAsk.questions[0]!] })
     // The card is not one-tap any more: the chip only selects.
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(mutateAsync).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
     const send = screen.getByRole('button', { name: 'Send answer' }) as HTMLButtonElement
@@ -628,20 +662,20 @@ describe('AskCard for a supervised task question (hearsay-tools/squawk#4779)', (
     renderAsk({ ...singleAsk, askSeq: 7, routedToParent: true, parentRunId: parentId })
     expect(screen.getByText('Which date library should I standardize on?')).toBeTruthy()
     expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ text: 'Library: date-fns', askSeq: 7 }))
   })
 
   it('shows the Supervisor notified badge for a task with top-level supervisorRunId', () => {
     renderAsk(singleAsk, { ...activeRun, supervisorRunId: parentId })
     expect(document.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
-    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /date-fns/ })).toBeTruthy()
   })
 
   it('does not fall back to continue when POST /messages returns stale_question', async () => {
     mutateAsync.mockRejectedValueOnce(new ApiError(409, 'Question is no longer pending', { code: 'stale_question' }))
     renderAsk({ ...singleAsk, askSeq: 7, routedToParent: true, parentRunId: parentId }, { ...activeRun, steps: [step({ sessionId: 'sess-1' })] })
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(continueAsync).not.toHaveBeenCalled()
   })
@@ -692,7 +726,7 @@ describe('AskCard for a supervised task question (hearsay-tools/squawk#4779)', (
 
   it('omits the Supervisor notified badge once a legacy fallback hands the question back', () => {
     renderAsk({ ...singleAsk, routedToParent: false, parentRunId: parentId }, { ...activeRun, supervisorRunId: parentId })
-    expect(screen.getByRole('button', { name: /date-fns/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /date-fns/ })).toBeTruthy()
     expect(document.querySelector('[data-slot="ask-supervisor-notified"]')).toBeNull()
   })
 
@@ -785,7 +819,7 @@ describe('answered question history', () => {
 
 it('clears a custom answer when its Other control closes and opens it empty on the next click', () => {
   renderAsk(singleAsk)
-  const other = screen.getByRole('button', { name: 'Write another answer…' })
+  const other = screen.getByRole('option', { name: 'Write another answer…' })
   fireEvent.click(other)
   const answer = screen.getByRole('textbox', { name: 'Your answer' })
   fireEvent.change(answer, { target: { value: 'Custom library' } })
@@ -805,11 +839,11 @@ it('clears a custom answer when its Other control closes and opens it empty on t
 it('replaces Other with a chip without keeping the old custom answer', () => {
   renderAsk(twoQuestionAsk)
   const library = screen.getByRole('group', { name: 'Which library?' })
-  fireEvent.click(within(library).getByRole('button', { name: 'Write another answer…' }))
+  fireEvent.click(within(library).getByRole('option', { name: 'Write another answer…' }))
   fireEvent.change(within(library).getByRole('textbox'), { target: { value: 'Discard this' } })
-  fireEvent.click(within(library).getByRole('button', { name: 'Luxon' }))
+  fireEvent.click(within(library).getByRole('option', { name: 'Luxon' }))
   expect(within(library).queryByRole('textbox')).toBeNull()
-  expect(within(library).getByRole('button', { name: 'Luxon' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(library).getByRole('option', { name: 'Luxon' }).getAttribute('aria-selected')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: /Next/ }))
   fireEvent.click(screen.getByRole('button', { name: 'ISO' }))
   fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
@@ -818,13 +852,13 @@ it('replaces Other with a chip without keeping the old custom answer', () => {
 
 it('deselects one multi-select option while retaining the other answer', () => {
   renderAsk(multiAsk)
-  const profile = screen.getByRole('button', { name: 'Profile' })
-  const billing = screen.getByRole('button', { name: 'Billing' })
+  const profile = screen.getByRole('option', { name: 'Profile' })
+  const billing = screen.getByRole('option', { name: 'Billing' })
   fireEvent.click(profile)
   fireEvent.click(billing)
   fireEvent.click(profile)
-  expect(profile.getAttribute('aria-pressed')).toBe('false')
-  expect(billing.getAttribute('aria-pressed')).toBe('true')
+  expect(profile.getAttribute('aria-selected')).toBe('false')
+  expect(billing.getAttribute('aria-selected')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Send answer' }))
   expect(mutateAsync).toHaveBeenCalledWith({ text: 'Sections: Billing' })
 })
@@ -860,7 +894,7 @@ it('replays structured answers with additional comments without demoting the cho
 describe('AskCard — Other focus, placeholders, and selected option contrast (hearsay-tools/squawk#4386)', () => {
   it('auto-focuses the Other textarea when selected, shows a helpful placeholder, and does not steal focus on unrelated re-renders', () => {
     const { rerender } = renderAsk(singleAsk)
-    const other = screen.getByRole('button', { name: 'Write another answer…' })
+    const other = screen.getByRole('option', { name: 'Write another answer…' })
     fireEvent.click(other)
 
     const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer' })
@@ -883,7 +917,7 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
 
   it('does not steal focus when stepping back to a question whose Other input is already open', () => {
     renderAsk(twoQuestionAsk)
-    fireEvent.click(screen.getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Write another answer…' }))
     const answer = screen.getByRole('textbox', { name: 'Your answer' })
     expect(document.activeElement).toBe(answer)
     fireEvent.change(answer, { target: { value: 'Day.js' } })
@@ -904,9 +938,9 @@ describe('AskCard — Other focus, placeholders, and selected option contrast (h
 
   it('keeps high-contrast border and subtle fill tint on selected options and Other in both dark and light themes', () => {
     renderAsk(multiAsk)
-    const profile = screen.getByRole('button', { name: 'Profile' })
-    const billing = screen.getByRole('button', { name: 'Billing' })
-    const other = screen.getByRole('button', { name: 'Write another answer…' })
+    const profile = screen.getByRole('option', { name: 'Profile' })
+    const billing = screen.getByRole('option', { name: 'Billing' })
+    const other = screen.getByRole('option', { name: 'Write another answer…' })
 
     fireEvent.click(profile)
     expect(profile.className).toContain('border-accent-strong')
@@ -996,7 +1030,7 @@ describe('AskCard on a phone (hearsay-tools/squawk#4584)', () => {
     // Fully answered and back on an earlier step: the step row keeps one action, and Send moves below.
     fireEvent.click(screen.getByRole('button', { name: /Relative/ }))
     fireEvent.click(screen.getByRole('button', { name: /Back/ }))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(labels(nav())).toEqual(['Next'])
     expect(labels(document.querySelector('[data-slot="ask-secondary-actions"]'))).toContain('Send answer')
   })
@@ -1044,9 +1078,9 @@ describe('AskCard — read only', () => {
     </MemoryRouter>
     const client = seedRunners(createQueryClient())
     const { rerender } = render(<QueryClientProvider client={client}>{view(false)}</QueryClientProvider>)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     rerender(<QueryClientProvider client={client}>{view(true)}</QueryClientProvider>)
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('a supervised ask with readOnly stays read-only with Supervisor notified and a link to the task page', () => {
@@ -1123,7 +1157,7 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
         <AskCard ask={{ ...singleAsk, id: 'ask-opt-1' }} run={activeRun} optionsDelivery={optionsDelivery} />
       </MemoryRouter>,
     ))
-    fireEvent.click(screen.getByRole('button', { name: /Luxon/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Luxon/ }))
     await waitFor(() => expect(optionsDelivery).toHaveBeenCalledTimes(1))
     expect(optionsDelivery).toHaveBeenCalledWith({
       selections: { 0: ['Luxon'] },
@@ -1145,7 +1179,7 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
         />
       </MemoryRouter>,
     ))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: /ISO/ }))
     const sendBtn = screen.getByRole('button', { name: 'Answer & continue' })
@@ -1260,10 +1294,10 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
     view.rerender(<QueryClientProvider client={client}>{page(changed)}</QueryClientProvider>)
     fireEvent.click(screen.getByRole('button', { name: 'Options' }))
     fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Temporal' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Temporal' }))
     await act(async () => endPaste(new TextEncoder().encode('slow').buffer))
 
-    expect(screen.getByRole('button', { name: 'Temporal' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: 'Temporal' }).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove slow.png' })).toBeTruthy())
   })

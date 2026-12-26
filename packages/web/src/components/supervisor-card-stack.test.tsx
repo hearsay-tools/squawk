@@ -416,7 +416,7 @@ describe('SupervisorCardStack', () => {
     const submitBtn = screen.getByRole('button', { name: 'Answer: Target · Suites · Notes' }) as HTMLButtonElement
     expect(submitBtn.disabled).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     fireEvent.click(screen.getByRole('button', { name: 'Unit' }))
     fireEvent.click(screen.getByRole('button', { name: 'E2E' }))
     expect(submitBtn.disabled).toBe(true)
@@ -475,7 +475,7 @@ describe('SupervisorCardStack', () => {
       </QueryClientProvider>,
     )
     // Clicking the strip tab folds the card.
-    fireEvent.click(screen.getByRole('button', { name: 'Staging' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Staging' }))
     const tab = screen.getByRole('tab', { name: /Question/ })
     fireEvent.click(tab)
     expect(container.querySelector('[data-slot="ask-card"]')).toBeNull()
@@ -483,7 +483,7 @@ describe('SupervisorCardStack', () => {
 
     // Clicking the strip tab again reopens the question with the chosen draft intact.
     fireEvent.click(tab)
-    expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
     unmount()
 
     render(
@@ -493,7 +493,7 @@ describe('SupervisorCardStack', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    expect(screen.getByRole('button', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: 'Staging' }).getAttribute('aria-pressed')).toBe('true')
     // Unrelated direct question card must not suppress a different pending ask's standalone fallback.
     const unrelatedCards = [card('00000000-0000-4000-8000-000000000064', { kind: 'question', payload: { questions: [] } })]
     expect(hasCardCoveringHostAsk(unrelatedCards, { ...ask, id: 'ask-other', askSeq: 9 })).toBe(false)

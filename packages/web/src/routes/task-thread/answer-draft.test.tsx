@@ -82,18 +82,18 @@ const viewCard = (ask: ThreadAsk) => <AskCard ask={ask} run={run} surface="quest
 function cards() {
   return Array.from(document.querySelectorAll<HTMLElement>('[data-slot="ask-card"]'))
 }
-const pressed = (card: HTMLElement, name: RegExp) => within(card).getByRole('button', { name }).getAttribute('aria-pressed')
+const pressed = (card: HTMLElement, name: RegExp) => within(card).getByRole('button', { name }).getAttribute('aria-selected')
 
 describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
   it('two cards for the same question share the options, other answers, comment, mode and step', () => {
     render(page(seedRunners(createQueryClient()), <>{pinned(askA)}{viewCard(askA)}</>))
     const [first, second] = cards() as [HTMLElement, HTMLElement]
-    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(within(first).getByRole('option', { name: /date-fns/ }))
     expect(pressed(second, /date-fns/)).toBe('true')
 
     fireEvent.click(within(second).getByRole('button', { name: 'Next' }))
     expect(first.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
-    fireEvent.click(within(first).getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(within(first).getByRole('option', { name: 'Write another answer…' }))
     fireEvent.change(within(first).getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Calendar dates' } })
     expect(within(second).getByRole('textbox', { name: 'Your answer' })).toHaveProperty('value', 'Calendar dates')
 
@@ -123,21 +123,21 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
   it('a card that unmounts and mounts again for the same question shows the same draft', () => {
     const client = seedRunners(createQueryClient())
     const view = render(page(client, pinned(askA)))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     view.rerender(page(client, null))
     expect(cards()).toHaveLength(0)
     view.rerender(page(client, viewCard(askA)))
     expect(document.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('a card for another question starts with an empty draft', () => {
     const client = seedRunners(createQueryClient())
     render(page(client, <>{pinned(askA)}<AskCard ask={askB} run={{ ...run, id: 'r2' }} surface="decision-zone" /></>))
     const [first, second] = cards() as [HTMLElement, HTMLElement]
-    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(within(first).getByRole('option', { name: /date-fns/ }))
     expect(pressed(second, /date-fns/)).toBe('false')
     expect(second.querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('1 of 2')
   })
@@ -150,25 +150,25 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
       return pinned(ask)
     }
     const view = render(page(client, <Harness ask={askA} openIds={new Set([askA.id, askB.id])} />))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(holds.active).toBe(1)
     view.rerender(page(client, <Harness ask={askB} openIds={new Set([askA.id, askB.id])} />))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('false')
     expect(holds.active).toBe(1)
     view.rerender(page(client, <Harness ask={askA} openIds={new Set([askA.id, askB.id])} />))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('true')
     // Once A is answered elsewhere and leaves openIds, A's draft and hold are dropped.
     view.rerender(page(client, <Harness ask={askB} openIds={new Set([askB.id])} />))
     expect(holds.active).toBe(0)
     view.rerender(page(client, <Harness ask={askA} openIds={new Set([askB.id])} />))
-    expect(screen.getByRole('button', { name: /date-fns/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('option', { name: /date-fns/ }).getAttribute('aria-selected')).toBe('false')
   })
 
   it('drops the draft when the card shows its question answered', () => {
     holds.active = 0
     const client = seedRunners(createQueryClient())
     const view = render(page(client, pinned(askA)))
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(holds.active).toBe(1)
     view.rerender(page(client, <AskCard ask={{ ...askA, resolved: true, answer: 'Library: Luxon' }} run={run} />))
     expect(holds.active).toBe(0)
@@ -179,16 +179,16 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     const client = seedRunners(createQueryClient())
     const view = render(page(client, pinned(askA)))
     expect(holds.active).toBe(0)
-    fireEvent.click(screen.getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(screen.getByRole('option', { name: /date-fns/ }))
     expect(holds.active).toBe(1)
 
     view.rerender(page(client, <>{pinned(askA)}{viewCard(askA)}</>))
     const [, second] = cards() as [HTMLElement, HTMLElement]
-    fireEvent.click(within(second).getByRole('button', { name: /Luxon/ }))
+    fireEvent.click(within(second).getByRole('option', { name: /Luxon/ }))
     expect(holds.active).toBe(1)
 
     // Unselecting the only option leaves nothing a reload would lose.
-    fireEvent.click(within(second).getByRole('button', { name: 'Write another answer…' }))
+    fireEvent.click(within(second).getByRole('option', { name: 'Write another answer…' }))
     expect(holds.active).toBe(0)
   })
 
@@ -197,7 +197,7 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     const client = seedRunners(createQueryClient())
     render(page(client, <>{pinned(askA)}{viewCard(askA)}</>))
     const [first] = cards() as [HTMLElement]
-    fireEvent.click(within(first).getByRole('button', { name: /date-fns/ }))
+    fireEvent.click(within(first).getByRole('option', { name: /date-fns/ }))
     fireEvent.click(within(first).getByRole('button', { name: 'Next' }))
     fireEvent.click(within(first).getByRole('button', { name: /ISO/ }))
     // The mocked send resolves at once; act settles the delivery before the checks.

@@ -168,13 +168,13 @@ describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(within(sidePane()).getByRole('region', { name: 'Context' }).textContent).toContain('212 duplicate rows')
     // The Needs you tab moves focus to the first option in the side pane.
     fireEvent.click(questionTab)
-    expect(document.activeElement).toBe(within(sidePane()).getByRole('list', { name: /3 choices/ }))
+    expect(document.activeElement).toBe(within(sidePane()).getByRole('listbox', { name: /Which/ }))
   })
 
   it('Send, or an option that sends, beside Session: Session\'s delivery sends it once, and the page goes to /tasks/:id', async () => {
     render(page(<SidePane run={taskRun()} events={oneQuestion} />, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
-    const option = within(sidePane()).getByRole('button', { name: /Keep the newest/ }) as HTMLButtonElement
+    const option = within(sidePane()).getByRole('option', { name: /Keep the newest/ }) as HTMLButtonElement
     await waitFor(() => expect(option.disabled).toBe(false))
     fireEvent.click(option)
     await waitFor(() => expect(where()).toBe('/tasks/r1'))
@@ -189,7 +189,7 @@ describe('the Needs you tab beside Session (hearsay-tools/squawk#4711)', () => {
     expect(within(dock()).getByRole('tab', { name: /Question/ }).getAttribute('aria-selected')).toBe('true')
     const card = sidePane().querySelector<HTMLElement>('[data-slot="ask-card"]')!
     expect(card.querySelector('[data-slot="ask-supervisor-notified"]')?.textContent).toBe('Supervisor notified')
-    expect(within(card).getByRole('button', { name: /Keep the newest/ })).toBeTruthy()
+    expect(within(card).getByRole('option', { name: /Keep the newest/ })).toBeTruthy()
     expect(within(sidePane()).getByRole('button', { name: 'Write a reply' })).toBeTruthy()
     const context = within(sidePane()).getByRole('region', { name: 'Context' })
     expect(context.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -211,7 +211,7 @@ describe('the Needs you tab on the whole page (hearsay-tools/squawk#4711)', () =
     expect(view().querySelector('[data-slot="ask-step-indicator"]')?.textContent).toBe('2 of 2')
     expect(view().querySelector('[data-slot="ask-card"]')?.getAttribute('data-ask-mode')).toBe('options')
     fireEvent.click(within(view()).getByRole('button', { name: /Back/ }))
-    expect(within(view()).getByRole('button', { name: /Keep the newest/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(view()).getByRole('option', { name: /Keep the newest/ }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('Reply text typed in Session\'s question card in Write a reply mode; then Show context: the action view\'s reply field shows the text', async () => {
@@ -424,7 +424,7 @@ describe('a recovered or legacy ask (hearsay-tools/squawk#4798)', () => {
     render(page(<><WholePage run={cardRun} events={started} /><Toaster /></>, '/tasks/r1/needs-you'))
     await waitFor(() => expect(view()).not.toBeNull())
     expect(within(view()).queryByRole('button', { name: 'Write a reply' })).toBeNull()
-    fireEvent.click(within(view()).getByRole('button', { name: /Keep the newest/ }))
+    fireEvent.click(within(view()).getByRole('option', { name: /Keep the newest/ }))
     await waitFor(() => expect(cardSubmitCalls).toHaveLength(1))
     expect(cardSubmitCalls[0]!.path).toContain(`/api/v1/runs/r1/cards/${cardId}/submit`)
     expect(sentMessages()).toHaveLength(0)

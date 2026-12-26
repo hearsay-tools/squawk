@@ -132,7 +132,7 @@ describe('the agent view inside Activity — the transcript', () => {
     }
     render(view([ask]))
     expect(stream()!.textContent).toContain('Which store?')
-    expect(screen.getByRole('button', { name: /SQLite/ })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /SQLite/ })).toBeTruthy()
   })
 
   it("renders the subagent's pending permission request in place, with its choices while the session is open", () => {

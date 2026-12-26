@@ -577,7 +577,7 @@ describe('ThreadView', () => {
     })
 
     // Wait for provider status so the option chip is interactive, then trigger an in-flight option send.
-    const alpha = screen.getByRole('button', { name: 'Alpha' }) as HTMLButtonElement
+    const alpha = screen.getByRole('option', { name: 'Alpha' }) as HTMLButtonElement
     await waitFor(() => expect(alpha.disabled).toBe(false))
     fireEvent.click(alpha)
     await waitFor(() => expect(messagePosts).toBe(1))
@@ -591,7 +591,7 @@ describe('ThreadView', () => {
     await act(async () => {
       resolveMessage?.(new Response(JSON.stringify({ delivered: true }), { status: 200, headers: { 'content-type': 'application/json' } }))
     })
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Alpha' }) as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect((screen.getByRole('option', { name: 'Alpha' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
     expect((screen.getByRole('textbox', { name: 'Reply to this question' }) as HTMLTextAreaElement).disabled).toBe(false)
     expect(messagePosts).toBe(1)

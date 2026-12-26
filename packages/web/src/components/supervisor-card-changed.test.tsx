@@ -131,7 +131,7 @@ it('drops the notice when the person leaves the card', () => {
 
 it('drops a chosen option that the question does not offer any more and keeps typed answers', () => {
   const redraw = mount(question(['East', 'West']), questionUi)
-  fireEvent.click(screen.getByRole('button', { name: /East/ }))
+  fireEvent.click(screen.getByRole('option', { name: /East/ }))
   fireEvent.click(screen.getByRole('button', { name: /Next/ }))
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'After lunch' } })
 
@@ -157,7 +157,7 @@ it.each<[string, Partial<CardViewHost>]>([
   const card = linked(['East', 'West'], 'Staging is green.')
   const ask = threadAskFromQuestionCard(card)!
   const redraw = mount(card, questionUi, { ...host, ask })
-  fireEvent.click(screen.getByRole('button', { name: /East/ }))
+  fireEvent.click(screen.getByRole('option', { name: /East/ }))
 
   redraw(linked(['North', 'South'], 'Production is green.', { updatedAt: V2 }), questionUi)
   expect(screen.getByText(NOTICE)).toBeTruthy()

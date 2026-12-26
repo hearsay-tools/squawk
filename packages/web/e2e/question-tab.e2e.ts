@@ -261,7 +261,7 @@ const viewSample = `(() => {
   const card = document.querySelector(${JSON.stringify(VIEW_CARD)});
   if (!view || !card || document.fonts.status !== 'loaded') return null;
   const context = view.querySelector('[data-slot="ask-context"]');
-  const control = card.querySelector('[data-slot="ask-question"] button:not(:disabled)');
+  const control = card.querySelector('[data-slot="ask-question"] [role="option"]:not(:disabled)');
   const header = document.querySelector('[data-slot="run-tabs"]');
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) } };
   return {
@@ -292,9 +292,9 @@ function shootBothThemes(name: string) {
 
 /** Pick the first option of the view's question and send it. */
 function answerFromView(scope: string) {
-  browser.waitForFunction(`document.querySelector('${scope} [data-slot="ask-question"] button') !== null`)
-  const label = browser.evaluate(`document.querySelector('${scope} [data-slot="ask-question"] button').textContent.trim()`) as string
-  browser.click(`${scope} [data-slot="ask-question"] button`)
+  browser.waitForFunction(`document.querySelector('${scope} [data-slot="ask-question"] [role="option"]') !== null`)
+  const label = browser.evaluate(`document.querySelector('${scope} [data-slot="ask-question"] [role="option"]').textContent.trim()`) as string
+  browser.click(`${scope} [data-slot="ask-question"] [role="option"]`)
   browser.evaluate(`(() => {
     const send = [...document.querySelectorAll('${scope} [data-slot="ask-footer"] button')].find(el => el.textContent.trim().startsWith('Answer'));
     if (send && !send.disabled) send.click();
@@ -320,7 +320,7 @@ function chooseInSession() {
   browser.click(`${PINNED} [data-slot="ask-add-comment"]`)
   browser.waitForFunction(`document.querySelector('${PINNED} [data-slot="ask-additional-comment"]') !== null`)
   browser.fill(`${PINNED} [data-slot="ask-additional-comment"]`, COMMENT)
-  const option = `${PINNED} [data-slot="ask-options"] > button:nth-of-type(2)`
+  const option = `${PINNED} [data-slot="ask-options"] > [role="option"]:nth-of-type(2)`
   const label = browser.evaluate(`document.querySelector('${option}').firstElementChild.textContent.trim()`) as string
   browser.click(option)
   expect(pressedOptions(PINNED)).toEqual([label])
@@ -330,7 +330,7 @@ function chooseInSession() {
 /** The labels of the pressed options in `scope`'s question, once one is pressed. */
 function pressedOptions(scope: string) {
   return browser.waitForValue(`(() => {
-    const pressed = [...document.querySelectorAll('${scope} [data-slot="ask-options"] > button[aria-pressed="true"]')];
+    const pressed = [...document.querySelectorAll('${scope} [data-slot="ask-options"] > [role="option"][aria-pressed="true"]')];
     return pressed.length > 0 ? pressed.map(el => el.firstElementChild.textContent.trim()) : null;
   })()`, (value): value is string[] => Array.isArray(value), { failure: `no option is chosen in ${scope}` })
 }
