@@ -21,12 +21,10 @@ function cachedReceipt(root) {
   return { cachedApp, cached };
 }
 
-test('Windows wrapper serializes callers, preserves arguments, and kills mutators after supervisor death', { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cez-lease-windows-'));
+function prepareLeaseFixture(root) {
   const scripts = join(root, '.ai/scripts');
   mkdirSync(scripts, { recursive: true });
   for (const file of ['test-env-lease.mjs', 'test-env-windows.ps1']) copyFileSync(resolve('.ai/scripts', file), join(scripts, file));
-  // The lease imports the process-group helper from source; the marker makes it an ES module.
   mkdirSync(join(root, 'packages/cezar/src/core'), { recursive: true });
   copyFileSync(resolve('packages/cezar/src/detached-process.ts'), join(root, 'packages/cezar/src/detached-process.ts'));
   copyFileSync(resolve('packages/cezar/src/core/process-stat.ts'), join(root, 'packages/cezar/src/core/process-stat.ts'));
@@ -43,9 +41,14 @@ test('Windows wrapper serializes callers, preserves arguments, and kills mutator
     assert.equal(old.status, 0, old.stderr);
     writeFileSync(helper, old.stdout);
     const oldPs = spawnSync('git', ['show', `${process.env.TEST_ENV_PROOF_BASE}:.ai/scripts/test-env-windows.ps1`], { encoding: 'utf8' });
-    // The identity-only proof predates this helper; the containment proof has it.
     if (oldPs.status === 0) writeFileSync(join(scripts, 'test-env-windows.ps1'), oldPs.stdout);
   }
+  return helper;
+}
+
+test('Windows wrapper serializes callers, preserves arguments, and kills mutators after supervisor death', { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cez-lease-windows-'));
+  const helper = prepareLeaseFixture(root);
   // Native children and the escaped cached server run the exact production launcher.
   writeFileSync(join(root, 'mutator.cjs'), `require('node:fs').writeFileSync('mutator.pid', String(process.pid)); require('node:fs').writeFileSync('job.txt', process.env.TEST_ENV_LEASE_JOB); setInterval(() => {}, 1000)`);
   writeFileSync(join(root, 'cached.cjs'), `require('node:fs').writeFileSync('cached-env.json', JSON.stringify({ dryRun: process.env.CEZ_DRY_RUN, home: process.env.CEZ_HOME, preview: process.env.CEZ_PREVIEW, leaseKeys: Object.keys(process.env).filter(key => key.startsWith('TEST_ENV_LEASE_')) })); setInterval(() => {}, 1000)`);
