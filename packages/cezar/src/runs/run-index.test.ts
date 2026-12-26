@@ -321,6 +321,18 @@ describe('cold issue attribution repair in search', () => {
 });
 
 describe('cold search counts matches after projection', () => {
+  it('batches repair checks only up to the extra match, even after a candidate drops out', () => {
+    seedRuns(dir, ['43 newest', 'foreign only', '43 extra', '43 untouched'].map((title, i) =>
+      record({ id: `row-${i}`, title, createdAt: `2026-09-0${4 - i}T00:00:00Z` })));
+    const repairs = vi.spyOn(RunDatabase.prototype, 'listKeysWhere');
+    expect(searchRunIndexFromDisk(dir, '43', { handle, limit: 1 })).toEqual({
+      runs: [expect.objectContaining({ id: 'row-0' })], truncated: true,
+    });
+    expect(repairs.mock.calls.map(([, params]) => params)).toEqual([
+      [JSON.stringify(['row-0', 'row-1'])], [JSON.stringify(['row-2'])],
+    ]);
+  });
+
   it('keeps scanning past candidates that scoping the repository drops', () => {
     // Three newer runs match `43` only through a foreign issue the handle scopes away; the
     // oldest matches through its own title. A cap counted before projection returns nothing.
