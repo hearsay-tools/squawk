@@ -80,7 +80,7 @@ function waitForKeeper(keeper: ChildProcess, marker: string): void {
   }
 }
 
-function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string, signal: AbortSignal): Promise<boolean> {
+function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: string, argvFile: string, signal: AbortSignal, beforeCommit?: () => void): Promise<boolean> {
   return new Promise(resolve => {
     let committed = false;
     let settled = false;
@@ -103,6 +103,9 @@ function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: str
       if (performance.now() >= deadline || keeper.exitCode !== null || keeper.signalCode !== null) return finish(false);
       if (committed) return;
       if (state === 'admitted') {
+        // The target already belongs to the job. A failed record write must leave
+        // kill-on-close in effect rather than detach an untracked target.
+        try { beforeCommit?.(); } catch { return finish(false); }
         committed = true;
         keeper.stdin!.end('commit\n');
       } else if (child.exitCode !== null || child.signalCode !== null) finish(false);
@@ -118,7 +121,7 @@ function observeAdmission(child: ChildProcess, keeper: ChildProcess, marker: str
 
 /** Only failures before spawn can reach the caller's fallback. Once the wrapper exists,
  * admission failure closes the keeper instead of retrying an ambiguous start. */
-export function spawnJobProcess(job: string | readonly string[], file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}): SpawnJobProcess {
+export function spawnJobProcess(job: string | readonly string[], file: string, args: readonly string[], options: Parameters<typeof spawn>[2] = {}, beforeCommit?: () => void): SpawnJobProcess {
   const marker = join(tmpdir(), `squawk-worker-handoff-${randomUUID()}`);
   writeFileSync(marker, '', { mode: 0o600, flag: 'wx' });
   let keeper: ChildProcess | undefined;
@@ -130,7 +133,7 @@ export function spawnJobProcess(job: string | readonly string[], file: string, a
     argvFile = helperArgs.at(-2)!;
     const admission = new AbortController();
     const child = spawn(helperFile, helperArgs, { ...options, windowsHide: true });
-    return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile, admission.signal), cancel: () => admission.abort() };
+    return { child, keeper, handoff: observeAdmission(child, keeper, marker, argvFile, admission.signal, beforeCommit), cancel: () => admission.abort() };
   } catch (error) {
     keeper?.stdin?.destroy();
     cleanupFiles(marker, ...(argvFile ? [argvFile] : []));

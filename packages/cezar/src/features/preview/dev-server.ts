@@ -202,12 +202,25 @@ export class DevServer extends EventEmitter {
         this.stopping = this.settleStop(pid, terminateGroup(this.leader ?? { pid, child }));
       });
     });
-    if (this.leader) {
-      writeFileSync(this.pidPath, JSON.stringify({ pid: this.leader.pid, pgid: this.leader.pid, ...(this.leader.start ? { startToken: this.leader.start } : {}), ...(this.leader.job ? { job: this.leader.job } : {}) }), { mode: 0o600 });
-      this.beginWaiting();
-      this.logTimer = setInterval(() => trimLog(this.logPath), LOG_CHECK_MS);
-      this.logTimer.unref();
+    if (!this.leader) return;
+    if (this.leader.handoff) {
+      void this.leader.handoff.then(owned => {
+        if (owned && !this.stopping && this.state === 'starting') this.monitor();
+      });
+    } else {
+      this.record(this.leader);
+      this.monitor();
     }
+  }
+
+  private record({ pid, start, job }: GroupLeader): void {
+    writeFileSync(this.pidPath, JSON.stringify({ pid, pgid: pid, startToken: start, job }), { mode: 0o600 });
+  }
+
+  private monitor(): void {
+    this.beginWaiting();
+    this.logTimer = setInterval(() => trimLog(this.logPath), LOG_CHECK_MS);
+    this.logTimer.unref();
   }
 
   private spawnServer({ file, argv, env }: ScopedCommand, cwd: string, logFd: number, parentJobs?: readonly string[]): { child: ChildProcess; leader: GroupLeader } {
@@ -219,6 +232,7 @@ export class DevServer extends EventEmitter {
     }
     const started = spawnOwnedGroup(file, argv, {
       cwd, env, stdio, ...(parentJobs ? { parentJobs } : {}),
+      beforeJobCommit: leader => this.record(leader),
       onWarning: message => { try { appendFileSync(this.logPath, `${message}\n`); } catch { /* best effort */ } },
     });
     return { child: started.child, leader: leaderWithChild(started.leader, started.child) };

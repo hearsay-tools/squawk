@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-import { exitedStat, groupExists, processStartToken, startOwnedGroup, stopGroup, watchGroup } from '../../packages/cezar/src/detached-process.ts';
+import { exitedStat, groupExists, isProcessJob, processStartToken, startOwnedGroup, stopGroup, watchGroup } from '../../packages/cezar/src/detached-process.ts';
 
 const windowsScript = resolve(import.meta.dirname, 'test-env-windows.ps1');
 function windowsProbe(mode, payload, timeout = 15_000) {
@@ -357,7 +357,7 @@ async function detachApp(args, root, effectiveEnv = process.env) {
     let watchFd;
     try {
       watchFd = openSync(resolve(dirname(resolve(root, args[0])), 'test-env-watch.log'), 'a');
-      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start ?? '', root, served, leader.job ?? ''], {
+      const watcher = await startOwnedGroup(process.execPath, [import.meta.filename, 'watch-app', String(leader.pid), leader.start ?? '', root, served, ...(leader.job === undefined ? [] : [leader.job])], {
         cwd: tmpdir(), stdio: ['ignore', watchFd, watchFd], env, windowsHide: true, readStart,
       });
       watcher.child.unref();
@@ -379,22 +379,33 @@ function envNumber(env, name, fallback, min, max) {
   return value >= min && value <= max ? value : fallback;
 }
 
-/** The app `.ai/qa/test-env.json` names, when this checkout started it. A descriptor written before
- * hearsay-tools/cezarion#1717 has no `app.start`; `stopApp` leaves its app to its watcher. */
+// Keep job and start independent. Never turn a malformed job into PID stop authority.
+function appIdentity({ pid, start, job }) {
+  const app = { pid };
+  if (typeof start === 'string' && start) app.start = start;
+  if (process.platform === 'win32' && job !== undefined) {
+    if (!isProcessJob(job)) throw new Error('invalid cached-app job');
+    app.job = job;
+  }
+  return app;
+}
+
+/** Old PID-only records remain readable, but cannot authorize a stop. */
 function recordedApp(root) {
+  let descriptor;
   try {
-    const descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
-    const { pid, start, job } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
-    if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-    return typeof start === 'string' && start ? { pid, start, ...(job !== undefined ? { job } : {}) } : { pid };
+    descriptor = JSON.parse(readFileSync(resolve(root, '.ai/qa/test-env.json'), 'utf8'));
   } catch { return undefined; /* absent or corrupt: nothing safe to stop */ }
+  const { pid, start, job } = descriptor?.startedByThisRepo === true ? descriptor.app ?? {} : {};
+  if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
+  return appIdentity({ pid, start, job });
 }
 
 /** Stops the app's whole process group, and only the recorded incarnation. Throws when it would not stop. */
 async function stopApp(app, graceMs) {
   const log = message => console.error(`[test-env] ${message}`);
   if (!app || !groupExists(app, readStart)) { log('app is already stopped'); return; }
-  if (!app.start && !(typeof app.job === 'string' && app.job)) {
+  if (!app.start && !(process.platform === 'win32' && isProcessJob(app.job))) {
     // Its pid may name another process now, and nothing tells them apart.
     log(`not stopping cezar pid ${app.pid}: its descriptor records no start identity (written before hearsay-tools/cezarion#1717); its watcher stops it once idle`);
     return;
@@ -555,7 +566,8 @@ async function requestCachedApp(args) {
       try {
         const receipt = JSON.parse(data);
         if (!Number.isSafeInteger(receipt.pid) || receipt.pid <= 0) throw new Error(receipt.error || 'invalid cached-app receipt');
-        app = typeof receipt.start === 'string' && receipt.start ? { pid: receipt.pid, start: receipt.start, ...(receipt.job !== undefined ? { job: receipt.job } : {}) } : { pid: receipt.pid };
+        app = appIdentity(receipt);
+        if (!app.start && !app.job) throw new Error('missing cached-app identity');
         socket.write(`received ${app.pid}\n`);
       } catch (error) { socket.destroy(error); }
     });
@@ -581,13 +593,12 @@ async function stopAppCommand(args, root) {
   const [graceMs, pid] = [Number(args[0]), Number(args[1])];
   const named = (args.length === 3 || args.length === 4) && Number.isSafeInteger(pid) && pid > 1;
   if (!Number.isSafeInteger(graceMs) || graceMs < 0 || (args.length !== 1 && !named)) throw new Error(USAGE);
-  await stopApp(named ? (args[2] ? { pid, start: args[2], ...(args.length === 4 ? { job: args[3] } : {}) } : { pid }) : recordedApp(root), graceMs);
+  await stopApp(named ? appIdentity({ pid, start: args[2], job: args[3] }) : recordedApp(root), graceMs);
 }
 
 async function watchAppCommand(args) {
   const pid = Number(args[0]);
-  const start = args[1] || undefined;
-  const job = args[4] || undefined;
+  const { start, job } = appIdentity({ pid, start: args[1], job: args[4] });
   if (!Number.isSafeInteger(pid) || pid <= 1 || (!start && !job) || !args[2] || !args[3]) throw new Error('usage: test-env-lease.mjs watch-app <pid> <start> <root> <served> [<job>]');
   await watchApp(pid, start, args[2], args[3], job);
 }

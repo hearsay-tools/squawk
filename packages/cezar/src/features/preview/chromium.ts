@@ -486,14 +486,17 @@ async function killChromium(proc: ChildProcess): Promise<void> {
 
 function spawnBrowser(bin: string, args: string[], profileDir: string): ChildProcess {
   const stdio: ('ignore' | 'pipe')[] = ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'];
-  const owned = process.platform === 'win32' ? spawnOwnedGroup(bin, args, { stdio }) : undefined;
+  const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
+  const persist = ({ pid, start, job }: GroupLeader) => {
+    writeFileSync(record, JSON.stringify({ pid, startToken: start, job }), { mode: 0o600 });
+  };
+  const owned = process.platform === 'win32' ? spawnOwnedGroup(bin, args, { stdio, beforeJobCommit: persist }) : undefined;
   const proc = owned?.child ?? spawnDetached(bin, args, { stdio });
   const pid = proc.pid;
   if (pid === undefined) return proc;
   if (owned) ownedBrowsers.set(proc, leaderWithChild(owned.leader, proc));
   const job = owned?.leader.job;
-  const record = join(dirname(profileDir), CHROMIUM_PID_FILE);
-  writeFileSync(record, JSON.stringify({ pid, startToken: processStartToken(pid), job }), { mode: 0o600 });
+  if (!owned?.leader.handoff) persist(owned?.leader ?? { pid, start: processStartToken(pid) });
   proc.once('exit', async () => {
     if (owned && !await stopGroup(ownedBrowsers.get(proc)!)) return;
     try {
@@ -583,6 +586,9 @@ async function launchOnce(bin: string, profileDir: string, env: NodeJS.ProcessEn
   }
   if (exit) throw await fail('exited', exit);
   if (ready && browser) {
+    const admission = ownedBrowsers.get(proc)?.handoff;
+    if (admission && !await admission) throw await fail('exited', 'Chromium job admission failed');
+    if (exit) throw await fail('exited', exit);
     shutdown?.removeEventListener('abort', onShutdown);
     return { proc, browser };
   }

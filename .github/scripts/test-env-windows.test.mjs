@@ -155,6 +155,48 @@ for (const live of [true, false]) {
   });
 }
 
+test('a failed recovery record cancels admission and releases the keeper', native, async () => {
+  let assigned;
+  const { leader } = spawnOwnedGroup(process.execPath, ['-e', 'setTimeout(() => {}, 90000)'], {
+    stdio: 'ignore',
+    beforeJobCommit(identity) { assigned = identity.job; throw new Error('record write failed'); },
+  });
+  try {
+    assert.equal(await leader.handoff, false);
+    assert.ok(assigned && assigned === leader.job);
+    await until(() => gone(leader.pid) && gone(leader.jobKeeper.pid), 'cancelled admission');
+  } finally { await stopGroup(leader); }
+});
+
+for (const mode of ['record', 'explicit', 'watch']) {
+  test(`lease ${mode} stops by job alone without touching a reused PID`, native, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'squawk-job-only-'));
+    const helper = prepareLeaseFixture(root);
+    const { leader } = spawnOwnedGroup(process.execPath, ['-e', 'setTimeout(() => {}, 90000)'], { stdio: 'ignore' });
+    const unrelated = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 110000)'], { stdio: 'ignore' });
+    try {
+      assert.equal(await leader.handoff, true);
+      const app = { pid: unrelated.pid, job: leader.job };
+      const args = ['stop-app', '0'];
+      if (mode === 'record') {
+        mkdirSync(join(root, '.ai/qa'));
+        writeFileSync(join(root, '.ai/qa/test-env.json'), JSON.stringify({ startedByThisRepo: true, app }));
+      } else if (mode === 'explicit') args.push(String(app.pid), '', app.job);
+      else args.splice(0, 2, 'watch-app', String(app.pid), '', root, root, app.job);
+      const result = spawnSync(process.execPath, [helper, ...args], {
+        env: { ...process.env, TEST_ENV_WATCH_INTERVAL_SECONDS: '0.1' }, encoding: 'utf8', timeout: 30000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      await until(() => gone(leader.pid) && gone(leader.jobKeeper.pid), 'lease cleanup');
+      assert.equal(gone(app.pid), false);
+    } finally {
+      unrelated.kill();
+      await stopGroup(leader);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
 for (const interrupt of [true, false]) {
   test(interrupt ? 'wrapper death before admission releases its keeper' : 'an early serialized stop cannot precede a late launch', native, async () => {
     const { child, leader } = spawnOwnedGroup(process.execPath, ['-e', 'setTimeout(() => {}, 90000)'], { stdio: 'ignore' });

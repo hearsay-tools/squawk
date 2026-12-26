@@ -72,6 +72,8 @@ export interface OwnedStartOptions extends Omit<SpawnOptions, 'detached'> {
   onWarning?: (message: string) => void;
   /** Existing Windows Job Objects that must also contain the launched process. */
   parentJobs?: readonly string[];
+  /** Persist recovery identity after assignment, before the keeper can outlive us. */
+  beforeJobCommit?: (leader: GroupLeader) => void;
 }
 
 /** The private descriptor carries a random capability, not a caller-selected kernel object
@@ -126,7 +128,7 @@ function spawnFallback(file: string, args: readonly string[], options: Omit<Spaw
  * distinct named Job Object. If the host cannot create jobs, the caller
  * gets the old PID-tree fallback and one explicit warning. */
 export function spawnOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): { child: ChildProcess; leader: GroupLeader } {
-  const { readStart = processStartToken, onWarning, parentJobs = [], requireStart: _requireStart, ...spawnOptions } = options;
+  const { readStart = processStartToken, onWarning, parentJobs = [], beforeJobCommit, requireStart: _requireStart, ...spawnOptions } = options;
   if (process.platform !== 'win32') return spawnFallback(file, args, spawnOptions, readStart);
   const probe = probeJobs();
   if ('reason' in probe) {
@@ -137,11 +139,12 @@ export function spawnOwnedGroup(file: string, args: readonly string[], options: 
   const key = randomUUID();
   const job = windowsJobName(key);
   let child: ChildProcess;
+  let leader: GroupLeader;
   let jobKeeper: ChildProcess;
   let handoff: Promise<boolean>;
   let cancel: () => void;
   try {
-    ({ child, keeper: jobKeeper, handoff, cancel } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, { ...spawnOptions, detached: true }));
+    ({ child, keeper: jobKeeper, handoff, cancel } = spawnJobProcess(parentJobs.length ? [...parentJobs, job] : job, file, args, { ...spawnOptions, detached: true }, () => beforeJobCommit?.(leader)));
   } catch (error) {
     if (parentJobs.length) throw new Error(`Windows nested Job Object creation failed: ${(error as Error).message}`);
     warnWindowsJobFallback(onWarning, `cannot create the named job (${(error as Error).message})`);
@@ -151,7 +154,8 @@ export function spawnOwnedGroup(file: string, args: readonly string[], options: 
   if (!Number.isSafeInteger(pid)) return { child, leader: jobLeader(0, undefined, key, jobKeeper, handoff, cancel) };
   const safePid = pid as number;
   const start = readStart(safePid);
-  return { child, leader: jobLeader(safePid, start, key, jobKeeper, handoff, cancel) };
+  leader = jobLeader(safePid, start, key, jobKeeper, handoff, cancel);
+  return { child, leader };
 }
 
 export async function startOwnedGroup(file: string, args: readonly string[], options: OwnedStartOptions = {}): Promise<{ child: ChildProcess; leader: GroupLeader }> {
@@ -378,16 +382,24 @@ export interface WatchOptions {
   stop?: Omit<StopOptions, 'readStart'>;
 }
 
+// The wrapper can prove exit, but an unreadable PID cannot veto a job-backed decision.
+function watchStatus(leader: GroupLeader, readStart: ReadStart): 'running' | 'gone' | 'unknown' {
+  const status = leaderStatus(leader, readStart);
+  if (process.platform !== 'win32' || leader.job === undefined || status === 'gone') return status;
+  const group = groupStatus(leader, readStart);
+  return group === 'exists' ? 'running' : group;
+}
+
 /** Watches a group nobody else will stop, and stops it when `decide` says so. A leader that exits
  *  on its own leaves nothing behind: the rest of its group is stopped too, for the reason
  *  `exited`. A stop that fails is tried again at the next poll. Resolves with the reason. The
- *  leader needs a recorded start: without one, nothing is ever decided or stopped. */
+ *  watcher needs a verified leader or a Windows Job Object to make a decision. */
 export async function watchGroup(options: WatchOptions): Promise<string> {
   const { leader, intervalMs, readStart = processStartToken, starter, decide, stop = {} } = options;
   while (true) {
     await delay(intervalMs);
     if (starter && leaderRunning(starter, readStart)) continue;
-    const status = leaderStatus(leader, readStart);
+    const status = watchStatus(leader, readStart);
     // An unreadable identity proves nothing either way: look again at the next poll.
     if (status === 'unknown') continue;
     const verdict: WatchVerdict | undefined = status === 'gone' ? { reason: 'exited' } : await decide();

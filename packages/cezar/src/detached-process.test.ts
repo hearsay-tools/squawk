@@ -427,6 +427,26 @@ describe.runIf(posix)('on Windows', () => {
   });
 
 
+  it('decides by job when a live PID cannot identify the original wrapper', async () => {
+    const leader = { pid: process.pid, job: '12345678-1234-4234-8234-123456789abc' };
+    const decide = vi.fn(() => ({ reason: 'idle' }));
+    jobEmptyMock.mockImplementationOnce(() => { throw new Error('probe failed'); })
+      .mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValue(true);
+    expect(await asWindows(() => watchGroup({ leader, intervalMs: 1, decide }))).toBe('idle');
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(terminateJobMock).toHaveBeenCalledTimes(1);
+    expect(taskkills).toEqual([]);
+  });
+
+  it('finishes a job-only watch when the job is empty despite a reused PID', async () => {
+    const leader = { pid: process.pid, job: '12345678-1234-4234-8234-123456789abc' };
+    const decide = vi.fn();
+    jobEmptyMock.mockReturnValue(true);
+    expect(await asWindows(() => watchGroup({ leader, intervalMs: 1, decide }))).toBe('exited');
+    expect(decide).not.toHaveBeenCalled();
+    expect(taskkills).toEqual([]);
+  });
+
   it('refuses a nested launch rather than dropping the worker job on probe failure', async () => {
     probeJobsMock.mockReturnValue({ reason: 'denied' });
     await expect(asWindows(() => startOwnedGroup(process.execPath, ['-e', ''], { parentJobs: ['worker'] }))).rejects.toThrow('denied');

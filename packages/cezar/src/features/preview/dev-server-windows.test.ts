@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PreviewServer } from '@open-mercato/cezar-contract';
@@ -52,6 +52,26 @@ describe('DevServer on Windows', () => {
     expect(taskkill).not.toHaveBeenCalledWith('taskkill', expect.anything(), expect.anything());
     await supervisor.stop('release');
     expect(stopGroupMock).toHaveBeenCalledWith(expect.objectContaining({ pid: 4242, job }), expect.anything());
+  });
+
+  it('publishes the sweep record only after assignment and before keeper commit', async () => {
+    const { DevServer } = await import('./dev-server.ts');
+    const child = fakeLeader(4242);
+    const job = '12345678-1234-4234-8234-123456789abc';
+    const leader = { pid: child.pid, job, handoff: Promise.resolve(true) };
+    spawnOwnedGroupMock.mockReturnValue({ child, leader });
+    const supervisor = new DevServer({ server, worktreePath: root, dir: root });
+    const path = join(root, '1.pid.json');
+    supervisor.start();
+    try {
+      expect(existsSync(path)).toBe(false);
+      spawnOwnedGroupMock.mock.calls[0]![2].beforeJobCommit(leader);
+      expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ pid: child.pid, job });
+    } finally {
+      child.emit('exit', 0);
+      await supervisor.stop('release');
+    }
+    expect(existsSync(path)).toBe(false);
   });
 
   it.each(['exit', 'sweep'])('keeps a successor with the same PID during %s cleanup', async kind => {
