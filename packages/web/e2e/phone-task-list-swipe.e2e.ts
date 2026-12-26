@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
+import { openGroundSheet } from './phone-sheets.testkit'
 import { seedRuns } from './seed-runs'
 import { waitForSettledSample } from './visual-ready'
 // fixture-server starts: 1
@@ -88,6 +89,43 @@ async function open(path: string, theme: 'light' | 'dark', reducedMotion = false
   browser.waitForFunction(`document.querySelector('${SWIPE} > ${CARD}') !== null && window.__cezIdle === true`)
 }
 
+/** Keep the real Undo toast alive through viewport changes. Ground takes focus last. */
+function checkUndoPlacement() {
+  const toast = '[data-slot="toast"]:has([data-slot="toast-action"])'
+  browser.waitForFunction(`(() => {
+    const undo = document.querySelector('${toast} button')
+    undo?.focus()
+    return undo && document.activeElement === undo
+  })()`)
+  const geometry = () => waitForSettledSample<{
+    top: number; bottom: number; right: number; tabs: number; header: number; sheet: number
+  }>(browser, `(() => {
+    const rect = slot => document.querySelector('[data-slot="' + slot + '"]')?.getBoundingClientRect()
+    const box = document.querySelector('${toast}')?.getBoundingClientRect()
+    if (!box) return null
+    return { top: box.top, bottom: box.bottom, right: innerWidth - box.right,
+      tabs: rect('mobile-tab-bar')?.top, header: rect('mobile-top-bar')?.bottom, sheet: rect('ground-sheet')?.top }
+  })()`, value => value !== null, toast)
+
+  const phone = geometry()
+  expect(phone.tabs - phone.bottom).toBeCloseTo(12, 0)
+  // Model the keyboard without shrinking the layout viewport or removing the tab bar.
+  browser.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 });
+    visualViewport.dispatchEvent(new Event('resize'))`)
+  try {
+    expect(geometry().bottom).toBeCloseTo(508, 0)
+  } finally {
+    browser.evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`)
+  }
+  browser.setViewport(768, 844)
+  expect(geometry()).toMatchObject({ top: 64, right: 16 })
+  browser.setViewport(390, 844)
+  openGroundSheet(browser)
+  const ground = geometry()
+  expect(ground.top - ground.header).toBeCloseTo(12, 0)
+  expect(ground.bottom).toBeLessThan(ground.sheet)
+}
+
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-phone-swipe-'))
   seedRuns(dataRoot, FIXTURE)
@@ -129,6 +167,7 @@ describe('swipe to archive on the phone task lists', () => {
     browser.waitForFunction(`document.querySelector('${cardSel('ph-1')}') === null`)
     expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived "Finished task 1"')
     expect((await stored('ph-1')).archived).toBe(true)
+    checkUndoPlacement()
   })
 
   it('Project Finished: a short fast fling archives, timed by input time', async () => {
