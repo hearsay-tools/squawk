@@ -151,8 +151,9 @@ function running(pid: number): boolean {
 
 describe('a shell that gives no answer', () => {
   it('stops the session at the time limit, and ends the shell and its programs', async () => {
-    const late = 'the start files of your shell /bin/bash, such as ~/.profile, did not finish in 1 seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again';
-    expect(await check({ '.profile': 'sleep 60 & echo $! > "$HOME/program"; echo $$ > "$HOME/shell"; wait' }, { limitMs: 1_000, snapshotMs: 1_000 })).toBe(late);
+    // bound: both shells have to reach the end of the first line of the start file before the limit, also on a busy computer.
+    const late = 'the start files of your shell /bin/bash, such as ~/.profile, did not finish in 8 seconds, so Squawk cannot check if they change the login. Make them faster, then start the task again';
+    expect(await check({ '.profile': 'sleep 60 & echo $! > "$HOME/program"; echo $$ > "$HOME/shell"; wait' }, { limitMs: 8_000, snapshotMs: 8_000 })).toBe(late);
     for (const name of ['program', 'shell']) {
       const pid = Number(readFileSync(join(home, name), 'utf8'));
       // bound: the processes got SIGKILL before the refusal, so only the system has to remove them.
