@@ -681,18 +681,21 @@ function RunBranch({ branch }: { branch: string | undefined }) {
   return (
     <TooltipProvider>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            role="img"
-            aria-label={`Branch ${branch}`}
-            tabIndex={0}
-            data-slot="run-branch"
-            className="flex max-w-[min(100%,20rem)] items-center gap-1.5 self-start rounded-sm font-mono text-xs text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none max-md:hidden"
-          >
-            <GitBranchIcon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{branch}</span>
-          </span>
-        </TooltipTrigger>
+        {/* The cap is on a wrapper: a `max-width` with a percentage does not count when the title column finds its own width. */}
+        <span className="flex max-w-80 min-w-0 max-md:hidden">
+          <TooltipTrigger asChild>
+            <span
+              role="img"
+              aria-label={`Branch ${branch}`}
+              tabIndex={0}
+              data-slot="run-branch"
+              className="flex min-w-0 items-center gap-1.5 rounded-sm font-mono text-xs text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <GitBranchIcon aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate">{branch}</span>
+            </span>
+          </TooltipTrigger>
+        </span>
         <TooltipContent className="font-mono wrap-anywhere">{branch}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
