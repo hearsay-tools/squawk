@@ -238,8 +238,10 @@ describe('PageShell unified layout templates across themes and viewports', () =>
       const unknown = archivedPosition()
 
       const one = setRuns([run('one')])
+      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]').textContent === '1 unread result'`)
       expect(heading()).toBe('1 unread result')
       const twelve = setRuns(Array.from({ length: 12 }, (_, index) => run(String(index + 1))))
+      browser.waitForFunction(`document.querySelector('[data-slot="page-shell-header-title"]').textContent === '12 unread results'`)
       expect(heading()).toBe('12 unread results')
       expect(one).toEqual(unknown)
       expect(twelve).toEqual(one)
