@@ -8,9 +8,10 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync,
+  closeSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -19,7 +20,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { realpath, writeFile } from 'node:fs/promises';
+import { open, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -122,8 +123,9 @@ describe('workspace projects API', () => {
   };
 
   /**
-   * A `git` that blocks in the folders named in `held` until `release`, then runs the real one.
-   * Each blocked start is one line of `starts`. It blocks on a FIFO, so nothing here polls.
+   * A `git` that blocks in the folder `held` until `release`, then runs the real one. Each blocked
+   * start is one line of `starts`. It blocks on a FIFO: opening the other end waits until `git`
+   * hangs, and closing that end lets it go on.
    */
   const hangingGit = (held: string) => {
     const bin = mkdtempSync(join(realpathSync(tmpdir()), 'cez-hanging-git-'));
@@ -138,14 +140,14 @@ exec '${git}' "$@"
 `, { mode: 0o755 });
     const path = process.env.PATH;
     process.env.PATH = `${bin}:${path}`;
-    const starts = () => readFileSync(log, 'utf8').split('\n').length - 1;
+    const gate = open(fifo, 'w');
     return {
-      starts,
-      /** Opening the FIFO waits for the blocked reader, and closing it lets that reader go on. */
+      hangs: () => gate.then(() => undefined),
+      starts: () => readFileSync(log, 'utf8').split('\n').length - 1,
       release: async () => {
-        if (!existsSync(hold)) return;
-        rmSync(hold);
-        if (starts() > 0) await writeFile(fifo, '');
+        rmSync(hold, { force: true });
+        closeSync(openSync(fifo, 'r+')); // ends an `open` that no `git` ever answered
+        await (await gate).close();
       },
       restore: () => { process.env.PATH = path; rmSync(bin, { recursive: true, force: true }); },
     };
@@ -164,7 +166,9 @@ exec '${git}' "$@"
     for (const root of [hung, healthy, plain]) await registerProject(root, undefined, testHome());
     const workspaceEvents = new WorkspaceEventBus();
     const updates: unknown[] = [];
-    workspaceEvents.on((event, data) => { if (event === 'project-updated') updates.push(data); });
+    const announced = new Promise<void>((resolve) => {
+      workspaceEvents.on((event, data) => { if (event === 'project-updated') { updates.push(data); resolve(); } });
+    });
     const app = makeApp({ workspaceEvents });
     const list = async () => {
       const { projects } = await (await apiRequest(app, '/api/v1/projects')).json() as ProjectsResponse;
@@ -178,9 +182,10 @@ exec '${git}' "$@"
       await probeProjectStatus(realpathSync(healthy));
       let answer: Awaited<ReturnType<typeof list>> | undefined;
       const first = list().then((projects) => { answer = projects; });
-      await vi.waitFor(() => expect(git.starts()).toBe(1), { timeout: 10_000 });
+      await git.hangs();
       await vi.advanceTimersByTimeAsync(1_000);
-      await vi.waitFor(() => expect(answer, 'GET /projects while git hangs').toBeDefined(), { timeout: 2_000 });
+      // bound: a read that waits for git never answers, so only this limit can report it
+      await vi.waitFor(() => expect(answer, 'GET /projects while git hangs').toBeDefined(), { timeout: 10_000 });
       const hanging = { hung: { status: 'ok', detailsPending: true }, healthy: known('healthy'), plain: { status: 'not-git' } };
       expect(answer).toEqual(hanging);
       expect(await list()).toEqual(hanging);
@@ -193,9 +198,9 @@ exec '${git}' "$@"
 
       await git.release();
       await first;
-      await vi.waitFor(() => expect(updates).toEqual([{ id: 'hung' }]), { timeout: 10_000 });
+      await announced;
       expect(await list()).toEqual({ hung: known('hung'), healthy: known('healthy'), plain: { status: 'not-git' } });
-      expect(updates).toHaveLength(1);
+      expect(updates).toEqual([{ id: 'hung' }]);
     } finally {
       await git.release();
       git.restore();
