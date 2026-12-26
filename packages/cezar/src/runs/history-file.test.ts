@@ -12,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import * as fs from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,12 +20,15 @@ import { Readable } from 'node:stream';
 import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('node:fs', async (importOriginal) => ({ ...await importOriginal<typeof import('node:fs')>() }));
+
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual };
 });
 
 import {
+  cachedArchiveSize,
   clearDecodedHistoryCache,
   compressHistory,
   historyPaths,
@@ -33,6 +37,7 @@ import {
   removeHistory,
   restoreHistory,
 } from './history-file.ts';
+import { streamHistoryAfter } from './history-stream.ts';
 
 const dirs: string[] = [];
 
@@ -70,6 +75,18 @@ async function collect(stream: Readable): Promise<Buffer> {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
+}
+
+async function loadArchive(dataDir: string, id: string): Promise<void> {
+  const source = await openHistorySource(dataDir, id);
+  await source!.close();
+}
+
+async function expectNoReplayStream(dataDir: string, id: string, size: number): Promise<void> {
+  const opens = vi.spyOn(fs, 'createReadStream');
+  const chunks = streamHistoryAfter(dataDir, id, size, new AbortController().signal);
+  expect(await collect(Readable.from(chunks))).toHaveLength(0);
+  expect(opens).not.toHaveBeenCalled();
 }
 
 describe('history-file', () => {
@@ -500,6 +517,62 @@ describe('history-file', () => {
     expect(readFileSync(plain, 'utf8')).toBe(original);
     expect(existsSync(compressed)).toBe(false);
     expect(leftoverTmp(dataDir)).toEqual([]);
+  });
+
+  it('remembers oversized decoded lengths but reads the bytes again for random access', async () => {
+    const { dataDir, id, compressed } = setup();
+    const size = 16 * 1024 * 1024 + 1;
+    writeFileSync(compressed, br(Buffer.alloc(size)));
+    const stamp = statSync(compressed, { bigint: true });
+    const reads = vi.spyOn(fsPromises, 'readFile');
+    await loadArchive(dataDir, id);
+    await expectNoReplayStream(dataDir, id, size);
+    await loadArchive(dataDir, id);
+    expect(reads.mock.calls.filter(([path]) => path === compressed)).toHaveLength(2);
+    clearDecodedHistoryCache();
+    expect(cachedArchiveSize(compressed, stamp)).toBeUndefined();
+  });
+
+  it('bounds size-only records after the eight decoded buffers fill', async () => {
+    clearDecodedHistoryCache();
+    const { dataDir } = setup();
+    const bytes = br('🌍');
+    for (let i = 0; i < 73; i++) {
+      writeFileSync(historyPaths(dataDir, String(i)).compressed, bytes);
+      await loadArchive(dataDir, String(i));
+    }
+    const cached = (id: string) => {
+      const path = historyPaths(dataDir, id).compressed;
+      return cachedArchiveSize(path, statSync(path, { bigint: true }));
+    };
+    expect(cached('0')).toBeUndefined();
+    expect(cached('1')).toBe(4);
+    expect(cached('72')).toBe(4);
+  });
+
+  it('revalidates an evicted archive and streams non-EOF cursors and plain history', async () => {
+    const { dataDir, id, plain, compressed } = setup();
+    writeFileSync(compressed, br('first'));
+    await loadArchive(dataDir, id);
+    for (let i = 0; i < 8; i++) {
+      writeFileSync(historyPaths(dataDir, String(i)).compressed, br('other'));
+      await loadArchive(dataDir, String(i));
+    }
+    const read = (offset: number, signal = new AbortController().signal) =>
+      collect(Readable.from(streamHistoryAfter(dataDir, id, offset, signal)));
+    expect(cachedArchiveSize(compressed, statSync(compressed, { bigint: true }))).toBe(5);
+    await expectNoReplayStream(dataDir, id, 5);
+    expect((await read(1)).toString()).toBe('irst');
+    await expect(read(6)).rejects.toMatchObject({ status: 409 });
+    await expect(read(5, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+    writeFileSync(plain, 'first plain');
+    expect((await read(5)).toString()).toBe(' plain');
+    rmSync(plain);
+    writeFileSync(plain, br('first replacement'));
+    renameSync(plain, compressed);
+    expect((await read(5)).toString()).toBe(' replacement');
+    writeFileSync(compressed, Buffer.from([255]));
+    await expect(read(5)).rejects.toThrow();
   });
 
   it('caches and deduplicates decoded .ndjson.br reads until the archive stamp changes', async () => {

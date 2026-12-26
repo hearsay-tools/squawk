@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -35,6 +35,32 @@ async function commitIn(path: string, file: string): Promise<void> {
   await run('git', ['add', '-A'], { cwd: path });
   await run('git', [...GIT_ID, 'commit', '-q', '-m', file], { cwd: path });
 }
+
+describe('startup orphan sweep', () => {
+  it('avoids a mutation claim only while both worktree locations are absent', async () => {
+    const root = realpathSync(await repo());
+    mkdirSync(projectPaths(root).write, { recursive: true });
+    const claims = join(root, '.git/cezar-worktree-mutations');
+    await expect(pruneOrphans(root, new Set())).resolves.toEqual([]);
+    expect(existsSync(claims)).toBe(false);
+
+    const other = join(root, 'other');
+    await run('git', ['worktree', 'add', '-q', '--detach', other], { cwd: root });
+    rmSync(other, { recursive: true });
+    await expect(pruneOrphans(root, new Set())).resolves.toEqual([]);
+    expect(existsSync(claims)).toBe(true);
+    expect(existsSync(join(root, '.git/worktrees/other'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not trust a dangling worktree path as absent', async () => {
+    const root = realpathSync(await repo());
+    const data = projectPaths(root).write;
+    mkdirSync(data, { recursive: true });
+    symlinkSync('missing', join(data, 'worktrees'));
+    await expect(pruneOrphans(root, new Set())).resolves.toEqual([]);
+    expect(existsSync(join(root, '.git/cezar-worktree-mutations'))).toBe(true);
+  });
+});
 
 // A missing run record alone never permits a delete (hearsay-tools/cezarion#2272). Every case
 // passes an empty run set: the store that a deleted `runs.db` reopens as.
