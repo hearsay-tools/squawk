@@ -87,7 +87,7 @@ describe('taskListHeader scope (hearsay-tools/squawk#4948)', () => {
     expect(document.querySelector('[data-slot="tasks-scope-separator"]')).toBeNull()
   })
 
-  it('holds a placeholder of the row's height instead of the tabs while the scope is pending', () => {
+  it("holds a placeholder of the row's height instead of the tabs while the scope is pending", () => {
     const header = taskListHeader({ ready: false, status: <span>tabs</span> })
     render(<>{header.headerExtra}</>)
     const status = document.querySelector('[data-slot="tasks-header-status"]')!
