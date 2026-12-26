@@ -4,7 +4,7 @@ import { parse } from '@babel/parser';
 import { CONTRACT_ENTRIES, PLUGIN_CONTRACT } from '../plugin/contract-modules.ts';
 import { repoRoot } from './source-rule.ts';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode, type Visitors } from './ast-rule.ts';
-import { scanSource } from './ast-tree.ts';
+import { field, item, scanSource } from './ast-tree.ts';
 
 /**
  * Contract values load through module subpaths, never through a package root
@@ -118,6 +118,17 @@ function rootImportNode(file: string, node: EsNode): RootImport | undefined {
   return { file, line: 1, root, kind, names };
 }
 
+const vitestLoaders = new Set(['importActual', 'importMock', 'mock', 'doMock']);
+
+function vitestRoot(node: EsNode): string | undefined {
+  const callee = field(node, 'callee');
+  if (callee?.type !== 'MemberExpression' || nameOf(child(callee, 'object')) !== 'vi') return undefined;
+  const property = child(callee, 'property');
+  const method = callee.computed ? stringOf(property) : property?.type === 'Identifier' ? nameOf(property) : undefined;
+  if (!method || !vitestLoaders.has(method)) return undefined;
+  return rootOf(stringOf(item(node, 'arguments', 0)) ?? '');
+}
+
 /** Visitors that call `found` for each runtime import of a root. A type query inside a type alias is a type. */
 function rootImportVisitors(file: string, found: (node: EsNode, site: RootImport) => void): Visitors {
   const inspect = (node: EsNode) => {
@@ -127,7 +138,17 @@ function rootImportVisitors(file: string, found: (node: EsNode, site: RootImport
     const site = rootImportNode(file, node);
     if (site) found(node, site);
   };
-  return Object.fromEntries(['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression', 'TSImportType'].map(type => [type, inspect]));
+  return {
+    ImportDeclaration: inspect,
+    ExportAllDeclaration: inspect,
+    ExportNamedDeclaration: inspect,
+    ImportExpression: inspect,
+    TSImportType: inspect,
+    CallExpression(node) {
+      const root = vitestRoot(node);
+      if (root) found(node, { file, line: 1, root, kind: 'dynamic', names: [] });
+    },
+  };
 }
 
 export const contractRootImport: AstRule = {
