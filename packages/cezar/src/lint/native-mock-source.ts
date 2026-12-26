@@ -29,8 +29,15 @@ export const nativeMockSource: AstRule = {
       CallExpression(node) {
         const callee = unwrap(child(node, 'callee'));
         if (callee?.type === 'MemberExpression' && callee.computed) return;
-        if (!['readFile', 'readFileSync'].includes(propertyName(callee) ?? '')) return;
-        if (children(node, 'arguments').some(mockArgument)) found(callee!, 'reads native mock source');
+        if (['readFile', 'readFileSync'].includes(propertyName(callee) ?? '')) {
+          if (children(node, 'arguments').some(mockArgument)) found(callee!, 'reads native mock source');
+          return;
+        }
+        if (nameOf(callee) !== 'require') return;
+        const source = children(node, 'arguments')[0];
+        if (source?.type === 'TemplateLiteral' && /mock-patch\.testkit(?:\.ts)?$/.test(stringOf(source) ?? '')) {
+          found(source, 'imports the mock source patcher');
+        }
       },
       AssignmentExpression(node) {
         const left = unwrap(child(node, 'left'));
@@ -40,6 +47,13 @@ export const nativeMockSource: AstRule = {
         const value = stringOf(node);
         if (value !== undefined && /mock-patch\.testkit(?:\.ts)?$/.test(value)) found(node, 'imports the mock source patcher');
       },
+      ImportExpression(node) {
+        const source = child(node, 'source');
+        if (source?.type === 'TemplateLiteral' && /mock-patch\.testkit(?:\.ts)?$/.test(stringOf(source) ?? '')) {
+          found(source, 'imports the mock source patcher');
+        }
+      },
+
     };
   },
 };
