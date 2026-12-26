@@ -1,10 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processStartToken, recordedProcessLive } from '../core/process-stat.ts';
 import { ProcessWaitSupervisor, probeProcessWait, type ProcessWatchRequest } from './supervisor.ts';
+
+vi.mock('node:fs', async original => {
+  const real = await original<typeof import('node:fs')>();
+  return { ...real, watch: vi.fn(real.watch) };
+});
 
 vi.mock('../core/process-stat.ts', async original => {
   const real = await original<typeof import('../core/process-stat.ts')>();
@@ -89,6 +94,26 @@ describe('ProcessWaitSupervisor', () => {
     writeFileSync(exitFile, '0\n');
     const proc = child('sleep 30');
     expect(await supervisor().watch(request(proc, { exitFile }), new AbortController().signal)).toMatchObject({ outcome: 'exit_file', exitCode: 0 });
+  });
+
+  it.each(['abort', 'shutdown'])('closes the active job watcher on %s without settling', async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const proc = child('sleep 30');
+    const exitFile = join(root, `build.abc-${proc.pid}.exit`);
+    const monitor = supervisor();
+    const abort = new AbortController();
+    let settled = false;
+    vi.mocked(watch).mockClear();
+    void monitor.watch(request(proc, { exitFile }), abort.signal).then(() => { settled = true; });
+    const watcher = vi.mocked(watch).mock.results[0]!.value;
+    const close = vi.spyOn(watcher, 'close');
+    if (mode === 'abort') abort.abort();
+    else monitor.close();
+    expect(close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    writeFileSync(exitFile, '0\n');
+    await vi.advanceTimersByTimeAsync(20);
+    expect(settled).toBe(false);
   });
 
   it('stops polling on abort and never settles', async () => {
