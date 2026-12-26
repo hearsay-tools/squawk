@@ -46,19 +46,24 @@ async function whileHeld(
   ready: () => Promise<void>,
   assertHeld: () => void,
 ): Promise<void> {
+  const controller = new AbortController();
   const early = session.result.then(
     () => { throw new Error('ACP session settled before its held response was released'); },
     error => { throw error; },
   );
   early.catch(() => undefined);
+  const held = fileIncludes(`${control.path}.held`, '', controller.signal).then(ready);
+  held.catch(() => undefined);
   try {
-    await Promise.race([early, fileIncludes(`${control.path}.held`, '').then(ready)]);
+    await Promise.race([early, held]);
     await new Promise(resolve => setImmediate(resolve));
     assertHeld();
   } catch (error) {
     control.release();
     await session.result.catch(() => undefined);
     throw error;
+  } finally {
+    controller.abort();
   }
   control.release();
 }
