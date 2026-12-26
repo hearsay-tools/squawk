@@ -54,13 +54,6 @@ function MountedStationHeading({ station }: { station: 'needs-you' | 'working' |
   return <PageShell template="Board" route={station} density="full" header={header} />
 }
 
-const mountedStationData: StationData = {
-  counts: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 },
-  signal: { needsYou: 0, inMotion: 3, failedUnread: 0, finishedUnread: 0 },
-  decisions: [],
-  waitingTaskIds: [],
-}
-
 describe('AppShell', () => {
   it.each([
     ['needs-you', 'needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
@@ -76,9 +69,9 @@ describe('AppShell', () => {
       waitingTaskIds: [],
     }
     renderShell('/p/acme/' + station, { repo: { name: 'acme', branch: 'main' }, stationData: data }, <MountedStationHeading station={station} />)
-    const barCount = document.querySelector(`[data-station="${station}"] [data-slot="station-count"]`)?.textContent
-    expect(barCount).toMatch(/^[0-9]+/)
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
+    const barCount = document.querySelector(`[data-station="${station}"] [data-slot="station-count"]`)?.textContent ?? ''
+    const headingText = screen.getByRole('heading', { level: 1, name: heading }).textContent ?? ''
+    expect(Number(barCount.match(/^\d+/)?.[0])).toBe(Number(headingText.match(/^\d+/)?.[0]))
     expect(screen.getByRole('heading', { level: 1 }).closest('[data-slot="app-shell"]')).not.toBeNull()
   })
 
@@ -86,18 +79,34 @@ describe('AppShell', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
     for (const countsUnread of [false, true]) {
       renderShell('/p/acme/working', { repo: { name: 'acme', branch: 'main' }, stationData: undefined, countsUnread }, <MountedStationHeading station="working" />)
-      expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent ?? (countsUnread ? '?' : '')).toBe(countsUnread ? '?' : '')
+      const barCount = document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent
+      expect(barCount).toBe(countsUnread ? '?' : undefined)
       expect(screen.getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
       cleanup()
     }
   })
 
-  it('matches counts on All projects as well as a project', () => {
+  it.each([
+    ['needs-you', { counts: { needsYou: 2, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions: [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }, { key: 'two', title: 'Two', kind: 'Question', since: 'unknown', askedAt: 'unknown' }] }, '2 decisions need you'],
+    ['working', { counts: { needsYou: 0, inMotion: 4, failedUnread: 0, finishedUnread: 0 } }, '4 tasks in flight'],
+    ['finished', { counts: { needsYou: 0, inMotion: 0, failedUnread: 1, finishedUnread: 2 } }, '1 failed result to read'],
+  ] as const)('matches counts on All projects for %s', (station, data, heading) => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
-    const data = { ...mountedStationData, counts: { ...mountedStationData.counts, inMotion: 4 }, signal: { ...mountedStationData.signal, inMotion: 4 } }
-    renderShell('/working', { stationData: data }, <MountedStationHeading station="working" />)
-    expect(document.querySelector('[data-station="working"] [data-slot="station-count"]')?.textContent).toBe('4')
-    expect(screen.getByRole('heading', { level: 1, name: '4 tasks in flight' })).toBeTruthy()
+    renderShell('/' + station, { stationData: { ...data, signal: data.counts, decisions: 'decisions' in data ? data.decisions : [], waitingTaskIds: [] } }, <MountedStationHeading station={station} />)
+    const barCount = document.querySelector(`[data-station="${station}"] [data-slot="station-count"]`)?.textContent ?? ''
+    const headingText = screen.getByRole('heading', { level: 1, name: heading }).textContent ?? ''
+    expect(Number(barCount.match(/^\d+/)?.[0])).toBe(Number(headingText.match(/^\d+/)?.[0]))
+  })
+
+  it.each([
+    [true, [{ key: 'one', title: 'One', kind: 'Question', since: 'unknown', askedAt: 'unknown' }], '1 decision needs you'],
+    [true, [], 'Tower is not complete'],
+  ] as const)('keeps known Tower decisions visible with an unread project (%s)', (countsUnread, decisions, heading) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === DESKTOP_MEDIA_QUERY, addEventListener: () => {}, removeEventListener: () => {} }))
+    const data: StationData = { counts: { needsYou: decisions.length, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, signal: { needsYou: decisions.length, inMotion: 0, failedUnread: 0, finishedUnread: 0 }, decisions, waitingTaskIds: [] }
+    renderShell('/p/acme/needs-you', { stationData: data, countsUnread }, <MountedStationHeading station="needs-you" />)
+    expect(document.querySelector('[data-station="needs-you"] [data-slot="station-count"]')?.textContent).toBe('?')
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeTruthy()
   })
 
   it('resets the main scroller to the top on navigation (#mobile-scroll-top)', () => {

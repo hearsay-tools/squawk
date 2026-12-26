@@ -253,7 +253,7 @@ describe('ProjectWorkingRoute', () => {
 
     renderWorking('/p/cezarion/working')
     expect(await screen.findByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
-    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('Working · cezarion')
+    expect(document.querySelector('[data-slot="page-shell-header-eyebrow"]')?.textContent).toBe('In flight · cezarion')
     expect(await screen.findByRole('heading', { level: 3, name: 'Implementing worker spawn' })).toBeTruthy()
     expect(chip('Waiting outside')).toBe('1Waiting outside')
     expect(chip('Agents working')).toBe('2Agents workingon 1 line of work')
@@ -324,7 +324,7 @@ describe('WorkspaceWorkingRoute', () => {
     renderWorking('/working')
     await screen.findByRole('heading', { level: 3, name: 'Adding verdict schema' })
     expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy()
-    expect(within(header()).getByText('Working · All projects')).toBeTruthy()
+    expect(within(header()).getByText('In flight · All projects')).toBeTruthy()
     await waitFor(() => expect(panelIds()).toEqual(['beta', 'eps']))
 
     const idle = await screen.findByText(/more projects have no active work/)
@@ -345,7 +345,7 @@ describe('WorkspaceWorkingRoute', () => {
     const listbox = document.querySelector<HTMLElement>('[role="listbox"]')!
     fireEvent.keyDown(within(listbox).getByRole('option', { name: 'alpha' }), { key: 'Enter' })
     await waitFor(() => expect(within(header()).getByRole('heading', { level: 1, name: 'Working' })).toBeTruthy())
-    expect(within(header()).getByText('Working · alpha')).toBeTruthy()
+    expect(within(header()).getByText('In flight · alpha')).toBeTruthy()
   })
 
   it('narrows workspace live Working rows via search and keeps unread project notices visible', async () => {
