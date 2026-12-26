@@ -373,6 +373,7 @@ function dropLegacyDeltaRuns(draft: DraftTurn, live: boolean): void {
   const kept: DraftEntry[] = []
   let run: { entries: DraftEntry[]; texts: string[] } = { entries: [], texts: [] }
   const flushRun = () => {
+    if (run.entries.length === 0) return
     // Single entries already had their chance in the exact-match filter above — only a
     // genuine run (≥2 fragments) is a delta artifact worth reassembling.
     const runNorm = norm(run.texts.join(''))
@@ -401,6 +402,8 @@ function dropLegacyDeltaRuns(draft: DraftTurn, live: boolean): void {
 /** Deduplicate v1 prose only when this turn contains a matching v2 message. Compare
  *  marker-stripped, trimmed text; unmatched v1-only prose must remain visible. */
 function dropTwinnedV1Messages(draft: DraftTurn, live: boolean): void {
+  // Avoid normalizing the entire streaming reply on every frame of a v2-only turn.
+  if (!draft.entries.some((e) => e.origin === 'v1' && e.entry.kind === 'message')) return
   const v2Texts = new Set<string>()
   for (const { origin, entry } of draft.entries) {
     // stripAsk: true — dedup equality must ignore the marker on both sides (see norm()).
