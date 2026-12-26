@@ -197,6 +197,16 @@ describe('the search and the keys', () => {
     const attic = screen.getByRole('region', { name: 'Attic' })
     await waitFor(() => expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([attic]))
   })
+
+  // The switch and the chip are not outside the panel: that press would close the panel it asked for.
+  it('stays open when a press on the switch follows one on the host chip', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Attic offline' }))
+    await new Promise((resolve) => setTimeout(resolve, 0)) // bound: the panel hears an outside press from its next task on
+    fireEvent.pointerDown(switchButton(), { button: 0, pointerType: 'mouse' })
+    open()
+    expect(panel()).not.toBeNull()
+  })
 })
 
 describe('a choice', () => {
