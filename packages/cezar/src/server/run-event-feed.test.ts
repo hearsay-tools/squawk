@@ -36,9 +36,21 @@ describe('bounded persisted feed', () => {
     expect(b.events).toHaveLength(44);
     expect(b.hasMore).toBe(false);
   });
+  it('resumes at the byte after a spanning record with a split UTF-8 character', async () => {
+    const prefix = '{"seq":1,"type":"note","ts":"","text":"';
+    const text = 'x'.repeat(64 * 1024 - prefix.length - 1) + '🌍' + 'y'.repeat(128 * 1024);
+    const first = `${prefix}${text}"}\n`;
+    const second = JSON.stringify({ seq: 2, type: 'note', ts: '', text: 'next' });
+    writeFileSync(join(dataDir, 'runs', `${runId}.ndjson`), first + second + '\n');
+    const page = await readRunEventBatch(dataDir, demand(), signal(), Buffer.byteLength(first));
+    expect(page.events).toEqual([{ seq: 1, type: 'note', ts: '', text }]);
+    expect(page.hasMore).toBe(true);
+    const next = await readRunEventBatch(dataDir, { ...demand(), cursor: page.cursor }, signal());
+    expect(next.events.map(event => event.seq)).toEqual([2]);
+  });
   it('leaves a partial trailing record for the next read', async () => {
     const path = join(dataDir, 'runs', `${runId}.ndjson`);
-    const line = JSON.stringify({ seq: 1, type: 'note', ts: '', text: 'complete' });
+    const line = JSON.stringify({ seq: 1, type: 'note', ts: '', text: 'complete'.repeat(20_000) });
     writeFileSync(path, line);
     const a = await readRunEventBatch(dataDir, demand(), signal());
     expect(a.events).toEqual([]);
@@ -46,6 +58,8 @@ describe('bounded persisted feed', () => {
     writeFileSync(path, line + '\n');
     const b = await readRunEventBatch(dataDir, { ...demand(), cursor: a.cursor }, signal());
     expect(b.events[0]?.seq).toBe(1);
+    writeFileSync(path, 'x'.repeat(LIVE_BYTE_LIMIT + 1));
+    await expect(readRunEventBatch(dataDir, demand(), signal())).rejects.toMatchObject({ status: 413 });
   });
   it('requests rehydration for an oversized event rather than looping without progress', async () => {
     store.eventLog.appendEvent(runId, { type: 'note', text: 'x'.repeat(LIVE_BYTE_LIMIT + 1) });
