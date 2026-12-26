@@ -161,6 +161,14 @@ describe('hosts contract (hearsay-tools/squawk#4537)', () => {
       projects: null,
     });
     expect(unreadableEntry.projects).toBeNull();
+    const retryingEntry = hostProjectsEntrySchema.parse({
+      id: 'gpu-3',
+      label: 'GPU 3',
+      state: 'connecting',
+      previousState: 'unreachable',
+      projects: [],
+    });
+    expect(retryingEntry.previousState).toBe('unreachable');
     const response = hostsProjectsResponseSchema.parse({
       local: { projects: [project], bootProject: 'alpha' },
       hosts: [hostEntry, unreadableEntry, { id: 'offline-1', label: 'Offline', state: 'paused', projects: [] }],

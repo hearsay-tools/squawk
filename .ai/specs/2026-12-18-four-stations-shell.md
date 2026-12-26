@@ -103,7 +103,7 @@ Host chip states, from `lib/host-state.ts`:
 | Host state | Chip |
 | --- | --- |
 | `connected` | None |
-| `connecting` | None: it ends without the user |
+| `connecting` | The chip of the state before this retry; none on the first connection |
 | `paused` | None: the user paused it |
 | `unreachable`, `needs-node`, `not-hosted`, `identity-changed`, `cannot-persist` | Offline |
 | `version-mismatch`, `several-servers` | Degraded |
@@ -337,7 +337,7 @@ Parts a, b and c run in parallel. The shipped shell does not mount the component
 | D15 | Data the server does not send | Slice 1 starts with server data (§11): the saved project list of a host that is not connected, and the start of every wait. Without them, the projects of an offline host vanish from the switch and the age of a permission or a review is wrong. The owner approved D15 to D22 on 2026-12-25. |
 | D16 | Functions that only the sidebar has | Each gets one home in the new shell (§8). `sidebarMark` keeps its public name, so plugins do not change. |
 | D17 | Escape and bare keys | Escape never loses text or unsaved settings, and always has a target: Tower when there is no earlier station (§5). Bare keys are off while a menu, panel or dialog is open. `J` and `K` start in the thread's task list only, because slice 1 does not change the station pages (§9). |
-| D18 | Which hosts the bar names | Only a host that is offline or degraded (table in §1). A host that connects or that the user paused asks for nothing. |
+| D18 | Which hosts the bar names | Only a host that is offline or degraded (table in §1). During a retry, it keeps the chip of the state before the try; the first connection and a paused host have none. |
 | D19 | Counts of other projects | On **All projects** the elsewhere chip counts other hosts only, so no task is counted twice in the bar. In the **Need you** group a wait comes before a failure (§4). The phone chip on a pushed screen counts tasks, as the elsewhere chip does (§7). |
 | D20 | Where a section list goes | The width of the page decides, at about 900 px, not the width of the window (§5). The pickers of the phone serve narrow pages too. |
 | D21 | The reading column | Slice 1 promises 820 px at 1440 px with the task list open and the side pane closed. Today's side pane takes at least 30% of the width, so the promise with a side column beside it belongs to slice 5 (§6). |
@@ -398,7 +398,8 @@ Behaviour at shipped defaults. Each row is one case a test of slice 1 covers.
 | The workspace scope; no other host needs the user or has an unread failed result | **All projects**; no elsewhere chip; no Intake | The line reads the workspace count |
 | The workspace scope; two tasks on another connected host need the user | **All projects**; the elsewhere chip shows 2; no Intake | The line reads the workspace count |
 | A host is offline or degraded | The host chip shows between the stations and the search field | Unchanged |
-| Every host is connected, connecting or paused | No host chip | Unchanged |
+| Every host is connected, on its first connection, or paused | No host chip | Unchanged |
+| A host with an offline or degraded state is tried again | Its chip stays during `connecting` | Unchanged |
 | A finished parent task has a live worker | In flight counts the parent | Unchanged |
 | The window is narrower than the parts need, a host chip shows | The drop order of §1 runs to its end: search is an icon button, the word "elsewhere" and the age are gone, **Ground** and **New task** have no label; the host chip keeps its state dot and loses its name last | Unchanged |
 | The window is 768 px wide in the fullest state | Every station name and every count shows; no horizontal overflow | Unchanged |

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { hostsListResponseSchema } from '@open-mercato/cezar-contract/hosts';
+import { hostsListResponseSchema, hostsProjectsResponseSchema, type HostState } from '@open-mercato/cezar-contract/hosts';
 import { Home } from '../../home/home.ts';
 import { readInstallMarker } from '../../home/install-marker.ts';
 import { cleanStoreRoots, storeRoot } from '../../home/store.testkit.ts';
@@ -14,11 +14,12 @@ import { createApp } from '../../server/server.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { createFakeSshHarness, type FakeSshHarness } from './fake-ssh.testkit.ts';
 import { startRemoteHost, stopRemoteHost } from './host-actions.ts';
-import { addHost, removeHost, updateHost } from './registry.ts';
+import { addHost, readHostsRegistry, removeHost, updateHost } from './registry.ts';
 import { createHostsRoutes } from './routes.ts';
 import {
   HostSupervisorManager,
   computeJitteredBackoffMs,
+  hostEntryFingerprint,
   type HostRuntimeSnapshot,
   type HostStateChangeEvent,
 } from './supervisor.ts';
@@ -107,15 +108,20 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     const connectedSnap = await waitForHostState(manager, 'box', (s) => s.state === 'connected');
     const firstPort = connectedSnap.localPort!;
     expect(events.some((e) => e.state === 'connected')).toBe(true);
+    expect(manager.getState('box')?.previousState).toBeUndefined();
     unsub();
 
     // Gap 2: tunnel child exit sets unreachable, next attempt waits for the backoff delay, and reconnects on a fresh port.
     let unreachableAt = 0;
     let retryingAt = 0;
+    let retryPreviousState: HostState | undefined;
     const unsubTiming = manager.onStateChange((ev) => {
       if (ev.hostId !== 'box') return;
       if (ev.state === 'unreachable' && unreachableAt === 0) unreachableAt = Date.now();
-      else if (ev.state === 'connecting' && unreachableAt > 0 && retryingAt === 0) retryingAt = Date.now();
+      else if (ev.state === 'connecting' && unreachableAt > 0 && retryingAt === 0) {
+        retryingAt = Date.now();
+        retryPreviousState = manager.getState('box')?.previousState;
+      }
     });
     harness.killTunnels('box');
     const reconnected = await waitForHostState(
@@ -126,6 +132,7 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     unsubTiming();
     expect(unreachableAt).toBeGreaterThan(0);
     expect(retryingAt - unreachableAt).toBeGreaterThanOrEqual(180);
+    expect(retryPreviousState).toBe('unreachable');
     expect(reconnected.localPort).not.toBe(firstPort);
 
     // Remote server stops while SSH tunnel stays open -> connected status poll detects stopped and reconnects.
@@ -204,6 +211,19 @@ describe('HostSupervisorManager, case tables, and open points 6a/6b/6c (hearsay-
     isAdmin = true;
     const admin = hostsListResponseSchema.parse(await (await routes.request('/hosts')).json());
     expect(admin.hosts[0]).toMatchObject({ id: 'box', state: 'unreachable', reason: 'ssh: connect to host secret-internal-ip: Connection refused' });
+
+    const entry = readHostsRegistry(mainHome).hosts[0]!;
+    const retryingRoutes = createHostsRoutes({
+      home: mainHome,
+      capabilities: () => ({}),
+      supervisorManager: {
+        getState: () => ({ hostId: entry.id, state: 'connecting', previousState: 'unreachable', updatedAt: new Date().toISOString() }),
+        getTunnelPort: () => undefined,
+        getTrackedFingerprint: () => hostEntryFingerprint(entry),
+      },
+    });
+    const retryingProjects = hostsProjectsResponseSchema.parse(await (await retryingRoutes.request('/hosts/projects')).json());
+    expect(retryingProjects.hosts[0]).toMatchObject({ state: 'connecting', previousState: 'unreachable' });
 
     // Also prove createApp wires zero-host clean boot without throwing.
     const repo = mkdtempSync(join(tmpdir(), 'hsq-sup-repo-'));

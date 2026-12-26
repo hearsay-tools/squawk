@@ -650,7 +650,7 @@ from the repository root:
    (make the handler `async` if needed):
 
    ```js
-   if (process.env.HSQ_E2E_DELAY_MS) {
+   if (process.env.HSQ_E2E_DELAY_MS && new URL(request.url).pathname === '/api/v1/workspace/runs-index') {
      await new Promise((r) => setTimeout(r, Number(process.env.HSQ_E2E_DELAY_MS)))
    }
    ```
