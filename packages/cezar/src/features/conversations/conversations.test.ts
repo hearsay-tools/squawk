@@ -7,6 +7,8 @@ import { type RunRecord } from '../../runs/store.ts';
 import { RunWriteRefusedError } from '../../runs/run-claims-topic.ts';
 import { reconcileConversationState } from './conversations.ts';
 const now = '2026-09-08T20:00:00.000Z';
+const queries = { withReadCache: <T>(read: () => T): T => read() };
+
 /** The store's `getRun` over a fixed set of runs. */
 const lookupOf = (runs: readonly RunRecord[]) => (id: string) => runs.find(run => run.id === id);
 function records() {
@@ -61,7 +63,7 @@ describe('conversation settlement', () => {
     const { projectConversationEvents } = await import('./conversations.ts');
     const { root, worker } = records();
     const projected: string[] = [];
-    const store = { getRun: lookupOf([root, worker]), eventLog: { hasProjection: () => false,
+    const store = { queries, getRun: lookupOf([root, worker]), eventLog: { hasProjection: () => false,
       appendEvent: (id: string) => {
         if (id === worker.id) throw new RunWriteRefusedError(id, 'fallback', 'read only under .ai/squawk/');
         projected.push(id);
@@ -77,7 +79,7 @@ describe('conversation settlement', () => {
     const eventsOf = (id: string) => { if (!byRun.has(id)) byRun.set(id, []); return byRun.get(id)!; };
     worker.agentInputs = [{ id: request.id, source: agentInputSchema.shape.source.enum.agent, parentRunId: root.id, text: request.text, createdAt: now,
       deliveredAt: '2026-09-08T20:00:01.000Z', consumedAt: '2026-09-08T20:00:05.000Z' }];
-    const store = { getRun: (id: string) => [root, worker].find(run => run.id === id), eventLog: { readEvents: (id: string) => eventsOf(id),
+    const store = { queries, getRun: (id: string) => [root, worker].find(run => run.id === id), eventLog: { readEvents: (id: string) => eventsOf(id),
       hasProjection: (id: string, projectionId: string) => eventsOf(id).some(event => event.projectionId === projectionId),
       appendEvent: (id: string, event: Record<string, unknown>) => { eventsOf(id).push(event); } } } as unknown as import('../../runs/store.ts').RunStore;
     projectConversationEvents(store, root); projectConversationEvents(store, root);
