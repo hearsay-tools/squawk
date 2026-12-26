@@ -119,6 +119,8 @@ export interface RunEventStreamOptions {
   compactAt?: number
   onCompact?: () => void
   onReset?: (reason: string, signal: AbortSignal) => Promise<Pick<LiveRunDemand, 'cursor' | 'afterSeq'> | void>
+  /** Called after stored events and snapshots have flushed into state. */
+  onReplayComplete?: () => void
   /**
    * The events kept when the same run's stream restarts at a newer cursor (compaction). Without
    * it the list empties; with it, open items stay on screen until the new stream's snapshot.
@@ -128,7 +130,7 @@ export interface RunEventStreamOptions {
 
 export function useRunEvents(runId: string | undefined, options: RunEventStreamOptions = {}): RunEvent[] {
   const [events, setEvents] = useState<RunEvent[]>([])
-  const { cursor, afterSeq = 0, maxEvents, compactAt, onCompact, onReset, carryOver } = options
+  const { cursor, afterSeq = 0, maxEvents, compactAt, onCompact, onReset, onReplayComplete, carryOver } = options
   const streamOf = useRef<string | undefined>(undefined)
   const carryRef = useRef(carryOver)
   carryRef.current = carryOver
@@ -195,6 +197,11 @@ export function useRunEvents(runId: string | undefined, options: RunEventStreamO
     const release = subscribeLive({ kind: 'run', projectId: scope, runId, afterSeq, ...(cursor ? { cursor } : {}) }, {
       frame: frame => {
         if (!('type' in frame)) return
+        if (frame.type === 'replay-complete') {
+          flush()
+          onReplayComplete?.()
+          return
+        }
         // A snapshot restores an open item below the high-water mark and never moves it.
         if (frame.type === 'event' && frame.event.seq > maxSeq) maxSeq = frame.event.seq
         else if (frame.type !== 'snapshot') return
@@ -215,7 +222,7 @@ export function useRunEvents(runId: string | undefined, options: RunEventStreamO
       clearTimeout(flushTimer)
       release()
     }
-  }, [scope, runId, cursor, afterSeq, maxEvents, compactAt, onCompact, onReset])
+  }, [scope, runId, cursor, afterSeq, maxEvents, compactAt, onCompact, onReset, onReplayComplete])
 
   return events
 }

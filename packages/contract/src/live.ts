@@ -29,6 +29,8 @@ export const liveRunBatchSchema = identity.extend({
   cursor: runHistoryCursorSchema,
   afterSeq: z.number().int().nonnegative(),
   hasMore: z.boolean(),
+  /** True only on the batch that finishes stored event and snapshot replay. */
+  replayComplete: z.boolean().default(false),
 });
 export type LiveRunBatch = z.infer<typeof liveRunBatchSchema>;
 export const liveRunBatchResultSchema = z.union([liveRunBatchSchema, liveRunErrorSchema]);
@@ -44,6 +46,7 @@ export const liveRunFrameSchema = z.union([
   z.object({ type: z.literal('ping') }),
   identity.extend({ type: z.literal('event'), name: z.enum(['run-event', 'ui-event']), event: runHistoryEventSchema }),
   identity.extend({ type: z.literal('snapshot'), name: z.literal('ui-event'), event: runHistoryEventSchema }),
+  identity.extend({ type: z.literal('replay-complete') }),
   liveRunErrorSchema,
 ]);
 export type LiveRunFrame = z.infer<typeof liveRunFrameSchema>;

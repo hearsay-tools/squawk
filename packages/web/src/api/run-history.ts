@@ -258,6 +258,16 @@ function olderPageError(failed: boolean, error: unknown): string | undefined {
   return error instanceof Error ? error.message : 'Could not load earlier items'
 }
 
+function useFallbackReplayComplete(fallback: boolean, runId: string | undefined): readonly [boolean, () => void] {
+  const key = fallback ? runId : undefined
+  const [state, setState] = useState<{ key: string | undefined; complete: boolean }>({ key: undefined, complete: false })
+  const complete = useCallback(() => setState({ key, complete: true }), [key])
+  return [state.key === key && state.complete, complete]
+}
+function currentHistoryComplete(fallback: boolean, replayComplete: boolean, context: RunHistoryContext | undefined, tail: RunHistoryPage | undefined): boolean {
+  return fallback ? replayComplete : contextReachesPage(context, tail)
+}
+
 /**
  * Bounded transcript hydration: newest page and compact current-state context load in parallel,
  * then one cursor-resumed SSE carries live frames. Any optimized-path failure switches once to
@@ -348,7 +358,12 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   }, [refreshNewest, runId])
 
   const fallback = history.isError || context.isError
-  const fallbackEvents = useRunEvents(fallback ? runId : undefined, { projectId: scope, onReset: recoverLive })
+  const [fallbackReplayComplete, fallbackReplayCompleted] = useFallbackReplayComplete(fallback, runId)
+  const fallbackEvents = useRunEvents(fallback ? runId : undefined, {
+    projectId: scope,
+    onReset: recoverLive,
+    onReplayComplete: fallbackReplayCompleted,
+  })
   const pages = history.data?.pages ?? []
   const windowTail = windowTailOf(pages)
   const tailInWindow = windowTail !== undefined
@@ -441,7 +456,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     [fallback, fallbackEvents, pagedEvents, liveEvents, tailInWindow],
   )
   useContextCatchUp(runId, context, pinnedTail, !fallback)
-  const currentComplete = fallback || contextReachesPage(context.data, pinnedTail)
+  const currentComplete = currentHistoryComplete(fallback, fallbackReplayComplete, context.data, pinnedTail)
   const currentEvents = useMemo(() => {
     if (fallback) return fallbackEvents
     const contextEvents = (context.data?.contextEvents ?? []) as RunEvent[]
