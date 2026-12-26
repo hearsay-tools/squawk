@@ -858,7 +858,7 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     const hook = renderHook(
       ({ rowKeys, rowIdentities }: { rowKeys: string[]; rowIdentities: (string | undefined)[] }) =>
         useThreadScroll('hist-identity', { onLoadOlder, rowKeys, rowIdentities }),
-      { initialProps: { rowKeys: ['group:before', 'survivor'], rowIdentities: ['entry-2', oldSibling] } },
+      { initialProps: { rowKeys: ['group:before', 'survivor'], rowIdentities: ['entry-2', oldSibling] as (string | undefined)[] } },
     )
     act(() => hook.result.current.attachContent(content))
     const handle = { scrollTo: vi.fn(), scrollToIndex: vi.fn() }
