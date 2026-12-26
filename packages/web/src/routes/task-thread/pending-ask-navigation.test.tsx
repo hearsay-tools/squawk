@@ -83,6 +83,13 @@ describe('firstAnswerControl (#1495)', () => {
     expect(firstAnswerControl(card()).tagName).toBe('TEXTAREA')
   })
 
+  it('falls back to the card when the listbox is inert', () => {
+    renderCard(ask())
+    const listbox = screen.getByRole('listbox', { name: /Which/ })
+    listbox.inert = true
+    expect(firstAnswerControl(card())).toBe(card())
+  })
+
   it('falls back to the card when the listbox is disabled', () => {
     renderCard(ask())
     const listbox = screen.getByRole('listbox', { name: /Which/ })
