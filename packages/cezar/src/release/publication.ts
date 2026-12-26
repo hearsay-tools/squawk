@@ -1,6 +1,8 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { productIdentity } from '../home/identity.ts';
 import type { ManifestLike } from './manifests.ts';
 import { gitSync } from '../git-command.ts';
 
@@ -19,45 +21,23 @@ function sourceManifest(dir: string, manifest: ManifestLike): ManifestLike {
   } catch { return manifest; } // Local package fixtures need not be in a Git repository.
 }
 
-function isSafeEntryTarget(target: unknown): boolean {
-  return typeof target === 'string' && (
-    target === './package.json' || target.startsWith('./dist/') || target.startsWith('./web/dist/')
-  );
+function hasBuiltExports(value: unknown): boolean {
+  if (typeof value === 'string') return value === './package.json' || /^\.\/dist\/(?:[\w-]+\/)*[\w-]+(?:\.d\.ts|\.js)$/.test(value);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const targets = Object.values(value);
+  return targets.length > 0 && targets.every(hasBuiltExports);
 }
 
-function hasSafeExports(value: unknown): boolean {
-  if (typeof value === 'string') return isSafeEntryTarget(value);
-  if (!value || typeof value !== 'object') return false;
-  return Object.values(value).every(hasSafeExports);
-}
-
-/**
- * The CLI is the only package whose source tree is known to be absent from its npm tarball.
- * Keep this allowlist narrow: npm's default files and entry-point rules can make an otherwise
- * unlisted source tree part of a package, so an unfamiliar manifest must take the safe path.
- */
-function hasKnownCliFiles(manifest: ManifestLike): boolean {
-  const files = manifest.files;
-  return Array.isArray(files) && files.length === CLI_FILES.length
-    && CLI_FILES.every((file, index) => files[index] === file);
-}
-
-function hasKnownCliEntries(manifest: ManifestLike): boolean {
-  const bin = manifest.bin;
-  if (typeof bin !== 'object' || bin === null || JSON.stringify(bin) !== JSON.stringify({ hsq: 'dist/hsq.js' })) return false;
-  if (['main', 'module', 'browser', 'types', 'typings', 'man', 'directories', 'typesVersions']
-    .some(key => manifest[key] !== undefined)) return false;
-  return manifest.exports === undefined || hasSafeExports(manifest.exports);
-}
-
-function hasNoAutomaticScripts(manifest: ManifestLike): boolean {
-  const scripts = manifest.scripts;
-  return typeof scripts !== 'object' || scripts === null
-    || !Object.keys(scripts).some(script => PACK_PUBLISH_SCRIPTS.has(script));
-}
-
+// Match the built CLI, not arbitrary npm globs. npm can add entry points outside
+// `files`, and pack/publish hooks can read anything in the source checkout.
 function isKnownCliManifest(manifest: ManifestLike): boolean {
-  return hasKnownCliFiles(manifest) && hasKnownCliEntries(manifest) && hasNoAutomaticScripts(manifest);
+  const { files, scripts } = manifest;
+  if (manifest.name !== productIdentity().npmPackage || !isDeepStrictEqual(files, CLI_FILES)) return false;
+  if (!isDeepStrictEqual(manifest.bin, { hsq: 'dist/hsq.js' }) || !hasBuiltExports(manifest.exports)) return false;
+  if (['main', 'module', 'browser', 'types', 'typings', 'man', 'directories', 'typesVersions']
+    .some(key => key in manifest)) return false;
+  return typeof scripts === 'object' && scripts !== null && !Array.isArray(scripts)
+    && !Object.keys(scripts).some(script => PACK_PUBLISH_SCRIPTS.has(script));
 }
 
 function copySource(dir: string, stage: string, manifest: ManifestLike): void {
