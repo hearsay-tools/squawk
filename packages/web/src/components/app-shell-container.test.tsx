@@ -23,6 +23,7 @@ import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { THREAD_TASK_LIST_STORAGE_KEY } from '@/lib/thread-task-list'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
+import { makeHostProjectsEntry, makeHostsProjectsResponse } from '@/test/multi-host.testkit'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -562,8 +563,8 @@ describe('document title wiring', () => {
     ['/p/cezar/tasks/run-1/files', true, 'cezar — Implement page titles · Squawk'],
   ])('loads a missing task title at %s (archived: %s)', async (path, archived, title) => {
     serve({
-      '/api/v1/health': HEALTH_WITH_BOOT,
-      '/api/v1/projects': REGISTRY,
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
+      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
       '/api/v1/p/cezar/run-summaries': [],
       '/api/v1/run-summaries': [],
       '/api/v1/p/cezar/runs/run-1': run({ archived }),
@@ -731,6 +732,23 @@ describe('project switch wiring', () => {
     ...routes,
   })
   const phoneRow = (id: string) => document.querySelector(`[data-slot="project-switch-sheet"] [data-project-id="${id}"]`) as HTMLElement
+
+  it.each([
+    { state: 'unreachable' as const, previousState: 'unreachable' as const, label: 'offline' },
+    { state: 'connecting' as const, previousState: 'unreachable' as const, label: 'offline' },
+    { state: 'connecting' as const, previousState: 'version-mismatch' as const, label: 'degraded' },
+  ])('shows the $label host chip from the first /hosts/projects response while $state', async ({ state, previousState, label }) => {
+    serve({
+      '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
+      '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/home/me/cezar/projects' },
+      '/api/v1/hosts/projects': makeHostsProjectsResponse({
+        hosts: [{ ...makeHostProjectsEntry('remote-b', state, [], 'Build Box'), previousState }],
+      }),
+    })
+    renderShell('/p/cezar/')
+
+    await waitFor(() => expect(bar().getByRole('button', { name: `Build Box ${label}` })).toBeTruthy())
+  })
 
   it('opens only the project the user chooses', async () => {
     workspace()

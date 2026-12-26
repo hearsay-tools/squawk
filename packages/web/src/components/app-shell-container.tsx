@@ -154,7 +154,16 @@ export function toHostsData(
             : !activeHostStatus.offline && reportedConnected
               ? 'connected'
               : host.state
-        return nextState === host.state ? host : { ...host, state: nextState }
+        const previousState = nextState === 'connecting'
+          ? host.state === 'connecting' ? host.previousState : host.state
+          : undefined
+        if (nextState === host.state && previousState === host.previousState) return host
+        const { previousState: _oldPreviousState, ...hostWithoutPreviousState } = host
+        return {
+          ...hostWithoutPreviousState,
+          state: nextState,
+          ...(previousState !== undefined ? { previousState } : {}),
+        }
       })
     : response.hosts
   return {
