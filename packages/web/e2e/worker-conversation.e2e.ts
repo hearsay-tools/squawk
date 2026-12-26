@@ -362,6 +362,43 @@ describe('chronological worker conversation', () => {
     expect(pair).toBeLessThanOrEqual(130)
   })
 
+  for (const focused of [true, false]) {
+    it(`keeps the ${focused ? 'focused' : 'unfocused'} request mounted when scroll precedes measurement`, () => {
+      browser.setViewport(1440, 900)
+      browser.goto(`${base}/p/${project}/tasks/${large}?thread=virtual`)
+      browser.waitForFunction(`document.querySelector('${replyCard}') && !!window.__cezThreadScrollTo`)
+      browser.evaluate('window.__cezThreadScrollTo(0)')
+      settleVisual(browser, request)
+      // Commit the disclosure and scroll in one task. The first frame runs after
+      // scroll and before resize delivery; the second sees the measured window.
+      const result = browser.evaluate(`(async () => {
+        const scroller = document.querySelector('[data-slot="thread-transcript"]');
+        const button = document.querySelector('${toggleOf(request)}');
+        const row = button.closest('[data-slot="thread-row"]');
+        const list = row.parentElement.parentElement;
+        const listBefore = list.offsetHeight;
+        const before = row.offsetHeight;
+        if (${focused}) button.focus({ preventScroll: true });
+        button.click();
+        await Promise.resolve();
+        const growth = row.offsetHeight - before;
+        const startedFocused = row.contains(document.activeElement);
+        scroller.scrollTop = scroller.scrollHeight;
+        await new Promise(requestAnimationFrame);
+        const mounted = row.isConnected;
+        await new Promise(requestAnimationFrame);
+        return { grew: growth > 1000, moved: scroller.scrollTop > 500, startedFocused,
+          mounted, measured: list.offsetHeight - listBefore > growth / 2,
+          focused: document.activeElement === button };
+      })()`)
+      // Other rows entering the window can also adjust the total by a few pixels.
+      // Once measured, the off-screen row belongs only to focus, not the resize.
+      expect(result).toEqual({ grew: true, moved: true, startedFocused: focused, mounted: true, measured: true, focused })
+      if (focused) browser.evaluate('document.activeElement.blur()')
+      browser.waitForFunction(`!document.querySelector('${request}') && !!document.querySelector('${replyCard}')`)
+    })
+  }
+
   it('expands a long body and preserves it across virtual row navigation', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/tasks/${large}?thread=virtual`)
