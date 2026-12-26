@@ -13,6 +13,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import { seedSettledFamily } from './delegation-reconcile.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
+import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { attachConversationReconciler } from '../features/conversations/conversation-reconciler.ts';
 
 sealTestRunners(claudeRunner);
@@ -64,6 +65,17 @@ describe('family reconcile decodes each cold run once per pass', () => {
   });
 
   const memberDecodes = () => [family.parentId, family.workerId].map((id) => decodes.get(id) ?? 0);
+
+  it('a standalone projection shares cold reads only until the pass ends', () => {
+    const parent = store.getRun(family.parentId)!;
+    decodes.clear();
+    projectConversationEvents(store, parent);
+    expect(memberDecodes()).toEqual([1, 1]);
+    store.persistence.flush();
+    projectConversationEvents(store, parent);
+    expect(memberDecodes()).toEqual([2, 2]);
+    expect(store.eventLog.readEvents(family.workerId).filter(event => event.type === 'conversation-message')).toHaveLength(61);
+  });
 
   it('a pass that projects the conversation decodes each member once', () => {
     manager.reconcileWorkerWaits(family.parentId);
