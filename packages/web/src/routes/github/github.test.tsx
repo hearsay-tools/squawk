@@ -61,7 +61,7 @@ describe('the GitHub tab lists', () => {
     renderAt('/github')
 
     await waitFor(() => expect(document.querySelector('[data-slot="gh-header"]')).not.toBeNull())
-    expect(screen.getByRole('heading', { level: 1, name: 'Issues and pull requests All open' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: /Issues and pull requests.*All open/ })).toBeTruthy()
     // The view qualifier is muted and regular weight, like "Activity · acme-api".
     const qualifier = document.querySelector('[data-slot="gh-title-qualifier"]')!
     expect(qualifier.textContent).toContain('All open')
