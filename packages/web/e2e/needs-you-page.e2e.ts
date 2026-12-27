@@ -66,6 +66,18 @@ function tabTo(selector: string, label?: string) {
   throw new Error(`Tab did not reach ${label ?? selector}`)
 }
 
+// Record the first destination. Retrying Tab could skip an extra stop and hide a wrong order.
+function expectNextTab(selector: string) {
+  browser.evaluate(`(() => {
+    window.nextTab = null;
+    document.addEventListener('focusin', event => { window.nextTab = event.target.matches(${JSON.stringify(selector)}) }, { once: true });
+  })()`)
+  browser.press('Tab')
+  browser.waitForFunction('window.nextTab !== null')
+  expect(browser.evaluate('window.nextTab')).toBe(true)
+  expect(browser.evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`)).toBe(true)
+}
+
 function keyboardAction(name: string, label: string) {
   if (name === 'question') {
     const frame = `${kind(name)} ${expanded}`
@@ -173,10 +185,8 @@ it.each([1440, 390, 360])('links a closed pull request before Merge without open
   expect(browser.evaluate(`document.querySelector('${link}').href`)).toBe('https://github.com/example/billing/pull/87')
   expect(browser.count(`${merge} button a`)).toBe(0)
   tabTo(`${merge} [data-action="open-decision"]`)
-  browser.press('Tab')
-  browser.waitForFunction(`document.activeElement.matches('${link}')`)
-  browser.press('Tab')
-  browser.waitForFunction(`document.activeElement.matches('${merge} [data-action="card-submit"]')`)
+  expectNextTab(link)
+  expectNextTab(`${merge} [data-action="card-submit"]`)
   // Cancel only the external navigation, not the event's path through the row.
   browser.evaluate(`document.querySelector('${link}').addEventListener('click', event => { event.preventDefault(); window.linkClicked = true }, { once: true })`)
   browser.click(link)
@@ -250,8 +260,7 @@ it('keeps keyboard focus in the permission frame after a refusal', async () => {
   browser.evaluate('window.refuse()')
   browser.waitForFunction(`document.querySelector('${permission} [role="alert"]') !== null`)
   expect(browser.evaluate(`document.activeElement === document.querySelector('${allow}')`)).toBe(true)
-  browser.press('Tab')
-  browser.waitForFunction(`document.activeElement === document.querySelector('${permission} button:last-child')`)
+  expectNextTab(`${permission} button:last-child`)
 })
 
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
