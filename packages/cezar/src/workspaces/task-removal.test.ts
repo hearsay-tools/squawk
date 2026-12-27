@@ -277,6 +277,49 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     expect(store.getRun(inFlight.run.id)?.workspaceRemoval).toEqual(intent);
   });
 
+  it('retention reclaims a switched checkout without moving either local branch', async () => {
+    const { run, workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'switch', '-c', 'topic');
+    git(workspace.path, 'commit', '--allow-empty', '-m', 'only on topic');
+    const tip = git(workspace.path, 'rev-parse', 'HEAD');
+    const newer = await seedOwnedTask();
+    store.updateRun(newer.run.id, { finishedAt: '2026-12-02T10:00:00.000Z' });
+
+    expect(await reclaimWorktrees(root, store, 1, { home })).toEqual([run.id]);
+    expect(existsSync(newer.workspace.path)).toBe(true);
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(git(root, 'worktree', 'list', '--porcelain')).not.toContain(workspace.path);
+    expect(git(root, 'rev-parse', workspace.branch)).toBe(baseSha);
+    expect(git(root, 'rev-parse', 'topic')).toBe(tip);
+    expect(store.getRun(run.id)?.worktreeReclaimedAt).toEqual(expect.any(String));
+  });
+
+  it('reclaims a renamed branch only once its checkout is clean', async () => {
+    const { run, workspace, baseSha } = await seedOwnedTask();
+    git(workspace.path, 'branch', '-m', 'renamed');
+    const file = join(workspace.path, 'untracked.txt');
+    writeFileSync(file, 'keep me');
+    expect(await reclaimWorktree(root, store, run, { home })).toBeNull();
+    expect(readFileSync(file, 'utf8')).toBe('keep me');
+    rmSync(file);
+    expect(await reclaimWorktree(root, store, run, { home })).toEqual(expect.any(String));
+    expect(existsSync(workspace.path)).toBe(false);
+    expect(git(root, 'rev-parse', 'renamed')).toBe(baseSha);
+    expect(branchExists(root, workspace.branch)).toBe(false);
+  });
+
+  it.each(['detached', 'unborn', 'teardown'] as const)('keeps a checkout without a verified local branch: %s', async mode => {
+    const { run, workspace } = await seedOwnedTask();
+    const marker = join(root, 'teardown-ran');
+    writeTeardownConfig([`git switch --detach HEAD && echo ran > "${marker}"`]);
+    if (mode === 'detached') git(workspace.path, 'switch', '--detach', 'HEAD');
+    if (mode === 'unborn') git(workspace.path, 'symbolic-ref', 'HEAD', 'refs/heads/missing');
+    expect(await reclaimWorktree(root, store, run, { home })).toBeNull();
+    expect(existsSync(marker)).toBe(mode === 'teardown');
+    expect(existsSync(workspace.path)).toBe(true);
+    expect(store.getRun(run.id)?.worktreeReclaimedAt).toBeUndefined();
+  });
+
   it('refuses a detached HEAD on no branch during receipted reclaim before running worktreeTeardown', async () => {
     const { run, workspace } = await seedOwnedTask();
     const teardownMarker = join(root, 'detached-teardown.txt');
