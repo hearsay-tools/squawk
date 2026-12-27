@@ -12,6 +12,7 @@ import { NewTaskPanelRouter } from '@/lib/new-task-panel'
 import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
 import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
+import { NO_ANSWER_MS } from '@/routes/new-task-request'
 import { readDraft, resetDraft } from '@/routes/new-task-draft'
 import { deferredJson, LocationProbe, location, requests, serve, textarea } from '@/routes/new-task.testkit'
 
@@ -57,6 +58,11 @@ async function open(at = '/p/acme/needs-you') {
 const newTaskButton = () => within(document.querySelector('[data-slot="station-bar"]') as HTMLElement).getByRole('link', { name: 'New task' })
 const panel = () => document.querySelector<HTMLElement>('[data-slot="new-task-panel"]')
 const ready = () => waitFor(() => expect(textarea().disabled).toBe(false))
+
+async function openPanelLocked() {
+  fireEvent.click(newTaskButton())
+  await waitFor(() => expect(textarea().readOnly).toBe(true))
+}
 
 async function openPanel() {
   newTaskButton().focus()
@@ -147,6 +153,30 @@ describe('what the panel keeps', () => {
     await openPanel()
     await fill()
     act(() => { void go('/p/acme/new', { replace: true }) })
+    await waitFor(() => expect(panel()).toBeNull())
+    await ready()
+    expect(textarea().value).toBe('Fix the header')
+    expect(attached()).not.toBeNull()
+  })
+
+  it('a link with a text starts another task without the files, and a notice gives them back', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    act(() => { void go('/p/acme/new?ref=Another%20task') })
+    await waitFor(() => expect(textarea().value).toBe('Another task'))
+    await ready()
+    expect(attached()).toBeNull()
+    expect(screen.getByText('The file of your earlier task was removed.')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add again' }))
+    expect(attached()).not.toBeNull()
+  })
+
+  it('a link with only a skill keeps the text and its files', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    act(() => { void go('/p/acme/new?skill=om-fix') })
     await waitFor(() => expect(panel()).toBeNull())
     await ready()
     expect(textarea().value).toBe('Fix the header')
@@ -263,6 +293,154 @@ describe('a start', () => {
     expect(textarea().value).toBe('Fix the header')
     expect(attached()).not.toBeNull()
   })
+})
+
+describe('a request without an answer', () => {
+  const answers: { answer: (id: string) => void; refuse: () => void }[] = []
+  const held = () => new Promise<Response>((resolve) => {
+    answers.push({
+      answer: (id) => resolve(new Response(JSON.stringify({ id }), { status: 201, headers: { 'content-type': 'application/json' } })),
+      refuse: () => resolve(refusal('No free slot')),
+    })
+  })
+  const stop = () => screen.findByRole('button', { name: 'Stop waiting' })
+  /** Start, wait until the form offers the way out, and take it. */
+  async function giveUp() {
+    const before = answers.length
+    start()
+    await waitFor(() => expect(answers).toHaveLength(before + 1))
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).toBeNull()
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    fireEvent.click(await stop())
+    await waitFor(() => expect(textarea().readOnly).toBe(false))
+  }
+  const NO_ANSWER = 'No answer to the start. Check In flight before you start again.'
+  const reason = () => within(panel()!).queryByRole('alert')?.textContent
+
+  beforeEach(async () => {
+    answers.length = 0
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    serve({ scoped: true, projects: PROJECTS, createRun: held })
+    await open()
+    await openPanel()
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('can be left, also from a form that opened again: the content stays, and the reload waits only for the files', async () => {
+    type('Fix the header')
+    start()
+    await waitFor(() => expect(answers).toHaveLength(1))
+    expect(hasUnsentInput()).toBe(true)
+    await closePanel()
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    await openPanelLocked()
+    fireEvent.click(await stop())
+    await waitFor(() => expect(textarea().readOnly).toBe(false))
+    expect(textarea().value).toBe('Fix the header')
+    expect(reason()).toContain(NO_ANSWER)
+    expect(screen.queryByRole('button', { name: 'Stop waiting' })).toBeNull()
+    expect(hasUnsentInput()).toBe(false)
+    paste()
+    await waitFor(() => expect(attached()).not.toBeNull())
+    expect(hasUnsentInput()).toBe(true)
+  })
+
+  it('empties an unchanged form when the answer comes late, and leaves the panel open', async () => {
+    await fill()
+    await giveUp()
+    await act(async () => { answers[0]!.answer('r1') })
+    expect(textarea().value).toBe('')
+    expect(attached()).toBeNull()
+    expect(reason()).toBeUndefined()
+    expect(panel()).not.toBeNull()
+    expect(screen.getByText('Task started')).not.toBeNull()
+    type('The next task')
+    expect(textarea().value).toBe('The next task')
+  })
+
+  it.each([
+    ['text', () => { type('Something else') }],
+    ['files', () => { fireEvent.click(attached()!) }],
+  ])('keeps a form whose %s the user changed when the answer comes late', async (_name, edit) => {
+    await fill()
+    await giveUp()
+    act(edit)
+    const text = textarea().value
+    const files = attached() !== null
+    await act(async () => { answers[0]!.answer('r1') })
+    expect([textarea().value, attached() !== null]).toEqual([text, files])
+    expect(panel()).not.toBeNull()
+    expect(screen.getByText('Task started')).not.toBeNull()
+  })
+
+  it('does not end the lock of a second request, or replace its error', async () => {
+    await fill()
+    await giveUp()
+    await giveUp()
+    start()
+    await waitFor(() => expect(answers).toHaveLength(3))
+    await act(async () => { answers[0]!.refuse() })
+    expect(textarea().readOnly).toBe(true)
+    expect(screen.getByText(/Not started: “Fix the header”/)).not.toBeNull()
+    await act(async () => { answers[1]!.answer('r2') })
+    expect(textarea().readOnly).toBe(true)
+    expect(textarea().value).toBe('Fix the header')
+    await act(async () => { answers[2]!.refuse() })
+    await waitFor(() => expect(textarea().readOnly).toBe(false))
+    expect(reason()).toContain('No free slot')
+    expect(attached()).not.toBeNull()
+  })
+
+  it('keeps the error of the newer request when the older one is refused late', async () => {
+    type('Fix the header')
+    await giveUp()
+    await giveUp()
+    await act(async () => { answers[0]!.refuse() })
+    expect(reason()).toContain(NO_ANSWER)
+    await act(async () => { answers[1]!.refuse() })
+    expect(reason()).toBeUndefined()
+  })
+})
+
+it.each([
+  ['shows the late plan of an unchanged text', 'Plan this', true],
+  ['drops the late plan of a text that changed', 'Plan that', false],
+])('on /new, after the user stopped waiting, %s', async (_name, text, shown) => {
+  const plan = deferredJson<unknown>()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    serve({ scoped: true, projects: PROJECTS, plan: plan.fetch })
+    await open('/p/acme/new')
+    await ready()
+    type('Plan this')
+    fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+    await waitFor(() => expect(requests.some(({ url }) => url.endsWith('/plan'))).toBe(true))
+    act(() => { vi.advanceTimersByTime(NO_ANSWER_MS) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('No answer to the plan.')
+    type(text)
+    await act(async () => plan.release({ steps: [{ id: 'a', name: 'Do it', prompt: '{{task}}' }], rationale: '', fallback: false }))
+    expect(screen.queryByText('Proposed chain') !== null).toBe(shown)
+    expect(textarea().value).toBe(text)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('a refused start of a plan leaves the text open to edits', async () => {
+  serve({ scoped: true, projects: PROJECTS, createRun: { error: 'No free slot' }, createRunStatus: 503 })
+  await open()
+  await openPanel()
+  type('Plan this')
+  fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+  await screen.findByText('Proposed chain')
+  fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
+  await screen.findByText('No free slot', { selector: '[data-slot="toast"] *' })
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  type('Plan that')
+  expect(textarea().value).toBe('Plan that')
 })
 
 describe('the project of the panel', () => {

@@ -75,6 +75,7 @@ import {
   composerStopRefused,
   composerSubmitLabel,
   composerWidthChanged,
+  HostReportedSubmitError,
   type ComposerMenuCandidate,
   type ComposerSubmitMode,
 } from './composer-view'
@@ -645,7 +646,7 @@ export function Composer(props: ComposerProps) {
         () => setText(''), () => setImages([]),
       )
     } catch (error) {
-      if (!mounted.current && retainDraftUntilSuccess) return
+      if (retainDraftUntilSuccess && (!mounted.current || error instanceof HostReportedSubmitError)) return
       const clearOnHostRecovery = isHostConnectionError(error)
       composerRestoreFailedDraft(
         retainDraftUntilSuccess, restoreOnError, composerErrorMessage(error), messageText, messageImages,

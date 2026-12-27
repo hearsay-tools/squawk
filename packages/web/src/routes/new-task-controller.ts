@@ -17,7 +17,7 @@ import {
   useWorkspaceConfig,
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
-import { useOnHostRecover, isHostConnectionError } from '@/api/host-connection'
+import { useOnHostRecover } from '@/api/host-connection'
 import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
 import {
@@ -29,6 +29,7 @@ import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
 import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
 import {
+  addNewTaskAttachment,
   clearSentAttachments,
   isNewTaskFormShown,
   newTaskContentKey,
@@ -80,6 +81,7 @@ import {
   type DraftTaskSource as TaskSource,
 } from './new-task-form'
 import type { NewTaskParams } from './new-task-params'
+import { errorText, runRequest } from './new-task-request'
 import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task-plan'
 
 /**
@@ -116,6 +118,19 @@ function applyArrivalMode(existing: NewTaskDraft, handoff: HostDraftHandoff, mod
     return { ...existing, text }
   }
   return { ...existing, text: handoff.text, source: null }
+}
+
+/**
+ * A link or a draft from another host that replaces the text starts another task: the files, the
+ * plan and the plugin options of the earlier one must not go with it. A notice gives the files back.
+ */
+export function startAnotherTask(contentKey: string): void {
+  const { attachments } = readNewTaskContent(contentKey)
+  updateNewTaskContent(contentKey, { attachments: [], plan: null, options: new Map(), error: null })
+  if (attachments.length === 0) return
+  toast(attachments.length === 1 ? 'The file of your earlier task was removed.' : `The ${attachments.length} files of your earlier task were removed.`, {
+    action: { label: 'Add again', onAction: () => { for (const file of attachments) addNewTaskAttachment(contentKey, file) } },
+  })
 }
 
 function finalizeHandoff(arrival: PendingHostArrival): void {
@@ -211,8 +226,9 @@ export function useNewTaskDraft(
   deepLink: NewTaskParams,
   linkedRunner: Runner | undefined,
   urlProjectId: string | undefined,
+  contentKey: string,
   /** The request that is on its way for this draft, from this form or an earlier one. */
-  running: NewTaskContent['running'],
+  { running, emptied }: NewTaskContent,
 ) {
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
     initialDraft(draftProjectId, urlProjectId, deepLink),
@@ -232,6 +248,7 @@ export function useNewTaskDraft(
     discardStaleArrival(discardArrival)
     if (autoTake !== null) {
       if (autoTakeDone.current) return
+      startAnotherTask(contentKey)
       writeDraft(currentDraft.current, draftProjectId)
       if (draftStored(draftProjectId)) {
         autoTakeDone.current = true
@@ -263,7 +280,7 @@ export function useNewTaskDraft(
           applyDeepLinkOverlay(base, deepLink, appliedLinkedRunner.current))
       }
     }
-  }, [autoTake, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
+  }, [autoTake, contentKey, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
   if (running !== null) submissionPending.current = true
@@ -282,14 +299,21 @@ export function useNewTaskDraft(
       setDraft(migrated)
     })
   }, [autoTake, draftProjectId, initialArrival])
-  // An earlier form of this draft sent the request that ended: show what it left.
-  useEffect(() => {
-    if (running !== null || !runningOnMount.current) return
-    runningOnMount.current = false
-    submissionPending.current = false
+  const readAgain = useCallback(() => {
     currentDraft.current = readDraft(draftProjectId)
     setDraft(currentDraft.current)
-  }, [draftProjectId, running])
+  }, [draftProjectId])
+  useEffect(() => {
+    if (running !== null) return
+    submissionPending.current = false
+    // An earlier form of this draft sent the request that ended: show what it left.
+    if (runningOnMount.current) readAgain()
+    runningOnMount.current = false
+  }, [readAgain, running])
+  const emptiedOnMount = useRef(emptied)
+  useEffect(() => {
+    if (emptied !== emptiedOnMount.current) readAgain()
+  }, [emptied, readAgain])
   const update: DraftUpdate = (patch) => {
     if (!mounted.current || submissionPending.current) return
     userEdited.current = true
@@ -343,10 +367,13 @@ export function useNewTaskDraft(
     }
     currentDraft.current = next
     setDraft(next)
+    // The appended text joins the task that is here, with its files.
+    if (mode === 'replace') startAnotherTask(contentKey)
+    else updateNewTaskContent(contentKey, { plan: null, error: null })
     finalizeHandoff(pendingArrival)
     setPendingArrival(null)
     setArrivalError(null)
-  }, [draftProjectId, pendingArrival])
+  }, [contentKey, draftProjectId, pendingArrival])
   const cancelArrival = useCallback(() => {
     if (!pendingArrival) return
     const fallback = pendingArrival.handoff.rootUrlProjectId
@@ -740,23 +767,17 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     .catch(() => {})
 }
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
-
-/**
- * One request of the form at a time. The store holds it, so that a form which opens during the
- * request is locked too, and the lock ends however the request ends.
- */
-async function runRequest(contentKey: string, kind: 'start' | 'plan', request: () => Promise<void>): Promise<void> {
-  updateNewTaskContent(contentKey, { running: kind, error: null })
-  try {
-    await request()
-  } catch (error) {
-    updateNewTaskContent(contentKey, { error: { message: errorText(error), connection: isHostConnectionError(error) } })
-    throw error
-  } finally {
-    updateNewTaskContent(contentKey, { running: null })
-  }
+/** Does the form still hold just what a request sent? Then its late answer may empty the form. */
+function holdsOnlySent(contentKey: string, draftProjectId: string | null, sent: SentTask): boolean {
+  const { attachments, plan, running } = readNewTaskContent(contentKey)
+  return running === null
+    && readDraft(draftProjectId).text.trim() === sent.text.trim()
+    && (plan === null || plan === sent.plan)
+    && attachments.length === sent.images.length
+    && attachments.every(({ data }, index) => data === sent.images[index]?.data)
 }
+
+interface SentTask { text: string; images: AttachmentInput[]; plan: PendingPlan | null }
 
 /** Plan mode (#383 + spec 008) and the two ways the form starts a run. */
 export function useNewTaskSubmit(input: {
@@ -799,28 +820,39 @@ export function useNewTaskSubmit(input: {
   }
   const openForm = { label: 'Open New task', onAction: () => void navigate('/new') }
 
-  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: AttachmentInput[]) => {
-    input.clearStarted(submittedRevision)
-    clearSentAttachments(contentKey, sent)
+  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: SentTask, late: boolean) => {
     void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
     const thread = startedRunPath(created)
+    const notice = () => toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
+    if (late) {
+      // The user has the form back. The answer closes nothing and opens no page.
+      if (holdsOnlySent(contentKey, draftProjectId, sent)) {
+        clearStartedDraft(draftProjectId)
+        updateNewTaskContent(contentKey, { attachments: [], plan: null, emptied: readNewTaskContent(contentKey).emptied + 1 })
+      }
+      return notice()
+    }
+    if (sent.plan) setPlan(null)
+    input.clearStarted(submittedRevision)
+    clearSentAttachments(contentKey, sent.images)
     if (input.surface === 'page' && mounted.current) return void navigate(thread)
     panel?.close(projectId)
-    toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
+    notice()
   }
 
-  /** The reason shows in the form. When no form shows, the notice names the task. */
-  const refusedUnseen = (task: string, error: unknown) => {
-    if (isNewTaskFormShown(contentKey)) return false
+  /** The reason shows in the form. When no form shows, or the form is no longer that of the request,
+   *  the notice names the task. */
+  const refusedNotice = (task: string, error: unknown) => {
     const name = task.length > 60 ? `${task.slice(0, 60)}…` : task
-    toast(`Not started: “${name}”. ${errorText(error)}`, { tone: 'danger', action: openForm })
-    return true
+    toast(`Not started: “${name}”. ${errorText(error)}`, { tone: 'danger', ...(isNewTaskFormShown(contentKey) ? {} : { action: openForm }) })
   }
 
-  const requestPlan = async (text: string, images: AttachmentInput[]) => {
-    // Keep the original draft while planning so Discard returns to it unchanged.
-    const planned = await postPlan(text, projectId, engine.planAccount)
-    setPlan(pendingPlanOf(text, images, planned))
+  // The original draft stays while planning, so Discard returns to it unchanged.
+  const planned = (text: string, images: AttachmentInput[], answer: Awaited<ReturnType<typeof postPlan>>, late: boolean) => {
+    const wanted = () => readDraft(draftProjectId).planFirst && readNewTaskContent(contentKey).plan === null
+      && holdsOnlySent(contentKey, draftProjectId, { text, images, plan: null })
+    if (late && !wanted()) return
+    setPlan(pendingPlanOf(text, images, answer))
     if (!isNewTaskFormShown(contentKey)) toast('The plan for your new task is ready.', { action: openForm })
   }
 
@@ -830,9 +862,8 @@ export function useNewTaskSubmit(input: {
     // Rejection restores the draft — nothing typed is lost to a race with the pickers.
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
-    const request = async () => {
-      if (draft.planFirst) return requestPlan(text, images)
-      const created = await createRun(withPluginOptions(
+    const refusedLate = (error: unknown) => refusedNotice(text, error)
+    const start = () => createRun(withPluginOptions(
         buildCreateRunBody({
           task: text,
           source: input.source,
@@ -850,13 +881,23 @@ export function useNewTaskSubmit(input: {
         }),
         input.pluginOptions(),
       ), projectId)
-      recordStartedSource(input.source, input.uiState, queryClient, projectId)
-      started(created, submittedRevision, images)
-    }
     try {
-      await runRequest(contentKey, draft.planFirst ? 'plan' : 'start', request)
+      await (draft.planFirst
+        ? runRequest(contentKey, 'plan', {
+            send: () => postPlan(text, projectId, engine.planAccount),
+            land: (answer, late) => planned(text, images, answer, late),
+            refusedLate,
+          })
+        : runRequest(contentKey, 'start', {
+            send: start,
+            land: (created, late) => {
+              recordStartedSource(input.source, input.uiState, queryClient, projectId)
+              started(created, submittedRevision, { text, images, plan: null }, late)
+            },
+            refusedLate,
+          }))
     } catch (error) {
-      refusedUnseen(text, error)
+      if (!isNewTaskFormShown(contentKey)) refusedNotice(text, error)
       throw error
     }
   }
@@ -868,8 +909,8 @@ export function useNewTaskSubmit(input: {
     if (draft.agentProfile && !input.accountsSettled) return
     const submittedRevision = draftRevision(draftProjectId)
     try {
-      await runRequest(contentKey, 'start', async () => {
-        const created = await createRun(withPluginOptions(
+      await runRequest(contentKey, 'start', {
+        send: () => createRun(withPluginOptions(
           buildPlannedRunBody({
             task: plan.task,
             steps: plan.steps,
@@ -884,12 +925,13 @@ export function useNewTaskSubmit(input: {
             ...accessOptions,
           }),
           input.pluginOptions(),
-        ), projectId)
-        setPlan(null)
-        started(created, submittedRevision, plan.images)
+        ), projectId),
+        land: (created, late) => started(created, submittedRevision, { text: plan.task, images: plan.images, plan }, late),
+        refusedLate: (error) => refusedNotice(plan.task, error),
       })
     } catch (error) {
-      if (!refusedUnseen(plan.task, error)) toast(errorText(error), { tone: 'danger' })
+      if (isNewTaskFormShown(contentKey)) toast(errorText(error), { tone: 'danger' })
+      else refusedNotice(plan.task, error)
     }
   }
 

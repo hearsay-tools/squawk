@@ -154,7 +154,7 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     }
   }, 120_000)
 
-  it('has one count on Tower and Hangar each, and a header New task button that opens /new', () => {
+  it('has one count on Tower and Hangar each, and a header New task button that opens the form over the page', () => {
     browser.setViewport(PHONE.width, PHONE.height)
     openList()
     // One run waits on the user, and one finished result is unread.
@@ -169,7 +169,9 @@ describe('mobile tab bar, Ground sheet and pushed task screen', () => {
     // No button floats over the list: New task is the page header's own action.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)
     browser.click(NEW_TASK)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(scoped('/new'))} && document.querySelector('[data-route="new"]') !== null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="new-task-panel"][role="dialog"] [data-slot="composer"]') !== null`)
+    browser.goto(`${base}${scoped('/new')}`)
+    browser.waitForFunction(`document.querySelector('[data-route="new"]') !== null`)
     // /new has no New task button pointing at itself, and the bar stays.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') === null && document.querySelector('${FLOATING_NEW_TASK}') === null && document.querySelector('${TAB_BAR}') !== null`)).toBe(true)
   })

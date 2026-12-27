@@ -91,7 +91,10 @@ A failed or finished task with an open card stays on Tower, because the card is 
 
 - **New task**, ⌘N and `c` open a panel at the right of the page. It holds the whole form of `/new`, in one column.
 - **From a window width of 1,280 px the panel is 640 px wide and the page beside it becomes narrower.** The page is not dimmed and stays in use: the user can scroll the issue, select text and open another issue. From 768 to 1,279 px the panel lies over the page with a dimmed background. On a phone it fills the screen.
+- A thread beside the panel uses the width of the page where it used the width of the window: its task list opens from 1,404 px of page, its side pane from 1,280 px. A stored choice of the user stays.
 - **Closing:** Close, Back, or Escape while the focus is in the panel. Closing loses nothing. Text stays as today; attachments, a proposed plan and plugin options stay until the browser page is closed or loaded again.
+- What replaces the text replaces the attachments, the plan and the plugin options: a link with a text, and a draft from another host unless it is appended. A notice gives the attachments back. What keeps the text keeps the attachments.
+- One request at a time: the form is locked while a start or a plan is on its way. After 30 s without an answer it offers **Stop waiting**, which unlocks the form and loses nothing. A late answer changes only a form that the user has not changed.
 - Bare keys work while the focus is on the page beside the panel, and type letters inside it. They do not count the panel as unsaved input, because a closed panel keeps its content.
 - The panel stays open while the user goes to another page of the same project. Another project or host closes it. The project picker and **Run on** in the form open the full page `/new` of that project or host, as today.
 - On All projects the panel opens for the project that **New task** uses today and names it. It stays open while the user goes between All projects and that project.

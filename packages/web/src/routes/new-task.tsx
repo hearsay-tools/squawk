@@ -57,6 +57,7 @@ import {
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
+  startAnotherTask,
   useFocusAfterRequest,
   useProviderReadyFocus,
   useSourceSelection,
@@ -70,6 +71,7 @@ import {
   ExecutionSettings,
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
+import { useNoAnswerYet } from './new-task-request'
 import { PlanReview } from './plan-review'
 import './new-task.css'
 
@@ -174,8 +176,9 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   const [deepLink] = useState(() => parseNewTaskParams(linkSearch, registered))
   const linkedRunner = parseNewTaskParams(linkSearch, registered).runner
   useLayoutEffect(() => {
-    // A link that brings its own task hides behind no plan of an earlier one.
-    if (deepLink.ref !== '' || deepLink.skill !== '') updateNewTaskContent(contentKey, { plan: null, error: null })
+    if (deepLink.ref !== '') startAnotherTask(contentKey)
+    // The text stays, and its files with it. The link hides behind no earlier plan.
+    else if (deepLink.skill !== '') updateNewTaskContent(contentKey, { plan: null, error: null })
   }, [contentKey, deepLink])
 
   const repo = useRepo()
@@ -198,7 +201,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
     clearArrivalError,
     confirmArrival,
     cancelArrival,
-  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey).running)
+  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId, contentKey, useNewTaskContent(contentKey))
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
   const engine = useEngineSelection(draft, config)
@@ -252,6 +255,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
   return (
     <div data-new-task-form={surface}>
       <OptionReview {...composer.review} />
+      <NoAnswerYet running={running} />
       <div
         data-slot="new-task-layout"
         data-persisted-draft={persisted || undefined}
@@ -326,14 +330,14 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
               inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
-              completionDisabled={running === 'plan'}
+              completionDisabled={running?.kind === 'plan'}
             />
           }
           footerEnd={
             <ComposerFooterEnd
               showConfigureProviders={!providersReady && !providers.isPending}
               planFirst={draft.planFirst}
-              planning={running === 'plan'}
+              planning={running?.kind === 'plan'}
               onModeChange={(planFirst) => update({ planFirst })}
             />
           }
@@ -344,7 +348,7 @@ function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: 
         <PlanReview
           ref={planRef}
           plan={plan}
-          starting={running === 'start'}
+          starting={running?.kind === 'start'}
           startAvailable={providersReady && !composer.review.blocked}
           startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
           startUnavailableAction={
@@ -388,6 +392,21 @@ function runModeNote({ worktree, hasGit }: { worktree: boolean; hasGit: boolean 
     <p data-slot="run-mode-note" className={cn('text-xs', hasGit ? 'text-semantic-amber' : 'text-muted-foreground')}>
       {note}
     </p>
+  )
+}
+
+/** The way out of a request that the server does not answer. */
+function NoAnswerYet({ running }: { running: NewTaskContent['running'] }) {
+  const overdue = useNoAnswerYet(running)
+  return (
+    <div role="status">
+      {running && overdue ? (
+        <div data-slot="no-answer-yet" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 text-sm">
+          No answer yet.
+          <Button type="button" variant="outline" onClick={running.stop}>Stop waiting</Button>
+        </div>
+      ) : null}
+    </div>
   )
 }
 

@@ -11,6 +11,9 @@ import type { PendingPlan } from '@/routes/new-task-plan'
  * What the New task form holds beside its saved draft, for each host and project. It lives until the
  * browser page is closed or loaded again: the panel and `/new` show the same content, and closing
  * either loses nothing (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
+ *
+ * What replaces the text replaces the files, the plan and the options; what keeps the text keeps the
+ * files.
  */
 export interface NewTaskContent {
   attachments: PendingAttachment[]
@@ -19,7 +22,17 @@ export interface NewTaskContent {
   /** Why the last start was refused. Also shown in a form that opens after the refusal. */
   error: StartError | null
   /** The request on its way. One at a time: the form is locked until it ends. */
-  running: 'start' | 'plan' | null
+  running: RunningRequest | null
+  /** Goes up when a late answer emptied the saved draft: an open form reads it again. */
+  emptied: number
+}
+
+/** The object is the identity of the request: a request that no longer owns the form ends no other. */
+export interface RunningRequest {
+  kind: 'start' | 'plan'
+  since: number
+  /** Unlock the form. The request itself goes on. */
+  stop: () => void
 }
 
 export type OptionChoice = { label: string } & (
@@ -31,9 +44,11 @@ export interface StartError {
   message: string
   /** The host did not answer. The error goes when the host is back. */
   connection: boolean
+  /** The request that the user stopped waiting for. Its late end takes the error away. */
+  unanswered: RunningRequest | null
 }
 
-const EMPTY: NewTaskContent = { attachments: [], plan: null, options: new Map(), error: null, running: null }
+const EMPTY: NewTaskContent = { attachments: [], plan: null, options: new Map(), error: null, running: null, emptied: 0 }
 
 const contents = new Map<string, NewTaskContent>()
 const listeners = new Set<() => void>()
