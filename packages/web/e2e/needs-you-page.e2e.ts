@@ -138,8 +138,11 @@ it.each([[1440, 1000], [360, 640]])('opens the merge card from Review when its b
 it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its own link to GitHub (%i × %i)', async (width, height) => {
   await open('threads', width, height)
   const card = kind('review_threads')
-  browser.waitForFunction(`document.querySelector('${card}')?.innerText.includes('2 threads to decide')`)
+  // The pending reply comes before this optional card. The thread count is in its frame.
+  expectOpen('reply')
+  browser.click(`${card} [data-action="open-decision"]`)
   expectOpen('review_threads')
+  browser.waitForFunction(`document.querySelector('${card}')?.innerText.includes('2 threads to decide')`)
   browser.waitForFunction(`document.querySelectorAll('${card} [data-slot="review-thread-comment"]').length === 3`)
   const links = browser.evaluate(`[...document.querySelectorAll('${card} [data-slot="review-thread"] a')].map(el => ({ text: el.textContent, href: el.href, height: el.getBoundingClientRect().height }))`) as { text: string; href: string; height: number }[]
   const pull = 'https://github.com/example/billing/pull/87'
