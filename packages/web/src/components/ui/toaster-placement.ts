@@ -5,12 +5,26 @@ import { useIsDesktop } from '@/lib/use-desktop'
 
 const GAP = 12
 const HEADER = '[data-slot="mobile-top-bar"]'
-const FOOTERS = '[data-slot="mobile-tab-bar"], [data-slot="thread-dock"], [data-slot="review-strip"]'
+const FOOTERS = '[data-slot="mobile-tab-bar"], [data-slot="thread-dock"], [data-slot="review-strip"], [data-slot="settings-save-bar"]'
 // SheetContent marks only bottom sheets this way, even when callers override data-slot.
-const BOTTOM_SHEET = '[data-swipe-phase][data-state="open"]'
+const BOTTOM_SHEET = '[data-swipe-phase]'
+
+function visible(node: HTMLElement) {
+  const style = getComputedStyle(node)
+  return !node.hidden && style.visibility !== 'hidden' && style.display !== 'none'
+}
+
+// Radix sets closed before the slide out. A retained, inactive sheet is not an obstruction.
+function occupiesTopBand(sheet: HTMLElement) {
+  if (!visible(sheet)) return false
+  if (sheet.dataset.state === 'open') return true
+  return sheet.dataset.state === 'closed' && sheet.getAnimations?.().some((animation) =>
+    'animationName' in animation && animation.playState === 'running')
+}
 
 function boxes(doc: Document, selector: string): DOMRect[] {
-  return [...doc.querySelectorAll(selector)]
+  return [...doc.querySelectorAll<HTMLElement>(selector)]
+    .filter(selector === BOTTOM_SHEET ? occupiesTopBand : visible)
     .map((node) => node.getBoundingClientRect())
     .filter((box) => box.width > 0 && box.height > 0 && box.bottom > 0)
 }
@@ -43,6 +57,7 @@ const caps = new WeakMap<HTMLElement, { limit: string; previous: string; maxHeig
  *  natural limit only when inputs change, never in response to our own ResizeObserver echo. */
 export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null) {
   if (sheet.dataset.swipePhase !== 'idle') return
+  if (stack && !occupiesTopBand(sheet)) stack = null
   const { style, className } = sheet
   const old = caps.get(sheet)
   if (!old && !stack?.style.top) return
@@ -60,8 +75,9 @@ export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null
   style.maxBlockSize = limit
 }
 
-function fitOpenSheets(stack: HTMLElement | null) {
-  for (const sheet of document.querySelectorAll<HTMLElement>(BOTTOM_SHEET)) fitSheetBelowToast(sheet, stack)
+function fitMountedSheets(stack: HTMLElement | null) {
+  for (const sheet of document.querySelectorAll<HTMLElement>(BOTTOM_SHEET))
+    fitSheetBelowToast(sheet, stack)
 }
 
 /** While a toast is visible, follow both resizes and replacement of shell controls on navigation. */
@@ -73,7 +89,7 @@ export function useToastPlacement(): CSSProperties | undefined {
     const stack = document.querySelector<HTMLElement>('[data-slot="toaster"]')
     const measure = () => {
       const next = measurePhoneToastPlacement(document, window)
-      if (next.top && stack?.style.top) fitOpenSheets(stack)
+      fitMountedSheets(next.top ? stack : null)
       setStyle((old) => old?.top === next.top && old?.bottom === next.bottom &&
         old?.['--toast-room'] === next['--toast-room'] ? old : next)
     }
@@ -86,15 +102,22 @@ export function useToastPlacement(): CSSProperties | undefined {
       })
     }
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    const changes = new MutationObserver(schedule)
     const observe = () => {
+      changes.disconnect()
       resize?.disconnect()
       if (stack) resize?.observe(stack)
-      for (const node of document.querySelectorAll(`${HEADER}, ${FOOTERS}, ${BOTTOM_SHEET}`)) resize?.observe(node)
+      for (const node of document.querySelectorAll(`${HEADER}, ${FOOTERS}, ${BOTTOM_SHEET}`)) {
+        resize?.observe(node)
+        changes.observe(node, { attributeFilter: ['class', 'style', 'hidden', 'data-state', 'data-swipe-phase'] })
+      }
       schedule()
     }
     const mutation = new MutationObserver(observe)
-    mutation.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-state', 'data-swipe-phase'] })
+    mutation.observe(document.body, { childList: true, subtree: true })
     observe()
+    const events = ['animationstart', 'animationend', 'animationcancel', 'scroll']
+    for (const event of events) document.addEventListener(event, schedule, true)
     window.addEventListener('resize', schedule)
     const stop = watchViewportInsets(window, measure)
     return () => {
@@ -102,13 +125,15 @@ export function useToastPlacement(): CSSProperties | undefined {
       cancelAnimationFrame(frame)
       resize?.disconnect()
       mutation.disconnect()
+      changes.disconnect()
+      for (const event of events) document.removeEventListener(event, schedule, true)
       window.removeEventListener('resize', schedule)
-      fitOpenSheets(null)
+      fitMountedSheets(null)
     }
   }, [desktop])
   // A changed header or viewport pan can move the stack without resizing it.
   useLayoutEffect(() => {
-    if (!desktop && style?.top) fitOpenSheets(document.querySelector('[data-slot="toaster"]'))
+    if (!desktop && style?.top) fitMountedSheets(document.querySelector('[data-slot="toaster"]'))
   }, [desktop, style])
   return desktop ? undefined : style
 }

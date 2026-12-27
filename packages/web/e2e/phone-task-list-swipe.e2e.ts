@@ -98,12 +98,13 @@ function checkUndoPlacement() {
     return undo && document.activeElement === undo
   })()`)
   const geometry = () => waitForSettledSample<{
-    top: number; bottom: number; right: number; tabs: number; header: number; sheet: number
+    top: number; bottom: number; right: number; tabs: number; header: number; sheet: number; room: number
   }>(browser, `(() => {
     const rect = slot => document.querySelector('[data-slot="' + slot + '"]')?.getBoundingClientRect()
     const box = document.querySelector('${toast}')?.getBoundingClientRect()
     if (!box) return null
-    return { top: box.top, bottom: box.bottom, right: innerWidth - box.right,
+    const room = parseFloat(getComputedStyle(document.querySelector('[data-slot="toaster"]')).maxHeight)
+    return { room, top: box.top, bottom: box.bottom, right: innerWidth - box.right,
       tabs: rect('mobile-tab-bar')?.top, header: rect('mobile-top-bar')?.bottom, sheet: rect('ground-sheet')?.top }
   })()`, value => value !== null, toast)
 
@@ -113,7 +114,9 @@ function checkUndoPlacement() {
   browser.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, value: 520 });
     visualViewport.dispatchEvent(new Event('resize'))`)
   try {
-    expect(geometry().bottom).toBeCloseTo(508, 0)
+    const keyboard = geometry()
+    expect(keyboard.bottom).toBeCloseTo(508, 0)
+    expect(keyboard.bottom - keyboard.room - keyboard.header).toBeCloseTo(12, 0)
   } finally {
     browser.evaluate(`delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))`)
   }

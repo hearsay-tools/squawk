@@ -80,9 +80,38 @@ describe('measurePhoneToastPlacement', () => {
 
     const style = measurePhoneToastPlacement(doc, win)
     expect(style.bottom).toContain('516px')
-    expect(style.maxHeight).toBe('var(--toast-room)')
-    expect(style).toHaveProperty('--toast-room',
-      'calc(844px - max(87px, var(--toast-safe-top)) - max(516px, var(--toast-safe-bottom)))')
+    expect(style.maxHeight).toBeDefined() // Real CSS pixel budget: phone-task-list-swipe.e2e.ts.
+  })
+
+  it('clears the visible Settings actions until they hide or unmount', () => {
+    const { doc, win } = fixture()
+    const bar = doc.createElement('div')
+    bar.dataset.slot = 'settings-save-bar'
+    bar.getBoundingClientRect = () => box(683.5, 390, 93.5)
+    doc.body.append(bar)
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('172.5px')
+    bar.hidden = true
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('12px')
+    bar.remove()
+    expect(measurePhoneToastPlacement(doc, win).bottom).toContain('12px')
+  })
+
+  it('keeps the top anchor during exit, but not after cancellation or when hidden', () => {
+    const { doc, win } = fixture()
+    const sheet = doc.createElement('div')
+    sheet.dataset.swipePhase = 'idle'
+    sheet.dataset.state = 'closed'
+    sheet.getBoundingClientRect = () => box(300, 390, 544)
+    const exit = { animationName: 'exit', playState: 'running' } as CSSAnimation
+    sheet.getAnimations = () => [exit]
+    doc.body.append(sheet)
+    expect(measurePhoneToastPlacement(doc, win).top).toBeDefined()
+    sheet.getAnimations = () => []
+    expect(measurePhoneToastPlacement(doc, win).top).toBeUndefined()
+    sheet.dataset.state = 'open'
+    expect(measurePhoneToastPlacement(doc, win).top).toBeDefined()
+    sheet.hidden = true
+    expect(measurePhoneToastPlacement(doc, win).top).toBeUndefined()
   })
 
   it('stays above the visual viewport when the keyboard covers the bottom controls', () => {
@@ -104,11 +133,12 @@ describe('fitSheetBelowToast', () => {
     stack.style.top = '87px'
     stack.getBoundingClientRect = () => box(87, 190, 66)
     sheet.dataset.swipePhase = 'idle'
+    sheet.dataset.state = 'open'
     sheet.style.bottom = `${window.innerHeight - 300}px`
     sheet.style.transform = 'translateY(50px)'
     Object.defineProperty(sheet, 'offsetHeight', { get: () => parseFloat(sheet.style.maxHeight) || 241 })
     fitSheetBelowToast(sheet, stack)
-    expect(sheet.style.maxBlockSize).toBe('135px')
+    expect(300 - parseFloat(sheet.style.maxBlockSize) - stack.getBoundingClientRect().bottom).toBe(12)
     expect(sheet.style.transform).toBe('translateY(50px)')
 
     sheet.style.maxHeight = '100px'

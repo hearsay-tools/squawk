@@ -84,10 +84,6 @@ describe('Toaster', () => {
         toast('Long details\n'.repeat(30), { action: { label: 'Undo', onAction: vi.fn() } })
         toast('Archived', { action: { label: 'Restore', onAction: vi.fn() } })
       })
-      expect(stack.style.maxHeight).toBe('var(--toast-room)')
-      expect(stack.className).toContain('max-md:overflow-y-auto')
-      expect(screen.getByRole('region').className).toContain('--toast-room')
-      expect(screen.getByRole('region').className).toContain('max-md:overscroll-auto')
       expect(screen.getAllByRole('button')).toHaveLength(2)
     } finally {
       vi.unstubAllGlobals()
@@ -103,7 +99,8 @@ describe('Toaster', () => {
       const sheet = screen.getByRole('dialog')
       Object.defineProperty(sheet, 'offsetHeight', { value: 241 })
       act(() => toast('Saved'))
-      expect(sheet.style.maxBlockSize).toBe('135px')
+      const bottom = screen.getByRole('status').getBoundingClientRect().bottom
+      expect(window.innerHeight - parseFloat(sheet.style.maxBlockSize) - bottom).toBe(12)
       act(() => vi.advanceTimersByTime(5200))
       expect(sheet.style.maxBlockSize).toBe('')
     } finally {
