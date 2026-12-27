@@ -163,6 +163,8 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | Closed | **New task** | The general draft of the project |
 | Closed | **Start task** on issue A | The draft of A, or the reference of A |
 | Open with text for A | **Start task** on issue B | The draft of B; the text for A is kept |
+| Closed, with a draft of issue A | **Start task** on A after A was closed on GitHub | The draft of A, as for an open issue |
+| Closed, with a draft that has a workflow | The draft opens after the workflow was removed | The text; no workflow is chosen, as on `/new` today |
 | Open with text | Escape in an open menu of the form | The menu closes; the panel stays |
 | Open with text | Another project | The panel closes; the text stays with the first project |
 | Open with an attachment | Close, then open | The same text and attachment |
@@ -177,6 +179,7 @@ Parts a and c share no page and run in parallel. `main` is usable after each par
 | [Needs you spec](2026-12-15-needs-you-page.md) D6, §4 "Which tasks" and the case row "Failed, with no open card": failed tasks on the page | Replaced by §5. |
 | [Shell spec](2026-12-18-four-stations-shell.md) §5 and its structural check of page sections: `/github` has a section list as the first column from about 900 px | Replaced by the chips of §6, for `/github` only. |
 | Shell spec §1: **New task** is a link to `/new` | Replaced by §7. |
+| Shell spec §9, D17 and the case row "A bare key while a menu, panel or dialog is open": bare keys do nothing while a panel is open | Replaced by §7 for the new-task panel, while the focus is on the page beside it. The rule stays for every other menu, panel and dialog. |
 | [Cockpit redesign spec](2026-07-14-cockpit-ui-redesign.md), GitHub: "Hand to agent" has separate pickers for a workflow and for skills | Replaced by §8 and S7: one skill or one workflow. |
 | Shell spec, Plan row 3: "automations as sources" | Replaced by the link of §6. |
 
