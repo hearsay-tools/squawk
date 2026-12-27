@@ -8,6 +8,7 @@ import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/car
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
+import { rememberThread } from '@/lib/last-thread'
 import { stationData } from '@/lib/station-data'
 import { StationPageContext, type StationPageContextValue } from '@/components/shell-contexts'
 import { HOLDING_SLOTS, RUNNING_SLOTS } from './clear-skies-radar'
@@ -28,6 +29,8 @@ vi.mock('./card-decision', () => ({
 }))
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  vi.useRealTimers()
   quickActionCalls.mockReset()
   queries.useProjects.mockReset()
   queries.useRuns.mockReset()
@@ -273,6 +276,25 @@ describe('Clear skies radar', () => {
       ...overrides,
     })
   }
+
+  it('puts the return link and three holds before Failed, soonest timers then oldest first', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-17T10:00:00Z'))
+    const timer = (minute: string) => waitingTask(Number(minute), { waitingOn: {
+      kind: WAIT_KIND.timer, waitId: '4c14a970-172a-47d7-af9b-18c087eadc2b', at: `2026-12-17T10:${minute}:00Z`,
+    } })
+    const runs = [failure, waitingTask(2), timer('15'), waitingTask(1), timer('12')]
+    rememberThread('one', failure)
+    render(<MemoryRouter><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} /></MemoryRouter>)
+    const back = screen.getByRole('link', { name: /Back to broken/ })
+    expect(back.getAttribute('href')).toBe('/p/one/tasks/broken')
+    expect(back.textContent).toMatch(/failed/i)
+    const holds = screen.getByRole('list', { name: 'Holding now' })
+    expect(within(holds).getAllByRole('link').map(link => link.textContent)).toEqual([
+      expect.stringMatching(/Task 12.*in 12m/), expect.stringMatching(/Task 15.*in 15m/), expect.stringMatching(/Task 1.*workers/i),
+    ])
+    expect(holds.compareDocumentPosition(screen.getByText('Failed', { selector: 'h2' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
 
   const inFlight = (text: string) => `${text} You get a notification when one needs you.`
   const dotsOf = (state: 'running' | 'holding') => document.querySelectorAll(`[data-slot="clear-skies-radar-dot"][data-state="${state}"]`)
@@ -679,4 +701,20 @@ it('moves focus into a fresh frame on each of two J presses', () => {
     expect(document.activeElement).toBe(frame)
     expect(frame?.querySelector('h2')?.textContent).toBe(name)
   }
+})
+
+it('excludes the last answer and opens a later decision without moving focus', () => {
+  rememberThread('one', review)
+  const page = (runs: typeof review[]) => <MemoryRouter>
+    <button>Elsewhere</button><NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} refresh={vi.fn()} />
+  </MemoryRouter>
+  const view = render(page([review]))
+  fireEvent.click(screen.getByText('Resolve one'))
+  expect(screen.queryByText(/Back to same/)).toBeNull()
+  const control = screen.getByText('Elsewhere')
+  control.focus()
+  view.rerender(page([]))
+  view.rerender(page([review]))
+  expect(screen.getByText('Resolve one')).toBeTruthy()
+  expect(document.activeElement).toBe(control)
 })

@@ -1,4 +1,4 @@
-import type { RunSummary } from '@open-mercato/cezar-api-client'
+import type { RunSummary, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { hostStorageKey } from './host-storage'
 
 const key = 'cez-last-threads'
@@ -55,4 +55,14 @@ export function pruneThreads(projects: readonly Project[], readAt = Date.now()) 
     return run ? !run.archived : thread.worker || project.truncated
   })
   if (kept.length !== threads.length) write(kept)
+}
+
+/** A shared snapshot is authoritative too, unlike an optimistic cache write. */
+export function pruneIndexThreads(index: RunsIndexResponse, registry: ReadonlySet<string> | undefined) {
+  const projects = read().flatMap(({ projectId: id }) => {
+    if (index.unread?.includes(id)) return []
+    const runs = index.runs.filter(run => run.projectId === id)
+    return [{ id, runs, truncated: !registry?.has(id) || index.truncated.includes(id) }]
+  })
+  if (projects.length) pruneThreads(projects)
 }

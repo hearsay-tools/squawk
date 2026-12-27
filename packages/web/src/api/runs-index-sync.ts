@@ -7,6 +7,7 @@ import type {
   RunsIndexResponse,
 } from '@open-mercato/cezar-api-client'
 
+import { pruneIndexThreads } from '@/lib/last-thread'
 import { isHostPrefixed } from '@/lib/host-context'
 import { getMainHostsRunsIndex } from './client-hosts'
 import { createWorkspaceSeqFence, type HostRunDeltaEvent, type WorkspaceRunEvent } from './events'
@@ -395,11 +396,14 @@ export function createRunsIndexSync(queryClient: QueryClient): RunsIndexSync {
     },
     merge(snapshot) {
       const current = cached()
-      const result = mergeIndexSnapshot(overlay, snapshot, registryOf(queryClient))
+      const registry = registryOf(queryClient)
+      const result = mergeIndexSnapshot(overlay, snapshot, registry)
       for (const project of removed) result.index = dropIndexProject(result.index, project)
       // The snapshot is still being written; the next reconciliation must start after it.
       if (result.reconcile) queueMicrotask(() => { void reconciler.reconcile({ hold: true }) })
-      const next = newerCached(current, snapshot, overlay.stream) ?? reuseSnapshotIdentity(current, result.index)
+      const newer = newerCached(current, snapshot, overlay.stream)
+      if (!newer) pruneIndexThreads(result.index, registry)
+      const next = newer ?? reuseSnapshotIdentity(current, result.index)
       refreshLocalProjectLists(queryClient, current, next)
       return next
     },

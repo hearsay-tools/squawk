@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from 'react'
-import { Link, useParams } from 'react-router'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useParams } from 'react-router'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { useProjects, useRuns, useRunsIndex, useWorkspaceConfig } from '@/api/queries'
 import { StationTableLoading } from '../station-table-loading'
@@ -7,15 +7,11 @@ import { TablePage, pageShellDensity, useStationPageHeading } from '@/components
 import { Button } from '@/components/ui/button'
 import { decisionSince } from '@/lib/decision-drafts'
 import { needsYouGroups } from '@/lib/needs-you-model'
-import { deriveAttention } from '@/lib/attention'
-import { metaStateWord } from '@/lib/run-row-meta'
-import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
-import { useNow } from '@/lib/use-now'
-import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RUNNING_SLOTS, type RadarTask } from './clear-skies-radar'
+import { effectiveDotLimit, RUNNING_SLOTS } from './clear-skies-radar'
+import { Calm, type Project } from './calm'
 import { DecisionList, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
 
-type Project = { id: string; name: string; runs: readonly RunSummary[] }
 interface PageProps {
   projects: Project[]
   workspace?: boolean
@@ -77,60 +73,33 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
       <div data-slot="needs-you-page" className="flex w-full max-w-[var(--measure)] flex-1 flex-col gap-3">
         {!complete ? <ReadErrorNotice refresh={refresh} unread={unread} /> : null}
         <DecisionQueue items={items} workspace={workspace} refresh={refresh}
-          empty={complete ? <ClearSkies projects={projects} dotLimit={dotLimit} /> : null} />
+          projects={projects} dotLimit={dotLimit} complete={complete} />
       </div>
     </TablePage>
   )
 }
 
-function DecisionQueue({ items, workspace, refresh, empty }: {
-  items: Decision[]; workspace: boolean; refresh: () => void; empty: React.ReactNode
+function DecisionQueue({ items, workspace, refresh, projects, dotLimit, complete }: {
+  items: Decision[]; workspace: boolean; refresh: () => void; projects: Project[]; dotLimit: number; complete: boolean
 }) {
   const selection = useSelection(items)
+  const [answered, setAnswered] = useState<{ projectId: string; runId: string }>()
+  function resolve(key: string, recurring?: boolean) {
+    const item = items.find(row => row.key === key)
+    if (item && !item.failed) setAnswered({ projectId: item.projectId, runId: item.group.run.id })
+    selection.resolve(key, recurring)
+  }
   const calm = !selection.decisions.length && !selection.stale
   const end = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (calm && selection.focus && !selection.open) end.current?.focus({ preventScroll: true })
   }, [calm, selection.focus, selection.open])
   return <>
-    {calm && empty ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">{empty}</div> : null}
-    <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
+    {calm && complete ? <div ref={end} tabIndex={-1} role="region" aria-label="No remaining decisions">
+      <Calm projects={projects} dotLimit={dotLimit} answered={answered} />
+    </div> : null}
+    <DecisionList selection={{ ...selection, resolve }} workspace={workspace} refresh={refresh} />
   </>
-}
-
-const WORKING_TO = '../working'
-
-/** Root tasks the Working group holds, split into those running now and the rest, which hold for something. */
-function radarTasks(projects: readonly Project[], now: number): { running: RadarTask[]; holding: RadarTask[] } {
-  const running: RadarTask[] = []
-  const holding: RadarTask[] = []
-  for (const project of projects) {
-    const positions = queuePositions(project.runs)
-    for (const run of project.runs) {
-      if (isOwnedWorker(run) || run.archived || bucketOf(run, 'active') !== 'Working') continue
-      if (run.status === 'running') {
-        running.push({ projectId: project.id, run })
-        continue
-      }
-      const stateWord = metaStateWord(deriveAttention(run), positions.get(run.id) ?? null, run, now)
-      holding.push({ projectId: project.id, run, stateWord })
-    }
-  }
-  return { running, holding }
-}
-
-function inFlightText(running: number, holding: number): string {
-  const total = running + holding
-  const notice = 'You get a notification when one needs you.'
-  if (total === 0) return `No tasks in flight. ${notice}`
-  return `${total} ${total === 1 ? 'task' : 'tasks'} in flight: ${running} running, ${holding} holding. ${notice}`
-}
-
-function ClearSkies({ projects, dotLimit }: { projects: readonly Project[]; dotLimit: number }) {
-  const { running, holding } = radarTasks(projects, useNow(30_000))
-  return <ClearSkiesEmptyState radar={<ClearSkiesRadar running={running} holding={holding} limit={dotLimit} workingTo={WORKING_TO} />} title="Tasks in flight"
-    description={inFlightText(running.length, holding.length)}
-    actions={<Button asChild variant="outline"><Link to={WORKING_TO} relative="path">See what's in flight</Link></Button>} />
 }
 
 export function WorkspaceNeedsYouRoute() {
