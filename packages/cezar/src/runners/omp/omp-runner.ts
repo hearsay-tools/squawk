@@ -1,4 +1,4 @@
-import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, squawkToolNames, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
+import { skillOf, validSkillMessage, SessionEndedBeforeAcknowledgement, ompRequestedTools, ownLookup, signalSession, spawnSessionLeader, buildChildEnv, readNdjson, summarizeRunnerStderr, boundOutputDrainAfterExit, DEFAULT_RUNNER_TIMINGS, nativeMockPath } from '@hearsay-tools/squawk/plugin/runtime';
 import { productEnv, type PiEndWatchdog, type PiTurnMessages, type PiSkillSubmission, type AgentEvent, type AgentRunResult, type AgentRunSpec, type InputDelivery, type AgentRunner, type AgentSession, type AgentToolCallMeta, type AgentToolCallRecord, type ContentBlock, type SessionOptions, type ToolGrant, type SkillInputIdentity, type UiEvent } from '@hearsay-tools/squawk/plugin';
 import { isRecord, parseRpcLine, ompRpcError as rpcError, string, toPiPrompt, truncate, waitForExit, armEndWatchdog, dispatchPiTurnMessage, PiRpcInput, PiRpcStartup, PiTextBlocks, settlePiFamilyExit } from '@hearsay-tools/squawk/plugin/pi-rpc';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -71,9 +71,6 @@ export interface OmpToolSelection {
 export function ompTools(
   grant: ToolGrant,
   opts: {
-    squawkTools?: boolean;
-    /** Env the extension will read: its Preview and automations flags decide which Squawk tools it registers. */
-    env?: NodeJS.ProcessEnv | undefined;
     /** OMP names the user's settings disabled (Ruling 13), removed from the list; never added to it. */
     exclude?: readonly string[] | undefined;
   },
@@ -91,12 +88,8 @@ export function ompTools(
   }
   // OMP can allow or deny the whole bash tool but has no command-prefix equivalent.
   if (grant.bashAllowlist && grant.bashAllowlist.length > 0) tools.delete('bash');
-  if (tools.size === 0) return { flag: 'no-tools', tools: [], dropped: [...dropped] };
-  // Narrow before the CI tool joins: a refusal never leaves a CI-only list where --no-tools belongs.
   for (const name of opts.exclude ?? []) tools.delete(name);
   if (tools.size === 0) return { flag: 'no-tools', tools: [], dropped: [...dropped] };
-  // Exactly the names omp-ci-wait.mjs registers (Ruling 11): OMP exits 2 on an unknown --tools name.
-  if (opts.squawkTools) for (const name of squawkToolNames(opts.env ?? {})) tools.add(name);
   return { flag: 'tools', tools: [...tools], dropped: [...dropped] };
 }
 
@@ -143,11 +136,8 @@ export function buildOmpArgs(
   const effort = parseEffort(spec.effort);
   if (effort) args.push('--thinking', effort);
   if (!opts.omitAddDir) for (const dir of spec.additionalDirectories ?? []) args.push('--add-dir', dir);
-  const selection = ompTools(spec.toolGrant, {
-    squawkTools: spec.squawkTools !== undefined,
-    env: spec.env,
-    exclude: excludeTools,
-  });
+  // OMP 19.8 validates --tools before Squawk's extension registers its tools.
+  const selection = ompTools(spec.toolGrant, { exclude: excludeTools });
   if (selection.flag === 'tools') args.push('--tools', selection.tools.join(','));
   else if (selection.flag === 'no-tools') args.push('--no-tools');
   return args;
