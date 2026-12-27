@@ -12,8 +12,17 @@ function harness(results: Array<Observation | Error>) {
     const result = results[index++] ?? results.at(-1) ?? available;
     pending.push(value => result instanceof Error ? reject(result) : resolve(value));
   })), cancel: vi.fn() };
-  const sampler = createHostResourceSampler({ sourceFactory: () => source, clocks: { monotonicMs: () => mono, wallMs: () => wall }, timers: { setInterval: vi.fn(() => 1 as unknown as NodeJS.Timeout), clearInterval: vi.fn(), setTimeout: vi.fn(() => 2 as unknown as NodeJS.Timeout) as unknown as typeof setTimeout, clearTimeout: vi.fn() as unknown as typeof clearTimeout } });
-  return { sampler, pending, tick: (ms: number) => { mono += ms; wall += ms; }, resolve: (value: Observation = available) => pending.shift()?.(value), source };
+  let interval: (() => void) | undefined;
+  const deadlines = new Map<number, () => void>();
+  let nextTimer = 1;
+  const timers = {
+    setInterval: ((callback: () => void) => { interval = callback; return 1 as unknown as NodeJS.Timeout; }) as typeof setInterval,
+    clearInterval: vi.fn(),
+    setTimeout: ((callback: () => void) => { const id = nextTimer++; deadlines.set(id, callback); return id as unknown as NodeJS.Timeout; }) as unknown as typeof setTimeout,
+    clearTimeout: ((id: string | number | NodeJS.Timeout | undefined) => { if (id !== undefined) deadlines.delete(Number(id)); }) as typeof clearTimeout,
+  };
+  const sampler = createHostResourceSampler({ sourceFactory: () => source, clocks: { monotonicMs: () => mono, wallMs: () => wall }, timers });
+  return { sampler, pending, tick: (ms: number) => { mono += ms; wall += ms; }, resolve: (value: Observation = available) => pending.shift()?.(value), fireInterval: () => interval?.(), fireDeadline: () => deadlines.values().next().value && deadlines.get(deadlines.keys().next().value!)?.(), source };
 }
 
 describe('host resource sampler lifecycle', () => {
@@ -43,6 +52,21 @@ describe('host resource sampler lifecycle', () => {
     h.sampler.subscribe(bad); h.sampler.subscribe(good); h.resolve(); await Promise.resolve(); await Promise.resolve(); expect(good).toHaveBeenCalledTimes(1);
     h.tick(5999); expect(h.sampler.current().availability).toBe('available');
     h.tick(1); expect(h.sampler.current().availability).toBe('stale');
+  });
+  it('delivers stale transitions from the cadence and retains physical ownership', async () => {
+    const h = harness([available, available]); const listener = vi.fn(); const stop = h.sampler.subscribe(listener); h.resolve(); await Promise.resolve(); await Promise.resolve();
+    h.tick(6000); h.fireInterval(); expect(listener).toHaveBeenLastCalledWith(expect.objectContaining({ availability: 'stale' }));
+    h.resolve(); await Promise.resolve(); stop();
+  });
+  it('times out a hung probe, suppresses its late result, and recovers after cleanup', async () => {
+    const h = harness([available, available]); const listener = vi.fn(); h.sampler.subscribe(listener); h.fireDeadline();
+    expect(h.sampler.current().cpu).toMatchObject({ kind: 'unavailable', reason: 'observation timeout' });
+    h.resolve(); await Promise.resolve(); await Promise.resolve(); expect(h.source.observe).toHaveBeenCalledTimes(1);
+  });
+  it('defers a replacement probe until retired cleanup settles', async () => {
+    const h = harness([available, available]); const stop = h.sampler.subscribe(vi.fn()); stop(); const listener = vi.fn(); h.sampler.subscribe(listener);
+    expect(h.source.observe).toHaveBeenCalledTimes(1); h.resolve(); await Promise.resolve(); await Promise.resolve(); expect(h.source.observe).toHaveBeenCalledTimes(2);
+    h.resolve(); await Promise.resolve(); expect(listener).toHaveBeenCalledTimes(1);
   });
   it('publishes partial observations and explicit failures', async () => {
     const partial: Observation = { cpu: available.cpu, memory: { kind: 'unavailable', reason: 'missing' } };

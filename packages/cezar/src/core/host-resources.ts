@@ -1,4 +1,4 @@
-import { measureLinux, realLinuxFs } from './host-resources-linux.ts';
+import { measureLinux, realLinuxFs, measurePortable, type PortableCpuState } from './host-resources-linux.ts';
 
 export const HOST_SAMPLE_INTERVAL_MS = 2_000;
 export const HOST_STALE_AFTER_MS = 6_000;
@@ -8,9 +8,8 @@ export type Availability = 'unknown' | 'partial' | 'available' | 'stale';
 export type MetricUnavailable = { kind: 'unavailable'; reason: string };
 export type ResourceSource = { kind: 'host' | 'cgroup-v2'; scope: string; identity: string };
 export type CpuResource = { kind: 'available'; utilization: number; capacityCores: number; source: ResourceSource } | MetricUnavailable;
-export type MemoryResource = { kind: 'available'; usedBytes: number; totalBytes: number; availableBytes: number; utilization: number; headroomBytes: number; source: ResourceSource } | MetricUnavailable;
+export type MemoryResource = { kind: 'available'; usedBytes: number; totalBytes: number; availableBytes: number; utilization: number; headroomBytes: number; source: ResourceSource; headroomSource?: ResourceSource } | MetricUnavailable;
 export type HostResourcesSnapshot = Readonly<{ availability: Availability; sampledAtMs: number | null; cpu: CpuResource; memory: MemoryResource; source: Readonly<{ cpu: ResourceSource | null; memory: ResourceSource | null }>; ageMs: number | null }>;
-
 export type Observation = { cpu: CpuResource; memory: MemoryResource };
 export type HostResourceSource = { observe: () => Promise<Observation>; cancel?: () => void };
 export type HostResourceSourceFactory = () => HostResourceSource;
@@ -30,7 +29,8 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
   let snapshot: HostResourcesSnapshot = unknownSnapshot;
   let observedAtMonotonic: number | null = null;
   let generation = 0;
-  let inFlight = false;
+  let physicalInFlight = false;
+  let pendingStart = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let source: HostResourceSource | null = null;
   const listeners = new Map<number, (snapshot: HostResourcesSnapshot) => void>();
@@ -40,45 +40,45 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
     if (observedAtMonotonic === null || snapshot.sampledAtMs === null) return snapshot;
     const ageMs = Math.max(0, clocks.monotonicMs() - observedAtMonotonic);
     if (ageMs < staleAfterMs) return freezeSnapshot({ ...snapshot, ageMs });
-    if (snapshot.availability === 'stale') return freezeSnapshot({ ...snapshot, ageMs });
     return freezeSnapshot({ ...snapshot, availability: 'stale', ageMs });
   };
-
   const notify = () => {
     const value = current();
     for (const [id, listener] of [...listeners]) {
       if (!listeners.has(id)) continue;
-      try { listener(value); } catch { /* listener isolation */ }
+      try { listener(value); } catch { /* isolate listeners */ }
     }
   };
-  const observe = async (myGeneration: number) => {
-    if (inFlight || myGeneration !== generation || !listeners.size || !source) return;
-    inFlight = true;
+  const startObservation = (myGeneration: number) => {
+    if (physicalInFlight || myGeneration !== generation || !listeners.size || !source) return;
+    physicalInFlight = true;
+    pendingStart = false;
     const mySource = source;
     let timedOut = false;
     const timeout = timers.setTimeout(() => {
       timedOut = true;
       mySource.cancel?.();
+      (timeout as NodeJS.Timeout).unref?.();
       if (myGeneration === generation && source === mySource && listeners.size) {
         snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable('observation timeout'), memory: unavailable('observation timeout'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
         notify();
       }
     }, observationBudgetMs);
-    try {
-      const result = await mySource.observe();
+    (timeout as NodeJS.Timeout).unref?.();
+    void mySource.observe().then(result => {
       if (timedOut || myGeneration !== generation || source !== mySource || !listeners.size) return;
-      const sampledAtMs = clocks.wallMs();
       observedAtMonotonic = clocks.monotonicMs();
-      snapshot = freezeSnapshot({ ...buildSnapshot(result, sampledAtMs), ageMs: 0 });
+      snapshot = freezeSnapshot({ ...buildSnapshot(result, clocks.wallMs()), ageMs: 0 });
       notify();
-    } catch (error) {
+    }, error => {
       if (timedOut || myGeneration !== generation || source !== mySource || !listeners.size) return;
       snapshot = freezeSnapshot({ availability: 'unknown', sampledAtMs: snapshot.sampledAtMs, cpu: unavailable(error instanceof Error ? error.message : 'observation failed'), memory: unavailable(error instanceof Error ? error.message : 'observation failed'), source: { cpu: null, memory: null }, ageMs: observedAtMonotonic === null ? null : Math.max(0, clocks.monotonicMs() - observedAtMonotonic) });
       notify();
-    } finally {
+    }).finally(() => {
       timers.clearTimeout(timeout);
-      if (myGeneration === generation && source === mySource) inFlight = false;
-    }
+      physicalInFlight = false;
+      if (pendingStart && listeners.size) startObservation(generation);
+    });
   };
   const subscribe = (listener: (snapshot: HostResourcesSnapshot) => void): (() => void) => {
     const id = nextListener++;
@@ -91,10 +91,10 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
       timer = timers.setInterval(() => {
         const value = current();
         if (value.availability === 'stale' && snapshot.availability !== 'stale') { snapshot = freezeSnapshot({ ...value, availability: 'stale' }); notify(); }
-        void observe(generation);
+        startObservation(generation);
       }, intervalMs);
       (timer as NodeJS.Timeout).unref?.();
-      void observe(generation);
+      if (physicalInFlight) pendingStart = true; else startObservation(generation);
     }
     let active = true;
     return () => {
@@ -103,57 +103,46 @@ export function createHostResourceSampler(options: HostResourceSamplerOptions = 
       listeners.delete(id);
       if (listeners.size === 0) {
         generation += 1;
-        timers.clearInterval(timer as ReturnType<typeof setInterval>);
+        if (timer) timers.clearInterval(timer);
         timer = null;
         source?.cancel?.();
         source = null;
-        inFlight = false;
+        pendingStart = false;
         snapshot = unknownSnapshot;
         observedAtMonotonic = null;
       }
     };
   };
-  return { current, subscribe, observeNowForTest: () => observe(generation), listenerCount: () => listeners.size };
+  return { current, subscribe, observeNowForTest: () => startObservation(generation), listenerCount: () => listeners.size };
 }
 
 export const currentHostResources = () => singleton.current();
 export const onHostResources = (listener: (snapshot: HostResourcesSnapshot) => void) => singleton.subscribe(listener);
 
 function buildSnapshot(observation: Observation, sampledAtMs: number): HostResourcesSnapshot {
-  const cpu = observation.cpu;
-  const memory = observation.memory;
-  const cpuOk = cpu.kind === 'available';
-  const memoryOk = memory.kind === 'available';
-  return freezeSnapshot({ availability: cpuOk && memoryOk ? 'available' : cpuOk || memoryOk ? 'partial' : 'unknown', sampledAtMs, cpu, memory, source: { cpu: cpuOk ? cpu.source : null, memory: memoryOk ? memory.source : null }, ageMs: 0 });
+  const cpuOk = observation.cpu.kind === 'available';
+  const memoryOk = observation.memory.kind === 'available';
+  return freezeSnapshot({ availability: cpuOk && memoryOk ? 'available' : cpuOk || memoryOk ? 'partial' : 'unknown', sampledAtMs, cpu: observation.cpu, memory: observation.memory, source: { cpu: observation.cpu.kind === 'available' ? observation.cpu.source : null, memory: observation.memory.kind === 'available' ? observation.memory.source : null }, ageMs: 0 });
 }
 function unavailable(reason: string): MetricUnavailable { return { kind: 'unavailable', reason }; }
-function freezeSnapshot(snapshot: HostResourcesSnapshot): HostResourcesSnapshot {
-  Object.freeze(snapshot.cpu);
-  Object.freeze(snapshot.memory);
-  if (snapshot.source.cpu) Object.freeze(snapshot.source.cpu);
-  if (snapshot.source.memory) Object.freeze(snapshot.source.memory);
-  Object.freeze(snapshot.source);
-  return Object.freeze(snapshot);
-}
-
+function freezeSnapshot(snapshot: HostResourcesSnapshot): HostResourcesSnapshot { Object.freeze(snapshot.cpu); Object.freeze(snapshot.memory); if (snapshot.source.cpu) Object.freeze(snapshot.source.cpu); if (snapshot.source.memory) Object.freeze(snapshot.source.memory); Object.freeze(snapshot.source); return Object.freeze(snapshot); }
 
 function createProductionSource(): HostResourceSource {
-  let previous: { identity: string; counter: number; secondary?: number; atMs: number } | undefined;
+  if (process.platform === 'linux') return createLinuxSource();
+  if (process.platform === 'darwin' || process.platform === 'win32') return createPortableSource(process.platform);
+  return { observe: async () => ({ cpu: unavailable('unsupported platform'), memory: unavailable('unsupported platform') }) };
+}
+function createLinuxSource(): HostResourceSource {
+  let baselines: Record<string, { primary: number; secondary?: number }> = {};
   let lastAt = 0;
-  return { observe: async () => {
-    const now = Number(process.hrtime.bigint() / 1_000_000n);
-    const prior = previous?.secondary === undefined
-      ? previous && { identity: previous.identity, counter: previous.counter, atMs: previous.atMs }
-      : previous && { identity: previous.identity, counter: previous.counter, secondary: previous.secondary, atMs: previous.atMs };
-    const measurement = measureLinux(realLinuxFs, prior, now, lastAt === 0 ? 0 : now - lastAt);
-    lastAt = now;
-    const identity = measurement.cpu.identity;
-    if (identity && measurement.cpu.counter) {
-      previous = measurement.cpu.counter.secondary === undefined
-        ? { identity, counter: measurement.cpu.counter.primary, atMs: now }
-        : { identity, counter: measurement.cpu.counter.primary, secondary: measurement.cpu.counter.secondary, atMs: now };
-    }
-    return { cpu: measurement.cpu.metric, memory: measurement.memory.metric };
-  } };
+  let controller: AbortController | null = null;
+  return {
+    observe: async () => { controller = new AbortController(); const now = Number(process.hrtime.bigint() / 1_000_000n); const result = await measureLinux(realLinuxFs, baselines, now, lastAt === 0 ? 0 : now - lastAt, controller.signal); lastAt = now; baselines = result.baselines; controller = null; return { cpu: result.cpu.metric, memory: result.memory.metric }; },
+    cancel: () => controller?.abort(),
+  };
+}
+function createPortableSource(kind: 'darwin' | 'win32'): HostResourceSource {
+  let state: PortableCpuState | undefined;
+  return { observe: async () => { const result = measurePortable(kind, state); state = result.state; return { cpu: result.cpu, memory: result.memory }; } };
 }
 const singleton = createHostResourceSampler();

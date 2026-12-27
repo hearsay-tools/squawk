@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findCgroup2Mount, measureLinux, parseCpuMax, parseCpuSet, parseMemoryInfo, parseProcStatCpu, parseUnifiedCgroup, type LinuxFs } from './host-resources-linux.ts';
+import { findCgroup2Mount, measureLinux, parseCpuMax, parseCpuSet, parseMemoryInfo, parseProcStatCpu, parseUnifiedCgroup, type CpuBaseline, type LinuxFs } from './host-resources-linux.ts';
 
 describe('host Linux resource parsing', () => {
   it('parses host CPU and memory without coercion', () => {
@@ -22,17 +22,27 @@ describe('host Linux resource parsing', () => {
 
 
 describe('host Linux measurement oracles', () => {
-  it('normalizes host CPU deltas independently of process telemetry', () => {
+  it('normalizes host CPU deltas independently of process telemetry', async () => {
     let stat = 'cpu 100 0 100 300\n';
-    const fs: LinuxFs = { read: path => path === '/proc/self/cgroup' ? '1:memory:/legacy\n' : path === '/proc/self/mountinfo' ? '' : stat, hostMemory: () => ({ totalBytes: 1024, availableBytes: 256 }), cpuTopology: () => 4 };
-    const first = measureLinux(fs, undefined, 0, 0);
+    const fs: LinuxFs = { read: async path => path === '/proc/self/cgroup' ? '0::/\n' : path === '/proc/self/mountinfo' ? '32 23 0:29 / /custom/cgroup rw - cgroup2 cgroup rw\n' : stat, hostMemory: async () => ({ totalBytes: 1024, availableBytes: 256 }), cpuTopology: () => 4 };
+    const first = await measureLinux(fs, undefined, 0, 0);
     stat = 'cpu 150 0 150 400\n';
-    const prior = first.cpu.counter!.secondary === undefined
-      ? { identity: first.cpu.identity!, counter: first.cpu.counter!.primary, atMs: 0 }
-      : { identity: first.cpu.identity!, counter: first.cpu.counter!.primary, secondary: first.cpu.counter!.secondary, atMs: 0 };
-    const second = measureLinux(fs, prior, 2000, 2000);
+    const baseline: CpuBaseline = first.cpu.counter!.secondary === undefined ? { primary: first.cpu.counter!.primary } : { primary: first.cpu.counter!.primary, secondary: first.cpu.counter!.secondary };
+    const second = await measureLinux(fs, { [first.cpu.identity!]: baseline }, 2000, 2000);
     expect(first.cpu.metric).toMatchObject({ kind: 'unavailable', reason: 'warming' });
     expect(second.cpu.metric).toMatchObject({ kind: 'available', utilization: .75, capacityCores: 4 });
     expect(second.memory.metric).toMatchObject({ kind: 'available', utilization: .75, headroomBytes: 256 });
+  });
+});
+
+describe('portable host fixture', () => {
+  it('uses portable CPU deltas and host memory estimates', async () => {
+    const { measurePortable } = await import('./host-resources-linux.ts');
+    const rows = [{ model: 'fixture', speed: 1, times: { user: 100, nice: 0, sys: 100, idle: 300, irq: 0 } }];
+    const first = measurePortable('darwin', undefined, rows);
+    const second = measurePortable('darwin', first.state, [{ ...rows[0]!, times: { user: 150, nice: 0, sys: 150, idle: 400, irq: 0 } }]);
+    expect(first.cpu).toMatchObject({ kind: 'unavailable', reason: 'warming' });
+    expect(second.cpu).toMatchObject({ kind: 'available', utilization: .5, capacityCores: 1 });
+    expect(second.memory.kind).toBe('available');
   });
 });
