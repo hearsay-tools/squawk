@@ -15,11 +15,14 @@ function visible(node: HTMLElement) {
 }
 
 // Radix sets closed before the slide out. A retained, inactive sheet is not an obstruction.
-function occupiesTopBand(sheet: HTMLElement) {
-  if (!visible(sheet)) return false
-  if (sheet.dataset.state === 'open') return true
+function closingWithMotion(sheet: HTMLElement) {
   return sheet.dataset.state === 'closed' && sheet.getAnimations?.().some((animation) =>
     'animationName' in animation && animation.playState === 'running')
+}
+
+function occupiesTopBand(sheet: HTMLElement) {
+  if (!visible(sheet)) return false
+  return sheet.dataset.state === 'open' || closingWithMotion(sheet)
 }
 
 function boxes(doc: Document, selector: string): DOMRect[] {
@@ -53,23 +56,39 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePla
 // Track only our override. The caller still owns maxHeight and its swipe transform.
 const caps = new WeakMap<HTMLElement, { limit: string; previous: string; maxHeight: string; classes: string }>()
 
+function clearCap(sheet: HTMLElement, old: { limit: string; previous: string; maxHeight: string; classes: string } | undefined) {
+  if (!old) return
+  if (old.limit === sheet.style.maxBlockSize) sheet.style.maxBlockSize = old.previous
+  caps.delete(sheet)
+}
+
+function unchangedCap(
+  sheet: HTMLElement,
+  old: { limit: string; previous: string; maxHeight: string; classes: string } | undefined,
+  edge: number,
+  limit: string,
+) {
+  return Boolean(old && edge && old.limit === limit && old.maxHeight === sheet.style.maxHeight && old.classes === sheet.className)
+}
+
 /** Measure the untransformed sheet, not its slide-in or swipe offset. Temporarily restore the
  *  natural limit only when inputs change, never in response to our own ResizeObserver echo. */
 export function fitSheetBelowToast(sheet: HTMLElement, stack: HTMLElement | null) {
   if (sheet.dataset.swipePhase !== 'idle') return
+  const closing = closingWithMotion(sheet)
   if (stack && !occupiesTopBand(sheet)) stack = null
   const { style, className } = sheet
   const old = caps.get(sheet)
+  // Keep the measured cap through a visible CSS exit. Reduced motion has no running
+  // animation, so it reaches the cleanup path immediately.
+  if (!stack?.style.top && old && closing) return
   if (!old && !stack?.style.top) return
   const bottom = parseFloat(getComputedStyle(sheet).bottom) || 0
   const edge = stack?.style.top ? stack.getBoundingClientRect().bottom + GAP : 0
   const room = Math.max(0, Math.floor(window.innerHeight - bottom - edge))
   const limit = `${room}px`
-  if (old && old.limit === style.maxBlockSize) {
-    if (edge && old.limit === limit && old.maxHeight === style.maxHeight && old.classes === className) return
-    style.maxBlockSize = old.previous
-  }
-  caps.delete(sheet)
+  if (unchangedCap(sheet, old, edge, limit)) return
+  clearCap(sheet, old)
   if (!edge || sheet.offsetHeight <= room) return
   caps.set(sheet, { limit, previous: style.maxBlockSize, maxHeight: style.maxHeight, classes: className })
   style.maxBlockSize = limit

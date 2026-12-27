@@ -80,7 +80,10 @@ describe('measurePhoneToastPlacement', () => {
 
     const style = measurePhoneToastPlacement(doc, win)
     expect(style.bottom).toContain('516px')
-    expect(style.maxHeight).toBeDefined() // Real CSS pixel budget: phone-task-list-swipe.e2e.ts.
+    const topGap = 75 + 12
+    const bottomGap = win.innerHeight - 340 + 12
+    expect(win.innerHeight - topGap - bottomGap).toBe(241)
+    expect(style['--toast-room']).toContain('844px - max(87px, var(--toast-safe-top)) - max(516px, var(--toast-safe-bottom))')
   })
 
   it('clears the visible Settings actions until they hide or unmount', () => {
@@ -139,6 +142,15 @@ describe('fitSheetBelowToast', () => {
     Object.defineProperty(sheet, 'offsetHeight', { get: () => parseFloat(sheet.style.maxHeight) || 241 })
     fitSheetBelowToast(sheet, stack)
     expect(300 - parseFloat(sheet.style.maxBlockSize) - stack.getBoundingClientRect().bottom).toBe(12)
+    const heldLimit = sheet.style.maxBlockSize
+    sheet.dataset.state = 'closed'
+    sheet.getAnimations = () => [{ animationName: 'exit', playState: 'running' }] as unknown as CSSAnimation[]
+    fitSheetBelowToast(sheet, null)
+    expect(sheet.style.maxBlockSize).toBe(heldLimit)
+    sheet.getAnimations = () => []
+    fitSheetBelowToast(sheet, null)
+    expect(sheet.style.maxBlockSize).toBe('')
+    sheet.dataset.state = 'open'
     expect(sheet.style.transform).toBe('translateY(50px)')
 
     sheet.style.maxHeight = '100px'
