@@ -61,7 +61,10 @@ let dataRoot: string
 let baseUrl: string
 let project: string
 
-const stored = async (id: string) => ((await (await fetch(`${baseUrl}/api/v1/runs/${id}`)).json()) as { archived?: boolean })
+const stored = async (id: string, signal?: AbortSignal) => {
+  const response = await fetch(`${baseUrl}/api/v1/runs/${id}`, { signal: signal ?? null })
+  return await response.json() as { archived?: boolean }
+}
 
 /** The card's box, scrolled into view and settled, read in one step. */
 const box = (id: string) =>
@@ -210,7 +213,7 @@ describe('swipe to archive on the phone task lists', () => {
     browser.click(`${toast} [data-slot="toast-action"]`)
     browser.waitForFunction(`document.querySelector('${toast}') === null`)
     await pollFor(
-      async () => (await stored('ph-7')).archived === false || undefined,
+      async signal => (await stored('ph-7', signal)).archived === false || undefined,
       () => 'Undo did not restore ph-7',
     )
     browser.screenshot(join(artifacts, 'toast-room-241-dismissed-390.png'))
