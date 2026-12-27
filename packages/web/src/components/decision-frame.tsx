@@ -61,7 +61,7 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
           <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
           <DecisionTime since={since} failed={failed} />
           {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}
-          {!failed && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
+          {position > 0 && count > 1 ? <span className="ms-auto tabular-nums">{position} of {count}</span> : null}
         </div>
         <h2 className="text-lg leading-tight font-semibold text-foreground">{task}</h2>
         {title && title !== task ? <h3 className="text-sm font-medium text-foreground">{title}</h3> : null}

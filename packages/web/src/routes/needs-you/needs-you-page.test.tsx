@@ -586,9 +586,18 @@ it.each([false, true])('keeps failure time and tone separate from an open card i
     expect(rows[1]?.textContent).toContain('waiting')
   }
   checkRows(0)
+  expect(screen.getByText('1 of 2')).toBeTruthy()
   fireEvent.click(rows[1]!.querySelector('[data-action="open-decision"]')!)
   checkRows(1)
   expect(screen.getByText('2 of 2')).toBeTruthy()
+})
+
+it('omits the position for a failure outside the two counted decisions', () => {
+  render(<MemoryRouter><NeedsYouPage projects={projects} workspace refresh={vi.fn()} /></MemoryRouter>)
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+  fireEvent.click(screen.getByText('broken'))
+  expect(document.querySelector('[data-kind="failed"][data-active]')).toBeTruthy()
+  expect(screen.queryByText(/\d+ of \d+/)).toBeNull()
 })
 
 it('opens and focuses only decisions, then shows the radar and one Failed section across projects', () => {
