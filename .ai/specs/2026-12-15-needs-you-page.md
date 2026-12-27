@@ -63,10 +63,10 @@ Verified against `main` at `939a8c8fe`:
 One component draws one decision in both places. It replaces `QuestionViewLayout`.
 
 - **One scroller.** The context comes first and the card follows it, in one scroll area. No part is pinned. This is the phone rule of today, used at every width.
-- **Header line:** the card's full title, a `ReferenceChip` when the card has a pull request, a `RelativeTime` for its age, and the words "does not block the task" for a non-blocking card. The `Required` chip marks a blocking card. The selected tab names the kind, so the line carries no kind `Pill`.
+- **Frame:** the [Tower frame](2026-12-25-tower-page.md#3-the-frame-of-the-open-decision) names the task and card. Keep the `ReferenceChip` when the card has a pull request.
 - **Context:** the context of every card, except in the `pull-request` view, which folds it under **Details**, is drawn with `AskContext`, the agent response frame with its time and copy actions. The view draws no bare Markdown for a context.
 - **Body:** the card's own view from the card view registry (`question`, `task-launch`, `checklist`, the field grid). The view gets the props it gets in the dock.
-- **Arrival:** when the context and the card do not fit, the view opens at the top of the context and shows one row at the bottom edge, "Go to the answer", that scrolls to the card. The row goes away while the card's first control is in view. This is the folded row of `AskCard` today, used for every kind.
+- **Arrival in the task tab:** when the context and the card do not fit, the view opens at the top of the context and shows one row at the bottom edge, "Go to the answer", that scrolls to the card. The row goes away while the card's first control is in view. This is the folded row of `AskCard` today, used for every kind.
 - **A pending question without a card** (a run saved before `hearsay-tools/squawk#5114`, or a run whose card slots were full) is drawn in the same view from the ask, as the dock does today.
 - The card summary gains `createdAt`, so that a list row can show the age without the full run.
 
@@ -84,19 +84,17 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 
 - **Which tasks:** unarchived root tasks for which `needsYou` is true. This is the sidebar's Needs you group, so the two always agree. Failed root tasks with no open card follow in a last section, **Failed**; they do not count in the navigation item (D6). A failed task with an open card is in the main list and counts, as in the sidebar.
 - **Data:** the run list for the project page and the runs index for the workspace page. The page does not need the Activity feature. The row model moves out of `routes/activity/activity-queue-model.ts` into `lib/needs-you-model.ts` and reads `RunSummary`.
-- **Rows:** one group for each task, in the look of today's queue row. The group header has the state dot, the state label, the task title, the time in state and a small **Open task** link. Under it is one row for each decision:
-  - one for each open card (title, kind `Pill`, `ReferenceChip`, age);
+- **Rows:** one row per decision. Decisions of one task stay together:
+  - one for each open card;
   - one for the task's state when the state itself asks for the user: a permission, a review, a failure, or a reply to an agent that stopped. This row shows beside the card rows of the task. It is left out only when a card is that decision (see "Rows of one task").
 - **Order:** groups by today's five tiers (`task-groups.ts:67`), then oldest first. Rows in a group in dock order.
-- **One open row.** A click opens the row in place: the action view for a card, `ReviewPanel` for review, the failure body for a failed task, the reply body for a stopped agent, and `PermissionCard` for a permission. The first row is open on arrival at 768 px and wider; none is open on a phone.
+- **One open row.** A click opens the row in place: the action view for a card, `ReviewPanel` for review, the failure body for a failed task, the reply body for a stopped agent, and `PermissionCard` for a permission. The first decision is open at every width.
 - **Buttons on the row:** a manual item has **Done** and a `merge_pr` card has **Merge** on the closed row when its brief leaves nothing to decide, else **Review**, which opens the card. A row whose card has required fields has **Open** instead.
-- **After a settle** the next row in page order opens, wrapping to the first remaining row. A row that closes another way does not move the open row.
+- **After a settle** the next decision in page order opens, wrapping to the first remaining decision. A row that closes another way does not move the open row.
 - **Staying on the page:** no control in the settle path changes the route. The page keeps its scroll position while rows close.
-- **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. Required includes blocking cards, questions, permissions, reviews and replies, not optional cards or failures. The filter is in the URL (`?kind=`).
 - **Workspace page:** the same view, grouped by project first, as the workspace Activity page groups today. Every read and write passes `projectId`.
 - **A read that failed:** the empty state shows only after a complete read. On the project page a failed run list shows an error line with **Retry**. For the workspace page the runs index gains `unread`, the ids of the projects whose runs it could not read; today it leaves such a project out and only logs a warning (`packages/cezar/src/server/workspace-routes.ts:269-270`). While `unread` is not empty the page shows "Could not read N projects" with their names above the list, and never the empty state.
-- **Empty state:** the heading "Clear skies", a radar that plots every root task of the Working group (running tasks inside the dial, all other Working tasks on the dashed holding orbit), the line "T tasks in flight: N running, M holding. You get a notification when one needs you." and a button **See what's in flight** that goes to Working.
-- **A phone:** the same list; an open row takes the full width.
+- **Empty state:** see [Tower §6](2026-12-25-tower-page.md#6-calm).
 
 ### 5. Peek at the session
 
@@ -123,7 +121,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 Four slices. Each keeps `main` green and usable.
 
 1. **The action view and the tab.** `createdAt` on the card summary; the action view with one scroller and the header line; the tab rule, label, count and route; the redirect; the side-pane rule for every kind; the links of Evidence. Removes the Question tab.
-2. **The page.** `lib/needs-you-model.ts`; the project page with groups, rows, in-place open for cards, review, failure and reply; filters; the empty state; the navigation item and its count.
+2. **The page.** `lib/needs-you-model.ts`; the project page with rows, in-place open for cards, review, failure and reply; the empty state; the navigation item and its count.
 3. **Permission in place and Peek.** `PermissionCard` on the page; the read-only session sheet; the named sheet size.
 4. **The workspace page and Activity.** `/needs-you`; `unread` on the runs index; the queue and the triage drawer leave the Activity pages; the summary cell and the badges link to the page.
 
@@ -172,9 +170,7 @@ Four slices. Each keeps `main` green and usable.
 | Switch between two tasks that each remember an item | The item of each run | Each task shows its own item. |
 | The open item closes in another window | An item id that is no longer open | The dock's after-settle rule for a card that closed another way: the next blocking item, else the strip with no open item. |
 | The last item closes while the tab is open | None | The route goes to `/tasks/:id`. |
-| Open the Needs you page | None: the page keeps no memory of the open row | First row open at 768 px and wider; none on a phone. |
-| Reload the Needs you page with a filter | `?kind=` | The filter applies. At 768 px and wider the first row of the filtered list is open; on a phone none is, as on arrival. |
-| A filter whose kind has no row any more | `?kind=` | All rows show and the parameter is removed. |
+| Open or reload the Needs you page | None: the page keeps no memory of the open row | The first decision opens at every width. |
 | The open row's task leaves the page (answered elsewhere, archived) | None | The row shows "This no longer needs you" until the user moves on; no other row opens. |
 
 ## Recorded decisions
@@ -191,4 +187,3 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 | D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Approved on 2026-12-16. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
 | D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. Replaced by D3 of [the four stations spec](2026-12-18-four-stations-shell.md), which removes the sidebar. |
-| D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". Replaced by §3 of [the four stations spec](2026-12-18-four-stations-shell.md). |
