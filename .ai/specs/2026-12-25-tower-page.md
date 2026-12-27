@@ -1,11 +1,11 @@
 # Tower: one decision open, the others one row each
-Status: active
+Status: done
 
 ## Goal
 
 Make the page behind the Tower station answer two questions within five seconds: what needs me, and where do I click?
 
-Today the page groups decisions by task, puts a row of filters above them, and shows the radar only when nothing waits. This spec is slice 2 of [the four stations shell](2026-12-18-four-stations-shell.md). It changes the page, not the shell, the routes, the card records or who may answer a card.
+Today the page groups decisions by task, puts a row of filters above them, and shows the radar only when nothing waits. This spec is slice 2 of [the four stations shell](2026-12-18-four-stations-shell.md). It changes the page, not the shell, the page routes, the card records or who may answer a card.
 
 Visual target: `tower-alert`, `tower-calm` and `phone-tower` in [`docs/mockups/cockpit-concepts/fable-easy/`](../../docs/mockups/cockpit-concepts/fable-easy/), and `cards` in [`fable/`](../../docs/mockups/cockpit-concepts/fable/) for the kinds of card. Where a drawing and this spec differ, this spec wins; "Differences from the drawing" lists each case.
 
@@ -75,9 +75,10 @@ The sentence on Tower depends on what waits:
 - **Which decisions, and their order,** do not change: required tiers first, then oldest first. Decisions of one task stay together.
 - **The first decision is open** at 768 px and wider. On a phone it is open too (today none is).
 - **A closed row** has the diamond, the task title, a second line with the kind, the title of the card and the wait, and one button. The squawk code ends the second line. If the card names a pull request, its number links to the pull request beside the button, or below the second line on a phone. Two decisions of one task are two rows.
+- A card without its own start time has no age in the row or frame. The task age is not the card age. This does not change order or draft keys.
 - **The button** does the work only when nothing is left to read: **Done** on a manual item with no required field, and **Merge** when the brief leaves nothing to decide, as today. Every other row has **Open** or **Review**, which opens it. A permission is never allowed from a closed row.
 - **After an answer** the next decision opens in place. The route and the scroll position do not change.
-- **Typed text stays** with its decision while the user moves to another row and back, until the browser page closes or the decision ends. A new wait or failure on the same task starts empty. When a card changes, keep only the edits that still fit its fields. A failed send after a move names the decision without moving focus.
+- **Typed text stays** with its decision while the user moves to another row and back, until the browser page closes or the decision ends. A new wait or failure on the same task starts empty. When a card changes, keep only the edits that still fit its fields. A confirmed archive clears the text, including a read from another window. An archive that may still fail does not. A failed send after a move names the decision without moving focus.
 - **All projects:** the same column; the second line starts with the project name. On a phone the name can take its own line. Keep the kind in full, shorten the wait to “5m” and cut only the card title.
 - On All projects the order stays as it is today: project by project.
 
@@ -108,16 +109,22 @@ From a page width of 1,100 px a second column shows the scope and two lines. Bel
 - **Next** looks at the tasks whose shown wait is a timer (`waitingOn.kind` is `timer`). It names the one that ends first, with the time left: "Retry stuck pickups, in 12m". A task that also waits for something else, such as a pull request, shows that wait and is not a candidate. With no candidate, or when the time has passed, the line is absent.
 - **Today** says how many tasks finished since local midnight and what they cost: "11 tasks finished · $18.40". The cost is absent when no task reports one. It shows a number only when the data is complete.
 
+**How Today is read.** A separate optional read (`GET /workspace/finished-since`) on the selected host does not delay the page. Count main tasks of the shown projects with status `done` and `finishedAt` at or after local midnight, including archived tasks outside the index window. A task in review, failed or cancelled does not count. Add each counted task’s own cost and that of every descendant once, whatever its age or state. A reported zero is a value.
+
+The browser sends local calendar midnight in UTC. The server accepts times up to 48 hours old or five minutes ahead for clock differences. Read again when the local day changes or a task finishes or continues. Combine nearby changes into one read. Keep the last number during a refresh only for the same day and projects. Show no line on the first load, an incomplete scope, or a refused, failed or unavailable read.
+
 ### 6. Calm
 
 When no decision waits and every project was read:
 
 - **The return link** comes first: "Back to Rate shopping: add zone tables", with the state of that task.
-- **Holding now** lists at most three tasks that wait for something outside, with what they wait for and, for a timer, the time left.
+- **Holding now** lists at most three tasks that wait for something outside, with what they wait for and, for a timer, the time left. Take timers in order of earliest end, then other holds oldest first.
 - The scope stays on the right, or under the list on a narrow page and on a phone.
 - A new decision replaces the calm state and opens. It takes no focus.
 
-**The record behind the return link.** The browser stores the last opened task for each project and each host. Opening a thread writes it; nothing else does. The link shows when that task exists, is not archived and is not the last decision the user just answered. On All projects the newest record of all projects is used.
+**The record behind the return link.** The browser stores the last opened task for each project and each host. Opening a thread writes it; nothing else does. The link shows when that task exists, is not archived and is not the last decision the user just answered. The exclusion lasts for this visit to Tower; a reload ends it. A preview, Peek at session or a redirect does not write a record. On All projects use the newest record on this host. All projects does not list workers, so when that record names a worker it shows no link, not an older one.
+
+Drop a record only on a confirmed archive or proof that the task is gone. Absence proves nothing for a worker or when a read is incomplete, truncated or started before the thread opened.
 
 ### 7. Failed tasks
 
