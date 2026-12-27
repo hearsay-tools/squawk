@@ -1,7 +1,12 @@
+import { sealTestRunners } from './runner-registry.testkit.ts';
+import { codexRunner } from '../runners/codex/definition.ts';
+import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+
+sealTestRunners(codexRunner, opencodeRunner);
 import { discoverProviderKeyNames } from './provider-key-names.ts';
 
 const roots: string[] = [];

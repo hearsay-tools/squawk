@@ -5,7 +5,7 @@
  */
 
 import { productEnv } from './product-env.ts';
-import { registerRuntimeSecret, SECRET_NAME_RE } from './secret-redaction.ts';
+import { registerProviderSecret, SECRET_NAME_RE } from './secret-redaction.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
 import { discoverProviderKeyNames } from './provider-key-names.ts';
 
@@ -425,12 +425,12 @@ function curateEnv(
   for (const [name, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (overridden.has(name.toUpperCase())) continue; // the per-run value replaces it, whatever the spelling
-    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerRuntimeSecret(value);
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerProviderSecret(value);
     if (allow(name)) out[name] = value;
   }
   // Per-run env last — it is Squawk's own, never a host secret, and must win.
   for (const [name, value] of Object.entries(extra)) {
-    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerRuntimeSecret(value);
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerProviderSecret(value);
     out[name] = value;
   }
   return withoutUnset(withoutHomeEnv(out), extra);

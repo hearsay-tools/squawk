@@ -81,8 +81,9 @@ const ANY_TOKEN_PATTERN = new RegExp(TOKEN_PATTERNS.map((re) => `(?:${re.source}
 
 const MAX_RUNTIME_SECRETS = 128;
 const runtimeSecrets = new Set<string>();
+const providerRuntimeSecrets = new Set<string>();
 
-/** Register an active runtime bearer token so logs and transcripts never retain it. */
+/** Register an active MCP bearer token so logs and transcripts never retain it. */
 export function registerRuntimeSecret(value: string): void {
   const trimmed = value.trim();
   if (!trimmed || runtimeSecrets.has(trimmed)) return;
@@ -93,9 +94,21 @@ export function registerRuntimeSecret(value: string): void {
   runtimeSecrets.add(trimmed);
 }
 
+/** Register a selected provider credential for transcript redaction without consuming MCP slots. */
+export function registerProviderSecret(value: string): void {
+  const trimmed = value.trim();
+  if (!trimmed || providerRuntimeSecrets.has(trimmed)) return;
+  if (providerRuntimeSecrets.size >= MAX_RUNTIME_SECRETS) {
+    const oldest = providerRuntimeSecrets.values().next().value;
+    if (oldest !== undefined) providerRuntimeSecrets.delete(oldest);
+  }
+  providerRuntimeSecrets.add(trimmed);
+}
+
 /** Clear runtime-registered secrets (test helper). */
 export function clearRuntimeSecrets(): void {
   runtimeSecrets.clear();
+  providerRuntimeSecrets.clear();
 }
 
 /** Active MCP bearer tokens (env or runtime-verified), longest first. */
@@ -113,6 +126,7 @@ export function collectSecretValues(env: NodeJS.ProcessEnv = process.env): strin
   const envMcpToken = productEnv('MCP_TOKEN', env)?.trim();
   if (envMcpToken) values.add(envMcpToken);
   for (const value of runtimeSecrets) values.add(value);
+  for (const value of providerRuntimeSecrets) values.add(value);
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < MIN_SECRET_LEN) continue;
     if (SECRET_VALUE_NAME_ALLOW.has(name.toUpperCase())) continue;

@@ -8,6 +8,7 @@ import type { SpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import { readAgentModelProvider, readAgentModelSettings } from '../../agent-config/models.ts';
 import { loadConfig, type CezConfig } from '../../config.ts';
 import { buildChildEnv } from '../../core/agent-env.ts';
+import { isTrustedAccountHome } from '../../workspace/agent-profiles.ts';
 import type { AgentRunner, ContentBlock, RunnerFactory } from '../../core/agent-runner.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
 import { readProjectTaskGrantsSync } from '../../core/task-grants-config.ts';
@@ -467,8 +468,11 @@ async function agentEnvForStep(
   if (step) {
     if (backend !== step.account.provider) throw new WorkerIdentityError('Accepted worker provider identity cannot change');
     const env = baseEnv(runId);
+    const accountHome = step.account.homePath && isTrustedAccountHome(step.account.homePath, repoRoot)
+      ? step.account.homePath
+      : undefined;
     return { env: { ...env, ...boundWorkerAccountEnv(step.account, buildChildEnv({ backend, extraEnv: env })) },
-      profileId: step.account.profileId, ...(step.account.homePath ? { accountHome: step.account.homePath } : {}), accountBinding: step.account };
+      profileId: step.account.profileId, ...(accountHome ? { accountHome } : {}), accountBinding: step.account };
   }
   const run = store.getRun(runId);
   const profileId = options.recordedProfileId

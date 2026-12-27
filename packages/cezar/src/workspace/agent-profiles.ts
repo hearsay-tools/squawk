@@ -130,12 +130,12 @@ export async function resolveProfileEnvForRoot(
   // account's trusted provider declarations. Keep the existing default env fallback, but withhold
   // the discovery identity so the launch remains least privilege.
   const trustedDefault = chosen === undefined || chosen === DEFAULT_AGENT_ACCOUNT_ID;
-  if (profile.isDefault) return { profile, env: {}, ...(trustedDefault && trustedAccountHome(profile.path, repoRoot) ? { accountHome: profile.path } : {}) };
-  return { profile, env: profileEnv(provider, profile.path), ...(trustedAccountHome(profile.path, repoRoot) ? { accountHome: profile.path } : {}) };
+  if (profile.isDefault) return { profile, env: {}, ...(trustedDefault && isTrustedAccountHome(profile.path, repoRoot) ? { accountHome: profile.path } : {}) };
+  return { profile, env: profileEnv(provider, profile.path), ...(isTrustedAccountHome(profile.path, repoRoot) ? { accountHome: profile.path } : {}) };
 }
 
 
-function trustedAccountHome(accountHome: string, repoRoot: string | undefined): boolean {
+export function isTrustedAccountHome(accountHome: string, repoRoot: string | undefined): boolean {
   if (!isAbsolute(accountHome)) return false;
   try {
     const realAccountHome = realpathSync(accountHome);
