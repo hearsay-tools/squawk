@@ -146,16 +146,22 @@ export function recoverMessage(store: RunStore, waitEngine: WaitEngine | undefin
 /** A crash between the card write and the answer event leaves a submitted card. Repair
  * its transcript before any barrier can resolve, without writing another user message. */
 export function repairMessageAnswers(store: RunStore, runId: string): void {
-  for (const card of store.getRun(runId)?.cards ?? []) {
-    const binding = card.outcomeData?.messageBinding;
-    if (card.phase !== 'submitted' || card.kind !== 'question' || typeof binding !== 'string') continue;
-    const projectionId = `card-message-submitted:${binding}`;
-    if (!store.eventLog.hasProjection(runId, projectionId)) {
-      store.eventLog.appendEvent(runId, { type: 'card.submitted', projectionId, cardId: card.id, kind: card.kind,
-        resolvedBy: card.resolvedBy, outcomeSummary: card.outcomeSummary });
-    }
-    recordQuestionAnswer(store, runId, card, false);
+  for (const card of store.getRun(runId)?.cards ?? []) repairMessageAnswer(store, runId, card);
+}
+
+/** A submitted card has shed its submit token. Only its saved outcome supplies the
+ * delivery and retry identities; never use the incoming retry to fill in either. */
+export function repairMessageAnswer(store: RunStore, runId: string, card: SupervisorCard): void {
+  const data = card.outcomeData;
+  if (card.phase !== 'submitted' || card.kind !== 'question' || typeof data?.messageBinding !== 'string' || !data.messageBinding) return;
+  if (data.acceptedMessage !== 'live' && data.acceptedMessage !== 'continue') return;
+  if (data.askSeq === undefined || data.askSeq !== questionCardAskSeq(card)) return;
+  const projectionId = `card-message-submitted:${data.messageBinding}`;
+  if (!store.eventLog.hasProjection(runId, projectionId)) {
+    store.eventLog.appendEvent(runId, { type: 'card.submitted', projectionId, cardId: card.id, kind: card.kind,
+      resolvedBy: card.resolvedBy, outcomeSummary: card.outcomeSummary });
   }
+  recordQuestionAnswer(store, runId, card, false);
 }
 
 /** A legacy native or saved ask can also have a queued parent answer. */

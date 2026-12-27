@@ -39,6 +39,14 @@ function stopBeforeClose() {
   });
 }
 
+function stopBeforeProjection() {
+  const append = store.eventLog.appendEvent.bind(store.eventLog);
+  return vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
+    if (event.type === 'card.submitted') throw new Error('card saved');
+    return append(runId, event);
+  });
+}
+
 async function reload() {
   const events = eventCheckpoint();
   await restart(false, readPersistedRuns(join(root, '.ai/squawk')), events);
@@ -176,6 +184,34 @@ describe('message answer interrupted before card close', () => {
     expect(openCardBarrierWait(store.getRun(id))).toBeUndefined();
   });
 
+  it('repairs only the saved answer and retry ID on explicit archived access after card commit', async () => {
+    const { id, askSeq, card, wire } = await ask();
+    store.archive.setArchived(id, true);
+    const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId: randomUUID() };
+    const mismatch = { ...input, text: 'not the saved answer', answerInputId: randomUUID() };
+    const stop = stopBeforeProjection();
+    expect(() => manager.answerPendingQuestion(id, input)).toThrow('card saved');
+    stop.mockRestore();
+    const events = eventCheckpoint();
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
+    expect(disk[0].cards[0]).toMatchObject({ phase: 'submitted', outcomeData: { retryId: input.answerInputId } });
+    await until(() => wire.inputs().includes('human-answer'));
+    await restart(false, disk, events);
+    expect(store.eventLog.readEvents(id).filter(e => e.type === 'card.submitted' || e.type === 'supervisor-question-answer-bound')).toEqual([]);
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) await reload();
+      expect(manager.answerPendingQuestion(id, mismatch)).toMatchObject({ ok: false, code: 'stale_question' });
+      expect(manager.answerPendingQuestion(id, input)).toEqual({ ok: true, askSeq, state: 'delivered' });
+      const log = store.eventLog.readEvents(id);
+      expect(log.filter(e => e.type === 'card.submitted')).toMatchObject([{ cardId: card.id }]);
+      expect(log.filter(e => e.type === 'supervisor-question-answer-bound')).toMatchObject([{ askSeq, answerInputId: input.answerInputId }]);
+      expect(log.filter(e => e.type === 'human-input-delivered')).toMatchObject([{ askSeq, answer }]);
+      expect(store.getRun(id)?.archived).toBe(true);
+      expect(manager.isActive(id)).toBe(false);
+      expect(wire.inputs().match(/human-answer/g)).toHaveLength(1);
+    }
+  });
+
   it('repairs missing answer bookkeeping and preserves the other open card and retry ID', async () => {
     const { id, askSeq, card } = await ask();
     const sibling = await manager.handleCardAction(id, {
@@ -183,11 +219,7 @@ describe('message answer interrupted before card close', () => {
     }, toolGenerationOf(id));
     if (!sibling.ok) throw new Error(sibling.message);
     const answerInputId = randomUUID();
-    const append = store.eventLog.appendEvent.bind(store.eventLog);
-    const stop = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
-      if (event.type === 'card.submitted') throw new Error('card saved');
-      return append(runId, event);
-    });
+    const stop = stopBeforeProjection();
     const input = { source: 'user' as const, text: answer, images, askSeq, answerInputId };
     expect(() => manager.answerPendingQuestion(id, input)).toThrow('card saved');
     stop.mockRestore();
@@ -288,12 +320,8 @@ describe('message answer interrupted before card close', () => {
 
   it('repairs a submitted message before failed recovery cancels its last wait', async () => {
     const { id, askSeq, wire } = await ask();
-    const append = store.eventLog.appendEvent.bind(store.eventLog);
-    const stop = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((runId, event) => {
-      if (event.type === 'card.submitted') throw new Error('before projection');
-      return append(runId, event);
-    });
-    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('before projection');
+    const stop = stopBeforeProjection();
+    expect(() => manager.answerPendingQuestion(id, { source: 'user', text: answer, images, askSeq })).toThrow('card saved');
     stop.mockRestore();
     const events = eventCheckpoint();
     const disk = readPersistedRuns(join(root, '.ai/squawk'));

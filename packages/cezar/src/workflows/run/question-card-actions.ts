@@ -25,7 +25,7 @@ import {
 } from './card-barrier.ts';
 import { applyCardExit } from './card-exit-apply.ts';
 import { messageBinding, sendingMessage, whileSendingMessage, type CardMessageAttempt } from './pending-question-answer.ts';
-import { canReconcileMessage, recoverMessage } from './question-card-bridge.ts';
+import { canReconcileMessage, recoverMessage, repairMessageAnswer } from './question-card-bridge.ts';
 import { reopenedCard } from './card-helpers.ts';
 import {
   askCardKey,
@@ -267,8 +267,12 @@ export class QuestionCards {
     if (this.context.disposed() || store.unavailable) return;
     const run = store.getRun(runId);
     const card = questionCardOfAsk(run, askSeq);
-    if (!run || card?.phase !== 'submitting' || !card.submittedValues?.messageBinding || !card.submitToken) return;
-    if (sendingMessage(card.submitToken) || !canReconcileMessage(run) || !this.claimFamily(run)) return;
+    if (!run || !card || !canReconcileMessage(run) || sendingMessage(card.submitToken)) return;
+    if (card.phase === 'submitted') {
+      if (card.outcomeData?.messageBinding && this.claimFamily(run)) repairMessageAnswer(store, runId, card);
+      return;
+    }
+    if (card.phase !== 'submitting' || !card.submittedValues?.messageBinding || !card.submitToken || !this.claimFamily(run)) return;
     if (card.submittedValues.acceptedMessage === undefined) {
       this.reopenUnproven({ runId, cardId: card.id, token: card.submitToken, askSeq });
     } else {
