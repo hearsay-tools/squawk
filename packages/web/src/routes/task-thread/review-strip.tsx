@@ -1,4 +1,4 @@
-import { useDecisionMutation } from '@/lib/decision-write'
+import { useDecisionMutation, useMutationErrorToast } from '@/lib/decision-write'
 import { useRunCacheWriter } from '@/api/use-run-cache-writer'
 import { runAddress } from '@/api/run-address'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -87,6 +87,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
   reviewLink?: boolean
 }) {
   const mutate = useDecisionMutation()
+  const reportError = useMutationErrorToast()
   const writer = useRunCacheWriter()
   const queryClient = useQueryClient()
   const notesRef = useRef<HTMLTextAreaElement>(null)
@@ -133,7 +134,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
       void writer.invalidateAfter('continue', address)
       onResolved?.()
     },
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+    onError: reportError,
   })
 
   const draftPr = useMutation({
@@ -146,7 +147,7 @@ export function ReviewActions({ run, projectId, onResolved, reviewLink = true }:
     },
     onError: (error: Error) => {
       if (error instanceof ApiError && error.manual !== undefined) setManual(error.manual)
-      toast(error.message, { tone: 'danger' })
+      reportError(error)
     },
   })
 

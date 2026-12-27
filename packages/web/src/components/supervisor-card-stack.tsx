@@ -267,6 +267,7 @@ export function useCardControls({
     }
     const release = start()
     if (!release) return 'This item is already being submitted.'
+    let failure: string | undefined
     clearError(card.id)
     clearChanged(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
@@ -292,12 +293,13 @@ export function useCardControls({
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return undefined
       const message = describeCardActionError(error, 'submit')
+      failure = message
       onActionError?.(error, message)
       if (isCardChangedError(error)) noteChanged(card.id)
       else setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
-      release()
+      release(failure)
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }
@@ -306,6 +308,7 @@ export function useCardControls({
     if (card.blocking || inFlight[card.id] !== undefined || card.phase === 'submitting') return
     const release = start()
     if (!release) return
+    let failure: string | undefined
     clearError(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'dismiss' }))
     const originRunId = run.id
@@ -317,10 +320,11 @@ export function useCardControls({
     } catch (error) {
       if (activeRunIdRef.current !== originRunId) return
       const message = describeCardActionError(error, 'dismiss')
+      failure = message
       onActionError?.(error, message)
       setErrors((prev) => ({ ...prev, [card.id]: message }))
     } finally {
-      release()
+      release(failure)
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
     }
   }

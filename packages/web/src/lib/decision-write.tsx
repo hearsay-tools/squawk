@@ -1,9 +1,10 @@
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { toast } from '@/components/ui/toaster'
 import { createRunDraftStore, pageDraftStore } from '@/routes/task-thread/run-draft-store'
 
 // A send is not a draft: successful run reads may prune the draft before its POST settles.
 const useWrites = pageDraftStore(() => createRunDraftStore(false, () => false))
-type Start = () => (() => void) | undefined
+type Start = () => ((failure?: string, inline?: boolean) => void) | undefined
 const WriteContext = createContext<{ start: Start; busy: boolean } | null>(null)
 
 /** Remember the sender before disabling the fieldset. Never take focus from a later action. */
@@ -32,7 +33,8 @@ function useWriteFocus(key: string, busy: boolean) {
 }
 
 /** Only Tower provides this boundary. Closed quick actions and open forms use the same key. */
-export function DecisionWrite({ identity, children, ownStatus }: { identity: string[]; ownStatus?: boolean; children: ReactNode }) {
+export function DecisionWrite({ identity, title, children, ownStatus }: { title: string; identity: string[]; ownStatus?: boolean; children: ReactNode }) {
+  const [error, setError] = useState<{ key: string; message: string }>()
   const writes = useWrites()
   const key = JSON.stringify(identity)
   const pending = () => writes.read('tower', key)
@@ -40,14 +42,23 @@ export function DecisionWrite({ identity, children, ownStatus }: { identity: str
   const { fieldset, remember } = useWriteFocus(key, busy)
   const start = () => {
     if (pending()) return undefined
+    const origin = fieldset.current
+    setError(undefined)
     remember()
     writes.write('tower', key, () => true)
-    return () => writes.drop('tower', key)
+    return (failure?: string, inline = false) => {
+      writes.drop('tower', key)
+      if (!failure) return
+      // A replacement may have the same task and a different wait or request.
+      if (!origin?.isConnected) toast(`${title}: ${failure}`, { tone: 'danger' })
+      else if (inline) setError({ key, message: failure })
+    }
   }
   return <WriteContext.Provider value={{ start, busy }}>
-    <fieldset ref={fieldset} className="min-w-0 empty:hidden" disabled={busy} aria-busy={busy}>
+    <fieldset key={key} ref={fieldset} className="min-w-0 empty:hidden" disabled={busy} aria-busy={busy}>
       {busy && !ownStatus ? <span role="status" className="text-xs text-muted-foreground">Sending…</span> : null}
       {children}
+      {error?.key === key ? <p role="alert" className="text-xs text-semantic-red">{error.message}</p> : null}
     </fieldset>
   </WriteContext.Provider>
 }
@@ -56,17 +67,26 @@ export function useDecisionBusy() {
   return useContext(WriteContext)?.busy ?? false
 }
 
-const unlocked = () => () => {}
+const unlocked: Start = () => () => {}
 export function useStartDecisionWrite() {
   return useContext(WriteContext)?.start ?? unlocked
 }
 
-/** Preserve the normal mutation path outside Tower. The mutation's onError owns its refusal. */
+/** Tower reports the mutation result once at the original write boundary. */
+export function useMutationErrorToast() {
+  const tower = useContext(WriteContext)
+  return (error: Error) => {
+    if (!tower) toast(error.message, { tone: 'danger' })
+  }
+}
+
 export function useDecisionMutation() {
   const start = useContext(WriteContext)?.start
   return <T,>(mutation: { mutate: (input: T) => void; mutateAsync: (input: T) => Promise<unknown> }, input: T) => {
     if (!start) return mutation.mutate(input)
     const release = start()
-    if (release) void mutation.mutateAsync(input).then(release, release)
+    if (release) void mutation.mutateAsync(input).then(() => release(), (error: unknown) => {
+      release(error instanceof Error ? error.message : String(error), true)
+    })
   }
 }

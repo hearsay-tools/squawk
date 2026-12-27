@@ -171,8 +171,8 @@ function bootProjectPath(bootProject: string) {
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
 export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads' | 'wide') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
-  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 1 }[mode])
-  if (mode === 'wide') records.push(threadsTask())
+  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3, wide: 2 }[mode])
+  if (mode === 'wide') records.push({ ...threadsTask(), status: RUN_STATUS.running })
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
@@ -184,13 +184,14 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
       if (${mode === 'wide'} && path === '/api/v1/projects') {
         const body = await (await nativeFetch(input, init)).json();
         const project = body.projects.find(p => p.id === ${JSON.stringify(bootProject)});
-        project.name = 'Billing exports and international subscriptions';
+        project.name = 'Billing exports and international subscriptions — Europe';
+        body.projects.push({ ...project, id: 'billing-asia', name: 'Billing exports and international subscriptions — Asia' });
         return Response.json(body);
       }
       const local = projectPath(path);
       if (local === '/run-summaries') return Response.json(rows.map(row => row.summary));
       if (path === '/api/v1/workspace/runs-index') return Response.json({
-        runs: rows.map(row => ({ ...row.summary, projectId: ${JSON.stringify(bootProject)} })),
+        runs: rows.map(row => ({ ...row.summary, projectId: ${mode === 'wide'} && row.run.id === '${ids.question}' ? 'billing-asia' : ${JSON.stringify(bootProject)} })),
         unread: ${JSON.stringify(mode === 'partial' ? [bootProject] : [])}, referenceStatuses: {},
         generation: 'fixture', eventSeq: 0, perProjectLimit: 20, truncated: [],
       });

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { RotateCcwIcon } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { archiveRun } from '@/api/client'
@@ -17,7 +17,6 @@ import { DecisionWrite, useDecisionMutation } from '@/lib/decision-write'
 import { useDecisionDelivery } from './decision-delivery'
 import { ReviewPanel } from '@/routes/task-thread/review-panel'
 import { useFinishRun } from '@/routes/task-thread/use-finish-run'
-import { useLateError } from './late-error'
 import { runTitle } from '@/lib/task-groups'
 import { stateVersion, useDecisionDraft } from '@/lib/decision-drafts'
 
@@ -36,14 +35,12 @@ function Reply({
   const delivery = useDecisionDelivery(run, projectId)
   const { draft, update, clear } = useDecisionDraft(projectId, run.id, 'reply', version)
   const finish = useFinishRun(run.id, { projectId, onSuccess: () => { clear(); onResolved() } })
-  const lateError = useLateError(runTitle(run))
   const text = draft.text
   const submit = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const error = await delivery.send(trimmed)
-    if (error !== undefined) lateError(error)
-    else {
+    if (error === undefined) {
       clear()
       onResolved()
     }
@@ -102,7 +99,6 @@ function Failure({
   const mutate = useDecisionMutation()
   const delivery = useDecisionDelivery(run, record.projectId)
   const { draft, update, clear } = useDecisionDraft(record.projectId, record.runId, 'failed', version)
-  const lateError = useLateError(runTitle(run))
   const retryNote = draft.text
   const archive = useMutation({
     mutationFn: () => archiveRun(runAddress(record.runId, { projectId: record.projectId }), true),
@@ -112,13 +108,11 @@ function Failure({
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.list(record.projectId) })
       onResolved()
     },
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
   })
   const retry = async () => {
     const prompt = retryNote.trim() || 'Continue and resolve the failure.'
     const error = await delivery.send(prompt)
-    if (error !== undefined) lateError(error)
-    else {
+    if (error === undefined) {
       toast('Task resumed.')
       clear()
       onResolved()
@@ -179,7 +173,18 @@ function Failure({
   )
 }
 
-export function StateDecision({ projectId, runId, row, version, onResolved }: {
+type DetailNotice = { setDetailStale: (shown: boolean) => void; dismiss: () => void }
+
+// Keep observing both reads: a later matching wait must become answerable without a reload.
+function StaleDetail({ setDetailStale, dismiss }: DetailNotice) {
+  useLayoutEffect(() => {
+    setDetailStale(true)
+    return () => setDetailStale(false)
+  }, [setDetailStale])
+  return <div role="status">This no longer needs you <Button size="sm" variant="outline" onClick={dismiss}>Dismiss</Button></div>
+}
+
+export function StateDecision({ projectId, runId, row, version, onResolved, setDetailStale, dismiss }: DetailNotice & {
   projectId: string
   runId: string
   row: NeedsYouRow
@@ -200,8 +205,8 @@ export function StateDecision({ projectId, runId, row, version, onResolved }: {
   if (!run || !detail.isFetchedAfterMount) return <p role="status">Loading task details…</p>
   const summary = toRunSummary(run)
   const current = needsYouGroups([summary])[0]?.rows.some(item => item.id === row.id)
-  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <p role="status">This no longer needs you</p>
-  return <DecisionWrite identity={[projectId, runId, row.kind, version]}>
+  if (!current || (row.kind !== 'review' && stateVersion(summary, row.kind) !== version)) return <StaleDetail setDetailStale={setDetailStale} dismiss={dismiss} />
+  return <DecisionWrite title={runTitle(run)} identity={[projectId, runId, row.kind, version]}>
     {row.kind === 'review' ? <ReviewPanel run={run} projectId={projectId} onResolved={onResolved} />
       : row.kind === 'failed' ? <Failure record={{ projectId, runId, blockingReason: row.title }} run={run} version={version} onResolved={onResolved} />
       : <Reply run={run} projectId={projectId} version={version} onResolved={onResolved} />}

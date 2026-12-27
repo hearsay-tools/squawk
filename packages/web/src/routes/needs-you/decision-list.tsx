@@ -22,7 +22,8 @@ export interface Decision {
 type Selection = ReturnType<typeof useSelection<Decision>>
 type Controls = { selection: Selection; refresh: () => void }
 
-function ExpandedBody({ item, cardProps }: {
+function ExpandedBody({ item, cardProps, selection }: {
+  selection: Selection
   item: Decision
   cardProps: { projectId: string; runId: string; onResolved: () => void; onStale: () => void }
 }) {
@@ -31,7 +32,7 @@ function ExpandedBody({ item, cardProps }: {
     <div className="min-w-0">
       {row.card || row.kind === 'question' ? <CardDecision {...cardProps} cardId={row.card?.id} />
         : row.kind === 'permission' ? <PermissionDecisionRow {...cardProps} />
-        : <StateDecision {...cardProps} row={row} version={stateVersion(group.run, row.kind)} />}
+        : <StateDecision {...cardProps} setDetailStale={selection.setDetailStale} dismiss={() => selection.select('')} row={row} version={stateVersion(group.run, row.kind)} />}
     </div>
   )
 }
@@ -53,7 +54,7 @@ function DecisionRow({ item, selection, refresh, workspace }: Controls & { item:
         runId={group.run.id} blocking={row.required} position={selection.position + 1} count={selection.decisions.length}
         tower={{ projectId, focus: selection.focus, failed: group.failed, project: workspace ? item.projectName : undefined }}>
         {row.kind === 'review_threads' ? <p className="text-sm text-muted-foreground">{row.card?.preview}</p> : null}
-        <ExpandedBody item={item} cardProps={cardProps} />
+        <ExpandedBody selection={selection} item={item} cardProps={cardProps} />
       </DecisionFrame>
       ) : <ClosedDecision item={item} workspace={workspace} open={() => selection.select(item.key)} cardProps={cardProps} />}
     </div>

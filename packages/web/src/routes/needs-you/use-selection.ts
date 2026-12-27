@@ -13,6 +13,7 @@ function successor<T extends Item>(visible: T[], order: string[], key: string) {
 /** Keep the last visible order: a live removal can arrive before the submit response. */
 export function useSelection<T extends Item>(items: T[]) {
   const [cursor, setCursor] = useState<Cursor<T>>(() => ({ selected: items.find(item => !item.failed) }))
+  const [detailStale, setDetailStale] = useState(false)
   const [removed, setRemoved] = useState<string[]>([])
   const visible = items.filter(item => !removed.includes(item.key))
   const decisions = visible.filter(item => !item.failed)
@@ -30,7 +31,7 @@ export function useSelection<T extends Item>(items: T[]) {
     setOrder(decisions.map(item => item.key))
   }
   const position = decisions.findIndex(item => item.key === open?.key)
-  const move = (item: T | undefined) => !stale && item ? () => setCursor({ selected: item, focus: true }) : undefined
+  const move = (item: T | undefined) => !stale && !detailStale && item ? () => setCursor({ selected: item, focus: true }) : undefined
   useBareKeys({
     'next-item': move(decisions[position + 1]),
     'previous-item': move(decisions[position - 1]),
@@ -45,7 +46,7 @@ export function useSelection<T extends Item>(items: T[]) {
     setCursor(current => current === cursor ? next : current)
   }
   return {
-    open, stale, select, visible, decisions, position, focus: cursor.focus,
+    open, stale, setDetailStale, select, visible, decisions, position, focus: cursor.focus,
     resolve: (key: string, recurring = false) => settle(key, recurring, { advance: key }),
     expire: (item: T, recurring = false) => settle(item.key, recurring, { expired: item }),
   }

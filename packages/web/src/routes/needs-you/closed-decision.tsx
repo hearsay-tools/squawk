@@ -25,12 +25,14 @@ export function ClosedDecision({ item, workspace, open, cardProps }: {
         <DecisionDiamond failed={failed} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span data-slot="needs-you-headline" className="line-clamp-2 text-sm leading-snug font-semibold wrap-anywhere">{title}</span>
-          <span className="flex min-w-0 items-center gap-x-1 max-md:flex-wrap text-xs text-muted-foreground">
-            {workspace ? <span className="min-w-0 wrap-anywhere max-md:basis-full md:max-w-[30%] md:truncate">{item.projectName}</span> : null}
-            <span data-slot="decision-kind" className="max-w-full wrap-anywhere">{workspace ? <span className="hidden md:inline">· </span> : null}{cardKindLabel(row.kind)}</span>
-            {row.card ? <span className="min-w-0 basis-0 grow truncate md:basis-auto md:grow-0">· {row.title}</span> : null}
-            <span className="shrink-0">· <DecisionTime compactRow since={row.card?.createdAt ?? group.since} failed={failed} /></span>
-            <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} />
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            {workspace ? <span data-slot="decision-project" className="max-w-full wrap-anywhere max-md:basis-full">{item.projectName}</span> : null}
+            <span className="flex min-w-0 grow basis-[22rem] items-center gap-x-1">
+              <span data-slot="decision-kind" className="max-w-full shrink-0 wrap-anywhere">{cardKindLabel(row.kind)}</span>
+              {row.card ? <span className="min-w-0 truncate">· {row.title}</span> : null}
+              <span className="shrink-0">· <DecisionTime compactRow since={row.card?.createdAt ?? group.since} failed={failed} /></span>
+              <SquawkCode code={group.run.squawkCode} tone={failed ? 'danger' : 'pending'} />
+            </span>
           </span>
         </span>
         <span className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), row.card?.pr && 'md:absolute md:end-3', 'group-has-[[data-action=card-submit]]:hidden group-has-[[data-action=card-review]]:hidden')}>{label}</span>

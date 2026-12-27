@@ -56,6 +56,7 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
     if (sending.current || !online || state !== 'pending') return
     const release = start()
     if (!release) return
+    let failure: string | undefined
     sending.current = true
     onSendingChange?.(true)
     setState('sending')
@@ -69,15 +70,16 @@ function PendingPermission({ permission, runId, projectId, onSendingChange, onRe
         setState('expired')
         onStale?.()
       } else {
+        failure = cause instanceof Error ? cause.message : String(cause)
         setErrorState({
-          message: cause instanceof Error ? cause.message : String(cause),
+          message: failure,
           clearOnHostRecovery: isHostConnectionError(cause),
         })
         setState('pending')
       }
       return
     } finally {
-      release()
+      release(failure)
       sending.current = false
       onSendingChange?.(false)
     }

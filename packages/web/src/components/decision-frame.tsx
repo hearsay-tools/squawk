@@ -54,8 +54,10 @@ export function DecisionFrame({ task, title, kind, since, blocking, position, co
         blocking ? 'border-pending' : 'border-border')}>
       <header data-slot="action-header" className="flex min-w-0 flex-col gap-2 wrap-anywhere">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <DecisionDiamond failed={failed} />
-          {tower?.project ? <span>{tower.project} ·</span> : null}
+          <span className="flex min-w-0 items-baseline gap-2">
+            <DecisionDiamond failed={failed} />
+            {tower?.project ? <span>{tower.project}</span> : null}
+          </span>
           <span data-slot="action-header-kind" className="font-semibold">{kind}</span>
           <DecisionTime since={since} failed={failed} />
           {!blocking && !failed ? <span className="rounded bg-muted px-1.5 py-0.5">Optional</span> : null}

@@ -1,3 +1,4 @@
+import { runTitle } from '@/lib/task-groups'
 import { DecisionWrite } from '@/lib/decision-write'
 import { useEffect, useRef, useState } from 'react'
 import { subscribeLive, onLiveReconcile } from '@/api/live-coordinator'
@@ -52,7 +53,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
   const [sending, setSending] = useState<string>()
   const decisionRef = useRef<{ requestId?: string; settled: boolean }>({ settled: false })
   const ready = run.isSuccess && run.isFetchedAfterMount && context.isSuccess && context.isFetchedAfterMount
-  const permission = ready ? pendingPermissions(context.data.contextEvents as RunEvent[])[0] : undefined
+  const permission = ready && hasLiveSession(run.data) ? pendingPermissions(context.data.contextEvents as RunEvent[])[0] : undefined
   const requestId = permission?.requestId
   useEffect(() => {
     if (!ready) return
@@ -91,7 +92,7 @@ export function PermissionDecisionRow({ projectId, runId, onResolved, onStale }:
     if (decision.settled) settle()
   }
   return (
-    <DecisionWrite ownStatus identity={[projectId, runId, 'permission', permission.requestId]}>
+    <DecisionWrite title={runTitle(run.data)} ownStatus identity={[projectId, runId, 'permission', permission.requestId]}>
       <PermissionCard
         key={`${projectId}/${runId}/${permission.requestId}`}
         permission={permission}

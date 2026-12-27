@@ -48,8 +48,16 @@ const useStore = pageDraftStore(client => {
       prune((project, runId) => scope === project && id === runId ? toRunSummary(data as ApiRun) : undefined)
     } else if (scope === workspaceQueryKeys.runsIndex[0] && resource === workspaceQueryKeys.runsIndex[1]) {
       const index = data as RunsIndexResponse
-      prune((project, runId) => index.unread?.includes(project) ? undefined
-        : index.runs.find(run => run.projectId === project && run.id === runId) ?? (index.truncated.includes(project) ? undefined : null))
+      const manual = event.action.manual
+      prune((project, runId) => {
+        if (index.unread?.includes(project)) return undefined
+        const run = index.runs.find(item => item.projectId === project && item.id === runId)
+        if (!run) return index.truncated.includes(project) ? undefined : null
+        // patchIndex can archive optimistically. Only a server read confirms that flag;
+        // live index changes for unarchived rows still retire answered decisions.
+        if (manual && run.archived) return undefined
+        return run
+      })
     }
   })
   return store

@@ -13,7 +13,11 @@ import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contra
 import { createQueryClient } from '@/api/query-client'
 import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
 import { SupervisorCardStack } from '@/components/supervisor-card-stack'
-import { queryKeys } from '@/api/query-keys'
+import { resetReviewNotesDrafts } from '@/routes/task-thread/review-notes-drafts'
+import { openQuestionWait } from '@/test/run-summary-fixture'
+import { createRunCacheWriter } from '@/api/run-cache'
+import { runAddress } from '@/api/run-address'
+import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { NeedsYouPage } from './page'
 
 import { resetToasts, Toaster } from '@/components/ui/toaster'
@@ -27,6 +31,7 @@ vi.mock('@/components/engine-pills', async importOriginal => ({
   EnginePills: ({ pick, onChange }: { pick: { runner: string }; onChange: (value: object) => void }) =>
     <button onClick={() => onChange({ ...pick, runner: 'codex' })}>Runner: {pick.runner}</button>,
 }))
+vi.mock('@/routes/task-thread/continuation-provider', () => ({ useContinuationProvider: () => ({ canContinue: true }) }))
 const first = '2026-12-10T10:00:00.000Z'
 const later = '2026-12-10T11:00:00.000Z'
 const card: SupervisorCard = {
@@ -35,13 +40,13 @@ const card: SupervisorCard = {
 }
 
 let routes: ReturnType<typeof installApiRoutes>
-afterEach(() => { cleanup(); routes?.restore(); resetToasts(); send.mockReset() })
+afterEach(() => { cleanup(); resetReviewNotesDrafts(); routes?.restore(); resetToasts(); send.mockReset() })
 
 function mount(target: ApiRun) {
   const other = makeRunRecord({ id: 'other', title: 'Another task', status: RUN_STATUS.waiting, replySince: later })
   const client = createQueryClient()
   routes = installApiRoutes([
-    { path: /\/history-context$/, respond: () => jsonResponse({ asOfSeq: 1, contextEvents: [
+    { path: /\/history-context$/, respond: () => jsonResponse({ asOfSeq: 1, contextEvents: target.waits?.length ? [{ type: 'ask.requested', ts: first, seq: 2, requestId: 'legacy', questions }] : [
       { type: 'permission.requested', requestId: 'native', seq: 1, ts: first, title: 'Read?', options: [{ id: 'allow', label: 'Allow once', kind: 'allow_once' }] },
     ] }) },
     { path: /\/runs\/(target|other)$/, respond: ({ url }) => jsonResponse(url.endsWith('/target') ? target : other) }])
@@ -56,7 +61,7 @@ function mount(target: ApiRun) {
     if (button) fireEvent.click(button)
   }
   return {
-    open,
+    open, client,
     leave: () => view.rerender(<MemoryRouter><QueryClientProvider client={client}>
       <SupervisorCardStack run={target} projectId="project" />
     </QueryClientProvider></MemoryRouter>),
@@ -194,7 +199,7 @@ it.each(['manual', 'reply'])('reports a late %s failure without losing text or m
   const refused = new Promise<string>(resolve => { refuse = resolve })
   send.mockReturnValueOnce(refused)
   const target = kind === 'manual' ? {
-    ...makeRunRecord({ id: 'target', status: RUN_STATUS.running, cards: [card] }),
+    ...makeRunRecord({ id: 'target', title: 'Release', status: RUN_STATUS.running, cards: [card] }),
     cardUis: { [card.id]: { submitLabel: 'Done', fields: [{ type: 'text' as const, id: 'note', label: 'Note' }] } },
   } : makeRunRecord({ id: 'target', title: 'Release', status: RUN_STATUS.waiting, replySince: first })
   const page = mount(target)
@@ -258,7 +263,7 @@ function pendingTarget(kind: string): ApiRun {
   if (kind === 'failed') return makeRunRecord({ ...base, status: RUN_STATUS.failed, finishedAt: first })
   if (kind === 'reply') return makeRunRecord({ ...base, status: RUN_STATUS.waiting, replySince: first })
   const question = kind === 'question'
-  const payload = question ? { askSeq: 2, questions: [{ header: 'Plan', question: 'Where?', options: [{ label: 'West' }, { label: 'East' }] }] }
+  const payload = question ? { askSeq: 2, questions }
     : { brief: { summary: 'Release', verified: [{ how: 'Unit tests' }] } }
   const target = { ...card, kind, payload, blocking: question }
   return {
@@ -311,4 +316,130 @@ it('removes a successful reply after a return without moving a newer selection',
   expect(screen.queryByText('Target')).toBeNull()
   page.leave()
   expect(hasUnsentInput()).toBe(false)
+})
+
+const questions = [{ header: 'Plan', question: 'Where?', options: [{ label: 'West' }, { label: 'East' }] }]
+function standaloneTarget() {
+  return makeRunRecord({ id: 'target', title: 'Target', status: RUN_STATUS.waiting, waits: [{ ...openQuestionWait(), questions }] })
+}
+
+it.each([
+  ['permission', 'Allow once'], ['review', 'Accept'], ['review', 'Send back'], ['review', 'Draft PR'],
+  ['reply', 'Finish task'], ['failed', 'Archive'], ['manual', 'Dismiss Release'], ['manual', 'Done: Release'],
+  ['merge_pr', 'Merge: Release'], ['question', 'West'], ['question', 'Write a reply'],
+  ['standalone', 'West'], ['standalone', 'Write a reply'], ['failed', 'Retry task'], ['reply', 'Send reply'],
+] as const)('reports exactly one late refusal for %s via %s and keeps focus', async (kind, name) => {
+  const page = mount(kind === 'standalone' ? standaloneTarget() : pendingTarget(kind))
+  render(<Toaster />)
+  let refuse!: (message: string) => void
+  const held = new Promise<string>(resolve => { refuse = resolve })
+  send.mockReturnValueOnce(held)
+  const writes = vi.fn(async () => jsonResponse({ error: await held }, 400))
+  routes.prepend({ method: 'POST', path: /\/runs\/target\//, respond: writes })
+  if (kind !== 'reply') page.open(kind === 'standalone' ? 'question' : kind)
+  const action = await screen.findByRole(name === 'West' ? 'option' : 'button', { name })
+  if (name === 'Send reply') fireEvent.change(screen.getByLabelText('Reply to task'), { target: { value: 'Ship' } })
+  fireEvent.click(action)
+  if (name === 'Write a reply' || name === 'Send back') {
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Wait' } })
+    fireEvent.click(screen.getByRole('button', { name: name === 'Send back' ? 'Send back with notes' : 'Send reply' }))
+  }
+  await waitFor(() => expect(writes.mock.calls.length + send.mock.calls.length).toBe(1))
+  page.open('reply')
+  const focus = (await screen.findByRole('heading', { name: 'Another task' })).closest('[data-slot="decision-frame"]')
+  expect(document.activeElement).toBe(focus)
+  await act(async () => refuse('Refused'))
+  await screen.findByText(/Target: .*Refused/)
+  expect(document.querySelectorAll('[data-slot="toast"]')).toHaveLength(1)
+  expect(document.activeElement).toBe(focus)
+  page.leave()
+  page.settle()
+})
+
+it('keeps a draft during an optimistic archive and rollback, then drops it on confirmation', async () => {
+  const target = pendingTarget('reply')
+  const page = mount(target)
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep me' } })
+  page.leave()
+  const row = { ...toRunSummary(target), projectId: 'project' }
+  const index = (archived: boolean) => ({ runs: [{ ...row, archived }], truncated: [], unread: [] })
+  const key = workspaceQueryKeys.runsIndex
+  page.client.setQueryData(key, index(false))
+  const patch = await createRunCacheWriter(page.client).patchIndex(runAddress(target.id, { projectId: 'project' }), () => run => ({ ...run, archived: true }))
+  expect(hasUnsentInput()).toBe(true)
+  patch.rollback()
+  page.back()
+  expect(await screen.findByDisplayValue('Keep me')).toBeTruthy()
+  page.leave()
+  await page.client.fetchQuery({ queryKey: key, queryFn: () => index(true), staleTime: 0 })
+  expect(hasUnsentInput()).toBe(false)
+})
+
+it.each(['reply', 'next wait', 'manual', 'question', 'standalone', 'empty waits', 'permission', 'review', 'failed'])('stops J and K when detail expires before the %s summary', async kind => {
+  const standalone = kind === 'standalone' || kind === 'empty waits'
+  const row = kind === 'next wait' ? 'reply' : standalone ? 'question' : kind
+  const page = mount(standalone ? standaloneTarget() : pendingTarget(row))
+  if (row !== 'reply') page.open(row)
+  await waitFor(() => expect(document.querySelector('[data-active] fieldset')).toBeTruthy())
+  const gone = kind === 'next wait' ? { ...pendingTarget('reply'), replySince: later } : makeRunRecord({ id: 'target', status: RUN_STATUS.done })
+  if (kind === 'empty waits') gone.waits = []
+  act(() => page.client.setQueryData(queryKeys.runs.detail('target', 'project'), gone))
+  await screen.findByText(/This no longer needs you/)
+  for (const key of ['j', 'k']) {
+    fireEvent.keyDown(document.body, { key })
+    expect(screen.getByText(/This no longer needs you/)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Another task' })).toBeNull()
+  }
+})
+
+it.each(['unread', 'truncated', 'missing', 'present'])('checks the %s project before pruning a workspace draft', async state => {
+  const target = pendingTarget('reply')
+  const page = mount(target)
+  fireEvent.change(await screen.findByLabelText('Reply to task'), { target: { value: 'Keep me' } })
+  page.leave()
+  page.client.setQueryData(workspaceQueryKeys.runsIndex, {
+    runs: state === 'present' ? [{ ...toRunSummary(target), projectId: 'project' }] : [],
+    unread: state === 'unread' ? ['project'] : [], truncated: state === 'truncated' ? ['project'] : [],
+  })
+  expect(hasUnsentInput()).toBe(state !== 'missing')
+  page.settle()
+})
+
+it.each(['ArrowDown', 'ArrowUp'])('enters the answer list from the frame with %s but never from an input', async key => {
+  const page = mount(pendingTarget('question'))
+  page.open('question')
+  const option = await screen.findByRole('option', { name: 'West' })
+  for (const row of screen.getAllByRole('option')) row.scrollIntoView = vi.fn()
+  const frame = option.closest<HTMLElement>('[data-slot="decision-frame"]')!
+  frame.focus()
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey', 'isComposing']) {
+    expect(fireEvent.keyDown(frame, { key, [modifier]: true })).toBe(true)
+    expect(document.activeElement).toBe(frame)
+  }
+  expect(fireEvent.keyDown(frame, { key: 'Enter' })).toBe(true)
+  expect(fireEvent.keyDown(frame, { key })).toBe(false)
+  expect(document.activeElement?.closest('[role="listbox"]')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+  const input = screen.getByRole('textbox')
+  input.focus()
+  fireEvent.keyDown(input, { key })
+  expect(document.activeElement).toBe(input)
+  page.open('reply')
+  const other = (await screen.findByLabelText('Reply to task')).closest<HTMLElement>('[data-slot="decision-frame"]')!
+  expect(fireEvent.keyDown(other, { key })).toBe(true)
+  expect(document.activeElement).toBe(other)
+})
+
+it('shows a refused Finish once inline and never under the next wait', async () => {
+  const run = pendingTarget('reply')
+  const page = mount(run)
+  render(<Toaster />)
+  routes.prepend({ method: 'POST', path: /\/finish$/, respond: () => jsonResponse({ error: 'Refused' }, 400) })
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish task' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Refused')
+  expect(document.querySelector('[data-slot="toast"]')).toBeNull()
+  page.replace({ ...run, replySince: later })
+  page.open('reply')
+  await screen.findByRole('button', { name: 'Finish task' })
+  expect(screen.queryByText(/Refused/)).toBeNull()
 })

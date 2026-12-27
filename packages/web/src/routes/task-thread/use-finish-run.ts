@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { finishRun } from '@/api/client'
 import { queryKeys } from '@/api/queries'
-import { toast } from '@/components/ui/toaster'
+import { useMutationErrorToast } from '@/lib/decision-write'
 
 /**
  * THE finish action (`POST /api/runs/:id/finish`) — one implementation for its two meanings
@@ -18,6 +18,6 @@ export function useFinishRun(runId: string, options?: { projectId?: string | und
       void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       options?.onSuccess?.()
     },
-    onError: (error: Error) => toast(error.message, { tone: 'danger' }),
+    onError: useMutationErrorToast(),
   })
 }

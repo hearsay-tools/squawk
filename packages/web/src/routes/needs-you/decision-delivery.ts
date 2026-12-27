@@ -13,10 +13,12 @@ export function useDecisionDelivery(run: ApiRun, projectId: string): AskAnswerDe
     async send(...args) {
       const release = start()
       if (!release) return 'An answer is already being sent.'
+      let error: string | undefined
       try {
-        return await delivery.send(...args)
+        error = await delivery.send(...args)
+        return error
       } finally {
-        release()
+        release(error)
       }
     },
   }

@@ -7,7 +7,7 @@ import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { withFiniteLive } from './finite-live'
 import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
-import { settleVisual } from './visual-ready'
+import { settleVisual, waitForSettledSample } from './visual-ready'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/needs-you-page')
 const page = '[data-slot="needs-you-page"]'
@@ -180,20 +180,35 @@ it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its ow
 it.each([1440, 390, 360])('links a closed pull request before Merge without opening or submitting at %i px', async width => {
   await open('capture', width, 844)
   const merge = kind('merge_pr')
-  const link = `${merge} a[data-slot="pr-chip"]`
   browser.waitForFunction(`document.querySelector('${merge} [data-action="card-submit"]') !== null`)
+  checkPullRequestLink(merge, true)
+})
+
+it('links the pull request beside Open without activating the review row', async () => {
+  await open('wide')
+  const target = kind('review_threads')
+  browser.waitForFunction(`document.querySelector('${target} [data-action="open-decision"]')?.innerText.includes('Open')`)
+  checkPullRequestLink(target, false)
+  browser.click(`${target} [data-action="open-decision"]`)
+  browser.waitForFunction(`document.querySelector('${target} [data-slot="review-threads-view"]') !== null`)
+  expectOpen('review_threads')
+  expect(browser.evaluate('window.writes')).toEqual([])
+})
+
+function checkPullRequestLink(target: string, quick: boolean) {
+  const link = `${target} a[data-slot="pr-chip"]`
   expect(browser.evaluate(`document.querySelector('${link}').href`)).toBe('https://github.com/example/billing/pull/87')
-  expect(browser.count(`${merge} button a`)).toBe(0)
-  tabTo(`${merge} [data-action="open-decision"]`)
+  expect(browser.count(`${target} button a`)).toBe(0)
+  tabTo(`${target} [data-action="open-decision"]`)
   expectNextTab(link)
-  expectNextTab(`${merge} [data-action="card-submit"]`)
+  if (quick) expectNextTab(`${target} [data-action="card-submit"]`)
   // Cancel only the external navigation, not the event's path through the row.
   browser.evaluate(`document.querySelector('${link}').addEventListener('click', event => { event.preventDefault(); window.linkClicked = true }, { once: true })`)
   browser.click(link)
   browser.waitForFunction('window.linkClicked === true')
   expectOpen('permission')
   expect(browser.evaluate('window.writes')).toEqual([])
-})
+}
 
 it('merges from the closed row in one click when the brief leaves nothing to decide', async () => {
   await open('capture')
@@ -205,17 +220,23 @@ it('merges from the closed row in one click when the brief leaves nothing to dec
   expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.merge}/submit`, body: expect.any(Object) }])
 })
 
-it.each([360, 390])('keeps the complete review kind and project name in a closed workspace row at %i px', async width => {
+it.each([360, 390, 768, 1440])('keeps the complete review kind and project name in a closed workspace row at %i px', async width => {
   await open('wide', width, 844)
   const target = kind('review_threads')
   browser.waitForFunction(`document.querySelector('${target}')?.innerText.includes('Billing exports and international subscriptions')`)
-  const visible = browser.waitForStable(`(() => {
+  const sample = waitForSettledSample<{ names: string[]; label: string; overflow: number[] }>(browser, `(() => {
     const row = document.querySelector('${target}');
     const kind = row.querySelector('[data-slot="decision-kind"]');
-    return kind?.innerText.trim() === 'Review threads' && kind.scrollWidth <= kind.clientWidth + 1
-      && row.scrollWidth <= row.clientWidth + 1 && row.getBoundingClientRect().right <= innerWidth;
-  })()`, { holdMs: 150 })
-  expect(visible).toBe(true)
+    const projects = [...document.querySelectorAll('${page} [data-slot="decision-project"]')];
+    return {
+      names: projects.map(el => el.innerText), label: kind.innerText.replace(/^· /, '').trim(),
+      overflow: [row.getBoundingClientRect().right - innerWidth, document.documentElement.scrollWidth - innerWidth,
+        ...[kind, row, ...projects].map(el => el.scrollWidth - el.clientWidth)],
+    };
+  })()`, undefined, target)
+  expect(sample.names).toEqual(['Europe', 'Asia'].map(region => `Billing exports and international subscriptions — ${region}`))
+  expect(sample.label).toBe('Review threads')
+  expect(Math.max(...sample.overflow)).toBeLessThanOrEqual(1)
 })
 
 it('keeps the page scroll offset when the next decision takes focus', async () => {
