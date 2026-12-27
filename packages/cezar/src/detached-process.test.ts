@@ -453,11 +453,15 @@ describe.runIf(posix)('on Windows', () => {
   });
 
   it('logs the reason once and uses the live PID tree when jobs are unavailable', async () => {
+    // The warning is intentionally module-scoped in production. Load a fresh test module so an
+    // earlier Windows fallback case cannot make this once-per-process assertion order-dependent.
+    vi.resetModules();
+    const { startOwnedGroup: isolatedStartOwnedGroup, stopGroup: isolatedStopGroup } = await import('./detached-process.ts');
     probeJobsMock.mockReturnValue({ reason: 'not supported' });
     const onWarning = vi.fn();
     for (let i = 0; i < 2; i++) {
-      const { leader } = await asWindows(() => startOwnedGroup(process.execPath, ['-e', IDLE], { readStart, onWarning, stdio: 'ignore' }));
-      expect(await asWindows(() => stopGroup(leader, { readStart }))).toBe(true);
+      const { leader } = await asWindows(() => isolatedStartOwnedGroup(process.execPath, ['-e', IDLE], { readStart, onWarning, stdio: 'ignore' }));
+      expect(await asWindows(() => isolatedStopGroup(leader, { readStart }))).toBe(true);
       expect(taskkills.at(-1)).toBe(leader.pid);
     }
     expect(onWarning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not supported'));
