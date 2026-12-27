@@ -61,6 +61,13 @@ describe('redactSecrets', () => {
 
   afterEach(() => clearRuntimeSecrets());
 
+  it('redacts a discovered nonstandard provider name by its exact name', () => {
+    registerRuntimeSecret('provider-value-that-is-long');
+    const secrets = collectSecretValues({ CUSTOM_PROVIDER_VAR: 'provider-value-that-is-long' });
+    expect(secrets).toContain('provider-value-that-is-long');
+    expect(redactSecrets('key=provider-value-that-is-long', secrets)).toBe(`key=${REDACTED}`);
+  });
+
   it('scrubs concrete host secret values found in text', () => {
     const secrets = collectSecretValues({ GITHUB_TOKEN: 'gho_myrealsecrettoken1234' });
     const out = redactSecrets('run: gh auth uses gho_myrealsecrettoken1234 here', secrets);

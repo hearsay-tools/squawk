@@ -563,12 +563,12 @@ describe('selected provider credentials and certificate paths', () => {
 
   it('discovers only the selected account provider key names and never project config', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
-    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_CODEX_KEY"\n');
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_PROVIDER_VAR"\n');
     const project = join(root, 'project'); mkdirSync(join(project, '.codex'), { recursive: true }); writeFileSync(join(project, '.codex', 'config.toml'), '[model_providers.project]\nenv_key = "PROJECT_ONLY_KEY"\n');
-    const source = { PATH: '/bin', HOME: root, CODEX_HOME: codex, CUSTOM_CODEX_KEY: 'synthetic', PROJECT_ONLY_KEY: 'project-secret' };
+    const source = { PATH: '/bin', HOME: root, CODEX_HOME: codex, CUSTOM_PROVIDER_VAR: 'synthetic', PROJECT_ONLY_KEY: 'project-secret' };
     const overlay = { PATH: '/bin', CODEX_HOME: codex }; registerTrustedAccountEnv(overlay, 'codex', codex);
     const env = buildChildEnv({ backend: 'codex', source, extraEnv: overlay });
-    expect(env.CUSTOM_CODEX_KEY).toBe('synthetic');
+    expect(env.CUSTOM_PROVIDER_VAR).toBe('synthetic');
     expect(env.PROJECT_ONLY_KEY).toBeUndefined();
   });
 
@@ -576,7 +576,7 @@ describe('selected provider credentials and certificate paths', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
     const pi = join(root, 'pi'); mkdirSync(pi); writeFileSync(join(pi, 'models.json'), '{"providers":{"custom":{"apiKey":"PI_CUSTOM_KEY"}}}');
     const omp = join(root, 'omp'); mkdirSync(omp); writeFileSync(join(omp, 'models.yml'), 'providers:\n  custom:\n    apiKey: OMP_CUSTOM_KEY\n');
-    const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:OC_CUSTOM_KEY}"}}}}');
+    const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:OC_CUSTOM_KEY}","note":"comma,} stays"}}}}');
     writeFileSync(join(oc, 'opencode.json'), '{"provider":{"wrong":{"options":{"apiKey":"literal-secret"}}}}');
     const piSource = { PATH: '/bin', PI_CODING_AGENT_DIR: pi, PI_CUSTOM_KEY: 'pi' }; const piOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: pi }; registerTrustedAccountEnv(piOverlay, 'pi', pi);
     const ompSource = { PATH: '/bin', PI_CODING_AGENT_DIR: omp, OMP_CUSTOM_KEY: 'omp' }; const ompOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: omp }; registerTrustedAccountEnv(ompOverlay, 'omp', omp);
@@ -588,17 +588,36 @@ describe('selected provider credentials and certificate paths', () => {
     expect(buildChildEnv({ backend: 'pi', source: { PATH: '/bin', PI_CODING_AGENT_DIR: pi, OMP_CUSTOM_KEY: 'wrong' } }).OMP_CUSTOM_KEY).toBeUndefined();
   });
 
+  it('does not widen a selected provider name to a case twin on case-sensitive hosts', () => {
+    if (process.platform === 'win32') return;
+    const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "Custom_Provider_Key"\n');
+    const overlay = { PATH: '/bin' }; registerTrustedAccountEnv(overlay, 'codex', codex);
+    const source = { PATH: '/bin', CUSTOM_PROVIDER_KEY: 'case-twin', Custom_Provider_Key: 'selected' };
+    const env = buildChildEnv({ backend: 'codex', source, extraEnv: { ...overlay } });
+    expect(env.Custom_Provider_Key).toBe('selected');
+    expect(env.CUSTOM_PROVIDER_KEY).toBeUndefined();
+  });
+
+  it('does not let an unbound overlay select a home or carry its provider grant', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_PROVIDER_VAR"\n');
+    const source = { PATH: '/bin', CODEX_HOME: codex, CUSTOM_PROVIDER_VAR: 'must-not-arrive' };
+    const overlay = { PATH: '/bin', CODEX_HOME: codex, profile: codex };
+    expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).CUSTOM_PROVIDER_VAR).toBeUndefined();
+  });
+
   it('carries the trusted account and backend through adapter overlays without granting tools or other runners', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
-    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "Codex_Custom_Key"\n');
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "Codex_Provider_Var"\n');
     const selected = { PATH: '/bin' };
-    const source = { PATH: '/bin', Codex_Custom_Key: 'codex-secret', PI_CUSTOM_KEY: 'wrong-runner' };
+    const source = { PATH: '/bin', Codex_Provider_Var: 'codex-secret', PI_CUSTOM_KEY: 'wrong-runner' };
     registerTrustedAccountEnv(selected, 'codex', codex);
     const overlays = [selected, { ...selected }, { ...selected, CI_TOOLS: '1' }];
     for (const overlay of overlays) {
-      expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).Codex_Custom_Key).toBe('codex-secret');
-      expect(buildChildEnv({ backend: 'pi', source, extraEnv: overlay }).Codex_Custom_Key).toBeUndefined();
-      expect(buildCommandEnv({ source, extraEnv: overlay }).Codex_Custom_Key).toBeUndefined();
+      expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).Codex_Provider_Var).toBe('codex-secret');
+      expect(buildChildEnv({ backend: 'pi', source, extraEnv: overlay }).Codex_Provider_Var).toBeUndefined();
+      expect(buildCommandEnv({ source, extraEnv: overlay }).Codex_Provider_Var).toBeUndefined();
       expect(Object.keys(overlay)).not.toContain('trusted-account-env');
     }
   });

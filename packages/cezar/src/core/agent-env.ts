@@ -5,7 +5,7 @@
  */
 
 import { productEnv } from './product-env.ts';
-import { SECRET_NAME_RE } from './secret-redaction.ts';
+import { registerRuntimeSecret, SECRET_NAME_RE } from './secret-redaction.ts';
 import { runnerDefinition, resolveRunnerId } from './runner-registry.ts';
 import { discoverProviderKeyNames } from './provider-key-names.ts';
 
@@ -336,7 +336,13 @@ export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
 function selectedProviderNames(backend: string, extra: Record<string, string>): readonly string[] {
   const binding = TRUSTED_ACCOUNT_HOMES.get(extra) ?? (extra as Record<PropertyKey, unknown>)[TRUSTED_ACCOUNT_ENV] as { backend: string; accountHome: string } | undefined;
   if (!binding || binding.backend !== resolveRunnerId(backend)) return [];
-  return discoverProviderKeyNames(backend, binding.accountHome);
+  return [...new Set(discoverProviderKeyNames(backend, binding.accountHome))];
+}
+
+function providerNameMatches(name: string, discovered: readonly string[]): boolean {
+  return discovered.some(candidate => process.platform === 'win32'
+    ? candidate.toUpperCase() === name.toUpperCase()
+    : candidate === name);
 }
 
 export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; source?: NodeJS.ProcessEnv } = {}): NodeJS.ProcessEnv {
@@ -419,10 +425,14 @@ function curateEnv(
   for (const [name, value] of Object.entries(source)) {
     if (value === undefined) continue;
     if (overridden.has(name.toUpperCase())) continue; // the per-run value replaces it, whatever the spelling
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerRuntimeSecret(value);
     if (allow(name)) out[name] = value;
   }
   // Per-run env last — it is Squawk's own, never a host secret, and must win.
-  for (const [name, value] of Object.entries(extra)) out[name] = value;
+  for (const [name, value] of Object.entries(extra)) {
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) registerRuntimeSecret(value);
+    out[name] = value;
+  }
   return withoutUnset(withoutHomeEnv(out), extra);
 
   /** `name` is matched normalized; the caller keeps the original spelling. */
@@ -437,7 +447,7 @@ function curateEnv(
     // reaches the on-disk NDJSON (see secret-redaction.ts).
     if (grants.gh && GH_ALLOW_NAMES.has(key)) return true;
     if (matchesPrefix(key, backendPrefixes)) return true;
-    if (grants.providerNames?.includes(key)) return true;
+    if (grants.providerNames && providerNameMatches(name, grants.providerNames)) return true;
     if (cloudNames.has(key) || matchesPrefix(key, cloudPrefixes)) return true;
     // Explicit opt-in passthrough.
     if (passthrough.has(key)) return true;

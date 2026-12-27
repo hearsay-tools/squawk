@@ -112,6 +112,7 @@ export function collectSecretValues(env: NodeJS.ProcessEnv = process.env): strin
   const values = new Set<string>();
   const envMcpToken = productEnv('MCP_TOKEN', env)?.trim();
   if (envMcpToken) values.add(envMcpToken);
+  for (const value of runtimeSecrets) values.add(value);
   for (const [name, value] of Object.entries(env)) {
     if (!value || value.length < MIN_SECRET_LEN) continue;
     if (SECRET_VALUE_NAME_ALLOW.has(name.toUpperCase())) continue;

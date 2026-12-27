@@ -148,6 +148,23 @@ describe('RunManager agent-profile resolution', () => {
     expect(resolved.env.CLAUDE_CONFIG_DIR).toBe(join(home, 'claude-klaudiusz'));
   });
 
+  it('does not trust an account home inside the project checkout', async () => {
+    const projectAccount = join(repoRoot, 'account');
+    await addAccount('project', 'codex', projectAccount);
+    await selectAccount('codex', 'project');
+    const resolved = await resolveStepEnv(newRun().id, 'codex');
+    expect(resolved.profileId).toBe('project');
+    expect(resolved.env.CODEX_HOME).toBe(projectAccount);
+    expect(resolved.accountHome).toBeUndefined();
+  });
+
+  it('does not restore the default trusted home for an invalid named selection', async () => {
+    await selectAccount('codex', 'missing');
+    const resolved = await resolveStepEnv(newRun().id, 'codex');
+    expect(resolved.profileId).toBe('default');
+    expect(resolved.accountHome).toBeUndefined();
+  });
+
   it('degrades a deleted account to the default rather than failing the run', async () => {
     await addAccount('work', 'claude', join(home, 'claude-klaudiusz'));
     await selectAccount('claude', 'work');

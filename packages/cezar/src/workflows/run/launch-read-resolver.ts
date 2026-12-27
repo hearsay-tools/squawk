@@ -948,7 +948,7 @@ function accountFor(...args: Parameters<typeof executionAccount>): ReturnType<ty
 
 /** The native list reads the account and working folder selected for this process. */
 function runSkillQuery(state: ActiveRun, runner: string, profile: StepProfile) {
-  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountHome };
+  return { runner, cwd: state.liveSession.cwd, accountHome: profile.accountHome ?? profile.accountBinding?.homePath };
 }
 
 function skillAccount(profile: StepProfile): string { return profile.profileId; }
