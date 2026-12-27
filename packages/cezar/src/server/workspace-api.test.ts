@@ -1,3 +1,5 @@
+import { ProjectContexts } from './project-context.ts';
+import { registerProject } from '../workspace/projects.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { fakeRunManager } from './fake-run-manager.testkit.ts';
@@ -10,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { expandTilde, workspaceConfigPath, workspaceUiStatePath } from '../paths.ts';
 import { hostFeed, sample } from '../workspace/admission.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -112,6 +114,21 @@ describe('the workspace settings API (step 2.7)', () => {
     expect((await read('other')).status).toBe(404);
     setRunStatus(store, run.id, RUN_STATUS.cancelled);
     expect(await (await read('default')).json()).toEqual({ reason: null });
+  });
+
+  it('does not open a registered cold project to report a queue reason', async () => {
+    const root = join(repoRoot, 'cold');
+    mkdirSync(root);
+    const project = await registerProject(root, 'local', testHome());
+    const run = store.createRun({ title: 'boot', task: 'wait', workflow: 'quick-task', steps: [] });
+    const build = vi.spyOn(ProjectContexts.prototype, 'context').mockRejectedValue(new Error('unexpected project build'));
+    try {
+      const response = await apiRequest(app, `/api/v1/p/${project.id}/runs/${run.id}/queue-reason`);
+      expect(build).not.toHaveBeenCalled();
+      expect(response.status).toBe(404);
+    } finally {
+      build.mockRestore();
+    }
   });
 
   // ---- GET/PUT /api/v1/workspace/config ---------------------------------------
