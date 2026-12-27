@@ -1,0 +1,391 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { BrowserRouter, Route, Routes, useNavigate, useParams, type NavigateFunction } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { createQueryClient } from '@/api/query-client'
+import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { AppShell } from '@/components/app-shell'
+import { resetToasts, Toaster } from '@/components/ui/toaster'
+import { NewTaskPanelRouter } from '@/lib/new-task-panel'
+import { DESKTOP_MEDIA_QUERY } from '@/lib/use-desktop'
+import { hasUnsavedPageInput, hasUnsentInput } from '@/lib/version-reload'
+import { NewTaskPanelForm, NewTaskRoute } from '@/routes/new-task'
+import { readDraft, resetDraft } from '@/routes/new-task-draft'
+import { deferredJson, LocationProbe, location, requests, serve, textarea } from '@/routes/new-task.testkit'
+
+const project = (id: string) => ({ id, name: `${id} name`, root: `/${id}`, status: 'ok' })
+const PROJECTS = { bootProject: 'acme', projects: [project('acme'), project('other')] }
+
+let go: NavigateFunction
+let width = 1440
+
+function Page({ name }: { name: string }) {
+  go = useNavigate()
+  return <><h1>{name}</h1><button type="button">On the page</button></>
+}
+
+function Scoped({ children }: { children: ReactNode }) {
+  const { projectId = '' } = useParams()
+  return <ProjectScopeProvider key={projectId} projectId={projectId}>{children}</ProjectScopeProvider>
+}
+
+async function open(at = '/p/acme/needs-you') {
+  window.history.pushState({ usr: null, key: 'page', idx: 0 }, '', at)
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <BrowserRouter>
+        <NewTaskPanelRouter>
+          <AppShell newTaskForm={NewTaskPanelForm}>
+            <Routes>
+              <Route path="/p/:projectId/new" element={<Scoped><NewTaskRoute /><Page name="Full page" /></Scoped>} />
+              <Route path="/p/:projectId/*" element={<Scoped><Page name="Project page" /></Scoped>} />
+              <Route path="*" element={<Page name="All projects page" />} />
+            </Routes>
+          </AppShell>
+          <LocationProbe />
+          <Toaster />
+        </NewTaskPanelRouter>
+      </BrowserRouter>
+    </QueryClientProvider>,
+  )
+  await waitFor(() => expect(requests.some(({ url }) => url === '/api/v1/projects')).toBe(true))
+  await act(async () => {})
+}
+
+const newTaskButton = () => within(document.querySelector('[data-slot="station-bar"]') as HTMLElement).getByRole('link', { name: 'New task' })
+const panel = () => document.querySelector<HTMLElement>('[data-slot="new-task-panel"]')
+const ready = () => waitFor(() => expect(textarea().disabled).toBe(false))
+
+async function openPanel() {
+  newTaskButton().focus()
+  fireEvent.click(newTaskButton())
+  await waitFor(() => expect(panel()).not.toBeNull())
+  await ready()
+}
+
+const closed = () => waitFor(() => expect(panel()).toBeNull())
+async function closePanel() {
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await closed()
+}
+
+const type = (text: string) => fireEvent.change(textarea(), { target: { value: text } })
+const paste = (name = 'notes.txt') => fireEvent.paste(textarea(), {
+  clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['notes'], name, { type: 'text/plain' }) }] },
+})
+const attached = () => screen.queryByRole('button', { name: 'Remove notes.txt' })
+async function fill() {
+  type('Fix the header')
+  paste()
+  await waitFor(() => expect(attached()).not.toBeNull())
+}
+const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+const starts = () => requests.filter(({ method, url }) => method === 'POST' && url.endsWith('/runs'))
+const refusal = (error: string) => new Response(JSON.stringify({ error }), { status: 503, headers: { 'content-type': 'application/json' } })
+const started = () => waitFor(() => expect(starts().length).toBeGreaterThan(0))
+
+beforeEach(() => {
+  width = 1440
+  resetDraft()
+  Element.prototype.scrollIntoView = vi.fn()
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === DESKTOP_MEDIA_QUERY ? width >= 768 : query.startsWith('(min-width:') && width >= Number(/\d+/.exec(query)?.[0]),
+    addEventListener: () => {}, removeEventListener: () => {},
+  }))
+  serve({ scoped: true, projects: PROJECTS })
+})
+afterEach(() => {
+  cleanup()
+  resetToasts()
+  resetDraft()
+  vi.unstubAllGlobals()
+})
+
+describe('what the panel keeps', () => {
+  it('shows the same text and attachment after it closes and opens', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    await closePanel()
+    await openPanel()
+    expect(textarea().value).toBe('Fix the header')
+    expect(textarea().selectionStart).toBe('Fix the header'.length)
+    expect(attached()).not.toBeNull()
+  })
+
+  it('keeps a file that is still being read when it closes', async () => {
+    await open()
+    await openPanel()
+    let read!: () => void
+    const bytes = vi.spyOn(File.prototype, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { read = () => resolve(new ArrayBuffer(4)) }))
+    paste()
+    await closePanel()
+    await act(async () => { read() })
+    bytes.mockRestore()
+    await openPanel()
+    expect(attached()).not.toBeNull()
+  })
+
+  it('shows the reviewed plan again', async () => {
+    await open()
+    await openPanel()
+    type('Plan this')
+    fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+    await screen.findByText('Proposed chain')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await closed()
+    fireEvent.click(newTaskButton())
+    expect(await screen.findByText('Proposed chain')).not.toBeNull()
+  })
+
+  it('shares its content with the full page', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    act(() => { void go('/p/acme/new', { replace: true }) })
+    await waitFor(() => expect(panel()).toBeNull())
+    await ready()
+    expect(textarea().value).toBe('Fix the header')
+    expect(attached()).not.toBeNull()
+  })
+
+  it('stays with its content on another page of the project, and leaves the text with it on the way to another project', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    const form = textarea()
+    act(() => { void go('/p/acme/working') })
+    await waitFor(() => expect(location()).toBe('/p/acme/working'))
+    expect(textarea()).toBe(form)
+    act(() => { void go('/p/other/working') })
+    await closed()
+    await openPanel()
+    expect(textarea().value).toBe('')
+    expect(attached()).toBeNull()
+    expect(readDraft('acme').text).toBe('Fix the header')
+  })
+
+  it('holds back the reload of a new version, also while it is closed, but no key of the page', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    expect(hasUnsentInput()).toBe(true)
+    expect(hasUnsavedPageInput()).toBe(false)
+    await closePanel()
+    expect(hasUnsentInput()).toBe(true)
+    expect(hasUnsavedPageInput()).toBe(false)
+  })
+})
+
+describe('a start', () => {
+  it('closes the panel, keeps the page and links to the task', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    start()
+    await closed()
+    expect(location()).toBe('/p/acme/needs-you')
+    expect(starts()[0]?.body).toMatchObject({ task: 'Fix the header' })
+    expect(readDraft('acme').text).toBe('')
+    expect(hasUnsentInput()).toBe(false)
+    expect(screen.getByText('Task started')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open task' }))
+    await waitFor(() => expect(location()).toBe('/p/acme/tasks/r1'))
+  })
+
+  it.each([
+    ['the server refuses', () => refusal('No free slot'), 'No free slot'],
+    ['the request fails', () => { throw new TypeError('Failed to fetch') }, /./],
+  ])('keeps everything and shows the reason when %s', async (_name, answer, reason) => {
+    let end!: () => void
+    serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise<void>((resolve) => { end = resolve }).then(answer) })
+    await open()
+    await openPanel()
+    await fill()
+    screen.getByRole('button', { name: 'Start task' }).focus()
+    start()
+    // The browser takes the focus from a disabled button. jsdom does not.
+    await started()
+    await waitFor(() => expect(textarea().readOnly).toBe(true))
+    act(() => { (document.activeElement as HTMLElement).blur() })
+    await act(async () => { end() })
+    await waitFor(() => expect(within(panel()!).getByRole('alert').textContent).toMatch(reason))
+    expect(textarea().value).toBe('Fix the header')
+    expect(textarea().readOnly).toBe(false)
+    expect(attached()).not.toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start task' }))
+    await closePanel()
+    await openPanel()
+    expect(within(panel()!).getByRole('alert').textContent).toMatch(reason)
+    type('Fix the header again')
+    expect(within(panel()!).queryByRole('alert')).toBeNull()
+  })
+
+  it('locks a panel that opens during the start, and closes it with an empty form after the answer', async () => {
+    const answer = deferredJson<{ id: string }>()
+    serve({ scoped: true, projects: PROJECTS, createRun: answer.fetch })
+    await open()
+    await openPanel()
+    await fill()
+    start()
+    await started()
+    await closePanel()
+    await openPanel()
+    expect(textarea().readOnly).toBe(true)
+    fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true })
+    expect(starts()).toHaveLength(1)
+    await act(async () => answer.release({ id: 'r9' }))
+    await closed()
+    await openPanel()
+    expect(textarea().value).toBe('')
+    expect(textarea().readOnly).toBe(false)
+    expect(attached()).toBeNull()
+  })
+
+  it('names the task in the notice when it is refused while the panel is closed', async () => {
+    let refuse!: () => void
+    serve({ scoped: true, projects: PROJECTS, createRun: () => new Promise((resolve) => {
+      refuse = () => resolve(refusal('No free slot'))
+    }) })
+    await open()
+    await openPanel()
+    await fill()
+    start()
+    await started()
+    await closePanel()
+    await act(async () => { refuse() })
+    expect((await screen.findByText(/Fix the header/)).textContent).toContain('No free slot')
+    await openPanel()
+    expect(textarea().value).toBe('Fix the header')
+    expect(attached()).not.toBeNull()
+  })
+})
+
+describe('the project of the panel', () => {
+  it('is named on All projects, and gets every request of the form', async () => {
+    serve({ scoped: true, projects: PROJECTS, plan: { steps: [{ id: 'a', name: 'Do it', prompt: '{{task}}' }], rationale: '', fallback: false } })
+    await open('/needs-you')
+    await openPanel()
+    expect(within(panel()!).getByRole('heading', { name: 'New task in acme name' })).not.toBeNull()
+    // The skill list and the tasks and files of the prompt.
+    for (const text of ['/om', '@x']) {
+      type(text)
+      textarea().setSelectionRange(text.length, text.length)
+      fireEvent.select(textarea())
+      await act(async () => {})
+      if (text === '/om') fireEvent.keyDown(textarea(), { key: 'Enter' })
+      else fireEvent.keyDown(textarea(), { key: 'Escape' })
+    }
+    // The base branch is a setting of the project.
+    fireEvent.pointerDown(document.querySelector('[data-slot="base-pill"]') as HTMLElement)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /develop/ }))
+    await waitFor(() => expect(requests.some(({ method, url }) => method === 'PUT' && url.endsWith('/config'))).toBe(true))
+    // Plan, save the chain, start it.
+    type('Plan this')
+    fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Plan task' }))
+    await screen.findByText('Proposed chain')
+    fireEvent.click(screen.getByRole('button', { name: 'Save as chain' }))
+    fireEvent.change(screen.getByLabelText('Chain name'), { target: { value: 'mine' } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(requests.some(({ method, url }) => method === 'POST' && url.endsWith('/workflows'))).toBe(true))
+    fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
+    await closed()
+    // A plain start also writes the skill that it used.
+    await openPanel()
+    fireEvent.click(screen.getByRole('radio', { name: 'Run now' }))
+    type('Start this')
+    start()
+    await closed()
+
+    const other = requests.map(({ url }) => url.replace(/\?.*/, '')).filter((url) => !url.startsWith('/api/v1/p/acme/'))
+    expect([...new Set(other)].sort().filter((url) => !/^\/api\/v1\/(health|models|runners|projects|providers\/|workspace\/|hosts)/.test(url))).toEqual([])
+    const sent = requests.filter(({ method }) => method !== 'GET').map(({ method, url }) => `${method} ${url}`)
+    for (const request of ['POST runs', 'POST plan', 'POST workflows', 'PUT config', 'PUT ui-state']) {
+      expect(sent).toContain(request.replace(' ', ' /api/v1/p/acme/'))
+    }
+  })
+
+  it('changes through the full page of the other project', async () => {
+    await open()
+    await openPanel()
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }))
+    fireEvent.click(await screen.findByText('other name'))
+    await closed()
+    expect(location()).toBe('/p/other/new')
+    expect(readDraft('acme').text).toBe('Fix the header')
+  })
+})
+
+describe('keys and focus', () => {
+  it('names the region, focuses the prompt, and gives the focus back to the control that opened it', async () => {
+    await open()
+    await openPanel()
+    expect(screen.getByRole('region', { name: 'New task' })).toBe(panel())
+    await waitFor(() => expect(document.activeElement).toBe(textarea()))
+    fireEvent.keyDown(textarea(), { key: 'Escape' })
+    await closed()
+    expect(document.activeElement).toBe(newTaskButton())
+  })
+
+  it('leaves the focus of the user on the page alone when it closes', async () => {
+    await open()
+    await openPanel()
+    const button = screen.getByRole('button', { name: 'On the page' })
+    act(() => button.focus())
+    act(() => { void go(-1) })
+    await closed()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('Escape in an open menu of the form closes only the menu, and on the page it does not close the panel', async () => {
+    await open()
+    await openPanel()
+    type('Fix')
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a skill or workflow' }))
+    const search = await screen.findByPlaceholderText('search skills & workflows…')
+    fireEvent.keyDown(search, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByPlaceholderText('search skills & workflows…')).toBeNull())
+    expect(panel()).not.toBeNull()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'On the page' }), { key: 'Escape' })
+    await act(async () => {})
+    expect(panel()).not.toBeNull()
+    fireEvent.keyDown(textarea(), { key: 'Escape' })
+    await closed()
+  })
+
+  it('below 1280 px it is a dialog, and the page behind it is out of use', async () => {
+    width = 1024
+    await open()
+    await openPanel()
+    expect(screen.getByRole('dialog', { name: 'New task' })).toBe(panel())
+    expect(screen.getByText('On the page').closest('[inert]')).not.toBeNull()
+    expect(panel()!.closest('[inert]')).toBeNull()
+    const dim = document.querySelector('[data-slot="new-task-panel-dim"]') as HTMLElement
+    fireEvent.pointerDown(dim)
+    fireEvent.click(dim)
+    await closed()
+    expect(screen.getByText('On the page').closest('[inert]')).toBeNull()
+    expect(document.activeElement).toBe(newTaskButton())
+  })
+
+  it('never shows two forms: New task on the full page focuses its form', async () => {
+    await open()
+    await openPanel()
+    const forms = () => document.querySelectorAll('[data-new-task-form]').length
+    expect(forms()).toBe(1)
+    act(() => { void go('/p/acme/new', { replace: true }) })
+    await waitFor(() => expect(location()).toBe('/p/acme/new'))
+    expect(forms()).toBe(1)
+    await ready()
+    act(() => textarea().blur())
+    fireEvent.click(newTaskButton())
+    expect(document.activeElement).toBe(textarea())
+    expect(forms()).toBe(1)
+  })
+})

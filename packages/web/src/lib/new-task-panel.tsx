@@ -5,6 +5,7 @@ import { useProjects } from '@/api/queries'
 import { defaultNewTaskProject } from '@/lib/default-new-task-project'
 import { focusNewTaskPrompt } from '@/lib/new-task-content'
 import { pathnameProjectId } from '@/lib/project-router'
+import { useMediaQuery } from '@/lib/use-media-query'
 
 /**
  * The New task panel, beside the page (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7).
@@ -23,6 +24,9 @@ import { pathnameProjectId } from '@/lib/project-router'
  */
 
 const STATE_KEY = 'newTaskPanel'
+
+/** How long a close waits for its step back in the history. */
+const STEP_BACK_MS = 500
 
 /** What an entry says of the panel. */
 interface PanelState {
@@ -45,7 +49,9 @@ const panelState = (location: Pick<Location, 'state'>) => record(record(location
 /** The project of the panel of a history entry, or null. */
 const panelProject = (location: Pick<Location, 'state'>): string | null => panelState(location).project ?? null
 
-const pageKey = (location: Location): string => panelState(location).page ?? location.key
+/** The key of the page's history entry. Opening and closing the panel does not change it, so what a
+ *  page restores for its entry stays as it is. */
+export const pageEntryKey = (location: Location): string => panelState(location).page ?? location.key
 
 const withPanel = (state: unknown, panel: PanelState) => ({ ...record(state), [STATE_KEY]: panel })
 
@@ -86,14 +92,20 @@ export class NewTaskPanelNavigation {
       const open = panelProject(here)
       if (open === null || (project !== undefined && !this.same(project, open))) return
       if (!panelState(here).opened) {
-        this.history.replace(address(here), withPanel(here.state, { page: pageKey(here) }))
+        this.withoutPanel(here)
         return
       }
-      const waiting = this.waiting = []
+      const waiting: (() => void)[] = this.waiting = []
       window.addEventListener('popstate', () => this.closed(waiting), { once: true })
       this.history.go(-1)
       // A memory history has moved already.
-      if (this.here().key !== here.key) this.closed(waiting)
+      if (this.here().key !== here.key) return this.closed(waiting)
+      // The browser can drop the step. No link of the app may wait for it without an end.
+      setTimeout(() => {
+        if (this.waiting !== waiting) return
+        this.withoutPanel(this.here())
+        this.closed(waiting)
+      }, STEP_BACK_MS)
     })
   }
 
@@ -101,6 +113,10 @@ export class NewTaskPanelNavigation {
   openPage(project: string): void {
     const base = this.basename === '/' ? '' : this.basename
     this.afterClose(() => this.history.push(`${base}/p/${encodeURIComponent(project)}/new`))
+  }
+
+  private withoutPanel(here: Location): void {
+    if (panelProject(here) !== null) this.history.replace(address(here), withPanel(here.state, { page: pageEntryKey(here) }))
   }
 
   private closed(waiting: (() => void)[]): void {
@@ -159,7 +175,7 @@ export class NewTaskPanelNavigation {
       if (act === 'focus' && plain) return focusNewTaskPrompt()
       if (act !== null && act !== 'focus' && method === 'push') {
         this.opener = document.activeElement
-        return this.history.push(address(here), withPanel(here.state, { project: act.open, opened: true, page: pageKey(here) }))
+        return this.history.push(address(here), withPanel(here.state, { project: act.open, opened: true, page: pageEntryKey(here) }))
       }
     }
     const keeps = panel !== null && !target.newTask && (target.project === null || this.same(target.project, panel))
@@ -189,13 +205,43 @@ export function useNewTaskPanelProject(): string | null {
   return panelProject(useLocation())
 }
 
+/** From this window width the panel stands beside the page, and the page stays in use. */
+const BESIDE_MIN_WIDTH = 1280
+const PANEL_WIDTH = 640
+
+export function useNewTaskPanelBeside(): boolean {
+  return useMediaQuery(`(min-width: ${BESIDE_MIN_WIDTH}px)`, true)
+}
+
+/** Is the page behind the panel, out of use? */
+export function useNewTaskPanelCovers(): boolean {
+  const beside = useNewTaskPanelBeside()
+  return useNewTaskPanelProject() !== null && !beside
+}
+
+/** Is the window `minWidth` wide for the page? An open panel beside the page takes its part. */
+export function usePageMinWidth(minWidth: number, fallback: boolean): boolean {
+  const open = useNewTaskPanelProject() !== null
+  return useMediaQuery(`(min-width: ${open ? Math.max(minWidth + PANEL_WIDTH, BESIDE_MIN_WIDTH) : minWidth}px)`, fallback)
+}
+
 /** How to close the panel. Null outside the app, such as in the test of one page. */
 export function useNewTaskPanelNavigation(): NewTaskPanelNavigation | null {
   return useContext(PanelContext)
 }
 
-/** The key of the page's history entry. Opening and closing the panel does not change it, so what a
- *  page restores for its entry stays as it is. */
 export function usePageEntryKey(): string {
-  return pageKey(useLocation())
+  return pageEntryKey(useLocation())
+}
+
+/** The way back from the page. An entry that only opened the panel is a step of the panel. */
+export function usePageHistory(): { steps: 1 | 2; isFirst: () => boolean } {
+  const location = useLocation()
+  const steps = panelState(location).opened ? 2 : 1
+  return {
+    steps,
+    // A bookmark, a new tab, or a boot alias the project redirect replaced (its key is no longer
+    // 'default', but the router's index stays 0).
+    isFirst: () => pageEntryKey(location) === 'default' || (window.history.state as { idx?: unknown } | null)?.idx === steps - 1,
+  }
 }

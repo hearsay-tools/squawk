@@ -13,7 +13,7 @@ import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
-import { scopeTo, useActiveProjectId, useIsOpen, useNavigate } from '@/lib/project-router'
+import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
 import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems, workspaceNavItems, type NavItem } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
@@ -355,8 +355,7 @@ export function CommandPalette({
   // (GitHub/Linear) is the browser-usable accelerator and the one the hint chips advertise;
   // ⌘N stays registered for a window that lets it through.
   useCommandShortcut('n', newTask)
-  const isOpen = useIsOpen()
-  useBareKeys({ 'new-task': canCreateTask && !isOpen('/new') ? newTask : undefined })
+  useBareKeys({ 'new-task': canCreateTask ? newTask : undefined })
 
   React.useEffect(() => {
     const onOpen = () => setOpen(true)

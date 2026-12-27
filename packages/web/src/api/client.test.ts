@@ -247,7 +247,7 @@ describe('request shapes', () => {
     },
     {
       name: 'createRun',
-      call: () => createRun({ task: 'do it', workflow: 'quick-task' }),
+      call: () => createRun({ task: 'do it', workflow: 'quick-task' }, 'default'),
       path: '/api/v1/runs',
       method: 'POST',
       body: { task: 'do it', workflow: 'quick-task' },
@@ -585,7 +585,7 @@ describe('errors', () => {
 
   it('carries the 409 extras the server pairs with the reason', async () => {
     fail(409, JSON.stringify({ error: 'push failed: no upstream', manual: 'git merge cez/abc' }))
-    const error = (await createRun({ task: 't', workflow: 'quick-task' }).catch((e: unknown) => e)) as ApiError
+    const error = (await createRun({ task: 't', workflow: 'quick-task' }, 'default').catch((e: unknown) => e)) as ApiError
     expect(error.status).toBe(409)
     expect(error.message).toBe('push failed: no upstream')
     // The manual way out has to reach the UI — a 409 the user cannot act on is a dead end.

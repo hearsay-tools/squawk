@@ -1156,7 +1156,7 @@ describe('retained task submission (#164)', () => {
     await waitFor(() => expect(requests.filter(r => r.method === 'POST' && r.url === '/api/v1/runs')).toHaveLength(2))
   })
 
-  it('does not clear or navigate away from a newer draft after the submitting route unmounts', async () => {
+  it('locks a form that opens during the start, and empties it when the start is answered', async () => {
     const delayed = deferredJson<{ id: string }>()
     serve({ createRun: delayed.fetch })
     const first = renderNewTask()
@@ -1166,15 +1166,21 @@ describe('retained task submission (#164)', () => {
     first.unmount()
     renderNewTask()
     await pillReady()
-    fireEvent.change(textarea(), { target: { value: 'New task' } })
+    expect(textarea().value).toBe('Old task')
+    expect(textarea().readOnly).toBe(true)
+    expect(screen.getByText('Starting task…')).not.toBeNull()
+    fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true })
+    expect(requests.filter(r => r.method === 'POST' && r.url === '/api/v1/runs')).toHaveLength(1)
     await act(async () => delayed.release({ id: 'old-task' }))
-    expect(readDraft().text).toBe('New task')
-    expect(textarea().value).toBe('New task')
+    await waitFor(() => expect(textarea().value).toBe(''))
+    expect(textarea().readOnly).toBe(false)
+    expect(readDraft().text).toBe('')
     expect(location()).toBe('/new')
+    expect(await screen.findByRole('button', { name: 'Open task' })).not.toBeNull()
   })
 })
 
-it('a late plan start cannot clear a remounted draft', async () => {
+it('a late plan start clears the plan and the text of a form that opened again', async () => {
   const delayed = deferredJson<{ id: string }>()
   serve({ createRun: delayed.fetch })
   const first = renderNewTask('/new')
@@ -1183,11 +1189,12 @@ it('a late plan start cannot clear a remounted draft', async () => {
   await waitFor(() => expect(requests.some(r => r.url === '/api/v1/runs' && r.method === 'POST')).toBe(true))
   first.unmount()
   renderNewTask()
-  await pillReady()
-  fireEvent.change(textarea(), { target: { value: 'Newer draft' } })
+  const start = document.querySelector('[data-slot="plan-start"]') as HTMLButtonElement
+  expect(start.disabled).toBe(true)
   await act(async () => delayed.release({ id: 'old-created-task' }))
-  expect(readDraft().text).toBe('Newer draft')
-  expect(textarea().value).toBe('Newer draft')
+  await waitFor(() => expect(document.querySelector('[data-slot="plan-review"]')).toBeNull())
+  expect(readDraft().text).toBe('')
+  expect(textarea().value).toBe('')
 })
 
 it('clears the submitted dictation draft after delayed creation succeeds', async () => {

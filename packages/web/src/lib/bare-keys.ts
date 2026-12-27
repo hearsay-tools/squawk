@@ -17,7 +17,7 @@ export const BARE_KEYS = [
   { key: 'k', action: 'previous-item', leaves: true },
   { key: '[', action: 'toggle-task-list', leaves: false },
   { key: 'p', action: 'project-switch', leaves: false },
-  { key: 'c', action: 'new-task', leaves: true },
+  { key: 'c', action: 'new-task', leaves: false },
 ] as const
 
 type BareKeyEntry = (typeof BARE_KEYS)[number]
@@ -31,15 +31,20 @@ const OPEN_OVERLAY = [
   '[role="listbox"][data-state="open"]',
 ].join(', ')
 
-/** Is a menu, panel or dialog open? Its keys are its own: a menu finds an item by typing. */
-export function isOverlayOpen(root: ParentNode = document): boolean {
-  return root.querySelector(OPEN_OVERLAY) !== null
+/** Is a menu, panel or dialog open, other than `except`? Its keys are its own: a menu finds an item
+ *  by typing. The New task panel beside the page is a region, not an overlay. */
+export function isOverlayOpen(root: ParentNode = document, except: Element | null = null): boolean {
+  return [...root.querySelectorAll(OPEN_OVERLAY)].some((overlay) => overlay !== except)
 }
+
+/** The other keys act on the page, and the user is not on the page here. */
+const inNewTaskPanel = (target: EventTarget | null) => target instanceof Element && target.closest('[data-slot="new-task-panel"]') !== null
 
 /** The bare key of a keydown, or null in a field, with a modifier, or while an overlay is open. */
 function bareKey(event: KeyboardEvent): BareKeyEntry | null {
   const entry = BARE_KEYS.find(({ key }) => shouldTriggerKeyShortcut(event, key))
-  return entry && !event.defaultPrevented && !isOverlayOpen() ? entry : null
+  if (!entry || event.defaultPrevented || isOverlayOpen()) return null
+  return entry.action === 'new-task' || !inNewTaskPanel(event.target) ? entry : null
 }
 
 /** Handle some of the bare keys for the component's lifetime. A key that has nowhere to go now gets

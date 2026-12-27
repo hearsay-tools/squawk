@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useCapabilityAvailability } from '@/lib/capabilities'
 import { Link } from '@/lib/project-router'
+import { usePageEntryKey } from '@/lib/new-task-panel'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { cn } from '@/lib/utils'
 import { NotFoundRoute } from '@/routes/not-found'
@@ -69,6 +70,7 @@ function usePages<T extends ListDetailItem>(config: Props<T>, q: string, fence: 
 function usePosition<T extends ListDetailItem>(result: ReturnType<typeof usePages<T>>, scroller: RefObject<HTMLDivElement | null>) {
   const client = useQueryClient()
   const location = useLocation()
+  const entry = usePageEntryKey()
   const key = location.pathname + location.search
   const navigation = useNavigationType()
   // useLeaveReader pushes the recorded source when the browser cannot skip frame history.
@@ -76,11 +78,11 @@ function usePosition<T extends ListDetailItem>(result: ReturnType<typeof usePage
   const restored = useRef('')
   const pages = result.data?.pages.length
   useLayoutEffect(() => {
-    if (!pages || result.isPlaceholderData || restored.current === location.key || !scroller.current) return
+    if (!pages || result.isPlaceholderData || restored.current === entry || !scroller.current) return
     const saved = positions.get(client)?.get(key)
     const list = scroller.current
     if (!saved || (navigation !== 'POP' && saved.entry !== fallback) || result.isFetchNextPageError) {
-      restored.current = location.key
+      restored.current = entry
       list.scrollTop = 0
       return
     }
@@ -89,14 +91,14 @@ function usePosition<T extends ListDetailItem>(result: ReturnType<typeof usePage
       if (!result.isFetching) void result.fetchNextPage()
       return
     }
-    restored.current = location.key
+    restored.current = entry
     list.scrollTop = row ? saved.scroll : 0
     row?.focus({ preventScroll: true })
-  }, [client, fallback, key, location.key, navigation, pages, result, scroller])
+  }, [client, fallback, key, entry, navigation, pages, result, scroller])
   return {
     remember(row: string) {
       const entries = positions.get(client) ?? new Map<string, Position>()
-      entries.set(key, { entry: location.key, row, pages: pages ?? 1, scroll: scroller.current?.scrollTop ?? 0 })
+      entries.set(key, { entry, row, pages: pages ?? 1, scroll: scroller.current?.scrollTop ?? 0 })
       positions.set(client, entries)
     },
     clear(next: URLSearchParams) {
@@ -212,12 +214,13 @@ function Empty<T extends ListDetailItem>({ config, q, clear }: { config: Props<T
 type Entry<T extends ListDetailItem> = { config: Props<T>; item: T; remember: (id: string) => void }
 function useOpen<T extends ListDetailItem>({ item, config, remember }: Entry<T>) {
   const location = useLocation()
+  const entry = usePageEntryKey()
   const params = new URLSearchParams(location.search)
   params.set('reader', item.id)
   return {
     to: config.openTo?.(item) ?? { pathname: location.pathname, search: `?${params}` },
     state: config.openTo ? config.openState?.(item) : {
-      readerFrom: location.pathname + location.search + location.hash, filesRestoreKey: location.key,
+      readerFrom: location.pathname + location.search + location.hash, filesRestoreKey: entry,
     },
     onClick: () => remember(item.id),
   }

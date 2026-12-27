@@ -2,7 +2,7 @@ import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
@@ -35,6 +35,13 @@ import {
   skillKeywords,
   skillKey,
 } from '@/lib/skills'
+import {
+  addNewTaskAttachment,
+  showNewTaskForm,
+  updateNewTaskContent,
+  useNewTaskContent,
+  type NewTaskContent,
+} from '@/lib/new-task-content'
 import { orderProjects } from '@/lib/project-order'
 import { useProjectOrder } from '@/lib/use-project-order'
 import { cn } from '@/lib/utils'
@@ -44,11 +51,13 @@ import {
   routeRunMode,
   useAccountSelection,
   useEngineSelection,
+  useFormContentKey,
   useNewTaskDeepLink,
   useNewTaskDraft,
   useNewTaskSubmit,
   useComposerOptions,
   usePromptTemplates,
+  useFocusAfterRequest,
   useProviderReadyFocus,
   useSourceSelection,
 } from './new-task-controller'
@@ -82,37 +91,92 @@ const COMPOSER_MODE = {
   },
 } as const
 
-/**
- * `/new` — Start from design.pen 1A–1D: page intro, editor + model/effort, then the 330px
- * execution panel on desktop. Mobile keeps those controls in document flow under the draft.
- * In plan-first mode (#383, the `Start | Plan first` segment) submit runs `POST /api/plan`
- * and opens the review page (plan-review.tsx) instead of starting a run.
- *
- * `/new?skill=&ref=` prefills the composer (new-task-params.ts); it never starts a task.
- *
- * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx.
- */
+/** Which project a form is for, and what its surface does with it. */
+interface NewTaskFormProps {
+  surface: 'page' | 'panel'
+  /** The project by name. Undefined only in a test of the form without one. */
+  projectId: string | undefined
+  /** The query of `/new?skill=&ref=`. It prefills the composer; it never starts a task. */
+  link: URLSearchParams
+  onPickProject: (projectId: string) => void
+}
+
+/** The full page: direct links, links from another host, a reload and Run on. */
 export function NewTaskRoute() {
   const [search] = useSearchParams()
-  const agentOptionsRef = useRef<HTMLDivElement>(null)
-  const composerRef = useRef<ComposerHandle>(null)
-  const draftPanelRef = useRef<HTMLDivElement>(null)
+  const { projectId } = useParams()
+  const navigate = useNavigate()
+  const { plan } = useNewTaskContent(useFormContentKey(projectId))
+  return (
+    <FormPage
+      route="new"
+      density="full"
+      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
+      className="relative isolate overflow-x-clip pb-16"
+      header={newTaskHeader(plan !== null)}
+    >
+      <NewTaskForm
+        surface="page"
+        projectId={projectId}
+        link={search}
+        // An explicit `/p/<id>` target: the scoped navigate wrapper passes already
+        // scoped paths through untouched, so this is a genuine cross-project jump.
+        onPickProject={(next) => navigate(`/p/${encodeURIComponent(next)}/new`, { replace: true })}
+      />
+    </FormPage>
+  )
+}
 
-  // The composer's project (multi-project spec, step 3.4):
-  //  - `urlProjectId` is what the URL names — always a real project, boot included. It is the
-  //    pill's selected value and what a swap navigates away from.
-  //  - `scope.projectId` is the API/cache scope — the real project id for every routed project
-  //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
-  //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
-  const { projectId: urlProjectId } = useParams()
+const NO_LINK = new URLSearchParams()
+
+/** The form beside the page. The host gives it the scope of `projectId`. */
+export function NewTaskPanelForm({ projectId, onPickProject }: Pick<NewTaskFormProps, 'onPickProject'> & { projectId: string }) {
+  return <NewTaskForm surface="panel" projectId={projectId} link={NO_LINK} onPickProject={onPickProject} />
+}
+
+/** The focus of the form: on the plan while the user reviews it, else on the prompt. */
+function useFormFocus(contentKey: string) {
+  const composerRef = useRef<ComposerHandle>(null)
+  const planRef = useRef<HTMLElement>(null)
+  const focusPrompt = useCallback((options?: FocusOptions) => composerRef.current?.focus(options), [])
+  useLayoutEffect(
+    () => showNewTaskForm(contentKey, () => planRef.current ? planRef.current.focus() : focusPrompt()),
+    [contentKey, focusPrompt],
+  )
+  return { composerRef, planRef, focusPrompt }
+}
+
+/**
+ * The New task form: the editor with its model and effort, and the execution settings, beside it
+ * where the width allows. In plan-first mode (#383, the `Start | Plan first` segment) submit runs
+ * `POST /api/plan` and opens the review (plan-review.tsx) instead of starting a run.
+ *
+ * State and effects live in new-task-controller.ts, layout sections in new-task-sections.tsx, and
+ * what outlives the form in lib/new-task-content.ts.
+ */
+function NewTaskForm({ surface, projectId: urlProjectId, link, onPickProject }: NewTaskFormProps) {
+  const agentOptionsRef = useRef<HTMLDivElement>(null)
+
+  // The form's project (multi-project spec, step 3.4):
+  //  - `urlProjectId` is the project by name, boot included: the pill's value and what a swap leaves.
+  //  - `draftProjectId` is the API/cache scope — the same project, or `null` when rendered
+  //    unmounted in a standalone component test. It keys the draft
+  //    (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const draftProjectId = useProjectScope().projectId
+  const contentKey = useFormContentKey(urlProjectId)
+  const { attachments } = useNewTaskContent(contentKey)
+  const { composerRef, planRef, focusPrompt } = useFormFocus(contentKey)
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
   const registered = useRunners().data
-  const [linkSearch] = useState(() => search.toString())
+  const [linkSearch] = useState(() => link.toString())
   const [deepLink] = useState(() => parseNewTaskParams(linkSearch, registered))
   const linkedRunner = parseNewTaskParams(linkSearch, registered).runner
+  useLayoutEffect(() => {
+    // A link that brings its own task hides behind no plan of an earlier one.
+    if (deepLink.ref !== '' || deepLink.skill !== '') updateNewTaskContent(contentKey, { plan: null, error: null })
+  }, [contentKey, deepLink])
 
   const repo = useRepo()
   const uiState = useUiState()
@@ -134,10 +198,9 @@ export function NewTaskRoute() {
     clearArrivalError,
     confirmArrival,
     cancelArrival,
-  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
+  } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId, useNewTaskContent(contentKey).running)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
-  const [attachmentCount, setAttachmentCount] = useState(0)
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
@@ -150,17 +213,19 @@ export function NewTaskRoute() {
     bootProject: composer.bootProject,
     draftText: draft.text,
     draftSource: source,
-    attachmentCount,
+    attachmentCount: attachments.length,
     submissionPending,
   })
   const templates = usePromptTemplates({ uiState, source, sourcesReady, draftText: draft.text, submissionPending, update })
-  useProviderReadyFocus(engine.providersReady)
+  useProviderReadyFocus(engine.providersReady, focusPrompt)
 
   const hasGit = repo.data === undefined || repo.data.info !== null
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
-  const { plan, setPlan, planning, starting, submit, startPlanned } = useNewTaskSubmit({
+  const { plan, setPlan, running, error, clearError, submit, startPlanned } = useNewTaskSubmit({
+    contentKey,
+    surface,
     draft,
     draftProjectId,
     engine,
@@ -174,35 +239,22 @@ export function NewTaskRoute() {
     mounted,
     clearStarted,
   })
-  useNewTaskDeepLink({ deepLink, search, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
+  useFocusAfterRequest(running)
+  useNewTaskDeepLink({ deepLink, search: link, sourcesReady: sourcesReady && sources.skillsSettled && !engine.providers.isPending && accounts.accountsSettled, listUnchecked: sources.listUnchecked, skillList, update })
 
   const { providers, providersReady } = engine
-  const mode = draft.planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start
+  const view = newTaskViewState({ running, planFirst: draft.planFirst, submittingDraft, arrivalError, moveError: runOn.moveError, startError: error?.message ?? null })
+  const { mode } = view
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
-  const runModeNote = composerRunModeNote({ worktree: runMode.worktree, hasGit })
-  const view = newTaskViewState({
-    starting,
-    planning,
-    submittingDraft,
-    arrivalError,
-    moveError: runOn.moveError,
-  })
 
   return (
-    <FormPage
-      route="new"
-      density="full"
-      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
-      className="relative isolate overflow-x-clip pb-16"
-      header={newTaskHeader(plan !== null)}
-    >
+    <div data-new-task-form={surface}>
       <OptionReview {...composer.review} />
       <div
         data-slot="new-task-layout"
         data-persisted-draft={persisted || undefined}
-        ref={draftPanelRef}
         style={plan !== null ? { display: 'none' } : undefined}
         className="relative z-[1] w-full"
       >
@@ -211,32 +263,24 @@ export function NewTaskRoute() {
           ref={composerRef}
           onSubmit={submit}
           retainDraftUntilSuccess
-          idleFeedback={
-            // Inside the composer grid, quiet for the safe isolated-worktree default; surfaces
-            // only when the run will edit the checkout directly or has no git repository.
-            runModeNote ? (
-              <p
-                data-slot="run-mode-note"
-                className={cn('text-xs', hasGit ? 'text-semantic-amber' : 'text-muted-foreground')}
-              >
-                {runModeNote}
-              </p>
-            ) : undefined
-          }
+          idleFeedback={runModeNote({ worktree: runMode.worktree, hasGit })}
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
           externalError={view.externalError}
-          onAttachmentsChange={setAttachmentCount}
+          attachments={attachments}
+          onAttachmentsValueChange={(next) => updateNewTaskContent(contentKey, { attachments: next })}
+          onAttachmentRead={(file) => addNewTaskAttachment(contentKey, file)}
           clearOnSuccess={mode.clearOnSuccess}
+          pending={running !== null}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
           value={draft.text}
-          onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); update({ text }) }}
+          onValueChange={(text) => { clearArrivalError(); runOn.clearMoveError(); clearError(); update({ text }) }}
           draftPersisted={persisted}
           autoFocus
           placeholder={TASK_PLACEHOLDER}
           ariaLabel="Describe a task for the agent"
           sendAriaLabel={mode.sendAriaLabel}
-          disabled={!providersReady || starting}
+          disabled={!providersReady}
           disabledReason={unavailableReason}
           autocompleteSkills
           skillRunner={engine.displayRunner}
@@ -244,7 +288,8 @@ export function NewTaskRoute() {
           footerStart={
             <ComposerFooterStart
               projects={composer.projectList}
-              urlProjectId={urlProjectId}
+              projectId={urlProjectId}
+              onPickProject={onPickProject}
               templates={templates}
               onInsertTemplate={(text) => composerRef.current?.insertAtCaret(text)}
               sources={sources}
@@ -281,14 +326,14 @@ export function NewTaskRoute() {
               inheritedWakeLimit={resolveComposerWakeLimit(config.data, runWorkflow)}
               selectedWorkflow={runWorkflow}
               options={composer.rows}
-              completionDisabled={starting || planning}
+              completionDisabled={running === 'plan'}
             />
           }
           footerEnd={
             <ComposerFooterEnd
               showConfigureProviders={!providersReady && !providers.isPending}
               planFirst={draft.planFirst}
-              planning={planning}
+              planning={running === 'plan'}
               onModeChange={(planFirst) => update({ planFirst })}
             />
           }
@@ -297,8 +342,9 @@ export function NewTaskRoute() {
 
       {plan !== null ? (
         <PlanReview
+          ref={planRef}
           plan={plan}
-          starting={starting}
+          starting={running === 'start'}
           startAvailable={providersReady && !composer.review.blocked}
           startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
           startUnavailableAction={
@@ -306,18 +352,18 @@ export function NewTaskRoute() {
               <Link to="/settings/agent-defaults#providers">Configure providers</Link>
             ) : undefined
           }
-          onStepsChange={(steps) => setPlan((current) => (current ? { ...current, steps } : current))}
+          onStepsChange={(steps) => setPlan({ ...plan, steps })}
           onStart={() => void startPlanned()}
           onDiscard={() => {
             setPlan(null)
-            requestAnimationFrame(() => draftPanelRef.current?.querySelector('textarea')?.focus())
+            requestAnimationFrame(() => focusPrompt())
           }}
         />
       ) : null}
       <RunOnLeaveBehindDialog
         pending={runOn.pendingLeaveBehind}
         draftText={draft.text}
-        attachmentCount={attachmentCount}
+        attachmentCount={attachments.length}
         draftSource={source}
         onCancel={runOn.cancelLeaveBehind}
         onConfirm={runOn.confirmLeaveBehind}
@@ -329,7 +375,19 @@ export function NewTaskRoute() {
         onCancel={cancelArrival}
         onConfirm={confirmArrival}
       />
-    </FormPage>
+    </div>
+  )
+}
+
+/** Inside the composer grid, quiet for the safe isolated-worktree default; shows only when the run
+ *  will edit the checkout directly or has no git repository. */
+function runModeNote({ worktree, hasGit }: { worktree: boolean; hasGit: boolean }): ReactNode {
+  const note = composerRunModeNote({ worktree, hasGit })
+  if (!note) return undefined
+  return (
+    <p data-slot="run-mode-note" className={cn('text-xs', hasGit ? 'text-semantic-amber' : 'text-muted-foreground')}>
+      {note}
+    </p>
   )
 }
 
@@ -363,16 +421,18 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
   )
 }
 
-function newTaskViewState(input: {
-  starting: boolean
-  planning: boolean
+function newTaskViewState({ running, planFirst, submittingDraft, arrivalError, moveError, startError }: {
+  running: NewTaskContent['running']
+  planFirst: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
+  startError: string | null
 }) {
   return {
-    submitting: input.starting || input.planning || input.submittingDraft,
-    externalError: input.arrivalError ?? input.moveError,
+    submitting: running !== null || submittingDraft,
+    externalError: arrivalError ?? moveError ?? startError,
+    mode: planFirst ? COMPOSER_MODE.plan : COMPOSER_MODE.start,
   }
 }
 
@@ -400,20 +460,21 @@ function newTaskHeader(reviewingPlan: boolean) {
 /** Project, template and source pickers at the head of the composer footer. */
 function ComposerFooterStart({
   projects,
-  urlProjectId,
+  projectId,
+  onPickProject,
   templates,
   onInsertTemplate,
   sources,
   onPickSource,
 }: {
   projects: readonly ProjectListEntry[]
-  urlProjectId: string | undefined
+  projectId: string | undefined
+  onPickProject: (projectId: string) => void
   templates: readonly PromptTemplate[]
   onInsertTemplate: (text: string) => void
   sources: ReturnType<typeof useSourceSelection>
   onPickSource: (source: TaskSource | null) => void
 }) {
-  const navigate = useNavigate()
   return (
     <>
       {/* The project pill LEADS the row (mockup new-task-project.html): everything to
@@ -422,14 +483,8 @@ function ComposerFooterStart({
           actually holds more than one project — with a single one the control offers
           nothing and the composer keeps the shape it has always had, the same rule the
           sidebar's project groups follow. */}
-      {projects.length > 1 && urlProjectId !== undefined ? (
-        <ProjectPill
-          projects={projects}
-          projectId={urlProjectId}
-          // An explicit `/p/<id>` target: the scoped navigate wrapper passes already
-          // scoped paths through untouched, so this is a genuine cross-project jump.
-          onPick={(next) => navigate(`/p/${encodeURIComponent(next)}/new`, { replace: true })}
-        />
+      {projects.length > 1 && projectId !== undefined ? (
+        <ProjectPill projects={projects} projectId={projectId} onPick={onPickProject} />
       ) : null}
       <PromptTemplateMenu label="Template" templates={templates} onInsert={onInsertTemplate} />
       <SourcePill

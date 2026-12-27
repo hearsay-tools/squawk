@@ -115,7 +115,7 @@ export async function getArchivedRuns(
   // Validated: the Archived tab and an issue's linked tasks merge these rows into their lists, so a
   // malformed body must be an error the view can show, never a crash.
   return unwrapValidated(
-    await cez.api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: queryScope() }, query }, init(opts)),
+    await cez.api.v1.p[':projectId']['run-summaries'].archived.$get({ param: { projectId: opts?.projectId ?? queryScope() }, query }, init(opts)),
     '/run-summaries/archived', archivedRunsResponseSchema,
   )
 }
@@ -356,9 +356,9 @@ export function runFileRawUrl(id: string, path: string): string {
 }
 
 /** ×1 answers the run record; ×2/×3 answers `{ runs }` — narrow on `'runs' in result`. */
-export async function createRun(input: CreateRunInput): Promise<CreateRunResponse> {
+export async function createRun(input: CreateRunInput, projectId: string): Promise<CreateRunResponse> {
   return unwrap(
-    await cez.api.v1.p[':projectId'].runs.$post({ param: { projectId: queryScope() }, json: input }),
+    await cez.api.v1.p[':projectId'].runs.$post({ param: { projectId }, json: input }),
     '/runs',
   )
 }

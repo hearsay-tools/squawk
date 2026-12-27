@@ -1,5 +1,6 @@
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { WAKE_LIMIT_DEFAULT, wakeLimitSchema, type WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
+import { resetNewTaskContent } from '@/lib/new-task-content'
 import { hostScopedStorageKey, hostStorageKey, matchesHostStorageKey } from '@/lib/host-storage'
 import type { DraftTaskSource as TaskSource } from './new-task-form'
 
@@ -593,6 +594,7 @@ export function clearStartedDraft(projectId: string | null = null, expectedRevis
 /** Test isolation — drop EVERY project's cache and stored draft, so the next read re-consults
  *  storage (a fresh page). */
 export function resetDraft(): void {
+  resetNewTaskContent()
   cache.clear()
   revisions.clear()
   stored.clear()

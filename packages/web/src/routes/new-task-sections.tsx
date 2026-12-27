@@ -8,7 +8,7 @@ import { Link } from '@/lib/project-router'
 import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
-import { queryKeys } from '@/api/queries'
+import { useQueryScope } from '@/api/project-scope-context'
 import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import type { WakeLimit } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
@@ -364,10 +364,11 @@ function BaseBranchRow({ repo, worktree }: { repo: RepoResponse | undefined; wor
  *  mutates the server and refetches, rather than living in the draft. Hidden without git. */
 function BaseBranchPill({ repo, disabled }: { repo: RepoResponse; disabled: boolean }) {
   const queryClient = useQueryClient()
+  const projectId = useQueryScope()
   const mutation = useMutation({
-    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }),
+    mutationFn: (baseBranch: string | null) => putConfig({ baseBranch }, projectId),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repo })
+      void queryClient.invalidateQueries({ queryKey: [projectId, 'repo'] })
       toast(
         result.baseBranch
           ? `New tasks will branch off "${result.baseBranch}" (PRs target it too).`

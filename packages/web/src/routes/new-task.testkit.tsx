@@ -210,6 +210,8 @@ export function serve(overrides: {
   /** `GET /api/v1/projects`. Omitted answers a 404 — no registry. */
   projects?: unknown
   options?: unknown
+  /** Answer the requests of a named project too. The record keeps the full address. */
+  scoped?: boolean
 } = {}) {
   const data = {
     health: HEALTH,
@@ -232,6 +234,7 @@ export function serve(overrides: {
     createRun: { id: 'r1' },
     createRunStatus: 201,
     plan: PLAN,
+    scoped: false,
     saveWorkflow: [{ status: 201, body: { path: '.ai/cezar/workflows/my-chain.yaml', name: 'my chain' } }],
     ...overrides,
   }
@@ -288,7 +291,8 @@ export function serve(overrides: {
       const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined
       const request: Recorded = { method, url, body }
       requests.push(request)
-      return answerFromRoutes(routes, request, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
+      const route = data.scoped ? { ...request, url: url.replace(/^\/api\/v1\/p\/[^/]+/, '/api/v1') } : request
+      return answerFromRoutes(routes, route, () => jsonResponse({ error: `unmocked ${method} ${url}` }, 404))
     }),
   )
 }

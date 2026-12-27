@@ -28,7 +28,8 @@ import { PreviewSplit } from './preview-split'
 import { PreviewPaneContext, SplitWorkbenchContext, usePreviewPaneState, useTabPaneWidth, worktreeRemoved, type PreviewOpenRequest, type PreviewPaneState, type SplitWorkbench } from './preview-state'
 import { deriveTaskPage, readSidePane, reportMissing, readSideTab, rememberSidePane, rememberSideTab, taskRouteSegments, taskRouteTab, type SideTab, type TaskPage } from './task-page'
 import { useAgentPageLive } from './use-agent-page-live'
-import { SIDE_PANE_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { usePageMinWidth } from '@/lib/new-task-panel'
+import { SIDE_PANE_MIN_WIDTH } from '@/lib/use-media-query'
 
 export { needsYouCapability } from './needs-you'
 
@@ -97,7 +98,7 @@ export function TaskPreviewLayout() {
   const run = useRun(id)
   const health = useHealth()
   const location = useLocation()
-  const wide = useMediaQuery(SIDE_PANE_QUERY, false)
+  const wide = usePageMinWidth(SIDE_PANE_MIN_WIDTH, false)
   const prefs = useSidePanePrefs()
   const artifactId = artifactRouteId(location.pathname)
   const taskTabs = useCockpitTaskTabs(id ?? '', artifactId)

@@ -1,7 +1,7 @@
 import { keepPreviousData, useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
-import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
+import { useQueryScope } from './project-scope-context'
 import { queryKeys } from './query-keys'
 import type { FinishGithubAppRegistrationInput, GithubLoginResponse, SetGithubLoginInput, StartGithubAppInput } from '@open-mercato/cezar-api-client/contract/github-login-requests'
 import {
@@ -30,17 +30,16 @@ import {
 } from './client'
 
 export function useWorkflows() {
+  const projectId = useQueryScope()
   return useQuery({
-    queryKey: queryKeys.workflows,
-    queryFn: ({ signal }) => getWorkflows({ signal }),
+    queryKey: [projectId, 'workflows'] as const,
+    queryFn: ({ signal }) => getWorkflows({ signal, projectId }),
   })
 }
 
 export function useRepo(projectId?: string) {
-  return useQuery({
-    queryKey: projectId ? ([projectId, 'repo'] as const) : queryKeys.repo,
-    queryFn: ({ signal }) => getRepo({ signal }, projectId),
-  })
+  const scope = useQueryScope()
+  return useProjectRepo(projectId ?? scope)
 }
 
 /** `useRepo` with an EXPLICIT scope, for the Git section list. The key
@@ -98,9 +97,11 @@ export function useRepoCommit(sha: string | undefined) {
  *  model presets. Task-start surfaces read this project-scoped query for both runner and model
  *  defaults; `/api/health` is workspace-level and intentionally describes only the boot repo. */
 export function useConfig(projectId?: string, enabled = true) {
+  const own = useQueryScope()
+  const scope = projectId ?? own
   return useQuery({
-    queryKey: projectId ? ([projectId, 'config'] as const) : queryKeys.config,
-    queryFn: ({ signal }) => getConfig({ signal, ...(projectId ? { projectId } : {}) }),
+    queryKey: [scope, 'config'] as const,
+    queryFn: ({ signal }) => getConfig({ signal, projectId: scope }),
     enabled,
   })
 }
@@ -143,7 +144,8 @@ export function useProjectUiState(projectId: string, enabled = true) {
 }
 
 export function useUiState(enabled = true, projectId?: string) {
-  return useProjectUiState(projectId ?? queryScope(), enabled)
+  const scope = useQueryScope()
+  return useProjectUiState(projectId ?? scope, enabled)
 }
 
 /** The selected project's Cockpit and Agents logins (Settings → GitHub login). */

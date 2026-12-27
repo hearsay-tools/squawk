@@ -1,12 +1,11 @@
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 
 import { createRun, postPlan, putUiState } from '@/api/client'
 import { useRunnerAvailability } from '@/api/agent-accounts'
 import { planRunner, runnerIds, useResolvedRunner, useRunners } from '@/api/runners'
 import {
-  queryKeys,
   useConfig,
   useProviderStatus,
   useProjects,
@@ -18,6 +17,8 @@ import {
   useWorkspaceConfig,
 } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
+import { useOnHostRecover, isHostConnectionError } from '@/api/host-connection'
+import { useProjectScope, useQueryScope } from '@/api/project-scope-context'
 import { toast } from '@/components/ui/toaster'
 import {
   autoApplyText,
@@ -27,6 +28,17 @@ import {
 import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
 import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
+import {
+  clearSentAttachments,
+  isNewTaskFormShown,
+  newTaskContentKey,
+  readNewTaskContent,
+  updateNewTaskContent,
+  useNewTaskContent,
+  type NewTaskContent,
+  type OptionChoice as Choice,
+} from '@/lib/new-task-content'
+import { useNewTaskPanelNavigation } from '@/lib/new-task-panel'
 import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
@@ -71,9 +83,9 @@ import type { NewTaskParams } from './new-task-params'
 import { buildPlannedRunBody, pendingPlanOf, type PendingPlan } from './new-task-plan'
 
 /**
- * The `/new` route's state and side effects (hearsay-tools/cezarion#1598), split out of
- * `NewTaskRoute` one concern per hook. Each hook takes what it reads as explicit input, so
- * the route body shows the data flow from draft to submit in one place.
+ * The state and side effects of the New task form (hearsay-tools/cezarion#1598), split out of
+ * `NewTaskForm` one concern per hook. Each hook takes what it reads as explicit input, so
+ * the form body shows the data flow from draft to submit in one place.
  */
 
 type Navigate = ReturnType<typeof useNavigate>
@@ -188,6 +200,8 @@ function initialDraft(
   }
 }
 
+const hasLink = ({ ref, skill, runner, account }: NewTaskParams) => ref !== '' || skill !== '' || runner !== undefined || account !== undefined
+
 /** The draft survives navigation (module store); explicit deep-link params beat it — a
  *  pasted `/new?skill=&ref=` link states intent, a leftover draft only remembers it.
  *  `linkedRunner` is the link's runner once the runners list names it: when the list answers
@@ -195,8 +209,10 @@ function initialDraft(
 export function useNewTaskDraft(
   draftProjectId: string | null,
   deepLink: NewTaskParams,
-  linkedRunner?: Runner,
-  urlProjectId?: string,
+  linkedRunner: Runner | undefined,
+  urlProjectId: string | undefined,
+  /** The request that is on its way for this draft, from this form or an earlier one. */
+  running: NewTaskContent['running'],
 ) {
   const [{ draft: initial, autoTake, claimedArrival, pendingArrival: initialArrival, discardArrival }] = useState(() =>
     initialDraft(draftProjectId, urlProjectId, deepLink),
@@ -207,6 +223,7 @@ export function useNewTaskDraft(
   const [submittingDraft, setSubmittingDraft] = useState(false)
   const currentDraft = useRef(draft)
   const autoTakeDone = useRef(false)
+  const runningOnMount = useRef(running !== null)
   const unpersistedArrival = useRef<PendingHostArrival | null>(claimedArrival)
   const clearArrivalError = useCallback(() => setArrivalError(null), [])
 
@@ -229,7 +246,10 @@ export function useNewTaskDraft(
       return
     }
     if (initialArrival === null) {
+      // A start on its way clears this draft when it is answered: a claim would keep the sent text.
+      const awaitsStart = runningOnMount.current && !hasLink(deepLink)
       // Claim this mounted draft even when its text matches the previous visit.
+      if (awaitsStart) return
       if (unpersistedArrival.current) {
         writeDraft(currentDraft.current, draftProjectId)
         if (draftStored(draftProjectId)) {
@@ -246,6 +266,7 @@ export function useNewTaskDraft(
   }, [autoTake, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
+  if (running !== null) submissionPending.current = true
   const userEdited = useRef(false)
   const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
@@ -261,6 +282,14 @@ export function useNewTaskDraft(
       setDraft(migrated)
     })
   }, [autoTake, draftProjectId, initialArrival])
+  // An earlier form of this draft sent the request that ended: show what it left.
+  useEffect(() => {
+    if (running !== null || !runningOnMount.current) return
+    runningOnMount.current = false
+    submissionPending.current = false
+    currentDraft.current = readDraft(draftProjectId)
+    setDraft(currentDraft.current)
+  }, [draftProjectId, running])
   const update: DraftUpdate = (patch) => {
     if (!mounted.current || submissionPending.current) return
     userEdited.current = true
@@ -493,7 +522,7 @@ export function useAccountSelection(displayRunner: Runner, draftAgentProfile: st
  * the user already moved elsewhere while it was pending. The late focus keeps the scroll
  * position: a phone user who scrolled to Execution settings while the check ran stays there.
  */
-export function useProviderReadyFocus(providersReady: boolean) {
+export function useProviderReadyFocus(providersReady: boolean, focusPrompt: (options: FocusOptions) => void) {
   const providersWereReady = useRef(false)
   const initialFocus = useRef<Element | null | undefined>(undefined)
   useEffect(() => {
@@ -501,11 +530,24 @@ export function useProviderReadyFocus(providersReady: boolean) {
     const becameReady = providersReady && !providersWereReady.current
     providersWereReady.current = providersReady
     if (becameReady && (document.activeElement === document.body || document.activeElement === initialFocus.current)) {
-      document
-        .querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task for the agent"]')
-        ?.focus({ preventScroll: true })
+      focusPrompt({ preventScroll: true })
     }
-  }, [providersReady])
+  }, [providersReady, focusPrompt])
+}
+
+/** The Start button is disabled during its request, and the browser then drops the focus. Give it back
+ *  when the request ends, so that the user can try again, and Escape still closes the panel. */
+export function useFocusAfterRequest(running: NewTaskContent['running']) {
+  const held = useRef<Element | null>(null)
+  useLayoutEffect(() => {
+    if (running !== null) {
+      held.current = document.activeElement
+      return
+    }
+    const element = held.current
+    held.current = null
+    if (element instanceof HTMLElement && element.isConnected && document.activeElement === document.body) element.focus({ preventScroll: true })
+  }, [running])
 }
 
 /**
@@ -533,43 +575,46 @@ export function routeRunMode(input: {
   })
 }
 
+/** The content that a form of this project shows: of the host and project it is for. */
+export function useFormContentKey(projectId: string | undefined): string {
+  const scope = useProjectScope().projectId
+  return newTaskContentKey(projectId ?? scope)
+}
+
 type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
-type Choice = { label: string } & (
-  | { state: 'chosen'; description: OptionDescription; on: boolean }
-  | { state: 'absent' | 'review'; on: false }
-)
 
 /** A changed description revokes the previous choice until the user acts, even if it reverts. */
-function reconcileChoices(values: Map<string, Choice>, options: OptionDescription[]) {
+function reconcileChoices(values: ReadonlyMap<string, Choice>, options: OptionDescription[]) {
   const descriptions = new Map(options.map(option => [option.id, option]))
-  let result = values
+  let result: Map<string, Choice> | null = null
   for (const [id, choice] of values) {
     if (choice.state === 'review') continue
     const previous = choice.state === 'chosen' ? choice.description : undefined
     if (JSON.stringify(previous) === JSON.stringify(descriptions.get(id))) continue
-    if (result === values) result = new Map(values)
+    result ??= new Map(values)
     result.set(id, { state: 'review', label: choice.label, on: false })
   }
-  return result
+  return result ?? values
 }
 
-/** Choices belong to one composer, never the saved draft, a different host or another project. */
+/** Choices belong to the content of one host and project, never to the saved draft. */
 export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
+  const contentKey = useFormContentKey(urlProjectId)
   // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
   // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
   const projects = useProjects({ retryOnMount: false })
   const discovery = useNewTaskOptions(urlProjectId)
-  const { hostId, projectId, options, ready, errored, failed, retry } = discovery
-  const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
-  const current = selection.hostId === hostId && selection.projectId === projectId
-  const scoped = current ? selection.values : new Map<string, Choice>()
-  const values = ready ? reconcileChoices(scoped, options) : scoped
-  if (values !== selection.values) setSelection({ hostId, projectId, values })
+  const { options, ready, errored, failed, retry } = discovery
+  const chosen = useNewTaskContent(contentKey).options
+  const values = ready ? reconcileChoices(chosen, options) : chosen
+  useEffect(() => {
+    if (values !== chosen) updateNewTaskContent(contentKey, { options: values })
+  }, [chosen, contentKey, values])
   const choose = (id: string, description: OptionDescription | undefined, on: boolean) => {
     const choice: Choice = description
       ? { state: 'chosen', label: description.label, description, on }
       : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
-    setSelection({ hostId, projectId, values: new Map(values).set(id, choice) })
+    updateNewTaskContent(contentKey, { options: new Map(values).set(id, choice) })
   }
   const changes = errored ? [] : [...values].filter(([, choice]) => choice.state === 'review')
     .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) }))
@@ -674,7 +719,7 @@ export function providerUnavailableReason(providers: Pick<ProviderStatusQuery, '
  * and float it to the top of the picker next time (recency sort) — fire-and-forget: a failed
  * write only costs the convenience.
  */
-function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, queryClient: QueryClient) {
+function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, queryClient: QueryClient, projectId: string) {
   void putUiState({
     // `null` when nothing was picked — an honest record of a plain run, and the value that
     // stops an older cockpit (which still preselects `lastTask`) restoring a stale skill.
@@ -690,13 +735,34 @@ function recordStartedSource(source: TaskSource | null, uiState: UiStateQuery, q
     ...(source?.source === 'skill' && uiState.data !== undefined
       ? { skillUsage: bumpSkillUsage(uiState.data.skillUsage, source.ref) }
       : {}),
-  })
-    .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.uiState }))
+  }, projectId)
+    .then(() => queryClient.invalidateQueries({ queryKey: [projectId, 'ui-state'] }))
     .catch(() => {})
 }
 
-/** Plan mode (#383 + spec 008) and the two ways this route starts a run. */
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+
+/**
+ * One request of the form at a time. The store holds it, so that a form which opens during the
+ * request is locked too, and the lock ends however the request ends.
+ */
+async function runRequest(contentKey: string, kind: 'start' | 'plan', request: () => Promise<void>): Promise<void> {
+  updateNewTaskContent(contentKey, { running: kind, error: null })
+  try {
+    await request()
+  } catch (error) {
+    updateNewTaskContent(contentKey, { error: { message: errorText(error), connection: isHostConnectionError(error) } })
+    throw error
+  } finally {
+    updateNewTaskContent(contentKey, { running: null })
+  }
+}
+
+/** Plan mode (#383 + spec 008) and the two ways the form starts a run. */
 export function useNewTaskSubmit(input: {
+  contentKey: string
+  /** The full page opens the thread. The panel closes and the page beside it stays. */
+  surface: 'page' | 'panel'
   draft: NewTaskDraft
   draftProjectId: string | null
   engine: ReturnType<typeof useEngineSelection>
@@ -712,11 +778,18 @@ export function useNewTaskSubmit(input: {
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [plan, setPlan] = useState<PendingPlan | null>(null)
-  const [planning, setPlanning] = useState(false)
-  const [starting, setStarting] = useState(false)
-  const { draft, draftProjectId, engine, mounted } = input
+  const projectId = useQueryScope()
+  const panel = useNewTaskPanelNavigation()
+  const { contentKey, draft, draftProjectId, engine, mounted } = input
+  const { plan, running, error } = useNewTaskContent(contentKey)
   const { providers, providersReady, runner } = engine
+  const setPlan = (next: PendingPlan | null) => updateNewTaskContent(contentKey, { plan: next })
+  const clearError = () => {
+    if (readNewTaskContent(contentKey).error !== null) updateNewTaskContent(contentKey, { error: null })
+  }
+  useOnHostRecover(() => {
+    if (readNewTaskContent(contentKey).error?.connection) clearError()
+  })
   const accessOptions = {
     archiveWhenDone: draft.archiveWhenDone,
     autoMergePr: draft.autoMergePr,
@@ -724,11 +797,31 @@ export function useNewTaskSubmit(input: {
     allowMessaging: draft.allowMessaging,
     wakeLimit: draft.wakeLimit,
   }
+  const openForm = { label: 'Open New task', onAction: () => void navigate('/new') }
 
-  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number) => {
+  const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number, sent: AttachmentInput[]) => {
     input.clearStarted(submittedRevision)
-    void queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-    if (mounted.current) void navigate(startedRunPath(created))
+    clearSentAttachments(contentKey, sent)
+    void queryClient.invalidateQueries({ queryKey: [projectId, 'runs'] })
+    const thread = startedRunPath(created)
+    if (input.surface === 'page' && mounted.current) return void navigate(thread)
+    panel?.close(projectId)
+    toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(thread) } })
+  }
+
+  /** The reason shows in the form. When no form shows, the notice names the task. */
+  const refusedUnseen = (task: string, error: unknown) => {
+    if (isNewTaskFormShown(contentKey)) return false
+    const name = task.length > 60 ? `${task.slice(0, 60)}…` : task
+    toast(`Not started: “${name}”. ${errorText(error)}`, { tone: 'danger', action: openForm })
+    return true
+  }
+
+  const requestPlan = async (text: string, images: AttachmentInput[]) => {
+    // Keep the original draft while planning so Discard returns to it unchanged.
+    const planned = await postPlan(text, projectId, engine.planAccount)
+    setPlan(pendingPlanOf(text, images, planned))
+    if (!isNewTaskFormShown(contentKey)) toast('The plan for your new task is ready.', { action: openForm })
   }
 
   const submit = async (text: string, images: AttachmentInput[]) => {
@@ -737,71 +830,68 @@ export function useNewTaskSubmit(input: {
     // Rejection restores the draft — nothing typed is lost to a race with the pickers.
     if (!input.sourcesReady) throw new Error('Still loading workflows and skills — try again in a second.')
     if (draft.agentProfile && !input.accountsSettled) throw new Error('Still loading agent accounts — try again in a second.')
-    if (draft.planFirst) {
-      // Keep the original draft while planning so Discard returns to it unchanged.
-      setPlanning(true)
-      try {
-        const planned = await postPlan(text, engine.planAccount)
-        if (mounted.current) setPlan(pendingPlanOf(text, images, planned))
-      } finally {
-        setPlanning(false)
-      }
-      return
-    }
-    const created = await createRun(withPluginOptions(
-      buildCreateRunBody({
-        task: text,
-        source: input.source,
-        model: engine.model,
-        modelsLocked: engine.modelsLocked,
-        effort: engine.effort,
-        runner,
-        runnerExplicit: draft.runner !== null,
-        agentProfile: input.agentProfile,
-        defaultRunner: engine.defaultRunner,
-        images,
-        worktree: input.runMode.worktree,
-        autonomous: input.runMode.autonomous,
-        ...accessOptions,
-      }),
-      input.pluginOptions(),
-    ))
-    recordStartedSource(input.source, input.uiState, queryClient)
-    started(created, submittedRevision)
-  }
-
-  /** ▶ Start on the reviewed plan: the (possibly edited) steps go INLINE, with the composer's
-   *  current picker choices — legacy `startPlannedRun` semantics on the new surface. */
-  const startPlanned = async () => {
-    if (plan === null || plan.steps.length === 0 || starting || !providersReady || runner === null) return
-    if (draft.agentProfile && !input.accountsSettled) return
-    const submittedRevision = draftRevision(draftProjectId)
-    setStarting(true)
-    try {
+    const request = async () => {
+      if (draft.planFirst) return requestPlan(text, images)
       const created = await createRun(withPluginOptions(
-        buildPlannedRunBody({
-          task: plan.task,
-          steps: plan.steps,
-          agentProfile: input.agentProfile,
+        buildCreateRunBody({
+          task: text,
+          source: input.source,
           model: engine.model,
           modelsLocked: engine.modelsLocked,
           effort: engine.effort,
           runner,
           runnerExplicit: draft.runner !== null,
+          agentProfile: input.agentProfile,
           defaultRunner: engine.defaultRunner,
-          images: plan.images,
+          images,
+          worktree: input.runMode.worktree,
+          autonomous: input.runMode.autonomous,
           ...accessOptions,
         }),
         input.pluginOptions(),
-      ))
-      setPlan(null)
-      started(created, submittedRevision)
+      ), projectId)
+      recordStartedSource(input.source, input.uiState, queryClient, projectId)
+      started(created, submittedRevision, images)
+    }
+    try {
+      await runRequest(contentKey, draft.planFirst ? 'plan' : 'start', request)
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error), { tone: 'danger' })
-    } finally {
-      setStarting(false)
+      refusedUnseen(text, error)
+      throw error
     }
   }
 
-  return { plan, setPlan, planning, starting, submit, startPlanned }
+  /** ▶ Start on the reviewed plan: the (possibly edited) steps go INLINE, with the composer's
+   *  current picker choices — legacy `startPlannedRun` semantics on the new surface. */
+  const startPlanned = async () => {
+    if (plan === null || plan.steps.length === 0 || running !== null || !providersReady || runner === null) return
+    if (draft.agentProfile && !input.accountsSettled) return
+    const submittedRevision = draftRevision(draftProjectId)
+    try {
+      await runRequest(contentKey, 'start', async () => {
+        const created = await createRun(withPluginOptions(
+          buildPlannedRunBody({
+            task: plan.task,
+            steps: plan.steps,
+            agentProfile: input.agentProfile,
+            model: engine.model,
+            modelsLocked: engine.modelsLocked,
+            effort: engine.effort,
+            runner,
+            runnerExplicit: draft.runner !== null,
+            defaultRunner: engine.defaultRunner,
+            images: plan.images,
+            ...accessOptions,
+          }),
+          input.pluginOptions(),
+        ), projectId)
+        setPlan(null)
+        started(created, submittedRevision, plan.images)
+      })
+    } catch (error) {
+      if (!refusedUnseen(plan.task, error)) toast(errorText(error), { tone: 'danger' })
+    }
+  }
+
+  return { plan, setPlan, running, error, clearError, submit, startPlanned }
 }

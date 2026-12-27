@@ -18,7 +18,8 @@ import {
 import { runAddress } from '@/api/run-address'
 import { ensureSquawkCode, putUiState } from '@/api/client'
 import { isHostConnectionError, useOnHostRecover } from '@/api/host-connection'
-import { queryKeys, useRunnerSkills, useUiState } from '@/api/queries'
+import { useQueryScope } from '@/api/project-scope-context'
+import { useRunnerSkills, useUiState } from '@/api/queries'
 import type { AttachmentInput, Runner } from '@open-mercato/cezar-api-client'
 import { toast } from '@/components/ui/toaster'
 import { insertTemplate } from '@/lib/prompt-templates'
@@ -123,12 +124,12 @@ export interface ComposerProps {
   idleFeedback?: ReactNode
   /** Host-owned error shown inside the composer's alert slot when no submission error is active. */
   externalError?: string | null | undefined
-  /** Notifies the host whenever the count of staged in-memory attachments changes. */
-  onAttachmentsChange?: ((count: number) => void) | undefined
   pendingLabel?: string
   failureHint?: string | undefined
   clearOnSuccess?: boolean
   onPendingChange?: (pending: boolean) => void
+  /** A request that an earlier form of this draft sent is on its way: locked as for one of its own. */
+  pending?: boolean
   /**
    * Controlled text (pass BOTH or neither): the /new host owns the draft so it survives
    * navigation (spec: "Queued form state survives navigation"). Every internal edit — typing,
@@ -143,6 +144,8 @@ export interface ComposerProps {
    */
   attachments?: PendingAttachment[] | undefined
   onAttachmentsValueChange?: ((attachments: PendingAttachment[]) => void) | undefined
+  /** The host takes a file when it is read, also when the composer closed before that. */
+  onAttachmentRead?: ((attachment: PendingAttachment) => void) | undefined
   /** The host stores the text itself (the /new draft writes localStorage), so unsent text alone
    *  does not hold back the reload on upgrade. Attachments and a dictation in progress still do. */
   draftPersisted?: boolean
@@ -208,6 +211,7 @@ export interface ComposerHandle {
   /** Insert `snippet` at the caret, blank-line separated (`insertTemplate`), then refocus with
    *  the caret parked end after it. */
   insertAtCaret: (snippet: string) => void
+  focus: (options?: FocusOptions) => void
 }
 
 const QUICK_REPLIES: Record<string, string> = { KeyA: 'Yes, approved.', KeyC: 'Continue.' }
@@ -239,6 +243,13 @@ const COMPOSER_DEFAULTS = {
 // mirrored to both — updater functions resolve against whichever is authoritative end now.
 function defined<T>(value: T | undefined, fallback: T): T {
   return value === undefined ? fallback : value
+}
+
+function focusPrompt(element: HTMLTextAreaElement | null, options?: FocusOptions) {
+  if (!element) return
+  // Text that was there before the first focus goes on at its end.
+  if (element !== document.activeElement && element.selectionEnd === 0) element.setSelectionRange(element.value.length, element.value.length)
+  element.focus(options)
 }
 
 /** What goes with the composer: text and attachments that no host stores, a dictation in progress. */
@@ -389,26 +400,24 @@ function useComposerText(value: string | undefined, onValueChange: ((text: strin
 export function Composer(props: ComposerProps) {
   const {
     onSubmit, retainDraftUntilSuccess, onStop, onFinish, finishing, secondaryAction, stopOnEmpty,
-    stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, externalError, onAttachmentsChange, pendingLabel, failureHint,
-    clearOnSuccess, onPendingChange, value, onValueChange, autoFocus, phoneRest,
+    stopping, emptySubmitLabel, emptySubmitVariant, compactFeedback, idleFeedback, externalError, pendingLabel, failureHint,
+    clearOnSuccess, onPendingChange, pending, value, onValueChange, autoFocus, phoneRest,
     footerStart, footerEnd, sessionControls, executionOptions, agentOptions,
     sendAriaLabel, disabled, disabledReason, allowEmptySubmit, placeholder, ariaLabel,
     autocompleteSkills, skillRunner, skillAccount, quickReplies, getMentionCandidates, ref,
-    draftPersisted, attachments, onAttachmentsValueChange, allowAttachments, showSend,
+    draftPersisted, attachments, onAttachmentsValueChange, onAttachmentRead, allowAttachments, showSend,
   } = composerInput(props)
   const { text, textRef, setText } = useComposerText(value, onValueChange)
   const { images, imagesRef, setImages, unstored } = useComposerImages(attachments, onAttachmentsValueChange)
-  const onAttachmentsChangeRef = useRef(onAttachmentsChange)
-  onAttachmentsChangeRef.current = onAttachmentsChange
-  useEffect(() => {
-    onAttachmentsChangeRef.current?.(images.length)
-  }, [images.length])
   const [stoppingLocally, setStoppingLocally] = useState(false)
   const stopPending = stopping || stoppingLocally
   const stopPendingRef = useRef(stopPending)
   stopPendingRef.current = stopPending
-  const [busy, setBusy] = useState(false)
+  const [sending, setBusy] = useState(false)
+  const busy = sending || pending === true
   const busyRef = useRef(false)
+  const pendingRef = useRef(pending === true)
+  pendingRef.current = pending === true
   const attachmentEpoch = useRef(0)
   const mounted = useRef(true)
   useEffect(() => {
@@ -423,7 +432,7 @@ export function Composer(props: ComposerProps) {
   useOnHostRecover(() => {
     setSubmissionErrorState((current) => (current?.clearOnHostRecovery ? null : current))
   })
-  const editsBlocked = () => composerEditsBlocked(stopPendingRef.current, retainDraftUntilSuccess, busyRef.current)
+  const editsBlocked = () => composerEditsBlocked(stopPendingRef.current, retainDraftUntilSuccess, busyRef.current || pendingRef.current)
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
   const mentions = useMentions(trigger, props.taskMentions === true, getMentionCandidates)
   const [menuValue, setMenuValue] = useState('')
@@ -442,7 +451,10 @@ export function Composer(props: ComposerProps) {
   // highest-traffic skill surface — both reads and feeds the same stats as the pickers.
   const skills = useRunnerSkills(skillRunner, skillAccount, autocompleteSkills && skillsWanted)
   const uiState = useUiState()
+  const projectId = useQueryScope()
   const queryClient = useQueryClient()
+  const projectIdRef = useRef(projectId)
+  projectIdRef.current = projectId
   const disabledRef = useRef(disabled)
   disabledRef.current = disabled
   // A recognition error leaves the draft alone; Try again goes through the same guard as the mic,
@@ -458,7 +470,7 @@ export function Composer(props: ComposerProps) {
 
   // On-mount only, by design: re-focusing on a later `autoFocus` flip would steal focus mid-visit.
   useEffect(() => {
-    if (autoFocus) textareaRef.current?.focus()
+    if (autoFocus) focusPrompt(textareaRef.current)
   }, []) // deliberately not [autoFocus]
 
   // ---- autocomplete ------------------------------------------------------------------------
@@ -506,7 +518,7 @@ export function Composer(props: ComposerProps) {
     const request = ++selection.current
     let insert = candidate.insert
     if (candidate.task?.archived && !insert) {
-      const address = runAddress(candidate.task.id)
+      const address = runAddress(candidate.task.id, { projectId })
       const draft = element.value
       try {
         insert = await ensureSquawkCode(address)
@@ -515,7 +527,7 @@ export function Composer(props: ComposerProps) {
         return
       }
       if (selection.current !== request || disabledRef.current || textareaRef.current !== element || element.value !== draft || element.selectionStart !== caret
-          || runAddress(candidate.task.id).projectId !== address.projectId || editsBlocked()) return
+          || projectIdRef.current !== projectId || editsBlocked()) return
     }
     const next = applyCompletion(element.value, trigger, caret, insert)
     // Frequency sort (#519): a `/` completion is a skill pick, so it counts — same guard as
@@ -523,8 +535,8 @@ export function Composer(props: ComposerProps) {
     // so bumping off an unresolved/errored ui-state query would send a one-entry map and wipe
     // every accumulated count. Fire-and-forget; a lost bump costs one count, nothing more.
     if (trigger.trigger === '/' && uiState.data !== undefined) {
-      putUiState({ skillUsage: bumpSkillUsage(uiState.data.skillUsage, candidate.insert) })
-        .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.uiState }))
+      putUiState({ skillUsage: bumpSkillUsage(uiState.data.skillUsage, candidate.insert) }, projectId)
+        .then(() => queryClient.invalidateQueries({ queryKey: [projectId, 'ui-state'] }))
         .catch(() => {})
     }
     setText(next.text)
@@ -581,16 +593,17 @@ export function Composer(props: ComposerProps) {
       void fileToPendingAttachment(file).then(
         (attachment) => {
           // Stop never submits the draft: finish reads already accepted before it.
-          const stale = !mounted.current
+          const stale = (!mounted.current && !onAttachmentRead)
             || (retainDraftUntilSuccess && busyRef.current && !stopPendingRef.current)
             || epoch !== attachmentEpoch.current
           if (stale) return
+          if (onAttachmentRead) return onAttachmentRead(attachment)
           setImages((prev) => (prev.length >= MAX_ATTACHMENTS ? prev : [...prev, attachment]))
         },
         () => toast(composerAttachmentReadError(file.name), { tone: 'danger' }),
       )
     }
-  }, [allowAttachments, disabled, retainDraftUntilSuccess])
+  }, [allowAttachments, disabled, onAttachmentRead, retainDraftUntilSuccess])
 
   const onDrop = (event: DragEvent) => {
     const files = composerDropFiles(event.dataTransfer?.files)
@@ -604,7 +617,7 @@ export function Composer(props: ComposerProps) {
    *  the message is empty. `send` and the handle's `submit` both ask it, so they cannot differ. */
   const sendRefused = useCallback(
     (messageText: string, messageImages: PendingAttachment[]) => composerSendRefused(
-      disabled, stopping, busyRef.current, allowEmptySubmit, messageText, messageImages.length,
+      disabled, stopping, busyRef.current || pendingRef.current, allowEmptySubmit, messageText, messageImages.length,
     ),
     [disabled, stopping, allowEmptySubmit],
   )
@@ -658,6 +671,7 @@ export function Composer(props: ComposerProps) {
   // than a rAF: the caret is set in the same paint as the text, so there is no window in which a
   // closing dropdown can take the focus back (the QA finding on #413's first cut).
   useImperativeHandle(ref, () => ({
+    focus: (options) => focusPrompt(textareaRef.current, options),
     insertAtCaret: (snippet: string) => {
       if (editsBlocked()) return
       const element = textareaRef.current
@@ -761,7 +775,7 @@ export function Composer(props: ComposerProps) {
 
   // ---- dictation actions -----------------------------------------------------------------------
   const insertTranscript = (alsoSend: boolean) => {
-    if (composerDictationBlocked(disabled, stopPendingRef.current, busyRef.current, alsoSend, retainDraftUntilSuccess)) return
+    if (composerDictationBlocked(disabled, stopPendingRef.current, busyRef.current || pendingRef.current, alsoSend, retainDraftUntilSuccess)) return
     const transcript = dictation.finish()
     if (transcript === '') return
     const merged = composerMergeTranscript(text, transcript)

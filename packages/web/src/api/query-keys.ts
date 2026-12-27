@@ -26,7 +26,7 @@ export const queryKeys = {
     reportChanges: (id: string, updatedAt: string) => [queryScope(), 'runs', 'report-changes', id, updatedAt] as const,
     list: (scope = queryScope()) => [scope, 'runs', 'list'] as const,
     /** Under `all`, so every run mutation's invalidation refreshes the archived pages too. */
-    archived: (q: string) => [queryScope(), 'runs', 'archived', q] as const,
+    archived: (q: string, scope = queryScope()) => [scope, 'runs', 'archived', q] as const,
     detail: (id: string, scope = queryScope()) => [scope, 'runs', 'detail', id] as const,
     diff: (id: string) => [queryScope(), 'runs', 'diff', id] as const,
     changes: (id: string) => [queryScope(), 'runs', 'changes', id] as const,

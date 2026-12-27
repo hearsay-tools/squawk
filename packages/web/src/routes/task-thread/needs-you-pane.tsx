@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useLocation } from 'react-router'
 
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
 import { useNavigate } from '@/lib/project-router'
+import { usePageEntryKey } from '@/lib/new-task-panel'
 
 /** Session keeps the strip and the form state. Only the selected panel moves into the pane. */
 export const NeedsYouPaneContext = createContext<HTMLElement | null>(null)
@@ -22,7 +22,7 @@ export function NeedsYouPanePortal({ children }: { children: ReactNode }) {
 }
 
 export function useNeedsYouLink(enabled: boolean) {
-  const { key } = useLocation()
+  const key = usePageEntryKey()
   const [params, setParams] = useSearchParamsWriter()
   if (!enabled) return undefined
   return {

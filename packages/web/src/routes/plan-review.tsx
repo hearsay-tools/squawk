@@ -2,10 +2,10 @@ import './task-flows.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
 import { GripVerticalIcon, XIcon } from '@/components/design-icons'
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react'
 
 import { ApiError, createWorkflow } from '@/api/client'
-import { queryKeys } from '@/api/queries'
+import { useQueryScope } from '@/api/project-scope-context'
 import type { WorkflowStepDef } from '@open-mercato/cezar-api-client'
 import {
   AlertDialog,
@@ -55,6 +55,8 @@ export interface PlanReviewProps {
   onStart: () => void
   /** Also fired by Escape and the ×. The parent keeps the draft — discard loses nothing. */
   onDiscard: () => void
+  /** The section, for a host that puts the focus back in the review. */
+  ref?: RefObject<HTMLElement | null>
 }
 
 export function PlanReview({
@@ -66,16 +68,18 @@ export function PlanReview({
   onStepsChange,
   onStart,
   onDiscard,
+  ref,
 }: PlanReviewProps) {
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
-  const reviewRef = useRef<HTMLElement>(null)
+  const ownRef = useRef<HTMLElement>(null)
+  const reviewRef = ref ?? ownRef
   const titleId = useId()
   useEffect(() => {
     reviewRef.current?.focus({ preventScroll: true })
-    const main = reviewRef.current?.closest('[data-slot="main"]')
+    const main = reviewRef.current?.closest('[data-slot="main"], [data-slot="new-task-panel-body"]')
     if (main) main.scrollTop = 0
-  }, [])
+  }, [reviewRef])
 
   const endDrag = () => {
     setDragIndex(null)
@@ -285,6 +289,7 @@ export function PlanReview({
  */
 function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: boolean }) {
   const queryClient = useQueryClient()
+  const projectId = useQueryScope()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [confirmOverwrite, setConfirmOverwrite] = useState(false)
@@ -299,10 +304,10 @@ function SaveAsChain({ steps, disabled }: { steps: WorkflowStepDef[]; disabled: 
         name: trimmed,
         steps,
         ...(overwrite ? { overwrite: true } : {}),
-      })
+      }, projectId)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The picker on /new lists workflows from this cache — the new chain must appear.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
+      void queryClient.invalidateQueries({ queryKey: [projectId, 'workflows'] })
       setConfirmOverwrite(false)
       setOpen(false)
       setName('')

@@ -1,0 +1,148 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType, type RefObject } from 'react'
+
+import { useProjects } from '@/api/queries'
+import { BesideProjectScope } from '@/api/project-scope-context'
+import { Button } from '@/components/ui/button'
+import { isOverlayOpen } from '@/lib/bare-keys'
+import { useNewTaskPanelBeside, useNewTaskPanelNavigation, useNewTaskPanelProject } from '@/lib/new-task-panel'
+
+export type NewTaskPanelFormProps = { projectId: string; onPickProject: (projectId: string) => void }
+
+interface NewTaskPanelProps {
+  form: ComponentType<NewTaskPanelFormProps>
+  /** Takes the focus on close when the control that opened the panel is gone. */
+  main: RefObject<HTMLElement | null>
+  /** The page is of no project, so the panel names the one it starts in. */
+  allProjects: boolean
+}
+
+/** The New task form beside the page (`.ai/specs/2026-12-27-hangar-intake-new-task.md` §7). The
+ *  history entry says whether it is open: lib/new-task-panel.tsx. */
+export function NewTaskPanel(props: NewTaskPanelProps) {
+  const project = useNewTaskPanelProject()
+  const navigation = useNewTaskPanelNavigation()
+  const heldFocus = useRef(false)
+  const { main } = props
+  useLayoutEffect(() => {
+    if (project !== null || !heldFocus.current) return
+    heldFocus.current = false
+    const opener = navigation?.opener
+    if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true })
+    else focusRegion(main.current)
+  }, [project, navigation, main])
+  if (project === null || !navigation) return null
+  return (
+    <OpenPanel
+      key={project} {...props} project={project} heldFocus={heldFocus}
+      onClose={() => navigation.close()}
+      onPickProject={(next) => { if (next !== project) navigation.openPage(next) }}
+    />
+  )
+}
+
+/** Focus a region that no Tab and no click reaches. */
+function focusRegion(region: HTMLElement | null) {
+  if (!region) return
+  region.tabIndex = -1
+  region.addEventListener('blur', () => region.removeAttribute('tabindex'), { once: true })
+  region.focus({ preventScroll: true })
+}
+
+function OpenPanel({ form: Form, allProjects, project, heldFocus, onClose, onPickProject }: NewTaskPanelProps & {
+  project: string
+  heldFocus: RefObject<boolean>
+  onClose: () => void
+  onPickProject: (projectId: string) => void
+}) {
+  const beside = useNewTaskPanelBeside()
+  const panel = useRef<HTMLElement>(null)
+  const name = useProjects().data?.projects.find(({ id }) => id === project)?.name ?? project
+  usePanelFocus(panel, heldFocus)
+  usePanelEscape(panel, !beside, onClose)
+  return (
+    <>
+      {beside ? null : <DimmedPage panel={panel} onClose={onClose} />}
+      <section
+        ref={panel}
+        tabIndex={-1}
+        data-slot="new-task-panel"
+        role={beside ? 'region' : 'dialog'}
+        aria-modal={beside ? undefined : true}
+        aria-label="New task"
+        className={beside
+          ? 'flex w-[640px] shrink-0 flex-col border-s border-border bg-background outline-none'
+          : 'fixed inset-y-0 end-0 z-40 flex w-full flex-col border-border bg-background pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[max(env(safe-area-inset-bottom),var(--kb,0px))] shadow-modal outline-none md:w-[640px] md:border-s max-md:pl-[env(safe-area-inset-left)]'}
+      >
+        <header className="flex shrink-0 items-center gap-3 px-4 pt-4 pb-3 md:px-6">
+          <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">
+            New task{allProjects ? <>{' '}<span className="font-normal text-muted-foreground">in {name}</span></> : null}
+          </h2>
+          <Button type="button" variant="outline" size="sm" aria-label="Close" onClick={onClose}>
+            Close
+            <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground max-md:hidden">Esc</kbd>
+          </Button>
+        </header>
+        <div data-slot="new-task-panel-body" className="min-h-0 flex-1 overflow-x-clip overflow-y-auto overscroll-contain px-4 pt-1 pb-6 md:px-6">
+          <BesideProjectScope projectId={project}>
+            <Form projectId={project} onPickProject={onPickProject} />
+          </BesideProjectScope>
+          <p className="pt-4 text-xs text-muted-foreground">
+            Close keeps the text and the attachments. After Start, this page stays and a notice links to the task.
+          </p>
+        </div>
+      </section>
+    </>
+  )
+}
+
+/** The name of the panel first, then the prompt: the form focuses it when it can take text. */
+function usePanelFocus(panel: RefObject<HTMLElement | null>, held: RefObject<boolean>) {
+  useLayoutEffect(() => {
+    const element = panel.current
+    element?.focus({ preventScroll: true })
+    // The element is still in the page here. After it goes, the focus is on the body.
+    return () => { held.current = element?.contains(document.activeElement) === true }
+  }, [panel, held])
+}
+
+/**
+ * Escape closes the panel when nothing in it used the key: a menu, a plan under review, a dialog. On
+ * `document`, so it runs after the controls of the form and before the Escape of the page
+ * (use-ground-escape.ts), which then leaves the key alone.
+ */
+function usePanelEscape(panel: RefObject<HTMLElement | null>, modal: boolean, onClose: () => void) {
+  const close = useRef(onClose)
+  useLayoutEffect(() => { close.current = onClose })
+  useEffect(() => {
+    // The overlay that uses the key can be gone when the event arrives at `document`.
+    let overlay = false
+    const before = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') overlay = isOverlayOpen(document, panel.current)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.isComposing) return
+      if (event.defaultPrevented || overlay || !(event.target instanceof Node)) return
+      if (!panel.current?.contains(event.target) && !(modal && event.target === document.body)) return
+      event.preventDefault()
+      close.current()
+    }
+    window.addEventListener('keydown', before, true)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', before, true)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [panel, modal])
+}
+
+/** A press outside closes an open menu of the form first, and only then the panel. */
+function DimmedPage({ panel, onClose }: { panel: RefObject<HTMLElement | null>; onClose: () => void }) {
+  const overlay = useRef(false)
+  const press = useCallback(() => { overlay.current = isOverlayOpen(document, panel.current) }, [panel])
+  return (
+    <div
+      data-slot="new-task-panel-dim" className="fixed inset-0 z-40 bg-(--nav-scrim)"
+      onPointerDown={press} onClick={() => { if (!overlay.current) onClose() }}
+    />
+  )
+}

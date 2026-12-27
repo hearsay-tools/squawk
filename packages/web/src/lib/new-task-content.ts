@@ -1,7 +1,9 @@
 import type { AttachmentInput } from '@open-mercato/cezar-api-client'
 import type { CockpitNewTaskOption } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
-import type { PendingAttachment } from '@/components/composer/composer-attachments'
+import { useSyncExternalStore } from 'react'
+
+import { MAX_ATTACHMENTS, type PendingAttachment } from '@/components/composer/composer-attachments'
 import { getActiveHostId } from '@/lib/host-context'
 import type { PendingPlan } from '@/routes/new-task-plan'
 
@@ -36,7 +38,7 @@ const EMPTY: NewTaskContent = { attachments: [], plan: null, options: new Map(),
 const contents = new Map<string, NewTaskContent>()
 const listeners = new Set<() => void>()
 
-/** The key of a form. Null is a form without a project, in the test of one page. */
+/** The key of a form. Null is a form without a project: the test of one page. */
 export function newTaskContentKey(projectId: string | null): string {
   return JSON.stringify([getActiveHostId(), projectId])
 }
@@ -50,9 +52,19 @@ export function updateNewTaskContent(key: string, patch: Partial<NewTaskContent>
   for (const listener of listeners) listener()
 }
 
-export function subscribeNewTaskContent(listener: () => void): () => void {
+function subscribeNewTaskContent(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
+}
+
+export function useNewTaskContent(key: string): NewTaskContent {
+  return useSyncExternalStore(subscribeNewTaskContent, () => readNewTaskContent(key))
+}
+
+/** Add a file. Reading it can end after its form closed. */
+export function addNewTaskAttachment(key: string, file: PendingAttachment): void {
+  const { attachments } = readNewTaskContent(key)
+  if (attachments.length < MAX_ATTACHMENTS) updateNewTaskContent(key, { attachments: [...attachments, file] })
 }
 
 /** Take away the files that a start has sent. A file added since stays. */

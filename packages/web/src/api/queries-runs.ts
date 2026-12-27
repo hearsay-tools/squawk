@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-query'
 import { ARCHIVED_RUNS_PAGE_MAX } from '@open-mercato/cezar-api-client/contract/run-limits'
 import { TASK_RESULT_DIFF_MAX_CHARS } from '@open-mercato/cezar-api-client/contract/task-result'
-import { useProjectScope } from './project-scope-context'
+import { useProjectScope, useQueryScope } from './project-scope-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   MessageInput,
@@ -77,10 +77,12 @@ export function useOpenTargets() {
 
 /** The authoritative run list. */
 export function useRuns(enabled = true, projectId?: string) {
+  const own = useQueryScope()
+  const scope = projectId ?? own
   return useQuery({
-    queryKey: projectId ? queryKeys.runs.list(projectId) : queryKeys.runs.list(),
+    queryKey: queryKeys.runs.list(scope),
     queryFn: async ({ signal }) => {
-      const address = projectAddress(projectId ? { projectId } : undefined)
+      const address = projectAddress({ projectId: scope })
       const readAt = Date.now()
       const runs = await getRuns(address, { signal })
       if (!signal.aborted) pruneThreads([{ id: address.projectId, runs, truncated: runs.filter(run => run.archived).length >= ARCHIVED_WINDOW }], readAt)
@@ -94,15 +96,16 @@ export function useRuns(enabled = true, projectId?: string) {
  *  newest pages, or the matches for `q`. Only while `enabled` — the Archived tab, when the list's
  *  window is full or there is something to search for. */
 export function useArchivedRuns(q: string, enabled: boolean) {
+  const projectId = useQueryScope()
   return useInfiniteQuery({
-    queryKey: queryKeys.runs.archived(q),
+    queryKey: queryKeys.runs.archived(q, projectId),
     enabled,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => getArchivedRuns({ before: pageParam, limit: ARCHIVED_RUNS_PAGE_MAX, q }, { signal }),
+    queryFn: ({ pageParam, signal }) => getArchivedRuns({ before: pageParam, limit: ARCHIVED_RUNS_PAGE_MAX, q }, { signal, projectId }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     // The previous search's pages stay on screen while the next ones load — but only within one
     // project: another project's archived tasks must never show under this one (#864 review).
-    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[0] === queryScope() ? previous : undefined),
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[0] === projectId ? previous : undefined),
   })
 }
 
@@ -163,9 +166,11 @@ export function useDestroyWorker(parentRunId: string) {
 
 /** Complete relationship context, refreshed through the existing global run stream. */
 export function useRunRelationships(runId: string, options: { enabled?: boolean; projectId?: string | undefined } = {}) {
+  const own = useQueryScope()
+  const projectId = options.projectId ?? own
   return useQuery({
-    queryKey: queryKeys.runs.relationships(runId, options.projectId),
-    queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId: options.projectId }),
+    queryKey: queryKeys.runs.relationships(runId, projectId),
+    queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId }),
     enabled: options.enabled ?? true,
   })
 }

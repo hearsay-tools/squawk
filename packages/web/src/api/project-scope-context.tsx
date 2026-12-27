@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react'
 
-import { API_PREFIX, getApiBaseUrl, getApiScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { API_PREFIX, getApiBaseUrl, getApiScope, queryScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 /**
  * The React face of the project scope: components read `{projectId, apiBase}` from context,
@@ -22,6 +22,15 @@ export const ProjectScopeContext = createContext<ProjectScope>(UNSCOPED)
 /** The active scope. Outside a provider this returns the unmounted/workspace fallback (`null`). */
 export function useProjectScope(): ProjectScope {
   return useContext(ProjectScopeContext)
+}
+
+/**
+ * The project that a component's requests and cache entries belong to. The shared query hooks use
+ * it: the New task panel stands beside a page of another project or of none, and the module scope
+ * belongs to that page.
+ */
+export function useQueryScope(): string {
+  return useContext(ProjectScopeContext).projectId ?? queryScope()
 }
 
 /**
@@ -47,8 +56,17 @@ export function ProjectScopeProvider({
   // layout phase — before the passive effects where every request of the commit is made.
   useLayoutEffect(() => () => setApiScope(null), [])
 
+  return <ProjectScopeContext.Provider value={useScopeOf(projectId)}>{children}</ProjectScopeContext.Provider>
+}
+
+/** The scope of a part that stands beside the page. The module scope stays that of the page. */
+export function BesideProjectScope({ projectId, children }: { projectId: string; children: ReactNode }) {
+  return <ProjectScopeContext.Provider value={useScopeOf(projectId)}>{children}</ProjectScopeContext.Provider>
+}
+
+function useScopeOf(projectId: string | null): ProjectScope {
   const baseUrl = getApiBaseUrl()
-  const value = useMemo<ProjectScope>(
+  return useMemo<ProjectScope>(
     // Built from the same prefix the request path uses — the version and host base are one fact.
     () => (
       projectId === null
@@ -57,5 +75,4 @@ export function ProjectScopeProvider({
     ),
     [baseUrl, projectId],
   )
-  return <ProjectScopeContext.Provider value={value}>{children}</ProjectScopeContext.Provider>
 }

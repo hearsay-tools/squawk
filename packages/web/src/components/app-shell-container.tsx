@@ -252,7 +252,7 @@ function useOpenTask(projectId: string | null, taskId: string | null, listsProje
  * The last good health payload protects the shell through a failed reconciliation; the root
  * health subscription remains the live source, with reconnect/visibility HTTP reconciliation.
  */
-export function AppShellContainer({ children }: { children: ReactNode }) {
+export function AppShellContainer({ children, newTaskForm }: { children: ReactNode; newTaskForm?: AppShellProps['newTaskForm'] }) {
   const { pathname } = useLocation()
   const projectId = useActiveProjectId()
   const hostPrefixed = isHostPrefixed()
@@ -320,6 +320,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     <WorkspaceProjectContext.Provider value={sidebarProjectId}>
       <SidebarOriginProvider>
         <AppShell
+          newTaskForm={newTaskForm}
           repo={shellRepoChip(pathname, globalSettings, activeProject, bootProjectId, health.data)}
           version={version}
           latestVersion={latestVersion}
