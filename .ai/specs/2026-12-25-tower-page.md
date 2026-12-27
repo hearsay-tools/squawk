@@ -122,7 +122,7 @@ When no decision waits and every project was read:
 - The scope stays on the right, or under the list on a narrow page and on a phone.
 - A new decision replaces the calm state and opens. It takes no focus.
 
-**The record behind the return link.** The browser stores the last opened task for each project and each host. Opening a thread writes it; nothing else does. The link shows when that task exists, is not archived and is not the last decision the user just answered. The exclusion lasts for this visit to Tower; a reload ends it. A preview, Peek at session or a redirect does not write a record. On All projects use the newest record on this host. All projects does not list workers, so when that record names a worker it shows no link, not an older one.
+**The record behind the return link.** The browser stores the last opened task for each project and each host. Opening a thread writes it; nothing else does. The link shows when that task exists, is not archived and is not the last decision the user just answered. The exclusion lasts for this visit to Tower; a reload ends it. Opening Session, Preview, Needs you, Activity or a report tab writes the task of the address, not a task shown inside it. A redirecting page does not write; its target writes when the task loads. A link preview, Peek at session, the standalone reader and a task that fails to load do not write. On All projects use the newest record on this host. All projects does not list workers, so when that record names a worker it shows no link, not an older one.
 
 Drop a record only on a confirmed archive or proof that the task is gone. Absence proves nothing for a worker or when a read is incomplete, truncated or started before the thread opened.
 

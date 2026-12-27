@@ -287,10 +287,13 @@ it('keeps keyboard focus in the permission frame after a refusal', async () => {
 it('peeks at a pending permission read-only and restores focus without answering', async () => {
   const url = await open('capture')
   browser.waitForFunction(`document.querySelector('${permission}') !== null`)
+  const previous = browser.evaluate(`localStorage.getItem('cez-last-threads')`)
   clickAction('permission', 'Peek at session')
   const readOnly = '[role="dialog"] [data-slot="permission-card"][data-state="read-only"]'
   browser.waitForFunction(`document.querySelector('${readOnly}')?.innerText.includes('Read the staging deployment log?')`)
   expect(browser.count(`${readOnly} button`)).toBe(0)
+  browser.hover(`[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`)
+  expect(browser.evaluate(`localStorage.getItem('cez-last-threads')`)).toBe(previous)
   expect(browser.count(`[role="dialog"] a[href="/p/${project}/tasks/${ids.permission}"]`)).toBe(1)
   dismissWithEscape(browser, { content: '[role="dialog"]', focus: `${kind('permission')} :focus` })
   expectOpen('permission')
