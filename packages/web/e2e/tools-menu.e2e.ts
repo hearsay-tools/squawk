@@ -4,6 +4,8 @@ import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/ru
 
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { pathShown } from './route-shown'
+import { waitForSettledSample } from './visual-ready'
+import { withFiniteLive } from './finite-live'
 import { closeGroundMenu, goToGround, GROUND_MENU, groundItem, openGroundMenu, waitForHealth } from './desktop-bar.testkit'
 
 /**
@@ -58,6 +60,25 @@ let bootProject: string
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 const PAGE = '[data-route="workspace-tools"]'
+
+/** Holds every `/health` answer in the page until the test calls `answerHealth()`. */
+const HOLD_HEALTH = `
+  const fetchNow = window.fetch.bind(window)
+  const answered = new Promise(resolve => { window.answerHealth = () => resolve() })
+  window.fetch = async (input, init) => {
+    if (new URL(input instanceof Request ? input.url : input, location.href).pathname === '/api/v1/health') await answered
+    return fetchNow(input, init)
+  }`
+
+type ToolsLayout = { tools: string[]; tops: number[] }
+
+/** The tools listed, and where the buttons below them are; null until those buttons are drawn. */
+const TOOLS_LAYOUT = `(() => {
+  const tools = [...document.querySelectorAll('${PAGE} [data-tool]')].map(row => row.dataset.tool)
+  const checkout = document.querySelector('${PAGE} [data-slot="projects-checkout"] [data-slot="path"]')
+  const buttons = ['[data-action="new-project"]', '[data-slot="tools-plugins"]'].map(selector => document.querySelector('${PAGE} ' + selector))
+  return checkout && buttons.every(Boolean) ? { tools, tops: buttons.map(button => button.getBoundingClientRect().top) } : null
+})()`
 
 beforeAll(async () => {
   baseUrl = readTestEnv().baseUrl
@@ -145,6 +166,29 @@ describe('tools', () => {
 
     browser.screenshot(`${artifactsDir}/tools-page.png`)
   })
+
+  for (const [width, height] of [[1440, 900], [360, 780]] as const) {
+    it(`keeps the sections below the tools in place when the probes answer, ${width}px`, async () => {
+      const checks = health.checks.map(({ name }) => ({ name, available: true, version: '1.0' }))
+      browser.routeJson('**/api/v1/health', { ...health, checks, forge: { kind: 'github', available: true } })
+      try {
+        browser.setViewport(width, height)
+        await withFiniteLive(browser, () => {
+          browser.goto(`${baseUrl}/tools`)
+          const pending = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
+          browser.screenshot(`${artifactsDir}/tools-page-pending-${width}.png`)
+          browser.evaluate('window.answerHealth()')
+          browser.waitForFunction(`document.querySelector('${PAGE} [data-slot="tool-row"]') !== null`)
+          const answered = waitForSettledSample<ToolsLayout>(browser, TOOLS_LAYOUT)
+          expect(answered.tops).toEqual(pending.tops)
+          expect(answered.tools).toEqual(pending.tools)
+          browser.screenshot(`${artifactsDir}/tools-page-answered-${width}.png`)
+        }, HOLD_HEALTH)
+      } finally {
+        browser.unroute('**/api/v1/health')
+      }
+    })
+  }
 
   it('routes the Tool settings link of the Tools page to global Settings → Agents', () => {
     goToGround(browser, '/tools')

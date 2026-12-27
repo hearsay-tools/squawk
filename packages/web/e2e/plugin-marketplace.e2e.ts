@@ -45,6 +45,9 @@ const TAB_INSETS = `(() => {
 describe('the plugin marketplace', () => {
   it('opens from Workspace tools, filters, searches and clears', () => {
     browser.goto(`${baseUrl}/tools`)
+    // A missing tool's hint and the checkout folder can still move the button.
+    browser.waitForFunction(`document.querySelector('[data-slot="tool-row"]') !== null &&
+      document.querySelector('[data-slot="projects-checkout"] [data-slot="path"]') !== null`)
     browser.click('[data-slot="tools-plugins"]')
     waitForNames([WEBHOOKS.name, REPORTS.name, TOO_NEW.name, SOURCE_ONLY.name])
     expect(waitForSettledSample(browser, TAB_INSETS)).toEqual([3, 3])

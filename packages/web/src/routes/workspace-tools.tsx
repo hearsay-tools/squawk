@@ -10,11 +10,12 @@ import { CreateProjectDialog } from '@/components/create-project-dialog'
 import { Path } from '@/components/data-primitives'
 import { FormPage, pageShellDensity } from '@/components/page-shell'
 import { renderPluginError, skippedPluginKey } from '@/components/skipped-plugins-banner'
-import { StatusDot } from '@/components/status-dot'
+import { StatusDot, type StatusDotShape, type StatusDotTone } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/components/ui/toaster'
 import { Link as RouterLink } from 'react-router'
-import { forgeNote, TOOL_SETTINGS_PATH, toolHint, toolRecovery, type ToolRecovery } from '@/lib/tool-status'
+import { forgeNote, probedToolNames, TOOL_SETTINGS_PATH, toolHint, toolRecovery, type ToolRecovery } from '@/lib/tool-status'
 import { toolAvailabilityPresentation } from '@/lib/status-semantics'
 import { PLUGINS_MARKETPLACE_PATH } from '@/routes/settings/plugins/plugins-tab'
 
@@ -35,6 +36,36 @@ function toolDisplayName(name: string, runners: RunnersResponse | undefined): { 
   return entry ? { label: entry.displayName, isAgent: true } : { label: name, isAgent: false }
 }
 
+const TOOL_ROWS_CLASS = 'divide-y divide-border border-y border-border text-[13px] leading-[1.5] text-muted-foreground'
+const TOOL_ROW_CLASS = 'grid grid-cols-1 gap-x-4 gap-y-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center'
+
+function ToolName({ name, runners, tone, shape }: { name: string; runners: RunnersResponse | undefined; tone: StatusDotTone; shape: StatusDotShape }) {
+  const tool = toolDisplayName(name, runners)
+  return (
+    <dt className="flex items-center gap-2.5">
+      <StatusDot tone={tone} shape={shape} />
+      {/* 14px semibold, as on the Settings agent cards: at 13px medium, Poppins merges the
+          dot of "i" into its stem and "Pi" reads as "PI". */}
+      <span className={tool.isAgent ? 'text-[14px] font-semibold text-foreground' : 'font-mono text-[13px] font-semibold text-foreground'}>{tool.label}</span>
+    </dt>
+  )
+}
+
+/** The rows before the probes answer: the same tools at the height of an installed row, so only
+ *  the hint of a missing tool still moves the sections below. */
+function PendingToolRows({ runners }: { runners: RunnersResponse | undefined }) {
+  return (
+    <dl aria-hidden="true" className={TOOL_ROWS_CLASS}>
+      {probedToolNames(runners).map((name) => (
+        <div key={name} data-slot="tool-row-pending" data-tool={name} className={TOOL_ROW_CLASS}>
+          <ToolName name={name} runners={runners} tone="neutral" shape="ring" />
+          <dd className="flex h-lh items-center"><Skeleton className="h-3 w-24" /></dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 function ToolVersion({ mode, version, rawVersion }: { mode: { label: string } | undefined; version: string | undefined; rawVersion: string | undefined }) {
   if (mode) {
     return (
@@ -52,8 +83,9 @@ const TOOL_ACTION_CLASS = 'text-xs font-medium'
 
 /** Compact project onboarding below the diagnostics: the three ways to add a project, and the
  *  folder new clones go to. The page is about the workspace, so no single project's paths lead it. */
-function ProjectsSection({ projectsDir, home, onAction }: {
+function ProjectsSection({ projectsDir, pending, home, onAction }: {
   projectsDir: string | undefined
+  pending: boolean
   home: string | null
   onAction: (action: ProjectAction) => void
 }) {
@@ -75,7 +107,7 @@ function ProjectsSection({ projectsDir, home, onAction }: {
           <span className="shrink-0">New clones go to</span>
           <Path value={projectsDir} bases={{ home, root: null }} className="text-foreground" />
         </p>
-      ) : null}
+      ) : pending ? <div aria-hidden="true" className="flex h-lh items-center text-xs"><Skeleton className="h-3 w-48" /></div> : null}
     </section>
   )
 }
@@ -114,6 +146,10 @@ function ToolRecoveryLink({ recovery }: { recovery: ToolRecovery }) {
   )
 }
 
+/** The probed tools, or undefined before the first probes end. A server that just started answers
+ *  `/health` with an empty list and pushes the tools when its probes end. */
+const reportedChecks = (health: HealthQuery) => (health.data?.checks.length ? health.data.checks : undefined)
+
 /** The tools diagnostics panel: one row per check in an aligned fixed-tool-column grid, plus recheck and copy. */
 function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStatus, onRecheck }: {
   health: HealthQuery
@@ -124,6 +160,7 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
   onRecheck: () => Promise<void>
 }) {
   const forgeAbsence = health.data ? forgeNote(health.data) : null
+  const checks = reportedChecks(health)
   return (
     <section className="space-y-4 rounded-xl border border-card-edge bg-card p-6 shadow-card max-md:p-4" aria-labelledby="tools-heading">
       <div className="flex items-start justify-between gap-3">
@@ -136,20 +173,17 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
         </Button>
       </div>
       {health.isError ? <p role="alert" className="text-sm text-semantic-red">Could not refresh tool diagnostics. Recheck to retry.</p> : null}
-      {!health.data && !health.isError ? <p role="status" className="text-sm text-muted-foreground">Checking installed tools…</p> : null}
-      {health.data ? <dl className="divide-y divide-border border-y border-border text-[13px] leading-[1.5] text-muted-foreground">
-        {health.data.checks.map((check) => {
+      {!checks && !health.isError ? <>
+        <p role="status" className="sr-only">Checking installed tools…</p>
+        <PendingToolRows runners={runners} />
+      </> : null}
+      {checks ? <dl className={TOOL_ROWS_CLASS}>
+        {checks.map((check) => {
           const hint = toolHint(check)
-          const tool = toolDisplayName(check.name, runners)
           const status = toolAvailabilityPresentation(check)
           const recovery = toolRecovery(check, runners)
-          return <div key={check.name} data-slot="tool-row" data-tool={check.name} data-available={check.available} className="grid grid-cols-1 gap-x-4 gap-y-1 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
-            <dt className="flex items-center gap-2.5">
-              <StatusDot tone={status.availability.tone} shape={status.availability.shape} />
-              {/* 14px semibold, as on the Settings agent cards: at 13px medium, Poppins merges the
-                  dot of "i" into its stem and "Pi" reads as "PI". */}
-              <span className={tool.isAgent ? 'text-[14px] font-semibold text-foreground' : 'font-mono text-[13px] font-semibold text-foreground'}>{tool.label}</span>
-            </dt>
+          return <div key={check.name} data-slot="tool-row" data-tool={check.name} data-available={check.available} className={TOOL_ROW_CLASS}>
+            <ToolName name={check.name} runners={runners} tone={status.availability.tone} shape={status.availability.shape} />
             <dd className="flex min-w-0 items-center gap-x-1.5 text-muted-foreground">
               <span className="shrink-0">{status.availability.label}</span>
               <ToolVersion mode={status.mode} version={status.version} rawVersion={status.rawVersion} />
@@ -160,7 +194,6 @@ function ToolsDiagnosticsSection({ health, runners, copying, onCopy, recheckStat
         })}
       </dl> : null}
       {forgeAbsence ? <p data-slot="forge-note" className="text-xs leading-relaxed text-muted-foreground">{forgeAbsence}</p> : null}
-      {health.data?.checks.length === 0 ? <p className="text-sm text-muted-foreground">No tool diagnostics reported by this server.</p> : null}
       <div className="flex flex-wrap items-center gap-2.5">
         <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={health.isFetching} onClick={() => void onRecheck()}>{health.isFetching ? 'Checking tools…' : 'Recheck tools'}</Button>
         <Button variant="outline" className="rounded-lg px-3.5 text-xs font-medium" disabled={!health.data || copying} onClick={() => void onCopy()}>{copying ? 'Copying…' : 'Copy diagnostics'}</Button>
@@ -226,9 +259,10 @@ function recheckSummary(checks: ReadonlyArray<{ available: boolean }>, at: Date)
 /** Shared navigation frame 24: existing project launchers and live tool diagnostics. */
 export function WorkspaceToolsRoute() {
   const health = useHealth()
-  const projectsDir = useProjects().data?.projectsDir
+  const projects = useProjects()
   const home = useWorkspaceConfig().data?.homeDir ?? null
-  const runners = useRunners().data
+  const registered = useRunners()
+  const runners = registered.data
   const [projectAction, setProjectAction] = useState<ProjectAction | null>(null)
   const [copying, setCopying] = useState(false)
   const [recheckStatus, setRecheckStatus] = useState<string | null>(null)
@@ -256,11 +290,11 @@ export function WorkspaceToolsRoute() {
     }
   }
 
-  const checksCount = health.data?.checks.length ?? 4
+  const checks = reportedChecks(health)
   return (
     <FormPage
       route="workspace-tools"
-      density={health.data ? pageShellDensity(checksCount) : 'full'}
+      density={checks ? pageShellDensity(checks.length) : 'full'}
       bodyClassName="gap-5"
       header={{
         title: 'Workspace tools',
@@ -269,8 +303,11 @@ export function WorkspaceToolsRoute() {
     >
       <ToolsDiagnosticsSection health={health} runners={runners} copying={copying} onCopy={copyDiagnostics} recheckStatus={recheckStatus} onRecheck={recheckTools} />
       <SkippedPluginsSection failed={health.data?.plugins?.failed ?? []} />
-      <ProjectsSection projectsDir={projectsDir} home={home} onAction={setProjectAction} />
-      <PluginsSection />
+      {/* The runners name the rows above: before they answer, these sections have no fixed place. */}
+      {registered.isPending ? null : <>
+        <ProjectsSection projectsDir={projects.data?.projectsDir} pending={projects.isPending} home={home} onAction={setProjectAction} />
+        <PluginsSection />
+      </>}
       {projectAction === 'new' ? <CreateProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'local' ? <AddProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}
       {projectAction === 'clone' ? <CloneProjectDialog open onOpenChange={(open) => { if (!open) setProjectAction(null) }} /> : null}

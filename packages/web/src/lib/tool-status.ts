@@ -31,6 +31,10 @@ const INSTALL_GUIDES: Readonly<Record<string, string>> = {
   gh: 'https://cli.github.com/',
 }
 
+/** The tools `/health` will report, in its order (`detectEnvironment`): the runners, then `gh` and
+ *  `git`. Lets the page draw their rows before the probes answer. */
+export const probedToolNames = (runners: RunnersResponse | undefined): string[] => [...runnerIds(runners), 'gh', 'git']
+
 /** Where a missing tool is fixed: a runner's card on global Settings → Agents (an in-app link),
  *  or the install guide of `git` and `gh` (an external link). */
 export type ToolRecovery =

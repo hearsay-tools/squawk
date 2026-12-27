@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   copy: vi.fn(),
   allAvailable: false,
+  answer: 'checks' as 'checks' | 'none' | 'empty' | 'error',
+  pending: false,
   hint: 'Install the Codex CLI',
   version: '0.9',
   forge: undefined as { kind: string; available: boolean; reason?: string } | null | undefined,
@@ -15,18 +17,18 @@ const mocks = vi.hoisted(() => ({
   plugins: undefined as { loaded: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string }>; failed: Array<{ name: string; source: 'bundled' | 'installed' | 'host'; version?: string; error: string }> } | undefined,
 }))
 vi.mock('@/api/queries', () => ({
-  useHealth: () => ({ data: { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {}, ...(mocks.forge === undefined ? {} : { forge: mocks.forge }), ...(mocks.plugins ? { plugins: mocks.plugins } : {}) }, refetch: mocks.refetch, isFetching: false, isError: false }),
-  useProjects: () => ({ data: { projectsDir: '/local/home/squawk/projects' } }),
+  useHealth: () => ({ data: mocks.answer === 'none' || mocks.answer === 'error' ? undefined : { version: '1.2.3', repoRoot: '/local/repo', repo: { root: '/local/repo', remote: 'https://github.com/acme/widgets.git' }, checks: mocks.answer === 'empty' ? [] : [{ name: 'git', available: true, version: '2.50' }, mocks.allAvailable ? { name: 'codex', available: true, version: mocks.version } : { name: 'codex', available: false, hint: mocks.hint }, ...mocks.extra], capabilities: {}, ...(mocks.forge === undefined ? {} : { forge: mocks.forge }), ...(mocks.plugins ? { plugins: mocks.plugins } : {}) }, refetch: mocks.refetch, isFetching: false, isError: mocks.answer === 'error' }),
+  useProjects: () => (mocks.pending ? { data: undefined, isPending: true } : { data: { projectsDir: '/local/home/squawk/projects' } }),
   useWorkspaceConfig: () => ({ data: { homeDir: '/local/home' } }),
 }))
 vi.mock('@/api/runners', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/runners')>()
-  return { ...actual, useRunners: () => ({ data: RUNNERS_RESPONSE }) }
+  return { ...actual, useRunners: () => (mocks.pending ? { data: undefined, isPending: true } : { data: RUNNERS_RESPONSE, isPending: false }) }
 })
 vi.mock('@/components/add-project-dialog', () => ({ AddProjectDialog: () => <div role="dialog" aria-label="Choose local folder" /> }))
 vi.mock('@/components/clone-project-dialog', () => ({ CloneProjectDialog: () => <div role="dialog" aria-label="Clone repository" /> }))
 vi.mock('@/components/create-project-dialog', () => ({ CreateProjectDialog: () => <div role="dialog" aria-label="New project" /> }))
-afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; mocks.forge = undefined; mocks.plugins = undefined; vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.resetAllMocks(); mocks.allAvailable = false; mocks.answer = 'checks'; mocks.pending = false; mocks.hint = 'Install the Codex CLI'; mocks.version = '0.9'; mocks.extra = []; mocks.forge = undefined; mocks.plugins = undefined; vi.unstubAllGlobals() })
 
 describe('Workspace tools', () => {
   it('opens all three project flows from the shared workspace page', () => {
@@ -42,6 +44,32 @@ describe('Workspace tools', () => {
   it('links to the plugins page', () => {
     render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
     expect(screen.getByRole('link', { name: 'Browse plugins' }).getAttribute('href')).toBe('/settings/global/plugins?tab=marketplace')
+  })
+
+  // A server that just started answers `/health` with no checks until its probes end.
+  it.each(['none', 'empty'] as const)('lists the tools it is probing before the first checks arrive (health answer: %s)', (answer) => {
+    mocks.answer = answer
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect([...container.querySelectorAll('[data-slot="tool-row-pending"]')].map((row) => row.getAttribute('data-tool')))
+      .toEqual([...RUNNERS_RESPONSE.runners.map(({ id }) => id), 'gh', 'git'])
+    expect(container.querySelector('[data-slot="tool-row"]')).toBeNull()
+    expect(screen.getByText('Checking installed tools…').getAttribute('role')).toBe('status')
+    expect(screen.getByRole('link', { name: 'Browse plugins' })).toBeTruthy()
+  })
+
+  it('shows the error, and no pending rows, when the checks could not be read', () => {
+    mocks.answer = 'error'
+    const { container } = render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(screen.getByRole('alert').textContent).toContain('Could not refresh tool diagnostics')
+    expect(container.querySelector('[data-slot="tool-row-pending"]')).toBeNull()
+  })
+
+  it('draws the sections below the tools only once the runners list says how many rows there are', () => {
+    mocks.answer = 'none'
+    mocks.pending = true
+    render(<MemoryRouter><WorkspaceToolsRoute /></MemoryRouter>)
+    expect(screen.queryByRole('heading', { name: 'Projects' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Browse plugins' })).toBeNull()
   })
 
   it('rechecks the real tool inventory and copies only the reported diagnostics', async () => {
