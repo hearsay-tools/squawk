@@ -2,7 +2,7 @@ import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon, XIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
@@ -11,7 +11,7 @@ import { getActiveHostId } from '@/lib/host-context'
 import { useProjectScope } from '@/api/project-scope-context'
 import { useConfig, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
-import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
+import type { AttachmentInput, ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
 import { toast } from '@/components/ui/toaster'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
@@ -66,7 +66,7 @@ import {
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
-import { readNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
+import { readNewTaskPanel, subscribeNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
 import './new-task.css'
 
 const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
@@ -119,6 +119,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const urlProjectId = resolveUrlProjectId(routeProjectId, panelProjectId)
   const panelScope = panelScopeOf(panelProjectId)
   const [panelAttachments, setPanelAttachments] = useState<PendingAttachment[]>(() => initialPanelAttachments(panelScope))
+  const panelError = useSyncExternalStore(subscribeNewTaskPanel, () => panelScope ? readNewTaskPanel(panelScope).error : null, () => null)
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -177,8 +178,15 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
   const runWorkflow = workflowForComposerRun(draft.planFirst, sources.selectedWorkflow)
   const taskAccess = resolveComposerTaskAccess(draft, config.data, runWorkflow)
-  const onPanelStarted = (created: Parameters<typeof startedRunPath>[0]) => {
-    if (panelScope) updateNewTaskPanel(panelScope, { attachments: [], plan: null, error: null })
+  const onPanelStarted = (created: Parameters<typeof startedRunPath>[0], sentImages: AttachmentInput[]) => {
+    if (panelScope) {
+      const remaining = [...readNewTaskPanel(panelScope).attachments]
+      for (const sent of sentImages) {
+        const index = remaining.findIndex((attachment) => attachment.data === sent.data && attachment.mediaType === sent.mediaType)
+        if (index >= 0) remaining.splice(index, 1)
+      }
+      updateNewTaskPanel(panelScope, { attachments: remaining, plan: null, error: null })
+    }
     if (onClose) onClose()
     toast('Task started', { action: { label: 'Open task', onAction: () => void navigate(startedRunPath(created)) } })
   }
@@ -212,6 +220,7 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
     submittingDraft,
     arrivalError,
     moveError: runOn.moveError,
+    panelError,
   })
 
   return (
@@ -441,10 +450,11 @@ function newTaskViewState(input: {
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
+  panelError?: string | null
 }) {
   return {
     submitting: input.starting || input.planning || input.submittingDraft,
-    externalError: input.arrivalError ?? input.moveError,
+    externalError: input.arrivalError ?? input.moveError ?? input.panelError ?? null,
   }
 }
 

@@ -1,14 +1,15 @@
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import type { PendingPlan } from '@/routes/new-task-plan'
-import { getActiveHostId } from '@/lib/host-context'
 
 export type NewTaskPanelScope = { hostId: string | null; projectId: string }
+
+export type PanelPluginChoice = { label: string; state: 'chosen' | 'absent' | 'review'; on: boolean; description?: unknown }
 
 type PanelEntry = {
   attachments: PendingAttachment[]
   plan: PendingPlan | null
   error: string | null
-  pluginOptions: Record<string, boolean>
+  pluginOptions: Record<string, PanelPluginChoice>
 }
 
 const entries = new Map<string, PanelEntry>()
@@ -45,18 +46,14 @@ export function subscribeNewTaskPanel(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function panelStartKey(scope: NewTaskPanelScope, revision: number): string {
-  return `${newTaskPanelKey(scope)}:${revision}`
-}
-
-export function claimPanelStart(scope: NewTaskPanelScope, _revision: number): boolean {
+export function claimPanelStart(scope: NewTaskPanelScope): boolean {
   const key = newTaskPanelKey(scope)
   if (starts.has(key)) return false
   starts.add(key)
   return true
 }
 
-export function finishPanelStart(scope: NewTaskPanelScope, _revision: number): void {
+export function finishPanelStart(scope: NewTaskPanelScope): void {
   starts.delete(newTaskPanelKey(scope))
 }
 
@@ -64,6 +61,3 @@ export function hasPanelUnsentInput(): boolean {
   return [...entries.values()].some((entry) => entry.attachments.length > 0 || entry.plan !== null)
 }
 
-export function activePanelHostId(): string | null {
-  return getActiveHostId()
-}
