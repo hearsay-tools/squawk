@@ -54,7 +54,7 @@ export function measurePhoneToastPlacement(doc: Document, win: Window): PhonePla
 
 // A sheet can outlive the stack (including when the last toast expires mid-swipe).
 // Track only our override. The caller still owns maxHeight and its swipe transform.
-type SheetCap = { limit: string; previous: string; maxHeight: string; classes: string; release?: () => void }
+type SheetCap = { limit: string; previous: string; maxHeight: string; classes: string; release?: (() => void) | undefined }
 const caps = new WeakMap<HTMLElement, SheetCap>()
 
 function detachRelease(sheet: HTMLElement, old: SheetCap | undefined) {

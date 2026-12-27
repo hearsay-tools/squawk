@@ -123,7 +123,7 @@ describe('Toaster', () => {
     sheet.style.bottom = '0px'
     Object.defineProperty(sheet, 'offsetHeight', { value: 400, configurable: true })
     document.body.append(sheet)
-    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       if (this === sheet) return new DOMRect(0, 0, 390, 300)
       if (this.dataset.slot === 'toaster') return new DOMRect(0, 0, 390, 100)
       return new DOMRect()
