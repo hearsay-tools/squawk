@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, win32 } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import { parse as parseYaml } from 'yaml';
@@ -26,9 +26,17 @@ function read(path: string, format: 'jsonc' | 'toml' | 'yaml', collections: read
   try {
     const before = lstatSync(path);
     if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_BYTES) return [];
-    const first = statSync(path); const content = readFileSync(path, 'utf8'); const second = statSync(path);
-    if (first.ino !== second.ino || first.size !== second.size || first.mtimeMs !== second.mtimeMs || Buffer.byteLength(content) !== first.size) return [];
-    const collection = objectAt(parse(content, format), collections);
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const first = fstatSync(fd);
+      if (first.dev !== before.dev || first.ino !== before.ino || first.size !== before.size || first.mtimeMs !== before.mtimeMs) return [];
+      const buffer = Buffer.allocUnsafe(MAX_BYTES + 1);
+      const count = readSync(fd, buffer, 0, buffer.length, 0);
+      if (count > MAX_BYTES) return [];
+      const content = buffer.subarray(0, count).toString('utf8');
+      const second = fstatSync(fd);
+      if (first.dev !== second.dev || first.ino !== second.ino || first.size !== second.size || first.mtimeMs !== second.mtimeMs || Buffer.byteLength(content) !== first.size) return [];
+      const collection = objectAt(parse(content, format), collections);
     if (!collection) return [];
     const matcher = pattern === undefined ? undefined : new RegExp(pattern);
     return Object.values(collection).flatMap(provider => {
@@ -41,7 +49,8 @@ function read(path: string, format: 'jsonc' | 'toml' | 'yaml', collections: read
         const name = match?.[1] ?? value.trim();
         return ENV_NAME.test(name) ? [name] : [];
       });
-    });
+      });
+    } finally { closeSync(fd); }
   } catch { return []; }
 }
 

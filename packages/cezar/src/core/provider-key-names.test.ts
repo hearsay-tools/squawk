@@ -56,7 +56,7 @@ describe('discoverProviderKeyNames', () => {
     expect(discoverProviderKeyNames('codex', account)).toEqual([]);
   });
 
-  it('returns no names for malformed, oversized, or pattern-mismatched files', () => {
+  it('returns no names for malformed or pattern-mismatched files', () => {
     const root = home();
     writeFileSync(join(root, 'opencode.json'), '{ not json');
     expect(discoverProviderKeyNames('opencode', root)).toEqual([]);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collectSecretValues, redactDeep, REDACTED } from '../core/secret-redaction.ts';
+import { collectSecretValues, clearRuntimeSecrets, redactDeep, REDACTED, registerProviderSecret } from '../core/secret-redaction.ts';
 import { RunRedaction } from './run-redaction.ts';
 import type { RunEvent } from './store.ts';
 
@@ -16,7 +16,7 @@ describe('RunRedaction.redact', () => {
     vi.stubEnv('P4B_TEST_TOKEN', HOST);
     vi.stubEnv('HSQ_REDACT_SECRETS', '1');
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => { clearRuntimeSecrets(); vi.unstubAllEnvs(); });
 
   it('gives the output of the session scrub followed by the host scrub', () => {
     const redaction = new RunRedaction();
@@ -25,6 +25,15 @@ describe('RunRedaction.redact', () => {
     const expected = redactDeep(redactDeep(input, [SESSION]), collectSecretValues());
     expect(redaction.redact(input)).toEqual(expected);
     expect(JSON.stringify(redaction.redact(input))).not.toContain(SESSION);
+  });
+
+  it('scrubs a provider value registered after a warm event cache, including free text', () => {
+    const redaction = new RunRedaction();
+    const value = 'provider-value-discovered-later';
+    expect(redaction.redact(event(value))).toEqual(event(value));
+    registerProviderSecret(value);
+    expect(redaction.redact(event(value))).toEqual(event(REDACTED));
+    expect(redaction.redactText(`free=${value}`)).toBe(`free=${REDACTED}`);
   });
 
   it('scrubs a session secret registered after an earlier redact', () => {

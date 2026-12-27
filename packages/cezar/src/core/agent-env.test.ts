@@ -579,12 +579,12 @@ describe('selected provider credentials and certificate paths', () => {
     const omp = join(root, 'omp'); mkdirSync(omp); writeFileSync(join(omp, 'models.yml'), 'providers:\n  custom:\n    apiKey: CUSTOM_OMP_PROVIDER\n');
     const oc = join(root, 'oc'); mkdirSync(oc); writeFileSync(join(oc, 'opencode.jsonc'), '{"provider":{"custom":{"options":{"apiKey":"{env:CUSTOM_OPENCODE_PROVIDER}","note":"comma,} stays"}}}}');
     writeFileSync(join(oc, 'opencode.json'), '{"provider":{"wrong":{"options":{"apiKey":"literal-secret"}}}}');
-    const piSource = { PATH: '/bin', PI_CODING_AGENT_DIR: pi, CUSTOM_PI_PROVIDER: 'pi' }; const piOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: pi }; registerTrustedAccountEnv(piOverlay, 'pi', pi);
-    const ompSource = { PATH: '/bin', PI_CODING_AGENT_DIR: omp, CUSTOM_OMP_PROVIDER: 'omp' }; const ompOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: omp }; registerTrustedAccountEnv(ompOverlay, 'omp', omp);
-    const ocSource = { PATH: '/bin', XDG_CONFIG_HOME: oc, CUSTOM_OPENCODE_PROVIDER: 'oc', 'literal-secret': 'wrong' }; const ocOverlay = { PATH: '/bin', XDG_CONFIG_HOME: oc }; registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
-    expect(buildChildEnv({ backend: 'pi', source: piSource, extraEnv: piOverlay }).CUSTOM_PI_PROVIDER).toBe('pi');
-    expect(buildChildEnv({ backend: 'omp', source: ompSource, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBe('omp');
-    expect(buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay }).CUSTOM_OPENCODE_PROVIDER).toBe('oc');
+    const piSource = { PATH: '/bin', PI_CODING_AGENT_DIR: pi, CUSTOM_PI_PROVIDER: 'pi-provider-value-long' }; const piOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: pi }; registerTrustedAccountEnv(piOverlay, 'pi', pi);
+    const ompSource = { PATH: '/bin', PI_CODING_AGENT_DIR: omp, CUSTOM_OMP_PROVIDER: 'omp-provider-value-long' }; const ompOverlay = { PATH: '/bin', PI_CODING_AGENT_DIR: omp }; registerTrustedAccountEnv(ompOverlay, 'omp', omp);
+    const ocSource = { PATH: '/bin', XDG_CONFIG_HOME: oc, CUSTOM_OPENCODE_PROVIDER: 'opencode-provider-value-long', 'literal-secret': 'wrong' }; const ocOverlay = { PATH: '/bin', XDG_CONFIG_HOME: oc }; registerTrustedAccountEnv(ocOverlay, 'opencode', oc);
+    expect(buildChildEnv({ backend: 'pi', source: piSource, extraEnv: piOverlay }).CUSTOM_PI_PROVIDER).toBe('pi-provider-value-long');
+    expect(buildChildEnv({ backend: 'omp', source: ompSource, extraEnv: ompOverlay }).CUSTOM_OMP_PROVIDER).toBe('omp-provider-value-long');
+    expect(buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay }).CUSTOM_OPENCODE_PROVIDER).toBe('opencode-provider-value-long');
     const opencodeEnv = buildChildEnv({ backend: 'opencode', source: ocSource, extraEnv: ocOverlay });
     const redacted = redactSecrets(`provider=${opencodeEnv.CUSTOM_OPENCODE_PROVIDER}`, collectSecretValues(opencodeEnv));
     expect(redacted).toBe(`provider=${REDACTED}`);
@@ -613,15 +613,15 @@ describe('selected provider credentials and certificate paths', () => {
 
   it('carries the trusted account and backend through adapter overlays without granting tools or other runners', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-provider-env-')); roots.push(root);
-    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "Codex_Provider_Var"\n');
+    const codex = join(root, 'codex'); mkdirSync(codex); writeFileSync(join(codex, 'config.toml'), '[model_providers.custom]\nenv_key = "CUSTOM_CODEX_PROVIDER"\n');
     const selected = { PATH: '/bin' };
-    const source = { PATH: '/bin', Codex_Provider_Var: 'codex-secret', CUSTOM_PI_PROVIDER: 'wrong-runner' };
+    const source = { PATH: '/bin', CUSTOM_CODEX_PROVIDER: 'codex-secret', CUSTOM_PI_PROVIDER: 'wrong-runner' };
     registerTrustedAccountEnv(selected, 'codex', codex);
     const overlays = [selected, { ...selected }, { ...selected, CI_TOOLS: '1' }];
     for (const overlay of overlays) {
-      expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).Codex_Provider_Var).toBe('codex-secret');
-      expect(buildChildEnv({ backend: 'pi', source, extraEnv: overlay }).Codex_Provider_Var).toBeUndefined();
-      expect(buildCommandEnv({ source, extraEnv: overlay }).Codex_Provider_Var).toBeUndefined();
+      expect(buildChildEnv({ backend: 'codex', source, extraEnv: overlay }).CUSTOM_CODEX_PROVIDER).toBe('codex-secret');
+      expect(buildChildEnv({ backend: 'pi', source, extraEnv: overlay }).CUSTOM_CODEX_PROVIDER).toBeUndefined();
+      expect(buildCommandEnv({ source, extraEnv: overlay }).CUSTOM_CODEX_PROVIDER).toBeUndefined();
       expect(Object.keys(overlay)).not.toContain('trusted-account-env');
     }
   });

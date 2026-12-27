@@ -1,7 +1,7 @@
 import type { Home } from '../home/home.ts';
 import { readdir, realpath } from 'node:fs/promises';
 import { relative, isAbsolute, sep } from 'node:path';
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { profileEnv, looksLikeProfileDir } from '../core/agent-profiles.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
 import { agentHomeDir, expandTilde } from '../paths.ts';
@@ -138,8 +138,10 @@ export async function resolveProfileEnvForRoot(
 export function isTrustedAccountHome(accountHome: string, repoRoot: string | undefined): boolean {
   if (!isAbsolute(accountHome)) return false;
   try {
+    if (!repoRoot || !isAbsolute(repoRoot)) return false;
+    const linkStat = lstatSync(accountHome);
+    if (linkStat.isSymbolicLink()) return false;
     const realAccountHome = realpathSync(accountHome);
-    if (!repoRoot || !isAbsolute(repoRoot)) return true;
     const realRepoRoot = realpathSync(repoRoot);
     const rel = relative(realRepoRoot, realAccountHome);
     return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
