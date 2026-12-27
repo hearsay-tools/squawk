@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
@@ -39,6 +39,8 @@ import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 import { OPEN_NEW_TASK_PANEL_EVENT, type NewTaskPanelRequest } from '@/lib/new-task-panel-events'
 import { getActiveHostId } from '@/lib/host-context'
+import { useNavigate } from '@/lib/project-router'
+import { shellRoute } from '@/lib/app-shell-route'
 import { defaultNewTaskProject } from '@/routes/global-tasks-states'
 import { NewTaskRoute } from '@/routes/new-task'
 
@@ -257,51 +259,89 @@ function useOpenTask(projectId: string | null, taskId: string | null, listsProje
  * health subscription remains the live source, with reconnect/visibility HTTP reconciliation.
  */
 function NewTaskPanelHost({ projectId, registry }: { projectId: string | null; registry: ProjectsResponse | undefined }) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const fallbackProject = defaultNewTaskProject(registry)
   const [panelProject, setPanelProject] = useState<string | null>(null)
   const [panelHost, setPanelHost] = useState<string | null>(null)
+  const opener = useRef<HTMLElement | null>(null)
   const currentHost = getActiveHostId()
   const currentProject = projectId ?? fallbackProject ?? null
+  const route = shellRoute(location.pathname, location.search, false)
+  const panelState = location.state as { __newTaskPanel?: boolean; newTaskPanelProject?: string; newTaskPanelHost?: string | null } | null
   const close = useCallback(() => {
-    const state = window.history.state as { __newTaskPanel?: boolean } | null
-    if (state?.__newTaskPanel) window.history.back()
+    if (panelState?.__newTaskPanel) void navigate(-1)
     else setPanelProject(null)
-  }, [])
+  }, [navigate, panelState?.__newTaskPanel])
   useEffect(() => {
     const onOpen = (event: Event) => {
       const request = (event as CustomEvent<NewTaskPanelRequest>).detail ?? {}
       const nextProject = request.projectId ?? currentProject
-      if (!nextProject || window.location.pathname.endsWith('/new')) return
+      if (!nextProject || route.newTask) return
       event.preventDefault()
-      if (panelProject !== null) return
-      window.history.pushState({ __newTaskPanel: true, newTaskPanelProject: nextProject, newTaskPanelHost: currentHost }, '', window.location.href)
-      setPanelHost(currentHost)
-      setPanelProject(nextProject)
-    }
-    const onPopState = () => {
-      const state = window.history.state as { __newTaskPanel?: boolean; newTaskPanelProject?: string; newTaskPanelHost?: string | null } | null
-      if (state?.__newTaskPanel && state.newTaskPanelProject) {
-        setPanelProject(state.newTaskPanelProject)
-        setPanelHost(state.newTaskPanelHost ?? null)
-      } else setPanelProject(null)
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      if (panelProject !== null) {
+        document.querySelector<HTMLTextAreaElement>('[data-new-task-surface="panel"] textarea[aria-label="Describe a task for the agent"]')?.focus()
+        return
+      }
+      void navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, {
+        state: { __newTaskPanel: true, newTaskPanelProject: nextProject, newTaskPanelHost: currentHost },
+      })
     }
     window.addEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
-    window.addEventListener('popstate', onPopState)
-    return () => {
-      window.removeEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
-      window.removeEventListener('popstate', onPopState)
+    return () => window.removeEventListener(OPEN_NEW_TASK_PANEL_EVENT, onOpen)
+  }, [currentHost, currentProject, location.hash, location.pathname, location.search, navigate, panelProject, route.newTask])
+  useEffect(() => {
+    if (panelState?.__newTaskPanel && panelState.newTaskPanelProject) {
+      setPanelProject(panelState.newTaskPanelProject)
+      setPanelHost(panelState.newTaskPanelHost ?? null)
+    } else if (panelProject !== null && route.newTask) {
+      setPanelProject(null)
     }
-  }, [currentHost, currentProject, panelProject])
+  }, [panelProject, panelState?.__newTaskPanel, panelState?.newTaskPanelHost, panelState?.newTaskPanelProject, route.newTask])
   useEffect(() => {
     if (panelProject === null) return
-    if (window.location.pathname.endsWith('/new') || panelProject !== currentProject || panelHost !== currentHost) setPanelProject(null)
-  }, [currentHost, currentProject, panelHost, panelProject])
+    const workspaceChange = currentProject === null && panelProject !== (fallbackProject ?? null)
+    if (route.newTask || (panelProject !== currentProject && !workspaceChange) || panelHost !== currentHost) setPanelProject(null)
+  }, [currentHost, currentProject, fallbackProject, panelHost, panelProject, route.newTask])
+  useEffect(() => {
+    if (panelProject === null) {
+      if (opener.current?.isConnected) opener.current.focus()
+      return
+    }
+    const panel = document.querySelector<HTMLElement>('[data-new-task-panel]')
+    const first = panel?.querySelector<HTMLElement>('textarea,button,[tabindex="0"]')
+    first?.focus()
+    const shell = document.querySelector<HTMLElement>('[data-slot="app-shell"]')
+    const pageNodes = shell ? Array.from(shell.children).flatMap((child) => [...child.querySelectorAll<HTMLElement>('[data-slot="main"], [data-slot="desktop-bar"], [data-slot="mobile-top-bar"]')]) : []
+    const modal = window.innerWidth < 1280
+    pageNodes.forEach((node) => { if (modal) node.inert = true })
+    const onKeyDown = (event: KeyboardEvent) => {
+      const currentPanel = document.querySelector<HTMLElement>('[data-new-task-panel]')
+      if (!currentPanel || !currentPanel.contains(document.activeElement)) return
+      if (event.key === 'Escape' && !currentPanel.querySelector('[role="dialog"]:not([data-new-task-panel]), [role="menu"], [role="listbox"][data-state="open"]')) {
+        event.preventDefault(); close()
+        return
+      }
+      if (modal && event.key === 'Tab') {
+        const focusable = [...currentPanel.querySelectorAll<HTMLElement>('button,a,textarea,input,select,[tabindex]:not([tabindex="-1"])')].filter((node) => !node.hasAttribute('disabled'))
+        if (focusable.length === 0) return
+        const index = focusable.indexOf(document.activeElement as HTMLElement)
+        const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : index - 1) : (index === focusable.length - 1 ? 0 : index + 1)
+        event.preventDefault(); focusable[next]?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => { document.removeEventListener('keydown', onKeyDown, true); pageNodes.forEach((node) => { node.inert = false }) }
+  }, [close, panelProject])
   if (panelProject === null) return null
   const scope = { projectId: panelProject, apiBase: `${getApiBaseUrl()}${API_PREFIX}/p/${encodeURIComponent(panelProject)}` }
   return (
-    <ProjectScopeContext.Provider value={scope}>
-      <NewTaskRoute panelProjectId={panelProject} onClose={close} />
-    </ProjectScopeContext.Provider>
+    <section role={window.innerWidth >= 1280 ? 'region' : 'dialog'} aria-label="New task" data-new-task-panel>
+      <ProjectScopeContext.Provider value={scope}>
+        <NewTaskRoute panelProjectId={panelProject} onClose={close} />
+      </ProjectScopeContext.Provider>
+    </section>
   )
 }
 

@@ -6,12 +6,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
+import { getActiveHostId } from '@/lib/host-context'
 
 import { useProjectScope } from '@/api/project-scope-context'
 import { useConfig, useRepo, useUiState, useWorkspaceConfig } from '@/api/queries'
 import { useRunners } from '@/api/runners'
 import type { ProjectListEntry, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { Composer, type ComposerHandle } from '@/components/composer/composer'
+import type { PendingAttachment } from '@/components/composer/composer-attachments'
 import { FormPage } from '@/components/page-shell'
 import { chevron, chipClass, usePickerPopover } from '@/components/picker-pill'
 import { PromptTemplateMenu } from '@/components/prompt-template-menu'
@@ -54,6 +56,7 @@ import {
 } from './new-task-controller'
 import { composerRunModeNote, draftStored, resolveComposerTaskAccess, resolveComposerWakeLimit, workflowForComposerRun } from './new-task-draft'
 import { QUICK_TASK, type DraftTaskSource as TaskSource } from './new-task-form'
+import type { PendingPlan } from './new-task-plan'
 import { parseNewTaskParams } from './new-task-params'
 import {
   AgentOptions,
@@ -62,6 +65,7 @@ import {
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
+import { readNewTaskPanel, updateNewTaskPanel, type NewTaskPanelScope } from '@/lib/new-task-panel-state'
 import './new-task.css'
 
 const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and files…'
@@ -107,8 +111,10 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
   //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const { projectId: routeProjectId } = useParams()
-  const draftProjectId = useProjectScope().projectId ?? panelProjectId ?? null
-  const urlProjectId = routeProjectId ?? panelProjectId
+  const draftProjectId = scopedDraftProject(useProjectScope().projectId, panelProjectId)
+  const urlProjectId = resolveUrlProjectId(routeProjectId, panelProjectId)
+  const panelScope = panelScopeOf(panelProjectId)
+  const [panelAttachments, setPanelAttachments] = useState<PendingAttachment[]>(() => initialPanelAttachments(panelScope))
 
   // The deep-link params, captured ONCE: the prefill hook strips them from the URL, so live
   // search params would vanish under us.
@@ -140,7 +146,11 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
   } = useNewTaskDraft(draftProjectId, deepLink, linkedRunner, urlProjectId)
   // `update` writes the draft before it sets state, so this render sees the latest write.
   const persisted = draftStored(draftProjectId)
-  const [attachmentCount, setAttachmentCount] = useState(0)
+  const attachmentCount = panelAttachments.length
+  const setAttachments = (attachments: PendingAttachment[]) => {
+    setPanelAttachments(attachments)
+    storePanelAttachments(panelScope, attachments)
+  }
   const engine = useEngineSelection(draft, config)
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
@@ -195,11 +205,11 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
 
   return (
     <FormPage
-      route="new"
+      route={newTaskSurface(onClose).route}
       density="full"
-      rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined, 'data-new-task-surface': onClose ? 'panel' : 'page' }}
-      className={cn('relative isolate overflow-x-clip pb-16', onClose && 'new-task-panel-form')}
-      header={onClose ? panelHeader(plan !== null, onClose) : newTaskHeader(plan !== null)}
+      rootProps={newTaskSurface(onClose).rootProps(plan)}
+      className={newTaskSurface(onClose).className}
+      header={newTaskSurface(onClose).header(plan !== null, onClose)}
     >
       <OptionReview {...composer.review} />
       <div
@@ -229,7 +239,8 @@ export function NewTaskRoute({ panelProjectId, onClose }: { panelProjectId?: str
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
           externalError={view.externalError}
-          onAttachmentsChange={setAttachmentCount}
+          onAttachmentsChange={() => {}}
+          {...panelAttachmentProps(onClose, panelAttachments, setAttachments)}
           clearOnSuccess={mode.clearOnSuccess}
           onPendingChange={(pending) => { onPendingChange(pending); clearOnPending(pending, runOn.clearMoveError) }}
           value={draft.text}
@@ -364,6 +375,44 @@ function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: Re
       ))}
     </div>
   )
+}
+
+function resolveUrlProjectId(routeProjectId: string | undefined, panelProjectId: string | undefined): string | undefined {
+  return routeProjectId || panelProjectId
+}
+
+function scopedDraftProject(scopeProject: string | null, panelProjectId: string | undefined): string | null {
+  return scopeProject ?? panelProjectId ?? null
+}
+
+function panelScopeOf(projectId: string | undefined): NewTaskPanelScope | null {
+  return projectId === undefined ? null : { hostId: getActiveHostId(), projectId }
+}
+
+function initialPanelAttachments(scope: NewTaskPanelScope | null): PendingAttachment[] {
+  return scope === null ? [] : readNewTaskPanel(scope).attachments
+}
+
+function storePanelAttachments(scope: NewTaskPanelScope | null, attachments: PendingAttachment[]): void {
+  if (scope !== null) updateNewTaskPanel(scope, { attachments })
+}
+
+function panelAttachmentProps(
+  panel: (() => void) | undefined,
+  attachments: PendingAttachment[],
+  onChange: (attachments: PendingAttachment[]) => void,
+): { attachments?: PendingAttachment[]; onAttachmentsValueChange?: (attachments: PendingAttachment[]) => void } {
+  return panel === undefined ? {} : { attachments, onAttachmentsValueChange: onChange }
+}
+
+function newTaskSurface(onClose: (() => void) | undefined) {
+  const panel = onClose !== undefined
+  return {
+    route: panel ? 'new-task-panel' : 'new',
+    rootProps: (plan: PendingPlan | null) => ({ 'data-plan-review': plan !== null ? 'true' : undefined, 'data-new-task-surface': panel ? 'panel' : 'page' }),
+    className: cn('relative isolate overflow-x-clip pb-16', panel && 'new-task-panel-form'),
+    header: (plan: boolean, close: (() => void) | undefined) => panel && close ? panelHeader(plan, close) : newTaskHeader(plan),
+  } as const
 }
 
 function newTaskViewState(input: {
